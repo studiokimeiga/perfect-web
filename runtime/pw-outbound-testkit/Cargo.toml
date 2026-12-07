@@ -14,5 +14,5 @@ publish = false
 # pw-outbound. rustls and ring at pw-outbound's versions, already in the
 # graph: no new crate.
 [dependencies]
-rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "=0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
 ring = "=0.17.14"
