@@ -92,7 +92,7 @@ tempfile = "3.27.0"
 # 0.7.18, pure Rust (no libpq). Its API (`Client::connect`, `NoTls`,
 # `build_transaction().isolation_level(..).start()`, `Transaction::commit`)
 # checked against docs.rs for 0.19.14 and the crate's source.
-postgres = "=0.19.14"
+postgres = "=0.19.15"
 # The identity track's development provider (track `identity`, ADR-0258):
 # argon2 0.6.0 (RustCrypto, 2026-08-27), the newest on crates.io and not
 # yanked, MIT OR Apache-2.0, rust-version 1.85; checked 2026-10-07, and its
@@ -112,7 +112,7 @@ getrandom = "=0.4.3"
 # The uploads track (ADR-0260) takes sha2 0.11.0 too, for a blob's key: the
 # SHA-256 of its bytes (`Sha256::digest`, checked in the crate's README and
 # source).
-sha2 = "=0.11.0"
+sha2 = "=0.11.3"
 
 [profile.release]
 lto = "thin"
