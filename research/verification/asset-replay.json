@@ -1,0 +1,8 @@
+[
+  {"after":"publish",   "refs":["1:old"],         "stored":["old"]},
+  {"after":"share",     "refs":["1:old","2:old"], "stored":["old"]},
+  {"after":"dropCopy",  "refs":["1:old"],         "stored":["old"]},
+  {"after":"retire",    "refs":[],                "stored":["old"]},
+  {"after":"republish", "refs":["2:new"],         "stored":["old","new"]},
+  {"after":"collect",   "refs":["2:new"],         "stored":["new"]}
+]
