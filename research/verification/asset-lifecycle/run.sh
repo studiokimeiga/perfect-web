@@ -38,4 +38,4 @@ package @typescript/old typescript/-/typescript-6.0.3.tgz \
 
 java -version
 node --version
-python3 compare.py "$tools/tla2tools.jar" "$tools/node_modules/tla/dist/cli.js"
+python3 compare.py "$tools/tla2tools.jar" "$tools/node_modules/tla/dist/cli.js" "$@"

@@ -126,13 +126,15 @@ TypeOK ==
 \* Recount committed fields without using the incremental updates.
 References(g, d) == {s \in Slots : rows[s] = g /\ Decl(s) = d}
 RegistryExact ==
-    \A g \in Generations, d \in Declarations :
-        Cardinality(References(g, d)) = (IF g = current THEN counts[d] ELSE 0)
+    /\ (current = 0 => counts = <<0, 0>>)
+    /\ \A g \in Generations, d \in Declarations :
+           Cardinality(References(g, d)) = (IF g = current THEN counts[d] ELSE 0)
 
 GenerationSafe ==
     /\ (current = 0) = (\A s \in Slots : rows[s] = 0)
     /\ \A s \in Slots : rows[s] \in {0, current}
     /\ (1..issued) \ retired = ({current} \ {0})
+    /\ stored \subseteq (jobs \cup {current})
 
 LiveBytes == \A s \in Slots : rows[s] = 0 \/ rows[s] \in stored
 =============================================================================

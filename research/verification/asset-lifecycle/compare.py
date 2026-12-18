@@ -1,10 +1,10 @@
 """Compare two bounded searches. Keep exit codes and counterexamples in the logs."""
 
+import argparse
 import hashlib
 import json
 import re
 import subprocess
-import sys
 import tempfile
 import time
 from pathlib import Path
@@ -22,7 +22,7 @@ SUMMARY = re.compile(
     r"([\d,]+) states left on queue\.$", re.M
 )
 CHECKPOINTS = {2: "publish", 4: "share", 6: "dropCopy", 8: "retire",
-               12: "republish", 15: "collect"}
+               12: "republish", 13: "collect"}
 NAMES = {1: "old", 2: "new"}
 
 
@@ -63,8 +63,13 @@ def replay(states, fixture):
     require(observations == fixture, f"replay differs from #146: {observations}")
     require(states[9]["locked"] == "TRUE" and states[10]["locked"] == "FALSE"
             and states[12]["captured"] == "1", "lost connection did not leave old target")
-    require(numbers(states[13]["jobs"]) == [1] and numbers(states[13]["stored"]) == [2]
-            and not numbers(states[15]["jobs"]), "stale cleanup or retry disagrees")
+    stale, retry, final = states[13:]
+    require(numbers(stale["jobs"]) == [1] and stale["captured"] == "0"
+            and retry["locked"] == "TRUE" and retry["captured"] == "1"
+            and numbers(retry["jobs"]) == [1], "retry must recapture the old job")
+    require(final["locked"] == "FALSE" and final["captured"] == "0"
+            and not numbers(final["jobs"]) and stale["rows"] == final["rows"]
+            and stale["stored"] == final["stored"], "retry must be idempotent")
 
 
 def validate(case, code, output, fixture):
@@ -76,6 +81,7 @@ def validate(case, code, output, fixture):
         require(len(matches) == 1, "missing or ambiguous final statistics")
         generated, distinct, queued = (int(n.replace(",", "")) for n in matches[0])
         require(generated >= distinct > 1 and queued == 0, "empty or truncated search")
+        require(distinct == 545, f"unexpected coverage for these bounds: {distinct}")
         return distinct
 
     require(code == 12 and re.findall(r"^Error: Invariant (.+) is violated\.$", output, re.M)
@@ -86,8 +92,11 @@ def validate(case, code, output, fixture):
     elif case == "ByHash":
         before, after = states[-2:]
         require(before["captured"] == "1" and before["locked"] == "FALSE"
-                and 2 in numbers(before["stored"]) and 2 in numbers(after["rows"])
-                and 2 not in numbers(after["stored"]), "wrong cleanup counterexample")
+                and after["captured"] == "0" and after["locked"] == "FALSE"
+                and before["rows"] == after["rows"] and 2 in numbers(after["rows"])
+                and numbers(before["jobs"]) == numbers(after["jobs"]) == [1]
+                and sorted(numbers(before["stored"])) == [1, 2]
+                and numbers(after["stored"]) == [1], "wrong cleanup counterexample")
     else:
         rows = numbers(states[-1]["rows"])
         counts = numbers(states[-1]["counts"])
@@ -102,10 +111,20 @@ def read(path):
     return data
 
 
-def main(jar, cli):
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("jar", type=Path)
+    parser.add_argument("cli", type=Path)
+    parser.add_argument("--default-engine", action="store_true",
+                        help="reproduce the optimized TLA-ts 0.0.22 crash")
+    args = parser.parse_args()
+    # An explicit maximum selects TLA-ts's ordinary engine. It limits the
+    # size of an enumerated set, not the number of reachable states.
+    flags = FLAGS if args.default_engine else [*FLAGS, "-maxSetSize", "1000000"]
+    print("Checker options", *flags)
     tools = {
-        "TLC": ["java", "-XX:+UseParallelGC", "-jar", str(Path(jar).resolve())],
-        "TLA-ts": ["node", str(Path(cli).resolve())],
+        "TLC": ["java", "-XX:+UseParallelGC", "-jar", str(args.jar.resolve())],
+        "TLA-ts": ["node", str(args.cli.resolve())],
     }
     fixture = json.loads(read(ROOT.parent / "asset-replay.json"))
     model = read(ROOT / "AssetLifecycle.tla")
@@ -122,7 +141,7 @@ def main(jar, cli):
                 started = time.monotonic()
                 try:
                     proc = subprocess.run(
-                        [*command, *FLAGS, "AssetLifecycle.tla"], cwd=work, text=True,
+                        [*command, *flags, "AssetLifecycle.tla"], cwd=work, text=True,
                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60,
                         check=False,
                     )
@@ -142,4 +161,4 @@ def main(jar, cli):
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:])
+    main()

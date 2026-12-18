@@ -8,7 +8,7 @@ Neither checker runs Pleris code.
 
 ## Reproduce
 
-From this directory, use Bash, curl, OpenSSL, tar, Python 3.10+, Java 21 and
+From this directory, use Bash, curl, OpenSSL, tar, Python 3.10+, Java 17+ and
 Node 22 or newer. The wrapper downloads the v1.8.0 JAR, npm package
 `tla@0.0.22` and its dependencies into a temporary directory and checks
 their digests before use. A changed download fails the run. No project
@@ -22,7 +22,7 @@ bash run.sh > /tmp/pleris-asset-comparison.log 2>&1
 For existing tools use `python3 compare.py /path/to/tla2tools.jar /path/to/tla/dist/cli.js`.
 The runner reads the inputs once, prints SHA-256 hashes and writes the same
 bytes to isolated working directories. Each tool gets one worker, seed 1,
-fingerprint index 0 and 60 seconds per case. The combined log includes tool
+fingerprint index 0, an explicit set limit and 60 seconds per case. The combined log includes tool
 output, traces, exit codes and wall time including startup. A single run
 cannot establish a speed advantage.
 
@@ -39,6 +39,21 @@ fails the comparison. Search order can change the first counterexample.
 Compare the violation and the values involved. Counts at early exit need
 not match. Keep both logs and reduce disagreements before considering
 TLA-ts for local use.
+
+### Why the explicit set limit matters
+
+In the [first comparison](https://github.com/studiokimeiga/perfect-web/actions/runs/50389710322/job/155464080383),
+TLC completed the healthy search at 545 distinct states and produced the
+three expected traces. TLA-ts 0.0.22 exited 1 with `ReferenceError: v0 is
+not defined` in its optimized code on every case. To reproduce the default
+engine behavior, run `bash run.sh --default-engine`. A crash fails the run.
+
+The comparison supplies `-maxSetSize 1000000` to **both** tools. This selects
+[the ordinary TLA-ts engine](https://github.com/aidenybai/tla-ts/blob/b4b4eda4d855bceedcb71a73c81e2450c77d8e2c/packages/tla-ts/src/check.ts#L540-L546).
+The limit applies to individual set enumerations and exceeds the sets used
+here. It does not cap the search. Keep default and ordinary engine results
+separate. An independent enumeration also predicted 545 distinct states.
+Recheck this expectation deliberately if the bounds or transitions change.
 
 ## What the model covers
 
@@ -60,9 +75,14 @@ terminal self-loop. Deadlock checking stays on.
 The replay restricts these actions to the schedule in
 [#146](https://github.com/studiokimeiga/perfect-web/pull/146). The fixture
 serves only as the expected observations. It never drives the unrestricted
-search. Steps 2, 4, 6, 8, 12 and 15 correspond to publish, share, drop copy,
+search. Steps 2, 4, 6, 8, 12 and 13 correspond to publish, share, drop copy,
 retire, republish and collect. The runner also checks the pending job after
-the stale attempt and its removal by retry.
+the stale attempt, recapture at step 14 and idempotent retry at step 15.
+
+Commit releases the modeled writer lock. Capture reacquires it separately,
+allowing extra orderings between commit and cleanup. ADR-0440 requires an
+uninterrupted session lock for immediate post-commit cleanup. Check that
+stronger requirement in the adapter tests.
 
 This is a safety check for one writer and one cleanup worker. Cross-hash
 replacement, multi-field transactions, HTTP serving, unknown commits,

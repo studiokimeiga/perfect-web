@@ -4,18 +4,18 @@ import unittest
 from compare import ROOT, replay, validate
 
 SUCCESS = """Model checking completed. No error has been found.
-9 states generated, 5 distinct states found, 0 states left on queue.
+1,734 states generated, 545 distinct states found, 0 states left on queue.
 """
 
 
 class ComparisonTests(unittest.TestCase):
     def test_complete_search(self):
-        self.assertEqual(validate("Healthy", 0, SUCCESS, []), 5)
+        self.assertEqual(validate("Healthy", 0, SUCCESS, []), 545)
 
     def test_empty_partial_or_failed_search(self):
         for code, output in ((0, ""), (1, SUCCESS), (0, SUCCESS.replace("0 states", "1 states")),
-                             (0, SUCCESS.replace("5 distinct", "1 distinct")),
-                             (0, SUCCESS.replace("9 states", "Progress(1) 9 states"))):
+                             (0, SUCCESS.replace("545 distinct", "544 distinct")),
+                             (0, SUCCESS.replace("1,734 states", "Progress(1) 1,734 states"))):
             with self.subTest(code=code, output=output), self.assertRaises(ValueError):
                 validate("Healthy", code, output, [])
 
@@ -46,8 +46,12 @@ State 2: <Collect>
 /\ step = 0
 """
         validate("ByHash", 12, example, [])
-        with self.assertRaises(ValueError):
-            validate("ByHash", 12, example.replace("stored = {1}", "stored = {2}"), [])
+        for changed in (example.replace("stored = {1}", "stored = {2}"),
+                        example.replace("stored = {1}", "stored = {}"),
+                        example.replace("0, 2, 0, 0", "0, 0, 0, 0", 1),
+                        example.replace("jobs = {1}", "jobs = {}")):
+            with self.subTest(output=changed), self.assertRaises(ValueError):
+                validate("ByHash", 12, changed, [])
 
     def test_replay_must_reach_the_retry(self):
         with self.assertRaisesRegex(ValueError, "partial replay"):
