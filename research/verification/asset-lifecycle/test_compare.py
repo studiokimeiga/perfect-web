@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from compare import ROOT, replay, validate
+from compare import ROOT, compare_states, reachable, replay, validate
 
 SUCCESS = """Model checking completed. No error has been found.
 1,734 states generated, 545 distinct states found, 0 states left on queue.
@@ -52,6 +52,29 @@ State 2: <Collect>
                         example.replace("jobs = {1}", "jobs = {}")):
             with self.subTest(output=changed), self.assertRaises(ValueError):
                 validate("ByHash", 12, changed, [])
+
+    def test_reachable_states_compare_contents_even_when_counts_match(self):
+        example = r"""/\ rows = <<0, 0, 0, 0>>
+/\ counts = <<0, 0>>
+/\ captured = 0
+/\ locked = FALSE
+/\ step = 0
+/\ current = 0
+/\ staged = 0
+/\ issued = 2
+/\ retired = {1, 2}
+/\ stored = {1, 2}
+/\ jobs = {1, 2}
+"""
+        other = example.replace("captured = 0", "captured = 1")
+        dump = "State 1:\n" + example + "State 2:\n" + other
+        shuffled = "State 1:\n" + other + "State 2:\n" + example
+        expected = reachable(dump, 2)
+        compare_states(expected, reachable(shuffled.replace("{1, 2}", "{2, 1}"), 2))
+        with self.assertRaisesRegex(ValueError, "state seen only by"):
+            compare_states(expected, reachable(dump.replace("captured = 1", "captured = 2"), 2))
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            reachable(dump.replace("captured = 1", "captured = 0"), 2)
 
     def test_replay_must_reach_the_retry(self):
         with self.assertRaisesRegex(ValueError, "partial replay"):

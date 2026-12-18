@@ -28,10 +28,17 @@ cannot establish a speed advantage.
 
 | Configuration | Evidence required from each checker |
 | --- | --- |
-| [Healthy](Healthy.cfg) | Explore every enabled ordering to completion. Exit 0, zero queued states and equal distinct counts across tools. |
+| [Healthy](Healthy.cfg) | Explore every enabled ordering to completion. Exit 0, zero queued states and identical sets of 545 reachable states. |
 | [Replay](Replay.cfg) | Reach the final retry. The intentional violation of `ReplayIncomplete` supplies a trace for all six [fixture](../asset-replay.json) observations. |
 | [ByHash](ByHash.cfg) | After connection loss, a cleanup targeting the current hash removes generation 2 despite a live reference. `LiveBytes` fails. |
 | [MissSlot](MissSlot.cfg) | Skip counting a secondary field when that owner also has a primary reference. The independent recount breaks `RegistryExact`. |
+
+The standard healthy run uses `-dump reachable.dump` for both tools. Compare
+all 11 variables of every reachable state, ignoring search order, field
+order, set order and spaces. The log records a digest of the normalized
+states or the first difference. Equal counts alone would miss a substituted
+state. This compares reachable states, leaving transition graph equivalence
+open.
 
 The last three require exit 12, the named invariant and numbered states
 with the expected data. A parse failure, timeout, deadlock or missing trace
@@ -46,7 +53,8 @@ In the [first comparison](https://github.com/studiokimeiga/perfect-web/actions/r
 TLC completed the healthy search at 545 distinct states and produced the
 three expected traces. TLA-ts 0.0.22 exited 1 with `ReferenceError: v0 is
 not defined` in its optimized code on every case. To reproduce the default
-engine behavior, run `bash run.sh --default-engine`. A crash fails the run.
+engine behavior, run `bash run.sh --default-engine`. This diagnostic omits
+both the set limit and state dump. A crash fails the run.
 
 The comparison supplies `-maxSetSize 1000000` to **both** tools. This selects
 [the ordinary TLA-ts engine](https://github.com/aidenybai/tla-ts/blob/b4b4eda4d855bceedcb71a73c81e2450c77d8e2c/packages/tla-ts/src/check.ts#L540-L546).

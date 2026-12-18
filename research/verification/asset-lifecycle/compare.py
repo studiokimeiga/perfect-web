@@ -50,6 +50,30 @@ def numbers(value):
     return [int(n) for n in re.findall(r"[012]", value)]
 
 
+def reachable(dump, distinct):
+    """Ignore discovery order, field order, spacing and set order only."""
+    fields = {"rows", "counts", "current", "issued", "retired", "stored", "jobs",
+              "staged", "captured", "locked", "step"}
+    states = trace(dump)
+    result = set()
+    for state in states:
+        require(state.keys() == fields, "missing or unexpected state variables")
+        for field in ("retired", "stored", "jobs"):
+            state[field] = str(sorted(numbers(state[field])))
+        result.add(tuple(sorted((k, v.replace(" ", "")) for k, v in state.items())))
+    require(len(states) == len(result) == distinct, "incomplete or duplicate state dump")
+    return result
+
+
+def compare_states(tlc, candidate):
+    if tlc != candidate:
+        difference = min(tlc ^ candidate)
+        source = "TLC" if difference in tlc else "TLA-ts"
+        raise ValueError(f"state seen only by {source}: {dict(difference)}")
+    digest = hashlib.sha256(json.dumps(sorted(tlc)).encode()).hexdigest()
+    print(f"Matched all {len(tlc)} reachable states. Normalized SHA-256 {digest}")
+
+
 def replay(states, fixture):
     require([int(s["step"]) for s in states] == list(range(16)), "partial replay")
     observations = []
@@ -130,8 +154,11 @@ def main():
     model = read(ROOT / "AssetLifecycle.tla")
     failures = []
     counts = {}
+    graphs = {}
     for case in CASES:
         config = read(ROOT / f"{case}.cfg")
+        dump = case == "Healthy" and not args.default_engine
+        options = [*flags, "-dump", "reachable.dump"] if dump else flags
         for name, command in tools.items():
             label = f"{name} {case}"
             print(f"\n=== {label} ===", flush=True)
@@ -141,7 +168,7 @@ def main():
                 started = time.monotonic()
                 try:
                     proc = subprocess.run(
-                        [*command, *flags, "AssetLifecycle.tla"], cwd=work, text=True,
+                        [*command, *options, "AssetLifecycle.tla"], cwd=work, text=True,
                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60,
                         check=False,
                     )
@@ -150,6 +177,9 @@ def main():
                     result = validate(case, proc.returncode, proc.stdout, fixture)
                     if case == "Healthy":
                         counts[name] = result
+                        if dump:
+                            data = (Path(work) / "reachable.dump").read_text()
+                            graphs[name] = reachable(data, result)
                 except (OSError, subprocess.TimeoutExpired, ValueError, KeyError) as error:
                     failures.append(f"{label}: {error}")
     print("Completed healthy searches", counts)
@@ -157,6 +187,8 @@ def main():
         failures.append("distinct state counts disagree")
     if failures:
         raise SystemExit("\n".join(failures))
+    if not args.default_engine:
+        compare_states(graphs["TLC"], graphs["TLA-ts"])
     print("Both searches completed, matched the six checkpoints and exposed both faults.")
 
 
