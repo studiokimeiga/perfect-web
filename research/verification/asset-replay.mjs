@@ -34,14 +34,17 @@ function replay(resolveByHash) {
 }
 
 // The control must disagree specifically on the payloads after cleanup.
+function changedField(step, reference) {
+  return ["after", "refs", "stored"].find(
+    field => JSON.stringify(step[field]) !== JSON.stringify(reference[field]),
+  );
+}
+
 function mismatch(trace) {
   if (trace.length !== expected.length) return "incomplete replay";
   for (const [i, step] of trace.entries()) {
-    for (const field of ["after", "refs", "stored"]) {
-      if (JSON.stringify(step[field]) !== JSON.stringify(expected[i][field])) {
-        return step.after + "." + field;
-      }
-    }
+    const field = changedField(step, expected[i]);
+    if (field) return step.after + "." + field;
   }
   return null;
 }

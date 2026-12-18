@@ -1596,8 +1596,10 @@ fn backend_death_after_committed_no_ref_check_cannot_make_old_collection_remove_
         let _ = entered.send(());
         let (flag, ready) = &*wait;
         let held = flag.lock().unwrap();
+        // The parent also opens fresh connections for the two snapshots.
+        // Only its explicit release counts. The timeout just bounds a failed run.
         let (held, timeout) = ready
-            .wait_timeout_while(held, Duration::from_secs(5), |done| !*done)
+            .wait_timeout_while(held, Duration::from_secs(20), |done| !*done)
             .unwrap();
         resumed.store(*held && !timeout.timed_out(), Ordering::SeqCst);
     }));
