@@ -247,6 +247,10 @@ impl Layered {
     /// The generation the committed row `id` names (`Image`), by its key and
     /// kind.
     fn named(&self, query: &str, id: i64) -> Option<(String, String)> {
+        self.reference(query, id).map(|(key, kind, _)| (key, kind))
+    }
+
+    fn reference(&self, query: &str, id: i64) -> Option<(String, String, String)> {
         match self
             .server
             .query(&format!("photos.app.{query}"), "anyone", &[Val::S64(id)])
@@ -267,7 +271,11 @@ impl Layered {
                         Some(Val::Variant(kind, None)) => kind,
                         other => panic!("a reference's kind: {other:?}"),
                     };
-                    Some((key, kind))
+                    let generation = match field("generation") {
+                        Some(Val::String(generation)) => generation,
+                        other => panic!("a reference's generation: {other:?}"),
+                    };
+                    Some((key, kind, generation))
                 }
                 other => panic!("a reference: {other:?}"),
             },
@@ -623,6 +631,75 @@ fn a_generation_two_fields_name_is_kept_while_either_does(l: &Layered) {
     }
 }
 
+/// **7. Cleanup delayed past republication** (ADR-0440, #145). Read the
+/// generation from each committed field. While two files share a key,
+/// neither the URL nor a directory search identifies the live one.
+fn delayed_cleanup_preserves_the_new_generation(l: &Layered) {
+    use serde_json::json;
+
+    assert!(l.keep("Keep", 1, "keep-first").committed);
+    let (key, kind, old) = l.reference("Image", 1).asserted_some("first publication");
+    let path = format!("/images/{key}.{kind}");
+    let snapshot = |after: &str, new: Option<&str>| {
+        let mut refs = Vec::new();
+        for id in [1, 2] {
+            if let Some((hash, media, generation)) = l.reference("Image", id) {
+                assert_eq!((&hash, &media), (&key, &kind), "same content");
+                let label = if generation == old {
+                    "old"
+                } else {
+                    assert_eq!(Some(generation.as_str()), new, "unexpected generation");
+                    "new"
+                };
+                refs.push(format!("{id}:{label}"));
+            }
+        }
+        let mut stored = Vec::new();
+        if l.kept(&key, Some(&old)) {
+            stored.push("old");
+        }
+        if new.is_some() && l.kept(&key, new) {
+            stored.push("new");
+        }
+        let (head, body) = get(&l.server, &path);
+        if refs.is_empty() {
+            assert_eq!(status(&head), "404", "{after}");
+        } else {
+            assert_eq!(status(&head), "200", "{after}");
+            assert_eq!(body, png(), "{after}");
+        }
+        json!({"after": after, "refs": refs, "stored": stored})
+    };
+
+    let mut trace = vec![snapshot("publish", None)];
+    assert!(l.keep("Keep", 2, "keep-copy").committed);
+    trace.push(snapshot("share", None));
+    assert!(l.command("Remove", &[json!(2)], "drop-copy").committed);
+    trace.push(snapshot("dropCopy", None));
+
+    let fault = l.fail_collection(&key);
+    let removed = l.server.command_answer(
+        "photos.app.Remove",
+        "reader",
+        &[json!(1)],
+        Some("retire-first"),
+    );
+    l.mend(fault);
+    assert!(removed.asserted("retire the last use").committed);
+    trace.push(snapshot("retire", None));
+
+    assert!(l.keep("Keep", 2, "keep-again").committed);
+    let (_, _, new) = l.reference("Image", 2).asserted_some("republished");
+    assert_ne!(old, new);
+    trace.push(snapshot("republish", Some(&new)));
+    l.server.run_due();
+    trace.push(snapshot("collect", Some(&new)));
+
+    let fixture = include_str!("../../../../../research/verification/asset-replay.json");
+    let expected: Vec<serde_json::Value> = serde_json::from_str(fixture).asserted("asset replay");
+    assert_eq!(trace, expected, "delayed cleanup through compiled commands");
+}
+
 /// Each case, on each layer: `$case_in_memory` and `$case_on_postgresql`,
 /// the PostgreSQL half returning where no database is named.
 macro_rules! on_both {
@@ -642,6 +719,9 @@ macro_rules! on_both {
 }
 
 on_both! {
+    delayed_cleanup_preserves_the_new_generation =>
+        delayed_cleanup_preserves_the_new_generation_in_memory,
+        delayed_cleanup_preserves_the_new_generation_on_postgresql, "contract_replay";
     the_same_bytes_kept_again_are_a_new_generation =>
         the_same_bytes_kept_again_are_a_new_generation_in_memory,
         the_same_bytes_kept_again_are_a_new_generation_on_postgresql, "contract_again";
