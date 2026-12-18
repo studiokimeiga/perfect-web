@@ -37,6 +37,7 @@ struct ByteStore {
     kept: Mutex<ReservedBytes>,
     keeps: AtomicUsize,
     collections: AtomicUsize,
+    targets: Mutex<Vec<String>>,
     before_collect: Mutex<Option<CollectHook>>,
     keep_delay_ms: AtomicUsize,
     fail_keep: std::sync::atomic::AtomicBool,
@@ -108,6 +109,8 @@ impl Storage for ByteStore {
     }
     fn collect_generation(&self, n: &Namespace, d: &Descriptor) -> io::Result<()> {
         self.collections.fetch_add(1, Ordering::SeqCst);
+        let generation = d.reference.generation.clone();
+        self.targets.lock().unwrap().push(generation);
         let hook = self.before_collect.lock().unwrap().clone();
         if let Some(hook) = hook {
             hook();
@@ -1509,6 +1512,40 @@ fn authoritative_reads_require_current_own_refs_and_distinguish_missing_live_sto
     );
 }
 
+/// Recount the committed image fields without the registry's delta algorithm.
+/// The fixture has one declaration and one image per row. The byte store
+/// retains reservations after unlink, so count only payloads still present.
+fn replay_snapshot(s: &common::Scratch, store: &ByteStore, after: &str) -> serde_json::Value {
+    let sql = r#"SELECT id::text || ':' || (image->>'generation') FROM "Assets" ORDER BY id"#;
+    let rows = s.texts(sql);
+    let mut counts = BTreeMap::new();
+    for row in &rows {
+        let (_, generation) = row.split_once(':').unwrap_or(("", "invalid"));
+        *counts.entry(generation).or_insert(0) += 1;
+    }
+    let expected: Vec<_> = counts
+        .iter()
+        .map(|(id, n)| format!("{id}:PostImage:{n}"))
+        .collect();
+    let registry = s.texts(
+        "SELECT generation || ':' || declaration || ':' || count::text
+         FROM pw_asset_references ORDER BY 1",
+    );
+    assert_eq!(registry, expected, "committed references after {after}");
+
+    let old = candidate('b').reference.generation;
+    let new = candidate('c').reference.generation;
+    let label = |v: &str| v.replace(&old, "old").replace(&new, "new");
+    let refs: Vec<_> = rows.iter().map(|row| label(row)).collect();
+    let kept = store.kept.lock().unwrap();
+    let stored: Vec<_> = kept
+        .iter()
+        .filter(|(_, (_, bytes))| bytes.is_some())
+        .map(|((_, generation), _)| label(generation))
+        .collect();
+    json!({"after": after, "refs": refs, "stored": stored})
+}
+
 #[test]
 fn backend_death_after_committed_no_ref_check_cannot_make_old_collection_remove_new_same_hash_bytes()
  {
@@ -1535,6 +1572,20 @@ fn backend_death_after_committed_no_ref_check_cannot_make_old_collection_remove_
     )
     .assert_ok("host A");
     let old = seed(&first);
+    let snapshot = |after: &str| replay_snapshot(&s, &store, after);
+    let mut trace = vec![snapshot("publish")];
+    let mut copy = first.begin().assert_ok("copy a live reference");
+    copy.write("pw:tables/assets#insert", &[row(2, Some(&old))])
+        .assert_ok("copy");
+    copy.commit().assert_ok("two references");
+    trace.push(snapshot("share"));
+    let mut drop_copy = first.begin().assert_ok("remove one reference");
+    drop_copy
+        .write("pw:tables/assets#delete", &[json!(2)])
+        .assert_ok("remove the copy");
+    drop_copy.commit().assert_ok("one reference remains");
+    trace.push(snapshot("dropCopy"));
+    assert_eq!(store.collections.load(Ordering::SeqCst), 0);
     let second = open(&s, &store);
     let (entered, observed) = mpsc::channel();
     let release = Arc::new((Mutex::new(false), Condvar::new()));
@@ -1571,6 +1622,7 @@ fn backend_death_after_committed_no_ref_check_cannot_make_old_collection_remove_
         ["removed-before-death"]
     );
     assert_eq!(s.texts(&format!("SELECT pg_terminate_backend(pid)::text FROM pg_stat_activity WHERE application_name='{name}'")),["true"],"terminate the actual backend holding upload lifetime");
+    trace.push(snapshot("retire"));
     *store.before_collect.lock().unwrap() = None;
     let mut c = second
         .begin()
@@ -1578,6 +1630,7 @@ fn backend_death_after_committed_no_ref_check_cannot_make_old_collection_remove_
     let new = c
         .propose_asset("PostImage", candidate('c'), Arc::from(b"abc".as_slice()))
         .assert_ok("same bytes fresh generation");
+    assert_eq!(new.key, old.key);
     assert_ne!(new.generation, old.generation);
     c.write("pw:tables/assets#insert", &[row(2, Some(&new))])
         .assert_ok("new row");
@@ -1585,6 +1638,7 @@ fn backend_death_after_committed_no_ref_check_cannot_make_old_collection_remove_
         .assert_ok("B prepared")
         .publish_with(record("republished-after-death"))
         .assert_ok("B commits before old unlink resumes");
+    trace.push(snapshot("republish"));
     let (flag, ready) = &*release;
     *flag.lock().unwrap() = true;
     ready.notify_all();
@@ -1603,6 +1657,10 @@ fn backend_death_after_committed_no_ref_check_cannot_make_old_collection_remove_
         Some((candidate('c'), b"abc".to_vec())),
         "old captured-G unlink preserves the new actual bytes"
     );
+    trace.push(snapshot("collect"));
+    let fixture = include_str!("../../../research/verification/asset-replay.json");
+    let expected: Vec<serde_json::Value> = serde_json::from_str(fixture).assert_ok("asset replay");
+    assert_eq!(trace, expected, "delayed cleanup across two hosts");
     assert_eq!(
         s.texts("SELECT generation FROM pw_asset_collections"),
         [old.generation],
@@ -1620,6 +1678,13 @@ fn backend_death_after_committed_no_ref_check_cannot_make_old_collection_remove_
             .assert_ok("read after retry"),
         Some((candidate('c'), b"abc".to_vec()))
     );
+    let retried = snapshot("collect");
+    assert_eq!(trace.last(), Some(&retried), "retry is idempotent");
+    let jobs = s.texts("SELECT generation FROM pw_asset_collections");
+    assert!(jobs.is_empty(), "the retry completed the old job");
+    let targets = store.targets.lock().unwrap().clone();
+    let captured = candidate('b').reference.generation;
+    assert_eq!(targets, [captured.clone(), captured]);
 }
 
 #[test]
