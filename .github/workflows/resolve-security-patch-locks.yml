@@ -1,0 +1,41 @@
+# One-off read-only lockfile generation. Removed before opening the PR.
+name: Resolve security patch locks
+on:
+  push:
+    branches: [security/wasmtime-json-dec19]
+    paths: ['.github/workflows/resolve-security-patch-locks.yml']
+permissions:
+  contents: read
+jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # stable
+        with:
+          toolchain: '1.97.1'
+      - name: Generate both locks with pinned Cargo
+        run: |
+          set -euo pipefail
+          cargo --version
+          cargo update -p wasmtime --precise 48.0.12
+          cargo update -p serde_json --precise 1.0.157
+          cargo update --manifest-path spikes/wasmtime-component/host/Cargo.toml -p wasmtime --precise 48.0.12
+          cargo update --manifest-path spikes/wasmtime-component/host/Cargo.toml -p serde_json --precise 1.0.157
+          cargo metadata --locked --format-version 1 > /dev/null
+          cargo metadata --locked --format-version 1 --manifest-path spikes/wasmtime-component/host/Cargo.toml > /dev/null
+          sha256sum Cargo.lock spikes/wasmtime-component/host/Cargo.lock
+          base64 -w 76 Cargo.lock | sed 's/^/ROOT_LOCK:/'
+          base64 -w 76 spikes/wasmtime-component/host/Cargo.lock | sed 's/^/SPIKE_LOCK:/'
+      - name: Verify official CLI asset and print exact version
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          curl --fail --silent --show-error --location --retry 3 --max-time 180 -o "$tmp/wasmtime.tar.xz" https://github.com/bytecodealliance/wasmtime/releases/download/v48.0.12/wasmtime-v48.0.12-x86_64-linux.tar.xz
+          printf '%s  %s\n' 192000198d9ea5b543d4a4d8623fe222ac6648ee75537cb040a0677334d128d3 "$tmp/wasmtime.tar.xz" | sha256sum --check
+          tar xJf "$tmp/wasmtime.tar.xz" -C "$tmp"
+          "$tmp/wasmtime-v48.0.12-x86_64-linux/wasmtime" --version
