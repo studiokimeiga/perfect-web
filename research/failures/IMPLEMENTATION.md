@@ -1,5 +1,7 @@
 # Implemented changes and verification
 
+> This is the historical tooling report. See the [current audit](CENSUS.md) for coverage and the [original output](evidence/census-validation.json) for the September counts.
+
 Date: 2026-09-10. Base repository: `Kimeiga/perfect-web` at
 `0c2579d2bda9edb91a1ccb817b93f2ba0ab24f45`.
 
@@ -71,7 +73,7 @@ gates, Safari, Firefox, real mobile devices, screen readers, database faults, an
 production deployment were not rerun locally. The report does not invent results
 for them. Remote CI, when available, must be checked separately from these results.
 
-The 224 classifications describe the **audited base revision**. This patch does
+The original 224 classifications describe the **September base revision**. This patch does
 not mark all of U01, C01, or any other broad failure family solved because one
 instrumentation path was repaired. The 72 CF and 72 RT rows are acceptance
 obligations, not 144 newly implemented Pleris tests.

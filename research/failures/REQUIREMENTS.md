@@ -1,6 +1,6 @@
 # Requirements, priorities, and next research decisions
 
-Parts 8–14. This document proposes acceptance criteria and changes. It does not amend accepted syntax or claim production readiness. Failure/status authority remains `CENSUS.md`; evidence scope remains `SOURCES.md`.
+Parts 8–14. This document proposes acceptance criteria and changes. It does not amend accepted syntax or claim production readiness. The [census](CENSUS.md) owns current assessments and their implementation links. [SOURCES](SOURCES.md) records the original research evidence.
 
 ## Part 8. Developer-experience requirements
 
