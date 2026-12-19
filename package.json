@@ -14,9 +14,13 @@
       "brace-expansion@>=5.0.0 <5.0.12": "5.0.12",
       "cookie@<0.7.0": "0.7.2",
       "systeminformation@<5.33.16": "5.33.16",
-      "glob@>=9.0.0 <14.0.2": "14.0.3",
       "zod": "4.6.7",
-      "deepmerge": "file:benchmarks/baselines/sveltekit/vendor/deepmerge"
+      "deepmerge": "file:benchmarks/baselines/sveltekit/vendor/deepmerge",
+      "glob@>=9.0.0 <14.0.6": "14.0.6",
+      "minimatch@>=11.0.0 <11.0.8": "11.0.8",
+      "cross-spawn@>=7.0.0 <7.1.1": "7.1.1",
+      "ws@>=7.0.0 <7.5.14": "7.5.14",
+      "semver@>=7.0.0 <7.8.6": "7.8.6"
     }
   },
   "scripts": {

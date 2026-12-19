@@ -1,0 +1,45 @@
+# One-off read-only resolution; not included in final PR tree.
+name: Resolve Node security patch locks
+on:
+  push:
+    branches: [security/node-dec19-resolution]
+permissions:
+  contents: read
+jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+        with:
+          version: '10.15.1'
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+      - name: Resolve checked workspace and benchmark sandbox locks
+        run: |
+          set -euo pipefail
+          node --version
+          pnpm --version
+          pnpm install --lockfile-only --ignore-scripts
+          for stack in next-react sveltekit; do
+            tmp="$(mktemp -d)"
+            cp -a "benchmarks/baselines/$stack/." "$tmp/"
+            cp "benchmarks/harness/locks/$stack.pnpm-lock.yaml" "$tmp/pnpm-lock.yaml"
+            (cd "$tmp" && pnpm install --lockfile-only --ignore-scripts --ignore-workspace)
+            cp "$tmp/pnpm-lock.yaml" "benchmarks/harness/locks/$stack.pnpm-lock.yaml"
+            rm -rf "$tmp"
+          done
+          python3 -m unittest discover -s scripts/tests -p 'test_harness_locks.py' -v
+          sha256sum pnpm-lock.yaml benchmarks/harness/locks/{next-react,sveltekit}.pnpm-lock.yaml
+          base64 -w 76 pnpm-lock.yaml | sed 's/^/NODE_ROOT_LOCK:/'
+          base64 -w 76 benchmarks/harness/locks/next-react.pnpm-lock.yaml | sed 's/^/NODE_NEXT_LOCK:/'
+          base64 -w 76 benchmarks/harness/locks/sveltekit.pnpm-lock.yaml | sed 's/^/NODE_SVELTE_LOCK:/'
+      - name: Frozen install and original Node audit
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile --ignore-scripts
+          bash scripts/audit-node.sh
