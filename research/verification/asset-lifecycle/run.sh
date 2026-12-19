@@ -33,10 +33,8 @@ echo "TLA-ts source $revision"
 openssl dgst -sha256 "$src/pnpm-lock.yaml" "$experiment/instrument_typed.py"
 java -version
 node --version
-pnpm --version
 bun --version
 test "$(node --version)" = v26.15.1
-test "$(pnpm --version)" = 10.12.1
 test "$(bun --version)" = 1.5.0
 uname -a
 
@@ -45,6 +43,11 @@ uname -a
 # command from the pinned upstream package.json.
 (
     cd "$src"
+    # pnpm can select a version from the current packageManager field.
+    # Check inside the pinned upstream checkout, never the Pleris workspace.
+    export npm_config_manage_package_manager_versions=false
+    pnpm --version
+    test "$(pnpm --version)" = 10.12.1
     pnpm install --frozen-lockfile --ignore-scripts --verify-store-integrity
     git diff --exit-code
     python3 "$experiment/instrument_typed.py" "$src"

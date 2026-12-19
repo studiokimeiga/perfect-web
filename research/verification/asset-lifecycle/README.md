@@ -101,6 +101,11 @@ The fixed-source build and new runner are pending hosted verification at
 the time of this change. The local executor failed to start; neither
 `just preflight` nor the Python tests or checker runs were executed locally.
 No new result or speedup is claimed until the exact head's workflow completes.
+The [first hosted follow-up](https://github.com/studiokimeiga/perfect-web/actions/runs/50509775530/job/155851263198)
+passed all nine parser/evidence tests; the build stopped before checker execution
+because the version probe ran from Pleris's root, where pnpm selected 10.15.1.
+Probe the actual pinned upstream checkout with automatic package-manager switching
+turned off. The failed run provides no checker timings or coverage evidence.
 
 ## What the model covers
 
