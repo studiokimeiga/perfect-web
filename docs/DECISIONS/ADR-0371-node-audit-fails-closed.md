@@ -244,3 +244,41 @@ Its lows are repaired too:
 
 Not taken: refusing duplicate paths within an advisory, which no report
 has shown.
+
+
+## 2026-12-19: repair newly reached Node audit
+
+After the Rust advisory repair (ADR-0363), the [audit](https://github.com/studiokimeiga/perfect-web/actions/runs/50517197104/job/155874257860)
+reported eleven previously masked Node advisories:
+glob (GHSA-qxr8-q827-836c, GHSA-c6wh-w8c3-cv3g), cross-spawn
+(GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f),
+minimatch (GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4, GHSA-hqmv-qgp3-jx75),
+ws (GHSA-37g9-w4hg-h9qr), semver (GHSA-rfgr-cjwv-66j6),
+and Vite (GHSA-p4f5-76q4-ffq7). The first Node-patched candidate
+exposed an additional minimatch advisory, GHSA-3924-r96c-gp9w,
+requiring 11.0.10 instead of 11.0.8.
+
+Decision: Vite 8.3.7 (ADR-0370); extend the existing glob range override
+to 14.0.6; range-scoped overrides on the installed major lines for
+minimatch 11.0.10, cross-spawn 7.1.1, ws 7.5.14 and semver 7.8.6.
+Keep the existing root/harness lock separation; Next's sandbox has its own
+semver override; SvelteKit's sandbox gets Vite 8.3.7. Resolver changes
+include Vite's updated Rolldown and PostCSS dependency trees, and
+minimatch's updated nonrecursive matcher. Review acknowledges the optional
+Rolldown WASI fallback dependencies. No feature, production application
+code, severity filter or audit implementation is changed.
+
+The existing allowance for [GHSA-fc5q-39xc-vjpf](https://github.com/advisories/GHSA-fc5q-39xc-vjpf)
+was rejected by the unchanged fail-closed instrument because the advisory
+is no longer reported. GitHub withdrew it on November 18. Remove that
+one stale allowance; retain all four remaining documented allowances.
+
+[Read-only generation and audit](https://github.com/studiokimeiga/perfect-web/actions/runs/50517831028/job/155876237658):
+pnpm 10.15.1 regenerated the workspace and both harness locks; their
+retrieved bytes match the logged SHA-256 hashes and the previous run.
+Both harness manifest/lock tests passed. The frozen workspace install
+with lifecycle scripts disabled and the unchanged Node audit passed
+(no new advisories, four existing documented allowances). Exact-head
+CI, normal bootstrap, baseline builds/contract, affected recipes and
+browser gates remain pending. Standalone benchmark sandbox offline
+installation and vendor rebuilds are not proven by this check.
