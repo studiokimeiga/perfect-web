@@ -64,3 +64,20 @@ Dated statements above that call landing or combined gates pending describe
 the candidate before it landed and are kept as written. The
 [acceptance record](../diagnostics/train-12/acceptance-record-2026-10-21.md)
 states what the landing's evidence does and does not prove.
+
+
+## Amended, 2026-12-19: Vite 8.3.7
+
+The [first Rust-patched audit](https://github.com/studiokimeiga/perfect-web/actions/runs/50517197104/job/155874257860)
+passed Cargo's audit and exposed the pre-existing Node failures, including
+[GHSA-p4f5-76q4-ffq7](https://github.com/advisories/GHSA-p4f5-76q4-ffq7),
+critical for network-exposed development servers on the affected Vite line.
+The fixed 8.3.x release is 8.3.7. Pin all three direct workspace
+consumers and the SvelteKit harness lock to 8.3.7; keep other framework
+versions unchanged. The pinned pnpm resolver brings the required Rolldown
+1.2.19, its platform-native bindings and optional WASI fallback, PostCSS
+8.5.35 and their resolved dependencies. Do not claim benchmark equivalence
+until the baseline typechecks, builds, three-store contract and Marko
+recipes pass. See the Node audit record in ADR-0371.
+The separately vendored TodoMVC material (ADR-0392) stays unchanged; it is
+outside the workspace scan and is not certified safe to rebuild.

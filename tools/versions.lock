@@ -28,7 +28,7 @@ limactl          = (absent)
 npm_marko        = 6.3.32
 npm_marko_run    = 0.11.8
 npm_marko_vite   = 6.1.9
-npm_vite         = 8.3.3
+npm_vite         = 8.3.7
 npm_playwright   = 1.62.1
 
 # Optional: the database `just e14-feed-postgres` runs against (ADR-0246), a
