@@ -614,7 +614,9 @@ A study using an older Codex-based assistant found worse security outcomes and o
 
 ## Repository evidence at the audited revision
 
-All relative repository references in the census describe commit `0c2579d2bda9edb91a1ccb817b93f2ba0ab24f45`, not whatever later happens to be at `master`. Base tree: `4b2e50395750d97cb1ec9be2eda04191ae5d9b05`.
+R1–R15 retain the original research baseline. The implementation review has its own [revision and evidence links](CENSUS.md).
+
+The repository references below describe commit `0c2579d2bda9edb91a1ccb817b93f2ba0ab24f45`, not whatever later happens to be at `master`. Base tree: `4b2e50395750d97cb1ec9be2eda04191ae5d9b05`.
 
 <a id="r1"></a>
 

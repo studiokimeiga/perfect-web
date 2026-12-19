@@ -9,10 +9,41 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-STATUSES = {"covered", "partially covered", "specified but unproven", "missing", "intentionally outside scope"}
-FIELDS = ("id", "title", "example", "root", "existing", "status", "layer", "treatment", "dx", "evidence")
+# Same order as the table in the index.
+STATUSES = ("covered", "partially covered", "specified but unproven", "missing", "intentionally outside scope")
+FIELDS = ("id", "title", "status", "review", "root", "example", "existing", "layer", "treatment", "dx", "evidence")
 LEAF = re.compile(r"[A-Z]+[0-9]{2,}\Z")
 REF = re.compile(r"\[([SR][0-9]+)\]")
+
+
+def audit_links(review: str, status: str, revision: str, line_number: int) -> list[str]:
+    """Check link syntax and provenance offline. A pinned location is not proof."""
+    prefix = f"https://github.com/studiokimeiga/perfect-web/blob/{revision}/"
+    link = re.compile(r"\[[^]]+\]\(([^)]+)\)")
+    links = link.findall(review)
+    if not re.search(r"\w", link.sub("", review)):
+        raise ValueError(f"line {line_number}: missing audit finding")
+    if not links or len(links) != review.count("]("):
+        raise ValueError(f"line {line_number}: missing or malformed audit link")
+    paths = []
+    for url in links:
+        location = re.fullmatch(
+            r"([\w./-]+)(?:\?plain=1)?#L([1-9]\d*)(?:-L([1-9]\d*))?",
+            url.removeprefix(prefix),
+        )
+        if (not url.startswith(prefix) or not location
+                or any(part in {"", ".", ".."} for part in location[1].split("/"))
+                or (location[3] and int(location[3]) < int(location[2]))):
+            raise ValueError(f"line {line_number}: invalid audit link: {url}")
+        paths.append(location[1])
+    if status == "covered":
+        directories = ("docs/evidence/", "research/failures/evidence/")
+        source = any(not p.startswith(directories)
+                     and p.endswith((".rs", ".mjs", ".js", ".pw", ".py")) for p in paths)
+        record = any(p.startswith(directories) for p in paths)
+        if not (source and record):
+            raise ValueError(f"line {line_number}: covered needs source and recorded evidence")
+    return links
 
 
 def load_census(root: Path = ROOT) -> str:
@@ -76,6 +107,7 @@ def parse_census(text: str) -> dict:
             raise ValueError(f"line {line_number}: invalid enforcement layer")
         if not re.fullmatch(r"[TERUXDPV](?:\+[TERUXDPV])*", row["dx"]):
             raise ValueError(f"line {line_number}: invalid DX profile")
+        row["audit_links"] = audit_links(row["review"], row["status"], revision.group(1), line_number)
         refs = REF.findall(row["evidence"])
         if not refs or any(ref not in links for ref in refs):
             raise ValueError(f"line {line_number}: unresolved evidence reference")
