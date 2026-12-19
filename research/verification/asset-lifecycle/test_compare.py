@@ -1,7 +1,8 @@
 import json
 import unittest
 
-from compare import ROOT, compare_states, reachable, replay, validate
+from compare import (ROOT, attest, compare_states, compare_traces, reachable, replay,
+                     trace, typed_reachable, validate)
 
 SUCCESS = """Model checking completed. No error has been found.
 1,734 states generated, 545 distinct states found, 0 states left on queue.
@@ -36,6 +37,10 @@ State 1: <Before>
 /\ captured = 1
 /\ locked = FALSE
 /\ step = 0
+/\ current = 2
+/\ issued = 2
+/\ retired = {1}
+/\ staged = 0
 State 2: <Collect>
 /\ rows = <<0, 2, 0, 0>>
 /\ counts = <<1, 0>>
@@ -44,6 +49,10 @@ State 2: <Collect>
 /\ captured = 0
 /\ locked = FALSE
 /\ step = 0
+/\ current = 2
+/\ issued = 2
+/\ retired = {1}
+/\ staged = 0
 """
         validate("ByHash", 12, example, [])
         for changed in (example.replace("stored = {1}", "stored = {2}"),
@@ -75,6 +84,49 @@ State 2: <Collect>
             compare_states(expected, reachable(dump.replace("captured = 1", "captured = 2"), 2))
         with self.assertRaisesRegex(ValueError, "duplicate"):
             reachable(dump.replace("captured = 1", "captured = 0"), 2)
+
+    def test_engine_must_be_accepted_not_just_requested(self):
+        attest("PLERIS_ENGINE typed\n", "typed")
+        attest("PLERIS_ENGINE ordinary\n", "ordinary")
+        for invalid in ("", "PLERIS_ENGINE ordinary\n",
+                        "PLERIS_ENGINE typed\nPLERIS_ENGINE typed\n"):
+            with self.subTest(output=invalid), self.assertRaisesRegex(ValueError, "acceptance"):
+                attest(invalid, "typed")
+        with self.assertRaisesRegex(ValueError, "evidence"):
+            attest("PLERIS_ENGINE typed\n", "typed", captures=True)
+
+    def test_typed_evidence_checks_all_fields_and_completeness(self):
+        state = {"rows": "<<0, 0, 0, 0>>", "counts": "<<0, 0>>", "current": "0",
+                 "issued": "0", "retired": "{}", "stored": "{}", "jobs": "{}",
+                 "staged": "0", "captured": "0", "locked": "FALSE", "step": "0"}
+        other = {**state, "staged": "1"}
+        def evidence(*states):
+            return "\n".join("PLERIS_TYPED_STATE " + json.dumps(s) for s in states)
+        expected = typed_reachable(evidence(state, other), 2)
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            typed_reachable(evidence(state, state), 2)
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            typed_reachable(evidence(state), 2)
+        for bad in ({k: v for k, v in other.items() if k != "issued"},
+                    {**other, "stored": "{12}"}, {**other, "locked": "false"}):
+            with self.subTest(state=bad), self.assertRaises(ValueError):
+                typed_reachable(evidence(state, bad), 2)
+        with self.assertRaisesRegex(ValueError, "state seen only by"):
+            compare_states(expected, typed_reachable(evidence(state, {**other, "issued": "1"}), 2))
+        with self.assertRaisesRegex(ValueError, "different trace"):
+            compare_traces([state, other], [state, {**other, "issued": "1"}], "Replay", "typed")
+
+    def test_trace_rejects_missing_and_duplicate_fields(self):
+        state = {"rows": "<<0, 0, 0, 0>>", "counts": "<<0, 0>>", "current": "0",
+                 "issued": "0", "retired": "{}", "stored": "{}", "jobs": "{}",
+                 "staged": "0", "captured": "0", "locked": "FALSE", "step": "0"}
+        body = "\n".join(f"/\\ {key} = {value}" for key, value in state.items()) + "\n"
+        good = "State 1:\n" + body + "State 2:\n" + body
+        self.assertEqual(len(trace(good)), 2)
+        for bad in (good.replace("/\\ issued = 0\n", "", 1),
+                    good.replace("/\\ issued = 0\n", "/\\ issued = 0\n/\\ issued = 1\n", 1)):
+            with self.assertRaises(ValueError):
+                trace(bad)
 
     def test_replay_must_reach_the_retry(self):
         with self.assertRaisesRegex(ValueError, "partial replay"):

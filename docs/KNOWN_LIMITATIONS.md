@@ -1,5 +1,18 @@
 # Known limitations
 
+## Experimental TLA-ts comparison, 2026-12-19
+
+TLA-ts 0.0.22's typed tier previously crashed on the asset lifecycle model
+([upstream #2114](https://github.com/aidenybai/tla-ts/issues/2114)).
+The fixed-source comparison pins commit `9f854231847081260d692e3e407ce68eb5159cdd`;
+the upstream package still identifies as 0.0.22. Both an explicit set limit
+and the CLI state dump disable typed search, so that ordinary dump cannot
+prove typed reachability. The research runner uses local observation hooks
+and checks tier acceptance, with full state evidence separate from timings.
+See [the experiment](../research/verification/asset-lifecycle/README.md).
+This is not a production dependency or proof of adapter behavior; the new
+comparison is unverified until its exact-source hosted job passes.
+
 ## Declared uploads and the claim bridge, 2026-11-16 (ADR-0440, L5b)
 
 - **An unknown outcome that in fact rolled back holds its session's lease.**

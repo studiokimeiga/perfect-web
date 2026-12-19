@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Install only into a disposable directory. No package scripts or repo manifests.
+# Build only in a disposable directory, with no production dependency changes.
 set -euo pipefail
 cd "$(dirname "$0")"
+experiment="$PWD"
 tools=$(mktemp -d)
 trap 'rm -rf "$tools"' EXIT
 
@@ -17,25 +18,41 @@ if [[ $(openssl dgst -sha256 -r "$tools/tla2tools.jar" | cut -d' ' -f1) != "$dig
     exit 1
 fi
 
-# Recreate the pinned npm dependency tree, including the @typescript/old alias.
-package() {
-    local directory="$tools/node_modules/$1"
-    fetch "https://registry.npmjs.org/$2" "$tools/package.tgz"
-    test "$(openssl dgst -sha512 -binary "$tools/package.tgz" | openssl base64 -A)" = "$3" || {
-        echo "Unexpected package digest for $1" >&2
-        exit 1
-    }
-    mkdir -p "$directory"
-    tar -xzf "$tools/package.tgz" --strip-components=1 -C "$directory"
-}
-
-package tla tla/-/tla-0.0.22.tgz \
-    'uQfnqeSJRuQrx47RytYnSRiyPpDk0AaV0y92c1+YB8H1eFX+PufhAMy5bCsnuogHrEtKE10LThpQFSq4l+pRKg=='
-package @typescript/typescript6 @typescript/typescript6/-/typescript6-6.0.2.tgz \
-    'mbCddXd+jm7hfx7w2YU64/Av4/NqqeG3GoRZgxPcgoTxYjhrcfJRw9ULch71SS4G+Q3bOXFhRvPqjguN0Hyp5w=='
-package @typescript/old typescript/-/typescript-6.0.3.tgz \
-    'y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=='
-
+# Latest upstream GitHub release on 2026-12-19 was still tla@0.0.22.
+# Fetch the full immutable commit that closes #2114, including the lockfile.
+revision=9f854231847081260d692e3e407ce68eb5159cdd
+src="$tools/tla-ts"
+git init -q "$src"
+git -C "$src" -c fetch.fsckObjects=true fetch --depth=1 \
+    https://github.com/aidenybai/tla-ts.git "$revision"
+git -C "$src" checkout --detach FETCH_HEAD
+test "$(git -C "$src" rev-parse HEAD)" = "$revision"
+git -C "$src" fsck --full
+test -z "$(git -C "$src" status --porcelain)"
+echo "TLA-ts source $revision"
+openssl dgst -sha256 "$src/pnpm-lock.yaml" "$experiment/instrument_typed.py"
 java -version
 node --version
-python3 compare.py "$tools/tla2tools.jar" "$tools/node_modules/tla/dist/cli.js" "$@"
+pnpm --version
+bun --version
+test "$(node --version)" = v26.15.1
+test "$(pnpm --version)" = 10.12.1
+test "$(bun --version)" = 1.5.0
+uname -a
+
+# Verify the locked dependency graph and tarball integrity via pnpm; do not
+# execute arbitrary dependency lifecycle scripts. The explicit build is the
+# command from the pinned upstream package.json.
+(
+    cd "$src"
+    pnpm install --frozen-lockfile --ignore-scripts --verify-store-integrity
+    git diff --exit-code
+    python3 "$experiment/instrument_typed.py" "$src"
+    git diff --check
+    git diff --stat
+    pnpm --filter tla run build
+    test -f packages/tla-ts/dist/cli.js
+    openssl dgst -sha256 packages/tla-ts/dist/cli.js
+)
+
+python3 compare.py "$tools/tla2tools.jar" "$src/packages/tla-ts/dist/cli.js" "$@"

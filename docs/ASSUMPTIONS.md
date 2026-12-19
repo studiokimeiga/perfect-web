@@ -13,6 +13,18 @@ Status values: `open` · `validated` · `invalidated` · `superseded`
 
 ---
 
+## Experimental TLA-ts typed search agrees with TLC, 2026-12-19
+
+**Status:** `open`. The fixed source of TLA-ts may shorten local feedback
+on the bounded asset lifecycle model, but the upstream regression is not
+evidence of agreement on that model. Require accepted typed and ordinary
+searches, complete equal reachable state sets against TLC, matching replay,
+and independently validated fault traces. Retain TLC as reference and report
+separate no-dump wall times; do not claim general equivalence or close G3.
+See [the experiment](../research/verification/asset-lifecycle/README.md).
+If the typed result is declined or differs, the comparison fails rather
+than silently substituting ordinary-engine evidence.
+
 ## A server test holds at most twelve PostgreSQL connections, 2026-11-16
 
 **Status:** `open`. `tests::pg_places` (NEXT after L3, item 10) admits as
