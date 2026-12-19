@@ -97,15 +97,53 @@ zero queued, depth 19; normalized state SHA-256
 The three original traces contained 31 states total. The original timings
 included the healthy dump, so do not compare them directly with the new timed pass.
 
-The fixed-source build and new runner are pending hosted verification at
-the time of this change. The local executor failed to start; neither
-`just preflight` nor the Python tests or checker runs were executed locally.
-No new result or speedup is claimed until the exact head's workflow completes.
+### Executed fixed-source comparison (2026-12-19)
+
+[Hosted comparison](https://github.com/studiokimeiga/perfect-web/actions/runs/50509913105/job/155851683314)
+passed at [`75203da`](https://github.com/studiokimeiga/perfect-web/commit/75203da26c03262653ec9cac21e6202f86cef92d)
+against base `851e1773` (test merge `1beefe4`). Java 17.0.21.1, Node
+26.15.1, pnpm 10.12.1, Bun 1.5.0, Ubuntu 24.04.5. All nine runner tests
+and 15 checker invocations passed their respective evidence checks.
+
+| Case | Result in all three | TLC (s) | Ordinary (s) | Typed (s) |
+| --- | --- | ---: | ---: | ---: |
+| Healthy | 1,734 generated, 545 distinct, 0 queued, depth 19; all states match | 0.905 | 0.160 | 0.152 |
+| Replay | `ReplayIncomplete`, all 16 trace states match, six fixture checkpoints and retry | 1.024 | 0.140 | 0.160 |
+| ByHash | `LiveBytes`, all 10 trace states match | 0.388 | 0.150 | 0.160 |
+| MissSlot | `RegistryExact`, all 5 trace states match | 0.363 | 0.138 | 0.159 |
+
+Each candidate's complete normalized state set matched TLC, SHA-256
+`44b2556bf11c584b5b6622fba83e7b1477f64b2aef53f5de01ac2c86fc867df5`,
+including all 11 fields of every state. The typed marker was accepted for
+all four timed invocations and the separate healthy evidence invocation.
+The ordinary marker was also accepted on every ordinary invocation.
+The three counterexample paths agree field by field (31 states total).
+The measurements are one wall-time sample each, not repeatability or
+general speed claims; there is little typed-tier advantage over the ordinary
+tier on this small model. The observation-only source patch and separate
+capture pass remain limitations, as described above.
+
+Build evidence in the same job: lockfile SHA-256
+`39768e0d44a294b7e4e46bc6289a3ab8c960952a3d69b5b379e84c9f8e1af57b`;
+instrumented check.ts
+`521ca799d77287e11a8822a19e1e22cabb497c9746d89d675ed5cb5ea5a3d67d`,
+typed-tier.ts
+`8e7a1d854eef44b21f66d2a378c7073fcb5cfaf4d839596e199168d881136fd9`,
+CLI entry file
+`45a2f109bc8ecec863e1f6f8e8a010cf2536dd6a431911d9714cc909d5c454b6`.
+These hashes describe this run, not promised bit-for-bit future builds.
+
 The [first hosted follow-up](https://github.com/studiokimeiga/perfect-web/actions/runs/50509775530/job/155851263198)
-passed all nine parser/evidence tests; the build stopped before checker execution
+passed all nine parser/evidence tests but stopped before checker execution
 because the version probe ran from Pleris's root, where pnpm selected 10.15.1.
-Probe the actual pinned upstream checkout with automatic package-manager switching
-turned off. The failed run provides no checker timings or coverage evidence.
+The correction probes the actual pinned upstream checkout with automatic
+package-manager switching off. No checker timings or coverage from that failed
+run count as evidence.
+
+The local executor failed to start, so neither `just preflight` nor the
+tests were executed locally. The above is hosted evidence from the exact
+commit named, not proof of the implementation adapters, other repository
+checks or unrestricted state spaces.
 
 ## What the model covers
 
