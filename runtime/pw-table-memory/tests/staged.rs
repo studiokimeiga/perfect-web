@@ -998,6 +998,14 @@ fn allocated_ids_survive_delete_rollback_and_failed_prepare() {
         refused.prepare(),
         Err(Error::Input(why)) if why.contains("references a missing")
     ));
-    assert_eq!(db.transaction(|tx| tx.allocate_id()), Ok(5));
+    assert_eq!(db.read(OF_AUTHOR, &[json!("cy")]), Ok(json!([])));
+    let mut dropped = db.begin().assert_ok("before prepare");
+    assert_eq!(dropped.allocate_id(), Ok(5));
+    drop(dropped);
+
+    let mut only = db.begin().assert_ok("reservation only");
+    assert_eq!(only.allocate_id(), Ok(6));
+    let committed = only.commit().assert_ok("no row changes");
+    assert!(committed.written.is_empty());
     assert_eq!(seeded(10).transaction(|tx| tx.allocate_id()), Ok(1));
 }

@@ -631,7 +631,8 @@ impl MemoryTables {
     }
 
     /// A serializable transaction in this memory database. A failed command,
-    /// unique violation, missing reference or user error publishes nothing.
+    /// unique violation, missing reference or user error publishes no rows.
+    /// Any IDs already issued remain spent.
     pub fn transaction<T>(
         &self,
         action: impl FnOnce(&mut Command) -> Result<T, Error>,
@@ -673,14 +674,11 @@ impl Command {
     /// back. The counter lives as long as this in-memory database (L7 G1).
     pub fn allocate_id(&mut self) -> Result<i64, Error> {
         self.inner.counted();
-        let mut working = self.inner.working_of(self.id)?;
+        let mut working = self.inner.active_command(self.id)?;
         let Working { last_id, open, .. } = &mut *working;
         let open = open.as_mut().ok_or(Error::Ended)?;
         if self.ended || open.prepared {
             return Err(Error::Ended);
-        }
-        if let Some(error) = &open.refused {
-            return Err(error.clone());
         }
         let Some(id) = last_id.checked_add(1) else {
             let error = Error::Input("ID space exhausted".into());
@@ -1175,15 +1173,25 @@ impl Inner {
         }
     }
 
+    /// A terminal refusal prevents further row operations and reservations.
+    /// Ordinary write conflicts remain recoverable inside the command.
+    fn active_command(&self, id: u64) -> Result<WorkingLease<'_>, Error> {
+        let working = self.working_of(id)?;
+        if let Some(error) = &working.open.as_ref().ok_or(Error::Ended)?.refused {
+            return Err(error.clone());
+        }
+        Ok(working)
+    }
+
     fn command_read(&self, id: u64, import: &str, args: &[Value]) -> Result<Value, Error> {
         self.counted();
-        let working = self.working_of(id)?;
+        let working = self.active_command(id)?;
         read(&self.shape, &working.tables, import, args)
     }
 
     fn command_write(&self, id: u64, import: &str, args: &[Value]) -> Result<(), Error> {
         self.counted();
-        let mut working = self.working_of(id)?;
+        let mut working = self.active_command(id)?;
         let Working { tables, open, .. } = &mut *working;
         let open = open.as_mut().ok_or(Error::Ended)?;
         if open.prepared {

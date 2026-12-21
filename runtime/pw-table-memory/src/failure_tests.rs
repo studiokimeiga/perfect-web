@@ -490,9 +490,12 @@ fn issuing_the_last_id_never_wraps_or_commits_a_refused_command() {
     db.inner.lock_working().unwrap().last_id = i64::MAX - 1;
     let mut tx = db.begin().unwrap();
     assert_eq!(tx.allocate_id(), Ok(i64::MAX));
-    tx.write(INSERT, &[json!({"id": 1})]).unwrap();
+    assert_eq!(tx.write(INSERT, &[json!({"id": 1})]), Ok(()));
     let exhausted = Error::Input("ID space exhausted".into());
     assert_eq!(tx.allocate_id(), Err(exhausted.clone()));
+    assert_eq!(tx.read(GET, &[json!(1)]), Err(exhausted.clone()));
+    let write = tx.write(INSERT, &[json!({"id": 2})]);
+    assert_eq!(write, Err(exhausted.clone()));
     assert_eq!(tx.commit().err(), Some(exhausted.clone()));
     assert_eq!(db.read(GET, &[json!(1)]), Ok(Value::Null));
     assert_eq!(db.transaction(|tx| tx.allocate_id()), Err(exhausted));

@@ -173,7 +173,8 @@ pub const ATTEMPTS: u32 = 4;
 #[derive(Debug, Clone)]
 pub struct Options {
     pub isolation: Isolation,
-    /// Connections for commands and single reads, at most.
+    /// Connections for commands and single reads, at most. ID reservations
+    /// use one additional connection, opened only on first use.
     pub connections: usize,
     /// How long a single read or a command waits for a connection.
     pub wait: Duration,
@@ -703,7 +704,8 @@ impl PgTables {
     /// run again from its beginning where the database refuses it as it
     /// could not serialize it (PostgreSQL's advice, 13.2.3), [`ATTEMPTS`]
     /// times at most. A refused write, a missing reference, or `action`'s own
-    /// error keeps nothing and is answered as it is. (The host runs a
+    /// error keeps no application changes. Already issued IDs remain spent
+    /// on refusal and retry. (The host runs a
     /// compiled command once per interaction, and answers its refused commit
     /// refused: its client's retry is answered once by the interaction's
     /// record, ADR-0246 and ADR-0325.)

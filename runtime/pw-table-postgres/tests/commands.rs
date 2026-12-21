@@ -448,9 +448,11 @@ fn a_transaction_runs_again_where_the_database_could_not_serialize_it() {
     let two = another_host(&scratch, Options::default());
     seed_owners(&one, &["a"]);
     let mut attempts = 0;
+    let mut issued = Vec::new();
     let answer = one.transaction(|tx| {
         attempts += 1;
         let seen = tx.read(&owner("all"), &[])?;
+        issued.push(tx.allocate_id()?);
         if attempts == 1 {
             // Another host commits a row this read did not see, and reads
             // what this command is about to write.
@@ -464,6 +466,7 @@ fn a_transaction_runs_again_where_the_database_could_not_serialize_it() {
     });
     assert_eq!(attempts, 2, "{answer:?}");
     assert_eq!(answer, Ok(2), "the second attempt read the other's commit");
+    assert_eq!(issued, [1, 2], "the failed attempt spent its ID");
     assert_eq!(count_owners(&one), 3);
 }
 
@@ -956,8 +959,9 @@ fn two_hosts_reserve_disjoint_ids_even_when_both_commands_roll_back() {
     let a = open_things(&scratch);
     let b = open_things(&scratch);
     let reserve = |db: &PgTables| {
+        let opened = db.begin();
         start.wait();
-        let mut tx = db.begin().assert_ok("command");
+        let mut tx = opened.assert_ok("command");
         (0..16)
             .map(|_| tx.allocate_id().assert_ok("concurrent reservation"))
             .collect::<Vec<_>>()
@@ -970,11 +974,44 @@ fn two_hosts_reserve_disjoint_ids_even_when_both_commands_roll_back() {
     });
     ids.sort_unstable();
     assert_eq!(ids, (1..=32).collect::<Vec<_>>());
-    assert_eq!(a.transaction(|tx| tx.allocate_id()), Ok(33));
+    let mut only = a.begin().assert_ok("reservation only");
+    assert_eq!(only.allocate_id(), Ok(33));
+    let committed = only.commit().assert_ok("no row changes");
+    assert!(committed.written.is_empty());
+    assert!(committed.outbox.is_empty());
     assert!(scratch.texts("SELECT id::text FROM pw_outbox").is_empty());
     let separate = Scratch::new(&url, "id_other");
     let fresh = open_things(&separate);
     assert_eq!(fresh.transaction(|tx| tx.allocate_id()), Ok(1));
+}
+
+/// UPDATE can return a candidate that the database rejects at COMMIT.
+#[test]
+fn a_refused_reservation_commit_releases_no_id_to_the_caller() {
+    let Some(url) = database() else { return };
+    let scratch = Scratch::new(&url, "id_refusal");
+    let db = open_things(&scratch);
+    scratch
+        .sql(
+            "CREATE FUNCTION refuse_id() RETURNS trigger LANGUAGE plpgsql AS $$ \
+             BEGIN RAISE EXCEPTION 'refused ID commit'; END $$; \
+             CREATE CONSTRAINT TRIGGER refuse_id AFTER UPDATE ON pw_issued_ids \
+             DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_id();",
+        )
+        .assert_ok("force a failure after UPDATE");
+    let mut tx = db.begin().assert_ok("command");
+    tx.write(&owner("insert"), &[owner_row("before")])
+        .assert_ok("staged a row");
+    let error = tx.allocate_id().assert_err("reservation failed at commit");
+    assert!(matches!(&error, Error::Database(why) if why.contains("refused ID commit")));
+    assert_eq!(tx.commit().err(), Some(error));
+    assert_eq!(count_owners(&db), 0);
+    let last = scratch.texts("SELECT last_id::text FROM pw_issued_ids");
+    assert_eq!(last, ["0"]);
+    scratch
+        .sql("DROP TRIGGER refuse_id ON pw_issued_ids")
+        .assert_ok("allow reservations");
+    assert_eq!(db.transaction(|tx| tx.allocate_id()), Ok(1));
 }
 
 #[test]
@@ -991,6 +1028,9 @@ fn exhausted_or_missing_allocator_refuses_the_whole_command() {
     assert_eq!(tx.allocate_id(), Ok(i64::MAX));
     let exhausted = Error::Input("ID space exhausted".into());
     assert_eq!(tx.allocate_id(), Err(exhausted.clone()));
+    assert_eq!(tx.read(&owner("all"), &[]), Err(exhausted.clone()));
+    let write = tx.write(&owner("insert"), &[owner_row("after")]);
+    assert_eq!(write, Err(exhausted.clone()));
     assert_eq!(tx.commit().err(), Some(exhausted.clone()));
     assert_eq!(count_owners(&db), 0);
     assert_eq!(db.transaction(|tx| tx.allocate_id()), Err(exhausted));
