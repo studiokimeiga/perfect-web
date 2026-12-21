@@ -270,7 +270,7 @@ fn main() -> Result<()> {
         );
     }
 
-    println!("wasmtime crate: 48.0.8");
+    println!("wasmtime crate: 48.0.12");
     println!();
 
     let mut any_failed = false;
