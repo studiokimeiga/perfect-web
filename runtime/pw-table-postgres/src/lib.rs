@@ -1008,6 +1008,21 @@ impl Inner {
         Ok(conn)
     }
 
+    fn command_allocate_id(&self, state: &Mutex<Open>) -> Result<i64, Error> {
+        let mut open = state.lock().map_err(|_| Error::StoragePoisoned)?;
+        if open.prepared || open.ended {
+            return Err(Error::Ended);
+        }
+        if let Some(error) = &open.failed {
+            return Err(error.clone());
+        }
+        let result = self.reserve_id();
+        if let Err(error) = &result {
+            open.failed = Some(error.clone());
+        }
+        result
+    }
+
     fn command_read(
         &self,
         state: &Mutex<Open>,
@@ -1578,18 +1593,7 @@ impl Command {
     /// remains spent on rollback or retry. It says nothing about the order
     /// in which application rows will commit.
     pub fn allocate_id(&mut self) -> Result<i64, Error> {
-        let mut open = self.state.lock().map_err(|_| Error::StoragePoisoned)?;
-        if open.prepared || open.ended {
-            return Err(Error::Ended);
-        }
-        if let Some(error) = &open.failed {
-            return Err(error.clone());
-        }
-        let result = self.inner.reserve_id();
-        if let Err(error) = &result {
-            open.failed = Some(error.clone());
-        }
-        result
+        self.inner.command_allocate_id(&self.state)
     }
 
     /// **Whether a statement of this command failed as the database could not
@@ -1654,6 +1658,11 @@ impl Command {
                             .map_err(|error| format!("`{bound}`: {error:?}"))
                     }),
                 ),
+                Access::AllocateId { .. } => table_write_host::allocate_id(move || {
+                    inner
+                        .command_allocate_id(&state)
+                        .map_err(|error| format!("`{bound}`: {error:?}"))
+                }),
                 Access::Write(write) => table_write_host::host_fn(
                     write,
                     Arc::new(move |args: &[Value]| {

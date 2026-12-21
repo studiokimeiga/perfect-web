@@ -898,3 +898,86 @@ fn a_public_table_refers_where_the_host_reads_it_as_a_table_no_one_owns() {
     );
     assert!(manifest.is_ok(), "{manifest:?}");
 }
+
+#[test]
+fn only_the_current_owner_can_reserve_and_only_during_the_command() {
+    let program = allocation_program();
+    let tables = MemoryTables::new(program.tables.clone()).assert_ok("tables");
+    let component = program.component("reserve");
+    let grant = component.granted();
+    let tx = tables.begin().assert_ok("first command");
+    let callbacks = tx.host_fns(&component.contract, &grant).assert_ok("gate");
+    let reserve = &callbacks["pw:tables/posts#allocate-id"];
+    assert!(reserve(&[handle(ALICE)]).is_err());
+    let prepared = tx.prepare().assert_ok("prepared");
+    assert!(reserve(&[]).is_err());
+    drop(prepared);
+    assert!(reserve(&[]).is_err());
+    for caller in [
+        Caller::Nobody,
+        as_user(BOB),
+        Caller::IdentityTransition {
+            previous_guest: ALICE.into(),
+            current: BOB.into(),
+        },
+    ] {
+        assert!(command_as(&program, &tables, "reserve", &caller, ALICE, &[]).is_err());
+    }
+    assert_eq!(
+        command(&program, &tables, "reserve", ALICE, &[]),
+        Ok(vec![Val::S64(1)])
+    );
+    assert_eq!(
+        command(&program, &tables, "reserve", BOB, &[]),
+        Ok(vec![Val::S64(2)])
+    );
+}
+
+#[test]
+fn allocation_needs_its_own_grant_and_exact_command_import() {
+    let program = allocation_program();
+    let component = program.component("reserve");
+    let contract = &component.contract;
+    let granted = component.granted();
+    let manifest = &program.manifest;
+    let key = "pw:tables/posts#allocate-id";
+    let denied = |c: &pw_host::ComponentContract| manifest.admit_command(c, &granted).is_err();
+    let admission = manifest.admit_command(contract, &granted).assert_ok("gate");
+    assert!(admission.contains_key(key));
+    assert!(manifest.admit_reads(contract, &granted).is_err());
+    assert!(manifest.admit_command(contract, &Default::default()).is_err());
+    assert!(pw_host::tables::gate_links(contract, &granted, None, true).is_err());
+    let mut forged = contract.clone();
+    let import = forged
+        .imports
+        .iter_mut()
+        .find(|i| i.key() == key)
+        .expect("ID import");
+    assert_eq!(import.capability, "database.allocate<Posts>");
+    import.capability = "database.write<Posts>".into();
+    assert!(denied(&forged));
+    let mut query = contract.clone();
+    query.exports[0].kind = "query".into();
+    assert!(denied(&query));
+    let mut duplicate = contract.clone();
+    let import = duplicate
+        .imports
+        .iter()
+        .find(|i| i.key() == key)
+        .expect("ID import");
+    duplicate.imports.push(import.clone());
+    assert!(denied(&duplicate));
+    let mut missing = contract.clone();
+    missing
+        .required_capabilities
+        .retain(|c| c.name() != "database.allocate<Posts>");
+    assert!(denied(&missing));
+    let mut manifest = program.tables.clone();
+    manifest.tables[0].public = false;
+    let encoded = serde_json::to_string(&manifest).expect("manifest");
+    assert!(pw_host::tables::Manifest::from_json(&encoded).is_err());
+    manifest.tables[0].public = true;
+    manifest.tables[0].shared_sequence = false;
+    let stale = MemoryTables::new(manifest).assert_ok("no opt-in");
+    assert!(stale.host_tables().admit_command(contract, &granted).is_err());
+}

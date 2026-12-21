@@ -247,7 +247,7 @@ pub const STMT_CLAUSE_KEYWORDS: &[&str] =
 /// or `row.word`, or a binding `unique` alone on its line, is not a clause.
 const NAMED_HEADS: &[&str] = &[
     "layout", "set", "sets", "row", "order", "index", "unique", "refers", "window", "asset",
-    "migrate",
+    "sequence", "migrate",
 ];
 
 /// **A table's ownership clauses** (track `row-ownership`, ADR-0384 H1):
@@ -314,6 +314,7 @@ pub const POLICY_KEYWORDS: &[&str] = &[
     "refers",
     "window",
     "asset",
+    "sequence",
     "bounded",
     "migrate",
     // Track `row-ownership` (ADR-0384, H1): whose a table's rows are, `owned

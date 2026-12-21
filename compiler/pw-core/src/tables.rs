@@ -214,6 +214,8 @@ pub struct Generated {
 /// What it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Wrote {
+    /// A reservation is separate from the table's row primitives.
+    AllocateId,
     /// A read or a write, bound to `primitive`, by `by`: the key's fields, a
     /// prefix's, an index's; none for `all`, `insert` and `put`.
     Function {
@@ -358,6 +360,8 @@ pub struct Table {
     /// **Written by any reader's command, on purpose** (L2, ADR-0395's
     /// ruling 5): `written by anyone`, a table no one owns (PW6920).
     pub written: Option<Clause<()>>,
+    /// Opt in to observing this deployment's shared sequence.
+    pub sequence: Option<Span>,
     /// Each clause whose value is not one its grammar reads, and why.
     pub unread: Vec<(Span, String)>,
 }
@@ -582,6 +586,7 @@ fn read(id: DeclId, d: &Decl) -> Table {
         public: d.visibility.as_deref() == Some("public"),
         word: d.visibility.clone().filter(|v| v != "public"),
         written: None,
+        sequence: None,
         unread: Vec::new(),
     };
     for p in &d.policies {
@@ -592,6 +597,10 @@ fn read(id: DeclId, d: &Decl) -> Table {
             span: span.clone(),
         };
         let fault = match p.name.as_str() {
+            "sequence" if v == "shared" => {
+                t.sequence = Some(span.clone());
+                None
+            }
             "row" => match is_name(v) {
                 true => {
                     t.row = Some(clause(v.to_string()));
@@ -1376,28 +1385,38 @@ fn function(table: &str, p: &Planned) -> Decl {
         true => "database.write",
         false => "database.read",
     };
+    host_function(table, &p.name, &p.params, &p.ret, &p.span, effect)
+}
+
+fn host_function(
+    table: &str,
+    name: &str,
+    params: &[(String, DeclaredType)],
+    ret: &DeclaredType,
+    span: &Span,
+    effect: &str,
+) -> Decl {
     Decl {
-        name: p.name.clone(),
-        name_span: p.span.clone(),
+        name: name.to_string(),
+        name_span: span.clone(),
         kind: DeclKind::Fn,
-        params: p
-            .params
+        params: params
             .iter()
             .map(|(n, t)| Param {
                 name: n.clone(),
                 ty: Some(t.clone()),
-                span: p.span.clone(),
+                span: span.clone(),
             })
             .collect(),
-        ret: Some(p.ret.clone()),
+        ret: Some(ret.clone()),
         variants: None,
         fields: None,
         policies: vec![Policy {
             name: "host".to_string(),
-            value: format!("\"{}\"", import_of(table, &p.name)),
+            value: format!("\"{}\"", import_of(table, name)),
             roots: Vec::new(),
             keys: Vec::new(),
-            span: p.span.clone(),
+            span: span.clone(),
         }],
         imports: Vec::new(),
         visibility: None,
@@ -1408,7 +1427,7 @@ fn function(table: &str, p: &Planned) -> Decl {
             path: effect.to_string(),
             written: format!("{effect}<{table}>"),
             args: vec![table.to_string()],
-            span: p.span.clone(),
+            span: span.clone(),
         }]),
         body: None,
         terms: None,
@@ -1489,6 +1508,21 @@ pub fn generate(hir: &mut Hir) {
                 by: p.by.clone(),
             },
         ));
+    }
+    if let (Some(span), Some(owner)) = (&t.sequence, t.owner_field())
+        && t.public
+        && let Some((_, ty)) = fields.iter().find(|(name, _)| name == owner)
+    {
+        let handle = DeclaredType::new("capability.User", vec![ty.clone()]);
+        let decl = host_function(
+            &t.name,
+            "allocate_id",
+            &[(owner.to_string(), handle)],
+            &DeclaredType::new("Int", Vec::new()),
+            span,
+            "database.allocate",
+        );
+        wrote.push((decl, span.clone(), Wrote::AllocateId));
     }
     for (decl, span, what) in wrote {
         let id = DeclId(hir.decls.alloc(decl, span));
@@ -1663,8 +1697,11 @@ fn distinct_imports(hirs: &[&Hir], unit: usize, t: &Table) -> Vec<Diagnostic> {
     }
     let hir = hirs[unit];
     let mut seen = BTreeMap::new();
-    for (id, _, _) in functions_of(hir, t.decl) {
+    for (&id, generated) in &hir.generated {
         let d = hir.decl(id);
+        if generated.table != t.decl || d.kind != DeclKind::Fn {
+            continue;
+        }
         let import = import_of(&t.name, &d.name);
         if let Some((first, span)) =
             seen.insert(import.clone(), (d.name.clone(), d.name_span.clone()))
@@ -1848,6 +1885,27 @@ fn shape(
             Vec::new(),
             "write the clause as its grammar reads it".to_string(),
         ));
+    }
+    if let Some(span) = &t.sequence {
+        if !t.public || t.owner.is_none() {
+            out.push(malformed(
+                "`sequence shared` requires a public owned table".to_string(),
+                span.clone(),
+                Vec::new(),
+                "remove the sequence or declare it on a public table with an owner".to_string(),
+            ));
+        }
+        if every(hirs)
+            .iter()
+            .any(|(u, other)| *u != unit && other.sequence.is_some())
+        {
+            out.push(malformed(
+                "more than one table declares the deployment's shared sequence".to_string(),
+                span.clone(),
+                Vec::new(),
+                "choose one public owned table to issue IDs".to_string(),
+            ));
+        }
     }
     if t.name != module || second {
         out.push(malformed(
@@ -2874,7 +2932,10 @@ fn bindings(hirs: &[&Hir], unit: usize, ws: &Workspace) -> Vec<Diagnostic> {
             continue;
         }
         for e in d.declared_effects.iter().flatten() {
-            if !matches!(e.path.as_str(), "database.read" | "database.write") {
+            if !matches!(
+                e.path.as_str(),
+                "database.read" | "database.write" | "database.allocate"
+            ) {
                 continue;
             }
             let Some(table) = e.args.first() else {
@@ -2892,6 +2953,7 @@ fn bindings(hirs: &[&Hir], unit: usize, ws: &Workspace) -> Vec<Diagnostic> {
                     d.name,
                     match e.path.as_str() {
                         "database.write" => "writes",
+                        "database.allocate" => "allocates IDs for",
                         _ => "reads",
                     }
                 ),
@@ -2914,6 +2976,7 @@ fn bindings(hirs: &[&Hir], unit: usize, ws: &Workspace) -> Vec<Diagnostic> {
 /// **Is `member` shaped as a table's read or write?**
 fn read_shaped(member: &str) -> bool {
     member == "all"
+        || member == "allocate_id"
         || member.starts_with("get")
         || member.starts_with("of_")
         || member.starts_with("by_")
@@ -3003,7 +3066,10 @@ pub fn undeclared(
         .map(|hir| {
             hir.generated
                 .iter()
-                .filter(|(_, g)| g.table == t.decl && matches!(g.what, Wrote::Function { .. }))
+                .filter(|(_, g)| {
+                    g.table == t.decl
+                        && matches!(g.what, Wrote::Function { .. } | Wrote::AllocateId)
+                })
                 .map(|(id, _)| format!("`{}`", hir.decl(*id).name))
                 .collect()
         })
@@ -3294,7 +3360,8 @@ pub fn functions_of(hir: &Hir, table: DeclId) -> Vec<(DeclId, Primitive, Vec<Str
         .filter(|(_, g)| g.table == table)
         .filter_map(|(id, g)| match &g.what {
             Wrote::Function { primitive, by } => Some((*id, *primitive, by.clone())),
-            Wrote::Tuple { .. }
+            Wrote::AllocateId
+            | Wrote::Tuple { .. }
             | Wrote::Counted { .. }
             | Wrote::Range { .. }
             | Wrote::RangeCounted { .. }
@@ -4307,6 +4374,8 @@ pub struct TableJson {
     /// their owner's.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub public: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shared_sequence: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub windows: Vec<WindowClause>,
     pub functions: Vec<FunctionJson>,
@@ -4440,6 +4509,7 @@ pub fn tables_json(
                 shares: t.sharers().to_vec(),
                 private: t.private_fields().to_vec(),
                 public: t.public,
+                shared_sequence: t.sequence.is_some(),
                 windows: t.windows.iter().map(|w| w.value.clone()).collect(),
                 functions,
             }

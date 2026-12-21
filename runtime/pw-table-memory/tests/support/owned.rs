@@ -519,3 +519,47 @@ fn every_note(tables: &MemoryTables) -> Vec<(String, String)> {
     out
 }
 
+/// Both adapters run this command as a real compiled component.
+#[allow(dead_code)]
+fn allocation_program() -> Program {
+    let posts = r#"module Posts
+
+import capability.{ UserId }
+
+type Post = Post { author: UserId, id: Int }
+
+public table Posts
+    row      Post
+    key      author, id
+    owned    by author
+    sequence shared
+"#;
+    let source = r#"module PostData
+
+import Posts
+
+source PostData
+    holds        Posts
+    transactions serializable
+    reads        strong
+    changes      none
+    sets         one_call
+"#;
+    let app = r#"module owned.app
+
+import context.{ current_user }
+import Posts
+
+command reserve() -> Int
+    requires    Anyone
+    transaction serializable
+{
+    Posts.allocate_id(current_user())
+}
+"#;
+    built_from(&[
+        ("Posts.pw", posts),
+        ("PostData.pw", source),
+        ("app.pw", app),
+    ])
+}

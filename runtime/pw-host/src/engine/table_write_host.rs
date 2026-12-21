@@ -27,6 +27,17 @@ use crate::tables::Write;
 /// `Err` where it failed, which fails the command.
 pub type TableWrite = Arc<dyn Fn(&[Value]) -> Result<Option<Value>, String> + Send + Sync>;
 
+/// The engine has verified and removed the caller's handle. No guest
+/// argument can select an ID, a table, or a different counter.
+pub fn allocate_id(reserve: impl Fn() -> Result<i64, String> + Send + Sync + 'static) -> HostFn {
+    Arc::new(move |args| {
+        if !args.is_empty() {
+            return Err("allocation takes no adapter arguments".into());
+        }
+        Ok(vec![super::Val::S64(reserve()?)])
+    })
+}
+
 /// Compose a previously admitted write with strict argument and answer
 /// conversion. It does not authorize the key: the gate selects the write,
 /// and `call_with_tables` links it only through the gate, into a command.

@@ -70,6 +70,7 @@ fn manifest() -> TablesJson {
             shares: Vec::new(),
             private: Vec::new(),
             public: false,
+            shared_sequence: false,
             schema: table,
             module: "Likes".into(),
             interface: "pw:tables/likes".into(),

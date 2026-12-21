@@ -81,6 +81,8 @@ struct Table {
     /// writes are their owner's.
     #[serde(default)]
     public: bool,
+    #[serde(default)]
+    shared_sequence: bool,
     /// Each `refers <field> to <Table>`: a foreign key its database holds
     /// across every row of both tables, whoever owns them.
     #[serde(default)]
@@ -582,6 +584,12 @@ impl Write {
 /// **A table function the gate admits**: a read, or a write.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Access {
+    /// A command reservation has no row selector, undo record or upload work.
+    AllocateId {
+        import: String,
+        table: String,
+        handle: Handle,
+    },
     Read(Read),
     Write(Write),
 }
@@ -589,6 +597,7 @@ pub enum Access {
 impl Access {
     pub fn import(&self) -> &str {
         match self {
+            Access::AllocateId { import, .. } => import,
             Access::Read(read) => &read.import,
             Access::Write(write) => &write.import,
         }
@@ -596,6 +605,7 @@ impl Access {
 
     pub fn table(&self) -> &str {
         match self {
+            Access::AllocateId { table, .. } => table,
             Access::Read(read) => &read.table,
             Access::Write(write) => &write.table,
         }
@@ -604,6 +614,7 @@ impl Access {
     /// An owned table's function's handle (track `row-ownership`).
     pub fn handle(&self) -> Option<&Handle> {
         match self {
+            Access::AllocateId { handle, .. } => Some(handle),
             Access::Read(read) => read.handle.as_ref(),
             Access::Write(write) => write.handle.as_ref(),
         }
@@ -1032,7 +1043,13 @@ impl Manifest {
     fn whole(&self) -> Result<(), String> {
         let mut imports = BTreeSet::new();
         let mut tables = BTreeSet::new();
+        if self.id_tables().nth(1).is_some() {
+            return Err("tables.json: multiple tables request the shared sequence".into());
+        }
         for table in &self.tables {
+            if table.shared_sequence && (!table.public || table.owner.is_none()) {
+                return Err("tables.json: a shared sequence requires a public owned table".into());
+            }
             if !tables.insert(wit_name(&table.name)) {
                 return Err(format!("tables.json repeats table identity {}", table.name));
             }
@@ -1100,6 +1117,9 @@ impl Manifest {
                         "tables.json: {name}.{} is imported at `{}`, outside `{import}`",
                         function.name, function.import
                     ));
+                }
+                if function.import.ends_with("#allocate-id") {
+                    return Err("tables.json: allocate-id cannot be a row function".into());
                 }
                 if !imports.insert(function.import.as_str()) {
                     return Err(format!("tables.json: `{import}` is two functions'"));
@@ -1223,6 +1243,18 @@ impl Manifest {
     /// or none.
     fn access(&self, import: &str) -> Option<Access> {
         self.tables.iter().find_map(|table| {
+            if table.shared_sequence
+                && import.strip_suffix("#allocate-id") == Some(table.interface.as_str())
+            {
+                return Some(Access::AllocateId {
+                    import: import.to_string(),
+                    table: table.name.clone(),
+                    handle: Handle {
+                        field: table.owner.clone()?,
+                        seen: None,
+                    },
+                });
+            }
             let function = table.functions.iter().find(|f| f.import == import)?;
             let by = function
                 .by
@@ -1271,6 +1303,14 @@ impl Manifest {
         })
     }
 
+    /// Only an opted-in public table can receive the separate allocation grant.
+    pub fn id_tables(&self) -> impl Iterator<Item = &str> {
+        self.tables
+            .iter()
+            .filter(|t| t.shared_sequence)
+            .map(|t| t.name.as_str())
+    }
+
     /// **Each table it declares, by name** (track `data-path`): what a host
     /// serving it grants a node, each table's read and write.
     pub fn names(&self) -> impl Iterator<Item = &str> {
@@ -1293,6 +1333,7 @@ impl Manifest {
             .into_iter()
             .map(|(key, access)| match access {
                 Access::Read(read) => Ok((key, read)),
+                Access::AllocateId { .. } => Err(format!("a query cannot allocate via `{key}`")),
                 Access::Write(write) => Err(format!(
                     "the table gate cannot bind `{}` into a query: it writes",
                     write.import
@@ -1337,6 +1378,16 @@ impl Manifest {
             let (operation, write) = match &access {
                 Access::Read(_) => ("read", false),
                 Access::Write(_) => ("write", true),
+                Access::AllocateId { .. } => {
+                    if !matches!(contract.exports.as_slice(), [e] if e.kind == "command")
+                        || admitted.contains_key(&key)
+                    {
+                        return Err(refused(
+                            "allocation needs one command and one import".into(),
+                        ));
+                    }
+                    ("allocate", true)
+                }
             };
             if write && !command {
                 return Err(refused(format!(

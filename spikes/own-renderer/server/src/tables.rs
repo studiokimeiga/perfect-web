@@ -178,6 +178,15 @@ pub(crate) fn declared_uploads(build: &std::path::Path) -> Result<Option<String>
     Ok((!declared.is_empty()).then_some(text))
 }
 
+/// Allocation authority is distinct from every row grant.
+pub(crate) fn allocation_grants(
+    manifest: &pw_host::tables::Manifest,
+) -> impl Iterator<Item = &'static str> + '_ {
+    manifest
+        .id_tables()
+        .map(|name| interned(format!("database.allocate<{name}>")))
+}
+
 /// **What a node is granted of each upload its tables are bound to**: the
 /// declaration's read and write, its claim's acquire and release, as a
 /// compiled upload import requires them (`pw_host::assets::Access`).
@@ -275,6 +284,7 @@ impl TablesLayer {
                     interned(format!("database.write<{table}>")),
                 ]
             })
+            .chain(allocation_grants(tables.host_tables()))
             .chain(upload_grants(tables.host_tables()))
             .collect();
         Ok(TablesLayer {

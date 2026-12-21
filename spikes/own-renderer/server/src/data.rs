@@ -693,6 +693,7 @@ pub(crate) fn held_to(sources: &[Declared], grants: &[&str], provided: &Provided
         .filter_map(|g| {
             g.strip_prefix("database.read<")
                 .or_else(|| g.strip_prefix("database.write<"))
+                .or_else(|| g.strip_prefix("database.allocate<"))
                 .and_then(|r| r.strip_suffix('>'))
         })
         .collect();

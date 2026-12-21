@@ -346,6 +346,7 @@ fn shapes_of(tables: &[TableSchema]) -> Result<Vec<TableShape>, Error> {
                 shares: Vec::new(),
                 private: Vec::new(),
                 public: false,
+                shared_sequence: false,
                 functions: Vec::new(),
             })
             .collect(),

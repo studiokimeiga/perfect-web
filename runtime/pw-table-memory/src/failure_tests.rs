@@ -48,6 +48,7 @@ fn database() -> Arc<MemoryTables> {
                 shares: Vec::new(),
                 private: Vec::new(),
                 public: false,
+                shared_sequence: false,
                 schema,
                 module: "Users".into(),
                 interface: "pw:tables/users".into(),

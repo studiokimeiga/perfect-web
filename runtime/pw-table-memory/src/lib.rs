@@ -673,20 +673,7 @@ impl Command {
     /// Reserve one ID for this database, even if the command later rolls
     /// back. The counter lives as long as this in-memory database (L7 G1).
     pub fn allocate_id(&mut self) -> Result<i64, Error> {
-        self.inner.counted();
-        let mut working = self.inner.active_command(self.id)?;
-        let Working { last_id, open, .. } = &mut *working;
-        let open = open.as_mut().ok_or(Error::Ended)?;
-        if self.ended || open.prepared {
-            return Err(Error::Ended);
-        }
-        let Some(id) = last_id.checked_add(1) else {
-            let error = Error::Input("ID space exhausted".into());
-            open.refused = Some(error.clone());
-            return Err(error);
-        };
-        *last_id = id;
-        Ok(id)
+        self.inner.command_allocate_id(self.id)
     }
 
     /// Read through a compiler-emitted import, as [`MemoryTables::read`]
@@ -740,6 +727,11 @@ impl Command {
                             .map_err(|error| format!("`{bound}`: {error:?}"))
                     }),
                 ),
+                Access::AllocateId { .. } => table_write_host::allocate_id(move || {
+                    inner
+                        .command_allocate_id(id)
+                        .map_err(|error| format!("`{bound}`: {error:?}"))
+                }),
                 Access::Write(write) => table_write_host::host_fn(
                     write,
                     Arc::new(
@@ -1181,6 +1173,20 @@ impl Inner {
             return Err(error.clone());
         }
         Ok(working)
+    }
+
+    fn command_allocate_id(&self, id: u64) -> Result<i64, Error> {
+        self.counted();
+        let mut working = self.active_command(id)?;
+        let Working { last_id, open, .. } = &mut *working;
+        let open = open.as_mut().filter(|o| !o.prepared).ok_or(Error::Ended)?;
+        let Some(id) = last_id.checked_add(1) else {
+            let error = Error::Input("ID space exhausted".into());
+            open.refused = Some(error.clone());
+            return Err(error);
+        };
+        *last_id = id;
+        Ok(id)
     }
 
     fn command_read(&self, id: u64, import: &str, args: &[Value]) -> Result<Value, Error> {

@@ -92,6 +92,13 @@ effect database.write<T> {
     capability database.write<T>
 }
 
+// One shared ID for an explicitly opted-in table. A reservation survives
+// the command's rollback and writes no application row (ADR-0440, G1).
+effect database.allocate<T> {
+    placement  origin
+    capability database.allocate<T>
+}
+
 // Opening a connection. Architect ruling, 2026-08-07:
 //
 // > `Database.connect` does not semantically perform `database.read<Database>`.
