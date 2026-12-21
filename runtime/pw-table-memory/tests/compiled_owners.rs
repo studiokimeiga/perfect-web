@@ -945,7 +945,11 @@ fn allocation_needs_its_own_grant_and_exact_command_import() {
     let admission = manifest.admit_command(contract, &granted).assert_ok("gate");
     assert!(admission.contains_key(key));
     assert!(manifest.admit_reads(contract, &granted).is_err());
-    assert!(manifest.admit_command(contract, &Default::default()).is_err());
+    assert!(
+        manifest
+            .admit_command(contract, &Default::default())
+            .is_err()
+    );
     assert!(pw_host::tables::gate_links(contract, &granted, None, true).is_err());
     let mut forged = contract.clone();
     let import = forged
@@ -979,5 +983,10 @@ fn allocation_needs_its_own_grant_and_exact_command_import() {
     manifest.tables[0].public = true;
     manifest.tables[0].shared_sequence = false;
     let stale = MemoryTables::new(manifest).assert_ok("no opt-in");
-    assert!(stale.host_tables().admit_command(contract, &granted).is_err());
+    assert!(
+        stale
+            .host_tables()
+            .admit_command(contract, &granted)
+            .is_err()
+    );
 }
