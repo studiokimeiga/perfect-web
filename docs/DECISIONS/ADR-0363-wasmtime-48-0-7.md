@@ -167,3 +167,40 @@ here, in this ADR's shape, rather than by a new ADR.
 - **Not claimed:** 49.x or 50.x; the spike's guests and `run.sh` (not run,
   as above); the macOS arm64 digest, GitHub's word alone until the next
   `just bootstrap` on the Mac.
+
+## Amended, 2026-12-19: Wasmtime 48.0.12 and serde_json 1.0.157
+
+Status: patch-level security decision, exact-head verification pending.
+The [baseline advisory job](https://github.com/studiokimeiga/perfect-web/actions/runs/50510145452/job/155852529764)
+reported 28 vulnerabilities: 25 Wasmtime (RUSTSEC-2026-0566–0573,
+0633–0643, 0646–0648 and 0691–0693), three serde_json (0649, 0650, 0659).
+The 48.x patched ranges require at least 48.0.9, 48.0.11 and 48.0.12;
+serde_json requires at least 1.0.157. See the [Wasmtime release](https://github.com/bytecodealliance/wasmtime/releases/tag/v48.0.12)
+and [serde_json release](https://github.com/serde-rs/json/releases/tag/v1.0.157).
+Do not infer exploitability or non-reachability in Pleris solely from the scan.
+
+- Upgrade every live Wasmtime pin, including the standalone spike and all three
+  bootstrap archives, on the current major line. Retain the default-minus-cache
+  Cargo features (upstream feature table unchanged), engine configuration and
+  deny-by-default capability policy; preserve serde_json's `float_roundtrip`
+  and update the D3 PostgreSQL mutation anchor, not its expected behavior.
+- Preserve `deny.toml`, including its empty advisory ignore list, and the Node
+  audit. Do not amend historical evidence or relax gates.
+- [Read-only lock generation](https://github.com/studiokimeiga/perfect-web/actions/runs/50516875642/job/155873246622)
+  ran Cargo 1.97.1 with targeted `cargo update -p wasmtime --precise 48.0.12`
+  (workspace and spike host) and `cargo update -p serde_json --precise 1.0.157`
+  (workspace and all three spike manifests), followed by `cargo metadata --locked`
+  on all four graphs. Each host lock changes exactly 28 packages (13 Cranelift
+  crates, 14 Wasmtime/Pulley crates and serde_json); each guest lock changes
+  serde_json alone. SHA-256 of all four retrieved locks matches the job log.
+  This is resolver evidence, not a compilation or application test.
+- In that same job the official Linux x64 archive matched its upstream SHA-256
+  and printed `wasmtime 48.0.12 (41bebab12 2026-12-17)`. The ARM64 Linux and
+  macOS archive digests come from the release API and are not yet locally
+  measured. The spike script now builds with `--locked`.
+
+Acceptance: exact-head CI (including `just audit`, both native architectures
+and affected planned recipes/browser checks), the host engine-proposal,
+capability and resource-limit tests, and PostgreSQL typed JSON parity. Local
+executor unavailable; no claim that `just preflight` or the spike build ran
+locally. Fresh CI, not this decision, establishes the gate result.
