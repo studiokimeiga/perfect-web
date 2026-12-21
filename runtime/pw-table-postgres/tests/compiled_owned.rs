@@ -545,7 +545,15 @@ fn compiled_reservations_survive_a_rollback_on_another_host() {
         call(&program, "reserve", ALICE, &tx, &[]),
         Ok(vec![Val::S64(1)])
     );
-    drop(tx);
+    let component = program.component("reserve");
+    let callbacks = tx
+        .host_fns(&component.contract, &component.granted())
+        .assert_ok("reservation callback");
+    let reserve = &callbacks["pw:tables/posts#allocate-id"];
+    let prepared = tx.prepare().assert_ok("first command prepared");
+    assert!(reserve(&[]).is_err());
+    drop(prepared);
+    assert!(reserve(&[]).is_err());
     let tx = second.begin().assert_ok("second command");
     assert_eq!(
         call(&program, "reserve", BOB, &tx, &[]),

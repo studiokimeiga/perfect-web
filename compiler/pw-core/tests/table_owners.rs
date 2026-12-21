@@ -1354,6 +1354,12 @@ fn a_shared_sequence_requires_a_public_owner_and_is_opt_in() {
         "allocate_id".to_string(),
         "(capability.User<UserId>) -> Int".to_string()
     )));
+    let other = opted.replace("Posts", "Articles");
+    assert_refused(
+        &[("Posts.pw", &opted), ("Articles.pw", &other)],
+        "PW0361",
+        "more than one table",
+    );
     let unowned = opted.replace("    owned   by author\n", "");
     assert_refused(
         &[("Posts.pw", &unowned), ("PostData.pw", POST_DATA)],

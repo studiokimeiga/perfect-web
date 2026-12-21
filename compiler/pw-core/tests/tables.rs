@@ -872,7 +872,7 @@ fn pw0361_a_reference_names_a_table_keyed_by_its_fields_type() {
 
 #[test]
 fn pw0362_its_rows_are_reached_only_through_its_functions() {
-    // A binding by hand: a read, a write, and one of the table primitives.
+    // Reject handwritten row operations and ID reservations, even under an alias.
     for (binding, says) in [
         (
             "fn count() -> Int !{ database.read<Todos> }\n    host \"todo:data/todos#count\"\n",
@@ -881,6 +881,14 @@ fn pw0362_its_rows_are_reached_only_through_its_functions() {
         (
             "fn wipe() -> () !{ database.write<Todos> }\n    host \"todo:data/todos#wipe\"\n",
             "`wipe` writes `Todos`",
+        ),
+        (
+            "fn issue() -> Int !{ database.allocate<Todos> }\n    host \"todo:data/todos#issue\"\n",
+            "`issue` allocates IDs for `Todos`",
+        ),
+        (
+            "fn issue() -> Int !{}\n    host \"pw:tables/todos#allocate-id\"\n",
+            "binds `pw:tables/todos#allocate-id` by hand",
         ),
         (
             "fn count() -> Int !{}\n    host \"pw:tables/todos#count\"\n",

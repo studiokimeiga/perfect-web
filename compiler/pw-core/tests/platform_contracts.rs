@@ -523,7 +523,10 @@ fn the_trusted_platform_contract_is_hashed() {
     // to join a guest's rows to the account it became. L3's branch declared
     // it on 2026-11-04 without moving this hash, which no run of its own
     // checked.
-    const EXPECTED: u64 = 0xe1990ef66033d8f8;
+    // 2026-12-21 (L7 G1, ADR-0440): database.allocate<T> is an origin
+    // grant for the table's shared ID stream. Ordinary row writes cannot
+    // grant it, and reserving an ID alone changes no application rows.
+    const EXPECTED: u64 = 0x73da376d83c85662;
     eprintln!(
         "  platform contract: {} files, hash {hash:#018x}",
         names.len()
