@@ -2674,7 +2674,7 @@ durable storage and normal WAL guarantees. Restoring an earlier backup,
 resetting the schema or rewriting platform data requires a separate
 recovery policy. A host exit test exercises process loss, not power loss.
 
-### Before a component uses it
+### Adapter boundary before the command extension
 
 This is a trusted Rust command API. No component import, read authority,
 application syntax or feed implementation changes here. The next slice
@@ -2684,3 +2684,41 @@ number may reveal activity and never confers authority. The feed owns
 its string representation. G2 and the port must reserve a disjoint key
 space or import a trustworthy high-water mark before mixing existing keys
 with issued IDs. No G1 landing or migration of existing app IDs is claimed.
+
+### Proposed extension 2026-12-21 — L7 G1 in Pleris commands
+
+One public, owned table in a program can declare `sequence shared`.
+This opts its writers into seeing the gaps of the deployment's one
+counter. Other writers and failed attempts can cause those gaps. Keep
+this clause out of deployments where the volume of reservations is
+private. The stream must never carry secrets. A program without the
+clause acquires no operation or grant.
+
+```text
+public table Posts
+    row      Post
+    key      author, id
+    owned    by author
+    sequence shared
+```
+
+The compiler generates `Posts.allocate_id(current_user())`, returning
+an `Int` through `pw:tables/posts#allocate-id`. It requires the new
+origin capability `database.allocate<Posts>`. The table declaration
+controls admission via `shared_sequence` in `tables.json`. Storage
+schema and row functions stay unchanged. Allocation changes no row,
+invalidates no row reader and needs no upload lock by itself. A query
+or subscription cannot allocate, even through a helper.
+
+The table gate requires a single command export, that table's allocation
+capability declared and granted, and the matching generated import.
+The engine checks the handle against the actual caller before it lets
+the adapter reserve anything. A previous guest on an identity transition
+cannot allocate as that guest. The component type is one string handle
+to one signed 64-bit integer. An answer must be positive. A callback
+cannot outlive the active command or reserve after preparation.
+
+This does not port the feed. Its seed data already owns `p1` through
+`p3`. The port needs a disjoint string namespace or a trusted import
+high-water mark before enabling writes. Keep large IDs exact by encoding
+their decimal text on the server before crossing a browser number boundary.
