@@ -318,6 +318,8 @@ struct Inner {
 }
 
 struct Working {
+    /// Shared by every command, outside the rows and their rollback log.
+    last_id: i64,
     registry: pw_host::assets::Registry,
     tables: Vec<Data>,
     open: Option<Open>,
@@ -383,6 +385,7 @@ impl MemoryTables {
             inner: Arc::new(Inner {
                 published: Mutex::new(Arc::new(tables.iter().cloned().map(Arc::new).collect())),
                 working: Mutex::new(Working {
+                    last_id: 0,
                     registry: pw_host::assets::Registry::default(),
                     tables,
                     open: None,
@@ -658,7 +661,7 @@ impl Snapshot {
 /// **One command's transaction** (ADR-0386): its reads see its own writes,
 /// and no other read sees them until it commits. Dropped without committing,
 /// it is undone whole. Its host functions ([`Command::host_fns`]) act on it
-/// alone, and on nothing once it has ended.
+/// alone, and on nothing once it has ended. An ID reservation survives rollback.
 pub struct Command {
     inner: Arc<Inner>,
     id: u64,
@@ -666,6 +669,28 @@ pub struct Command {
 }
 
 impl Command {
+    /// Reserve one ID for this database, even if the command later rolls
+    /// back. The counter lives as long as this in-memory database (L7 G1).
+    pub fn allocate_id(&mut self) -> Result<i64, Error> {
+        self.inner.counted();
+        let mut working = self.inner.working_of(self.id)?;
+        let Working { last_id, open, .. } = &mut *working;
+        let open = open.as_mut().ok_or(Error::Ended)?;
+        if self.ended || open.prepared {
+            return Err(Error::Ended);
+        }
+        if let Some(error) = &open.refused {
+            return Err(error.clone());
+        }
+        let Some(id) = last_id.checked_add(1) else {
+            let error = Error::Input("ID space exhausted".into());
+            open.refused = Some(error.clone());
+            return Err(error);
+        };
+        *last_id = id;
+        Ok(id)
+    }
+
     /// Read through a compiler-emitted import, as [`MemoryTables::read`]
     /// does, from the tables as this command has written them.
     pub fn read(&self, import: &str, args: &[Value]) -> Result<Value, Error> {

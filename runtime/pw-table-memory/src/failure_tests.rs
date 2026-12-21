@@ -483,3 +483,17 @@ fn an_outer_caller_panic_rolls_back_without_poisoning_storage() {
         assert_eq!(next.read(GET, &[json!(1)]), Ok(Value::Null));
     }
 }
+
+#[test]
+fn issuing_the_last_id_never_wraps_or_commits_a_refused_command() {
+    let db = database();
+    db.inner.lock_working().unwrap().last_id = i64::MAX - 1;
+    let mut tx = db.begin().unwrap();
+    assert_eq!(tx.allocate_id(), Ok(i64::MAX));
+    tx.write(INSERT, &[json!({"id": 1})]).unwrap();
+    let exhausted = Error::Input("ID space exhausted".into());
+    assert_eq!(tx.allocate_id(), Err(exhausted.clone()));
+    assert_eq!(tx.commit().err(), Some(exhausted.clone()));
+    assert_eq!(db.read(GET, &[json!(1)]), Ok(Value::Null));
+    assert_eq!(db.transaction(|tx| tx.allocate_id()), Err(exhausted));
+}

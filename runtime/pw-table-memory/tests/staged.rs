@@ -968,3 +968,36 @@ fn an_option_of_unit_is_refused_before_some_and_none_can_merge() {
         assert!(MemoryTables::new(shape).is_ok());
     }
 }
+
+#[test]
+fn allocated_ids_survive_delete_rollback_and_failed_prepare() {
+    let db = seeded(10);
+    let mut first = db.begin().assert_ok("first command");
+    let id = first.allocate_id().assert_ok("first allocation");
+    assert_eq!(id, 1);
+    assert!(first.written().assert_ok("no row changed").is_empty());
+    let key = format!("p{id}");
+    first
+        .write(POSTS_INSERT, &[post("ann", &key, 4, false)])
+        .assert_ok("post");
+    first.commit().assert_ok("published");
+    db.transaction(|tx| tx.write(POSTS_DELETE, &[json!("ann"), json!(key)]))
+        .assert_ok("deleted");
+
+    let mut cancelled = db.begin().assert_ok("another command");
+    assert_eq!(cancelled.allocate_id(), Ok(2));
+    assert_eq!(cancelled.allocate_id(), Ok(3));
+    drop(cancelled.prepare().assert_ok("prepared without publishing"));
+
+    let mut refused = db.begin().assert_ok("missing parent");
+    assert_eq!(refused.allocate_id(), Ok(4));
+    refused
+        .write(POSTS_INSERT, &[post("cy", "p4", 5, false)])
+        .assert_ok("deferred reference");
+    assert!(matches!(
+        refused.prepare(),
+        Err(Error::Input(why)) if why.contains("references a missing")
+    ));
+    assert_eq!(db.transaction(|tx| tx.allocate_id()), Ok(5));
+    assert_eq!(seeded(10).transaction(|tx| tx.allocate_id()), Ok(1));
+}

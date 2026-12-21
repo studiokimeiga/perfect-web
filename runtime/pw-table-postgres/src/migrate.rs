@@ -176,6 +176,16 @@ const PLATFORM: &[(&str, &str)] = &[
          generation text PRIMARY KEY REFERENCES {s}.pw_asset_generations(generation)
      );",
     ),
+    // L7 G1. Only this migration creates the counter. A later open must
+    // never fill a missing row with zero and reissue a spent ID.
+    (
+        "0006_issued_ids",
+        "CREATE TABLE {s}.pw_issued_ids (
+         singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+         last_id bigint NOT NULL CHECK (last_id >= 0)
+     );
+     INSERT INTO {s}.pw_issued_ids (last_id) VALUES (0);",
+    ),
 ];
 
 /// FNV-1a over `text`, as a lock's key.
@@ -1177,7 +1187,7 @@ source UpgradeData
                 .query_one("SELECT count(*) FROM pw_platform", &[])
                 .unwrap()
                 .get::<_, i64>(0),
-            5
+            6
         );
         assert_eq!(
             client

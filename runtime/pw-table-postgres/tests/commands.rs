@@ -911,3 +911,98 @@ fn a_commit_never_answered_is_not_taken_for_a_refusal() {
     );
     assert_eq!(tables.read(&owner("get"), &[json!("a")]), Ok(Value::Null));
 }
+
+#[test]
+fn id_order_can_differ_from_commit_order_and_deletion_keeps_the_number_spent() {
+    let Some(url) = database() else { return };
+    let scratch = Scratch::new(&url, "id_order");
+    let a = another_host(
+        &scratch,
+        Options {
+            connections: 1,
+            ..Options::default()
+        },
+    );
+    let b = open_things(&scratch);
+    let mut early = a.begin().assert_ok("hold the only command slot");
+    let first = early.allocate_id().assert_ok("first reservation");
+    assert_eq!(first, 1);
+    assert!(early.written().assert_ok("only an ID").is_empty());
+
+    let mut late = b.begin().assert_ok("another host");
+    let second = late.allocate_id().assert_ok("second reservation");
+    assert_eq!(second, 2);
+    let key = second.to_string();
+    late.write(&owner("insert"), &[owner_row(&key)])
+        .assert_ok("second row");
+    late.commit().assert_ok("second commits first");
+    assert_eq!(b.read(&owner("all"), &[]), Ok(json!([owner_row(&key)])));
+    early
+        .write(&owner("insert"), &[owner_row(&first.to_string())])
+        .assert_ok("first row");
+    early.commit().assert_ok("first commits last");
+    a.transaction(|tx| tx.write(&owner("delete"), &[json!(key)]))
+        .assert_ok("deleted the highest ID");
+    assert_eq!(count_owners(&b), 1);
+    let reopened = open_things(&scratch);
+    assert_eq!(reopened.transaction(|tx| tx.allocate_id()), Ok(3));
+}
+
+#[test]
+fn two_hosts_reserve_disjoint_ids_even_when_both_commands_roll_back() {
+    let Some(url) = database() else { return };
+    let scratch = Scratch::new(&url, "id_race");
+    let start = std::sync::Barrier::new(2);
+    let a = open_things(&scratch);
+    let b = open_things(&scratch);
+    let reserve = |db: &PgTables| {
+        start.wait();
+        let mut tx = db.begin().assert_ok("command");
+        (0..16)
+            .map(|_| tx.allocate_id().assert_ok("concurrent reservation"))
+            .collect::<Vec<_>>()
+    };
+    let mut ids = std::thread::scope(|scope| {
+        let other = scope.spawn(|| reserve(&b));
+        let mut ids = reserve(&a);
+        ids.extend(other.join().assert_ok("second host finished"));
+        ids
+    });
+    ids.sort_unstable();
+    assert_eq!(ids, (1..=32).collect::<Vec<_>>());
+    assert_eq!(a.transaction(|tx| tx.allocate_id()), Ok(33));
+    assert!(scratch.texts("SELECT id::text FROM pw_outbox").is_empty());
+    let separate = Scratch::new(&url, "id_other");
+    let fresh = open_things(&separate);
+    assert_eq!(fresh.transaction(|tx| tx.allocate_id()), Ok(1));
+}
+
+#[test]
+fn exhausted_or_missing_allocator_refuses_the_whole_command() {
+    let Some(url) = database() else { return };
+    let scratch = Scratch::new(&url, "id_limit");
+    let db = open_things(&scratch);
+    scratch
+        .sql("UPDATE pw_issued_ids SET last_id = 9223372036854775806")
+        .assert_ok("almost exhausted");
+    let mut tx = db.begin().assert_ok("command");
+    tx.write(&owner("insert"), &[owner_row("before")])
+        .assert_ok("staged a row");
+    assert_eq!(tx.allocate_id(), Ok(i64::MAX));
+    let exhausted = Error::Input("ID space exhausted".into());
+    assert_eq!(tx.allocate_id(), Err(exhausted.clone()));
+    assert_eq!(tx.commit().err(), Some(exhausted.clone()));
+    assert_eq!(count_owners(&db), 0);
+    assert_eq!(db.transaction(|tx| tx.allocate_id()), Err(exhausted));
+
+    scratch
+        .sql("DELETE FROM pw_issued_ids")
+        .assert_ok("simulate missing platform state");
+    let reopened = open_things(&scratch);
+    assert!(matches!(
+        reopened.transaction(|tx| tx.allocate_id()),
+        Err(Error::Drift(_))
+    ));
+    let rows = scratch.texts("SELECT last_id::text FROM pw_issued_ids");
+    assert!(rows.is_empty());
+}

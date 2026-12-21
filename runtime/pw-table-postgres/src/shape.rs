@@ -254,6 +254,7 @@ pub(crate) const PLATFORM_TABLES: &[&str] = &[
     "pw_sign_ins",
     "pw_outbox_trimmed",
     "pw_host_instances",
+    "pw_issued_ids",
 ];
 
 fn named(what: &str, name: &str) -> Result<(), Error> {
