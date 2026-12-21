@@ -19,20 +19,20 @@ STD="$SPIKE/guest/target/wasm32-wasip2/release/spike_wasmtime_guest.wasm"
     echo "generated: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "rustc: $(rustc --version)"
     echo "wasmtime cli: $(wasmtime --version 2>/dev/null || echo '(not on PATH)')"
-    echo "wasmtime crate: 48.0.8   wit-bindgen: 0.60.0"
+    echo "wasmtime crate: 48.0.12   wit-bindgen: 0.60.0"
     echo "target: wasm32-wasip2 (WASI 0.2 / Component Model)"
     echo "host: $(uname -sm)"
     echo "commands:"
-    echo "  (cd guest         && cargo build --release --target wasm32-wasip2)"
-    echo "  (cd guest-minimal && cargo build --release --target wasm32-wasip2)"
-    echo "  (cd host          && cargo build --release)"
+    echo "  (cd guest         && cargo build --release --locked --target wasm32-wasip2)"
+    echo "  (cd guest-minimal && cargo build --release --locked --target wasm32-wasip2)"
+    echo "  (cd host          && cargo build --release --locked)"
     echo "  host/target/release/spike-wasmtime-host <minimal.wasm> observe:<std.wasm>"
     echo
 
     echo "=========================== 1. BUILD ==============================="
-    ( cd "$SPIKE/guest"         && cargo build --release --target wasm32-wasip2 2>&1 | tail -2 )
-    ( cd "$SPIKE/guest-minimal" && cargo build --release --target wasm32-wasip2 2>&1 | tail -2 )
-    ( cd "$SPIKE/host"          && cargo build --release 2>&1 | tail -2 )
+    ( cd "$SPIKE/guest"         && cargo build --release --locked --target wasm32-wasip2 2>&1 | tail -2 )
+    ( cd "$SPIKE/guest-minimal" && cargo build --release --locked --target wasm32-wasip2 2>&1 | tail -2 )
+    ( cd "$SPIKE/host"          && cargo build --release --locked 2>&1 | tail -2 )
     echo
     echo "artifact sizes:"
     printf '  %-16s %8s bytes  (std, wasm32-wasip2)\n'      "guest"         "$(wc -c < "$STD" | tr -d ' ')"

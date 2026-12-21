@@ -62,14 +62,14 @@ serde = { version = "1.0.229", features = ["derive"] }
 # none with it), so a float nested in a PostgreSQL `json` column (ADR-0393), or
 # a command's argument a browser sends (the development server reads them with
 # serde_json), was not always the float written. The feature is serde_json's
-# own (its Cargo.toml, 1.0.151); no crate is added.
-serde_json = { version = "1.0.151", features = ["float_roundtrip"] }
+# own (retained in 1.0.157); no crate is added.
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 # Wasmtime host + guest bindings for spikes/wasmtime-component (Milestone 0 task 10).
 # ADR0317: in-process component caching remains; unused upstream disk cache
-# pulls vulnerable zstd. Preserve all other upstream 48.0.8 defaults explicitly
-# (the same list as 48.0.7's, compared on 2026-11-02; ADR-0363).
-wasmtime = { version = "48.0.8", default-features = false, features = ["anyhow", "async", "backtrace", "gc", "gc-copying", "gc-drc", "gc-null", "wat", "profiling", "parallel-compilation", "cranelift", "pooling-allocator", "demangle", "addr2line", "coredump", "debug-builtins", "runtime", "component-model", "component-model-async", "threads", "stack-switching", "std", "debug", "compile-time-builtins", "wit-parser"] }
-wasmtime-wasi = "48.0.8"
+# pulls vulnerable zstd. Preserve all other upstream 48.0.12 defaults explicitly
+# (the same list as 48.0.8's, compared on 2026-12-19; ADR-0363).
+wasmtime = { version = "48.0.12", default-features = false, features = ["anyhow", "async", "backtrace", "gc", "gc-copying", "gc-drc", "gc-null", "wat", "profiling", "parallel-compilation", "cranelift", "pooling-allocator", "demangle", "addr2line", "coredump", "debug-builtins", "runtime", "component-model", "component-model-async", "threads", "stack-switching", "std", "debug", "compile-time-builtins", "wit-parser"] }
+wasmtime-wasi = "48.0.12"
 wit-bindgen = "0.60.0"
 # E6's materializer store and transactional outbox (ADR-0019). Verified on
 # crates.io 2026-08-06: 0.40.1, MIT. `bundled` compiles SQLite from source, so

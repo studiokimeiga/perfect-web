@@ -186,3 +186,13 @@ killed). The head-to-head's stacks are labelled with the new pins
 (ADR-0392, amended), and the harness's lockfiles are held to their
 baselines' (`scripts/tests/test_harness_locks.py`). What was measured
 before this date was measured on 16.4.1 and 2.70.3.
+
+
+## Amended, 2026-12-19: Vite and indirect dependency security repair
+
+Per ADR-0370 and ADR-0371, advance the SvelteKit baseline's Vite pin to
+8.3.7; separately pin the Next sandbox's affected semver 7.x path to
+7.8.6. Regenerate each standalone harness lock from its own prior lock
+with pinned pnpm. Other direct framework versions and historical benchmark
+measurements stay unchanged. Run the baseline builds, typechecks and
+three-store contract and verify on the exact new source before acceptance.
