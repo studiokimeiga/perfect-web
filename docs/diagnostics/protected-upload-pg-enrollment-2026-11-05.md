@@ -1,7 +1,7 @@
 # PostgreSQL upload enrollment — 2026-11-05
 
 Frozen source `a79727d40b242f696f21b9529b25b56c89770728`, clean before/after all gates; see
-[the accepted decisions](../DECISIONS/ADR-XXXX-protected-feed-store.md) and
+[the accepted decisions](../DECISIONS/ADR-0440-protected-feed-store.md) and
 [raw output/strict receipts](../evidence/E14/protected-upload-pg-enrollment-2026-11-05).
 
 Migration0004 appends indexed namespace/declaration/binding/generation/reference/

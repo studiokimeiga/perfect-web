@@ -27,11 +27,10 @@ are owned by [`docs/STATUS.md`](docs/STATUS.md) and
 [`docs/NEXT.md`](docs/NEXT.md). Read those before changing code. Older E0 summaries
 are historical snapshots, not current implementation claims.
 
-The failure-census addition does not close the reopened value-checking gates or
-the compiled-command integration obligation. It does not merge the unfinished
-resolved-signature migration branch.
-
 ## Web Failure Census
+
+[See the 224 implementation assessments](research/failures/CENSUS.md) for
+chapter totals, supported cases and remaining limits at the audited revision.
 
 [Read the research report](research/failures/README.md). It includes the executive
 gap analysis, hierarchical failure taxonomy, full evidence-backed table, duplication

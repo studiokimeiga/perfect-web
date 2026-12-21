@@ -1,7 +1,7 @@
 # Generation storage providers — 2026-11-05
 
 Frozen source `20511c86822cd72b2716b0ac3e10f1847862bcfc`, clean before/after all gates. See the accepted
-[storage decision](../DECISIONS/ADR-XXXX-protected-feed-store.md) and
+[storage decision](../DECISIONS/ADR-0440-protected-feed-store.md) and
 [raw native output/receipts](../evidence/E14/protected-upload-storage-2026-11-05).
 
 The shared Namespace/Storage boundary and concrete LocalBlobs/MemoryBlobs

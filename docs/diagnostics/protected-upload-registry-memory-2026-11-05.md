@@ -2,7 +2,7 @@
 
 Source `ae09ede16c71743ef6d22640639fd0e52681e3fc`, frozen with clean guards.
 Accepted generation transition/instance-affinity/memory integration decisions
-are in [the migration ADR](../DECISIONS/ADR-XXXX-protected-feed-store.md).
+are in [the migration ADR](../DECISIONS/ADR-0440-protected-feed-store.md).
 
 The shared pure planner validates exact immutable descriptors and same-declaration
 LIVE authority or a trusted fresh proposal, computes checked final net counts,

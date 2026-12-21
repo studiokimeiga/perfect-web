@@ -1,6 +1,12 @@
 # Pleris Web Failure Census
 
-Research edition 1, 2026-09-10. Audited commit: `0c2579d2bda9edb91a1ccb817b93f2ba0ab24f45` in `Kimeiga/perfect-web`.
+## Implementation review · 2026-12-18
+
+[Read the updated census and chapter totals](CENSUS.md) for all 224 entries at [`851e1773`](https://github.com/studiokimeiga/perfect-web/commit/851e1773c3da1fbfedb489ea603aa80fa8e478dc). Each row links to the code, tests, recorded results or design limits behind its assessment. The [five comparative examples](../../docs/evidence/E14/museum.txt) cover a small subset.
+
+## Original research · 2026-09-10
+
+The analysis, gaps and recommendations below describe `0c2579d2bda9edb91a1ccb817b93f2ba0ab24f45`. Use the [current findings](CENSUS.md) for implementation questions and [STATUS](../../docs/STATUS.md) for milestone progress.
 
 **Recommendation:** retain Pleris's readable, single-semantic-application thesis. Before freezing more interfaces, make authority over time, commit outcomes, compatibility across versions, and unmanaged browser/foreign behavior precise. Finish the existing E9 type-checking repair before treating any new projection as a trusted end-to-end implementation.
 
@@ -25,7 +31,7 @@ The census is a research and acceptance-requirements addition, not a claim of pr
 | 13. Priority and execution order | `REQUIREMENTS.md` |
 | 14. Residual uncertainty | `REQUIREMENTS.md` |
 
-`SOURCES.md` states exactly what was learned from each source. `census.json` is an optional generated convenience export of the taxonomy chapters indexed by `CENSUS.md`, never another editable authority and not required in version control. `tools/validate.py` checks structural consistency and exports that projection. It does **not** verify the truth of historical claims, execute Pleris, or certify the proposed guarantees. `tools/test_models.py` contains small independent counterexamples, not tests of the actual Pleris runtime.
+`SOURCES.md` records the original research sources. The new review links directly to pinned locations. `census.json` is an optional generated convenience export of the taxonomy chapters indexed by `CENSUS.md`, never another editable authority and not required in version control. `tools/validate.py` checks structural consistency and exports that projection. It does **not** verify the truth of historical claims, execute Pleris, or certify the proposed guarantees. `tools/test_models.py` contains small independent counterexamples, not tests of the actual Pleris runtime.
 
 ## Method and limits
 

@@ -1,7 +1,7 @@
 # PostgreSQL upload rows and storage lifecycle — 2026-11-05
 
 Frozen source `738da836d938e785ee6aff8b530f07f6ef7716ba`; [raw gates/strict receipts](../evidence/E14/protected-upload-pg-rows-2026-11-05).
-The [accepted lifecycle](../DECISIONS/ADR-XXXX-protected-feed-store.md) now runs
+The [accepted lifecycle](../DECISIONS/ADR-0440-protected-feed-store.md) now runs
 on the reserved PostgreSQL command connection: session fence, namespace SESSION
 exclusion, host turn, then actual command BEGIN/snapshot. Migration shares that
 namespace exclusion through DDL/COMMIT. Touched first/final asset fields drive
