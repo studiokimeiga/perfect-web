@@ -104,6 +104,8 @@ class Unnumbered(unittest.TestCase):
         "a track keeps its ADRs unnumbered until its merge; master's CI and a train's hold them",
     )
     def test_the_repository_holds_no_unnumbered_adr(self):
+        # Show every offending reference, not only unittest's abbreviated diff.
+        self.maxDiff = None
         self.assertEqual(adrs.unnumbered(), [])
 
 
