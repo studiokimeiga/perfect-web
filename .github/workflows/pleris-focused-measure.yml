@@ -1,0 +1,62 @@
+name: Pleris session and integration checks
+on:
+  push:
+    branches: ['codex/pleris-session-measure']
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: 1.97.1
+  RUSTFLAGS: "-D warnings"
+  CARGO_TERM_COLOR: never
+  BASE: 2ea6c2332bc369286c758782e8992d226faa7a86
+  PATCH: 7839b17e81234881c2c9da422983235a0427cf87
+jobs:
+  breakdown:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 10
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.97.1
+          components: rustfmt, clippy
+      - run: git checkout --detach "$PATCH"
+      - name: Attribute Store semantic checks on a disposable checkout
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path('compiler/pw-core/src/check.rs')
+          orig=p.read_text()
+          start=orig.index("    let manifest =",orig.index("fn check_inferred_prepared("))
+          end=orig.index("\n    (\n        diagnostics,",start)
+          part=orig[start:end]
+          def instrument(label,s):
+              return 'let t_probe=std::time::Instant::now();\n'+s+'\n*parts_probe.entry("'+label+'").or_default() += t_probe.elapsed().as_nanos();\n'
+          def extend(m):
+              return instrument(m[2],m[0])
+          part,n=re.subn(r'(?m)^\s*(per_unit|out)\.extend\(([\w:]+)\(.*?\)\);',extend,part,flags=re.S)
+          assert n>42,n
+          for a in ['let manifest =','let visible_types:', 'let ontology =','let routes =','let graph =', 'let readers =','let sources =', 'let speculated =','let names =','let PrivacyFacts {','let resources =','let captured =','let provision =','let sent =','let bounded =','let reader_writes =','crate::ontology::check_effect_rows(','crate::ontology::check_effect_declarations(','named_roots_respect_their_context(','derived_values_are_pure(','optimistic_targets_are_resource_entries(']:
+              assert part.count(a)==1,a
+              st=part.index(a)
+              en=part.index(';',st)+1
+              part=part[:st]+instrument(a.split()[1] if a.startswith("let ") else a[:-1],part[st:en])+part[en:]
+          p.write_text(orig[:start]+'    let mut parts_probe=std::collections::BTreeMap::<&str,u128>::new();\n'+part+'\n    for (name,ns) in parts_probe {eprintln!("PART {name} {ns}");}\n'+orig[end:])
+          PY
+          set -o pipefail
+          cargo test --locked --release -p pw-core --test check_latency measure_store_session_edits -- --exact --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/laps.log"
+          python3 - "$RUNNER_TEMP/laps.log" <<'PY'
+          import re,sys,statistics,collections
+          data=open(sys.argv[1]).read()
+          assert 'test result: ok. 1 passed' in data
+          values=collections.defaultdict(list)
+          for key,ns in re.findall(r'PART (\S+) (\d+)',data):
+              values[key].append(int(ns)/1e6)
+          assert len(values)>52 and all(len(v)==34 for v in values.values())
+          for key,vals in sorted(values.items(),key=lambda x:-statistics.median(x[1][2:]))[:16]:
+              print('SEMANTIC',key,round(statistics.median(vals[2:]),3))
+          PY
