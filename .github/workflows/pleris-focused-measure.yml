@@ -1,0 +1,87 @@
+name: Pleris release scaling on x64 and ARM64
+on:
+  push:
+    branches: ['codex/pleris-component-scaling']
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: 1.97.1
+  RUSTFLAGS: "-D warnings"
+  CARGO_TERM_COLOR: never
+  BASE: 50b6a455c5b3e055c81348578640b35315fc1b94
+  PATCH: 3131a738c151ff29bc2c30cb3bf9305c06cb9444
+jobs:
+  affinity:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 10
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.97.1
+          components: rustfmt, clippy
+      - run: git checkout --detach "$PATCH"
+      - name: Release compiler with one, two and four available CPUs
+        run: |
+          echo "$PATCH"
+          test "$(git rev-parse HEAD)" = "$PATCH"
+          lscpu | head -28
+          cargo build --locked --release -p pw-cli --bin pw
+          python3 -u - "$RUNNER_TEMP" <<'PY'
+          import os, resource, sys, subprocess, hashlib, shutil, itertools, statistics, time
+          from pathlib import Path
+          out = Path(sys.argv[1]) / "dist"
+          def snap():
+              return {p.relative_to(out):hashlib.sha256(p.read_bytes()).digest() for p in out.rglob('*') if p.is_file()}
+          def cpu():
+              x=resource.getrusage(resource.RUSAGE_CHILDREN)
+              return (x.ru_utime+x.ru_stime)*1000
+          cpus=sorted(os.sched_getaffinity(0))
+          print('CPUS',cpus)
+          assert len(cpus)>=4
+          # Use different physical cores first if the runner reports SMT siblings.
+          topology={}
+          for i in cpus:
+              p=Path(f"/sys/devices/system/cpu/cpu{i}/topology/thread_siblings_list")
+              group=p.read_text().strip() if p.exists() else str(i)
+              topology.setdefault(group,i)
+          ordered=list(topology.values())+[i for i in cpus if i not in topology.values()]
+          print('ORDER',ordered,'LOAD',os.getloadavg())
+          def run(n,cmd):
+              os.sched_setaffinity(0,ordered[:n])
+              shutil.rmtree(out,ignore_errors=True)
+              before=cpu()
+              start=time.monotonic_ns()
+              output=subprocess.check_output(["target/release/pw",*cmd],timeout=30)
+              ms=(time.monotonic_ns()-start)/1e6
+              used=cpu()-before
+              return (ms,used),(output,snap())
+          import json
+          dist=['build','--plain','--dist',out,'examples/domain.pw','examples/lib','examples/store']
+          run(1,dist)
+          files=[f['path'] for f in json.loads((out/'sources.json').read_text())['files']]
+          assert len(files)==57
+          for action,cmd in [('build',dist),('check',['check','--plain',*files])]:
+              _,ref=run(1,cmd)
+              for n in [2,4]:
+                  assert run(n,cmd)[1]==ref
+              samples={1:[],2:[],4:[]}
+              for order in list(itertools.permutations([1,2,4]))*2:
+                  for n in order:
+                      result,observed=run(n,cmd)
+                      assert observed==ref
+                      samples[n].append(result)
+              for n,rows in samples.items():
+                  w,c=zip(*rows)
+                  print("MEDIAN",os.uname().machine,action,n,"CPUs",round(statistics.median(w),2),"elapsed",round(statistics.median(c),2),"CPU",len(w),"trials",len(ref[1]),"files identical",flush=True)
+                  print('SAMPLES',[round(x,1) for x in w])
+          os.sched_setaffinity(0,cpus)
+          print('LOAD',os.getloadavg())
+          PY
