@@ -782,17 +782,16 @@ impl Body {
             .clone()
     }
 
-    /// Every markup node under `id`, parents before children.
+    /// Every markup node under `roots`, parents before children.
     pub fn walk_markup(&self, roots: &[NodeId]) -> Vec<NodeId> {
         let mut out = Vec::new();
         let mut stack: Vec<NodeId> = roots.iter().rev().copied().collect();
         while let Some(id) = stack.pop() {
             out.push(id);
-            let kids = match self.node(id) {
-                Node::Element { children, .. } | Node::Block { children, .. } => children.clone(),
-                _ => vec![],
-            };
-            stack.extend(kids.into_iter().rev());
+            if let Node::Element { children, .. } | Node::Block { children, .. } = self.node(id)
+            {
+                stack.extend(children.iter().rev().copied());
+            }
         }
         out
     }
@@ -813,53 +812,53 @@ impl Body {
     /// has to re-derive the traversal and quietly miss a variant — the
     /// generic-callback case fails exactly that way.
     pub fn children(&self, id: ExprId) -> Vec<ExprId> {
+        let mut out = Vec::new();
+        self.append_children(id, &mut out);
+        out
+    }
+
+    fn append_children(&self, id: ExprId, out: &mut Vec<ExprId>) {
         match self.expr(id) {
-            Expr::Name(_) | Expr::Literal(_) | Expr::Error => vec![],
-            Expr::Field { base, .. } => vec![*base],
+            Expr::Name(_) | Expr::Literal(_) | Expr::Error => {}
+            Expr::Field { base, .. } => out.push(*base),
             Expr::Call { callee, args } => {
-                let mut v = vec![*callee];
-                v.extend(args.iter().map(|a| a.value));
-                v
+                out.push(*callee);
+                out.extend(args.iter().map(|a| a.value));
             }
             // Its arguments, which are read; the page it names is no value.
-            Expr::Address { args, .. } => args.iter().map(|a| a.value).collect(),
+            Expr::Address { args, .. } => out.extend(args.iter().map(|a| a.value)),
             Expr::Lambda {
                 descriptor, body, ..
             } => {
-                let mut v: Vec<ExprId> = descriptor.iter().copied().collect();
-                v.push(*body);
-                v
+                out.extend(descriptor.iter().copied());
+                out.push(*body);
             }
-            Expr::Binary { lhs, rhs, .. } => vec![*lhs, *rhs],
-            Expr::Cast { value, .. } => vec![*value],
-            Expr::Try { value } => vec![*value],
-            Expr::Interpolated { parts, .. } => parts.clone(),
-            Expr::Unary { operand, .. } => vec![*operand],
-            Expr::Block { stmts } => stmts.clone(),
+            Expr::Binary { lhs, rhs, .. } => out.extend([*lhs, *rhs]),
+            Expr::Cast { value, .. } | Expr::Try { value } => out.push(*value),
+            Expr::Interpolated { parts, .. } | Expr::Template { parts, .. } => {
+                out.extend_from_slice(parts);
+            }
+            Expr::Unary { operand, .. } => out.push(*operand),
+            Expr::Block { stmts } => out.extend_from_slice(stmts),
             Expr::If { cond, then, els } => {
-                let mut v = vec![*cond, *then];
-                v.extend(els.iter().copied());
-                v
+                out.extend([*cond, *then]);
+                out.extend(els.iter().copied());
             }
             Expr::Match { scrutinee, arms } => {
-                let mut v = vec![*scrutinee];
-                v.extend(arms.iter().map(|a| a.body));
-                v
+                out.push(*scrutinee);
+                out.extend(arms.iter().map(|a| a.body));
             }
-            Expr::For { iterable, body, .. } => vec![*iterable, *body],
-            Expr::Record { fields, .. } => fields.iter().filter_map(|f| f.value).collect(),
-            Expr::List { items } => items.clone(),
-            Expr::Let { init, .. } => init.iter().copied().collect(),
+            Expr::For { iterable, body, .. } => out.extend([*iterable, *body]),
+            Expr::Record { fields, .. } => out.extend(fields.iter().filter_map(|f| f.value)),
+            Expr::List { items } => out.extend_from_slice(items),
+            Expr::Let { init, .. } => out.extend(init.iter().copied()),
             Expr::Keyword { args, block, .. } => {
-                let mut v = args.clone();
-                v.extend(block.iter().copied());
-                v
+                out.extend_from_slice(args);
+                out.extend(block.iter().copied());
             }
-            Expr::Template { parts, .. } => parts.clone(),
         }
     }
 
-    /// Every expression reachable from `root`, parents before children.
     /// The source text of a string expression, whether or not it has holes.
     ///
     /// A route is written `route "/stores/{id}"`, which is a string WITH a
@@ -874,6 +873,7 @@ impl Body {
         }
     }
 
+    /// Every expression reachable from `root`, parents before children.
     pub fn walk(&self) -> Vec<ExprId> {
         self.walk_from(self.root)
     }
@@ -886,8 +886,11 @@ impl Body {
         let mut stack = vec![root];
         while let Some(id) = stack.pop() {
             out.push(id);
-            let kids = self.children(id);
-            stack.extend(kids.into_iter().rev());
+            // Push directly onto the stack. Reverse only the new children so
+            // they pop in source order without disturbing pending siblings.
+            let start = stack.len();
+            self.append_children(id, &mut stack);
+            stack[start..].reverse();
         }
         out
     }
@@ -1472,6 +1475,72 @@ impl Hir {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn empty_body() -> Body {
+        Body {
+            owner: DeclId(0),
+            exprs: Arena::new(),
+            pats: Arena::new(),
+            types: Arena::new(),
+            nodes: Arena::new(),
+            root: ExprId(0),
+            signals: Default::default(),
+            param_types: Default::default(),
+            bound: Default::default(),
+            provides: Default::default(),
+        }
+    }
+
+    #[test]
+    fn walks_keep_pending_siblings_and_repeated_edges_in_order() {
+        let mut body = empty_body();
+        let mut add = |e| ExprId(body.exprs.alloc(e, 0..0));
+        let f = add(Expr::Name("f".into()));
+        let desc = add(Expr::Name("resumable".into()));
+        let value = add(Expr::Name("x".into()));
+        let lambda = add(Expr::Lambda {
+            descriptor: Some(desc),
+            params: vec![],
+            body: value,
+        });
+        let arg = |value| Arg { name: None, value };
+        let call = add(Expr::Call {
+            callee: f,
+            args: vec![arg(lambda), arg(value)],
+        });
+        let root = add(Expr::List {
+            items: vec![call, f, value],
+        });
+        body.root = root;
+        assert_eq!(body.children(call), [f, lambda, value]);
+        assert_eq!(body.walk_from(lambda), [lambda, desc, value]);
+        assert_eq!(
+            body.walk(),
+            [root, call, f, lambda, desc, value, value, f, value]
+        );
+    }
+
+    #[test]
+    fn markup_walk_keeps_children_before_the_next_root() {
+        let mut body = empty_body();
+        let mut add = |node| NodeId(body.nodes.alloc(node, 0..0));
+        let a = add(Node::Text("a".into()));
+        let b = add(Node::Text("b".into()));
+        let block = add(Node::Block {
+            directive: "if".into(),
+            children: vec![a, b],
+            subject: None,
+            each: None,
+            close: "{/if}".into(),
+        });
+        let el = add(Node::Element {
+            tag: "p".into(),
+            attrs: vec![],
+            children: vec![block, b],
+            self_closing: false,
+        });
+        assert_eq!(body.walk_markup(&[el, a]), [el, block, a, b, b, a]);
+    }
 
     #[test]
     fn an_arena_keeps_a_span_for_every_node() {
