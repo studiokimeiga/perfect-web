@@ -235,7 +235,9 @@ class Toy(unittest.TestCase):
         shutil.rmtree(self.dir, ignore_errors=True)
 
     def recorded_pids(self):
-        return {r["pid"] for r in self.records()}
+        # SIGTERM can catch another slot between creating and filling its
+        # record. The PID is already in the name, even for an empty file.
+        return {int(p.name.split("-", 1)[0]) for p in self.seen.iterdir()}
 
     def records(self):
         return [json.loads(p.read_text()) for p in sorted(self.seen.iterdir())]
@@ -268,6 +270,7 @@ class Toy(unittest.TestCase):
         self.assertEqual((self.calc.read_bytes(), self.calc.stat().st_mtime_ns), self.before)
         records = self.records()
         self.assertGreaterEqual(len(records), 7 + 3)
+        self.assertEqual(self.recorded_pids(), {r["pid"] for r in records})
         base = self.root / "target" / "mutant-slots"
         for r in records:
             slot = pathlib.Path(r["cwd"])
