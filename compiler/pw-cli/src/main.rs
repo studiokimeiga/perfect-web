@@ -1214,7 +1214,7 @@ fn build_program(
         };
         sources.push((path.to_string(), src));
     }
-    let build = match pw_core::program::validate_sources_with(&sources, released).into_build() {
+    let build = match pw_core::program::validate_for_cli(&sources, released).into_build() {
         Ok(b) => b,
         Err(e) => {
             eprintln!("pw: {e}");
@@ -2134,7 +2134,7 @@ fn run() -> ExitCode {
     // Check and build share the same executable validation (ADR-0361).
     // Take the findings for display, leaving the decision to issue a build
     // with Validation::into_build. Never reopen the inputs to make that plan.
-    let mut validation = pw_core::program::validate_sources_with(&all, released.as_ref());
+    let mut validation = pw_core::program::validate_for_cli(&all, released.as_ref());
     let checked = std::mem::take(&mut validation.diagnostics);
     let body_diags: Vec<Vec<Diagnostic>> = inputs
         .iter()

@@ -2,6 +2,7 @@
 //!
 //! Semantic-only checking remains available for partial/library HIR. This
 //! module is the sole composition authority for executable programs.
+use crate::backend::component::Workers;
 use crate::check::Unit;
 use crate::diagnostics::{Detector, Diagnostic, Repair, Severity};
 
@@ -247,6 +248,23 @@ pub fn validate_sources_with(
     files: &[(String, String)],
     released: Option<&crate::tables::Schema>,
 ) -> Validation {
+    validate_files(files, released, Workers::Caller)
+}
+
+/// The CLI may use up to three helpers for independent component audits
+/// and encoding. Library callers keep their own parallelism (ADR-0361).
+pub fn validate_for_cli(
+    files: &[(String, String)],
+    released: Option<&crate::tables::Schema>,
+) -> Validation {
+    validate_files(files, released, Workers::Available)
+}
+
+fn validate_files(
+    files: &[(String, String)],
+    released: Option<&crate::tables::Schema>,
+    workers: Workers,
+) -> Validation {
     let parsed: Vec<_> = files
         .iter()
         .map(|(_, src)| pw_syntax::parse_tree(src))
@@ -266,7 +284,7 @@ pub fn validate_sources_with(
             hir: crate::lower::lower_file(src, &parsed.green),
         })
         .collect();
-    validate_with(&units, released)
+    validate_units(&units, released, workers)
 }
 
 pub fn build(units: &[Unit]) -> Result<crate::build::Build, String> {
@@ -278,6 +296,14 @@ pub fn validate(units: &[Unit]) -> Validation {
 }
 
 pub fn validate_with(units: &[Unit], released: Option<&crate::tables::Schema>) -> Validation {
+    validate_units(units, released, Workers::Caller)
+}
+
+fn validate_units(
+    units: &[Unit],
+    released: Option<&crate::tables::Schema>,
+    workers: Workers,
+) -> Validation {
     with_preparation(units, |result| {
         let (checked, mut diagnostics) = match result {
             Ok(value) => value,
@@ -301,7 +327,7 @@ pub fn validate_with(units: &[Unit], released: Option<&crate::tables::Schema>) -
                 Err("the released schema refuses this program".into()),
             );
         }
-        let (plan, refusals) = match crate::build::prepare(&checked, tables, schema) {
+        let (plan, refusals) = match crate::build::prepare(&checked, tables, schema, workers) {
             Ok(plan) => {
                 let refusals = plan.support_refusals();
                 (Ok(plan), refusals)

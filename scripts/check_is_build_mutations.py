@@ -30,11 +30,11 @@ JUST = ROOT / "justfile"
 MUTANTS = [
     ("complete contracts discard their prepared privacy facts", ROOT / "compiler/pw-core/src/contract.rs", "checked.privacy()", "&crate::check::privacy_facts(&[], cx.sigs, inference)"),
     ('CLI check uses only partial-program semantics', CLI,
-     '    let mut validation = pw_core::program::validate_sources_with(&all, released.as_ref());\n'
+     '    let mut validation = pw_core::program::validate_for_cli(&all, released.as_ref());\n'
      '    let checked = std::mem::take(&mut validation.diagnostics);\n',
-     '    let validation = pw_core::program::validate_sources_with(&all, released.as_ref());\n'
+     '    let validation = pw_core::program::validate_for_cli(&all, released.as_ref());\n'
      '    let checked = pw_core::check::check_sources_with(&all, released.as_ref());\n'),
-    ('CLI build discards a complete validation failure', CLI, '    let build = match pw_core::program::validate_sources_with(&sources, released).into_build() {\n        Ok(b) => b,\n        Err(e) => {\n            eprintln!("pw: {e}");\n            return Err(ExitCode::FAILURE);\n        }\n    };\n', '    let build = match pw_core::program::validate_sources_with(&sources, released).into_build() {\n        Ok(b) => b,\n        Err(e) => {\n            eprintln!("pw: {e}");\n            return Ok(());\n        }\n    };\n'),
+    ('CLI build discards a complete validation failure', CLI, '    let build = match pw_core::program::validate_for_cli(&sources, released).into_build() {\n        Ok(b) => b,\n        Err(e) => {\n            eprintln!("pw: {e}");\n            return Err(ExitCode::FAILURE);\n        }\n    };\n', '    let build = match pw_core::program::validate_for_cli(&sources, released).into_build() {\n        Ok(b) => b,\n        Err(e) => {\n            eprintln!("pw: {e}");\n            return Ok(());\n        }\n    };\n'),
     ('support refusals disappear from check diagnostics', PROGRAM, '    for refusal in refusals {', '    for refusal in refusals.into_iter().take(0) {'),
     ('depended placeholders are accepted', BUILD, '                .filter(|target| placeholders.contains(target))', '                .filter(|_| false)'),
     ('page-plan refusals disappear', BUILD, '        for p in &self.pages {', '        for p in self.pages.iter().take(0) {'),
