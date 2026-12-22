@@ -57,6 +57,17 @@ fn check_and_build_hold_a_program_to_the_named_release() {
         assert!(shown(&out).contains("PW0366"), "{}", shown(&out));
         assert!(!dest.join("tables.json").exists());
     }
+    let dist = dir.join("dist");
+    let whole = [
+        Path::new("--schema-lock"),
+        lock.as_path(),
+        Path::new("--dist"),
+        dist.as_path(),
+    ];
+    let out = pw("build", &whole, &source);
+    assert_eq!(out.status.code(), Some(1), "{}", shown(&out));
+    assert!(shown(&out).contains("PW0366"), "{}", shown(&out));
+    assert!(!dist.exists(), "a refused migration wrote a whole app");
     // The same dropped field, stated, is built with the plan and a new lock.
     std::fs::write(&source, format!("{after}    migrate text dropped\n")).unwrap();
     let out = pw(
@@ -70,6 +81,16 @@ fn check_and_build_hold_a_program_to_the_named_release() {
         &source,
     );
     assert!(out.status.success(), "{}", shown(&out));
+    // The validated whole app must carry the same migration as --out.
+    let out = pw("build", &whole, &source);
+    assert!(out.status.success(), "{}", shown(&out));
+    for file in ["tables.json", "schema.lock"] {
+        assert_eq!(
+            std::fs::read(dist.join("build").join(file)).unwrap(),
+            std::fs::read(built.join(file)).unwrap(),
+            "different {file} in the whole app"
+        );
+    }
     let checked = pw("check", &[Path::new("--schema-lock"), &lock], &source);
     assert!(checked.status.success(), "{}", shown(&checked));
     let tables = std::fs::read_to_string(built.join("tables.json")).unwrap();

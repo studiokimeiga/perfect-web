@@ -1,4 +1,4 @@
-name: Pleris snapshot measurements
+name: Pleris check profile
 on:
   push:
     branches: ['codex/pleris-build-once-measure']
@@ -8,12 +8,12 @@ env:
   CARGO_TERM_COLOR: never
   RUSTUP_TOOLCHAIN: 1.97.1
   BASE: f8e7a8c77bfae256fc07c14d96da0029a12cadd1
-  PATCH: 6d4c17580bca114b138092b1018617aeb475960e
+  PATCH: ad365ce4f6660e8b86e4561edb1bd12aba9f5717
   CLI: compiler/pw-cli/src/main.rs
 jobs:
-  format:
+  focused:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -23,60 +23,33 @@ jobs:
         with:
           toolchain: 1.97.1
           components: rustfmt, clippy
-      - run: |
-          git diff --check "$BASE" "$PATCH"
-          python3 scripts/mutation_anchors.py
-          cargo fmt -p pw-cli -- --check
-  proof:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 18
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-        with:
-          persist-credentials: false
-          fetch-depth: 8
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
-        with:
-          toolchain: 1.97.1
-          components: rustfmt, clippy
-      - name: Reproduce the edit on the original CLI
+      - name: Run the final CLI suites on the exact PR head
         run: |
-          git show "$BASE:$CLI" > "$CLI"
-          if cargo test --locked -p pw-cli --test whole_app the_record_describes_the_sources_that_were_compiled -- --exact > "$RUNNER_TEMP/red" 2>&1; then
-            cat "$RUNNER_TEMP/red"
+          git checkout --detach "$PATCH"
+          test "$(git rev-parse HEAD)" = "$PATCH"
+          cargo fmt -p pw-cli -- --check
+          cargo test --locked -p pw-cli --test whole_app --test check_is_build --test related_files --test tables --test same_name
+      - name: Confirm the partial-check mutant compiles and is caught
+        run: |
+          python3 - <<'PY'
+          import sys
+          sys.path.insert(0,"scripts")
+          import check_is_build_mutations as m
+          _,path,find,replace=next(x for x in m.MUTANTS if x[0]=="CLI check uses only partial-program semantics")
+          src=path.read_text()
+          assert src.count(find)==1
+          path.write_text(src.replace(find,replace))
+          PY
+          if cargo test --locked -p pw-cli --test check_is_build > "$RUNNER_TEMP/control" 2>&1; then
+            tail -40 "$RUNNER_TEMP/control"
             exit 1
           fi
-          tail -24 "$RUNNER_TEMP/red"
-          grep -F "the record must describe the compiled snapshot" "$RUNNER_TEMP/red"
+          tail -40 "$RUNNER_TEMP/control"
+          grep 'test result: FAILED' "$RUNNER_TEMP/control"
           git restore "$CLI"
-      - name: Check the candidate CLI and neighboring commands
-        run: |
-          git diff --exit-code "$PATCH" -- compiler scripts
-          cargo test --locked -p pw-cli --test whole_app --test check_is_build --test related_files --test tables --test same_name
-      - name: Prove one full validation per dist on a temporary instrumented build
-        run: |
-          src=compiler/pw-core/src/program.rs
-          sed -i '/^    let parsed: Vec<_> = files$/i\    eprintln!("FULL-VALIDATION");' "$src"
-          for side in BASE PATCH; do
-            git show "${!side}:$CLI" > "$CLI"
-            cargo build --quiet --locked -p pw-cli --bin pw
-            target/debug/pw build --plain --dist "$RUNNER_TEMP/$side" examples/rows/app.pw > /dev/null 2>"$RUNNER_TEMP/log"
-            count=$(grep -c '^FULL-VALIDATION$' "$RUNNER_TEMP/log")
-            echo "VALIDATIONS $side $count"
-            if [[ $side == BASE ]]; then test "$count" = 2; else test "$count" = 1; fi
-          done
-          git restore "$src" "$CLI"
-      - name: Check whole-app mutations
-        run: python3 -u scripts/whole_app_mutations.py
-      - name: Lint the command
-        run: cargo clippy --locked -p pw-cli --all-targets -- -D warnings
-  timing:
-    strategy:
-      fail-fast: false
-      matrix:
-        profile: [release, debug]
+  profile:
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -86,71 +59,51 @@ jobs:
         with:
           toolchain: 1.97.1
           components: rustfmt, clippy
-      - name: Build both versions on the same machine
-        env:
-          MODE: ${{ matrix.profile }}
+      - name: Time the remaining work in a temporary checkout
         run: |
-          rustc -Vv
-          lscpu | head -24
-          flags=()
-          if [[ $MODE == release ]]; then flags+=(--release); fi
-          for side in before after; do
-            if [[ $side == before ]]; then git show "$BASE:$CLI" > "$CLI"; else git restore "$CLI"; fi
-            cargo build --locked -p pw-cli --bin pw "${flags[@]}"
-            cp "target/$MODE/pw" "$RUNNER_TEMP/$side"
-          done
-          git diff --exit-code "$PATCH" -- compiler
-      - name: Compare outputs and alternate the order of paired trials
-        run: |
-          python3 -u - "$RUNNER_TEMP" "${{ matrix.profile }}" <<'PY'
-          import hashlib, json, pathlib, shutil, statistics, subprocess, sys, time
+          git checkout --detach "$PATCH"
+          test "$(git rev-parse HEAD)" = "$PATCH"
+          python3 - <<'PY'
           from pathlib import Path
-
-          temp = Path(sys.argv[1])
-          mode = sys.argv[2]
-          out = temp / 'dist'
-          def digest(path):
-              return hashlib.sha256(path.read_bytes()).hexdigest()
-          def tree(path):
-              return {str(p.relative_to(path)):digest(p) for p in sorted(path.rglob('*')) if p.is_file()}
-          def run(version, args):
-              start = time.perf_counter_ns()
-              proc = subprocess.run([temp / version, *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-              ms = (time.perf_counter_ns() - start) / 1e6
-              if proc.returncode:
-                  print(proc.stdout.decode()[-2000:])
-                  proc.check_returncode()
-              return ms,proc.stdout
-          for app,args in [('Store',['examples/domain.pw','examples/lib','examples/store']), ('Rows',['examples/rows/app.pw'])]:
-              build = ['build','--plain','--dist',out,*args]
-              shutil.rmtree(out,ignore_errors=True)
-              _,baseline = run('before',build)
-              ref = tree(out)
-              records = json.loads((out/'sources.json').read_bytes())['files']
-              assert all(digest(Path(f['path']))==f['sha256'] for f in records)
-              paths = [f['path'] for f in records]
-              print('FIXTURE',mode,app,len(paths),'sources',sum(len(Path(f).read_bytes().splitlines()) for f in paths),'lines',len(ref),'output files')
-              shutil.rmtree(out)
-              _,candidate = run('after',build)
-              actual = tree(out)
-              print('PARITY',app,'bytes',ref==actual,'stdout',baseline==candidate)
-              if ref != actual:
-                  print('DIFFER', [key for key in set(ref)|set(actual) if ref.get(key)!=actual.get(key)][:15])
-              assert ref == actual and baseline == candidate
-              for cmd in ['check','explain']:
-                  _,a = run('before',[cmd,'--plain',*paths])
-                  _,b = run('after',[cmd,'--plain',*paths])
-                  print('TEXT',app,cmd,len(a),'bytes, identical',a==b)
-                  assert a==b
-              for cmd,argv in [('dist',build),('check',['check','--plain',*paths])]:
-                  times={'before':[], 'after':[]}
-                  for i in range(8 if mode=='release' else 4):
-                      for name in (['before','after'] if i%2==0 else ['after','before']):
-                          if cmd=='dist': shutil.rmtree(out)
-                          ms,_ = run(name,argv)
-                          times[name].append(round(ms,2))
-                          if cmd=='dist': assert tree(out)==ref
-                  x,y = [statistics.median(t) for t in times.values()]
-                  print('SAMPLES',mode,app,cmd,times,flush=True)
-                  print('RESULT',mode,app,cmd,round(x,2),round(y,2),'ms',round(x/y,2),'x',round(100*(1-y/x),1),'% lower',flush=True)
+          from collections import defaultdict
+          inserts=defaultdict(lambda: defaultdict(list))
+          for path, group, points in [["pw-cli/src/main.rs","cli",[[2063,"start"],[2137,"read_parse_copy"],[2138,"validation"],[2186,"report"]]],["pw-core/src/program.rs","program",[[250,"start"],[260,"parser"],[269,"lower"],[48,"start"],[51,"index"],[53,"infer"],[65,"semantic"],[68,"pages"],[69,"contracts"],[291,"start"],[304,"tables"],[318,"backend"]]],["pw-core/src/build.rs","build",[[423,"start"],[431,"handlers"],[453,"templates"],[507,"wit_components_js_computed"],[508,"graph"],[513,"speculations"],[542,"signals"],[560,"prerender_and_metadata"]]],["pw-core/src/check.rs","check",[[114,"start"],[133,"indexes"],[136,"graph"],[146,"readers"],[268,"unit_resolution_and_rules"],[273,"privacy"],[284,"resume"],[291,"bounded_tables"],[387,"body_checks"]]],["pw-core/src/check.rs","privacy",[[84,"start"],[85,"summaries"],[87,"reads"]]],["pw-core/src/check.rs","resolve",[[147,"start"],[153,"uses_views"],[165,"nesting_sources"],[170,"handles"],[173,"sessions"],[192,"reads_markup"],[213,"pages_handlers"],[226,"invalidation"],[228,"rules"],[237,"names_clauses"],[246,"ontology"]]],["pw-core/src/check.rs","body",[[295,"start"],[314,"routes_uploads"],[327,"tables_invoked"],[334,"bounded_redirects"],[347,"predicates"],[350,"holds"],[363,"address_device_layout"],[381,"unit"]]],["pw-core/src/check.rs","unit",[[7005,"start"],[7035,"layout_recursion"],[7038,"annotations"],[7041,"affine"],[7049,"resume_signals"],[7065,"artifacts_routes_graph"],[7067,"value_relations"],[7070,"repairs"],[7145,"declarations"]]]]:
+              timer=f'__probe_{group}'
+              for line, label in points:
+                  code=inserts[Path('compiler') / path][line]
+                  if label != 'start':
+                      code.append(f'eprintln!("MEASURE {group}.{label} {{}}", {timer}.elapsed().as_nanos());')
+                  code.append(f'let {timer} = std::time::Instant::now();')
+          for path,points in inserts.items():
+              src=path.read_text().splitlines(keepends=True)
+              for line,code in sorted(points.items(),reverse=True):
+                  src.insert(line-1,'\n'.join(code)+'\n')
+              path.write_text(''.join(src))
+          PY
+          cargo build --release --locked -p pw-cli --bin pw
+          python3 - <<'PY'
+          from pathlib import Path
+          from collections import defaultdict
+          import subprocess,time,statistics
+          std = sorted(Path('packages/pw-std').glob('*.pw')) + sorted(Path('packages/pw-platform-web').glob('*.pw'))
+          store = [Path('examples/domain.pw')] + sorted(Path('examples/lib').glob('*.pw')) + sorted(Path('examples/store').glob('*.pw'))
+          for name,paths in [('Store',std+store), ('Rows',std+[Path('examples/rows/app.pw')])]:
+              timings = defaultdict(list)
+              for i in range(8):
+                  start=time.monotonic_ns()
+                  p=subprocess.run(['target/release/pw','check','--plain',*paths],capture_output=True,text=True)
+                  total=time.monotonic_ns()-start
+                  if p.returncode:
+                      print(p.stdout[-800:],p.stderr[-800:])
+                      p.check_returncode()
+                  if i==0: continue
+                  sums = defaultdict(int)
+                  for line in p.stderr.splitlines():
+                      if line.startswith('MEASURE '):
+                          _,key,val=line.split()
+                          sums[key]+=int(val)
+                  assert sums['cli.validation']>0 and sums['program.backend']>0
+                  sums['cli.elapsed']=total
+                  for k,v in sums.items(): timings[k].append(v/1e6)
+              for k in sorted(timings): print('PROFILE',name,k,round(statistics.median(timings[k]),3))
           PY
