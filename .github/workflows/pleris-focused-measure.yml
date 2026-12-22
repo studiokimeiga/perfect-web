@@ -1,0 +1,103 @@
+name: Pleris traversal counts and diagnostic comparison
+on:
+  push:
+    branches: ['codex/pleris-traversal-measure']
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: 1.97.1
+  RUSTFLAGS: "-D warnings"
+  CARGO_TERM_COLOR: never
+  BASE: be5130b46c2a90efe49e52d86cd13da5f5480dd2
+  PATCH: 8a02ff19cb4811e2d3984e8e5afd9ab6bfe6bf95
+jobs:
+  counts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 10
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.97.1
+          components: rustfmt, clippy
+      - run: git checkout --detach "$PATCH"
+      - name: Count work on Store and compare diagnostics of clean and rejected inputs
+        run: |
+          for revision in "$BASE" "$PATCH"; do
+            git checkout --detach "$revision"
+            python3 - <<'PY'
+          from pathlib import Path
+          p=Path("compiler/pw-core/src/hir.rs")
+          s=p.read_text()
+          start=s.index("    pub fn walk_from(")
+          stop=s.index("\n    }",start)
+          walk=s[start:stop]
+          assert walk.count("        out\n")==0 and walk.endswith("        out")
+          walk=walk[:-len("        out")]+"""        WALKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                  VISITS.fetch_add(out.len(), std::sync::atomic::Ordering::Relaxed);
+                  out"""
+          for anchor,expr in [("let kids = self.children(id);","!kids.is_empty()"),("self.append_children(id, &mut stack);","start < stack.len()")]:
+              if anchor in walk:
+                  walk=walk.replace(anchor,anchor+f"\n            if {expr} {{ NONEMPTY.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }}")
+          assert walk.count("NONEMPTY.fetch_add")==1
+          s=s[:start]+walk+s[stop:]
+          for n in ["WALKS","VISITS","NONEMPTY"]:
+              s+=f"\npub static {n}: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);\n"
+          p.write_text(s)
+          PY
+            cat >> compiler/pw-core/tests/check_latency.rs <<'RS'
+
+          #[test]
+          fn count_and_compare() {
+              use pw_core::hir::{WALKS,VISITS,NONEMPTY};
+              use std::sync::atomic::Ordering::Relaxed;
+              use std::fmt::Write;
+              let mut dump=String::new();
+              for broken in [false,true] {
+                  let mut files=program();
+                  if broken {
+                      files.iter_mut().find(|(n,_)| n=="app.pw").unwrap().1.push_str(
+                          "\nview Broken() !{ database.read<Stores> } {\n    <p>{Stores.get(1)}</p>\n}\n"
+                      );
+                  }
+                  let d=pw_core::check::check_program_sources(&files);
+                  let errors=d.iter().map(|(_,ds)|ds.len()).sum::<usize>();
+                  assert_eq!(errors>0,broken);
+                  println!("COUNTS files={} broken={} findings={} walks={} visits={} nonempty={}",files.len(),broken,errors,WALKS.swap(0,Relaxed),VISITS.swap(0,Relaxed),NONEMPTY.swap(0,Relaxed));
+                  writeln!(dump,"{d:?}").unwrap();
+              }
+              fn gather(dir: &std::path::Path, files: &mut Vec<std::path::PathBuf>) {
+                  for f in std::fs::read_dir(dir).unwrap() {
+                      let p=f.unwrap().path();
+                      if p.is_symlink() || p.file_name().unwrap().to_string_lossy().starts_with('.') {continue;}
+                      if p.is_dir() {gather(&p,files);}
+                      else if p.extension().is_some_and(|x|x=="pw") {files.push(p);}
+                  }
+              }
+              let mut files=Vec::new();
+              gather(std::path::Path::new("../../examples"),&mut files);
+              files.sort();
+              let mut rejected=0;
+              let mut findings=0;
+              for path in &files {
+                  let src=std::fs::read_to_string(path).unwrap();
+                  let d=pw_core::check::check_program_sources(&[(path.display().to_string(),src)]);
+                  let count=d.iter().map(|(_,ds)|ds.len()).sum::<usize>();
+                  if count>0 {rejected+=1;}
+                  findings+=count;
+                  writeln!(dump,"{d:?}").unwrap();
+              }
+              println!("ISOLATED files={} with_findings={} diagnostics={}",files.len(),rejected,findings);
+              assert!(rejected>100 && rejected<files.len());
+              std::fs::write(std::env::var("DUMP").unwrap(),dump).unwrap();
+          }
+          RS
+            DUMP="$RUNNER_TEMP/$revision" cargo test --locked -p pw-core --test check_latency count_and_compare -- --exact --nocapture
+            git restore compiler/pw-core/src/hir.rs compiler/pw-core/tests/check_latency.rs
+          done
+          sha256sum "$RUNNER_TEMP/$BASE" "$RUNNER_TEMP/$PATCH"
+          cmp "$RUNNER_TEMP/$BASE" "$RUNNER_TEMP/$PATCH"
+          git diff --exit-code
