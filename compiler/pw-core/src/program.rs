@@ -6,6 +6,9 @@ use crate::backend::component::Workers;
 use crate::check::Unit;
 use crate::diagnostics::{Detector, Diagnostic, Repair, Severity};
 
+mod session;
+pub use session::CheckSession;
+
 pub type Diagnostics = Vec<(String, Vec<Diagnostic>)>;
 
 /// The prerequisite gate used by each public backend and complete validation.
@@ -270,21 +273,32 @@ fn validate_files(
         .map(|(_, src)| pw_syntax::parse_tree(src))
         .collect();
     if parsed.iter().any(|file| !file.ok()) {
-        return Validation::finish(
-            crate::check::check_sources_with(files, released),
-            Err("the program does not parse".into()),
-        );
+        return syntax_refusal(files, released);
     }
     let units: Vec<_> = files
         .iter()
         .zip(parsed)
-        .map(|((path, src), parsed)| Unit {
-            path: path.clone(),
-            src: src.clone(),
-            hir: crate::lower::lower_file(src, &parsed.green),
-        })
+        .map(|((path, src), parsed)| lower_source(path, src, parsed))
         .collect();
     validate_units(&units, released, workers)
+}
+
+fn syntax_refusal(
+    files: &[(String, String)],
+    released: Option<&crate::tables::Schema>,
+) -> Validation {
+    Validation::finish(
+        crate::check::check_sources_with(files, released),
+        Err("the program does not parse".into()),
+    )
+}
+
+fn lower_source(path: &str, src: &str, parsed: pw_syntax::Parse) -> Unit {
+    Unit {
+        path: path.into(),
+        src: src.into(),
+        hir: crate::lower::lower_file(src, &parsed.green),
+    }
 }
 
 pub fn build(units: &[Unit]) -> Result<crate::build::Build, String> {

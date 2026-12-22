@@ -1467,6 +1467,20 @@ fn a_program_held_to_its_release_is_refused_where_it_is_checked_and_built() {
     let files = program(&[("Todos.pw", &after)]);
     let refused = pw_core::build::build_with(&units(&files), Some(&lock)).expect_err("refused");
     assert!(refused.contains("[PW0366]"), "{refused}");
+
+    // Even on an exact source hit, the release can change the decision.
+    let mut session = pw_core::program::CheckSession::default();
+    for release in [None, Some(&lock), None] {
+        let report = session.validate(&files, release);
+        let cold = pw_core::program::validate_sources_with(&files, release);
+        assert_eq!(report.diagnostics, cold.diagnostics);
+        let plan = report.into_build();
+        if release.is_some() {
+            assert!(plan.unwrap_err().contains("[PW0366]"));
+        } else {
+            plan.unwrap();
+        }
+    }
 }
 
 #[test]
