@@ -269,6 +269,33 @@ fn a_program_in_error_builds_nothing() {
     let _ = std::fs::remove_dir_all(&app);
 }
 
+/// A backend refusal must leave even a replaceable build alone.
+#[test]
+fn an_unbuildable_program_preserves_the_previous_app() {
+    let dir = scratch("refused");
+    let dist = dir.join("dist");
+    let path = dist.to_str().unwrap();
+    let good = pw(&["build", "--dist", path, "examples/rows/app.pw"]);
+    assert!(good.status.success(), "{}", said(&good));
+    let record = std::fs::read(dist.join("sources.json")).unwrap();
+    let templates = std::fs::read(dist.join("build/templates.json")).unwrap();
+    let app = dir.join("app.pw");
+    std::fs::write(
+        &app,
+        "module shop.ui\nquery Count() -> Int { todo }\npage Home() {\n route \"/\"\n let count = query Count()\n view { <title>Shop</title><p>{count}</p> }\n}\n",
+    )
+    .unwrap();
+    let bad = pw(&["build", "--dist", path, "--plain", app.to_str().unwrap()]);
+    assert_eq!(bad.status.code(), Some(1), "{}", said(&bad));
+    assert!(said(&bad).contains("PW6601"), "{}", said(&bad));
+    assert_eq!(std::fs::read(dist.join("sources.json")).unwrap(), record);
+    assert_eq!(
+        std::fs::read(dist.join("build/templates.json")).unwrap(),
+        templates
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn what_builds_a_whole_app_is_asked_of_dist_alone() {
     for args in [
@@ -294,29 +321,59 @@ fn what_builds_a_whole_app_is_asked_of_dist_alone() {
     }
 }
 
-/// `pw` run with a `node` of this test's own first on its path: one that
-/// writes what it was asked, a line each, to `asked`, and packs nothing.
+/// Run a script in place of the production packager, after the build
+/// artifacts are written and before the source record is published.
 #[cfg(unix)]
-fn pw_with_recording_node(args: &[&str], dir: &Path) -> Output {
+fn pw_with_node(args: &[&str], dir: &Path, script: &str) -> Output {
     use std::os::unix::fs::PermissionsExt as _;
     let bin = dir.join("bin");
-    let _ = std::fs::create_dir_all(&bin);
+    std::fs::create_dir_all(&bin).unwrap();
     let node = bin.join("node");
-    let _ = std::fs::write(
-        &node,
-        format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n",
-            dir.join("asked").display()
-        ),
-    );
-    let _ = std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755));
+    std::fs::write(&node, format!("#!/bin/sh\nset -eu\n{script}\n")).unwrap();
+    std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755)).unwrap();
     let path = std::env::var("PATH").unwrap_or_default();
     Command::new(env!("CARGO_BIN_EXE_pw"))
         .args(args)
         .current_dir(repository())
         .env("PATH", format!("{}:{path}", bin.display()))
+        .env("PW_TEST_ROOT", dir)
         .output()
         .expect("pw runs")
+}
+
+/// An edit while packaging belongs to the next build. Its digest must
+/// never attest to the artifacts we already wrote (ADR-0166).
+#[cfg(unix)]
+#[test]
+fn the_record_describes_the_sources_that_were_compiled() {
+    let dir = scratch("edit-during-packing");
+    std::fs::create_dir_all(&dir).unwrap();
+    let app = dir.join("app.pw");
+    std::fs::copy(repository().join("examples/rows/app.pw"), &app).unwrap();
+    let app = app.canonicalize().unwrap();
+    let before = sha256(&app);
+    let dist = dir.join("dist");
+    let out = pw_with_node(
+        &[
+            "build",
+            "--dist",
+            dist.to_str().unwrap(),
+            "--production",
+            app.to_str().unwrap(),
+        ],
+        &dir,
+        r#"test -f "$2/build/templates.json"
+           test ! -e "$2/sources.json"
+           printf '\n' >> "$PW_TEST_ROOT/app.pw""#,
+    );
+    assert!(out.status.success(), "{}", said(&out));
+    assert_ne!(sha256(&app), before, "the packager edited the source");
+    assert_eq!(
+        recorded(&dist).last(),
+        Some(&(app.display().to_string(), before)),
+        "the record must describe the compiled snapshot"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// **A production build drops what its pages report, unless asked**
@@ -337,7 +394,7 @@ fn a_production_build_keeps_its_reports_only_where_asked() {
         let mut args = vec!["build", "--dist", dist.to_str().unwrap_or_default()];
         args.extend(flags.iter().copied());
         args.push("examples/rows/app.pw");
-        let out = pw_with_recording_node(&args, &dir);
+        let out = pw_with_node(&args, &dir, r#"printf '%s\n' "$@" > "$PW_TEST_ROOT/asked""#);
         assert!(out.status.success(), "{flags:?}: {}", said(&out));
         let asked = std::fs::read_to_string(dir.join("asked")).unwrap_or_default();
         let asked: Vec<&str> = asked.lines().collect();
