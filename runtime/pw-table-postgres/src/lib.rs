@@ -267,6 +267,8 @@ pub struct Committed {
 
 /// The platform's statements, in the adapter's schema.
 struct Platform {
+    lock_seed: String,
+    complete_seed: String,
     allocate_id: String,
     interaction: String,
     outbox: String,
@@ -444,6 +446,13 @@ impl PgTables {
         let s = ident(&names.schema);
         let outbox_lock = migrate::lock_key(&format!("pw_outbox:{}", names.schema));
         let platform = Platform {
+            lock_seed: format!(
+                "SELECT completed FROM {s}.pw_initial_rows WHERE singleton FOR UPDATE"
+            ),
+            complete_seed: format!(
+                "UPDATE {s}.pw_initial_rows SET completed = true \
+                 WHERE singleton AND NOT completed RETURNING completed"
+            ),
             allocate_id: format!(
                 "UPDATE {s}.pw_issued_ids SET last_id = last_id + 1 WHERE singleton RETURNING last_id"
             ),
@@ -700,6 +709,28 @@ impl PgTables {
         drop(old);
     }
 
+    /// Install a trusted, nonempty list of (insert import, row) pairs before
+    /// serving requests. Returns false if this deployment schema has already
+    /// completed initialization, even if every initial row was later deleted.
+    /// After an unknown commit outcome, call again to check the durable row.
+    pub fn seed_once(&self, rows: &[(&str, Value)]) -> Result<bool, Error> {
+        let work = self.inner.host.seed_work(rows).map_err(Error::Input)?;
+        self.transaction_for(work, |command| {
+            // A serializable waiter can lose its snapshot here. Retry the
+            // entire transaction, including the check, on that refusal.
+            if command.seed_marker(&self.inner.platform.lock_seed)? {
+                return Ok(false);
+            }
+            for (import, row) in rows {
+                command.write(import, std::slice::from_ref(row))?;
+            }
+            if !command.seed_marker(&self.inner.platform.complete_seed)? {
+                return Err(Error::Drift("initial rows did not complete".into()));
+            }
+            Ok(true)
+        })
+    }
+
     /// **A serializable transaction**, committed where `action` answers, and
     /// run again from its beginning where the database refuses it as it
     /// could not serialize it (PostgreSQL's advice, 13.2.3), [`ATTEMPTS`]
@@ -711,11 +742,19 @@ impl PgTables {
     /// record, ADR-0246 and ADR-0325.)
     pub fn transaction<T>(
         &self,
+        action: impl FnMut(&mut Command) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        self.transaction_for(Work::Uploads, action)
+    }
+
+    fn transaction_for<T>(
+        &self,
+        work: Work,
         mut action: impl FnMut(&mut Command) -> Result<T, Error>,
     ) -> Result<T, Error> {
         let mut attempt = 1;
         loop {
-            let ran = self.begin().and_then(|mut command| {
+            let ran = self.begin_for(work).and_then(|mut command| {
                 let answer = action(&mut command)?;
                 command.commit()?;
                 Ok(answer)
@@ -1589,6 +1628,19 @@ pub struct Command {
 }
 
 impl Command {
+    /// The lock and completion update use the inserts' connection. Both must
+    /// return exactly one row. The caller propagates any error out of the
+    /// transaction, dropping the command and rolling back before a retry.
+    fn seed_marker(&self, sql: &str) -> Result<bool, Error> {
+        let mut open = self.state.lock().map_err(|_| Error::StoragePoisoned)?;
+        let conn = self.inner.command_conn(&mut open)?;
+        let rows = conn.query(&self.inner.counters, sql, &[]).map_err(database)?;
+        let [row] = rows.as_slice() else {
+            return Err(Error::Drift("expected one initial rows marker".into()));
+        };
+        row.try_get(0).map_err(database)
+    }
+
     /// Reserve one ID across all hosts of this schema (L7 G1). The ID
     /// remains spent on rollback or retry. It says nothing about the order
     /// in which application rows will commit.

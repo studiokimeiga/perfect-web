@@ -1008,6 +1008,27 @@ impl Manifest {
         self.uploads.as_ref()
     }
 
+    /// Check the trusted startup fixture before taking a writer turn (L7 G2).
+    /// Only declared inserts are allowed. Each adapter checks the actual row
+    /// through its normal write path, including references at preparation.
+    pub fn seed_work(&self, rows: &[(&str, serde_json::Value)]) -> Result<Work, String> {
+        if rows.is_empty() {
+            return Err("initial rows require at least one insert".into());
+        }
+        for &(import, _) in rows {
+            let insert = self.tables.iter().any(|table| {
+                table
+                    .functions
+                    .iter()
+                    .any(|f| f.import == import && f.primitive == Primitive::Insert)
+            });
+            if !insert {
+                return Err(format!("initial rows require a declared insert: {import}"));
+            }
+        }
+        Ok(self.work(rows.iter().map(|&(import, _)| import)))
+    }
+
     /// **What a command importing `imports` works on** (L7's G10, ADR-0440
     /// amended 2026-11-17): where the program declares uploads, a command
     /// that claims, publishes or discards one (a `pw:uploads/` import but

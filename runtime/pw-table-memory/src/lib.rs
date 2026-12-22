@@ -318,6 +318,8 @@ struct Inner {
 }
 
 struct Working {
+    /// Completion lasts as long as these tables, even when emptied.
+    seeded: bool,
     /// Shared by every command, outside the rows and their rollback log.
     last_id: i64,
     registry: pw_host::assets::Registry,
@@ -328,6 +330,8 @@ struct Working {
 
 /// The open command.
 struct Open {
+    /// Publish the completion flag only if this command publishes its rows.
+    seeding: bool,
     asset_draft: Option<pw_host::assets::RegistryDraft>,
     asset_patch: Option<pw_host::assets::RegistryPatch>,
     id: u64,
@@ -385,6 +389,7 @@ impl MemoryTables {
             inner: Arc::new(Inner {
                 published: Mutex::new(Arc::new(tables.iter().cloned().map(Arc::new).collect())),
                 working: Mutex::new(Working {
+                    seeded: false,
                     last_id: 0,
                     registry: pw_host::assets::Registry::default(),
                     tables,
@@ -596,6 +601,7 @@ impl MemoryTables {
         working.next += 1;
         let asset_draft = self.inner.host.uploads().map(|_| working.registry.begin());
         working.open = Some(Open {
+            seeding: false,
             asset_draft,
             asset_patch: None,
             id,
@@ -628,6 +634,26 @@ impl MemoryTables {
         };
         // Captured values may run arbitrary Drop code, including registration.
         drop(old);
+    }
+
+    /// Install a trusted, nonempty list of (insert import, row) pairs before
+    /// serving requests. Returns false when this database already completed
+    /// initialization. A new memory database has its own lifetime.
+    pub fn seed_once(&self, rows: &[(&str, Value)]) -> Result<bool, Error> {
+        let work = self.inner.host.seed_work(rows).map_err(Error::Input)?;
+        let mut command = self.begin_for(work)?;
+        {
+            let mut working = self.inner.working_of(command.id)?;
+            if working.seeded {
+                return Ok(false);
+            }
+            working.open.as_mut().ok_or(Error::Ended)?.seeding = true;
+        }
+        for (import, row) in rows {
+            command.write(import, std::slice::from_ref(row))?;
+        }
+        command.commit()?;
+        Ok(true)
     }
 
     /// A serializable transaction in this memory database. A failed command,
@@ -1284,6 +1310,7 @@ impl Inner {
         let Working {
             tables,
             open,
+            seeded,
             registry,
             ..
         } = &mut *working;
@@ -1314,6 +1341,9 @@ impl Inner {
             }
             for &table in &written {
                 tables[table].version += 1;
+            }
+            if ended.seeding {
+                *seeded = true;
             }
         } else {
             let rows: Vec<(usize, Key, Option<Row>)> = ended

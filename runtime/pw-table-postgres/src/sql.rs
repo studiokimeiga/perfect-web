@@ -825,6 +825,9 @@ const PLATFORM_RELATIONS: &[&str] = &[
     // Version 0006: the deployment's issued IDs.
     "pw_issued_ids",
     "pw_issued_ids_pkey",
+    // Version 0007: one completion row per schema.
+    "pw_initial_rows",
+    "pw_initial_rows_pkey",
 ];
 
 /// **Every name the declaration's tables and objects take, each taken
