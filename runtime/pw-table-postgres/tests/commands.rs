@@ -1130,7 +1130,15 @@ fn two_hosts_cannot_publish_mixed_initial_rows_or_observe_partial_initialization
     });
     let held = until(|| waiting_on_advisory(&scratch, &scratch.schema) == 1);
     let second = std::thread::spawn(move || two.seed_once(&[(SEED_OWNER, owner_row("c"))]));
-    let waiting = until(|| waiting_on_a_row(&scratch, &scratch.schema) == 1);
+    let waiting = until(|| {
+        scratch.texts(&format!(
+            "SELECT count(*)::text FROM pg_stat_activity \
+             WHERE application_name = '{}' AND wait_event_type = 'Lock' \
+             AND wait_event IN ('transactionid', 'tuple') \
+             AND query LIKE '%pw_initial_rows%FOR UPDATE%'",
+            scratch.schema
+        )) == ["1"]
+    });
     let visible = scratch.texts("SELECT count(*)::text FROM \"Owners\"");
     let complete = scratch.texts(COMPLETION);
     holder.batch_execute("COMMIT").assert_ok("release inserts");
@@ -1142,6 +1150,10 @@ fn two_hosts_cannot_publish_mixed_initial_rows_or_observe_partial_initialization
     assert_eq!(a, Ok(true));
     assert_eq!(b, Ok(false));
     assert_eq!(scratch.texts(COMPLETION), ["true"]);
+    // A new host checks the application's triggers against its catalog.
+    scratch
+        .sql("DROP TRIGGER held ON \"Owners\"")
+        .assert_ok("restore the declared schema before reopening");
     assert_eq!(
         open().read(&owner("all"), &[]),
         Ok(json!([owner_row("a"), owner_row("b")]))
@@ -1166,7 +1178,20 @@ fn a_refused_completion_rolls_back_all_inserts_and_missing_state_never_reseeds()
     assert_eq!(count_owners(&db), 0);
     assert_eq!(scratch.texts(COMPLETION), ["false"]);
     scratch
-        .sql("DROP TRIGGER suppress ON pw_initial_rows")
+        .sql(
+            "DROP TRIGGER suppress ON pw_initial_rows; \
+             CREATE FUNCTION reject_seed() RETURNS trigger LANGUAGE plpgsql AS $$ \
+             BEGIN RAISE EXCEPTION 'rejected seed commit'; END $$; \
+             CREATE CONSTRAINT TRIGGER reject_seed AFTER UPDATE ON pw_initial_rows \
+             DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_seed();",
+        )
+        .assert_ok("reject at commit after returning the marker");
+    let refused = db.seed_once(&rows);
+    assert!(matches!(refused, Err(Error::Refused(why)) if why.contains("rejected seed commit")));
+    assert_eq!(count_owners(&db), 0);
+    assert_eq!(scratch.texts(COMPLETION), ["false"]);
+    scratch
+        .sql("DROP TRIGGER reject_seed ON pw_initial_rows")
         .assert_ok("permit completion");
     assert_eq!(db.seed_once(&rows), Ok(true));
     db.transaction(|tx| tx.write(&owner("delete"), &[json!("a")]))

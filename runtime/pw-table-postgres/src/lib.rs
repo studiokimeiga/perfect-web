@@ -1634,7 +1634,9 @@ impl Command {
     fn seed_marker(&self, sql: &str) -> Result<bool, Error> {
         let mut open = self.state.lock().map_err(|_| Error::StoragePoisoned)?;
         let conn = self.inner.command_conn(&mut open)?;
-        let rows = conn.query(&self.inner.counters, sql, &[]).map_err(database)?;
+        let rows = conn
+            .query(&self.inner.counters, sql, &[])
+            .map_err(database)?;
         let [row] = rows.as_slice() else {
             return Err(Error::Drift("expected one initial rows marker".into()));
         };
