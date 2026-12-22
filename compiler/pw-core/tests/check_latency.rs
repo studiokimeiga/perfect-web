@@ -614,3 +614,60 @@ fn producing_diagnostics_is_judged_at_the_fastest_of_both() {
         &cost(1_400, 9_000)
     ));
 }
+
+/// Compare a real transition on every iteration. The one-shot measurements
+/// and their CPU ceiling above remain independent of this experiment.
+#[test]
+#[ignore = "paired release timings, run with --release --ignored --nocapture"]
+fn measure_store_session_edits() {
+    use pw_core::program::{CheckSession, Validation, validate_sources};
+
+    let _alone = MEASURING.lock().unwrap_or_else(|held| held.into_inner());
+    let original = program();
+    let mut edited = original.clone();
+    let app = edited.iter_mut().find(|(n, _)| n == "app.pw").unwrap();
+    app.1
+        .push_str("\n// an edit that changes nothing semantic\n");
+    let mut session = CheckSession::default();
+    validate_sources(&original).into_build().unwrap();
+    session.validate(&original, None).into_build().unwrap();
+
+    let timed = |run: &mut dyn FnMut() -> Validation, times: &mut Vec<Duration>| {
+        let start = Instant::now();
+        let result = run();
+        times.push(start.elapsed());
+        let diagnostics = result.diagnostics.clone();
+        result.into_build().unwrap();
+        diagnostics
+    };
+    let mut cold = Vec::new();
+    let mut warm = Vec::new();
+    for i in 0..16 {
+        let files = if i % 2 == 0 { &edited } else { &original };
+        let mut fresh = || timed(&mut || validate_sources(files), &mut cold);
+        let mut reuse = || timed(&mut || session.validate(files, None), &mut warm);
+        // Both revisions get equal turns going first and second.
+        let (a, b) = if i % 4 < 2 {
+            (fresh(), reuse())
+        } else {
+            (reuse(), fresh())
+        };
+        assert_eq!(a, b);
+        assert!(a.iter().all(|(_, ds)| ds.is_empty()));
+    }
+    report(format_args!(
+        "check-latency session  {} files, 16 alternating edits, elapsed times\n\
+         fresh {cold:?}\nreuse {warm:?}",
+        original.len()
+    ));
+    let median_ms = |mut times: Vec<Duration>| {
+        times.sort_unstable();
+        let mid = times.len() / 2;
+        (ms(times[mid - 1]) + ms(times[mid])) / 2.0
+    };
+    report(format_args!(
+        "check-latency session median fresh {:.2} ms, reuse {:.2} ms",
+        median_ms(cold),
+        median_ms(warm)
+    ));
+}
