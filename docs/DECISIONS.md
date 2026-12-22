@@ -3486,3 +3486,6 @@ Protected feed and store data use the declared-table gate, accepted in part, the
 - Proposed extension 2026-12-21 (L7 G1, commands) requires an explicit
   `sequence shared` on a public owned table, an active caller and a distinct
   `database.allocate<Table>` grant. This has no row or upload effect.
+- Proposed amendment 2026-12-22 (L7 G2) applies initial rows once per
+  database. Startup commits a trusted insert fixture and its completion
+  record together under the memory writer turn or a PostgreSQL row lock.

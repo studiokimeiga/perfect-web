@@ -2722,3 +2722,62 @@ This does not port the feed. Its seed data already owns `p1` through
 `p3`. The port needs a disjoint string namespace or a trusted import
 high-water mark before enabling writes. Keep large IDs exact by encoding
 their decimal text on the server before crossing a browser number boundary.
+
+## Proposed amendment 2026-12-22 — L7 G2, initial rows once per database
+
+A store that restarts after the last item was deleted must stay empty.
+A second host can also arrive while the first is installing the catalogue.
+Only a committed completion record decides whether to skip initialization.
+The presence, absence or current contents of an application row cannot.
+
+### Startup contract
+
+Before serving requests, a trusted host with initial data calls
+`seed_once` with one nonempty ordered list of (declared insert import, row)
+pairs for the whole database. Both adapters accept the same list. Each
+entry uses the ordinary insert path, with its row types, uniqueness,
+bounds and deferred references. A conflict aborts the whole attempt.
+No put, delete, caller-provided SQL or application callback runs here.
+The manifest determines upload work before taking the writer turn, as
+in G10. Asset references still need the ordinary registry checks.
+
+This is administrative authority at startup. Never source these rows from
+a request. No component import, identity impersonation or new grant is
+introduced. The call returns true after it installs the rows and false
+when a prior transaction already completed. The first committed fixture
+wins. Subsequent fixture changes are migrations. Skip the call entirely
+for programs without initial data. A failure stops that startup.
+
+- Memory uses the existing writer turn. The command stages completion
+  alongside its inserts. Only publication sets the database flag, under
+  the same lock as the rows and before the next writer. A new memory
+  database starts a new lifetime.
+- PostgreSQL platform migration 0007 creates a logged singleton in each
+  deployment schema, initially incomplete. Startup locks it with
+  [SELECT FOR UPDATE](https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-ROWS)
+  on the command connection. A waiting serializable transaction can
+  receive a serialization failure. The adapter [retries the whole
+  transaction](https://www.postgresql.org/docs/18/mvcc-serialization-failure-handling.html)
+  within its existing limit. It checks the marker again on each attempt.
+  Missing state fails closed. Only the migration creates the singleton.
+- The inserts and the checked update to complete share one transaction.
+  A refused insert, failed preparation or rejected commit leaves neither
+  rows nor completion. An unknown commit outcome remains unknown. A new
+  attempt checks the durable marker under lock before writing anything.
+  The normal database durability and backup assumptions apply.
+
+### Boundary and witnesses
+
+Callers must agree on one fixture before opening traffic. Adding this API
+does not seed any existing deployment automatically. An upgrade with
+legacy rows needs an explicit adoption decision. Reserve a disjoint
+namespace for seeded identifiers (for example, `seed-1` alongside G1's
+decimal IDs). Inserting fixtures never advances the G1 allocator. The
+feed's existing `p1` through `p3` still need a migration decision.
+
+Exercise a failed second insert, deferred rejection, competing starters,
+successful retry and reopening after edits and deletions. Check the
+PostgreSQL lock wait, visibility from a separate connection and the
+durable marker directly. The adapter contract leaves application fixture
+declarations, server wiring and the feed and store ports to their own
+changes. G3's cross-owner deletes remain separate.
