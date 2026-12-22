@@ -1,0 +1,149 @@
+name: Pleris handler and inference measurements
+on:
+  push:
+    branches: ['codex/pleris-session-measure']
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: 1.97.1
+  RUSTFLAGS: "-D warnings"
+  CARGO_TERM_COLOR: never
+  BASE: 22badbc041ea68ba8afbc9bc7593a762735a299b
+  PATCH: 4fed450ffea7c0644640202a0833c6855f95a9b9
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 10
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.97.1
+          components: rustfmt, clippy
+      - run: git checkout --detach "$PATCH"
+      - run: |
+          git diff --check "$BASE" "$PATCH"
+          python3 scripts/mutation_anchors.py
+          cargo fmt -p pw-core -- --check
+  focused:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 10
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.97.1
+          components: rustfmt, clippy
+      - run: git checkout --detach "$PATCH"
+      - name: Handler and inference checks
+        run: |
+          cargo test --locked -p pw-core --lib resume_artifacts::tests -- --nocapture
+          cargo test --locked -p pw-core --test views_compose --test every_handler_is_resumable --test handlers_in_the_browser --test handlers --test bind --test named_handlers --test handler_captures --test capture_shorthand --test function_captures --test labels_through_calls --test check_is_build --test check_latency
+          cargo clippy --locked -p pw-core --all-targets -- -D warnings
+  composed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 10
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.97.1
+          components: rustfmt, clippy
+      - run: git checkout --detach "$PATCH"
+      - name: View capture mutation controls
+        run: |
+          python3 -u scripts/views_compose_mutations.py
+          git diff --exit-code
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 10
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.97.1
+          components: rustfmt, clippy
+      - run: git checkout --detach "$PATCH"
+      - name: Build both CLIs with the same locked compiler
+        run: |
+          lscpu | head -25
+          nproc
+          rustc -Vv
+          git checkout --detach "$BASE"
+          cargo build --release --locked -p pw-cli --bin pw
+          cp target/release/pw "$RUNNER_TEMP/before"
+          git checkout --detach a537a7e86cd024e343615ba58b1a88caab44e3bb
+          cargo build --release --locked -p pw-cli --bin pw
+          cp target/release/pw "$RUNNER_TEMP/handlers"
+          git checkout --detach "$PATCH"
+          cargo build --release --locked -p pw-cli --bin pw
+          cp target/release/pw "$RUNNER_TEMP/after"
+      - name: Paired fresh CLI process timings and output parity
+        run: |
+          python3 -u - "$RUNNER_TEMP" <<'PY'
+          from pathlib import Path
+          from statistics import median
+          import itertools,subprocess,time,resource,sys,json,shutil,hashlib,os
+          temp=Path(sys.argv[1])
+          dest=temp/"dist"
+          def usage():
+              r=resource.getrusage(resource.RUSAGE_CHILDREN)
+              return (r.ru_utime+r.ru_stime)*1000
+          def run(ver,args):
+              cpu=usage()
+              start=time.perf_counter_ns()
+              proc=subprocess.run([temp/ver,*args],stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+              wall=(time.perf_counter_ns()-start)/1e6
+              cpu=usage()-cpu
+              if proc.returncode:
+                  print(proc.stdout[-1000:])
+                  proc.check_returncode()
+              return (wall,cpu),proc.stdout
+          def tree(d):
+              return {str(p.relative_to(d)):hashlib.sha256(p.read_bytes()).hexdigest() for p in d.rglob('*') if p.is_file()}
+          print('LOAD',os.getloadavg())
+          for name,paths in [('Store',['examples/domain.pw','examples/lib','examples/store']),('Rows',['examples/rows/app.pw']),('Kiokun',['examples/kiokun'])]:
+              dist=['build','--dist',dest,'--plain',*paths]
+              shutil.rmtree(dest,ignore_errors=True)
+              _,msgs=run('before',dist)
+              ref=tree(dest)
+              sources=[f["path"] for f in json.loads((dest/'sources.json').read_text())["files"]]
+              _,after=run('after',dist)
+              assert tree(dest)==ref and after==msgs
+              out=temp/'out'
+              shutil.rmtree(out,ignore_errors=True)
+              run('after',['build','--out',out,*sources])
+              assert tree(out)==tree(dest/'build')
+              print("PARITY",name,len(sources),"sources",len(ref),"files, --out, --dist, messages identical")
+              for command,args in [('build',dist),('check',['check','--plain',*sources])]:
+                  times={'before':[], 'handlers':[], 'after':[]}
+                  _,msg=run("before",args)
+                  _,t=run("after",args)
+                  assert msg==t
+                  _,half=run("handlers",args)
+                  assert msg==half
+                  for order in list(itertools.permutations(times))*2:
+                      for version in order:
+                          if command=="build": shutil.rmtree(dest)
+                          stats,actual=run(version,args)
+                          times[version].append(stats)
+                          assert actual==msg
+                          if command=="build": assert tree(dest)==ref
+                  for ver,values in times.items():
+                      wall,cpu=zip(*values)
+                      print('MEDIAN',name,command,ver,'elapsed',round(median(wall),2),'cpu',round(median(cpu),2),'ms',len(values),'samples',flush=True)
+                      print('WALL',name,command,ver,[round(w,2) for w in wall])
+          print('LOAD',os.getloadavg())
+          PY
