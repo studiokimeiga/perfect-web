@@ -412,6 +412,7 @@ pub(crate) fn prepare(
     checked: &crate::backend::lower::Checked<'_>,
     tables: crate::tables::TablesJson,
     schema: crate::tables::Schema,
+    workers: crate::backend::component::Workers,
 ) -> Result<Build, Vec<crate::program::Refusal>> {
     use crate::program::{Refusal, Stage};
     fn stage<T: Default>(result: Result<T, String>, kind: Stage, refused: &mut Vec<Refusal>) -> T {
@@ -455,7 +456,7 @@ pub(crate) fn prepare(
             Ok((wit, worlds)) => {
                 match crate::backend::component::with_package(checked, &wit, &worlds, |p| {
                     Ok((
-                        crate::backend::component::compile_prepared(p),
+                        crate::backend::component::compile_prepared(p, workers),
                         crate::backend::js_pure::modules_prepared(p),
                         crate::backend::computed::compile_prepared(checked, p),
                     ))
