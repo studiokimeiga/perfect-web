@@ -1,0 +1,87 @@
+name: Pleris session and integration checks
+on:
+  push:
+    branches: ['codex/pleris-session-measure']
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: 1.97.1
+  RUSTFLAGS: "-D warnings"
+  CARGO_TERM_COLOR: never
+  BASE: 2ea6c2332bc369286c758782e8992d226faa7a86
+  PATCH: 8eb66b0bbb5a5d5b41bdd07ca31da0482ca99a2d
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 10
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.97.1
+          components: rustfmt, clippy
+      - run: git checkout --detach "$PATCH"
+      - run: |
+          git diff --check "$BASE" "$PATCH"
+          python3 scripts/mutation_anchors.py
+          cargo fmt -p pw-core -- --check
+  session:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 10
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.97.1
+          components: rustfmt, clippy
+      - run: git checkout --detach "$PATCH"
+      - run: cargo test --locked -p pw-core --lib program::session -- --nocapture
+      - run: cargo test --locked -p pw-core --test check_is_build --test tables --test check_latency -- --nocapture
+      - run: cargo clippy --locked -p pw-core --all-targets -- -D warnings
+  edits:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 17
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 10
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.97.1
+          components: rustfmt, clippy
+      - run: git checkout --detach "$PATCH"
+      - run: |
+          lscpu
+          cargo test --release --locked -p pw-core --test check_latency measure_store_session_edits -- --ignored --nocapture
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 19
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 10
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.97.1
+          components: rustfmt, clippy
+      - run: git checkout --detach "$BASE"
+      - name: Combine PR 156 and master
+        run: |
+          git diff --check 22badbc041ea68ba8afbc9bc7593a762735a299b "$BASE"
+          python3 scripts/mutation_anchors.py
+          cargo test --locked -p pw-core --lib backend::component::tests
+          cargo test --locked -p pw-core --test component --test component_names --test build --test check_is_build --test tables --test table_owners --test platform_contracts
+          cargo test --locked -p pw-cli --test whole_app --test check_is_build --test tables
+          cargo test --locked -p pw-core --test check_latency -- --nocapture
