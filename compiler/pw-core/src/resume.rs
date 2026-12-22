@@ -567,6 +567,13 @@ pub fn check(
     for (id, decl) in hir.all_decls() {
         let Some(body_id) = decl.body else { continue };
         let body = hir.body(body_id);
+        // A declaration with no handler of its own can still supply a
+        // value captured by a composed view's handler (ADR-0136).
+        let handlers = handlers_in(body);
+        let props = captured_props(body, sigs.workspace(), unit, captured);
+        if handlers.is_empty() && props.is_empty() {
+            continue;
+        }
         let at = hir.decl_span(id);
 
         // The two questions are answered from two different facts, because they
@@ -591,7 +598,7 @@ pub fn check(
         // document, so what it may hold is what that document may hold.
         let destination = manifest_scope(hir, decl);
 
-        for lambda in handlers_in(body) {
+        for lambda in handlers {
             // Build-time artifact agreement: every capture must have a type
             // the manifest can name.
             //
@@ -698,7 +705,7 @@ pub fn check(
         // boundary. Its type is the view's to check, where its handler is
         // written; whose value it is, and so whether this document may hold
         // it, is decided here, where it is given.
-        for (e, tag, given) in captured_props(body, sigs.workspace(), unit, captured) {
+        for (e, tag, given) in props {
             let ty = types.of(body, e);
             let verdict = can_cross(
                 &facts.profile(ty.as_ref()),
