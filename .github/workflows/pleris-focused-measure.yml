@@ -1,0 +1,212 @@
+name: Pleris traversal measurements
+on:
+  push:
+    branches: ['codex/pleris-traversal-measure']
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: 1.97.1
+  RUSTFLAGS: "-D warnings"
+  CARGO_TERM_COLOR: never
+  BASE: be5130b46c2a90efe49e52d86cd13da5f5480dd2
+  PATCH: 4bebf650761af878d035cb16832a07e74d7fd318
+jobs:
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 10
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.97.1
+          components: rustfmt, clippy
+      - run: git checkout --detach "$PATCH"
+      - name: Build the three CLIs on the same runner
+        run: |
+          lscpu | head -25
+          nproc
+          rustc -Vv
+          git checkout --detach "$BASE"
+          cargo build --release --locked -p pw-cli --bin pw
+          cp target/release/pw "$RUNNER_TEMP/before"
+          git checkout --detach f61df6c5567a0c9fcecb18b79f6101e02e2b9492
+          cargo build --release --locked -p pw-cli --bin pw
+          cp target/release/pw "$RUNNER_TEMP/stack"
+          git checkout --detach "$PATCH"
+          cargo build --release --locked -p pw-cli --bin pw
+          cp target/release/pw "$RUNNER_TEMP/after"
+      - name: Paired fresh CLI process timings and output parity
+        run: |
+          python3 -u - "$RUNNER_TEMP" <<'PY'
+          from pathlib import Path
+          from statistics import median
+          import itertools,subprocess,time,resource,sys,json,shutil,hashlib,os
+          temp=Path(sys.argv[1])
+          dest=temp/"dist"
+          def usage():
+              r=resource.getrusage(resource.RUSAGE_CHILDREN)
+              return (r.ru_utime+r.ru_stime)*1000
+          def run(ver,args):
+              cpu=usage()
+              start=time.perf_counter_ns()
+              proc=subprocess.run([temp/ver,*args],stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+              wall=(time.perf_counter_ns()-start)/1e6
+              cpu=usage()-cpu
+              if proc.returncode:
+                  print(proc.stdout[-1000:])
+                  proc.check_returncode()
+              return (wall,cpu),proc.stdout
+          def tree(d):
+              return {str(p.relative_to(d)):hashlib.sha256(p.read_bytes()).hexdigest() for p in d.rglob('*') if p.is_file()}
+          print('LOAD',os.getloadavg())
+          for name,paths in [('Store',['examples/domain.pw','examples/lib','examples/store']),('Rows',['examples/rows/app.pw']),('Kiokun',['examples/kiokun'])]:
+              dist=['build','--dist',dest,'--plain',*paths]
+              shutil.rmtree(dest,ignore_errors=True)
+              _,msgs=run('before',dist)
+              ref=tree(dest)
+              sources=[f["path"] for f in json.loads((dest/'sources.json').read_text())["files"]]
+              _,after=run('after',dist)
+              assert tree(dest)==ref and after==msgs
+              out=temp/'out'
+              shutil.rmtree(out,ignore_errors=True)
+              run('after',['build','--out',out,*sources])
+              assert tree(out)==tree(dest/'build')
+              print("PARITY",name,len(sources),"sources",len(ref),"files, --out, --dist, messages identical")
+              for command,args in [('build',dist),('check',['check','--plain',*sources])]:
+                  times={'before':[], 'stack':[], 'after':[]}
+                  _,msg=run("before",args)
+                  _,t=run("after",args)
+                  assert msg==t
+                  _,half=run("stack",args)
+                  assert msg==half
+                  for order in list(itertools.permutations(times))*2:
+                      for version in order:
+                          if command=="build": shutil.rmtree(dest)
+                          stats,actual=run(version,args)
+                          times[version].append(stats)
+                          assert actual==msg
+                          if command=="build": assert tree(dest)==ref
+                  for ver,values in times.items():
+                      wall,cpu=zip(*values)
+                      print('MEDIAN',name,command,ver,'elapsed',round(median(wall),2),'cpu',round(median(cpu),2),'ms',len(values),'samples',flush=True)
+                      print('WALL',name,command,ver,[round(w,2) for w in wall])
+          print('LOAD',os.getloadavg())
+          PY
+  focused:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 10
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.97.1
+          components: rustfmt, clippy
+      - run: git checkout --detach "$PATCH"
+      - run: |
+          git diff --check "$BASE" "$PATCH"
+          python3 scripts/mutation_anchors.py
+          bash scripts/case-check.sh
+          python3 -m compileall -q scripts research/failures/tools
+      - run: cargo fmt --all -- --check
+      - run: cargo test --locked -p pw-core --lib
+      - run: cargo test --locked -p pw-core --test labels_follow_values --test labels_through_calls --test labels_through_values --test labels_through_plain_values --test returned_labels --test privacy_by_resolution --test lexical_scope --test nested_scope --test signature_behavior --test check_latency --test check_is_build --test views_compose --test tables
+      - run: cargo clippy --locked -p pw-core --all-targets -- -D warnings
+      - run: cargo run --locked --quiet -p corpus-check -- examples
+  equivalence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 10
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.97.1
+          components: rustfmt, clippy
+      - run: git checkout --detach "$PATCH"
+      - name: Compare against the base implementation for every subexpression
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os, subprocess
+          p=Path("compiler/pw-core/src/hir.rs")
+          base=subprocess.check_output(["git","show",os.environ["BASE"]+":"+str(p)],text=True)
+          def method(name):
+              signature="    pub fn "+name+"("
+              pos=base.index(signature)
+              original=base[pos:base.index("\n    }",pos)+6]
+              return original.replace(signature, "    pub fn baseline_"+name+"(").replace("self.children(id)", "self.baseline_children(id)")
+          methods="\n".join(method(n) for n in ["children","walk_from","walk_markup"])
+          assert "self.baseline_children(id)" in methods
+          p.write_text(p.read_text().replace("impl Body {", "impl Body {\n"+methods+"\n",1))
+          PY
+          cat > compiler/pw-core/tests/traversal_equivalence.rs <<'RS'
+          use std::{path::Path,fs};
+          fn check(p: &Path, c: &mut [usize;4]) {
+              if p.is_symlink() { return; }
+              if p.is_dir() {
+                  for e in fs::read_dir(p).unwrap() {
+                      let q=e.unwrap().path();
+                      if !q.file_name().unwrap().to_string_lossy().starts_with('.') { check(&q,c); }
+                  }
+              } else if p.extension().is_some_and(|x| x == "pw") {
+                  let src=fs::read_to_string(p).unwrap();
+                  let hir=pw_core::lower::lower_file(&src,&pw_syntax::parse_tree(&src).green);
+                  c[0]+=1;
+                  for (_,body,_) in hir.bodies.iter() {
+                      c[1]+=1;
+                      assert_eq!(body.walk(),body.baseline_walk_from(body.root),"{p:?}");
+                      for (id,expr,_) in body.exprs() {
+                          c[2]+=1;
+                          assert_eq!(body.children(id),body.baseline_children(id),"{p:?} {id:?}");
+                          assert_eq!(body.walk_from(id),body.baseline_walk_from(id),"{p:?} {id:?}");
+                          if let pw_core::hir::Expr::Template{roots,..}=expr {
+                              c[3]+=1;
+                              assert_eq!(body.walk_markup(roots),body.baseline_walk_markup(roots),"{p:?} {id:?}");
+                          }
+                      }
+                  }
+              }
+          }
+          #[test]
+          fn differential() {
+              let mut counts=[0;4];
+              for dir in ["../../examples","../../packages"] {
+                  if Path::new(dir).exists() {check(Path::new(dir),&mut counts);}
+              }
+              println!("PARITY files bodies expressions templates {counts:?}");
+              assert!(counts[1]>100 && counts[2]>1000 && counts[3]>50);
+          }
+          RS
+          cargo test --locked -p pw-core --test traversal_equivalence -- --nocapture
+      - name: Test the two order regressions on clean, defective and restored sources
+        run: |
+          git restore compiler/pw-core/src/hir.rs
+          python3 -u - <<'PY'
+          import subprocess
+          from pathlib import Path
+          p=Path("compiler/pw-core/src/hir.rs")
+          s=p.read_text()
+          def run(name,broken=False):
+              r=subprocess.run(["cargo","test","--locked","-p","pw-core","--lib","hir::tests::"+name,"--","--exact"],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=180)
+              print(name,broken,r.returncode,r.stdout[-720:])
+              assert "running 1 test" in r.stdout
+              if broken: assert r.returncode==101 and "0 passed; 1 failed" in r.stdout and "assertion" in r.stdout
+              else: assert r.returncode==0 and "1 passed; 0 failed" in r.stdout
+          for name,old,new in [("walks_keep_pending_siblings_and_repeated_edges_in_order","stack[start..].reverse();","let _ = start; stack.reverse();"),("markup_walk_keeps_children_before_the_next_root","stack.extend(children.iter().rev().copied());","stack.extend(children.iter().copied());")]:
+              assert s.count(old)==1
+              run(name)
+              try:
+                  p.write_text(s.replace(old,new))
+                  run(name,True)
+              finally: p.write_text(s)
+              run(name)
+          PY
+          git diff --exit-code
