@@ -32,6 +32,7 @@ use super::wasm::{Encoding, core_module_with};
 
 /// A compiled component and the facts it was built from.
 #[derive(Debug, Clone)]
+#[cfg_attr(test, derive(PartialEq, Eq))]
 pub struct Component {
     /// The core module, before wrapping.
     pub core: Vec<u8>,
@@ -382,6 +383,7 @@ pub fn world_of(wit: &str, world: &str) -> Result<(Resolve, WorldId), String> {
 /// A component compiled from a checked program, with the two artifacts that
 /// describe it: the WIT it implements and the contract the host admits it by.
 #[derive(Debug, Clone)]
+#[cfg_attr(test, derive(PartialEq, Eq))]
 pub struct Compiled {
     pub component: Component,
     pub wit: String,
@@ -581,6 +583,7 @@ pub fn compile(units: &[crate::check::Unit], component_id: &str) -> Result<Compi
 
 /// What one contract of a program built to.
 #[derive(Debug, Clone)]
+#[cfg_attr(test, derive(PartialEq, Eq))]
 pub enum Built {
     /// A command or query: compiled, and audited against its world. `audited`
     /// is how many functions the audit compared.
@@ -617,12 +620,38 @@ fn finds(f: &Function, world: &crate::wit::World) -> bool {
 /// reported as refused rather than left out: a build that listed only what
 /// compiled would make the backend look finished.
 pub fn compile_all(units: &[crate::check::Unit]) -> Result<Vec<(String, Built)>, String> {
-    with_program(units, compile_prepared)
+    with_program(units, |p| compile_prepared(p, Workers::Caller))
 }
 
-pub(crate) fn compile_prepared(p: &Program<'_>) -> Result<Vec<(String, Built)>, String> {
-    let mut out = Vec::new();
-    for (contract, world) in &p.worlds {
+pub(crate) enum Workers {
+    Caller,
+    Available,
+}
+
+impl Workers {
+    fn count(self, worlds: usize, available: impl FnOnce() -> usize) -> usize {
+        // At least four worlds per worker, including the calling thread.
+        // Avoid even the parallelism probe on small programs (ADR-0361).
+        if matches!(self, Self::Caller) || worlds < 8 || cfg!(target_family = "wasm") {
+            return 1;
+        }
+        available().clamp(1, (worlds / 4).min(4))
+    }
+}
+
+pub(crate) fn compile_prepared(
+    p: &Program<'_>,
+    workers: Workers,
+) -> Result<Vec<(String, Built)>, String> {
+    let count = workers.count(p.worlds.len(), || {
+        std::thread::available_parallelism().map_or(1, usize::from)
+    });
+    compile_worlds(p, count)
+}
+
+fn compile_worlds(p: &Program<'_>, workers: usize) -> Result<Vec<(String, Built)>, String> {
+    let compile = |i: usize| {
+        let (contract, world) = &p.worlds[i];
         let kind = crate::resolve::declaration(p.hirs, world.declaration).map(|d| d.kind);
         let function = p.lowered.functions.iter().find(|f| finds(f, world));
         let built = match (function, kind) {
@@ -671,7 +700,122 @@ pub(crate) fn compile_prepared(p: &Program<'_>) -> Result<Vec<(String, Built)>, 
                 ));
             }
         };
-        out.push((contract.component_id.clone(), built));
+        Ok((contract.component_id.clone(), built))
+    };
+    if workers == 1 {
+        return (0..p.worlds.len()).map(compile).collect();
     }
-    Ok(out)
+
+    // Hand out disjoint output slots. Release the lock before encoding or
+    // auditing. Resolve even structural errors in contract order, regardless
+    // of the order in which workers finish.
+    let mut results = vec![None; p.worlds.len()];
+    let queue = std::sync::Mutex::new(results.iter_mut().enumerate());
+    let run = || loop {
+        let next = queue.lock().expect("component queue").next();
+        let Some((i, slot)) = next else { break };
+        *slot = Some(compile(i));
+    };
+    std::thread::scope(|scope| {
+        for _ in 1..workers {
+            // The encoder and type audit recurse. Give them room on helpers.
+            if std::thread::Builder::new()
+                .stack_size(8 * 1024 * 1024)
+                .spawn_scoped(scope, run)
+                .is_err()
+            {
+                // The caller and any helpers already running drain the queue.
+                break;
+            }
+        }
+        run();
+    });
+    results
+        .into_iter()
+        .map(|slot| slot.expect("one result per component"))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn small_and_library_programs_do_not_probe_the_machine() {
+        assert_eq!(Workers::Caller.count(69, || panic!()), 1);
+        assert_eq!(Workers::Available.count(7, || panic!()), 1);
+        if !cfg!(target_family = "wasm") {
+            assert_eq!(Workers::Available.count(8, || 16), 2);
+            assert_eq!(Workers::Available.count(69, || 1), 1);
+            assert_eq!(Workers::Available.count(69, || 3), 3);
+            assert_eq!(Workers::Available.count(69, || 16), 4);
+        }
+    }
+
+    #[test]
+    fn workers_preserve_bytes_audits_refusals_and_first_error() {
+        let mut src = String::from(
+            "module names\nquery Same() -> Int { 7 }\nview Same() !{} { <p>View</p> }\nquery Spare() -> Int { todo }\n",
+        );
+        for i in 0..14 {
+            src.push_str(&format!("query Number{i}() -> Int {{ {i} }}\n"));
+        }
+        let unit = crate::check::Unit {
+            path: "names.pw".into(),
+            hir: crate::lower::lower_file(&src, &pw_syntax::parse_tree(&src).green),
+            src,
+        };
+        with_program(&[unit], |p| {
+            let serial = compile_prepared(p, Workers::Caller)?;
+            assert_eq!(serial.len(), 17);
+            let mut encoded = 0;
+            for ((id, built), (contract, _)) in serial.iter().zip(&p.worlds) {
+                assert_eq!(id, &contract.component_id);
+                if let Built::Component { compiled, audited } = built {
+                    let c = &compiled.component;
+                    assert_eq!(audit(&c.bytes, &compiled.wit, &c.world), Ok(*audited));
+                    encoded += 1;
+                }
+            }
+            assert_eq!(encoded, 15);
+            assert!(serial.iter().any(|(_, b)| matches!(b, Built::Placeholder)));
+            assert!(
+                serial
+                    .iter()
+                    .any(|(_, b)| matches!(b, Built::NoBody { .. }))
+            );
+            for count in [2, 3, 4] {
+                assert_eq!(compile_worlds(p, count)?, serial);
+            }
+
+            // A missing WIT world refuses one entry without dropping its peers.
+            let mut worlds: Vec<_> = p.worlds.iter().map(|(_, w)| (*w).clone()).collect();
+            let at = serial
+                .iter()
+                .position(|(_, b)| matches!(b, Built::Component { .. }))
+                .unwrap();
+            worlds[at].name = "absent-world".into();
+            let altered = Program {
+                worlds: p.worlds.iter().map(|(c, _)| *c).zip(&worlds).collect(),
+                ..*p
+            };
+            let refused = compile_worlds(&altered, 1)?;
+            assert!(matches!(refused[at].1, Built::Refused(_)));
+            assert_eq!(compile_worlds(&altered, 4)?, refused);
+
+            // Structural failures must select the earliest contract.
+            for i in [1, 4] {
+                worlds[i].declaration.unit = usize::MAX;
+            }
+            let invalid = Program {
+                worlds: p.worlds.iter().map(|(c, _)| *c).zip(&worlds).collect(),
+                ..*p
+            };
+            let first = compile_worlds(&invalid, 1).unwrap_err();
+            assert!(first.contains(&serial[1].0));
+            assert_eq!(compile_worlds(&invalid, 4).unwrap_err(), first);
+            Ok(())
+        })
+        .unwrap();
+    }
 }
