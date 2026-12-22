@@ -1,0 +1,156 @@
+name: Pleris snapshot measurements
+on:
+  push:
+    branches: ['codex/pleris-build-once-measure']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  RUSTUP_TOOLCHAIN: 1.97.1
+  BASE: f8e7a8c77bfae256fc07c14d96da0029a12cadd1
+  PATCH: 6d4c17580bca114b138092b1018617aeb475960e
+  CLI: compiler/pw-cli/src/main.rs
+jobs:
+  format:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 8
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.97.1
+          components: rustfmt, clippy
+      - run: |
+          git diff --check "$BASE" "$PATCH"
+          python3 scripts/mutation_anchors.py
+          cargo fmt -p pw-cli -- --check
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 8
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.97.1
+          components: rustfmt, clippy
+      - name: Reproduce the edit on the original CLI
+        run: |
+          git show "$BASE:$CLI" > "$CLI"
+          if cargo test --locked -p pw-cli --test whole_app the_record_describes_the_sources_that_were_compiled -- --exact > "$RUNNER_TEMP/red" 2>&1; then
+            cat "$RUNNER_TEMP/red"
+            exit 1
+          fi
+          tail -24 "$RUNNER_TEMP/red"
+          grep -F "the record must describe the compiled snapshot" "$RUNNER_TEMP/red"
+          git restore "$CLI"
+      - name: Check the candidate CLI and neighboring commands
+        run: |
+          git diff --exit-code "$PATCH" -- compiler scripts
+          cargo test --locked -p pw-cli --test whole_app --test check_is_build --test related_files --test tables --test same_name
+      - name: Prove one full validation per dist on a temporary instrumented build
+        run: |
+          src=compiler/pw-core/src/program.rs
+          sed -i '/^    let parsed: Vec<_> = files$/i\    eprintln!("FULL-VALIDATION");' "$src"
+          for side in BASE PATCH; do
+            git show "${!side}:$CLI" > "$CLI"
+            cargo build --quiet --locked -p pw-cli --bin pw
+            target/debug/pw build --plain --dist "$RUNNER_TEMP/$side" examples/rows/app.pw > /dev/null 2>"$RUNNER_TEMP/log"
+            count=$(grep -c '^FULL-VALIDATION$' "$RUNNER_TEMP/log")
+            echo "VALIDATIONS $side $count"
+            if [[ $side == BASE ]]; then test "$count" = 2; else test "$count" = 1; fi
+          done
+          git restore "$src" "$CLI"
+      - name: Check whole-app mutations
+        run: python3 -u scripts/whole_app_mutations.py
+      - name: Lint the command
+        run: cargo clippy --locked -p pw-cli --all-targets -- -D warnings
+  timing:
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [release, debug]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 8
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.97.1
+          components: rustfmt, clippy
+      - name: Build both versions on the same machine
+        env:
+          MODE: ${{ matrix.profile }}
+        run: |
+          rustc -Vv
+          lscpu | head -24
+          flags=()
+          if [[ $MODE == release ]]; then flags+=(--release); fi
+          for side in before after; do
+            if [[ $side == before ]]; then git show "$BASE:$CLI" > "$CLI"; else git restore "$CLI"; fi
+            cargo build --locked -p pw-cli --bin pw "${flags[@]}"
+            cp "target/$MODE/pw" "$RUNNER_TEMP/$side"
+          done
+          git diff --exit-code "$PATCH" -- compiler
+      - name: Compare outputs and alternate the order of paired trials
+        run: |
+          python3 -u - "$RUNNER_TEMP" "${{ matrix.profile }}" <<'PY'
+          import hashlib, json, pathlib, shutil, statistics, subprocess, sys, time
+          from pathlib import Path
+
+          temp = Path(sys.argv[1])
+          mode = sys.argv[2]
+          out = temp / 'dist'
+          def digest(path):
+              return hashlib.sha256(path.read_bytes()).hexdigest()
+          def tree(path):
+              return {str(p.relative_to(path)):digest(p) for p in sorted(path.rglob('*')) if p.is_file()}
+          def run(version, args):
+              start = time.perf_counter_ns()
+              proc = subprocess.run([temp / version, *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+              ms = (time.perf_counter_ns() - start) / 1e6
+              if proc.returncode:
+                  print(proc.stdout.decode()[-2000:])
+                  proc.check_returncode()
+              return ms,proc.stdout
+          for app,args in [('Store',['examples/domain.pw','examples/lib','examples/store']), ('Rows',['examples/rows/app.pw'])]:
+              build = ['build','--plain','--dist',out,*args]
+              shutil.rmtree(out,ignore_errors=True)
+              _,baseline = run('before',build)
+              ref = tree(out)
+              records = json.loads((out/'sources.json').read_bytes())['files']
+              assert all(digest(Path(f['path']))==f['sha256'] for f in records)
+              paths = [f['path'] for f in records]
+              print('FIXTURE',mode,app,len(paths),'sources',sum(len(Path(f).read_bytes().splitlines()) for f in paths),'lines',len(ref),'output files')
+              shutil.rmtree(out)
+              _,candidate = run('after',build)
+              actual = tree(out)
+              print('PARITY',app,'bytes',ref==actual,'stdout',baseline==candidate)
+              if ref != actual:
+                  print('DIFFER', [key for key in set(ref)|set(actual) if ref.get(key)!=actual.get(key)][:15])
+              assert ref == actual and baseline == candidate
+              for cmd in ['check','explain']:
+                  _,a = run('before',[cmd,'--plain',*paths])
+                  _,b = run('after',[cmd,'--plain',*paths])
+                  print('TEXT',app,cmd,len(a),'bytes, identical',a==b)
+                  assert a==b
+              for cmd,argv in [('dist',build),('check',['check','--plain',*paths])]:
+                  times={'before':[], 'after':[]}
+                  for i in range(8 if mode=='release' else 4):
+                      for name in (['before','after'] if i%2==0 else ['after','before']):
+                          if cmd=='dist': shutil.rmtree(out)
+                          ms,_ = run(name,argv)
+                          times[name].append(round(ms,2))
+                          if cmd=='dist': assert tree(out)==ref
+                  x,y = [statistics.median(t) for t in times.values()]
+                  print('SAMPLES',mode,app,cmd,times,flush=True)
+                  print('RESULT',mode,app,cmd,round(x,2),round(y,2),'ms',round(x/y,2),'x',round(100*(1-y/x),1),'% lower',flush=True)
+          PY
