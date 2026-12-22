@@ -234,8 +234,22 @@ class Toy(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.dir, ignore_errors=True)
 
+    def recorded_pids(self):
+        # SIGTERM can catch another slot between creating and filling its
+        # record. The PID is already in the name, even for an empty file.
+        return {int(p.name.split("-", 1)[0]) for p in self.seen.iterdir()}
+
     def records(self):
         return [json.loads(p.read_text()) for p in sorted(self.seen.iterdir())]
+
+    def test_an_interrupted_record_still_identifies_its_process(self):
+        (self.seen / "123-1.json").touch()
+        (self.seen / "456-2.json").write_text('{"pid":')
+        (self.seen / "789-3.json").write_text('{"pid": 789}')
+        self.assertEqual(self.recorded_pids(), {123, 456, 789})
+        # Completed runs must still reject incomplete records.
+        with self.assertRaises(json.JSONDecodeError):
+            self.records()
 
     def test_slots_say_what_the_script_says_in_order(self):
         alone = run_toy(self.root)
@@ -256,6 +270,7 @@ class Toy(unittest.TestCase):
         self.assertEqual((self.calc.read_bytes(), self.calc.stat().st_mtime_ns), self.before)
         records = self.records()
         self.assertGreaterEqual(len(records), 7 + 3)
+        self.assertEqual(self.recorded_pids(), {r["pid"] for r in records})
         base = self.root / "target" / "mutant-slots"
         for r in records:
             slot = pathlib.Path(r["cwd"])
@@ -326,9 +341,11 @@ class Toy(unittest.TestCase):
         self.assertLess(time.monotonic() - stopped, 20)
         self.assertEqual((self.calc.read_bytes(), self.calc.stat().st_mtime_ns), self.before)
         # The suite held in its own session too, as cargo is under `bounded`.
-        for r in self.records():
-            with self.assertRaises(ProcessLookupError, msg=r):
-                os.kill(r["pid"], 0)
+        pids = self.recorded_pids()
+        self.assertTrue(pids, "the held suite registered its process")
+        for pid in pids:
+            with self.assertRaises(ProcessLookupError, msg=pid):
+                os.kill(pid, 0)
         # The next run puts the slot back as the tree is, whatever was left.
         again = run_toy(self.root, 3)
         self.assertIn(b"6 of 7 mutants killed\n", again.stdout)
