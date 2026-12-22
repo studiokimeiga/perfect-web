@@ -1221,6 +1221,10 @@ fn build_program(
             return Err(ExitCode::FAILURE);
         }
     };
+    write_build(&build, out)
+}
+
+fn write_build(build: &pw_core::build::Build, out: &str) -> Result<(), ExitCode> {
     let refused = build.refusals();
     if !refused.is_empty() {
         for r in &refused {
@@ -1346,11 +1350,11 @@ enum Reports {
 /// replaced: it must be new, empty or an app's build (its artifacts and its
 /// runtime).
 fn dist_command(
-    sources: &[&String],
+    sources: impl Iterator<Item = (String, String)>,
     dist: &str,
     production: Option<Reports>,
     assets: &[String],
-    released: Option<&pw_core::tables::Schema>,
+    build: &pw_core::build::Build,
 ) -> ExitCode {
     use sha2::Digest as _;
     let fail = |what: String| {
@@ -1405,7 +1409,7 @@ fn dist_command(
         return fail(format!("{dist}: {e}"));
     }
     let out = dir.join("build").display().to_string();
-    if let Err(code) = build_program(sources, &out, released) {
+    if let Err(code) = write_build(build, &out) {
         return code;
     }
     let spike = repository().join("spikes/own-renderer");
@@ -1432,12 +1436,11 @@ fn dist_command(
             Err(e) => return fail(format!("its packaging needs node: {e}")),
         }
     }
+    // Packaging can take long enough for a source to change. Record the
+    // bytes that passed validation, even if the path now names another file.
     let mut files = Vec::new();
-    for source in sources {
-        let bytes = match std::fs::read(source.as_str()) {
-            Ok(bytes) => bytes,
-            Err(e) => return fail(format!("{source}: {e}")),
-        };
+    for (source, src) in sources {
+        let bytes = src.into_bytes();
         let sha256: String = sha2::Sha256::digest(&bytes)
             .iter()
             .map(|b| format!("{b:02x}"))
@@ -1451,7 +1454,7 @@ fn dist_command(
     }
     println!(
         "pw build: an app of {} source(s) -> {dist}{}",
-        sources.len(),
+        files.len(),
         match production {
             None => "",
             Some(Reports::Dropped) => ", packed for production",
@@ -2070,14 +2073,10 @@ fn run() -> ExitCode {
         display: String,
         src: String,
         parsed: pw_syntax::Parse,
-        /// `None` when the file did not parse cleanly. Recovery invents
-        /// plausible declarations, and lowering those would put fictional types
-        /// in the environment for every other file (E0 finding F-4).
+        /// Only explain needs a second lowering, and only for clean files.
         hir: Option<pw_core::hir::Hir>,
     }
     let mut inputs = Vec::new();
-    // What a whole app's build is built from once it is checked.
-    let checking = paths.clone();
     for path in paths {
         let src = match std::fs::read_to_string(path) {
             Ok(s) => s,
@@ -2092,9 +2091,7 @@ fn run() -> ExitCode {
             .map(|s| s.to_string_lossy().to_string())
             .unwrap_or_else(|| path.clone());
         let parsed = pw_syntax::parse_tree(&src);
-        let hir = parsed
-            .errors
-            .is_empty()
+        let hir = (cmd == "explain" && parsed.errors.is_empty())
             .then(|| pw_core::lower::lower_file(&src, &parsed.green));
         inputs.push(Input {
             path: path.to_string(),
@@ -2134,7 +2131,11 @@ fn run() -> ExitCode {
         .iter()
         .map(|i| (i.display.clone(), i.src.clone()))
         .collect();
-    let checked = pw_core::check::check_program_sources_with(&all, released.as_ref());
+    // Check and build share the same executable validation (ADR-0361).
+    // Take the findings for display, leaving the decision to issue a build
+    // with Validation::into_build. Never reopen the inputs to make that plan.
+    let mut validation = pw_core::program::validate_sources_with(&all, released.as_ref());
+    let checked = std::mem::take(&mut validation.diagnostics);
     let body_diags: Vec<Vec<Diagnostic>> = inputs
         .iter()
         .zip(checked)
@@ -2147,14 +2148,13 @@ fn run() -> ExitCode {
         })
         .collect();
 
-    // One graph for every file given, so `explain`'s key audit is a
-    // whole-program answer. Built once rather than per file: a fragment's key
-    // is only auditable against the resources it reads, and those are usually
-    // in other files.
-    let program_hirs: Vec<&pw_core::hir::Hir> =
-        inputs.iter().filter_map(|i| i.hir.as_ref()).collect();
-    let program_ws = pw_core::resolve::Workspace::build(&program_hirs);
-    let program_graph = pw_core::graph::Graph::build(&program_hirs, &program_ws);
+    // Only explain needs a second graph. A fragment's key is audited
+    // against resources that may be declared in another file.
+    let program_graph = (cmd == "explain").then(|| {
+        let hirs: Vec<_> = inputs.iter().filter_map(|i| i.hir.as_ref()).collect();
+        let ws = pw_core::resolve::Workspace::build(&hirs);
+        pw_core::graph::Graph::build(&hirs, &ws)
+    });
 
     for (input, checked) in inputs.iter().zip(&body_diags) {
         let Input {
@@ -2169,12 +2169,6 @@ fn run() -> ExitCode {
             print!("{}", render(src, display, &parsed.errors, !plain));
             errors += parsed.errors.len();
         } else {
-            // Semantic rules only run on a clean parse, for the same reason.
-            // `hir` is `Some` exactly when `parsed.errors` is empty, three
-            // lines up. The `else` branch is unreachable and says so rather
-            // than silently reporting a clean file.
-            // One checker (ADR-0090): the declaration rules run inside
-            // `check_sources`, as they do for `pw build`.
             let mut found = checked.clone();
             found.sort_by_key(|d| d.primary_span.start);
             if !found.is_empty() {
@@ -2183,11 +2177,9 @@ fn run() -> ExitCode {
                 warnings += found.iter().filter(|f| !f.is_error()).count();
             }
         }
-        if cmd == "explain" && parsed.errors.is_empty() {
+        if let Some(hir) = hir {
             println!("── {display}");
-            if let Some(hir) = hir {
-                print!("{}", explain_with(hir, src, Some(&program_graph)));
-            }
+            print!("{}", explain_with(hir, src, program_graph.as_ref()));
         }
     }
 
@@ -2208,7 +2200,15 @@ fn run() -> ExitCode {
             );
             return ExitCode::from(1);
         }
-        return dist_command(&checking, dist, packing, &assets, released.as_ref());
+        let build = match validation.into_build() {
+            Ok(build) => build,
+            Err(e) => {
+                eprintln!("pw: {e}");
+                return ExitCode::FAILURE;
+            }
+        };
+        let sources = inputs.into_iter().map(|input| (input.path, input.src));
+        return dist_command(sources, dist, packing, &assets, &build);
     }
 
     if errors > 0 {
