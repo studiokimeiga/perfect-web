@@ -77,8 +77,14 @@ MUTANTS = [
     (
         "what a view captures is not checked where it is given",
         RESUME,
-        "        for (e, tag, given) in captured_props(body, sigs.workspace(), unit, captured) {\n",
-        "        for (e, tag, given) in captured_props(body, sigs.workspace(), unit, &BTreeMap::new()) {\n",
+        "        for (e, tag, given) in props {\n",
+        "        for (e, tag, given) in props.into_iter().take(0) {\n",
+    ),
+    (
+        "a parent with no local handler skips a prop captured by a view",
+        RESUME,
+        "        if handlers.is_empty() && props.is_empty() {\n",
+        "        if handlers.is_empty() {\n",
     ),
     (
         "a view's handler's capture is not traced to its parameter",
