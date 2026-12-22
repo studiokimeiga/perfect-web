@@ -45,8 +45,8 @@ The declared adapters also have to account for every image reference.
    missing keys, cross-source links and cycles. Permit a self-relation
    between posts because the **rows** form a forest. Validate new links
    against the final staged graph, including forward references in initial
-   data. Reject reparenting, including delete and reinsert of the same
-   identity. Never recycle a deleted identity for a different parent.
+   data. Reject reparenting and delete followed by reinsertion under
+   the same identity, even when the parent is unchanged.
 4. Restrict this first operation to one root per invocation. No dynamic
    predicates on private children, arbitrary callbacks, queries, scheduled
    commands or identity-transition callers. In particular, the previous
@@ -55,6 +55,21 @@ The declared adapters also have to account for every image reference.
    child outside them survives. If an ordinary foreign key would break,
    refuse the entire command. Never allow a private cross-owner reference
    outside this policy to veto a public delete.
+
+### A post ID must still name the original post
+
+The feed passes a single `PostId` in routes, replies, likes and events.
+The pair (author, ID) alone permits two authors to use that ID. G1
+allocates a number but does not check the keys supplied to inserts.
+
+Require a unique binding from public ID to full key across all authors.
+For lifetime identities, use a fresh reservation bound to creation or
+retain a spent-key record after deletion. Enforce this in both adapters
+on every creation path, including put, seed and import. Reject forged
+IDs and collisions with legacy IDs before admitting data. Include the
+binding or spent-key change in the same commit as the row transition.
+An old delete must never select a replacement. Resolve this before
+porting any route that accepts a bare ID.
 
 ## Feed relationships and bounds
 
@@ -68,11 +83,17 @@ The declared adapters also have to account for every image reference.
 | Follow notification, follow, message or another copy of the image | None of these edges | Preserve it, even for the same recipient or image hash. |
 
 Keep [notification recipients](../../spikes/own-renderer/server/src/notifications.rs#L234-L269)
-and self-notification suppression unchanged. Keep the liker's identity
-private. Validate the stable act key and recipient against the same post
-at creation. Permit at most one notice per act. That key supplies no
-second deletion path. Authority to create another user's notification
-must be established separately before the port.
+and self-notification suppression unchanged. The recipient can see the
+actor. The public like count must reveal no identities. Verify the act,
+recipient and post together on every path, including seeds and imports.
+Allow at most one notice per distinct act. The act key supplies no
+second deletion path. Creation authority for notifications needs a
+separate decision before the port.
+
+A press stays until its post is removed. Reject an independent delete,
+prefix delete or replacement of a press. Otherwise removing presses
+would free capacity while their notices accumulated. Revisit this rule
+if the feed gains an unlike operation.
 
 Bound work by a declared finite number **P** of publicly observable posts
 and like presses in a top-level tree. Check capacity on admission of a
@@ -81,7 +102,10 @@ its public count, independent of the liker's identity. Allow at most one
 notice per act and one mark per notice, enforced by unique source keys.
 Reserve their maximum cost even when neither exists. With the root counted,
 the public depth and public fan-out are each bounded by P − 1. A notice
-and its read mark can add two more levels. Total rows are bounded by 3P.
+and its read mark can add two more levels. Count both public children
+and notices when walking a post, up to 2(P − 1) direct children.
+There are at most P − 1 acts, so traversal of the whole tree needs at
+most P + 2(P − 1) rows.
 
 Count every matching press. Traverse iteratively with checked arithmetic.
 Reject shapes that can disclose private occupancy through success, failure
@@ -90,6 +114,13 @@ needs at least six units. Measure real workloads before choosing a value
 for the port. A busy tree at capacity can no longer accept replies or
 likes. If that is unacceptable, revisit this bound before enabling G3.
 Never truncate a deletion or apply this limit to the legacy feed.
+
+For every other graph require checked depth, per-edge fan-out and total
+row limits, enforced on admission for every writer. For example, the
+indirect asset fixture below allows one child and one grandchild, depth
+two and three rows total. A deployment with no enforceable bound, or
+one that can refuse a public delete based on private occupancy, fails
+plan validation.
 
 ## One plan, two checks
 
@@ -152,8 +183,11 @@ if the host holds the upload lock. Never upgrade a lock mid-command.
    Preserve the [materializer failure rule](../../spikes/own-renderer/server/src/tables.rs#L754-L773).
    If publication preceded a failed materializer commit, close the
    database and report an unknown outcome. Visible rows cannot be undone.
-   Physical collection follows known commit under namespace exclusion.
-   Collect the captured generation only, even after identical bytes return.
+6. Collect only after known commit. PostgreSQL keeps the same connection
+   and namespace lock to recheck the pending job, generation tombstone
+   and zero references. A failed collection leaves the durable job
+   pending. Memory uses its registry's existing collection path. Neither
+   may retarget cleanup when identical bytes return.
 
 ## Refusal and recovery
 
@@ -165,7 +199,9 @@ existing interaction policy.
 On lost acknowledgment release the old staging and locks. Recheck
 delivery authority before returning any recorded answer. Match the
 durable receipt to the deployment, principal, interaction and exact
-request. A replayable logical answer and evidence for one physical
+request. Authenticate the current actor for receipt access. Do not
+rerun the original ownership predicate on an already deleted row.
+A replayable logical answer and evidence for one physical
 attempt serve different purposes. Require a server-issued attempt ID in
 the durable receipt for cascade commands, including pure deletes.
 [Today's upload marker](../../spikes/own-renderer/server/src/uploads/generic.rs#L340-L367)
@@ -183,9 +219,12 @@ cleanup uses the durable generation record.
 | Alice receives a like and reply on the target, another like elsewhere and a follow | [Four unread become two](../../spikes/own-renderer/server/src/tests/notifications.rs#L125-L146). The other like and follow survive. |
 | A non-asset root reaches an asset through a non-asset child | Acquire upload work before the turn even with no matching rows. An unrelated table-only delete takes no namespace lock. |
 | Two active paths to one child, a cycle, forged key, old guest handle or omitted plan edge | Refuse the declaration, admission or transaction before a delete can publish. A valid self-table reply chain succeeds. |
-| P = 4 with zero notices, then all allowed notices and marks | Same visible result at capacity. A fifth public item fails admission in both cases. |
+| A second author supplies p2, or Grace recreates it after deletion | Refuse both writes, including through seed or put. A stale request cannot delete another post. |
+| P = 4 with a root and three self-likes versus three likes from others with three notices and three marks | Both accept deletion at capacity and reject a fifth public item before deletion. The second fixture visits ten rows. |
+| A standalone delete or replacement targets a press | Refuse it. The press cannot leave a notice behind or free a slot. |
 | Two fields hold the last two uses of one generation | Two decrements, one retirement, one cleanup. Delayed collection leaves a new generation of the same hash intact. |
 | A concurrent host adds a reply, or a failure follows the first staged delete | Only serial outcomes or a whole refusal. No orphan, partial retirement, spurious event or new cleanup on rollback. |
+| Commit lands and acknowledgment is lost with the same authorized actor and exact receipt | Recover the original success after the post is gone. No second delete or event. |
 | Commit lands and the reply is lost, then the actor is revoked | No private response after revocation. Only a matching authorized receipt can confirm the attempt. No second event. |
 
 Build the first fixtures through the compiler, run them on both adapters
