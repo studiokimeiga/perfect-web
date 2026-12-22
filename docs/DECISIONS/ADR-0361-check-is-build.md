@@ -240,6 +240,26 @@ parallelism and the thread CPU measurement in `check_latency.rs`. Measure
 CLI elapsed time and process CPU separately. The latency ceiling and
 refusal rules do not change.
 
+### Proposed reuse between complete source checks (2026-12-22)
+
+A caller checking successive revisions can own a `program::CheckSession`.
+Keep the source and lowered HIR of the last syntactically clean revision
+in input order. Reuse a unit only at the same position with an identical
+path and identical source bytes. This keeps diagnostic ownership unambiguous
+even for repeated paths. A syntax error clears the session and takes the
+ordinary syntax-refusal path, including findings from clean siblings.
+
+Rebuild the semantic environment, inference, privacy facts, migration plan
+against the supplied release, executable checks and artifacts on every call.
+Keep the syntax check at the raw-unit boundary. Each validation owns its
+result and the session retains no diagnostics, proof or build. Dropping the
+session releases the sources. There is no global state or disk cache.
+
+Keep one-shot checks and their CPU ceiling unchanged. Measure a session by
+alternating revisions of Store and comparing the result of each check with
+a fresh check of those same files. This measures reuse within one process.
+Separate CLI invocations still start from scratch.
+
 ## Acceptance and results (pending)
 
 - Red-before/green-after tests: depended placeholder, title signal, two-signal
