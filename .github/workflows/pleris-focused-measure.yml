@@ -1,0 +1,35 @@
+name: Mutation slot baseline diagnostics
+on:
+  push:
+    branches: ['codex/pleris-component-scaling']
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    env:
+      PW_MUTANT_INCREMENTAL: "1"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 4
+      - name: Repeat the producer with the same inventory, showing failures
+        run: |
+          git checkout --detach 45e40544396730c6ef3bb9305080a0dffc6eda11
+          python3 -u - <<'PY'
+          import sys,json
+          sys.path.insert(0,'scripts')
+          import mutation_slots_mutations as m
+          m.freeze_profiles()
+          bad=0
+          for i in range(4):
+              result=m.run_tests()
+              print("RESULT",i,result,flush=True)
+              if not result[0] or result[2]:
+                  bad+=1
+                  log=max(m.EVIDENCE.glob("*/output.txt"),key=lambda f:f.stat().st_mtime_ns)
+                  print("TAIL",log.read_text()[-2200:])
+          assert not bad, bad
+          PY
