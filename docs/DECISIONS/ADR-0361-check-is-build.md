@@ -215,6 +215,31 @@ programs become check refusals. Held-open guide gaps that close become
 explicit refusal examples, with the current diagnostic, rather than losing
 their tests. Build-only IO errors remain build-only.
 
+### Proposed CLI component scheduling (2026-12-22)
+
+On Store (69 WIT worlds), the [four-CPU experiment](https://github.com/studiokimeiga/perfect-web/actions/runs/50940117475/job/157253837427)
+reduced median build time from 333 to 290 ms. Rows (two worlds) went from
+19.86 to 20.17 ms. These measurements motivate a bounded CLI policy.
+They describe the experiment rather than a guarantee about other machines.
+
+The CLI may distribute encoding and the independent decode audit (ADR-0032)
+once the shared program and WIT package have been prepared. Each contract
+uses the same encoder and audit as before. Collect results in contract order,
+including refusals. If several contracts lack a declaration, report the
+first one in that order. Join all workers before returning to validation.
+A worker panic must fail the invocation.
+
+Keep the caller and at most three scoped helpers per invocation. Allocate
+at least four worlds per worker on average. Below eight worlds, on Wasm,
+or when available parallelism is unknown, stay on the caller. If a thread
+cannot start, the caller and any existing helpers finish the queue.
+There is no shared pool or persistent state.
+
+Existing library entry points stay serial. This preserves callers' own
+parallelism and the thread CPU measurement in `check_latency.rs`. Measure
+CLI elapsed time and process CPU separately. The latency ceiling and
+refusal rules do not change.
+
 ## Acceptance and results (pending)
 
 - Red-before/green-after tests: depended placeholder, title signal, two-signal
