@@ -1478,7 +1478,7 @@ pub fn database_domain<'e>(effect: &'e str, operation: &str) -> Option<&'e str> 
 fn writes(effect: &str) -> bool {
     matches!(
         effect.split('<').next().unwrap_or(effect).trim(),
-        "database.write" | "database.transaction"
+        "database.write" | "database.transaction" | "database.allocate"
     )
 }
 
@@ -1804,7 +1804,11 @@ mod tests {
             children: vec![],
             mutable: false,
         };
-        for effect in ["database.write<Carts>", "database.transaction"] {
+        for effect in [
+            "database.write<Carts>",
+            "database.transaction",
+            "database.allocate<Carts>",
+        ] {
             assert!(
                 forbidden_in(&query, Reuse::PerReader, None, effect).is_some(),
                 "{effect}"
@@ -1828,7 +1832,11 @@ mod tests {
             kind: DeclKind::Command,
             ..query
         };
-        for effect in ["database.write<Carts>", "database.transaction"] {
+        for effect in [
+            "database.write<Carts>",
+            "database.transaction",
+            "database.allocate<Carts>",
+        ] {
             assert!(
                 forbidden_in(&command, Reuse::PerReader, None, effect).is_none(),
                 "a command writes: {effect}"

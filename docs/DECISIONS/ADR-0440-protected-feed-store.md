@@ -2630,3 +2630,95 @@ with its command `keep` unlowered (its record named `Posts.Post`, its unit
 `Ok(())`): its build was `Ok`, and its refusals were never read. It reads
 them, and `keep` lowers. Twenty other test files build a program without
 reading its refusals; whether any passes so is NEXT's item 10.
+
+## Proposed amendment 2026-12-21 — L7 G1, stable IDs in the table adapters
+
+The feed needs a post ID to remain spent after the last post with that ID
+is gone. A notification read mark has the same problem. Scanning the
+remaining rows cannot recover that history. A transaction that returns an
+ID and then rolls back must leave a gap.
+
+### Decision for the adapter slice
+
+`Command::allocate_id` issues a positive signed 64-bit integer from one
+stream per logical database. All its owners and tables share the stream.
+The adapter issues 1 first. The last possible ID is `i64::MAX`. Allocation
+failure refuses the command, including any earlier staged writes. Gaps
+are allowed. A retry may consume another ID. The guarantee covers IDs
+issued by this allocator, excluding application-supplied or imported keys.
+
+- On memory the writer advances a counter outside its undo log. Dropping
+  a command or a prepared publication leaves the counter advanced. A
+  fresh in-memory database starts a new lifetime with no retained rows.
+- On PostgreSQL the lifetime is the deployment schema. Platform migration
+  0006 creates and initializes one logged counter row under the existing
+  migration lock. Opening a host never resets it. Each reservation updates
+  this row in a separate read-committed transaction with synchronous commit.
+  A command gets its ID only after that transaction commits. A lost reply
+  can waste a number. A missing row fails closed.
+- The allocator has one lazy connection per adapter, independent of the
+  command, session and render pools. A command can already hold its only
+  pool slot. Reservation takes no application locks and touches only the
+  counter, releasing its row lock before returning. Calls serialize briefly
+  on that row across hosts. No allocation means no extra connection.
+- The command still commits application rows, receipts and outbox records
+  together. Reserving an ID alone writes no application table and produces
+  no invalidation. A host may commit ID 2 before another commits ID 1.
+  Feed order and cursors need their own decision before the port.
+
+PostgreSQL [sequence functions](https://www.postgresql.org/docs/18/functions-sequence.html)
+can lose an uncommitted advance on a database crash. The counter instead
+uses [concurrent updates under read committed](https://www.postgresql.org/docs/18/transaction-iso.html#XACT-READ-COMMITTED)
+and waits for a durable commit before returning. This assumes working
+durable storage and normal WAL guarantees. Restoring an earlier backup,
+resetting the schema or rewriting platform data requires a separate
+recovery policy. A host exit test exercises process loss, not power loss.
+
+### Adapter boundary before the command extension
+
+This is a trusted Rust command API. No component import, read authority,
+application syntax or feed implementation changes here. The next slice
+must gate allocation as a command effect, test forged imports and read
+contexts, and decide which principals can observe a shared counter. A
+number may reveal activity and never confers authority. The feed owns
+its string representation. G2 and the port must reserve a disjoint key
+space or import a trustworthy high-water mark before mixing existing keys
+with issued IDs. No G1 landing or migration of existing app IDs is claimed.
+
+### Proposed extension 2026-12-21 — L7 G1 in Pleris commands
+
+One public, owned table in a program can declare `sequence shared`.
+This opts its writers into seeing the gaps of the deployment's one
+counter. Other writers and failed attempts can cause those gaps. Keep
+this clause out of deployments where the volume of reservations is
+private. The stream must never carry secrets. A program without the
+clause acquires no operation or grant.
+
+```text
+public table Posts
+    row      Post
+    key      author, id
+    owned    by author
+    sequence shared
+```
+
+The compiler generates `Posts.allocate_id(current_user())`, returning
+an `Int` through `pw:tables/posts#allocate-id`. It requires the new
+origin capability `database.allocate<Posts>`. The table declaration
+controls admission via `shared_sequence` in `tables.json`. Storage
+schema and row functions stay unchanged. Allocation changes no row,
+invalidates no row reader and needs no upload lock by itself. A query
+or subscription cannot allocate, even through a helper.
+
+The table gate requires a single command export, that table's allocation
+capability declared and granted, and the matching generated import.
+The engine checks the handle against the actual caller before it lets
+the adapter reserve anything. A previous guest on an identity transition
+cannot allocate as that guest. The component type is one string handle
+to one signed 64-bit integer. An answer must be positive. A callback
+cannot outlive the active command or reserve after preparation.
+
+This does not port the feed. Its seed data already owns `p1` through
+`p3`. The port needs a disjoint string namespace or a trusted import
+high-water mark before enabling writes. Keep large IDs exact by encoding
+their decimal text on the server before crossing a browser number boundary.

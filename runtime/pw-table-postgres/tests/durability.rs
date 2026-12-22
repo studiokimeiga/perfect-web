@@ -60,6 +60,8 @@ fn a_commit_outlives_the_host_that_made_it() {
     );
     // The first host's process has ended: a second starts.
     let second = open_things(&scratch);
+    // The child exited without committing or even dropping its second command.
+    assert_eq!(second.transaction(|tx| tx.allocate_id()), Ok(3));
     assert_eq!(
         second.read(&owner("all"), &[]),
         Ok(json!([owner_row("a"), owner_row("b")]))
@@ -94,6 +96,7 @@ fn the_first_host_commits_and_ends() {
     let Some(url) = database() else { return };
     let tables = PgTables::open(&url, Some(&schema), things()).assert_ok("the first host");
     let mut tx = tables.begin().assert_ok("a command");
+    assert_eq!(tx.allocate_id(), Ok(1));
     for id in ["a", "b"] {
         tx.write(&owner("insert"), &[owner_row(id)])
             .assert_ok("an owner");
@@ -120,6 +123,7 @@ fn the_first_host_commits_and_ends() {
     let mut open = tables.begin().assert_ok("a command it never commits");
     open.write(&owner("insert"), &[owner_row("never")])
         .assert_ok("written");
+    assert_eq!(open.allocate_id(), Ok(2));
     // The host ends here, its command open: its process, its connections.
     std::process::exit(0);
 }

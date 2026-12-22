@@ -173,7 +173,8 @@ pub const ATTEMPTS: u32 = 4;
 #[derive(Debug, Clone)]
 pub struct Options {
     pub isolation: Isolation,
-    /// Connections for commands and single reads, at most.
+    /// Connections for commands and single reads, at most. ID reservations
+    /// use one additional connection, opened only on first use.
     pub connections: usize,
     /// How long a single read or a command waits for a connection.
     pub wait: Duration,
@@ -266,6 +267,7 @@ pub struct Committed {
 
 /// The platform's statements, in the adapter's schema.
 struct Platform {
+    allocate_id: String,
     interaction: String,
     outbox: String,
     recall: String,
@@ -308,6 +310,9 @@ struct Inner {
     places: platform::Statements,
     /// The sessions' own connections ([`platform::SESSION_CONNECTIONS`]).
     sessions: Arc<Pool>,
+    /// A separate, lazy connection. The caller can already hold the
+    /// command pool's only place, and rollback must leave the ID spent.
+    allocator: Arc<Pool>,
 }
 
 /// **One isolated program's tables, on one PostgreSQL schema.** Every read
@@ -439,6 +444,9 @@ impl PgTables {
         let s = ident(&names.schema);
         let outbox_lock = migrate::lock_key(&format!("pw_outbox:{}", names.schema));
         let platform = Platform {
+            allocate_id: format!(
+                "UPDATE {s}.pw_issued_ids SET last_id = last_id + 1 WHERE singleton RETURNING last_id"
+            ),
             interaction: format!(
                 "WITH forgotten AS (DELETE FROM {s}.pw_interactions WHERE at_ms < $1 AND key <> $2) \
                  INSERT INTO {s}.pw_interactions AS i (key, sent, answer, at_ms) VALUES ($2, $3, $4, $5) \
@@ -485,8 +493,16 @@ impl PgTables {
             "session connections",
             Some(platform::SESSION_CONNECTION_LOCK_TIMEOUT),
         );
+        let allocator = Pool::with_setup(
+            url,
+            1,
+            options.wait,
+            "ID reservations",
+            Some("SET synchronous_commit = on; SET lock_timeout = '5s'"),
+        );
         Ok(PgTables {
             inner: Arc::new(Inner {
+                allocator,
                 uploads,
                 shape,
                 host,
@@ -688,7 +704,8 @@ impl PgTables {
     /// run again from its beginning where the database refuses it as it
     /// could not serialize it (PostgreSQL's advice, 13.2.3), [`ATTEMPTS`]
     /// times at most. A refused write, a missing reference, or `action`'s own
-    /// error keeps nothing and is answered as it is. (The host runs a
+    /// error keeps no application changes. Already issued IDs remain spent
+    /// on refusal and retry. (The host runs a
     /// compiled command once per interaction, and answers its refused commit
     /// refused: its client's retry is answered once by the interaction's
     /// record, ADR-0246 and ADR-0325.)
@@ -932,6 +949,42 @@ impl Inner {
         read(self, lease.conn()?, import, args)
     }
 
+    /// Serialize reservations on one durable row across hosts. The
+    /// database releases that row before any application code gets the ID.
+    fn reserve_id(&self) -> Result<i64, Error> {
+        let mut lease = self.allocator.take()?;
+        let result = self.issue(lease.conn()?);
+        if result.is_err() {
+            // Includes lost commit acknowledgments. Never reuse a session
+            // with an open transaction, or infer a number from a retry.
+            lease.discard();
+        }
+        result
+    }
+
+    fn issue(&self, conn: &mut Conn) -> Result<i64, Error> {
+        conn.batch(&self.counters, "BEGIN ISOLATION LEVEL READ COMMITTED")
+            .map_err(database)?;
+        let rows = conn
+            .query(&self.counters, &self.platform.allocate_id, &[])
+            .map_err(|error| {
+                if error.code() == Some(&SqlState::NUMERIC_VALUE_OUT_OF_RANGE) {
+                    Error::Input("ID space exhausted".into())
+                } else {
+                    database(error)
+                }
+            })?;
+        let [row] = rows.as_slice() else {
+            return Err(Error::Drift("expected one ID counter".into()));
+        };
+        let id = row.try_get::<_, i64>(0).map_err(database)?;
+        if id <= 0 {
+            return Err(Error::Drift("invalid ID counter".into()));
+        }
+        conn.batch(&self.counters, "COMMIT").map_err(database)?;
+        Ok(id)
+    }
+
     /// The command's connection, in its transaction: taken and begun at its
     /// first statement.
     fn command_conn<'a>(&self, open: &'a mut Open) -> Result<&'a mut Conn, Error> {
@@ -953,6 +1006,21 @@ impl Inner {
             open.begun = true;
         }
         Ok(conn)
+    }
+
+    fn command_allocate_id(&self, state: &Mutex<Open>) -> Result<i64, Error> {
+        let mut open = state.lock().map_err(|_| Error::StoragePoisoned)?;
+        if open.prepared || open.ended {
+            return Err(Error::Ended);
+        }
+        if let Some(error) = &open.failed {
+            return Err(error.clone());
+        }
+        let result = self.reserve_id();
+        if let Err(error) = &result {
+            open.failed = Some(error.clone());
+        }
+        result
     }
 
     fn command_read(
@@ -1511,7 +1579,8 @@ fn read(inner: &Inner, conn: &mut Conn, import: &str, args: &[Value]) -> Result<
 
 /// **One command's transaction** (ADR-0386's, on PostgreSQL): its reads see
 /// its own writes, and no other read sees them until it commits. Dropped
-/// without committing, it is rolled back whole. Its host functions
+/// without committing, its rows are rolled back whole. ID reservations
+/// commit independently (see [`Command::allocate_id`]). Its host functions
 /// ([`Command::host_fns`]) act on it alone, and on nothing once it has ended.
 pub struct Command {
     inner: Arc<Inner>,
@@ -1520,6 +1589,13 @@ pub struct Command {
 }
 
 impl Command {
+    /// Reserve one ID across all hosts of this schema (L7 G1). The ID
+    /// remains spent on rollback or retry. It says nothing about the order
+    /// in which application rows will commit.
+    pub fn allocate_id(&mut self) -> Result<i64, Error> {
+        self.inner.command_allocate_id(&self.state)
+    }
+
     /// **Whether a statement of this command failed as the database could not
     /// serialize it** ([`Error::Serialization`]): its transaction keeps
     /// nothing, and the whole command may run again from its beginning. A
@@ -1582,6 +1658,11 @@ impl Command {
                             .map_err(|error| format!("`{bound}`: {error:?}"))
                     }),
                 ),
+                Access::AllocateId { .. } => table_write_host::allocate_id(move || {
+                    inner
+                        .command_allocate_id(&state)
+                        .map_err(|error| format!("`{bound}`: {error:?}"))
+                }),
                 Access::Write(write) => table_write_host::host_fn(
                     write,
                     Arc::new(move |args: &[Value]| {

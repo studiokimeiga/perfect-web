@@ -530,3 +530,34 @@ fn a_readers_command_is_never_the_platforms() {
     assert_eq!(made(&as_user(ALICE), ALICE), Ok(vec![]));
     assert_eq!(authors(), Vec::<String>::new());
 }
+
+#[test]
+fn compiled_reservations_survive_a_rollback_on_another_host() {
+    let Some(url) = common::database() else {
+        return;
+    };
+    let scratch = common::Scratch::new(&url, "owned_ids");
+    let program = allocation_program();
+    let first = pg(&program, &scratch);
+    let second = pg(&program, &scratch);
+    let tx = first.begin().assert_ok("first command");
+    assert_eq!(
+        call(&program, "reserve", ALICE, &tx, &[]),
+        Ok(vec![Val::S64(1)])
+    );
+    let component = program.component("reserve");
+    let callbacks = tx
+        .host_fns(&component.contract, &component.granted())
+        .assert_ok("reservation callback");
+    let reserve = &callbacks["pw:tables/posts#allocate-id"];
+    let prepared = tx.prepare().assert_ok("first command prepared");
+    assert!(reserve(&[]).is_err());
+    drop(prepared);
+    assert!(reserve(&[]).is_err());
+    let tx = second.begin().assert_ok("second command");
+    assert_eq!(
+        call(&program, "reserve", BOB, &tx, &[]),
+        Ok(vec![Val::S64(2)])
+    );
+    assert!(tx.commit().assert_ok("commit").written.is_empty());
+}

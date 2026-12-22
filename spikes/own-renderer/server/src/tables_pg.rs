@@ -215,6 +215,7 @@ impl TablesPg {
                     tables::interned(format!("database.write<{table}>")),
                 ]
             })
+            .chain(tables::allocation_grants(tables.host_tables()))
             .chain(tables::upload_grants(tables.host_tables()))
             .collect();
         Ok(TablesPg {

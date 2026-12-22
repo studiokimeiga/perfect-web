@@ -159,10 +159,8 @@ fn fresh_namespace_and_immutable_metadata_commit_then_reopen_uses_the_recorded_n
         ["Assets.image:PostImage"]
     );
     assert_eq!(
-        s.texts("SELECT version FROM pw_platform ORDER BY version")
-            .last()
-            .map(String::as_str),
-        Some("0005_upload_generations")
+        s.texts("SELECT version FROM pw_platform WHERE version = '0005_upload_generations'"),
+        ["0005_upload_generations"]
     );
     drop(
         db.begin()

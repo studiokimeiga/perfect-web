@@ -822,6 +822,9 @@ const PLATFORM_RELATIONS: &[&str] = &[
     "pw_outbox_trimmed",
     "pw_outbox_trimmed_pkey",
     "pw_host_instances",
+    // Version 0006: the deployment's issued IDs.
+    "pw_issued_ids",
+    "pw_issued_ids_pkey",
 ];
 
 /// **Every name the declaration's tables and objects take, each taken

@@ -207,9 +207,9 @@ MUTANTS = [
     # 6. the memory adapter: staged, kept, published whole or not at all
     ('a staged write is visible before its commit', MEMORY, '    fn read_published(&self, import: &str, args: &[Value]) -> Result<Value, Error> {\n        self.healthy()?;\n        let tables = match self.published.lock() {\n            Ok(published) => Arc::clone(&*published),\n            Err(poisoned) => {\n                drop(poisoned);\n                return Err(self.fail());\n            }\n        };\n        self.healthy()?;\n        read(&self.shape, &tables, import, args)\n    }\n', '    fn read_published(&self, import: &str, args: &[Value]) -> Result<Value, Error> {\n        let working = self.lock_working()?;\n        read(&self.shape, &working.tables, import, args)\n    }\n'),
     ("a command's reads miss its own writes", MEMORY,
-     "        let working = self.working_of(id)?;\n"
+     "        let working = self.active_command(id)?;\n"
      "        read(&self.shape, &working.tables, import, args)\n",
-     "        drop(self.working_of(id)?);\n"
+     "        drop(self.active_command(id)?);\n"
      "        self.read_published(import, args)\n"),
     ("an index not kept on a write: a row's new values missed", MEMORY,
      "                index.insert((values, key.clone()));\n",

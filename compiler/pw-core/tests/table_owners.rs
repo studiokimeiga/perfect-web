@@ -1344,3 +1344,61 @@ fn written_is_read_as_its_grammar_says() {
         );
     }
 }
+
+#[test]
+fn a_shared_sequence_requires_a_public_owner_and_is_opt_in() {
+    assert!(!generated_in(POSTS).iter().any(|(n, _)| n == "allocate_id"));
+    let opted = format!("{POSTS}    sequence shared\n");
+    assert_clean(&[("Posts.pw", &opted), ("PostData.pw", POST_DATA)]);
+    assert!(generated_in(&opted).contains(&(
+        "allocate_id".to_string(),
+        "(capability.User<UserId>) -> Int".to_string()
+    )));
+    let other = opted.replace("Posts", "Articles");
+    assert_refused(
+        &[("Posts.pw", &opted), ("Articles.pw", &other)],
+        "PW0361",
+        "more than one table",
+    );
+    let unowned = opted.replace("    owned   by author\n", "");
+    assert_refused(
+        &[("Posts.pw", &unowned), ("PostData.pw", POST_DATA)],
+        "PW0361",
+        "public owned table",
+    );
+    let private = opted.replace("public table Posts", "table Posts");
+    assert_refused(
+        &[("Posts.pw", &private), ("PostData.pw", POST_DATA)],
+        "PW0361",
+        "public owned table",
+    );
+}
+
+#[test]
+fn a_query_cannot_reserve_even_through_a_helper() {
+    let posts = format!("{POSTS}    sequence shared\n");
+    let reader = r#"module Reader
+
+import Posts
+import context.{ current_user }
+
+fn next_id() -> Int {
+    Posts.allocate_id(current_user())
+}
+
+query Next() -> Int
+    consistency strong
+{
+    next_id()
+}
+"#;
+    assert_refused(
+        &[
+            ("Posts.pw", &posts),
+            ("PostData.pw", POST_DATA),
+            ("Reader.pw", reader),
+        ],
+        "PW0401",
+        "database.allocate",
+    );
+}

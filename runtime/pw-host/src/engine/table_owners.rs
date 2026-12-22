@@ -46,6 +46,7 @@ pub fn admit(access: &Access, caller: &Caller, args: Vec<Val>) -> Result<Vec<Val
     } = caller
     {
         let old_owner_access = match access {
+            Access::AllocateId { .. } => false,
             Access::Read(read) => {
                 read.source_key.as_ref().unwrap_or(&read.key).first() == Some(&handle.field)
             }
@@ -86,6 +87,12 @@ pub fn admit(access: &Access, caller: &Caller, args: Vec<Val>) -> Result<Vec<Val
         }
     }
     match access {
+        Access::AllocateId { .. } => {
+            if user.is_empty() || args.len() != 1 {
+                return Err(format!("`{import}` requires one nonempty caller handle"));
+            }
+            Ok(Vec::new())
+        }
         Access::Read(read) if read.many() => {
             if read.primitive.range() {
                 let [_, Val::List(requests)] = args.as_slice() else {
@@ -215,6 +222,10 @@ pub fn seen(access: &Access, out: Vec<Val>) -> Result<Vec<Val>, String> {
 /// What else a write takes and answers is [`table_link::check_import`]'s.
 pub fn check_import(access: &Access, params: &[Type], results: &[Type]) -> Result<(), String> {
     match access {
+        Access::AllocateId { .. } => match (params, results) {
+            ([Type::String], [Type::S64]) => Ok(()),
+            _ => Err("allocation takes the owner's handle and returns one s64".into()),
+        },
         Access::Read(read) => {
             let params = table_link::range_params(read, params)?;
             let words = read.primitive.by_words();
@@ -274,6 +285,41 @@ pub fn check_import(access: &Access, params: &[Type], results: &[Type]) -> Resul
 mod tests {
     use super::*;
     use crate::tables::{Handle, Read, Stored, Write};
+
+    #[test]
+    fn allocation_checks_the_handle_and_abi_before_spending_a_number() {
+        let op = Access::AllocateId {
+            import: "pw:tables/posts#allocate-id".into(),
+            table: "Posts".into(),
+            handle: Handle {
+                field: "author".into(),
+                seen: None,
+            },
+        };
+        assert!(check_import(&op, &[Type::String], &[Type::S64]).is_ok());
+        assert!(check_import(&op, &[], &[Type::S64]).is_err());
+        assert!(check_import(&op, &[Type::String], &[Type::U64]).is_err());
+        assert!(check_import(&op, &[Type::String, Type::S64], &[Type::S64]).is_err());
+        let caller = Caller::IdentityTransition {
+            previous_guest: "guest".into(),
+            current: "member".into(),
+        };
+        let guest = Val::String("guest".into());
+        let member = Val::String("member".into());
+        assert!(admit(&op, &caller, vec![guest]).is_err());
+        assert!(admit(&op, &caller, vec![member.clone(), Val::S64(2)]).is_err());
+        assert_eq!(admit(&op, &caller, vec![member]), Ok(Vec::new()));
+        assert!(table_link::check_answer(&op, &[], &[Val::S64(i64::MAX)]).is_ok());
+        for bad in [
+            vec![],
+            vec![Val::S64(0)],
+            vec![Val::S64(-1)],
+            vec![Val::U64(1)],
+            vec![Val::S64(1), Val::S64(2)],
+        ] {
+            assert!(table_link::check_answer(&op, &[], &bad).is_err());
+        }
+    }
 
     fn string(name: &str) -> Column {
         Column::new(

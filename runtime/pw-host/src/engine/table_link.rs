@@ -55,6 +55,7 @@ pub fn check_import(access: &Access, func: &ComponentFunc) -> Result<(), String>
             .map_err(|why| refused("owned table's function", why));
     }
     match access {
+        Access::AllocateId { .. } => Err("allocation requires an owner handle".into()),
         Access::Read(read) => {
             read_import(read, &params, &results).map_err(|why| refused("read", why))
         }
@@ -385,6 +386,10 @@ pub(super) fn listed(types: &[Type]) -> String {
 /// out, and an empty list is an answer.
 pub fn check_answer(access: &Access, args: &[Val], results: &[Val]) -> Result<(), String> {
     match access {
+        Access::AllocateId { .. } => match (args, results) {
+            ([], [Val::S64(id)]) if *id > 0 => Ok(()),
+            _ => Err("allocation must return one positive s64".into()),
+        },
         Access::Read(read) => read_answer(read, args, results),
         Access::Write(write) => write_answer(write, args, results),
     }
