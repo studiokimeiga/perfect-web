@@ -1,0 +1,32 @@
+name: Mutation slot stop regression
+on:
+  push:
+    branches: ['wip/pleris-component-measure']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 4
+      - name: Reproduce the empty JSON failure then check the fixed fixture
+        run: |
+          git config --local user.email "test@example.invalid"
+          git config --local user.name "Test Fixture"
+          git checkout --detach 59e6062ce15da10427907b07a40cbc07cd544109
+          if python3 scripts/tests/test_mutation_slots.py Toy.test_an_interrupted_record_still_identifies_its_process >"$RUNNER_TEMP/red" 2>&1; then
+            cat "$RUNNER_TEMP/red"
+            exit 1
+          fi
+          tail -30 "$RUNNER_TEMP/red"
+          grep -F 'json.decoder.JSONDecodeError' "$RUNNER_TEMP/red"
+          git checkout --detach 45e40544396730c6ef3bb9305080a0dffc6eda11
+          python3 -m unittest discover -s scripts/tests -p 'test_mutation_slots.py' -v
+          for i in {1..8}; do
+            python3 scripts/tests/test_mutation_slots.py Toy.test_a_run_stopped_from_outside_leaves_no_mutant_and_no_process -v
+          done
+          git diff --exit-code
