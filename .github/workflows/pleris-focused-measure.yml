@@ -1,0 +1,126 @@
+name: Pleris combined CLI measurements
+on:
+  push:
+    branches: ['codex/pleris-session-measure']
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: 1.97.1
+  RUSTFLAGS: "-D warnings"
+  CARGO_TERM_COLOR: never
+  BASE: 22badbc041ea68ba8afbc9bc7593a762735a299b
+  PATCH: 9632225b44c5d76894d2a1cdbb35e90a73a7b4ec
+jobs:
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 10
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.97.1
+          components: rustfmt, clippy
+      - run: git checkout --detach "$PATCH"
+      - name: Build the three CLIs on the same runner
+        run: |
+          lscpu | head -25
+          nproc
+          rustc -Vv
+          git checkout --detach "$BASE"
+          cargo build --release --locked -p pw-cli --bin pw
+          cp target/release/pw "$RUNNER_TEMP/before"
+          git checkout --detach 2ea6c2332bc369286c758782e8992d226faa7a86
+          cargo build --release --locked -p pw-cli --bin pw
+          cp target/release/pw "$RUNNER_TEMP/workers"
+          git checkout --detach "$PATCH"
+          cargo build --release --locked -p pw-cli --bin pw
+          cp target/release/pw "$RUNNER_TEMP/after"
+      - name: Paired fresh CLI process timings and output parity
+        run: |
+          python3 -u - "$RUNNER_TEMP" <<'PY'
+          from pathlib import Path
+          from statistics import median
+          import itertools,subprocess,time,resource,sys,json,shutil,hashlib,os
+          temp=Path(sys.argv[1])
+          dest=temp/"dist"
+          def usage():
+              r=resource.getrusage(resource.RUSAGE_CHILDREN)
+              return (r.ru_utime+r.ru_stime)*1000
+          def run(ver,args):
+              cpu=usage()
+              start=time.perf_counter_ns()
+              proc=subprocess.run([temp/ver,*args],stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+              wall=(time.perf_counter_ns()-start)/1e6
+              cpu=usage()-cpu
+              if proc.returncode:
+                  print(proc.stdout[-1000:])
+                  proc.check_returncode()
+              return (wall,cpu),proc.stdout
+          def tree(d):
+              return {str(p.relative_to(d)):hashlib.sha256(p.read_bytes()).hexdigest() for p in d.rglob('*') if p.is_file()}
+          print('LOAD',os.getloadavg())
+          for name,paths in [('Store',['examples/domain.pw','examples/lib','examples/store']),('Rows',['examples/rows/app.pw']),('Kiokun',['examples/kiokun'])]:
+              dist=['build','--dist',dest,'--plain',*paths]
+              shutil.rmtree(dest,ignore_errors=True)
+              _,msgs=run('before',dist)
+              ref=tree(dest)
+              sources=[f["path"] for f in json.loads((dest/'sources.json').read_text())["files"]]
+              _,after=run('after',dist)
+              assert tree(dest)==ref and after==msgs
+              out=temp/'out'
+              shutil.rmtree(out,ignore_errors=True)
+              run('after',['build','--out',out,*sources])
+              assert tree(out)==tree(dest/'build')
+              print("PARITY",name,len(sources),"sources",len(ref),"files, --out, --dist, messages identical")
+              for command,args in [('build',dist),('check',['check','--plain',*sources])]:
+                  times={'before':[], 'workers':[], 'after':[]}
+                  _,msg=run("before",args)
+                  _,t=run("after",args)
+                  assert msg==t
+                  _,half=run("workers",args)
+                  assert msg==half
+                  for order in list(itertools.permutations(times))*2:
+                      for version in order:
+                          if command=="build": shutil.rmtree(dest)
+                          stats,actual=run(version,args)
+                          times[version].append(stats)
+                          assert actual==msg
+                          if command=="build": assert tree(dest)==ref
+                  for ver,values in times.items():
+                      wall,cpu=zip(*values)
+                      print('MEDIAN',name,command,ver,'elapsed',round(median(wall),2),'cpu',round(median(cpu),2),'ms',len(values),'samples',flush=True)
+                      print('WALL',name,command,ver,[round(w,2) for w in wall])
+          print('LOAD',os.getloadavg())
+          PY
+      - name: Check the existing renderer control with the verification recipe flags
+        run: |
+          git checkout --detach 4fed450ffea7c0644640202a0833c6855f95a9b9
+          unset RUSTFLAGS
+          python3 - <<'PY'
+          import re, subprocess
+          from scripts.views_compose_mutations import MUTANTS, TESTS, RENDER
+          [(label, path, old, new)] = [m for m in MUTANTS if m[1]==RENDER and m[0].startswith('the renderer reads')]
+          src = path.read_text()
+          assert src.count(old)==1
+          cmd = next(c for c in TESTS if 'pw-render' in c)
+          def test(mutated):
+              r = subprocess.run(cmd,capture_output=True,text=True,timeout=200)
+              print('CONTROL',label,mutated,r.returncode,flush=True)
+              print(r.stdout[-1050:],r.stderr[-540:])
+              assert 'running ' in r.stdout
+              if mutated:
+                  assert r.returncode==101 and re.search(r'test result: FAILED.*[1-9][0-9]* failed;', r.stdout)
+              else:
+                  assert r.returncode==0 and 'test result: ok.' in r.stdout
+          test(False)
+          try:
+              path.write_text(src.replace(old,new))
+              test(True)
+          finally:
+              path.write_text(src)
+          test(False)
+          PY
+          git diff --exit-code
