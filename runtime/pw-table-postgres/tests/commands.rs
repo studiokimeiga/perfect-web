@@ -1046,3 +1046,141 @@ fn exhausted_or_missing_allocator_refuses_the_whole_command() {
     let rows = scratch.texts("SELECT last_id::text FROM pw_issued_ids");
     assert!(rows.is_empty());
 }
+
+const SEED_OWNER: &str = "pw:tables/owners#insert";
+const SEED_THING: &str = "pw:tables/things#insert";
+const COMPLETION: &str = "SELECT completed::text FROM pw_initial_rows";
+
+#[test]
+fn initial_rows_retry_after_conflict_or_failed_prepare_and_preserve_edits_on_restart() {
+    let Some(url) = database() else { return };
+    let scratch = Scratch::new(&url, "seed_retry");
+    let db = open_things(&scratch);
+    let a = (SEED_OWNER, owner_row("a"));
+    let b = (SEED_OWNER, owner_row("b"));
+    let child = (SEED_THING, thing_row("b", 1, 5, "one", true));
+    assert!(matches!(db.seed_once(&[]), Err(Error::Input(_))));
+    let put = db.seed_once(&[("pw:tables/owners#put", owner_row("a"))]);
+    assert!(matches!(put, Err(Error::Input(_))));
+    let duplicate = db.seed_once(&[a.clone(), a.clone()]);
+    assert!(matches!(duplicate, Err(Error::Conflict { .. })));
+    assert_eq!(count_owners(&db), 0);
+    assert_eq!(scratch.texts(COMPLETION), ["false"]);
+    let missing = db.seed_once(&[a.clone(), child.clone()]);
+    assert_eq!(
+        missing,
+        Err(Error::Input("Things references a missing Owners".into()))
+    );
+    assert_eq!(scratch.texts(COMPLETION), ["false"]);
+    assert_eq!(count_owners(&db), 0);
+    assert_eq!(db.read(&thing("of-owner"), &[json!("b")]), Ok(json!([])));
+    drop(db);
+
+    let rows = [a, child, b];
+    let db = open_things(&scratch);
+    assert_eq!(db.seed_once(&rows), Ok(true));
+    assert_eq!(scratch.texts(COMPLETION), ["true"]);
+    assert_eq!(count_owners(&db), 2);
+    assert_eq!(
+        db.read(&thing("of-owner"), &[json!("b")]),
+        Ok(json!([rows[1].1]))
+    );
+    assert_eq!(db.transaction(|tx| tx.allocate_id()), Ok(1));
+    let edited = json!({"id": "b", "name": "Edited"});
+    db.transaction(|tx| {
+        tx.write(&owner("delete"), &[json!("a")])?;
+        tx.write(&owner("put"), std::slice::from_ref(&edited))
+    })
+    .assert_ok("later changes");
+    drop(db);
+    let restarted = open_things(&scratch);
+    assert_eq!(restarted.seed_once(&rows), Ok(false));
+    assert_eq!(restarted.read(&owner("all"), &[]), Ok(json!([edited])));
+    let other = Scratch::new(&url, "seed_other");
+    assert_eq!(open_things(&other).seed_once(&rows), Ok(true));
+}
+
+#[test]
+fn two_hosts_cannot_publish_mixed_initial_rows_or_observe_partial_initialization() {
+    let Some(url) = database() else { return };
+    let scratch = Scratch::new(&url, "seed_race");
+    let url = named(&url, &scratch.schema);
+    let open = || PgTables::open(&url, scratch.schema(), things()).assert_ok("another host");
+    let one = open();
+    let two = open();
+    // Pause the first host after its first insert. The second host has
+    // different keys, so it can only be waiting on the completion row.
+    scratch
+        .sql(
+            "CREATE FUNCTION held() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN \
+             PERFORM pg_advisory_xact_lock(hashtext(TG_TABLE_SCHEMA)); RETURN NULL; END $$; \
+             CREATE TRIGGER held AFTER INSERT ON \"Owners\" \
+             FOR EACH ROW EXECUTE FUNCTION held();",
+        )
+        .assert_ok("pause after insertion");
+    let mut holder = postgres::Client::connect(&scratch.url, postgres::NoTls).assert_ok("holder");
+    holder
+        .batch_execute(&format!(
+            "BEGIN; SELECT pg_advisory_xact_lock(hashtext('{}'))",
+            scratch.schema
+        ))
+        .assert_ok("hold the first insert");
+    let first = std::thread::spawn(move || {
+        one.seed_once(&[(SEED_OWNER, owner_row("a")), (SEED_OWNER, owner_row("b"))])
+    });
+    let held = until(|| waiting_on_advisory(&scratch, &scratch.schema) == 1);
+    let second = std::thread::spawn(move || two.seed_once(&[(SEED_OWNER, owner_row("c"))]));
+    let waiting = until(|| waiting_on_a_row(&scratch, &scratch.schema) == 1);
+    let visible = scratch.texts("SELECT count(*)::text FROM \"Owners\"");
+    let complete = scratch.texts(COMPLETION);
+    holder.batch_execute("COMMIT").assert_ok("release inserts");
+    let a = first.join().assert_ok("first starter");
+    let b = second.join().assert_ok("second starter");
+    assert!(held && waiting, "observed both waits before releasing");
+    assert_eq!(visible, ["0"]);
+    assert_eq!(complete, ["false"]);
+    assert_eq!(a, Ok(true));
+    assert_eq!(b, Ok(false));
+    assert_eq!(scratch.texts(COMPLETION), ["true"]);
+    assert_eq!(
+        open().read(&owner("all"), &[]),
+        Ok(json!([owner_row("a"), owner_row("b")]))
+    );
+}
+
+#[test]
+fn a_refused_completion_rolls_back_all_inserts_and_missing_state_never_reseeds() {
+    let Some(url) = database() else { return };
+    let scratch = Scratch::new(&url, "seed_marker");
+    let db = open_things(&scratch);
+    let rows = [(SEED_OWNER, owner_row("a"))];
+    scratch
+        .sql(
+            "CREATE FUNCTION suppress() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN \
+             RETURN NULL; END $$; \
+             CREATE TRIGGER suppress BEFORE UPDATE ON pw_initial_rows \
+             FOR EACH ROW EXECUTE FUNCTION suppress();",
+        )
+        .assert_ok("suppress completion without a SQL error");
+    assert!(matches!(db.seed_once(&rows), Err(Error::Drift(_))));
+    assert_eq!(count_owners(&db), 0);
+    assert_eq!(scratch.texts(COMPLETION), ["false"]);
+    scratch
+        .sql("DROP TRIGGER suppress ON pw_initial_rows")
+        .assert_ok("permit completion");
+    assert_eq!(db.seed_once(&rows), Ok(true));
+    db.transaction(|tx| tx.write(&owner("delete"), &[json!("a")]))
+        .assert_ok("delete the last row");
+    drop(db);
+    let db = open_things(&scratch);
+    assert_eq!(db.seed_once(&rows), Ok(false));
+    assert_eq!(count_owners(&db), 0);
+    scratch
+        .sql("DELETE FROM pw_initial_rows")
+        .assert_ok("simulate lost state");
+    drop(db);
+    let db = open_things(&scratch);
+    assert!(matches!(db.seed_once(&rows), Err(Error::Drift(_))));
+    assert_eq!(count_owners(&db), 0);
+    assert!(scratch.texts(COMPLETION).is_empty());
+}

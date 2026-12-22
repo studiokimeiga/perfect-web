@@ -1036,3 +1036,21 @@ fn an_owned_asset_tables_write_works_on_the_uploads() {
         "which keeps an asset, in a command begun for its tables alone",
     );
 }
+
+#[test]
+fn initial_rows_use_the_asset_registry_and_retry_after_an_invalid_reference() {
+    let db = owned_database();
+    let insert = "pw:tables/posts#insert";
+    let missing = candidate('b').reference;
+    refused(
+        db.seed_once(&[(insert, owned_post(ALICE, 1, Some(&missing)))]),
+        "asset reference names an unknown generation",
+    );
+    let rows = [(insert, owned_post(ALICE, 1, None))];
+    assert_eq!(db.seed_once(&rows), Ok(true));
+    assert_eq!(db.seed_once(&rows), Ok(false));
+    assert_eq!(
+        db.read("pw:tables/posts#get", &[json!(ALICE), json!(1)]),
+        Ok(owned_post(ALICE, 1, None))
+    );
+}
