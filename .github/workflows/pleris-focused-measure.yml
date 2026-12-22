@@ -1,0 +1,70 @@
+name: Pleris session and integration checks
+on:
+  push:
+    branches: ['codex/pleris-session-measure']
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: 1.97.1
+  RUSTFLAGS: "-D warnings"
+  CARGO_TERM_COLOR: never
+  BASE: 2ea6c2332bc369286c758782e8992d226faa7a86
+  PATCH: 7839b17e81234881c2c9da422983235a0427cf87
+jobs:
+  controls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 32
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.97.1
+          components: rustfmt, clippy
+      - run: git checkout --detach "$PATCH"
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3
+        with:
+          just-version: '1.58.0'
+      - name: Check the measured revision and its affected tests
+        run: |
+          git diff --check "$BASE" "$PATCH"
+          python3 scripts/mutation_anchors.py
+          cargo fmt -p pw-core -- --check
+          python3 scripts/ci_plan.py --shards 24 --changed "$BASE" "$PATCH"
+          git checkout --detach 3131a738c151ff29bc2c30cb3bf9305c06cb9444
+          python3 scripts/ci_plan.py --shards 24 --changed 50b6a455c5b3e055c81348578640b35315fc1b94 3131a738c151ff29bc2c30cb3bf9305c06cb9444
+          git checkout --detach "$PATCH"
+      - name: Check that each regression fails on a deliberate defect in a disposable checkout
+        run: |
+          python3 - <<'PY'
+          import pathlib, subprocess
+          path = pathlib.Path('compiler/pw-core/src/program/session.rs')
+          source = path.read_text()
+          def run(what, test, passed):
+              name = ('program::session::tests::' if what == '--lib' else '') + test
+              cmd = ['cargo','test','--locked','-p','pw-core',*what.split(),name,'--','--exact']
+              p = subprocess.run(cmd,stderr=subprocess.STDOUT,stdout=subprocess.PIPE,text=True,timeout=280)
+              s = p.stdout
+              expected = 'ok' if passed else 'FAILED'
+              summary = 'ok. 1 passed; 0 failed;' if passed else 'FAILED. 0 passed; 1 failed;'
+              if not (p.returncode == (0 if passed else 101) and 'test '+name+' ... '+expected in s and 'test result: '+summary in s and (passed or 'assertion' in s)):
+                  print(s[-2500:])
+                  raise SystemExit('unexpected result for ' + name)
+              print('CONTROL',name,expected,flush=True)
+          for a,b,what,test in [
+            ('unit.src == *src','unit.src.len() == src.len()','--lib','syntax_failure_preserves_sibling_findings_and_repair_reaches_the_backend'),
+            ('unit.path == *path','true','--lib','reuse_requires_the_same_slot_path_and_bytes'),
+            ('super::validate_with(&self.units, released)','super::validate_with(&self.units, None)','--test tables','a_program_held_to_its_release_is_refused_where_it_is_checked_and_built'),
+          ]:
+              assert source.count(a)==1
+              run(what,test,True)
+              try:
+                  path.write_text(source.replace(a,b))
+                  run(what,test,False)
+              finally:
+                  path.write_text(source)
+              run(what,test,True)
+          PY
+          git diff --exit-code
