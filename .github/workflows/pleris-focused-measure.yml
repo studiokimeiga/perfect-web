@@ -1,0 +1,137 @@
+name: Pleris scheduling and slot controls
+on:
+  push:
+    branches: ['codex/pleris-component-scaling']
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: 1.97.1
+  RUSTFLAGS: "-D warnings"
+  CARGO_TERM_COLOR: never
+  BASE: 50b6a455c5b3e055c81348578640b35315fc1b94
+  PATCH: 3131a738c151ff29bc2c30cb3bf9305c06cb9444
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 10
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.97.1
+          components: rustfmt, clippy
+      - run: git checkout --detach "$PATCH"
+      - run: |
+          git diff --check "$BASE" "$PATCH"
+          python3 scripts/mutation_anchors.py
+          cargo fmt -p pw-core -p pw-cli -- --check
+  controls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 10
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.97.1
+          components: rustfmt, clippy
+      - run: git checkout --detach "$PATCH"
+      - name: Run the final unit tests and check the compiler
+        run: |
+          cargo test --locked -p pw-core --lib backend::component::tests
+          cargo clippy --locked -p pw-core -p pw-cli --all-targets -- -D warnings
+      - name: Check scheduling, failed worker launches and panic propagation in a temporary build
+        run: |
+          nproc
+          python3 - <<'PY'
+          from pathlib import Path
+          path=Path("compiler/pw-core/src/backend/component.rs")
+          src=path.read_text()
+          def change(old,new):
+              global src
+              assert src.count(old)==1,old
+              src=src.replace(old,new)
+          change("    let compile = |i: usize| {",'''    eprintln!("REQUESTED {workers}");
+              let compile = |i: usize| {
+                  eprintln!("ENCODE {i}");''')
+          change("        for _ in 1..workers {","        for slot in 1..workers {")
+          change("if std::thread::Builder::new()",'''let probe = std::env::var("PW_SCHEDULING_PROBE").unwrap_or_default();
+                      let fail = probe == "none" || (probe == "partial" && slot == 2);
+                      let spawn = if fail {
+                          Err(std::io::Error::other("simulated thread creation failure"))
+                      } else {
+                          std::thread::Builder::new()''')
+          change(".spawn_scoped(scope, run)\n                .is_err()",'''.spawn_scoped(scope, move || {
+                              eprintln!("STARTED {slot}");
+                              if probe == "panic" && slot == 1 { panic!("test worker panic"); }
+                              run();
+                          })
+                      };
+                      if spawn.is_err()''')
+          path.write_text(src)
+          PY
+          cargo build --locked -p pw-cli --bin pw
+          python3 -u - "$RUNNER_TEMP" <<'PY'
+          from pathlib import Path
+          import os,sys,hashlib,subprocess,re,shutil
+          dest=Path(sys.argv[1])/'dist'
+          def tree():
+              return {str(f.relative_to(dest)):hashlib.sha256(f.read_bytes()).digest() for f in dest.rglob('*') if f.is_file()}
+          def invoke(mode,paths,allowed):
+              env=dict(os.environ,PW_SCHEDULING_PROBE=mode)
+              p=subprocess.run(['target/debug/pw','build','--dist',dest,'--plain',*paths],capture_output=True,text=True,env=env)
+              n=int(re.search(r'REQUESTED (\d+)',p.stderr).group(1))
+              starts=p.stderr.count("STARTED ")
+              print("CONTROL",mode,paths[-1],n,"requested",starts,"helpers started",p.returncode,"exit")
+              assert starts==allowed, p.stderr[-800:]
+              if mode=='panic':
+                  assert p.returncode==101 and 'test worker panic' in p.stderr
+              else:
+                  assert p.returncode==0, p.stderr[-800:]
+                  ids=sorted(map(int,re.findall(r'ENCODE (\d+)',p.stderr)))
+                  assert ids==list(range(2 if len(paths)==1 else 69)), ids
+              return tree()
+          store=['examples/domain.pw','examples/lib','examples/store']
+          rows=['examples/rows/app.pw']
+          prev=invoke('normal',rows,0)
+          assert 'sources.json' in prev
+          assert invoke('panic',store,3)==prev, 'panic replaced previous app'
+          ref=invoke('normal',store,3)
+          assert ref!=prev
+          for mode,k in [('none',0),('partial',1)]:
+              shutil.rmtree(dest)
+              assert invoke(mode,store,k)==ref,mode
+          print("CONTROL Fall back to one or two workers with identical files. A worker panic preserves an existing app.")
+          PY
+          git restore compiler/pw-core/src/backend/component.rs
+          git diff --exit-code
+  slot-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 10
+      - name: Confirm all 166 inventory entries on the isolated slot PR
+        run: |
+          git checkout --detach b52fc14a579ba952629f710f84d7218f25478c36
+          python3 -B - <<'PY'
+          import sys
+          sys.path.insert(0, "scripts")
+          import mutation_slots_mutations as m
+          m.freeze_profiles()
+          result = m.run_tests()
+          print('CONTROL full unmutated baseline', result)
+          assert result == (True,166,0)
+          PY
+          python3 -m unittest discover -s scripts/tests -p 'test_mutation_slots.py' -v
+          for i in {1..8}; do
+            echo "Stop and verify cleanup attempt $i"
+            python3 scripts/tests/test_mutation_slots.py Toy.test_a_run_stopped_from_outside_leaves_no_mutant_and_no_process -v
+          done
