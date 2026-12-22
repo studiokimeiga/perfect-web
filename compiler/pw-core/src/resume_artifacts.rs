@@ -357,10 +357,14 @@ pub fn located(
     for (id, decl) in hir.all_decls() {
         let Some(body_id) = decl.body else { continue };
         let body = hir.body(body_id);
+        let handlers = crate::resume::handlers_in(body);
+        if handlers.is_empty() {
+            continue;
+        }
         let types = Types::of_decl(sigs, hir, id, body);
         let document_schema = document_schema_of(body);
         // Every handler (ADR-0134): written `resumable(..)` or not.
-        for lambda in crate::resume::handlers_in(body) {
+        for lambda in handlers {
             if let (Some(m), Some(a)) = (
                 manifest_of(src, body, &types, lambda, &document_schema, build),
                 artifact_of(src, body, &types, lambda, &document_schema, build),
@@ -383,11 +387,15 @@ pub fn check(src: &str, hir: &Hir, sigs: &Signatures, build: &str, out: &mut Vec
     for (id, decl) in hir.all_decls() {
         let Some(body_id) = decl.body else { continue };
         let body = hir.body(body_id);
+        let handlers = crate::resume::handlers_in(body);
+        if handlers.is_empty() {
+            continue;
+        }
         let types = Types::of_decl(sigs, hir, id, body);
         let at = hir.decl_span(id);
         let document_schema = document_schema_of(body);
 
-        for lambda in crate::resume::handlers_in(body) {
+        for lambda in handlers {
             let (Some(manifest), Some(artifact)) = (
                 manifest_of(src, body, &types, lambda, &document_schema, build),
                 artifact_of(src, body, &types, lambda, &document_schema, build),
@@ -498,6 +506,24 @@ mod tests {
     fn a_valid_pair_agrees() {
         let (m, a) = pair(VALID);
         assert_eq!(disagreement(&m, &a), None, "manifest {m:?} artifact {a:?}");
+    }
+
+    #[test]
+    fn handler_free_declarations_do_not_hide_later_handlers() {
+        let src = "module m\n\
+            fn refresh() -> Int !{} { 1 }\n\
+            view Static() !{} { <p>Static</p> }\n\
+            view Panel() !{} { <button on:press={resumable() => refresh()}>Go</button> }\n";
+        let parsed = parse_tree(src);
+        assert!(parsed.ok(), "{:?}", parsed.errors);
+        let hir = lower_file(src, &parsed.green);
+        let refs = [&hir];
+        let sigs = Signatures::build(&Workspace::build(&refs), &refs);
+        let found = located(src, &hir, &sigs, BUILD);
+        assert_eq!(found.len(), 1);
+        let (id, _, manifest, artifact) = &found[0];
+        assert_eq!(hir.decl(*id).name, "Panel");
+        assert_eq!(disagreement(manifest, artifact), None);
     }
 
     /// The test with teeth. Six mutations, each of exactly one field of one

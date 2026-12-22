@@ -194,10 +194,14 @@ impl<'a> Types<'a> {
             _ => None,
         };
 
+        // The body is immutable while bindings are inferred. Reuse the same
+        // expression order for annotations, queries and every inference round.
+        let walk = body.walk();
+
         // Annotated bindings first, then inferred ones — a written annotation
         // is the most precise thing available and must not be overwritten by a
         // guess about its initialiser.
-        for id in body.walk() {
+        for &id in &walk {
             let Expr::Let {
                 pat: Some(pat),
                 ty: Some(ty),
@@ -219,7 +223,7 @@ impl<'a> Types<'a> {
         // template read takes it. Until 2026-10-02 such a binding had no
         // type, so a `{#match}` over it, and a loop over its arm's binding,
         // typed nothing.
-        for id in body.walk() {
+        for &id in &walk {
             let Expr::Let {
                 pat: Some(pat),
                 ty: None,
@@ -452,7 +456,7 @@ impl<'a> Types<'a> {
         // round can only add bindings and there are finitely many.
         for _ in 0..4 {
             let mut added = false;
-            for id in body.walk() {
+            for &id in &walk {
                 let Expr::Let {
                     pat: Some(pat),
                     ty: None,
