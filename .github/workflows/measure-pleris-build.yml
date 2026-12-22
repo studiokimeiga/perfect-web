@@ -1,4 +1,4 @@
-name: Pleris check profile
+name: Pleris component scaling experiment
 on:
   push:
     branches: ['codex/pleris-build-once-measure']
@@ -11,7 +11,7 @@ env:
   PATCH: ad365ce4f6660e8b86e4561edb1bd12aba9f5717
   CLI: compiler/pw-cli/src/main.rs
 jobs:
-  focused:
+  scaling:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -23,87 +23,88 @@ jobs:
         with:
           toolchain: 1.97.1
           components: rustfmt, clippy
-      - name: Run the final CLI suites on the exact PR head
+      - name: Time component encoding with all audits intact on a temporary build
         run: |
           git checkout --detach "$PATCH"
           test "$(git rev-parse HEAD)" = "$PATCH"
-          cargo fmt -p pw-cli -- --check
-          cargo test --locked -p pw-cli --test whole_app --test check_is_build --test related_files --test tables --test same_name
-      - name: Confirm the partial-check mutant compiles and is caught
-        run: |
-          python3 - <<'PY'
-          import sys
-          sys.path.insert(0,"scripts")
-          import check_is_build_mutations as m
-          _,path,find,replace=next(x for x in m.MUTANTS if x[0]=="CLI check uses only partial-program semantics")
-          src=path.read_text()
-          assert src.count(find)==1
-          path.write_text(src.replace(find,replace))
-          PY
-          if cargo test --locked -p pw-cli --test check_is_build > "$RUNNER_TEMP/control" 2>&1; then
-            tail -40 "$RUNNER_TEMP/control"
-            exit 1
-          fi
-          tail -40 "$RUNNER_TEMP/control"
-          grep 'test result: FAILED' "$RUNNER_TEMP/control"
-          git restore "$CLI"
-  profile:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-        with:
-          persist-credentials: false
-          fetch-depth: 8
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
-        with:
-          toolchain: 1.97.1
-          components: rustfmt, clippy
-      - name: Time the remaining work in a temporary checkout
-        run: |
-          git checkout --detach "$PATCH"
-          test "$(git rev-parse HEAD)" = "$PATCH"
+          nproc
+          lscpu | head -24
           python3 - <<'PY'
           from pathlib import Path
-          from collections import defaultdict
-          inserts=defaultdict(lambda: defaultdict(list))
-          for path, group, points in [["pw-cli/src/main.rs","cli",[[2063,"start"],[2137,"read_parse_copy"],[2138,"validation"],[2186,"report"]]],["pw-core/src/program.rs","program",[[250,"start"],[260,"parser"],[269,"lower"],[48,"start"],[51,"index"],[53,"infer"],[65,"semantic"],[68,"pages"],[69,"contracts"],[291,"start"],[304,"tables"],[318,"backend"]]],["pw-core/src/build.rs","build",[[423,"start"],[431,"handlers"],[453,"templates"],[507,"wit_components_js_computed"],[508,"graph"],[513,"speculations"],[542,"signals"],[560,"prerender_and_metadata"]]],["pw-core/src/check.rs","check",[[114,"start"],[133,"indexes"],[136,"graph"],[146,"readers"],[268,"unit_resolution_and_rules"],[273,"privacy"],[284,"resume"],[291,"bounded_tables"],[387,"body_checks"]]],["pw-core/src/check.rs","privacy",[[84,"start"],[85,"summaries"],[87,"reads"]]],["pw-core/src/check.rs","resolve",[[147,"start"],[153,"uses_views"],[165,"nesting_sources"],[170,"handles"],[173,"sessions"],[192,"reads_markup"],[213,"pages_handlers"],[226,"invalidation"],[228,"rules"],[237,"names_clauses"],[246,"ontology"]]],["pw-core/src/check.rs","body",[[295,"start"],[314,"routes_uploads"],[327,"tables_invoked"],[334,"bounded_redirects"],[347,"predicates"],[350,"holds"],[363,"address_device_layout"],[381,"unit"]]],["pw-core/src/check.rs","unit",[[7005,"start"],[7035,"layout_recursion"],[7038,"annotations"],[7041,"affine"],[7049,"resume_signals"],[7065,"artifacts_routes_graph"],[7067,"value_relations"],[7070,"repairs"],[7145,"declarations"]]]]:
-              timer=f'__probe_{group}'
-              for line, label in points:
-                  code=inserts[Path('compiler') / path][line]
-                  if label != 'start':
-                      code.append(f'eprintln!("MEASURE {group}.{label} {{}}", {timer}.elapsed().as_nanos());')
-                  code.append(f'let {timer} = std::time::Instant::now();')
-          for path,points in inserts.items():
-              src=path.read_text().splitlines(keepends=True)
-              for line,code in sorted(points.items(),reverse=True):
-                  src.insert(line-1,'\n'.join(code)+'\n')
-              path.write_text(''.join(src))
+          p = Path("compiler/pw-core/src/backend/component.rs")
+          src=p.read_text()
+          start=src.index('pub(crate) fn compile_prepared(p:')
+          sig=src.index('{\n',start)+2
+          end=src.index('\n}',sig)
+          original=src[sig:end]
+          assert original.count('for (contract, world) in &p.worlds {') == 1
+          serial=original.replace('for (contract, world) in &p.worlds {', 'for (contract, world) in p.worlds.iter().skip(slot).step_by(n) {')
+          code=r'''    let n: usize = match std::env::var("PROBE_THREADS").as_deref() {
+                  Ok("4") => 4, Ok("2") => 2, _ => 1,
+              };
+              let started = std::time::Instant::now();
+              let result = if n == 1 || p.worlds.len() < 2 {
+                  serial_probe(p)
+              } else {
+                  std::thread::scope(|scope| {
+                      let jobs: Vec<_> = (1..n).map(|slot| scope.spawn(move || partition_probe(p, slot, n))).collect();
+                      let mut groups = vec![partition_probe(p, 0, n)?.into_iter()];
+                      for job in jobs {
+                          groups.push(job.join().unwrap()?.into_iter());
+                      }
+                      Ok((0..p.worlds.len()).map(|i| groups[i%n].next().unwrap()).collect())
+                  })
+              };
+              eprintln!("PROBE {} {} {}", n, p.worlds.len(), started.elapsed().as_nanos());
+              result
+          }
+
+          fn serial_probe(p: &Program<'_>) -> Result<Vec<(String, Built)>, String> {
+          ''' + original + r'''
+          }
+
+          fn partition_probe(p: &Program<'_>, slot: usize, n: usize) -> Result<Vec<(String, Built)>, String> {
+          ''' + serial
+          p.write_text(src[:sig]+code+src[end:])
           PY
           cargo build --release --locked -p pw-cli --bin pw
-          python3 - <<'PY'
+          python3 -u - "$RUNNER_TEMP" <<'PY'
           from pathlib import Path
+          from itertools import permutations
+          from statistics import median
           from collections import defaultdict
-          import subprocess,time,statistics
-          std = sorted(Path('packages/pw-std').glob('*.pw')) + sorted(Path('packages/pw-platform-web').glob('*.pw'))
-          store = [Path('examples/domain.pw')] + sorted(Path('examples/lib').glob('*.pw')) + sorted(Path('examples/store').glob('*.pw'))
-          for name,paths in [('Store',std+store), ('Rows',std+[Path('examples/rows/app.pw')])]:
-              timings = defaultdict(list)
-              for i in range(8):
-                  start=time.monotonic_ns()
-                  p=subprocess.run(['target/release/pw','check','--plain',*paths],capture_output=True,text=True)
-                  total=time.monotonic_ns()-start
-                  if p.returncode:
-                      print(p.stdout[-800:],p.stderr[-800:])
-                      p.check_returncode()
-                  if i==0: continue
-                  sums = defaultdict(int)
-                  for line in p.stderr.splitlines():
-                      if line.startswith('MEASURE '):
-                          _,key,val=line.split()
-                          sums[key]+=int(val)
-                  assert sums['cli.validation']>0 and sums['program.backend']>0
-                  sums['cli.elapsed']=total
-                  for k,v in sums.items(): timings[k].append(v/1e6)
-              for k in sorted(timings): print('PROFILE',name,k,round(statistics.median(timings[k]),3))
+          import os,sys,shutil,time,subprocess,hashlib
+          out=Path(sys.argv[1])/'dist'
+          exe=Path("target/release/pw")
+          def run(workers,args):
+              shutil.rmtree(out,ignore_errors=True)
+              env=dict(os.environ,PROBE_THREADS=str(workers))
+              start=time.perf_counter_ns()
+              p=subprocess.run([exe,*args],capture_output=True,env=env)
+              elapsed=(time.perf_counter_ns()-start)/1e6
+              if p.returncode:
+                  print(p.stdout[-600:],p.stderr[-600:])
+                  p.check_returncode()
+              probes=[l for l in p.stderr.splitlines() if l.startswith(b"PROBE ")]
+              assert len(probes)==1, p.stderr[-600:]
+              _,used,count,t=probes[0].split()
+              assert int(used)==workers
+              artifacts={str(f.relative_to(out)):hashlib.sha256(f.read_bytes()).digest() for f in out.rglob('*') if f.is_file()}
+              return elapsed,int(t)/1e6,int(count),(p.stdout,artifacts)
+          for app,paths in [('Store',['examples/domain.pw','examples/lib','examples/store']),('Rows',['examples/rows/app.pw']),('Kiokun',['examples/kiokun'])]:
+              args=['build','--dist',out,'--plain',*paths]
+              _,_,count,ref=run(1,args)
+              for n in [2,4]:
+                  assert run(n,args)[3]==ref
+              print("FIXTURE",app,count,"worlds",len(ref[1]),"files")
+              pairs=defaultdict(list)
+              for order in list(permutations((1,2,4)))*2:
+                  for n in order:
+                      elapsed,comp,worlds,artifacts=run(n,args)
+                      assert artifacts==ref and count==worlds
+                      pairs[n].append((elapsed,comp))
+              for n,values in pairs.items():
+                  tot,internal=zip(*values)
+                  print('SCALE',app,n,'total',round(median(tot),2),'components',round(median(internal),2),'ms',len(tot),'runs, all bytes equal', 'range',round(min(tot),1), round(max(tot),1))
+
           PY
