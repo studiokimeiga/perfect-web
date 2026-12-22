@@ -1,0 +1,42 @@
+name: Pleris session and integration checks
+on:
+  push:
+    branches: ['codex/pleris-session-measure']
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: 1.97.1
+  RUSTFLAGS: "-D warnings"
+  CARGO_TERM_COLOR: never
+  BASE: 223a92be556e2b5b04bc04f579860cab9c015647
+  PATCH: 948e3a7f6c5b982d5b9dd5cb317cca776a6fad97
+jobs:
+  trees:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 32
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.97.1
+          components: rustfmt, clippy
+      - run: git checkout --detach "$PATCH"
+      - name: Compare actual Git trees with the tested integration and measurement revisions
+        run: |
+          set -eux
+          for ref in "$BASE" 2ea6c2332bc369286c758782e8992d226faa7a86 "$PATCH" 7839b17e81234881c2c9da422983235a0427cf87; do
+            printf '%s %s\n' "$ref" "$(git rev-parse "$ref^{tree}")"
+          done
+          test "$(git rev-parse "$BASE^{tree}")" = "$(git rev-parse "2ea6c2332bc369286c758782e8992d226faa7a86^{tree}")"
+          test "$(git rev-parse "$PATCH^{tree}")" = "$(git rev-parse "7839b17e81234881c2c9da422983235a0427cf87^{tree}")"
+          git diff --check "$BASE" "$PATCH"
+          python3 scripts/mutation_anchors.py
+          cargo fmt -p pw-core -- --check
+      - name: Check session equivalence at the final head
+        run: |
+          cargo test --locked -p pw-core --lib program::session
+          cargo test --locked -p pw-core --test check_is_build --test tables
+          git diff --exit-code
