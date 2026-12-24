@@ -33,7 +33,7 @@ impl MemoryHost {
         });
         // Never let the renderer pick up unapproved side files from the release.
         let dist = tempfile::tempdir().map_err(|e| e.to_string())?;
-        let server = read_server(dist.path(), files, layer.clone())?;
+        let server = read_server(dist.path(), files, layer.clone(), &deployment)?;
         Ok(Self {
             server,
             _dist: dist,
@@ -118,6 +118,7 @@ pub(crate) fn read_server(
     build: &Path,
     files: SubtreeArtifacts,
     layer: Arc<dyn DataLayer>,
+    deployment: &SubtreeDeployment,
 ) -> Result<Server, String> {
     // The queries and derived values run the exact reviewed bytes,
     // even if the deployment directory changes after approval.
@@ -135,7 +136,7 @@ pub(crate) fn read_server(
         }
         plans.insert(name, plan);
     }
-    Ok(Server::with_layer(
+    let server = Server::with_layer(
         build.to_owned(),
         topology_for(&layer.grants()),
         Built {
@@ -150,7 +151,13 @@ pub(crate) fn read_server(
         },
         Arc::new(store::StoreData::new()),
         layer,
-    ))
+    );
+    for page in server.plans.keys() {
+        if !server.binds_a_query(page) && server.reads_any(page, deployment.invalidations(None)) {
+            return Err(format!("{page} requires a live subscription"));
+        }
+    }
+    Ok(server)
 }
 
 // All the readers are broad. On a gap there is no event to replay.
@@ -301,14 +308,7 @@ fn reload(server: &Server, doc: &Doc) {
     let mut queue = server.pending.lock().expect("pending");
     if let Some(waiting) = queue.get_mut(doc) {
         server.shown.lock().expect("shown").remove(doc);
-        waiting.frames.clear();
-        waiting.behind = false;
-        waiting.stale = false;
-        waiting.push(StreamFrame::Recovery {
-            protocol: CURRENT,
-            recovery: Recovery::Reload,
-        });
-        waiting.behind = true;
+        waiting.require_reload();
         server.pending.wake();
     }
 }

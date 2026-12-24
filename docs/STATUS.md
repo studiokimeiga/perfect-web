@@ -21,8 +21,12 @@ older snapshot could also start a producer after eviction and fill
 the shared cache. A first render now retries, and the producer checks
 the resource's [invalidation time](../runtime/pw-resource/src/lib.rs)
 after registering. Affected settled stream regions require a reload.
-When a fragment cannot be rebuilt, recovery replaces any earlier
-batch the page has yet to acknowledge.
+Stream queries that ran before subscription must still be current
+on each installation attempt. The trusted hosts refuse affected
+stream regions without a live subscription. If a query or fragment
+cannot be read, recovery replaces any unacknowledged batch.
+Preflight caught two mutation sites that still referred to the old
+epoch comparison. Both now exercise the shared resource check.
 
 Reproduce against a disposable PostgreSQL database.
 

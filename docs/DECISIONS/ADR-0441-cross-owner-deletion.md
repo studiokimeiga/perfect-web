@@ -496,3 +496,10 @@ still holding an older database snapshot. Check the fragment's own
 invalidation time against the render's snapshot after registering
 the producer. Refuse publication from an older snapshot. An eviction
 after the check revokes the active producer's token as before.
+
+Capture the epoch before starting a live page's stream queries.
+On each install attempt, after subscribing, refuse to reuse results
+that predate a stream invalidation. A page with only a stream has
+no live subscription. Refuse affected pages of this kind in the
+trusted host. When rendering fails, a reload replaces the queue
+for a direct query as well as a stored fragment.

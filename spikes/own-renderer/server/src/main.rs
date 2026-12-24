@@ -588,6 +588,19 @@ fn forget_idle(
 }
 
 impl Subscriber {
+    /// Supersede unacknowledged patches, even for a held subscription.
+    /// As with an overflow, only a new render can resume delivery.
+    fn require_reload(&mut self) {
+        self.frames.clear();
+        self.behind = false;
+        self.stale = false;
+        self.push(StreamFrame::Recovery {
+            protocol: CURRENT,
+            recovery: Recovery::Reload,
+        });
+        self.behind = true;
+    }
+
     fn push(&mut self, frame: StreamFrame) {
         self.pushed += 1;
         if self.behind {
@@ -7660,16 +7673,34 @@ impl Server {
             .map(|(html, cursor, _, _)| (html, cursor))
     }
 
-    /// The document as [`Server::serve_document_with_entries`] serves it,
-    /// with what its streams' queries settled to before it was written
-    /// (ADR-0148), and the environment it was rendered in, which renders
-    /// each streamed region's arm when its query settles.
+    /// Test pages with no precomputed stream results.
+    #[cfg(test)]
     fn serve_document_settled(
         &self,
         session: &str,
         page: &str,
         params: &Params,
         settled: &[(u32, Settled)],
+    ) -> Result<(String, u64, serde_json::Value, Env), Unread> {
+        if !settled.is_empty() {
+            return Err(Unread::Failed(
+                "stream results require their original epoch".into(),
+            ));
+        }
+        self.serve_document_as_of(session, page, params, settled, self.queries.epoch())
+    }
+
+    /// The document as [`Server::serve_document_with_entries`] serves it,
+    /// with what its streams' queries settled to before it was written
+    /// (ADR-0148), and the environment it was rendered in, which renders
+    /// each streamed region's arm when its query settles.
+    fn serve_document_as_of(
+        &self,
+        session: &str,
+        page: &str,
+        params: &Params,
+        settled: &[(u32, Settled)],
+        as_of: u64,
     ) -> Result<(String, u64, serde_json::Value, Env), Unread> {
         let reader = self.identity.principals().bound_reader(session);
         let principals = self.identity.principals();
@@ -7712,10 +7743,27 @@ impl Server {
                 .insert(doc.clone(), page.to_string());
             // One binding for the whole render, including retries and the last
             // serialized attempt. Regeneration must never rebind an old document.
+            // Stream queries start before registration. Check their epoch
+            // after subscribing, including on retries that reuse their values.
+            let render = || {
+                if self.plan_of(page)["streams"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|stream| {
+                        stream["resource"]
+                            .as_str()
+                            .is_some_and(|path| self.queries.invalidated_since(path, as_of))
+                    })
+                {
+                    return Err(Unread::Failed("a stream changed during rendering".into()));
+                }
+                self.render_document(&doc, settled)
+            };
             let served = (|| {
                 for _ in 1..DOCUMENT_ATTEMPTS {
                     let pushed = self.subscribed_for(&doc, &reader);
-                    let read = self.render_document(&doc, settled)?;
+                    let read = render()?;
                     let mut queue = self.pending.lock().expect("pending");
                     if let Some(served) =
                         self.installed(&mut queue, &doc, read, Some(pushed), &reader)
@@ -7728,7 +7776,7 @@ impl Server {
                 // the install, so a page is always served.
                 let mut queue = self.pending.lock().expect("pending");
                 let _held = self.held("a document's last attempt, read in the table");
-                let read = self.render_document(&doc, settled)?;
+                let read = render()?;
                 self.installed(&mut queue, &doc, read, None, &reader)
                     .ok_or_else(|| {
                         Unread::Failed("the document reader changed while it rendered".into())
@@ -8984,10 +9032,7 @@ impl Server {
         if self.shown.lock().expect("shown").remove(doc).is_some()
             && let Some(waiting) = queue.get_mut(doc)
         {
-            waiting.push(StreamFrame::Recovery {
-                protocol: CURRENT,
-                recovery: Recovery::Reload,
-            });
+            waiting.require_reload();
             self.pending.wake();
         }
     }
@@ -13522,6 +13567,7 @@ fn serve_bound(
             Err(why) => return unavailable(stream, Unread::Failed(why)),
         };
         std::thread::scope(|scope| {
+            let as_of = server.queries.epoch();
             let mut settling = Settling::start(scope, server, session, runs);
             let settled = settling.for_document();
             // Registering the subscriber HERE, when the document is
@@ -13531,7 +13577,7 @@ fn serve_bound(
             // deferred to the first poll would silently drop every change
             // that raced it.
             let (rendered, cursor, entries, env) =
-                match server.serve_document_settled(session, page, &params, &settled) {
+                match server.serve_document_as_of(session, page, &params, &settled, as_of) {
                     Ok(served) => served,
                     Err(why) => return unavailable(stream, why),
                 };

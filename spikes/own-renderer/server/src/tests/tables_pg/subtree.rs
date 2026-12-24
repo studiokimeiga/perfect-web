@@ -1114,13 +1114,19 @@ fn memory_subtree_reloads_a_settled_region_that_would_retain_the_reply() {
     let streams = stream_runs(s.plan_of(page), "reader", "", &params).asserted("streams");
     assert_eq!(streams.len(), 1);
     let run = &streams[0];
+    let as_of = s.queries.epoch();
     let value = settled_of(s.fetch_answer("reader", &run.stream, &run.args));
+    let settled = [(run.part, value)];
     let (html, doc, _, _) = s
-        .serve_document_settled("reader", page, &params, &[(run.part, value)])
+        .serve_document_as_of("reader", page, &params, &settled, as_of)
         .asserted("settled region");
     assert!(visible(&html).contains("Reply visible"));
     assert_eq!(host.invoke("owner", -1, |_| {}), Ok(-1));
     current_reload(&host.server, "reader", doc);
+    let late = host
+        .server
+        .serve_document_as_of("reader", page, &params, &settled, as_of);
+    assert!(matches!(late,Err(Unread::Failed(why)) if why.contains("stream changed")));
 }
 
 #[test]
@@ -1153,4 +1159,41 @@ fn subtree_an_old_render_cannot_start_a_new_producer_after_eviction() {
     drop(render);
     assert!(s.materializer.entry(&key).is_none());
     document(s, "reader", "Badge", "grace", "Reply removed");
+}
+
+#[test]
+fn memory_subtree_a_failed_query_supersedes_an_earlier_batch() {
+    let (_dir, mut host) = memory_tree(page_program());
+    host.server
+        .identity
+        .signed_in_for_test("owner", "ada", "Ada");
+    let doc = document(&host.server, "reader", "Direct", "grace", "Reply visible");
+    assert_eq!(host.invoke("owner", -2, |_| {}), Ok(-2));
+    let prior = host
+        .server
+        .pending
+        .lock()
+        .asserted("pending")
+        .get(&("reader".to_string(), doc))
+        .is_some_and(|waiting| !waiting.frames.is_empty());
+    assert!(prior);
+    // Simulate a query that becomes unavailable on the next render.
+    assert!(host.server.components.remove("posts.app.Visible").is_some());
+    assert_eq!(host.invoke("owner", -1, |_| {}), Ok(-1));
+    current_reload(&host.server, "reader", doc);
+}
+
+#[test]
+fn subtree_a_stream_without_a_subscription_cannot_follow_deletion() {
+    let (_dir, build) = page_program();
+    let path = build.join("pages/posts.app.Region~ui.json");
+    let mut plan: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).asserted("region")).asserted("plan");
+    plan["bindings"] = json!([]);
+    std::fs::write(path, plan.to_string()).asserted("no subscription");
+    let approval = approve(&build);
+    let grants = [GRANTS, &["database.read<Replies>"]].concat();
+    assert!(
+        matches!(MemoryHost::open(&build,&approval,&grants),Err(e) if e.contains("requires a live subscription"))
+    );
 }

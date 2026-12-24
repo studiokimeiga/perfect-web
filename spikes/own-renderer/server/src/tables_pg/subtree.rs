@@ -114,7 +114,7 @@ impl SubtreeHost {
         )?);
         // Never let the renderer pick up unapproved side files from the release.
         let dist = tempfile::tempdir().map_err(|e| e.to_string())?;
-        let server = tables::subtree::read_server(dist.path(), files, layer.clone())?;
+        let server = tables::subtree::read_server(dist.path(), files, layer.clone(), &deployment)?;
         Ok(Self {
             tables,
             server,
