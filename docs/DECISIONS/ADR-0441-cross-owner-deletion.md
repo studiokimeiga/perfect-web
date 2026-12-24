@@ -351,3 +351,33 @@ fresh exclusion and check its timestamp and attempt as well as the
 logical request. This inspection cannot issue a new delete. Absence
 or a mismatch cannot confirm the old attempt. Leave cleanup to the
 durable generation machinery. Keep the ordinary server loader closed.
+
+## Trusted server invocation and the deletion event (2026-12-23)
+
+Keep the ordinary loader and the browser route closed. Exercise a
+server invocation on the existing PostgreSQL session adapter before
+enabling either. Use the session's captured account, the authority
+adapter that owns it, the server clock and the existing interaction
+retention policy. Inspect the same actor again at delivery. A changed
+reader gets no answer, including after a successful commit.
+
+An operator approves one command and its event in an independent
+snapshot. Bind that approval to the build name, plans, contracts,
+uploads, command and predicate bytes. Compare before compiling, then
+use those same immutable bytes. A matching filename, build name or
+import list cannot substitute for approval. Admit each component
+against the origin's own grants on every invocation.
+
+Allow one additional import for a compiled event (ADR-0208). Require
+the approved event, outbox authority and exactly one call carrying
+the selected integer ID. The callback stages no public effect. Reject
+any other payload or a second call. The PostgreSQL transaction must
+retain exactly that event beside the receipt after deferred hooks.
+The memory path stays closed to commands requiring durable events.
+
+On loss of a commit response, inspect the exact attempt once with a
+fresh clock reading and the same account fence. Only a confirmed
+attempt answers success. A failed inspection or missing record leaves
+the outcome unknown. Neither inspection nor logical replay emits
+another event. Consuming the log and proving invalidation coverage for
+every indirect reader are separate gates before enabling traffic.

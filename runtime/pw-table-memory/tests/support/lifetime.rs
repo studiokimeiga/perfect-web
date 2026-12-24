@@ -371,6 +371,7 @@ fn with_request<T>(
 ) -> T {
     let c = program.component(command);
     let request = pw_host::engine::Subtree {
+        event: None,
         approved: wire,
         candidate: wire,
         uploads: &program.uploads,

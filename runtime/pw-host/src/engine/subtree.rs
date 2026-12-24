@@ -18,6 +18,8 @@ use std::sync::{
 pub struct Subtree<'a> {
     pub approved: &'a str,
     pub candidate: &'a str,
+    /// The single event authorized by the deployment, if any.
+    pub event: Option<&'a str>,
     pub uploads: &'a str,
     pub command: &'a Prepared,
     pub contract: &'a ComponentContract,
@@ -35,8 +37,19 @@ pub struct AdmittedSubtree<'a> {
     body: Manifest,
     user: &'a str,
     import: String,
+    outbox: Option<String>,
     root: cascade::Root,
     work: Work,
+}
+
+/// Only the compiled call supplies the event value. The adapters keep
+/// it private until they can commit it with the corresponding rows.
+pub struct SubtreeInvocation {
+    pub root: cascade::Root,
+    pub owner: String,
+    pub id: i64,
+    pub answer: Vec<Val>,
+    pub event: Option<(String, i64)>,
 }
 
 const PRINCIPAL: &str = "pw:host/principal#read";
@@ -54,6 +67,26 @@ impl Subtree<'_> {
             .component
             .as_ref()
             .ok_or("no command")?;
+        let mut events = self.contract.imports.iter().filter(|i| i.event.is_some());
+        let outbox = match (self.event, events.next(), events.next()) {
+            (None, None, None) => None,
+            (Some(name), Some(i), None)
+                if !name.is_empty()
+                    && i.event.as_deref() == Some(name)
+                    && i.interface == "pw:host/outbox"
+                    && i.kind == crate::ImportKind::HostCapability
+                    && i.capability == "outbox.write"
+                    && i.invalidates.is_none()
+                    && i.reads.is_none()
+                    && i.schedules.is_none()
+                    && i.every.is_empty()
+                    && self.granted.handle("outbox.write").is_some()
+                    && self.command.imports().contains(&i.key()) =>
+            {
+                Some(i.key())
+            }
+            _ => return Err("unapproved subtree event".into()),
+        };
         if export.idempotent_by.is_some()
             || export.authorization.len() != 2
             || !export
@@ -64,7 +97,7 @@ impl Subtree<'_> {
                 .command
                 .imports()
                 .iter()
-                .any(|key| key != PRINCIPAL && *key != import)
+                .any(|key| key != PRINCIPAL && *key != import && Some(key) != outbox.as_ref())
         {
             return Err("requires a single guarded root argument and no other effects".into());
         }
@@ -84,6 +117,7 @@ impl Subtree<'_> {
             body,
             user,
             import,
+            outbox,
             root,
             work,
         })
@@ -97,10 +131,7 @@ impl AdmittedSubtree<'_> {
 
     /// Run the predicate against the adapter's staged view. Only the command
     /// body sees the private request callback. Both spend one fuel budget.
-    pub fn invoke(
-        self,
-        tables: &dyn CallTables,
-    ) -> Result<(cascade::Root, String, i64, Vec<Val>), String> {
+    pub fn invoke(self, tables: &dyn CallTables) -> Result<SubtreeInvocation, String> {
         if !std::ptr::eq(tables.manifest(), self.actual) {
             return Err("subtree command changed adapters".into());
         }
@@ -151,6 +182,30 @@ impl AdmittedSubtree<'_> {
             }),
         );
         host.insert(self.import, record);
+        let emitted = Arc::new(std::sync::Mutex::new(None));
+        if let Some(key) = self.outbox {
+            let slot = Arc::clone(&emitted);
+            host.insert(
+                key,
+                Arc::new(move |args| {
+                    let [Val::S64(value)] = args else {
+                        return Err("subtree event must carry the selected ID".into());
+                    };
+                    if *value != id {
+                        return Err("subtree event must carry the selected ID".into());
+                    }
+                    if slot
+                        .lock()
+                        .map_err(|_| "subtree event unavailable")?
+                        .replace(*value)
+                        .is_some()
+                    {
+                        return Err("expected exactly one subtree event".into());
+                    }
+                    Ok(Vec::new())
+                }),
+            );
+        }
         let answer = super::run(
             &call.command.engine,
             &call.command.component,
@@ -169,6 +224,21 @@ impl AdmittedSubtree<'_> {
         if !matches!(answer.as_slice(), [Val::S64(result)] if *result == id) {
             return Err("subtree answer must be the selected ID".into());
         }
-        Ok((self.root, self.user.into(), id, answer))
+        let value = emitted
+            .lock()
+            .map_err(|_| "subtree event unavailable")?
+            .take();
+        let event = match (call.event, value) {
+            (Some(name), Some(value)) => Some((name.to_owned(), value)),
+            (None, None) => None,
+            _ => return Err("expected exactly one subtree event".into()),
+        };
+        Ok(SubtreeInvocation {
+            root: self.root,
+            owner: self.user.into(),
+            id,
+            answer,
+            event,
+        })
     }
 }

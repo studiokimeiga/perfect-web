@@ -905,7 +905,7 @@ pub mod engine {
     pub use wasmtime::component::Val;
 
     mod subtree;
-    pub use subtree::{AdmittedSubtree, Subtree};
+    pub use subtree::{AdmittedSubtree, Subtree, SubtreeInvocation};
 
     /// Strict table selector and row conversion, before an adapter reads them.
     pub mod table_selectors;

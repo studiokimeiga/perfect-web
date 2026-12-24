@@ -36,6 +36,7 @@ pub struct SubtreeAttempt {
 /// The interaction record is fixed before this handle leaves the adapter.
 pub struct PreparedSubtree {
     change: Prepared,
+    event: Option<Outboxed>,
     attempt: SubtreeAttempt,
     since_ms: u64,
     id: i64,
@@ -65,7 +66,7 @@ impl PreparedSubtree {
                 at_ms: r.at_ms,
                 forget_before_ms: self.since_ms,
             }),
-            outbox: &[],
+            outbox: self.event.as_slice(),
         })
     }
 }
@@ -176,6 +177,11 @@ impl PgTables {
             account.epoch,
             request.id
         ]));
+        // Preserve existing receipts for deployments without an event.
+        let sent = match request.event {
+            Some(name) => digest(json!(["subtree-event-v1", sent, name])),
+            None => sent,
+        };
         let tx = self.begin_fenced_for(fence, plan.work())?;
         Ok((
             plan,
@@ -215,9 +221,10 @@ impl PgTables {
             return Ok(SubtreePreparation::Replayed(request.id));
         }
         let attempt = bound.new_attempt(request.id, now)?;
-        let change = self.remove_tree(plan, bound.tx)?;
+        let (change, event) = self.remove_tree(plan, bound.tx)?;
         Ok(SubtreePreparation::Prepared(Box::new(PreparedSubtree {
             change,
+            event,
             attempt,
             since_ms: bound.since_ms,
             id: request.id,

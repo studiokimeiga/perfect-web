@@ -11,8 +11,18 @@ pub use receipt::{PreparedSubtree, SubtreeAttempt, SubtreeDelivery, SubtreePrepa
 impl PgTables {
     // Only the receipt path can enter here, with the session and work class
     // already held. No caller can supply an unfenced command.
-    fn remove_tree(&self, plan: AdmittedSubtree<'_>, tx: Command) -> Result<Prepared, Error> {
-        let (root, owner, id, _) = plan.invoke(&tx).map_err(|why| {
+    fn remove_tree(
+        &self,
+        plan: AdmittedSubtree<'_>,
+        tx: Command,
+    ) -> Result<(Prepared, Option<Outboxed>), Error> {
+        let pw_host::engine::SubtreeInvocation {
+            root,
+            owner,
+            id,
+            event,
+            ..
+        } = plan.invoke(&tx).map_err(|why| {
             // Keep a database conflict distinct from a predicate denial.
             tx.state
                 .lock()
@@ -55,8 +65,59 @@ impl PgTables {
         open.subtree = true;
         open.assets.receipt_required = true;
         drop(open);
-        tx.prepare()
+        let event = event.map(|(name, value)| Outboxed {
+            kind: OutboxKind::Event,
+            name,
+            values: vec![Value::from(value)],
+        });
+        Ok((tx.prepare()?, event))
     }
+}
+
+/// A seal applies only to a subtree. It writes at most one event, under
+/// the adapter's outbox lock. An INSERT's RETURNING cannot see subsequent
+/// deferred triggers. Inspect the newest two identity keys in this snapshot
+/// to catch an extra event as well as a missing or rewritten event.
+pub(super) fn verify_event(
+    inner: &Inner,
+    conn: &mut Conn,
+    expected: &[Outboxed],
+    returned: &[(i64, Outboxed)],
+) -> Result<(), Error> {
+    let fail = || Error::Refused("the exact subtree event was not kept".into());
+    let (number, name, args) = match (expected, returned) {
+        ([], []) => (0, String::new(), String::new()),
+        ([event], [(number, kept)]) if event == kept && event.kind == OutboxKind::Event => (
+            *number,
+            event.name.clone(),
+            Value::Array(event.values.clone()).to_string(),
+        ),
+        _ => return Err(fail()),
+    };
+    let sql = format!(
+        "SELECT id=$1 AND kind='event' AND name=$2 AND args::text=$3 AND host=$4, \
+         committed_in=pg_current_xact_id() FROM {} ORDER BY id DESC LIMIT 2",
+        inner.names.qualified("pw_outbox")
+    );
+    let latest = conn
+        .query(
+            &inner.counters,
+            &sql,
+            &[
+                Box::new(number),
+                Box::new(name),
+                Box::new(args),
+                Box::new(inner.options.host.clone()),
+            ],
+        )
+        .map_err(database)?;
+    let ours = |row: &postgres::Row| row.get::<_, bool>(1);
+    if latest.iter().filter(|row| ours(row)).count() != expected.len()
+        || (!expected.is_empty() && !latest.first().is_some_and(|row| ours(row) && row.get(0)))
+    {
+        return Err(fail());
+    }
+    Ok(())
 }
 
 enum Operation<'a> {

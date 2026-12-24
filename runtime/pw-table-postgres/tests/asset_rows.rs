@@ -2732,6 +2732,115 @@ mod lifetime {
             .assert_ok("sign in");
     }
 
+    fn event_program(key: &str) -> (Program, String) {
+        let mut units = lifetime_units("parent, post");
+        let app = units.last_mut().assert_ok("app");
+        app.src = app.src.replace("command Remove(id: Int) -> Int", &format!(
+            "event Deleted(post: Int)\n\ncommand Remove(id: Int) -> Int\n    emits Deleted({key})"
+        ));
+        app.hir = pw_core::lower::lower_file(&app.src, &pw_syntax::parse_tree(&app.src).green);
+        let wire = pw_core::build::build(&units)
+            .assert_ok("build")
+            .tables_artifact()
+            .assert_ok("wire");
+        (
+            from_units_with(units, pw_host::tables::Manifest::for_lifetime_tables),
+            wire,
+        )
+    }
+
+    #[test]
+    fn lifetime_subtree_only_the_compiled_root_event_commits_once() {
+        let Some(url) = common::database() else {
+            return;
+        };
+        let s = common::Scratch::new(&url, "subtree_event");
+        let (p, wire) = event_program("id");
+        let db = Db::open_for_lifetime_tables(
+            &s.url,
+            s.schema(),
+            p.tables.clone(),
+            Options::default(),
+            None,
+        )
+        .assert_ok("adapter");
+        db.seed_once(&[(ROOT, row("ada", -1)), (REPLY, reply(-2, "ada", -1))])
+            .assert_ok("tree");
+        let fence = account("ada", 1);
+        sign_in(&db, &fence);
+        let context = || delivery(fence.clone(), "event");
+        request_for(&p, &wire, -1, |r| {
+            must_refuse(db.prepare_subtree(r, context()), "unapproved subtree event");
+            let wrong_event = pw_host::engine::Subtree {
+                event: Some("other.Deleted"),
+                ..*r
+            };
+            must_refuse(
+                db.prepare_subtree(&wrong_event, context()),
+                "unapproved subtree event",
+            );
+        });
+        request_for(&p, &wire, -1, |r| {
+            let r = &pw_host::engine::Subtree {
+                event: Some("owned.app.Deleted"),
+                ..*r
+            };
+            let change = prepared(db.prepare_subtree(r, context()).assert_ok("compiled event"));
+            drop(change);
+        });
+        let (wrong, other) = event_program("id - 1");
+        request_for(&wrong, &other, -1, |r| {
+            let r = &pw_host::engine::Subtree {
+                event: Some("owned.app.Deleted"),
+                ..*r
+            };
+            must_refuse(
+                db.prepare_subtree(r, context()),
+                "event must carry the selected ID",
+            );
+        });
+        s.sql(&format!(
+            r#"
+            CREATE FUNCTION rewrite_event() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+              UPDATE "{}".pw_outbox SET args = '[888]' WHERE id = NEW.id;
+              RETURN NULL;
+            END $$;
+            CREATE CONSTRAINT TRIGGER rewrite_event AFTER INSERT ON pw_outbox
+            DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION rewrite_event();
+        "#,
+            s.schema
+        ))
+        .assert_ok("alter event at commit");
+        request_for(&p, &wire, -1, |r| {
+            let r = &pw_host::engine::Subtree {
+                event: Some("owned.app.Deleted"),
+                ..*r
+            };
+            let change = prepared(db.prepare_subtree(r, context()).assert_ok("prepared"));
+            must_refuse(change.publish(), "subtree event");
+            assert_eq!(s.texts("SELECT count(*)::text FROM pw_outbox"), ["0"]);
+            assert_eq!(s.texts("SELECT count(*)::text FROM pw_interactions"), ["0"]);
+            assert_eq!(s.texts(r#"SELECT count(*)::text FROM "Replies""#), ["1"]);
+            s.sql("DROP TRIGGER rewrite_event ON pw_outbox")
+                .assert_ok("remove hook");
+            let change = prepared(db.prepare_subtree(r, context()).assert_ok("retry"));
+            let committed = change.publish().assert_ok("commit");
+            assert_eq!(committed.outbox.len(), 1);
+            assert_eq!(committed.outbox[0].1.name, "owned.app.Deleted");
+            assert_eq!(committed.outbox[0].1.values, vec![json!(-1)]);
+            assert!(matches!(
+                db.prepare_subtree(r, context()),
+                Ok(SubtreePreparation::Replayed(-1))
+            ));
+        });
+        assert_eq!(
+            s.texts("SELECT kind || '/' || name || '/' || args::text FROM pw_outbox"),
+            ["event/owned.app.Deleted/[-1]"]
+        );
+        assert_eq!(s.texts("SELECT count(DISTINCT x)::text FROM (SELECT xmin::text x FROM pw_interactions UNION ALL SELECT xmin::text FROM pw_outbox) u"), ["1"]);
+    }
+
     #[test]
     fn lifetime_subtree_replay_binds_the_session_build_and_request_but_not_a_losing_attempt() {
         let Some(url) = common::database() else {

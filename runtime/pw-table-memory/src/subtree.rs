@@ -7,9 +7,20 @@ impl MemoryTables {
     /// Prepare one approved command without exposing a mutable transaction.
     /// Dropping the prepared change undoes every removal.
     pub fn prepare_subtree(&self, request: &Subtree<'_>) -> Result<(Prepared, Vec<Val>), Error> {
+        if request.event.is_some() {
+            return Err(Error::Input(
+                "a subtree event needs a transactional outbox".into(),
+            ));
+        }
         let plan = request.admit(&self.inner.host).map_err(Error::Input)?;
         let tx = self.begin_for(plan.work())?;
-        let (root, owner, id, answer) = plan.invoke(&tx).map_err(Error::Input)?;
+        let pw_host::engine::SubtreeInvocation {
+            root,
+            owner,
+            id,
+            answer,
+            ..
+        } = plan.invoke(&tx).map_err(Error::Input)?;
         let key = vec![Atom::Str(owner), Atom::Int(id)];
         let mut state = self.inner.active_command(tx.id)?;
         let Working { tables, open, .. } = &mut *state;

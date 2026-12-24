@@ -2063,7 +2063,14 @@ impl Prepared {
                 open.failed = Some(error.clone());
                 return Err(error);
             }
+            let subtree = open.subtree;
             let conn = inner.command_conn(open)?;
+            if subtree
+                && let Err(error) = subtree::verify_event(&inner, conn, records.outbox, &outbox)
+            {
+                open.failed = Some(error.clone());
+                return Err(error);
+            }
             if let Err(error) = assets::verify_receipt(
                 &inner,
                 conn,
