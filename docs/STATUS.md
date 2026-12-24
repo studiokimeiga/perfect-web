@@ -26,7 +26,9 @@ on each installation attempt. The trusted hosts refuse affected
 stream regions without a live subscription. If a query or fragment
 cannot be read, recovery replaces any unacknowledged batch.
 Preflight caught two mutation sites that still referred to the old
-epoch comparison. Both now exercise the shared resource check.
+epoch comparison and one that moved the old render call inside a
+lock. They now exercise the shared resource check and the guarded
+render call.
 
 Reproduce against a disposable PostgreSQL database.
 
