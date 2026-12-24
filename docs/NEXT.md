@@ -91,11 +91,14 @@ in order:
      [PostgreSQL](../runtime/pw-table-postgres/src/subtree/receipt.rs)
      now checks the live account and distinguishes a logical retry
      from proof that a specific attempt committed.
-     Next, connect the server's authenticated session and deployment
-     identity to that path and handle an unknown commit. Add event
-     delivery and verify invalidation before enabling the server path.
-     Optional self-links, private dependents and the feed's capacity
-     policy remain open.
+     The [trusted test host](../spikes/own-renderer/server/src/tests/tables_pg/subtree.rs)
+     binds the approved executables and caller, handles lost commits
+     and reads one durable event on both hosts.
+     Next, verify that every directly or indirectly affected query
+     receives the invalidation. Cover committed memory publication
+     and event delivery before enabling the ordinary loader. Optional
+     self-links, private dependents and the feed's capacity policy
+     remain open.
    - **G6**, `Account`'s handle, and a Payments-invoked command writing its
      payer's owned rows; **G7**, guest session ids the host alone issues,
      and the provider's issuer kept beside `sub`; **G8**, an operator's

@@ -387,14 +387,12 @@ fn with_request<T>(
     run(&request)
 }
 
-fn event_program(key: &str) -> (Program, String) {
+fn event_program(events: &str) -> (Program, String) {
     let mut units = lifetime_units("parent, post");
     let app = units.last_mut().assert_ok("app");
     app.src = app.src.replace(
         "command Remove(id: Int) -> Int",
-        &format!(
-            "event Deleted(post: Int)\n\ncommand Remove(id: Int) -> Int\n    emits Deleted({key})"
-        ),
+        &format!("event Deleted(post: Int)\n\ncommand Remove(id: Int) -> Int\n    emits {events}"),
     );
     app.hir = pw_core::lower::lower_file(&app.src, &pw_syntax::parse_tree(&app.src).green);
     let wire = pw_core::build::build(&units)

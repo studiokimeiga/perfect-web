@@ -389,3 +389,9 @@ kind, name, argument and publishing host. Index the existing transaction
 column in platform migration 0008 so checking a single deletion does
 not require scanning the retained log. As for the host cursor, this
 assumes the database maintains the transaction marker.
+
+The trusted test host has no eager event delivery. Give its log
+consumer a separate identity from its writer. It must see its own
+commits even after an acknowledgement is lost. Verify the same event
+on a second host and advance each cursor only after reading it.
+The ordinary server retains its existing eager local delivery.

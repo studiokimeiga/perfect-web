@@ -1136,7 +1136,7 @@ mod lifetime {
 
     #[test]
     fn lifetime_subtree_never_discards_a_required_event() {
-        let (p, wire) = event_program("id");
+        let (p, wire) = event_program("Deleted(id)");
         let db = Db::new_for_lifetime_tables(p.tables.clone(), None).assert_ok("admit");
         db.seed_once(&[(ROOT, row("ada", -1))]).assert_ok("seed");
         with_request(&p, &wire, "Remove", as_user("ada"), true, -1, |r| {

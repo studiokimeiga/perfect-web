@@ -2,6 +2,25 @@
 
 <!-- Charter §3.4 requires exactly these sections. Keep them. -->
 
+**L7 G3, 2026-12-23. Trusted server invocation and a durable deletion event.**
+The [PostgreSQL deployment](../runtime/pw-table-postgres/src/subtree/deployment.rs)
+checks the approved release bytes and uses the node's current grants
+for the compiled command and predicate. A deletion and its one compiled
+event commit with the receipt. Migration 0008 indexes the outbox by
+transaction. Before commit the adapter checks that no deferred hook
+replaced the event or inserted another one under an older ID.
+
+The [test host](../spikes/own-renderer/server/src/tables_pg/subtree.rs)
+uses the server's account session and verifies the actor at delivery.
+[Two-host tests](../spikes/own-renderer/server/src/tests/tables_pg/subtree.rs)
+drop the connection before and after the database receives the commit.
+Only an exact receipt confirms a lost response. Both cursors read one
+event even after a retry. Signing out after commit withholds the answer.
+
+Only the test host can install this deployment. The ordinary loader
+and feed remain unchanged. Memory refuses event-bearing deletions.
+Proving invalidation for every affected reader is next. G3 is open.
+
 **L7 G3, 2026-12-23. PostgreSQL session checks and retry recovery.**
 The [trusted PostgreSQL adapter](../runtime/pw-table-postgres/src/subtree/receipt.rs)
 requires a live account for deletion and replay. A retry with the same
@@ -15,10 +34,6 @@ expiry during a prepared deletion, a new account generation, a lost
 commit response and an abandoned attempt. The commit rechecks every
 deleted key and the receipt after deferred triggers run. A restored
 parent or altered receipt rolls back the entire deletion.
-
-The server still needs to supply the authenticated session and deployment,
-handle recovery, deliver events and invalidate affected views. The
-ordinary loader and feed remain unchanged. G3 is open.
 
 **L7 G3, 2026-12-23. One authorized tree on the trusted adapters.**
 The [host](../runtime/pw-host/src/engine/subtree.rs) checks the approved
@@ -43,6 +58,8 @@ without a URL.
 ```sh
 just preflight
 just audit
+test -n "$PW_TABLES_DATABASE_URL" && cargo test --locked -p pw-dev-server --bin pw-dev-server -- tests::tables_pg:: tests::owned_clock:: tests::protected_migration:: identity::transition_tests:: tests::session_commands:: tests::session_receipt_recovery:: --test-threads=4
+test -n "$PW_TABLES_DATABASE_URL" && cargo test --locked -p pw-dev-server --test durable_tables
 test -n "$PW_TABLES_DATABASE_URL" && python3 scripts/d3_postgres_mutations.py 'deferred receipt hooks finish' 'ordinary commands asset rows'
 test -n "$PW_TABLES_DATABASE_URL" && cargo test --locked -p pw-table-memory -p pw-table-postgres --test asset_rows lifetime_subtree
 test -n "$PW_TABLES_DATABASE_URL" && cargo test --locked -p pw-table-memory -p pw-table-postgres -p pw-host --features pw-host/engine

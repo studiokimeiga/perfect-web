@@ -825,6 +825,7 @@ const PLATFORM_RELATIONS: &[&str] = &[
     "pw_outbox_pkey",
     "pw_outbox_id_seq",
     "pw_outbox_created",
+    "pw_outbox_by_commit",
     "pw_interactions",
     "pw_interactions_pkey",
     "pw_interactions_at",

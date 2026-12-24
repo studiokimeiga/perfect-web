@@ -34,6 +34,7 @@ pub(crate) fn artifacts(build: &Path) -> Result<SubtreeArtifacts, String> {
 pub(crate) struct SubtreeHost {
     pub(crate) tables: Arc<PgTables>,
     pub(crate) identity: identity::Identity,
+    pub(crate) tail: hosts::Tail,
     kept: Arc<dyn identity::Kept>,
     deployment: SubtreeDeployment,
 }
@@ -75,12 +76,26 @@ impl SubtreeHost {
             )
             .map_err(|e| format!("{e:?}"))?,
         );
+        if tables.host_tables().uploads().is_some() {
+            tables
+                .check_upload_storage()
+                .map_err(|e| format!("{e:?}"))?;
+        }
+        // This host has no eager delivery. Its cursor must also receive
+        // the local writer's events if its commit response was lost.
+        let outbox = hosts::Outbox::for_tables(
+            tables.schema(),
+            tables.outbox_channel(),
+            tables.outbox_lock_key(),
+        );
+        let tail = hosts::Tail::open(&database.url, outbox, &hosts::new_host())?;
         let identity = identity::Identity::default();
         let kept: Arc<dyn identity::Kept> = Arc::new(KeptSessions(Arc::clone(&tables)));
         identity.principals().keep_in(Arc::clone(&kept));
         Ok(Self {
             tables,
             identity,
+            tail,
             kept,
             deployment,
         })
@@ -92,6 +107,17 @@ impl SubtreeHost {
         actor: &CommandActor,
         interaction: &str,
         id: i64,
+    ) -> Result<i64, String> {
+        self.invoke_before_delivery(topology, actor, interaction, id, || {})
+    }
+
+    pub(crate) fn invoke_before_delivery(
+        &self,
+        topology: &Topology,
+        actor: &CommandActor,
+        interaction: &str,
+        id: i64,
+        before_delivery: impl FnOnce(),
     ) -> Result<i64, String> {
         Server::command_interaction("subtree", "interaction", Some(interaction))
             .map_err(|_| "invalid interaction".to_string())?;
@@ -109,6 +135,7 @@ impl SubtreeHost {
                 now_ms: &|| u64::try_from(wall_millis()).unwrap_or_default(),
             },
         );
+        before_delivery();
         actor.ensure_current()?;
         match answer {
             Ok(id) => Ok(id),

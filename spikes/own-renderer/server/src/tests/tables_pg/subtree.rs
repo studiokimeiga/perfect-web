@@ -191,6 +191,17 @@ fn subtree_fences_the_server_account_recovers_a_lost_answer_and_emits_once() {
     assert_eq!(applied, Ok(-1));
     assert_eq!(s.count(r#""Roots""#), "1");
     assert_eq!(s.count(r#""Replies""#), "0");
+    for reader in [&host.tail, &peer.tail] {
+        let heard = reader.heard().asserted("committed event");
+        assert!(!heard.missed && !heard.more);
+        assert_eq!(heard.commits.len(), 1);
+        let (events, invalidations) = &heard.commits[0].1;
+        assert!(invalidations.is_empty());
+        assert!(
+            matches!(events.as_slice(), [(name, values)] if name == EVENT && matches!(values.as_slice(),[Val::S64(-1)]))
+        );
+        reader.passed(heard.through);
+    }
     let again = actor(&peer);
     assert_eq!(invoke(&peer, &again, "press", -1), Ok(-1));
     assert!(peer.invoke(&without_event, &again, "press", -1).is_err());
@@ -208,6 +219,9 @@ fn subtree_fences_the_server_account_recovers_a_lost_answer_and_emits_once() {
         "{unknown:?}"
     );
     assert_eq!(s.count(r#""Roots""#), "1");
+    for reader in [&host.tail, &peer.tail] {
+        assert!(reader.heard().asserted("no duplicate").commits.is_empty());
+    }
     peer.identity.signed_out_for_test("ada-session");
     assert!(invoke(&host, &ada, "press", -1).is_err());
     assert!(invoke(&host, &ada, "missing", -2).is_err());
@@ -219,4 +233,29 @@ fn subtree_fences_the_server_account_recovers_a_lost_answer_and_emits_once() {
         s.texts("SELECT name || '/' || args::text FROM pw_outbox"),
         ["posts.app.Deleted/[-1]"]
     );
+}
+
+#[test]
+fn subtree_revocation_between_commit_and_delivery_withholds_the_answer() {
+    let Some(url) = database() else { return };
+    let (_dir, build) = program();
+    let approval = approve(&build);
+    let schema = Schema::new(&url, "delivery");
+    let host = SubtreeHost::open(&build, &approval, &schema.database()).asserted("deployment");
+    host.identity.signed_in_for_test("session", "ada", "Ada");
+    let actor = host
+        .identity
+        .principals()
+        .command_actor("session")
+        .asserted("account");
+    host.tables
+        .seed_once(&[("pw:tables/roots#insert", json!({"author":"ada","id":-1}))])
+        .asserted("root");
+    let answer = host.invoke_before_delivery(&topology_for(GRANTS), &actor, "press", -1, || {
+        assert_eq!(schema.count(r#""Roots""#), "0");
+        host.identity.signed_out_for_test("session");
+    });
+    assert!(answer.is_err(), "{answer:?}");
+    assert_eq!(schema.count("pw_interactions"), "1");
+    assert_eq!(schema.count("pw_outbox"), "1");
 }

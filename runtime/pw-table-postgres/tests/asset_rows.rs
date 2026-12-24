@@ -2738,7 +2738,7 @@ mod lifetime {
             return;
         };
         let s = common::Scratch::new(&url, "subtree_event");
-        let (p, wire) = event_program("id");
+        let (p, wire) = event_program("Deleted(id)");
         let db = Db::open_for_lifetime_tables(
             &s.url,
             s.schema(),
@@ -2771,17 +2771,22 @@ mod lifetime {
             let change = prepared(db.prepare_subtree(r, context()).assert_ok("compiled event"));
             drop(change);
         });
-        let (wrong, other) = event_program("id - 1");
-        request_for(&wrong, &other, -1, |r| {
-            let r = &pw_host::engine::Subtree {
-                event: Some("owned.app.Deleted"),
-                ..*r
-            };
-            must_refuse(
-                db.prepare_subtree(r, context()),
-                "event must carry the selected ID",
-            );
-        });
+        for (events, why) in [
+            ("Deleted(id - 1)", "event must carry the selected ID"),
+            (
+                "Deleted(id), Deleted(id)",
+                "expected exactly one subtree event",
+            ),
+        ] {
+            let (wrong, other) = event_program(events);
+            request_for(&wrong, &other, -1, |r| {
+                let r = &pw_host::engine::Subtree {
+                    event: Some("owned.app.Deleted"),
+                    ..*r
+                };
+                must_refuse(db.prepare_subtree(r, context()), why);
+            });
+        }
         s.sql(&format!(
             r#"
             CREATE FUNCTION rewrite_event() RETURNS trigger LANGUAGE plpgsql AS $$

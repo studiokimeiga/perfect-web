@@ -745,6 +745,7 @@ fn shared_outbox_names_are_reserved_before_connecting() {
         manifest
     };
     for name in [
+        "pw_outbox_by_commit",
         "pw_outbox_trimmed",
         "pw_outbox_trimmed_pkey",
         "pw_host_instances",
@@ -761,6 +762,7 @@ fn shared_outbox_names_are_reserved_before_connecting() {
     }
     let Some(url) = database() else { return };
     for name in [
+        "pw_outbox_by_commit_app",
         "pw_outbox_trimmed_app",
         "pw_host_instances_app",
         "pw_issued_ids_app",
