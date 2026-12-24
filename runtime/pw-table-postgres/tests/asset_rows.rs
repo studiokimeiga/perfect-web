@@ -142,6 +142,15 @@ fn candidate(generation: char) -> Descriptor {
 fn row(id: i64, r: Option<&Reference>) -> serde_json::Value {
     json!({"id":id,"image":r,"alt":"actual row"})
 }
+// The advisory lock covers a storage namespace across the database.
+// Independent scratch stores must not share that lock. Multiple hosts
+// opening one schema still use its recorded namespace after enrollment.
+fn scratch_namespace(schema: &str, fresh: u8) -> Namespace {
+    let mut bytes = [0; 16];
+    bytes.copy_from_slice(&Sha256::digest(schema.as_bytes())[..16]);
+    bytes[0] = fresh;
+    Namespace::from_bytes(bytes)
+}
 fn open(s: &common::Scratch, store: &Arc<ByteStore>) -> PgTables {
     let p = asset_program();
     PgTables::open_with_uploads(
@@ -152,10 +161,24 @@ fn open(s: &common::Scratch, store: &Arc<ByteStore>) -> PgTables {
         Uploads {
             metadata: p.uploads,
             store: store.clone(),
-            fresh_namespace: Namespace::from_bytes([1; 16]),
+            fresh_namespace: scratch_namespace(&s.schema, 1),
         },
     )
+    .inspect_err(|error| eprintln!("opening the scratch adapter failed: {error:?}"))
     .assert_ok("bound adapter")
+}
+#[test]
+fn independent_scratch_stores_do_not_wait_for_each_others_upload_namespace() {
+    let Some(url) = common::database() else {
+        return;
+    };
+    let first = common::Scratch::new(&url, "asset_left");
+    let second = common::Scratch::new(&url, "asset_right");
+    let left = open(&first, &Arc::new(ByteStore::default()));
+    let held = left.begin().assert_ok("hold the first store's namespace");
+    let right = open(&second, &Arc::new(ByteStore::default()));
+    assert_ne!(left.upload_namespace(), right.upload_namespace());
+    drop(held);
 }
 fn record(key: &str) -> Records<'_> {
     Records {
@@ -547,7 +570,7 @@ fn namespace_waiters_hold_no_host_turn_and_begin_no_command_snapshot_before_excl
             Uploads {
                 metadata: p.uploads,
                 store: store.clone(),
-                fresh_namespace: Namespace::from_bytes([2; 16]),
+                fresh_namespace: scratch_namespace(&s.schema, 2),
             },
         )
         .assert_ok("second host"),
@@ -622,7 +645,7 @@ fn application_schema_migration_waits_on_the_same_namespace_before_ddl() {
             Uploads {
                 metadata: p.uploads,
                 store: provider,
-                fresh_namespace: Namespace::from_bytes([2; 16]),
+                fresh_namespace: scratch_namespace(&schema, 2),
             },
         )
     });
@@ -662,7 +685,7 @@ fn a_waiting_namespace_lock_cannot_freeze_the_commands_first_snapshot_before_the
         Uploads {
             metadata: p.uploads,
             store: store.clone(),
-            fresh_namespace: Namespace::from_bytes([2; 16]),
+            fresh_namespace: scratch_namespace(&s.schema, 2),
         },
     )
     .assert_ok("second host with snapshot-forming default");
@@ -930,7 +953,7 @@ source AssetData
         Uploads {
             metadata: p.uploads,
             store: store.clone(),
-            fresh_namespace: Namespace::from_bytes([1; 16]),
+            fresh_namespace: scratch_namespace(&s.schema, 1),
         },
     )
     .assert_ok("compiled asset shape")
@@ -990,7 +1013,7 @@ source AssetData
         Uploads {
             metadata: p.uploads,
             store: store.clone(),
-            fresh_namespace: Namespace::from_bytes([1; 16]),
+            fresh_namespace: scratch_namespace(&s.schema, 1),
         },
     )
     .assert_ok("two fields of one upload")
@@ -1244,7 +1267,7 @@ fn an_actual_applied_commit_with_a_lost_answer_reports_unknown_and_does_no_colle
         Uploads {
             metadata: p.uploads,
             store: store.clone(),
-            fresh_namespace: Namespace::from_bytes([1; 16]),
+            fresh_namespace: scratch_namespace(&s.schema, 1),
         },
     )
     .assert_ok("proxied adapter");
@@ -1304,7 +1327,7 @@ fn a_fresh_unknown_commit_keeps_its_bytes_and_durable_record_without_guessing_ro
         Uploads {
             metadata: p.uploads,
             store: store.clone(),
-            fresh_namespace: Namespace::from_bytes([1; 16]),
+            fresh_namespace: scratch_namespace(&s.schema, 1),
         },
     )
     .assert_ok("proxied adapter");
@@ -1365,7 +1388,7 @@ fn the_final_session_clock_fence_runs_after_blocking_keep_on_the_same_single_con
         Uploads {
             metadata: p.uploads,
             store: store.clone(),
-            fresh_namespace: Namespace::from_bytes([1; 16]),
+            fresh_namespace: scratch_namespace(&s.schema, 1),
         },
     )
     .assert_ok("one reserved connection for fence/lifetime/rows/commit");
@@ -1537,7 +1560,7 @@ fn backend_death_after_committed_no_ref_check_cannot_make_old_collection_remove_
         Uploads {
             metadata: p.uploads,
             store: store.clone(),
-            fresh_namespace: Namespace::from_bytes([1; 16]),
+            fresh_namespace: scratch_namespace(&s.schema, 1),
         },
     )
     .assert_ok("host A");
@@ -2022,7 +2045,7 @@ fn raw_asset_interaction_waits_on_namespace_before_query_with_one_connection_and
             Uploads {
                 metadata: p.uploads,
                 store: store.clone(),
-                fresh_namespace: Namespace::from_bytes([2; 16]),
+                fresh_namespace: scratch_namespace(&s.schema, 2),
             },
         )
         .assert_ok("single connection inspecting host"),
@@ -2114,7 +2137,7 @@ fn a_command_is_refused_once_its_storage_namespace_marker_is_gone() {
 }
 
 /// [`asset_work_program`]'s tables at `url`, bound to `store`, a namespace
-/// of `fresh`'s bytes where the schema records none yet.
+/// specific to the scratch schema and `fresh` until enrollment.
 fn open_work(url: &str, s: &common::Scratch, store: &Arc<ByteStore>, fresh: u8) -> PgTables {
     let p = asset_work_program();
     PgTables::open_with_uploads(
@@ -2125,7 +2148,7 @@ fn open_work(url: &str, s: &common::Scratch, store: &Arc<ByteStore>, fresh: u8) 
         Uploads {
             metadata: p.uploads,
             store: store.clone(),
-            fresh_namespace: Namespace::from_bytes([fresh; 16]),
+            fresh_namespace: scratch_namespace(&s.schema, fresh),
         },
     )
     .assert_ok("the bound work program")
@@ -2404,7 +2427,7 @@ fn open_owned(s: &common::Scratch, store: &Arc<ByteStore>) -> PgTables {
         Uploads {
             metadata: p.uploads,
             store: store.clone(),
-            fresh_namespace: Namespace::from_bytes([1; 16]),
+            fresh_namespace: scratch_namespace(&s.schema, 1),
         },
     )
     .assert_ok("an owned public table binds")
@@ -2634,7 +2657,7 @@ mod cascade {
             Uploads {
                 metadata: p.uploads.clone(),
                 store: store.clone(),
-                fresh_namespace: Namespace::from_bytes([1; 16]),
+                fresh_namespace: scratch_namespace(&s.schema, 1),
             },
         )
         .assert_ok("bind the owned tables");
@@ -3196,7 +3219,7 @@ mod lifetime {
                 Some(Uploads {
                     metadata: p.uploads.clone(),
                     store: store.clone(),
-                    fresh_namespace: Namespace::from_bytes([1; 16]),
+                    fresh_namespace: scratch_namespace(&s.schema, 1),
                 }),
             )
             .assert_ok("bind")
