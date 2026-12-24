@@ -2715,8 +2715,10 @@ mod lifetime {
             row("grace", -2)
         );
         let mut tx = reopened.begin().assert_ok("attempt to rebind an issued ID");
-        assert!(tx.write(ROOT, &[row("other", 2)]).is_err());
-        assert!(tx.commit().is_err());
+        // The root table is full. A capacity failure would say nothing
+        // about the attempted reuse of an ID after reopening.
+        must_refuse(tx.write(ROOT, &[row("other", 2)]), "fresh lifetime ID");
+        must_refuse(tx.commit(), "fresh lifetime ID");
     }
 
     #[test]

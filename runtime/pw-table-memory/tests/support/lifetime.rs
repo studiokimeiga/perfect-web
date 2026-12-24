@@ -205,7 +205,6 @@ fn contract(program: &Program, db: &Db) {
         assert_eq!(read("roots", "ada", -1), row("ada", -1));
         assert_eq!(read("replies", "grace", child), reply(child, "ada", id));
     }
-    assert_eq!(read("replies", "grace", child), reply(child, "ada", id));
     // Exercise the Wasm callbacks as well as the trusted direct API.
     let call = |name, args: &[Val]| {
         let tx = db.begin().assert_ok("compiled insert");
@@ -224,7 +223,7 @@ fn contract(program: &Program, db: &Db) {
     let (tx, refusal) = call("supply", &[Val::S64(id)]);
     let why = refusal.assert_err("a component cannot choose an issued ID");
     assert!(why.contains("fresh lifetime ID"), "{why}");
-    assert!(tx.commit().is_err());
+    must_refuse(tx.commit(), "fresh lifetime ID");
     let (tx, created) = call("create", &[]);
     assert_eq!(created, Ok(vec![Val::S64(4)]));
     tx.commit().assert_ok("at capacity");
