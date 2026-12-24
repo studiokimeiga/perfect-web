@@ -32,19 +32,19 @@ MUTANTS = [
     (
         "the first reload waits",
         RUNTIME,
-        "  return since >= 0 && since < 10_000 ? before + 1 : 0;\n",
-        "  return since >= 0 && since < 10_000 ? before + 1 : 1;\n",
+        "  return Math.abs(Date.now() - at) < 10_000 ? before + 1 : 0;\n",
+        "  return Math.abs(Date.now() - at) < 10_000 ? before + 1 : 1;\n",
     ),
     (
         "each waits as long as the last",
         RUNTIME,
-        "  return since >= 0 && since < 10_000 ? before + 1 : 0;\n",
-        "  return since >= 0 && since < 10_000 ? 1 : 0;\n",
+        "  return Math.abs(Date.now() - at) < 10_000 ? before + 1 : 0;\n",
+        "  return Math.abs(Date.now() - at) < 10_000 ? 1 : 0;\n",
     ),
     (
         "a page that went on is told from none",
         RUNTIME,
-        "  return since >= 0 && since < 10_000 ? before + 1 : 0;\n",
+        "  return Math.abs(Date.now() - at) < 10_000 ? before + 1 : 0;\n",
         "  return at ? before + 1 : 0;\n",
     ),
     ("a wait has no bound", RUNTIME, "Math.min(60_000, 500 * 2 ** times)", "(500 * 2 ** times)"),
@@ -70,14 +70,14 @@ MUTANTS = [
     (
         "a page the reader is leaving is read again",
         RUNTIME,
-        "  if (navigating || window.__pwUnloading) {\n",
-        "  if (window.__pwUnloading) {\n",
+        "  return navigating || window.__pwUnloading;\n",
+        "  return window.__pwUnloading;\n",
     ),
     (
         "a page the browser unloads is read again",
         RUNTIME,
-        "  if (navigating || window.__pwUnloading) {\n",
-        "  if (navigating) {\n",
+        "  return navigating || window.__pwUnloading;\n",
+        "  return navigating;\n",
     ),
     (
         "a reload that cannot be made is not tried again",
@@ -88,7 +88,7 @@ MUTANTS = [
     (
         "a press under way is cut off",
         RUNTIME,
-        "  await pressesAnswered();\n",
+        "  while (pressing.size > 0) await Promise.allSettled([...pressing]);\n",
         "",
     ),
     (
@@ -100,14 +100,14 @@ MUTANTS = [
     (
         "a page has recovered as soon as it is shown",
         RUNTIME,
-        "  return since >= 0 && since < 10_000 ? before + 1 : 0;\n",
-        "  return since >= 0 && since < 1 ? before + 1 : 0;\n",
+        "  return Math.abs(Date.now() - at) < 10_000 ? before + 1 : 0;\n",
+        "  return Math.abs(Date.now() - at) < 1 ? before + 1 : 0;\n",
     ),
     (
         "a clock set back is a reload just made",
         RUNTIME,
-        "  return since >= 0 && since < 10_000 ? before + 1 : 0;\n",
-        "  return since < 10_000 ? before + 1 : 0;\n",
+        "  return Math.abs(Date.now() - at) < 10_000 ? before + 1 : 0;\n",
+        "  return Date.now() - at < 10_000 ? before + 1 : 0;\n",
     ),
     (
         "a second reason waits again",

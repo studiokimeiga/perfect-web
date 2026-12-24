@@ -4879,18 +4879,15 @@ function recover() {
  * history entry's to hold, as the reload is of its page. */
 function timesInVain() {
   const [at, before] = history.state?.again ?? [0, 0];
-  const since = Date.now() - at;
-  // Less than none is a clock set back, which says nothing.
-  return since >= 0 && since < 10_000 ? before + 1 : 0;
+  // An hour from now is as long as an hour ago: a clock was set back.
+  return Math.abs(Date.now() - at) < 10_000 ? before + 1 : 0;
 }
 
-/** This page read again now, and that it was, kept for the next. What is
- * under way ends first: a press, whose answer its reader waits for; and the
- * next page, on its way, which ends this one, or is stopped. */
+/** This page read again now, and that it was, kept for the next. */
 async function recoverNow(times) {
-  await pressesAnswered();
+  const leaves = await pressesEnded();
   if (life.signal.aborted) return;
-  if (navigating || window.__pwUnloading) {
+  if (leaves) {
     setTimeout(recoverNow, 1000, times);
     return;
   }
@@ -4902,9 +4899,12 @@ async function recoverNow(times) {
   location.reload();
 }
 
-/** No press is under way: each made, and each made meanwhile, is answered. */
-async function pressesAnswered() {
+/** Each press made, and each made meanwhile, has its answer, which its reader
+ * waits for. Whether the next page is on its way then, which ends this one,
+ * or is stopped. */
+async function pressesEnded() {
   while (pressing.size > 0) await Promise.allSettled([...pressing]);
+  return navigating || window.__pwUnloading;
 }
 
 /** Whether the host said, in what it last answered, to read this page again:
