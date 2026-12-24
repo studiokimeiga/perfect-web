@@ -509,3 +509,39 @@ Use the existing query clock for ordering, but advance this record
 only for a committed deletion or a gap. An ordinary cache eviction
 can come from the query's own declared failure. It must not turn
 the region's failed arm into a failure of the entire page.
+
+## Shared images on the trusted hosts (2026-12-24)
+
+Use the upload declarations in the approved snapshot. Give each
+memory deployment its own storage namespace, just as for an ordinary
+upload table. Bind public image reads to the adapter's live registry.
+The trusted test server needs no upload form, lease or new command
+grant to serve those images.
+
+Two replies on different posts can name the same generation. Deleting
+one post leaves the image available. When the last reference commits
+its removal, even a conditional request must see the image as absent.
+Let bounded housekeeping retry collection of the captured generation.
+A later post can use identical bytes under a new generation before
+that retry. Keep the new bytes. If memory closes after an uncertain
+commit, refuse image reads and leave the bytes alone.
+
+## One approved release per trusted PostgreSQL schema (2026-12-24)
+
+An approval checks one host's files. Two separately approved releases
+can still use the same tables and disagree about the deletion event
+or the readers to invalidate. A peer could then retain a deleted reply.
+
+For the trusted test hosts, require the same approved snapshot on every
+open, including readers and restarts. Store its fingerprint in the
+schema record during the existing serialized migration. Check it
+before enrolling uploads. A fresh schema can choose its first release.
+A recorded schema with no fingerprint stays unbound. Refuse transitions
+in either direction, including through an adapter opened without a
+deployment. Recheck the recorded identity after deferred migration
+work and refuse a different deployment at command and receipt lookup.
+
+This rules out rolling updates on these test schemas. Test a new
+release on a new schema. There is no automatic adoption of existing
+rows or transfer of a release while an older reader might still be
+connected. A production cutover still needs a separate decision.

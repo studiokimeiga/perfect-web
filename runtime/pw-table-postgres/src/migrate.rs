@@ -201,6 +201,11 @@ const PLATFORM: &[(&str, &str)] = &[
         "0008_outbox_by_commit",
         "CREATE INDEX pw_outbox_by_commit ON {s}.pw_outbox (committed_in);",
     ),
+    // A pre-existing schema has no approval. Never adopt it on open.
+    (
+        "0009_subtree_release",
+        "ALTER TABLE {s}.pw_schema ADD COLUMN subtree_release text;",
+    ),
 ];
 
 /// FNV-1a over `text`, as a lock's key.
@@ -741,13 +746,18 @@ struct Recorded {
     server_version: i32,
 }
 
+pub(crate) struct Target<'a> {
+    pub manifest: &'a TablesJson,
+    pub release: Option<&'a str>,
+}
+
 /// **Apply the platform's tables and the build's schema**, once, under the
 /// lock (see the module's note). `conn` is the adapter's first connection.
 pub(crate) fn apply(
     conn: &mut Conn,
     counters: &Counters,
     names: &Names,
-    manifest: &TablesJson,
+    target: Target<'_>,
     shape: &Shape,
     uploads: Option<&crate::assets::Configuration>,
 ) -> Result<Option<pw_host::assets::Namespace>, Error> {
@@ -766,7 +776,7 @@ pub(crate) fn apply(
         conn,
         counters,
         names,
-        manifest,
+        &target,
         shape,
         uploads,
         &mut enrollment,
@@ -774,6 +784,20 @@ pub(crate) fn apply(
     .and_then(|()| {
         conn.batch(counters, "SET CONSTRAINTS ALL IMMEDIATE")
             .map_err(database)?;
+        // A deferred hook could have suppressed or rewritten the record.
+        if let Some(release) = target.release {
+            let sql = format!(
+                "SELECT hash, subtree_release FROM {}.pw_schema ORDER BY applied DESC LIMIT 1",
+                ident(&names.schema)
+            );
+            let rows = conn.query(counters, &sql, &[]).map_err(database)?;
+            if !rows.first().is_some_and(|r| {
+                r.get::<_, String>(0) == target.manifest.hash
+                    && r.get::<_, Option<String>>(1).as_deref() == Some(release)
+            }) {
+                return Err(Error::Schema("subtree release was not recorded".into()));
+            }
+        }
         crate::assets::verify(
             conn,
             counters,
@@ -803,11 +827,12 @@ fn apply_in(
     conn: &mut Conn,
     counters: &Counters,
     names: &Names,
-    manifest: &TablesJson,
+    target: &Target<'_>,
     shape: &Shape,
     uploads: Option<&crate::assets::Configuration>,
     enrollment: &mut crate::assets::MigrationEnrollment,
 ) -> Result<(), Error> {
+    let manifest = target.manifest;
     let s = ident(&names.schema);
     conn.query(
         counters,
@@ -883,13 +908,16 @@ fn apply_in(
         .query(
             counters,
             &format!(
-                "SELECT schema::text, catalog, server_version, hash FROM {s}.pw_schema ORDER BY applied DESC LIMIT 1"
+                "SELECT schema::text, catalog, server_version, hash, subtree_release FROM {s}.pw_schema ORDER BY applied DESC LIMIT 1"
             ),
             &[],
         )
         .map_err(database)?
         .first()
         .map(|r| {
+            if r.get::<_, Option<String>>(4).as_deref() != target.release {
+                return Err(Error::Schema("subtree release differs from the recorded deployment".into()));
+            }
             let text: String = r.get(0);
             let hash: String = r.get(3);
             let schema = Schema::read(&text).map_err(|why| {
@@ -971,7 +999,15 @@ fn apply_in(
                 if !same_major {
                     // The same schema, read by another major version: its
                     // catalog recorded again as this server writes it.
-                    record(conn, counters, names, &built, &now, server_version)?;
+                    record(
+                        conn,
+                        counters,
+                        names,
+                        &built,
+                        &now,
+                        server_version,
+                        target.release,
+                    )?;
                 }
                 return Ok(());
             }
@@ -983,7 +1019,15 @@ fn apply_in(
             .map_err(|e| Error::Migration(format!("{statement}: {}", crate::pg(&e))))?;
     }
     let now = written(&catalog(conn, counters, names, &tables)?);
-    record(conn, counters, names, &built, &now, server_version)
+    record(
+        conn,
+        counters,
+        names,
+        &built,
+        &now,
+        server_version,
+        target.release,
+    )
 }
 
 fn record(
@@ -993,12 +1037,13 @@ fn record(
     built: &Schema,
     catalog: &str,
     server_version: i32,
+    release: Option<&str>,
 ) -> Result<(), Error> {
     let text = serde_json::to_string(built).map_err(|e| Error::Schema(format!("schema: {e}")))?;
     conn.query(
         counters,
         &format!(
-            "INSERT INTO {}.pw_schema (hash, schema, catalog, server_version) VALUES ($1, $2::text::json, $3, $4)",
+            "INSERT INTO {}.pw_schema (hash, schema, catalog, server_version, subtree_release) VALUES ($1, $2::text::json, $3, $4, $5)",
             ident(&names.schema)
         ),
         &[
@@ -1006,6 +1051,7 @@ fn record(
             Box::new(text),
             Box::new(catalog.to_string()),
             Box::new(server_version),
+            Box::new(release.map(str::to_owned)),
         ],
     )
     .map_err(database)?;
@@ -1145,11 +1191,15 @@ source UpgradeData
         let tables: Vec<_> = shape.tables.iter().map(|t| t.name.clone()).collect();
         let lines = written(&catalog(conn, &counters, &names, &tables).unwrap());
         let built = Schema::of(manifest.tables.iter().map(|t| t.schema.clone()).collect());
-        let version = client
+        let version: i32 = client
             .query_one("SELECT current_setting('server_version_num')::integer", &[])
             .unwrap()
             .get(0);
-        record(conn, &counters, &names, &built, &lines, version).unwrap();
+        // Write the old layout, before 0009 added the release column.
+        client.execute(
+            "INSERT INTO pw_schema (hash, schema, catalog, server_version) VALUES ($1, $2::text::json, $3, $4)",
+            &[&built.hash, &serde_json::to_string(&built).unwrap(), &lines, &version],
+        ).unwrap();
         drop(lease);
         client
             .batch_execute("INSERT INTO \"UpgradeRows\" VALUES(1, decode('6b657074', 'hex'))")

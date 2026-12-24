@@ -283,6 +283,7 @@ struct Platform {
 }
 
 struct Inner {
+    subtree_release: Option<String>,
     uploads: Option<assets::Binding>,
     shape: Shape,
     /// The same manifest as the host reads it (`pw_host::tables`): its gate,
@@ -337,6 +338,12 @@ pub struct Uploads {
     pub fresh_namespace: pw_host::assets::Namespace,
 }
 
+enum Admission<'a> {
+    Ordinary,
+    LifetimeFixture,
+    Approved(&'a str),
+}
+
 impl PgTables {
     /// **The adapter on `url`**, its tables in `schema` (made where missing)
     /// or in the connection's current schema, the build's schema applied or
@@ -352,7 +359,7 @@ impl PgTables {
         manifest: TablesJson,
         options: Options,
     ) -> Result<PgTables, Error> {
-        Self::make(url, schema, manifest, options, None, false)
+        Self::make(url, schema, manifest, options, None, Admission::Ordinary)
     }
 
     /// Trusted ADR-0441 tables. Only prepare_subtree can remove a tree.
@@ -363,12 +370,14 @@ impl PgTables {
         options: Options,
         uploads: Option<Uploads>,
     ) -> Result<Self, Error> {
-        if options.isolation != Isolation::Serializable {
-            return Err(Error::Schema(
-                "lifetime inserts require serializable isolation".into(),
-            ));
-        }
-        Self::make(url, schema, manifest, options, uploads, true)
+        Self::make(
+            url,
+            schema,
+            manifest,
+            options,
+            uploads,
+            Admission::LifetimeFixture,
+        )
     }
 
     fn make(
@@ -377,8 +386,18 @@ impl PgTables {
         manifest: TablesJson,
         options: Options,
         uploads: Option<Uploads>,
-        lifetime_tables: bool,
+        admission: Admission<'_>,
     ) -> Result<Self, Error> {
+        let lifetime_tables = !matches!(admission, Admission::Ordinary);
+        if lifetime_tables && options.isolation != Isolation::Serializable {
+            return Err(Error::Schema(
+                "lifetime inserts require serializable isolation".into(),
+            ));
+        }
+        let release = match admission {
+            Admission::Approved(identity) => Some(identity),
+            _ => None,
+        };
         let built = Schema::of(manifest.tables.iter().map(|t| t.schema.clone()).collect());
         if manifest.hash != built.hash || manifest.migration.to != built.hash {
             return Err(Error::Schema(
@@ -449,14 +468,23 @@ impl PgTables {
             )));
         }
         let names = Names { schema };
-        let namespace =
-            match migrate::apply(conn, &counters, &names, &manifest, &shape, uploads.as_ref()) {
-                Ok(namespace) => namespace,
-                Err(error) => {
-                    lease.discard();
-                    return Err(error);
-                }
-            };
+        let namespace = match migrate::apply(
+            conn,
+            &counters,
+            &names,
+            migrate::Target {
+                manifest: &manifest,
+                release,
+            },
+            &shape,
+            uploads.as_ref(),
+        ) {
+            Ok(namespace) => namespace,
+            Err(error) => {
+                lease.discard();
+                return Err(error);
+            }
+        };
         let uploads = match (uploads, namespace) {
             (Some(config), Some(namespace)) => Some(assets::Binding {
                 namespace,
@@ -537,6 +565,7 @@ impl PgTables {
         );
         Ok(PgTables {
             inner: Arc::new(Inner {
+                subtree_release: release.map(str::to_owned),
                 allocator,
                 uploads,
                 shape,

@@ -21,15 +21,14 @@ impl MemoryHost {
     ) -> Result<Self, String> {
         let files = artifacts(build)?;
         let deployment = files.clone().bind(approval)?;
-        if files.uploads != "[]" {
-            return Err("the test host has no upload storage".into());
-        }
-        let tables = MemoryTables::new_for_lifetime_tables(deployment.manifest()?, None)
+        let declared = (files.uploads != "[]").then_some(files.uploads.as_str());
+        let tables = MemoryTables::new_for_lifetime_tables(deployment.manifest()?, declared)
             .map_err(|e| format!("{e:?}"))?;
+        let uploads = declared.map(|_| MemoryUploads::fresh()).transpose()?;
         let layer = Arc::new(TablesLayer {
             tables,
             grants: grants.to_vec(),
-            uploads: None,
+            uploads,
         });
         // Never let the renderer pick up unapproved side files from the release.
         let dist = tempfile::tempdir().map_err(|e| e.to_string())?;
@@ -44,6 +43,12 @@ impl MemoryHost {
 
     pub(crate) fn tables(&self) -> &MemoryTables {
         &self.layer.tables
+    }
+
+    pub(crate) fn uploads(
+        &self,
+    ) -> Option<(&crate::blob::MemoryBlobs, &pw_host::assets::Namespace)> {
+        self.layer.uploads_for_test()
     }
 
     /// One local writer and one consumer. The session is always resolved
@@ -152,6 +157,9 @@ pub(crate) fn read_server(
         Arc::new(store::StoreData::new()),
         layer,
     );
+    if files.uploads != "[]" {
+        server.uploads = crate::uploads::Uploads::committed_images(&files.uploads, &server.data)?;
+    }
     for path in deployment.invalidations(None) {
         server.last_deletion.entry(path.clone()).or_default();
     }

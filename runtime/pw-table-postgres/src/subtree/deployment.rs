@@ -35,7 +35,7 @@ struct Component {
 }
 
 pub struct SubtreeDeployment {
-    identity: String,
+    pub(super) identity: String,
     tables: String,
     uploads: String,
     command: Component,
@@ -196,6 +196,28 @@ pub struct SubtreeInvocation<'a> {
 }
 
 impl SubtreeDeployment {
+    /// Join only peers of this approved snapshot. An unbound fixture has
+    /// no authority to start serving an existing deployment's schema.
+    pub fn open_postgres(
+        &self,
+        url: &str,
+        schema: Option<&str>,
+        options: Options,
+        uploads: Option<Uploads>,
+    ) -> Result<PgTables, Error> {
+        if uploads.as_ref().map_or("[]", |u| u.metadata.as_str()) != self.uploads {
+            return Err(Error::Schema("unapproved subtree uploads".into()));
+        }
+        PgTables::make(
+            url,
+            schema,
+            self.manifest().map_err(Error::Schema)?,
+            options,
+            uploads,
+            Admission::Approved(&self.identity),
+        )
+    }
+
     pub fn event(&self) -> &str {
         &self.event
     }
@@ -295,7 +317,7 @@ impl SubtreeDeployment {
                 since_ms: now_ms.saturating_sub(call.retention_ms),
             }
         };
-        let prepared = match db.prepare_subtree(request, delivery())? {
+        let prepared = match db.prepare_for(request, delivery(), Some(self))? {
             SubtreePreparation::Replayed(id) => return Ok(id),
             SubtreePreparation::Prepared(change) => change,
         };
@@ -305,7 +327,7 @@ impl SubtreeDeployment {
             Err(unknown @ Error::OutcomeUnknown(_)) => {
                 // publish consumed the old transaction. Never run a new
                 // command to resolve a lost acknowledgement.
-                match db.confirm_subtree(request, delivery(), &attempt) {
+                match db.confirm_for(request, delivery(), &attempt, Some(self)) {
                     Ok(Some(id)) => Ok(id),
                     Ok(None) | Err(_) => Err(unknown),
                 }

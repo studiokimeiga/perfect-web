@@ -91,14 +91,9 @@ impl SubtreeHost {
             })
         };
         let tables = Arc::new(
-            PgTables::open_for_lifetime_tables(
-                &database.url,
-                database.schema.as_deref(),
-                deployment.manifest()?,
-                options,
-                uploads,
-            )
-            .map_err(|e| format!("{e:?}"))?,
+            deployment
+                .open_postgres(&database.url, database.schema.as_deref(), options, uploads)
+                .map_err(|e| format!("{e:?}"))?,
         );
         if tables.host_tables().uploads().is_some() {
             tables

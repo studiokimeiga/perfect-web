@@ -134,7 +134,13 @@ impl PgTables {
         &'a self,
         request: &'a Subtree<'_>,
         delivery: SubtreeDelivery<'_>,
+        deployment: Option<&SubtreeDeployment>,
     ) -> Result<(AdmittedSubtree<'a>, Bound), Error> {
+        if self.inner.subtree_release.as_deref() != deployment.map(|d| d.identity.as_str()) {
+            return Err(Error::Refused(
+                "subtree release is not bound to this adapter".into(),
+            ));
+        }
         let plan = request.admit(&self.inner.host).map_err(Error::Input)?;
         let fence = delivery.fence;
         let account = fence
@@ -201,8 +207,17 @@ impl PgTables {
         request: &Subtree<'_>,
         delivery: SubtreeDelivery<'_>,
     ) -> Result<SubtreePreparation, Error> {
+        self.prepare_for(request, delivery, None)
+    }
+
+    pub(super) fn prepare_for(
+        &self,
+        request: &Subtree<'_>,
+        delivery: SubtreeDelivery<'_>,
+        deployment: Option<&SubtreeDeployment>,
+    ) -> Result<SubtreePreparation, Error> {
         let now = delivery.now_ms;
-        let (plan, bound) = self.bind_subtree(request, delivery)?;
+        let (plan, bound) = self.bind_subtree(request, delivery, deployment)?;
         if let Some(receipt) = bound.receipt()? {
             if receipt.sent != bound.sent {
                 return Err(Error::Refused(
@@ -239,7 +254,17 @@ impl PgTables {
         delivery: SubtreeDelivery<'_>,
         attempt: &SubtreeAttempt,
     ) -> Result<Option<i64>, Error> {
-        let (_, bound) = self.bind_subtree(request, delivery)?;
+        self.confirm_for(request, delivery, attempt, None)
+    }
+
+    pub(super) fn confirm_for(
+        &self,
+        request: &Subtree<'_>,
+        delivery: SubtreeDelivery<'_>,
+        attempt: &SubtreeAttempt,
+        deployment: Option<&SubtreeDeployment>,
+    ) -> Result<Option<i64>, Error> {
+        let (_, bound) = self.bind_subtree(request, delivery, deployment)?;
         if bound.key != attempt.key
             || bound.sent != attempt.sent
             || bound.receipt()?.as_ref() != Some(attempt)

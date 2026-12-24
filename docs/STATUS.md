@@ -2,6 +2,30 @@
 
 <!-- Charter §3.4 requires exactly these sections. Keep them. -->
 
+**L7 G3, 2026-12-24. Shared images and PostgreSQL peers.**
+The trusted memory host used to refuse every upload declaration.
+[Tests](../spikes/own-renderer/server/src/tests/tables_pg/subtree.rs)
+now read an image over HTTP on memory and a PostgreSQL peer. Two
+replies share the bytes. Deleting the first post preserves them.
+Deleting the last stops even conditional reads. Memory cleanup can
+retry after identical bytes have been published again. An unknown
+commit closes reads and preserves the bytes.
+
+A second approved build could start on the same schema despite a
+different set of readers. [Migration 0009](../runtime/pw-table-postgres/src/migrate.rs)
+records the approved release on new trusted schemas. The tests cover
+competing starts, a restart, unbound adapters and a deferred change
+to the record. Existing unbound schemas stay unbound. This requires
+the new host code on every peer and a new schema for another release.
+The ordinary loader stays closed. G3 and the feed migration remain open.
+
+Reproduce with a disposable PostgreSQL database.
+
+```sh
+test -n "$PW_TABLES_DATABASE_URL" && cargo test --locked -p pw-dev-server --bin pw-dev-server tests::tables_pg::subtree
+test -n "$PW_TABLES_DATABASE_URL" && cargo test --locked -p pw-table-postgres --test migrations
+```
+
 **L7 G3, 2026-12-24. Live documents on the trusted test hosts.**
 The [approved deployment](../runtime/pw-table-postgres/src/subtree/deployment.rs)
 now includes templates and named page plans. Before the delivery change,

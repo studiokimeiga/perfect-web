@@ -106,12 +106,11 @@ session page Other() {
 }
 
 fn build_program(pages: &str) -> (tempfile::TempDir, std::path::PathBuf) {
-    tables::built(
-        &[],
-        &[
-            (
-                "Roots.pw",
-                r#"module Roots
+    compile_program(pages, false)
+}
+
+fn compile_program(pages: &str, images: bool) -> (tempfile::TempDir, std::path::PathBuf) {
+    let roots = r#"module Roots
 import capability.{ UserId }
 type Root = Root { author: UserId, id: Int }
 public table Roots
@@ -121,11 +120,8 @@ public table Roots
     bounded 3
     dependents Replies
     sequence shared
-"#,
-            ),
-            (
-                "Replies.pw",
-                r#"module Replies
+"#;
+    let replies = r#"module Replies
 import capability.{ UserId }
 type Reply = Reply { author: UserId, id: Int, parent: UserId, post: Int }
 public table Replies
@@ -135,11 +131,8 @@ public table Replies
     bounded 4
     index by_parent on parent, post
     lifetime parent, post in Roots
-"#,
-            ),
-            (
-                "PostData.pw",
-                r#"module PostData
+"#;
+    let data = r#"module PostData
 import Roots
 import Replies
 source PostData
@@ -148,11 +141,8 @@ source PostData
     reads strong
     changes none
     sets one_call
-"#,
-            ),
-            (
-                "app.pw",
-                &(r#"module posts.app
+"#;
+    let app = r#"module posts.app
 import Roots
 import Replies
 import capability.{ id_of, UserId }
@@ -229,11 +219,30 @@ command Remove(id: Int) -> Int
     id
 }
 "#
-                .to_owned()
-                    + pages),
-            ),
-        ],
-    )
+    .to_owned()
+        + pages;
+    let mut files = vec![("Roots.pw", roots), ("app.pw", &app)];
+    let with_image;
+    let with_declaration;
+    if images {
+        with_image = replies
+            .replace("type Reply", "import PostImage\ntype Reply")
+            .replace("post: Int }", "post: Int, image: Option<PostImage.Ref> }")
+            .replace(
+                "    lifetime",
+                "    asset image from PostImage\n    lifetime",
+            );
+        with_declaration = data
+            .replace("source PostData", "import PostImage\nsource PostData")
+            .replace("holds Roots, Replies", "holds Roots, Replies, PostImage");
+        files.push(("PostImage.pw", crate::tests::upload_bridge::IMAGE));
+        files.push(("Replies.pw", &with_image));
+        files.push(("PostData.pw", &with_declaration));
+    } else {
+        files.push(("Replies.pw", replies));
+        files.push(("PostData.pw", data));
+    }
+    tables::built(&[], &files)
 }
 
 fn approve(build: &std::path::Path) -> SubtreeApproval {
@@ -848,21 +857,7 @@ fn memory_subtree_unknown_outcome_blocks_even_an_unrelated_cache_hit() {
         other(&host.server).asserted("warm unrelated"),
         Val::Bool(true)
     );
-    host.server
-        .materializer
-        .command(|tx| {
-            tx.execute_batch(
-                "COMMIT; PRAGMA foreign_keys=ON; BEGIN;
-            CREATE TABLE missing(event TEXT PRIMARY KEY);
-            DROP TABLE outbox;
-            CREATE TABLE outbox(id INTEGER PRIMARY KEY AUTOINCREMENT,
-              event TEXT REFERENCES missing(event) DEFERRABLE INITIALLY DEFERRED,
-              args TEXT NOT NULL);",
-            )
-            .map_err(|e| e.to_string())?;
-            Ok::<_, String>(Vec::new())
-        })
-        .asserted("deferred constraint");
+    fail_commit(&host);
     assert_eq!(
         host.invoke("owner", -1, |_| {}),
         Err("commit outcome unknown".into())
@@ -1195,5 +1190,405 @@ fn subtree_a_stream_without_a_subscription_cannot_follow_deletion() {
     let grants = [GRANTS, &["database.read<Replies>"]].concat();
     assert!(
         matches!(MemoryHost::open(&build,&approval,&grants),Err(e) if e.contains("requires a live subscription"))
+    );
+}
+
+fn fail_commit(host: &MemoryHost) {
+    host.server
+        .materializer
+        .command(|tx| {
+            tx.execute_batch(
+                "COMMIT; PRAGMA foreign_keys=ON; BEGIN;
+            CREATE TABLE missing(event TEXT PRIMARY KEY);
+            DROP TABLE outbox;
+            CREATE TABLE outbox(id INTEGER PRIMARY KEY AUTOINCREMENT,
+              event TEXT REFERENCES missing(event) DEFERRABLE INITIALLY DEFERRED,
+              args TEXT NOT NULL);",
+            )
+            .map_err(|e| e.to_string())?;
+            Ok::<_, String>(Vec::new())
+        })
+        .asserted("deferred constraint");
+}
+
+use crate::tests::upload_bridge::{etag, get_with, png};
+use pw_host::assets::{Descriptor, Reference, Storage};
+
+fn image_host(grants: &[&'static str]) -> MemoryHost {
+    let (_dir, build) = compile_program("", true);
+    let approval = approve(&build);
+    assert!(Server::from_build(build.clone(), build.clone()).is_err());
+    let host = MemoryHost::open(&build, &approval, grants).asserted("trusted images");
+    host.server
+        .identity
+        .signed_in_for_test("owner", "ada", "Ada");
+    host.server
+        .identity
+        .signed_in_for_test("reader", "grace", "Grace");
+    host
+}
+
+fn image_descriptor(generation: &str) -> Descriptor {
+    let bytes = png();
+    Descriptor {
+        reference: Reference {
+            key: crate::blob::BlobKey::of(&bytes).hex().to_string(),
+            generation: generation.repeat(32),
+            kind: "png".into(),
+            width: 6,
+            height: 4,
+        },
+        bytes: bytes.len() as u64,
+    }
+}
+
+fn image_rows(id: i64, reply: i64, image: &Reference) -> [(&'static str, serde_json::Value); 2] {
+    [
+        ("pw:tables/roots#insert", json!({"author":"ada","id":id})),
+        (
+            "pw:tables/replies#insert",
+            json!({
+                "author":"grace","id":reply,"parent":"ada","post":id,"image":image
+            }),
+        ),
+    ]
+}
+
+fn seed_image<const N: usize>(host: &MemoryHost, descriptor: &Descriptor) -> [i64; N] {
+    let (storage, namespace) = host.uploads().ok_or("unbound").asserted("image storage");
+    let mut tx = host.tables().begin().asserted("image turn");
+    let image = tx
+        .propose_asset("PostImage", descriptor.clone())
+        .asserted("proposal");
+    let mut ids = [0; N];
+    for id in &mut ids {
+        *id = tx.allocate_id().asserted("root id");
+        let reply = tx.allocate_id().asserted("reply id");
+        for (op, row) in image_rows(*id, reply, &image) {
+            tx.write(op, &[row]).asserted("insert image fixture");
+        }
+    }
+    storage
+        .keep_new(namespace, descriptor, &png())
+        .asserted("keep image");
+    tx.commit().asserted("rows and registry");
+    ids
+}
+
+fn kept(host: &MemoryHost, descriptor: &Descriptor) -> Option<Vec<u8>> {
+    let (storage, namespace) = host.uploads().ok_or("unbound").asserted("image storage");
+    storage
+        .get_generation(namespace, descriptor)
+        .asserted("physical image")
+}
+
+fn pending_images(host: &MemoryHost) -> Vec<Descriptor> {
+    host.tables()
+        .pending_asset_collections(10)
+        .asserted("pending collection")
+}
+
+fn served_image(server: &Server, path: &str) -> String {
+    let (head, body) = get_with(server, path, "");
+    assert!(head.starts_with("http/1.1 200"), "{head}");
+    assert_eq!(body, png());
+    let tag = etag(&head)
+        .ok_or("missing validator")
+        .asserted("image ETag");
+    format!("If-None-Match: {tag}\r\n")
+}
+
+#[test]
+fn memory_subtree_collects_only_the_last_image_generation_even_after_reuse() {
+    let mut host = image_host(GRANTS);
+    let old = image_descriptor("b");
+    let [first, second] = seed_image(&host, &old);
+    let path = format!("/images/{}.png", old.reference.key);
+    let conditional = served_image(&host.server, &path);
+    assert!(!host.server.uploads.claims("POST", "/uploads/post-image"));
+    assert!(
+        !host
+            .server
+            .uploads
+            .claims("GET", "/uploads/post-image/lease")
+    );
+    assert!(host.server.uploads.leases().is_none());
+    assert!(host.invoke("reader", first, |_| {}).is_err());
+    assert_eq!(host.invoke("owner", first, |_| {}), Ok(first));
+    host.server.run_due();
+    assert!(pending_images(&host).is_empty());
+    assert_eq!(kept(&host, &old), Some(png()));
+    assert_eq!(served_image(&host.server, &path), conditional);
+    let (head, _) = get_with(&host.server, &path, &conditional);
+    assert!(head.starts_with("http/1.1 304"), "{head}");
+
+    assert_eq!(host.invoke("owner", second, |_| {}), Ok(second));
+    let (head, _) = get_with(&host.server, &path, &conditional);
+    assert!(head.starts_with("http/1.1 404"), "{head}");
+    crate::tables::FAIL_NEXT_COLLECT.with(|fail| fail.set(true));
+    host.server.run_due();
+    assert_eq!(pending_images(&host), [old.clone()]);
+    assert_eq!(kept(&host, &old), Some(png()));
+    let (head, _) = get_with(&host.server, &path, "");
+    assert!(head.starts_with("http/1.1 404"), "{head}");
+
+    let fresh = image_descriptor("c");
+    let [_third] = seed_image(&host, &fresh);
+    host.server.run_due();
+    host.server.run_due();
+    assert!(pending_images(&host).is_empty());
+    assert_eq!(kept(&host, &old), None);
+    assert_eq!(kept(&host, &fresh), Some(png()));
+    assert_eq!(served_image(&host.server, &path), conditional);
+    let (storage, namespace) = host.uploads().ok_or("unbound").asserted("image storage");
+    assert!(storage.keep_new(namespace, &old, &png()).is_err());
+}
+
+#[test]
+fn memory_subtree_keeps_images_when_cascade_authority_is_missing() {
+    let mut host = image_host(&GRANTS[..2]);
+    let old = image_descriptor("b");
+    let [id] = seed_image(&host, &old);
+    assert!(host.invoke("owner", id, |_| {}).is_err());
+    host.server.run_due();
+    assert!(pending_images(&host).is_empty());
+    assert_eq!(kept(&host, &old), Some(png()));
+    served_image(&host.server, &format!("/images/{}.png", old.reference.key));
+}
+
+#[test]
+fn memory_subtree_unknown_commit_blocks_image_reads_and_collection() {
+    let mut host = image_host(GRANTS);
+    let old = image_descriptor("b");
+    let [id] = seed_image(&host, &old);
+    let path = format!("/images/{}.png", old.reference.key);
+    let conditional = served_image(&host.server, &path);
+    fail_commit(&host);
+    assert_eq!(
+        host.invoke("owner", id, |_| {}),
+        Err("commit outcome unknown".into())
+    );
+    host.server.run_due();
+    assert!(host.tables().pending_asset_collections(10).is_err());
+    assert_eq!(kept(&host, &old), Some(png()));
+    let (head, _) = get_with(&host.server, &path, &conditional);
+    assert!(head.starts_with("http/1.1 503"), "{head}");
+}
+
+#[test]
+fn subtree_pin_includes_the_approved_upload_routes() {
+    let (_dir, build) = compile_program("", true);
+    let approval = approve(&build);
+    let file = build.join("uploads.json");
+    let before = std::fs::read_to_string(&file).asserted("approved routes");
+    let after = before.replace("/images", "/other");
+    assert_ne!(before, after);
+    std::fs::write(&file, after).asserted("change image route");
+    assert!(
+        matches!(MemoryHost::open(&build, &approval, GRANTS), Err(e) if e.contains("unapproved"))
+    );
+}
+
+#[test]
+fn subtree_peer_serves_a_shared_image_only_while_a_reply_names_it() {
+    use pw_table_postgres::{Interaction, Records};
+    let Some(url) = database() else { return };
+    let (_dir, build) = compile_program("", true);
+    let approval = approve(&build);
+    let schema = Schema::new(&url, "images");
+    let open =
+        || SubtreeHost::open(&build, &approval, &schema.database()).asserted("trusted images");
+    let host = open();
+    let peer = open();
+    let old = image_descriptor("b");
+    let path = format!("/images/{}.png", old.reference.key);
+    let mut tx = host.tables.begin().asserted("turn");
+    let image = tx
+        .propose_asset("PostImage", old, Arc::from(png()))
+        .asserted("image");
+    let mut ids = [0; 2];
+    for id in &mut ids {
+        *id = tx.allocate_id().asserted("root id");
+        let reply = tx.allocate_id().asserted("reply id");
+        for (op, row) in image_rows(*id, reply, &image) {
+            tx.write(op, &[row]).asserted("insert image fixture");
+        }
+    }
+    tx.prepare()
+        .asserted("prepared")
+        .publish_with(Records {
+            interaction: Some(Interaction {
+                key: "initial",
+                sent: "keep",
+                answer: "kept",
+                at_ms: 1000,
+                forget_before_ms: 0,
+            }),
+            outbox: &[],
+        })
+        .asserted("publish image");
+    host.server
+        .identity
+        .signed_in_for_test("owner", "ada", "Ada");
+    let ada = host
+        .server
+        .identity
+        .principals()
+        .command_actor("owner")
+        .asserted("owner");
+    let [first, second] = ids;
+    let conditional = served_image(&peer.server, &path);
+    assert_eq!(
+        host.invoke(&topology_for(GRANTS), &ada, "first", first),
+        Ok(first)
+    );
+    assert_eq!(served_image(&peer.server, &path), conditional);
+    schema
+        .sql(
+            "CREATE FUNCTION postpone() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN RETURN NULL; END $$;
+            CREATE TRIGGER postpone BEFORE DELETE ON pw_asset_collections
+            FOR EACH ROW EXECUTE FUNCTION postpone()",
+        )
+        .asserted("delay completion");
+    assert_eq!(
+        host.invoke(&topology_for(GRANTS), &ada, "second", second),
+        Ok(second)
+    );
+    // An image read must consult current rows even before the peer
+    // consumes the deletion event and before cleanup is acknowledged.
+    assert_eq!(schema.count("pw_asset_collections"), "1");
+    for server in [&host.server, &peer.server] {
+        let (head, _) = get_with(server, &path, &conditional);
+        assert!(head.starts_with("http/1.1 404"), "{head}");
+    }
+    schema
+        .sql("DROP TRIGGER postpone ON pw_asset_collections")
+        .asserted("allow completion");
+    peer.server.run_due();
+    assert_eq!(schema.count("pw_asset_collections"), "0");
+    drop((host, peer));
+    let (head, _) = get_with(&open().server, &path, "");
+    assert!(head.starts_with("http/1.1 404"), "{head}");
+}
+
+#[test]
+fn subtree_peers_cannot_mix_separately_approved_releases_even_after_restart() {
+    let Some(url) = database() else { return };
+    let (_one, first) = program();
+    let (_two, next) = page_program();
+    let original = approve(&first);
+    let changed = approve(&next);
+    let schema = Schema::new(&url, "release");
+    let open = || SubtreeHost::open(&first, &original, &schema.database());
+    let other = || SubtreeHost::open(&next, &changed, &schema.database());
+    let host = open().asserted("first release");
+    let peer = open().asserted("matching peer");
+    assert!(matches!(other(), Err(e) if e.contains("subtree release")));
+    drop((host, peer));
+    assert!(matches!(other(), Err(e) if e.contains("subtree release")));
+    assert!(open().is_ok());
+    let fresh = Schema::new(&url, "new_release");
+    assert!(SubtreeHost::open(&next, &changed, &fresh.database()).is_ok());
+}
+
+#[test]
+fn subtree_release_cannot_adopt_a_fixture_or_be_reopened_unbound() {
+    let Some(url) = database() else { return };
+    let (_dir, build) = program();
+    let approval = approve(&build);
+    let deployment = artifacts(&build)
+        .asserted("snapshot")
+        .bind(&approval)
+        .asserted("bound");
+    let unbound = |schema: &Schema| {
+        pw_table_postgres::PgTables::open_for_lifetime_tables(
+            &url,
+            Some(&schema.name),
+            deployment.manifest().asserted("plan"),
+            Default::default(),
+            None,
+        )
+    };
+    let fixture = Schema::new(&url, "unbound");
+    assert!(unbound(&fixture).is_ok());
+    assert!(
+        matches!(SubtreeHost::open(&build, &approval, &fixture.database()),
+        Err(e) if e.contains("subtree release"))
+    );
+    let approved = Schema::new(&url, "bound");
+    let host = SubtreeHost::open(&build, &approval, &approved.database()).asserted("trusted host");
+    assert!(matches!(unbound(&approved),
+        Err(pw_table_postgres::Error::Schema(e)) if e.contains("subtree release")));
+    assert_eq!(approved.count("pw_schema"), "1");
+    drop(host);
+}
+
+#[test]
+fn subtree_release_serializes_competing_approvals_on_a_fresh_schema() {
+    let Some(url) = database() else { return };
+    crate::tests::pg_places::hold(&url);
+    let schema = Schema::new(&url, "admit");
+    let (_dir, build) = program();
+    let mut first = artifacts(&build).asserted("snapshot");
+    let mut second = first.clone();
+    first.build = "first".into();
+    second.build = "second".into();
+    let [first, second] = [first, second].map(|files| {
+        let approval = files.approve(COMMAND, EVENT);
+        files.bind(&approval).asserted("approved")
+    });
+    let start = std::sync::Barrier::new(2);
+    let attempt = |release: pw_table_postgres::SubtreeDeployment| {
+        start.wait();
+        release
+            .open_postgres(&url, Some(&schema.name), Default::default(), None)
+            .map(|_| ())
+    };
+    let (left, right) = std::thread::scope(|scope| {
+        let left = scope.spawn(|| attempt(first));
+        let right = attempt(second);
+        (left.join().asserted("first participant"), right)
+    });
+    assert!(
+        matches!((&left, &right),
+            (Ok(()), Err(pw_table_postgres::Error::Schema(e))) |
+            (Err(pw_table_postgres::Error::Schema(e)), Ok(())) if e.contains("subtree release")
+        ),
+        "{left:?}, {right:?}"
+    );
+    assert_eq!(schema.count("pw_schema"), "1");
+}
+
+#[test]
+fn subtree_release_must_survive_a_deferred_rewrite_on_catalog_refresh() {
+    let Some(url) = database() else { return };
+    let schema = Schema::new(&url, "catalog");
+    let (_dir, build) = program();
+    let approval = approve(&build);
+    let open = || SubtreeHost::open(&build, &approval, &schema.database());
+    assert!(open().is_ok());
+    // Force the adapter to record the same catalog on a new major version.
+    schema
+        .sql(&format!(
+            "UPDATE pw_schema SET server_version = 100000;
+        CREATE FUNCTION rewrite_release() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN UPDATE {}.pw_schema SET subtree_release = NULL WHERE applied = NEW.applied;
+        RETURN NEW; END $$;
+        CREATE CONSTRAINT TRIGGER rewrite AFTER INSERT ON pw_schema
+        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION rewrite_release()",
+            schema.name
+        ))
+        .asserted("deferred rewrite");
+    assert!(matches!(open(), Err(e) if e.contains("subtree release was not recorded")));
+    assert_eq!(schema.count("pw_schema"), "1");
+    schema
+        .sql("DROP TRIGGER rewrite ON pw_schema")
+        .asserted("remove fault");
+    assert!(open().is_ok());
+    assert_eq!(schema.count("pw_schema"), "2");
+    assert_eq!(
+        schema.texts("SELECT count(DISTINCT subtree_release)::text FROM pw_schema"),
+        ["1"]
     );
 }

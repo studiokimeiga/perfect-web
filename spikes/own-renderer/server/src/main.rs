@@ -2095,14 +2095,7 @@ impl Server {
         if let Some(leases) = uploads.leases() {
             data.uploaded_by(leases);
             if data.tables().and_then(|tables| tables.uploads()).is_some() {
-                let layer = Arc::downgrade(&data);
-                uploads.generations_by(Box::new(move |declaration, key, kind| {
-                    layer.upgrade().ok_or("the data layer is gone")?.read_asset(
-                        declaration,
-                        key,
-                        kind,
-                    )
-                }))?;
+                uploads.generations_from(&data)?;
             }
 
             // And it says which blobs its committed rows name (ADR-0261):

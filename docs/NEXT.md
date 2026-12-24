@@ -100,10 +100,12 @@ in order:
      now closes on a failed COMMIT after publication. Both trusted
      hosts refresh compiled fragments in dependency order and update
      live pages. Subscription tests cover revocation on a peer and a
-     gap in the log. Next, check the trusted memory host with shared
-     uploads and generation cleanup. Keep the ordinary loader closed.
-     Mixed releases, optional self-links, private dependents and the
-     feed's capacity policy remain open.
+     gap in the log. Both hosts check shared images through HTTP.
+     Memory retries collection by generation. PostgreSQL now requires
+     the same approved release on each trusted peer, including restarts.
+     Next, support optional self-links on public posts so deleting a
+     reply preserves its ancestors. Private dependents and the feed's
+     capacity policy remain open. Keep the ordinary loader closed.
    - **G6**, `Account`'s handle, and a Payments-invoked command writing its
      payer's owned rows; **G7**, guest session ids the host alone issues,
      and the provider's issuer kept beside `sub`; **G8**, an operator's
