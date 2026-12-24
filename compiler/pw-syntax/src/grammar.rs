@@ -246,8 +246,20 @@ pub const STMT_CLAUSE_KEYWORDS: &[&str] =
 /// take names; a table's clauses take their named fields. A call `set.size()`
 /// or `row.word`, or a binding `unique` alone on its line, is not a clause.
 const NAMED_HEADS: &[&str] = &[
-    "layout", "set", "sets", "row", "order", "index", "unique", "refers", "window", "asset",
-    "sequence", "migrate",
+    "layout",
+    "set",
+    "sets",
+    "row",
+    "order",
+    "index",
+    "unique",
+    "refers",
+    "window",
+    "asset",
+    "sequence",
+    "migrate",
+    "lifetime",
+    "dependents",
 ];
 
 /// **A table's ownership clauses** (track `row-ownership`, ADR-0384 H1):
@@ -312,6 +324,8 @@ pub const POLICY_KEYWORDS: &[&str] = &[
     "index",
     "unique",
     "refers",
+    "lifetime",
+    "dependents",
     "window",
     "asset",
     "sequence",

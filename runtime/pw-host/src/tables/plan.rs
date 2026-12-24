@@ -1,0 +1,251 @@
+//! Admission preview for the bounded public subset of ADR-0441. This yields
+//! only a work class. No approved artifact can bind a delete callback yet.
+use super::{ComponentContract, Granted, ImportKind, Manifest, Primitive, Table, Work};
+use serde::Deserialize;
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Parent {
+    table: String,
+    fields: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Lifetime {
+    parent: Option<Parent>,
+    dependents: Vec<String>,
+    owner: String,
+    bound: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Plan {
+    component: String,
+    abi_schema: String,
+    root: String,
+    writes: Vec<String>,
+    rows: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Artifact {
+    format: u32,
+    manifest: Manifest,
+    commands: Vec<Plan>,
+}
+
+/// Reconstruct reverse edges from child declarations, independently of the
+/// compiler's parent-first walk. Check even the edges with no rows.
+fn graph(manifest: &Manifest) -> Result<BTreeMap<&str, BTreeSet<&str>>, String> {
+    let mut children = BTreeMap::<&str, BTreeSet<&str>>::new();
+    let mut all = BTreeMap::new();
+    for table in &manifest.tables {
+        let Some(life) = &table.lifetime else {
+            continue;
+        };
+        if table.source.is_none()
+            || !table.public
+            || table.owner.as_ref() != Some(&life.owner)
+            || table.bounded != Some(life.bound)
+            || life.bound == 0
+            || table.key.first() != Some(&life.owner)
+            || table
+                .functions
+                .iter()
+                .any(|f| f.primitive.writes() && f.primitive != Primitive::Insert)
+        {
+            return Err("unsafe lifetime participant".into());
+        }
+        all.insert(table.name.as_str(), table);
+        children.insert(table.name.as_str(), BTreeSet::new());
+    }
+    for (&name, table) in &all {
+        let Some(link) = table
+            .lifetime
+            .as_ref()
+            .and_then(|life| life.parent.as_ref())
+        else {
+            continue;
+        };
+        let parent = all
+            .get(link.table.as_str())
+            .ok_or("missing lifetime parent")?;
+        let field = |t: &Table, key: &str| {
+            t.fields
+                .iter()
+                .find(|f| f.name == key)
+                .map(|f| f.stored.clone())
+        };
+        if parent.source != table.source || link.fields.len() != parent.key.len()
+            || !(table.key == link.fields || table.indexes.iter().any(|i| i.fields == link.fields))
+            || link.fields.iter().zip(&parent.key).any(|(from,to)| {
+                !matches!((field(table, from), field(parent, to)), (Some(a),Some(b)) if a == b)
+            })
+        {
+            return Err("invalid indexed lifetime key".into());
+        }
+        children
+            .get_mut(link.table.as_str())
+            .ok_or("missing lifetime parent")?
+            .insert(name);
+    }
+    let mut pending = vec![];
+    for (&name, table) in &all {
+        let life = table.lifetime.as_ref().ok_or("missing lifetime")?;
+        let expected = &children[name];
+        if expected.len() != life.dependents.len()
+            || life
+                .dependents
+                .iter()
+                .map(String::as_str)
+                .collect::<BTreeSet<_>>()
+                != *expected
+        {
+            return Err("lifetime endpoints disagree".into());
+        }
+        if life.parent.is_none() {
+            if expected.is_empty() {
+                return Err("empty cascade root".into());
+            }
+            pending.push(name);
+        }
+    }
+    let mut seen = BTreeSet::new();
+    while let Some(name) = pending.pop() {
+        if !seen.insert(name) {
+            return Err("repeated lifetime path".into());
+        }
+        pending.extend(&children[name]);
+    }
+    if seen.len() != all.len() || all.is_empty() {
+        return Err("cyclic or absent lifetime graph".into());
+    }
+    Ok(children)
+}
+
+/// `approved` must come from the deployment, independent of the candidate.
+/// Compare the whole versioned artifact, including key types and asset bindings.
+/// A matching schema hash on its own is insufficient.
+pub fn preview_work(
+    approved: &str,
+    candidate: &str,
+    uploads: &str,
+    contract: &ComponentContract,
+    granted: &Granted,
+    actual: &[String],
+) -> Result<Work, String> {
+    if candidate != approved {
+        return Err("unapproved cascade artifact".into());
+    }
+    let Artifact {
+        format,
+        manifest,
+        commands,
+    } = serde_json::from_str(candidate).map_err(|e| format!("cascade artifact: {e}"))?;
+    if format != 2 {
+        return Err("unknown cascade format".into());
+    }
+    manifest.whole()?;
+    let manifest = manifest.with_uploads(uploads)?;
+    let children = graph(&manifest)?;
+    let mut plans = BTreeMap::new();
+    for plan in &commands {
+        if plans.insert(&plan.component, plan).is_some() {
+            return Err("duplicate command plan".into());
+        }
+        if !manifest
+            .tables
+            .iter()
+            .any(|t| t.name == plan.root && t.lifetime.as_ref().is_some_and(|l| l.parent.is_none()))
+        {
+            return Err("invalid cascade root".into());
+        }
+        let mut pending = vec![plan.root.as_str()];
+        let mut writes = BTreeSet::new();
+        let mut rows = 0u64;
+        while let Some(name) = pending.pop() {
+            writes.insert(name);
+            let bound = manifest
+                .tables
+                .iter()
+                .find(|t| t.name == name)
+                .and_then(|t| t.bounded)
+                .ok_or("unbounded cascade")?;
+            rows = rows
+                .checked_add(bound)
+                .ok_or("cascade row bound overflow")?;
+            pending.extend(&children[name]);
+        }
+        if !writes
+            .into_iter()
+            .eq(plan.writes.iter().map(String::as_str))
+            || rows != plan.rows
+        {
+            return Err("incorrect cascade write set or bound".into());
+        }
+    }
+    let plan = plans
+        .get(&contract.component_id)
+        .ok_or("missing cascade plan")?;
+    let [export] = contract.exports.as_slice() else {
+        return Err("requires one command".into());
+    };
+    if contract.abi_schema != plan.abi_schema
+        || export.kind != "command"
+        || export.component.as_ref().is_none_or(|e| {
+            e.invoked_by.is_some()
+                || !e.authorization.iter().any(|a| {
+                    a.predicate == "SignedIn" && a.component.is_none() && a.arguments.is_empty()
+                })
+                || !e.authorization.iter().any(|a| a.component.is_some())
+        })
+    {
+        return Err("wrong cascade command or authorization".into());
+    }
+    let root = &plan.root;
+    let key = format!("pw:tables/{}#delete-subtree", super::wit_name(root));
+    let required = [
+        format!("database.write<{root}>"),
+        format!("database.cascade<{root}>"),
+    ];
+    let capabilities = contract
+        .required_capabilities
+        .iter()
+        .map(|c| c.name())
+        .filter(|c| c.starts_with("database."))
+        .collect::<BTreeSet<_>>();
+    if capabilities != BTreeSet::from(required.clone())
+        || required.iter().any(|cap| granted.handle(cap).is_none())
+    {
+        return Err("incorrect cascade grants".into());
+    }
+    let mut table_imports = contract
+        .imports
+        .iter()
+        .filter(|i| i.interface.starts_with("pw:tables/"));
+    if table_imports.next().is_none_or(|i| {
+        i.key() != key || i.kind != ImportKind::HostCapability || !required.contains(&i.capability)
+    }) || table_imports.next().is_some()
+        || !actual
+            .iter()
+            .filter(|s| s.starts_with("pw:tables/"))
+            .eq([&key])
+        || !actual
+            .iter()
+            .all(|s| contract.imports.iter().any(|i| i.key() == *s))
+    {
+        return Err("incorrect cascade imports".into());
+    }
+    if manifest
+        .tables
+        .iter()
+        .any(|t| plan.writes.contains(&t.name) && !t.assets.is_empty())
+    {
+        return Ok(Work::Uploads);
+    }
+    Ok(manifest.work(actual.iter().map(String::as_str)))
+}

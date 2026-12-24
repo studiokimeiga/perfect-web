@@ -889,6 +889,7 @@ SOURCES = [
     ROOT / "runtime/pw-table-memory/tests/compiled_assets.rs",
     ROOT / "runtime/pw-table-memory/tests/support/assets.rs",
     ROOT / "runtime/pw-table-memory/tests/support/cascade.rs",
+    ROOT / "runtime/pw-table-memory/tests/support/cascade_plan.rs",
     ROOT / "compiler/pw-core/tests/table_relations.rs",
     ROOT / "runtime/pw-table-memory/tests/compiled_relations.rs",
     ROOT / "runtime/pw-table-memory/tests/support/relations.rs",

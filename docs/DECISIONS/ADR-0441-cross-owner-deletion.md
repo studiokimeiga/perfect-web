@@ -232,3 +232,29 @@ and compare committed rows and reference counts with an independent
 recount. Force lock waits and delivery loss explicitly. A model can
 supply schedules. It cannot establish that a compiled command followed
 them. The feed port still needs browser, multi-host and workload evidence.
+
+## First compiled plans (2026-12-23)
+
+Start with a bounded chain of public, owned tables in one explicitly
+serializable source. The parent lists its direct children with
+`dependents Replies`. A child states `lifetime parent, post in Roots`.
+Those fields must match the entire primary key in order and resolved
+type, and have an exact reverse index or be the child's key. Check both
+ends in the source so modules need no circular imports. Each participant
+has one positive table bound. The sum of those bounds limits the rows
+reachable from a root. The graph must be acyclic in this first subset.
+Optional self-links, private children and bounds per public tree still
+need their own checks before the feed can use them.
+
+Only the top table gets `delete_subtree`. It takes the same owner handle
+and key as a single delete. The command requires both `database.write`
+and `database.cascade` on the root. Its plan lists every possible write
+without granting ordinary writes to descendants. Suppress put, delete
+and prefix delete throughout the chain. Reserve schema format 2 and a
+distinct tables artifact for these programs. Refuse migration of a
+participating table until an adapter can validate the existing data.
+
+For now the host can check the plan and predict the lock before opening
+a transaction. This returns no execution permission. Keep the ordinary
+loader and both adapters closed to these declarations until the writers
+can enforce them. Keep format 1 unchanged for programs without lifetimes.

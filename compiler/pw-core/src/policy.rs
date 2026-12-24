@@ -443,7 +443,7 @@ pub fn domain_of(head: &str) -> Option<Domain> {
         // schema released. Its `key` is `domain_on`'s.
         "row" => Domain::RowType,
         "sequence" => Domain::Word(&["shared"]),
-        "order" => Domain::Fields,
+        "order" | "lifetime" | "dependents" => Domain::Fields,
         "index" | "unique" => Domain::Index,
         "refers" | "window" | "asset" => Domain::Reference,
         "bounded" => Domain::Count,
@@ -719,7 +719,9 @@ pub fn declared_by(head: &str) -> Option<(&'static [crate::hir::DeclKind], &'sta
             (&[K::Table], "a table")
         }
         // Whose its rows are (track `row-ownership`, ADR-0384 H1).
-        "owned" | "shares" | "private" | "written" | "sequence" => (&[K::Table], "a table"),
+        "owned" | "shares" | "private" | "written" | "sequence" | "lifetime" | "dependents" => {
+            (&[K::Table], "a table")
+        }
         // A table's change from its schema released, or a device's value's
         // from its version released (track `device-store`).
         "migrate" => (
@@ -1308,6 +1310,8 @@ mod tests {
         "index",
         "unique",
         "refers",
+        "lifetime",
+        "dependents",
         "window",
         "asset",
         "sequence",

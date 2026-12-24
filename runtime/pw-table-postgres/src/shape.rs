@@ -286,6 +286,9 @@ pub(crate) fn shape_of_with_assets(
     manifest: &TablesJson,
     assets_bound: bool,
 ) -> Result<Shape, Error> {
+    if manifest.tables.iter().any(|t| t.schema.lifetime.is_some()) {
+        return Err(Error::Schema("lifetime writes are not enabled".into()));
+    }
     if manifest
         .tables
         .iter()

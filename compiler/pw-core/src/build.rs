@@ -65,9 +65,25 @@ pub struct Build {
     /// **The schema the build declares**, which `schema.lock` holds once the
     /// build is released.
     pub schema: crate::tables::Schema,
+    pub cascades: Vec<crate::tables::lifetime::CascadePlan>,
 }
 
 impl Build {
+    /// Older hosts require a top-level tables array. They must reject a
+    /// lifetime program even if it currently imports no subtree operation.
+    pub fn tables_artifact(&self) -> Result<String, String> {
+        let json = if self.schema.schema == crate::tables::LIFETIME_FORMAT {
+            serde_json::to_string_pretty(&serde_json::json!({
+                "format": self.schema.schema,
+                "manifest": self.tables,
+                "commands": self.cascades,
+            }))
+        } else {
+            serde_json::to_string_pretty(&self.tables)
+        };
+        json.map_err(|e| e.to_string())
+    }
+
     /// **Write every artifact under `dir`** (ADR-0123), and say what was
     /// written, one line each. What `pw build --out DIR` writes, in one place,
     /// so a host's tests can serve a program they built (ADR-0145):
@@ -213,7 +229,7 @@ impl Build {
         // Each table, and the schema the build declares (ADR-0338). A program
         // that declares none has neither, and its host serves no table.
         if !self.tables.tables.is_empty() {
-            let tables = serde_json::to_string_pretty(&self.tables).map_err(|e| e.to_string())?;
+            let tables = self.tables_artifact()?;
             write("tables.json", format!("{tables}\n").as_bytes())?;
             write("schema.lock", self.schema.written().as_bytes())?;
             lines.push(format!(
@@ -541,7 +557,13 @@ pub(crate) fn prepare(
     // Which pages no reader decides, now that what each handler sends is
     // known (ADR-0409).
     crate::prerender::mark(&mut pages, &templates, &handlers);
+    let cascades = stage(
+        crate::tables::lifetime::plans(&tables, &components),
+        Stage::Component,
+        &mut early,
+    );
     let build = Build {
+        cascades,
         templates,
         handlers,
         components,

@@ -58,6 +58,7 @@ fn function(
 /// `Users` at most `bound` rows, and their `Posts`.
 fn manifest(bound: u64) -> TablesJson {
     let users = TableSchema {
+        lifetime: None,
         assets: Vec::new(),
         name: "Users".into(),
         source: None,
@@ -72,6 +73,7 @@ fn manifest(bound: u64) -> TablesJson {
         references: vec![],
     };
     let posts = TableSchema {
+        lifetime: None,
         assets: Vec::new(),
         name: "Posts".into(),
         source: None,

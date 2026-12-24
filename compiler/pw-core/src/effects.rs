@@ -1478,7 +1478,7 @@ pub fn database_domain<'e>(effect: &'e str, operation: &str) -> Option<&'e str> 
 fn writes(effect: &str) -> bool {
     matches!(
         effect.split('<').next().unwrap_or(effect).trim(),
-        "database.write" | "database.transaction" | "database.allocate"
+        "database.write" | "database.transaction" | "database.allocate" | "database.cascade"
     )
 }
 
