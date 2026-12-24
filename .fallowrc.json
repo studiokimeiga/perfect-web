@@ -2,6 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
   "minimumVersion": "3.23.0",
   "entry": [
+    "research/verification/asset-replay.mjs",
     "spikes/**/*.mjs",
     "spikes/**/*.js",
     "benchmarks/harness/bench.mjs",
