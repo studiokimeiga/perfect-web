@@ -37,6 +37,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 
+pub mod cascade;
 mod relations;
 
 use crate::{ComponentContract, Granted, ImportKind};

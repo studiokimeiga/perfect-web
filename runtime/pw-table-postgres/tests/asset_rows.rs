@@ -2605,3 +2605,49 @@ fn initial_rows_use_the_asset_registry_and_retry_after_an_invalid_reference() {
         Ok(owned_post(ALICE, 1, None))
     );
 }
+
+mod cascade {
+    use super::*;
+    use pw_table_postgres::{Command as Tx, PgTables as Db};
+    include!("../../pw-table-memory/tests/support/cascade.rs");
+
+    #[test]
+    fn compiled_subtree_on_postgres() {
+        let Some(url) = common::database() else {
+            return;
+        };
+        let s = common::Scratch::new(&url, "subtree");
+        let store = Arc::new(ByteStore::default());
+        let p = program();
+        let db = Db::open_with_uploads(
+            &s.url,
+            s.schema(),
+            p.tables.clone(),
+            Options::default(),
+            Uploads {
+                metadata: p.uploads.clone(),
+                store: store.clone(),
+                fresh_namespace: Namespace::from_bytes([1; 16]),
+            },
+        )
+        .unwrap();
+        let mut tx = db.begin().unwrap();
+        let image = tx
+            .propose_asset("PostImage", candidate('b'), Arc::from(b"abc".as_slice()))
+            .unwrap();
+        seed(&mut tx, &image);
+        tx.prepare()
+            .unwrap()
+            .publish_with(record("subtree-seed"))
+            .unwrap();
+        let counts = || s.texts("SELECT count::text FROM pw_asset_references");
+        assert_eq!(counts(), ["2"]);
+        exercise(&p, &db, &image);
+        assert_eq!(counts(), ["1"]);
+        assert_eq!(store.collections.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            db.read_asset("PostImage", &image.key, "png").unwrap(),
+            Some((candidate('b'), b"abc".to_vec()))
+        );
+    }
+}

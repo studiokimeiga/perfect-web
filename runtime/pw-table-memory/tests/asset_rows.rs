@@ -1054,3 +1054,25 @@ fn initial_rows_use_the_asset_registry_and_retry_after_an_invalid_reference() {
         Ok(owned_post(ALICE, 1, None))
     );
 }
+
+mod cascade {
+    use super::*;
+    use pw_table_memory::{Command as Tx, MemoryTables as Db};
+    include!("support/cascade.rs");
+
+    #[test]
+    fn compiled_subtree_in_memory() {
+        let p = program();
+        let db = Db::new_with_uploads(p.tables.clone(), &p.uploads).unwrap();
+        let mut tx = db.begin().unwrap();
+        let image = tx.propose_asset("PostImage", candidate('b')).unwrap();
+        seed(&mut tx, &image);
+        tx.commit().unwrap();
+        exercise(&p, &db, &image);
+        assert_eq!(
+            db.asset_reference("PostImage", &image.key, "png").unwrap(),
+            Some(image)
+        );
+        assert!(db.pending_asset_collections(10).unwrap().is_empty());
+    }
+}
