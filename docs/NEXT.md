@@ -95,10 +95,12 @@ in order:
      binds the approved executables and caller, handles lost commits
      and invalidates affected query caches on both hosts. The
      [compiler](../compiler/pw-core/src/tables/lifetime.rs) checks
-     broad delivery for the full write set. Next, cover committed
-     memory publication and the materializer failure rule. Verify
-     fragment refresh and live document delivery before enabling
-     the ordinary loader. Optional
+     broad delivery for the full write set. The
+     [memory adapter](../runtime/pw-table-memory/src/subtree.rs)
+     now closes on a failed COMMIT after publication. Both trusted
+     hosts refresh compiled fragments in dependency order. Next, verify
+     live document delivery, including revocation and recovery after a
+     missed event, before enabling the ordinary loader. Optional
      self-links, private dependents and the feed's capacity policy
      remain open.
    - **G6**, `Account`'s handle, and a Payments-invoked command writing its

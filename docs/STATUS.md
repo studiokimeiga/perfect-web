@@ -2,6 +2,37 @@
 
 <!-- Charter §3.4 requires exactly these sections. Keep them. -->
 
+**L7 G3, 2026-12-24. Memory publication and fragment refresh.**
+The [memory adapter](../runtime/pw-table-memory/src/subtree.rs) holds the
+writer and generation cleanup through the materializer's COMMIT. A
+refused event or a changed account leaves the rows and image uses
+intact. A COMMIT failure after publication closes the adapter and
+reports an unknown outcome. [Tests](../runtime/pw-table-memory/tests/asset_rows.rs)
+exercise a queued writer, a deferred constraint and suppressed,
+modified or duplicated outbox writes.
+
+The [trusted test hosts](../spikes/own-renderer/server/src/tests/tables_pg/subtree.rs)
+run compiled query and fragment bodies. The reply summary refreshes
+before its badge on memory and two PostgreSQL hosts. A failed refresh
+or a gap in the log discards the affected entries. The memory host has
+no pages, upload storage or durable retry path. Its adapter tests cover
+shared images. Live document delivery and the ordinary loader remain
+open work. No gate is claimed.
+
+[Verify 51527378548](https://github.com/studiokimeiga/perfect-web/actions/runs/51527378548)
+reported two failed recipes. The forged-constructor mutation omitted
+the new inference reference. The PostgreSQL baseline failed at adapter
+open. A local regression reproduced a lock timeout there when independent
+fixtures used the same upload namespace. Scope the namespace to the
+scratch schema while preserving exclusion between hosts of one schema.
+
+```sh
+cargo test --locked -p pw-table-memory --test asset_rows lifetime_subtree
+test -n "$PW_TABLES_DATABASE_URL" && cargo test --locked -p pw-table-postgres --test asset_rows -- --test-threads=12
+test -n "$PW_TABLES_DATABASE_URL" && cargo test --locked -p pw-dev-server --bin pw-dev-server tests::tables_pg::subtree
+python3 scripts/check_is_build_mutations.py
+```
+
 **L7 G3, 2026-12-24. Mutation test failures.**
 [Verify 51495323983](https://github.com/studiokimeiga/perfect-web/actions/runs/51495323983)
 reported eight invalid mutation results across five recipes. The
