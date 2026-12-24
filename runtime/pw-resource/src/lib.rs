@@ -403,6 +403,10 @@ impl<V> Default for State<V> {
 }
 
 impl<V> State<V> {
+    fn invalidated_since(&self, resource: &str, as_of: u64) -> bool {
+        self.invalidated.get(resource).is_some_and(|&at| at > as_of)
+    }
+
     /// `resource` invalidated now: a reader whose snapshot is older reads it
     /// alone ([`Resources::fetch_cancellable_as_of`]).
     fn stamp(&mut self, resource: &str) {
@@ -545,6 +549,15 @@ impl<V: Clone> Resources<V> {
         self.state.lock().expect("state").epoch
     }
 
+    /// Whether this resource was invalidated after the reader took
+    /// its epoch, including when there was no cached value to evict.
+    pub fn invalidated_since(&self, resource: &str, as_of: u64) -> bool {
+        self.state
+            .lock()
+            .expect("state")
+            .invalidated_since(resource, as_of)
+    }
+
     /// **A fetch for a reader of a snapshot taken after `as_of`** (NEXT 4c,
     /// track `render-merge`: a host's render). Where nothing invalidated
     /// `key`'s resource since `as_of`, as [`Resources::fetch_cancellable`]:
@@ -614,11 +627,7 @@ impl<V: Clone> Resources<V> {
         {
             let mut st = self.state.lock().expect("state");
             let now = self.clock.now();
-            alone = as_of.is_some_and(|as_of| {
-                st.invalidated
-                    .get(&key.resource)
-                    .is_some_and(|&at| at > as_of)
-            });
+            alone = as_of.is_some_and(|as_of| st.invalidated_since(&key.resource, as_of));
             if alone {
                 st.trace.push(Trace::RequestAlone { key: key.clone() });
             } else {

@@ -5787,6 +5787,14 @@ impl Server {
             .insert((path.to_string(), texts), args.to_vec());
         self.clock.advance(1);
         self.materializer.regenerate(&key, because, || {
+            // A render can hold an old snapshot but start its first producer
+            // after eviction. Check once the producer has its token so that
+            // a later eviction also prevents publication (ADR-0441).
+            if let Some(render) = render_merge::reading(&*self.data)
+                && self.queries.invalidated_since(path, render.as_of())
+            {
+                return Err("the render predates the fragment invalidation".into());
+            }
             // A test's fault for the materialization (ADR-0277), by its path,
             // which holds until it is taken away: each making of it fails.
             if self

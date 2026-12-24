@@ -97,6 +97,7 @@ fn a_read_as_of_an_epoch_its_resource_was_invalidated_since_reads_alone() {
         let (rt, manifest, key) = runtime();
         let as_of = rt.epoch();
         invalidated(&rt, &key);
+        assert!(rt.invalidated_since(&key.resource, as_of));
         assert_eq!(
             rt.fetch(&manifest, &key, |_| Ok("after".into())),
             Fetched::Fresh("after".into()),
@@ -172,6 +173,7 @@ fn a_read_as_of_an_epoch_after_its_resources_last_invalidation_is_an_ordinary_on
     rt.invalidate_key(&key);
     let as_of = rt.epoch();
     rt.invalidate(&Key::new("others", "1").resource);
+    assert!(!rt.invalidated_since(&key.resource, as_of));
     assert_eq!(
         rt.fetch(&manifest, &key, |_| Ok("kept".into())),
         Fetched::Fresh("kept".into())

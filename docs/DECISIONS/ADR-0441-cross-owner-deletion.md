@@ -484,3 +484,15 @@ Keep each document bound to its original reader. Check current
 authority when rendering and again on the fixed outgoing batch
 (ADR-0389). A revoked reader can receive only recovery. Hold no
 subscriber lock across a database read.
+
+**Rendering across a commit.** A subscriber exists before its first
+render is installed. If deletion reaches it in that interval, advance
+its push count even if a new render fails. The install must retry.
+A settled stream region has no live patch (ADR-0148), so an affected
+region needs a reload. Replace any queued frames when requiring one.
+
+A render can start its first fragment producer after eviction while
+still holding an older database snapshot. Check the fragment's own
+invalidation time against the render's snapshot after registering
+the producer. Refuse publication from an older snapshot. An eviction
+after the check revokes the active producer's token as before.

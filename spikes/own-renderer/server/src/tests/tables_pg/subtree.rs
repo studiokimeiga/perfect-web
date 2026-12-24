@@ -72,6 +72,24 @@ session page Both(author: UserId) {
     }
 }
 
+session page Region(author: UserId) {
+    route "/region/{author}"
+    placement origin
+    cache private
+    signal id: Int = 1
+    let ok = query Unrelated(id)
+    view {
+        <title>Replies</title>
+        <main>
+            {#if ok}<p>Still here</p>{/if}
+            <stream query={Visible(author)}>
+                <ready as={text}><p>{text}</p></ready>
+                <failed><p>Unavailable</p></failed>
+            </stream>
+        </main>
+    }
+}
+
 session page Other() {
     route "/other"
     placement origin
@@ -657,7 +675,7 @@ fn subtree_cancels_a_stale_fetch_even_when_the_event_was_trimmed() {
         answer,
         Fetched::Cancelled(StopReason::Invalidated)
     ));
-    reload(&peer.server, "reader", doc);
+    current_reload(&peer.server, "reader", doc);
     quiet(&peer.server, "reader", other);
     document(&peer.server, "reader", "Badge", "grace", "Reply removed");
     fragments(&peer.server, false);
@@ -772,10 +790,23 @@ fn memory_subtree_refreshes_both_compiled_fragments_before_delivery() {
 #[test]
 fn memory_subtree_failed_refresh_cannot_serve_deleted_data_through_a_fallback() {
     let (_dir, mut host) = memory_tree(page_program());
-    let doc = document(&host.server, "reader", "Badge", "grace", "Reply visible");
     host.server
         .identity
         .signed_in_for_test("owner", "ada", "Ada");
+    host.server
+        .identity
+        .signed_in_for_test("reader", "grace", "Grace");
+    let doc = document(&host.server, "reader", "Both", "grace", "Reply visible");
+    // Leave the previous batch unacknowledged. Recovery supersedes it.
+    assert_eq!(host.invoke("owner", -2, |_| {}), Ok(-2));
+    let prior = host
+        .server
+        .pending
+        .lock()
+        .asserted("pending")
+        .get(&("reader".to_string(), doc))
+        .is_some_and(|waiting| !waiting.frames.is_empty());
+    assert!(prior);
     fragments(&host.server, true);
     host.server
         .materializer_faults
@@ -783,7 +814,7 @@ fn memory_subtree_failed_refresh_cannot_serve_deleted_data_through_a_fallback() 
         .asserted("faults")
         .extend([SUMMARY.into(), "posts.app.Caption".into()]);
     assert_eq!(host.invoke("owner", -1, |_| {}), Ok(-1));
-    reload(&host.server, "reader", doc);
+    current_reload(&host.server, "reader", doc);
     for path in [SUMMARY, BADGE] {
         assert!(
             host.server.materialized(path, &reply_args()).is_err(),
@@ -801,11 +832,15 @@ fn memory_subtree_failed_refresh_cannot_serve_deleted_data_through_a_fallback() 
 #[test]
 fn memory_subtree_unknown_outcome_blocks_even_an_unrelated_cache_hit() {
     let (_dir, mut host) = memory_tree(page_program());
-    let doc = document(&host.server, "reader", "Badge", "grace", "Reply visible");
     host.server
         .identity
         .signed_in_for_test("owner", "ada", "Ada");
+    host.server
+        .identity
+        .signed_in_for_test("reader", "grace", "Grace");
+    let doc = document(&host.server, "reader", "Badge", "grace", "Reply visible");
     fragments(&host.server, true);
+    let unrelated = document(&host.server, "reader", "Other", "", "Still here");
     let binding = json!({"resource":"posts.app.Unrelated",
         "policy":{"freshness_ms":60000,"cache":"shared","privacy":"public","key":[0]}});
     let other = |s: &Server| s.fetch_answer("other", &binding, &[Val::S64(1)]);
@@ -833,7 +868,8 @@ fn memory_subtree_unknown_outcome_blocks_even_an_unrelated_cache_hit() {
         Err("commit outcome unknown".into())
     );
     assert_eq!(host.server.materializer.retained_events(), 0);
-    reload(&host.server, "reader", doc);
+    current_reload(&host.server, "reader", doc);
+    current_reload(&host.server, "reader", unrelated);
     assert!(host.server.materialized(BADGE, &reply_args()).is_err());
     assert!(other(&host.server).is_err());
     assert_eq!(regenerated(&host.server), [SUMMARY, BADGE]);
@@ -858,6 +894,30 @@ fn poll(s: &Server, session: &str, doc: u64) -> Vec<StreamFrame> {
         .asserted("subscription");
     let mut batch: serde_json::Value = serde_json::from_str(body).asserted("batch");
     serde_json::from_value(batch["frames"].take()).asserted("frames")
+}
+
+fn current_reload(s: &Server, session: &str, doc: u64) {
+    let key = (session.to_string(), doc);
+    let (reader, frames) = {
+        let queue = s.pending.lock().asserted("pending");
+        let waiting = queue.get(&key).ok_or("forgotten").asserted("live");
+        (waiting.reader.clone(), waiting.frames.clone())
+    };
+    assert!(
+        s.delivery_allowed(&key, reader.as_ref()),
+        "reader must still be current"
+    );
+    assert!(matches!(
+        frames.as_slice(),
+        [(
+            _,
+            StreamFrame::Recovery {
+                recovery: Recovery::Reload,
+                ..
+            }
+        )]
+    ));
+    reload(s, session, doc);
 }
 
 fn reload(s: &Server, session: &str, doc: u64) {
@@ -911,14 +971,13 @@ fn memory_subtree_tells_live_readers_only_after_commit() {
     quiet(&host.server, "owner", other);
 }
 
-#[test]
-fn subtree_writer_and_peer_deliver_only_to_current_readers() {
-    let Some(url) = database() else { return };
-    let (_dir, build) = page_program();
-    let approval = approve(&build);
-    let schema = Schema::new(&url, "documents");
-    let writer = SubtreeHost::open(&build, &approval, &schema.database()).asserted("deployment");
-    let peer = SubtreeHost::open(&build, &approval, &schema.database()).asserted("second host");
+fn page_hosts(
+    build: &std::path::Path,
+    schema: &Schema,
+) -> (SubtreeHost, SubtreeHost, identity::CommandActor) {
+    let approval = approve(build);
+    let writer = SubtreeHost::open(build, &approval, &schema.database()).asserted("writer");
+    let peer = SubtreeHost::open(build, &approval, &schema.database()).asserted("reader");
     writer
         .tables
         .seed_once(&[
@@ -929,14 +988,27 @@ fn subtree_writer_and_peer_deliver_only_to_current_readers() {
             ),
         ])
         .asserted("tree");
-    let a = &writer.server;
-    let b = &peer.server;
-    a.identity.signed_in_for_test("writer", "ada", "Ada");
-    let actor = a
+    writer
+        .server
+        .identity
+        .signed_in_for_test("writer", "ada", "Ada");
+    let actor = writer
+        .server
         .identity
         .principals()
         .command_actor("writer")
         .asserted("author");
+    (writer, peer, actor)
+}
+
+#[test]
+fn subtree_writer_and_peer_deliver_only_to_current_readers() {
+    let Some(url) = database() else { return };
+    let (_dir, build) = page_program();
+    let schema = Schema::new(&url, "documents");
+    let (writer, peer, actor) = page_hosts(&build, &schema);
+    let a = &writer.server;
+    let b = &peer.server;
     let local = document(a, "writer", "Badge", "grace", "Reply visible");
     for session in ["reader", "early", "late"] {
         b.identity.signed_in_for_test(session, "grace", "Grace");
@@ -977,4 +1049,108 @@ fn subtree_writer_and_peer_deliver_only_to_current_readers() {
     reload(b, "late", late);
     updated(b, "reader", remote, 1);
     updated(b, "reader", direct, 1);
+}
+
+#[test]
+fn subtree_first_render_cannot_install_a_deleted_reply_after_a_failed_refresh() {
+    let Some(url) = database() else { return };
+    let (_dir, build) = page_program();
+    let schema = Schema::new(&url, "install");
+    let (writer, peer, actor) = page_hosts(&build, &schema);
+    let s = &peer.server;
+    s.identity.signed_in_for_test("reader", "grace", "Grace");
+    let reader = s.identity.principals().bound_reader("reader");
+    // Pause serve_document_settled after rendering, before installation.
+    let doc = (
+        "reader".to_string(),
+        s.documents.fetch_add(1, Ordering::SeqCst),
+    );
+    s.pages
+        .lock()
+        .asserted("pages")
+        .insert(doc.clone(), "posts.app.Badge~ui".into());
+    s.params.lock().asserted("params").insert(
+        doc.clone(),
+        Params::from([("author".into(), "grace".into())]),
+    );
+    let pushed = s.subscribed_for(&doc, &reader);
+    let first = s.render_document(&doc, &[]).asserted("first render");
+    assert!(visible(&first.0).contains("Reply visible"));
+    s.materializer_faults
+        .lock()
+        .asserted("faults")
+        .insert("posts.app.Caption".into());
+    assert_eq!(
+        writer.invoke(&topology_for(GRANTS), &actor, "delete", -1),
+        Ok(-1)
+    );
+    assert_eq!(peer.hear().asserted("peer").commits.len(), 1);
+    assert!(s.delivery_allowed(&doc, Some(&reader)));
+    let install = |read, at| {
+        s.installed(
+            &mut s.pending.lock().asserted("pending"),
+            &doc,
+            read,
+            Some(at),
+            &reader,
+        )
+    };
+    assert!(install(first, pushed).is_none());
+    s.materializer_faults.lock().asserted("faults").clear();
+    let pushed = s.subscribed_for(&doc, &reader);
+    let fresh = s.render_document(&doc, &[]).asserted("retry");
+    assert!(visible(&fresh.0).contains("Reply removed"));
+    assert!(install(fresh, pushed).is_some());
+    quiet(s, "reader", doc.1);
+}
+
+#[test]
+fn memory_subtree_reloads_a_settled_region_that_would_retain_the_reply() {
+    let (_dir, mut host) = memory_tree(page_program());
+    let s = &host.server;
+    s.identity.signed_in_for_test("owner", "ada", "Ada");
+    let page = "posts.app.Region~ui";
+    let params = Params::from([("author".into(), "grace".into())]);
+    let streams = stream_runs(s.plan_of(page), "reader", "", &params).asserted("streams");
+    assert_eq!(streams.len(), 1);
+    let run = &streams[0];
+    let value = settled_of(s.fetch_answer("reader", &run.stream, &run.args));
+    let (html, doc, _, _) = s
+        .serve_document_settled("reader", page, &params, &[(run.part, value)])
+        .asserted("settled region");
+    assert!(visible(&html).contains("Reply visible"));
+    assert_eq!(host.invoke("owner", -1, |_| {}), Ok(-1));
+    current_reload(&host.server, "reader", doc);
+}
+
+#[test]
+fn subtree_an_old_render_cannot_start_a_new_producer_after_eviction() {
+    let Some(url) = database() else { return };
+    let (_dir, build) = page_program();
+    let schema = Schema::new(&url, "old_render");
+    let (writer, peer, actor) = page_hosts(&build, &schema);
+    let s = &peer.server;
+    let args = [Val::String("grace".into())];
+    let caption = "posts.app.Caption";
+    let key = Server::kept_key(caption, &args);
+    let render = crate::render_merge::begin(&*s.data, s.queries.epoch());
+    assert_eq!(
+        s.answer("posts.app.Visible", "reader", &args)
+            .asserted("pinned snapshot"),
+        Val::String("Reply visible".into())
+    );
+    assert!(s.materializer.entry(&key).is_none());
+    assert_eq!(
+        writer.invoke(&topology_for(GRANTS), &actor, "delete", -1),
+        Ok(-1)
+    );
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            assert_eq!(peer.hear().asserted("delete").commits.len(), 1);
+        });
+    });
+    assert!(s.materialized(caption, &args).is_err());
+    drop(render);
+    assert!(s.materializer.entry(&key).is_none());
+    document(s, "reader", "Badge", "grace", "Reply removed");
 }

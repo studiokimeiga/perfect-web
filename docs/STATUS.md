@@ -11,8 +11,18 @@ check the actual subscription response on memory and two PostgreSQL
 hosts. The writer and a peer receive the changed text. Revocation on the
 other host before refresh or after queueing yields only a reload.
 A reader also reloads after a log gap, a failed rebuild or an unknown
-memory commit. The page reads public reply presence. The ordinary
-loader and browser command route stay closed. No gate is claimed.
+memory commit. Tests check the reader is still authorized before
+polling for recovery. The page reads public reply presence. The
+ordinary loader and browser command route stay closed. No gate is claimed.
+
+Review reproduced two races. A first render could install deleted
+text when a refresh failed before installation. A render holding an
+older snapshot could also start a producer after eviction and fill
+the shared cache. A first render now retries, and the producer checks
+the resource's [invalidation time](../runtime/pw-resource/src/lib.rs)
+after registering. Affected settled stream regions require a reload.
+When a fragment cannot be rebuilt, recovery replaces any earlier
+batch the page has yet to acknowledge.
 
 Reproduce against a disposable PostgreSQL database.
 

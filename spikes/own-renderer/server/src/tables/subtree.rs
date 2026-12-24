@@ -182,19 +182,43 @@ pub(crate) fn refresh(
     if !missed {
         server.regenerate_reached(events);
     }
-    // Only skip a key we can prove stayed current with the same value.
-    // Include failed producers and first reads racing the eviction.
-    let unchanged = prior
-        .into_iter()
-        .filter_map(|(key, before)| {
-            let after = server.materializer.entry(&key)?;
-            (!before.stale && !after.stale && after.body == before.body).then_some(key)
-        })
-        .collect::<BTreeSet<_>>();
-    deliver(server, readers, &unchanged, missed);
+    // A failed rebuild must supersede earlier queued patches. Skip
+    // only a key known to have stayed current with the same value.
+    let mut changes = BTreeMap::new();
+    for key in keys {
+        let change = match server.materializer.entry(&key) {
+            Some(after) if !after.stale => {
+                if prior
+                    .get(&key)
+                    .is_some_and(|before| !before.stale && before.body == after.body)
+                {
+                    Update::Unchanged
+                } else {
+                    Update::Render
+                }
+            }
+            _ => Update::Reload,
+        };
+        changes.insert(key, change);
+    }
+    deliver(server, readers, &changes, missed);
 }
 
-fn deliver(server: &Server, readers: &[String], unchanged: &BTreeSet<EntryKey>, missed: bool) {
+// Combine all bindings in a document. A reload takes precedence over
+// any successful read on the same page.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Update {
+    Unchanged,
+    Render,
+    Reload,
+}
+
+fn deliver(
+    server: &Server,
+    readers: &[String],
+    changes: &BTreeMap<EntryKey, Update>,
+    missed: bool,
+) {
     let open: Vec<_> = server
         .pending
         .lock()
@@ -208,26 +232,53 @@ fn deliver(server: &Server, readers: &[String], unchanged: &BTreeSet<EntryKey>, 
         if !server.reads_any(&page, readers) {
             continue;
         }
-        if missed || !server.delivery_allowed(&doc, reader.as_ref()) {
+        let plan = server.plan_of(&page);
+        // A settled region has no live patch (ADR-0148). A first
+        // render has no installed value to derive a patch against.
+        let region = plan["streams"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|binding| {
+                binding["resource"]
+                    .as_str()
+                    .is_some_and(|r| readers.iter().any(|path| path == r))
+            });
+        if missed
+            || region
+            || !server.delivery_allowed(&doc, reader.as_ref())
+            || !server.shown.lock().expect("shown").contains_key(&doc)
+        {
             reload(server, &doc);
             continue;
         }
-        let plan = server.plan_of(&page);
-        let affected = ["bindings", "streams"]
-            .into_iter()
-            .flat_map(|k| plan[k].as_array().into_iter().flatten())
-            .any(|binding| {
-                let Some(path) = binding["resource"].as_str() else {
-                    return false;
-                };
-                readers.iter().any(|r| r == path)
-                    && !(server.derives(path)
-                        && server
-                            .args_of(plan, &doc.0, Some(doc.1), binding, &Keys::Shown)
-                            .is_ok_and(|args| unchanged.contains(&Server::kept_key(path, &args))))
-            });
-        if affected {
-            sessions.entry(doc.0).or_default().insert(doc.1);
+        let mut update = Update::Unchanged;
+        for binding in plan["bindings"].as_array().into_iter().flatten() {
+            let Some(path) = binding["resource"].as_str() else {
+                continue;
+            };
+            if !readers.iter().any(|r| r == path) {
+                continue;
+            }
+            let change = if server.derives(path) {
+                match server.args_of(plan, &doc.0, Some(doc.1), binding, &Keys::Shown) {
+                    Ok(args) => changes
+                        .get(&Server::kept_key(path, &args))
+                        .copied()
+                        .unwrap_or(Update::Render),
+                    Err(_) => Update::Reload,
+                }
+            } else {
+                Update::Render
+            };
+            update = update.max(change);
+        }
+        match update {
+            Update::Reload => reload(server, &doc),
+            Update::Render => {
+                sessions.entry(doc.0).or_default().insert(doc.1);
+            }
+            Update::Unchanged => {}
         }
     }
     for (session, documents) in sessions {
