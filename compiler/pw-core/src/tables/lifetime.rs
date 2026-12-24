@@ -154,7 +154,8 @@ pub(super) fn check(
 
 /// The schema holds the exact edges. A command names its one root and the
 /// complete set of tables it could remove rows from, even on an empty source.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CascadePlan {
     pub component: String,
     pub abi_schema: String,
@@ -163,11 +164,14 @@ pub struct CascadePlan {
     pub root: String,
     pub writes: Vec<String>,
     pub rows: u64,
+    pub readers: Vec<String>,
 }
 
 pub(crate) fn plans(
     tables: &TablesJson,
     components: &[(String, crate::backend::component::Built)],
+    checked: &crate::backend::lower::Checked<'_>,
+    graph: &crate::graph::Graph,
 ) -> Result<Vec<CascadePlan>, String> {
     use crate::backend::component::Built;
     let mut plans = vec![];
@@ -231,7 +235,29 @@ pub(crate) fn plans(
                 .ok_or("cascade row bound overflow")?;
             pending.extend(life.dependents.iter().map(String::as_str));
         }
-        plans.push(CascadePlan {
+        // Some resources (notably subscriptions) have no executable
+        // contract. Keep the checked program's reads in the approved plan.
+        let mut readers = BTreeSet::new();
+        for (unit, hir) in checked.context().hirs.iter().enumerate() {
+            for (decl, d) in hir.all_decls() {
+                if matches!(
+                    d.kind,
+                    DeclKind::Query
+                        | DeclKind::Subscription
+                        | DeclKind::Resource
+                        | DeclKind::Materialize
+                ) && checked
+                    .inference
+                    .effective_effects(unit, hir, decl)
+                    .iter()
+                    .filter_map(|e| crate::effects::database_domain(e, "read"))
+                    .any(|t| writes.contains(t))
+                {
+                    readers.insert(crate::graph::path_of(hir, decl));
+                }
+            }
+        }
+        let mut plan = CascadePlan {
             component: id.clone(),
             abi_schema: contract.abi_schema.clone(),
             export: e.clone(),
@@ -239,7 +265,168 @@ pub(crate) fn plans(
             root: root.into(),
             writes: writes.into_iter().collect(),
             rows,
-        });
+            readers: readers.into_iter().collect(),
+        };
+        plan.readers = plan.affected(graph, checked.context().contracts);
+        plan.check_listeners(graph, contract)?;
+        plans.push(plan);
     }
     Ok(plans)
+}
+
+impl CascadePlan {
+    /// Include component dependencies and compiled guards as well as
+    /// materializations built from affected resources. No page or predicate
+    /// is itself a query cache entry.
+    fn affected(
+        &self,
+        graph: &crate::graph::Graph,
+        contracts: &[crate::contract::ComponentContract],
+    ) -> Vec<String> {
+        use crate::contract::ImportKind;
+        use crate::graph::{EdgeKind, NodeKind};
+        let interfaces = self
+            .writes
+            .iter()
+            .map(|t| interface_of(t))
+            .collect::<BTreeSet<_>>();
+        let mut pending = self.readers.iter().map(String::as_str).collect::<Vec<_>>();
+        let mut used_by = BTreeMap::<&str, Vec<&str>>::new();
+        let mut cached = BTreeSet::new();
+        for c in contracts {
+            let id = c.component_id.as_str();
+            if c.imports.iter().any(|i| interfaces.contains(&i.interface))
+                || c.required_capabilities.iter().any(|cap| {
+                    cap.family == "database"
+                        && cap.operation == "read"
+                        && cap
+                            .argument
+                            .as_ref()
+                            .is_none_or(|t| self.writes.contains(t))
+                })
+            {
+                pending.push(id);
+            }
+            for import in &c.imports {
+                if import.kind == ImportKind::Component
+                    && let Some(target) = import.interface.strip_prefix("pw:app/")
+                {
+                    used_by.entry(target).or_default().push(id);
+                }
+                if let Some(target) = &import.reads {
+                    used_by.entry(target).or_default().push(id);
+                }
+            }
+            for export in &c.exports {
+                if matches!(export.kind.as_str(), "query" | "materialization") {
+                    cached.insert(id);
+                }
+                if let Some(component) = &export.component {
+                    for guard in component
+                        .authorization
+                        .iter()
+                        .filter_map(|a| a.component.as_deref())
+                    {
+                        used_by.entry(guard).or_default().push(id);
+                    }
+                }
+            }
+        }
+        for node in &graph.nodes {
+            if matches!(
+                node.kind,
+                NodeKind::Resource { .. } | NodeKind::Materialization { .. }
+            ) {
+                cached.insert(&node.path);
+            }
+        }
+        for edge in &graph.edges {
+            if edge.kind == EdgeKind::Reads {
+                used_by.entry(&edge.to).or_default().push(&edge.from);
+            }
+        }
+        let mut seen = BTreeSet::new();
+        while let Some(id) = pending.pop() {
+            if seen.insert(id)
+                && let Some(users) = used_by.get(id)
+            {
+                pending.extend(users.iter().copied());
+            }
+        }
+        seen.intersection(&cached).map(|s| s.to_string()).collect()
+    }
+
+    /// A query cache drops entries via its own listener (ADR-0256).
+    /// Materializations additionally follow reads (ADR-0102). A listener
+    /// keyed by the root cannot prove coverage of a child's keys.
+    pub fn check_invalidation(
+        &self,
+        graph: &crate::graph::Graph,
+        contracts: &[crate::contract::ComponentContract],
+    ) -> Result<(), String> {
+        if self.affected(graph, contracts) != self.readers {
+            return Err("incomplete cascade reader list".into());
+        }
+        let command = contracts
+            .iter()
+            .find(|c| c.component_id == self.component)
+            .ok_or("missing cascade command contract")?;
+        self.check_listeners(graph, command)
+    }
+
+    fn check_listeners(
+        &self,
+        graph: &crate::graph::Graph,
+        command: &crate::contract::ComponentContract,
+    ) -> Result<(), String> {
+        use crate::graph::{EdgeKind, NodeKind};
+        let mut paths = BTreeSet::new();
+        if !graph.dangling.is_empty()
+            || graph.nodes.iter().any(|n| !paths.insert(&n.path))
+            || !matches!(
+                graph.node(&self.component).map(|n| &n.kind),
+                Some(NodeKind::Command)
+            )
+        {
+            return Err("invalid cascade resource graph".into());
+        }
+        let mut events = command.imports.iter().filter_map(|i| i.event.as_deref());
+        let event = events.next();
+        let emitted = graph
+            .edges
+            .iter()
+            .filter(|e| e.from == self.component && e.kind == EdgeKind::Emits)
+            .map(|e| e.to.as_str());
+        let valid_event = |id| {
+            graph
+                .node(id)
+                .is_some_and(|n| n.kind == NodeKind::Event && n.params.len() == 1)
+        };
+        if events.next().is_some() || !emitted.eq(event) || !event.is_none_or(valid_event) {
+            return Err("incorrect cascade event graph".into());
+        }
+        let mut broad = graph.clone();
+        broad
+            .edges
+            .retain(|e| e.kind != EdgeKind::InvalidatedBy || e.key == ["_"]);
+        let reached = event.map(|id| broad.affected_by(id)).unwrap_or_default();
+        for id in &self.readers {
+            let covered = match graph.node(id).map(|n| &n.kind) {
+                Some(NodeKind::Resource { .. }) => broad.edges.iter().any(|e| {
+                    e.kind == EdgeKind::InvalidatedBy
+                        && e.from == *id
+                        && Some(e.to.as_str()) == event
+                }),
+                Some(NodeKind::Materialization { .. }) => reached.contains(id),
+                _ => false,
+            };
+            if !covered {
+                return Err(format!(
+                    "{} needs broad invalidation for {id}",
+                    self.component
+                ));
+            }
+        }
+        Ok(())
+    }
 }

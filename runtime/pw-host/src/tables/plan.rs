@@ -29,6 +29,7 @@ struct Plan {
     imports: Vec<String>,
     root: String,
     writes: Vec<String>,
+    readers: Vec<String>,
     rows: u64,
 }
 
@@ -167,6 +168,11 @@ fn checked(
     let children = graph(&manifest)?;
     let mut plans = BTreeMap::new();
     for plan in &commands {
+        if plan.readers.iter().any(String::is_empty)
+            || !plan.readers.windows(2).all(|w| w[0] < w[1])
+        {
+            return Err("invalid cascade reader list".into());
+        }
         if plans.insert(&plan.component, plan).is_some() {
             return Err("duplicate command plan".into());
         }

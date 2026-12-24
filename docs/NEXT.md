@@ -93,10 +93,12 @@ in order:
      from proof that a specific attempt committed.
      The [trusted test host](../spikes/own-renderer/server/src/tests/tables_pg/subtree.rs)
      binds the approved executables and caller, handles lost commits
-     and reads one durable event on both hosts.
-     Next, verify that every directly or indirectly affected query
-     receives the invalidation. Cover committed memory publication
-     and event delivery before enabling the ordinary loader. Optional
+     and invalidates affected query caches on both hosts. The
+     [compiler](../compiler/pw-core/src/tables/lifetime.rs) checks
+     broad delivery for the full write set. Next, cover committed
+     memory publication and the materializer failure rule. Verify
+     fragment refresh and live document delivery before enabling
+     the ordinary loader. Optional
      self-links, private dependents and the feed's capacity policy
      remain open.
    - **G6**, `Account`'s handle, and a Payments-invoked command writing its

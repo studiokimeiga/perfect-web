@@ -558,7 +558,7 @@ pub(crate) fn prepare(
     // known (ADR-0409).
     crate::prerender::mark(&mut pages, &templates, &handlers);
     let cascades = stage(
-        crate::tables::lifetime::plans(&tables, &components),
+        crate::tables::lifetime::plans(&tables, &components, checked, &graph),
         Stage::Component,
         &mut early,
     );

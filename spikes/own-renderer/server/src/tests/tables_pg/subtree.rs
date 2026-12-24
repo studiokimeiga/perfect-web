@@ -1,6 +1,7 @@
 //! Trusted deployments only. No HTTP handler accepts the approval.
 use super::*;
 use crate::tables_pg::subtree::{SubtreeHost, artifacts};
+use pw_resource::{Fetched, Key, Manifest, StopReason};
 use pw_table_postgres::SubtreeApproval;
 use serde_json::json;
 
@@ -61,9 +62,54 @@ source PostData
                 "app.pw",
                 r#"module posts.app
 import Roots
-import capability.{ id_of }
+import Replies
+import capability.{ id_of, UserId }
 import context.{ current_user }
 event Deleted(post: Int)
+
+query HasPost(author: UserId, id: Int) -> Bool
+    consistency strong
+    invalidates_on Deleted(_)
+{
+    match Roots.get(author, id) {
+        Some(_) => true,
+        None => false,
+    }
+}
+
+query HasReply(author: UserId, id: Int) -> Bool
+    consistency strong
+    invalidates_on Deleted(_)
+{
+    match Replies.get(author, id) {
+        Some(_) => true,
+        None => false,
+    }
+}
+
+materialize ReplySummary(author: UserId, id: Int) {
+    placement origin
+    partition private
+    depends_on HasReply(author, id)
+    regenerate on_invalidation
+    stampede single_flight
+    fallback last_known_good
+}
+
+materialize ReplyBadge(author: UserId, id: Int) {
+    placement origin
+    partition private
+    depends_on ReplySummary(author, id)
+    regenerate on_invalidation
+    stampede single_flight
+    fallback last_known_good
+}
+
+query Unrelated(id: Int) -> Bool
+    consistency strong
+{
+    id == 1
+}
 
 predicate SignedIn
     says "Sign in first."
@@ -103,11 +149,33 @@ fn subtree_approves_the_executable_bytes_not_just_the_published_build_name() {
     let approval = approve(&build);
     let load = || artifacts(&build).asserted("deployment").bind(&approval);
     assert!(load().is_ok());
+    let files = artifacts(&build).asserted("reviewed graph");
+    let graph = pw_materialize::Graph::from_json(&files.graph).asserted("materializer graph");
+    let deployment = files.bind(&approval).asserted("reviewed plan");
+    assert!(deployment.invalidations(Some("other.Deleted")).is_empty());
+    let affected = deployment.invalidations(Some(EVENT));
+    assert_eq!(
+        affected,
+        [
+            "posts.app.HasPost",
+            "posts.app.HasReply",
+            "posts.app.ReplyBadge",
+            "posts.app.ReplySummary"
+        ]
+    );
+    for path in affected {
+        assert!(
+            graph.reaches(path, EVENT, &["-1".into()], &["grace".into(), "-3".into()]),
+            "{path}"
+        );
+    }
+    assert!(!graph.reaches("posts.app.Unrelated", EVENT, &["-1".into()], &["1".into()]));
     for file in [
         "components/posts.app.Remove.wasm",
         "components/posts.app.Owns.wasm",
         "tables.json",
         "contracts.json",
+        "graph.json",
         "build-id",
     ] {
         let path = build.join(file);
@@ -122,6 +190,47 @@ fn subtree_approves_the_executable_bytes_not_just_the_published_build_name() {
         std::fs::write(&path, original).asserted("restore");
         assert!(load().is_ok());
     }
+}
+
+// Keep each partition in the server's resource cache. Load presence
+// from the real tables so a missed invalidation returns the old answer.
+fn check_cache(host: &SubtreeHost, present: bool, cached: bool, unrelated_cached: bool) {
+    for (resource, table, author, id, partition) in [
+        ("posts.app.HasPost", "roots", "ada", -1, "public"),
+        ("posts.app.HasReply", "replies", "grace", -3, "alice"),
+        ("posts.app.HasReply", "replies", "grace", -3, "bob"),
+    ] {
+        let manifest = Manifest::new(resource);
+        let manifest = if partition == "public" {
+            manifest
+        } else {
+            manifest.private()
+        };
+        let key = Key::new(resource, &format!("{partition}/{author}/{id}"));
+        let answer = host.queries.fetch(&manifest, &key, |_| {
+            let row = host
+                .tables
+                .read(
+                    &format!("pw:tables/{table}#get"),
+                    &[json!(author), json!(id)],
+                )
+                .map_err(|e| format!("{e:?}"))?;
+            Ok(Arc::new(Val::Bool(!row.is_null())))
+        });
+        assert_eq!(matches!(answer, Fetched::FromCache(_)), cached, "{key:?}");
+        assert!(
+            matches!(answer, Fetched::FromCache(v) | Fetched::Fresh(v) if matches!(&*v, Val::Bool(b) if *b == present)),
+            "{key:?}"
+        );
+    }
+    let other = "posts.app.Unrelated";
+    let answer = host
+        .queries
+        .fetch(&Manifest::new(other), &Key::new(other, "1"), |_| {
+            Ok(Arc::new(Val::Bool(true)))
+        });
+    assert!(matches!(answer, Fetched::Fresh(_) | Fetched::FromCache(_)));
+    assert_eq!(matches!(answer, Fetched::FromCache(_)), unrelated_cached);
 }
 
 #[test]
@@ -147,6 +256,9 @@ fn subtree_fences_the_server_account_recovers_a_lost_answer_and_emits_once() {
             ),
         ])
         .asserted("tree");
+    for reader in [&host, &peer] {
+        check_cache(reader, true, false, false);
+    }
     let topology = topology_for(GRANTS);
     let actor = |h: &SubtreeHost| {
         h.identity
@@ -185,14 +297,19 @@ fn subtree_fences_the_server_account_recovers_a_lost_answer_and_emits_once() {
     );
     assert_eq!(s.count("pw_interactions"), "0");
     assert_eq!(s.count("pw_outbox"), "0");
+    for reader in [&host, &peer] {
+        assert!(reader.hear().asserted("no publication").commits.is_empty());
+        check_cache(reader, true, true, true);
+    }
     proxy.arm_on_receipt.store(true, Ordering::SeqCst);
     let applied = invoke(&host, &ada, "press", -1);
     assert_eq!(proxy.lost.load(Ordering::SeqCst), 1);
     assert_eq!(applied, Ok(-1));
     assert_eq!(s.count(r#""Roots""#), "1");
     assert_eq!(s.count(r#""Replies""#), "0");
-    for reader in [&host.tail, &peer.tail] {
-        let heard = reader.heard().asserted("committed event");
+    for reader in [&host, &peer] {
+        check_cache(reader, true, true, true);
+        let heard = reader.hear().asserted("committed event");
         assert!(!heard.missed && !heard.more);
         assert_eq!(heard.commits.len(), 1);
         let (events, invalidations) = &heard.commits[0].1;
@@ -200,7 +317,7 @@ fn subtree_fences_the_server_account_recovers_a_lost_answer_and_emits_once() {
         assert!(
             matches!(events.as_slice(), [(name, values)] if name == EVENT && matches!(values.as_slice(),[Val::S64(-1)]))
         );
-        reader.passed(heard.through);
+        check_cache(reader, false, false, true);
     }
     let again = actor(&peer);
     assert_eq!(invoke(&peer, &again, "press", -1), Ok(-1));
@@ -219,8 +336,9 @@ fn subtree_fences_the_server_account_recovers_a_lost_answer_and_emits_once() {
         "{unknown:?}"
     );
     assert_eq!(s.count(r#""Roots""#), "1");
-    for reader in [&host.tail, &peer.tail] {
-        assert!(reader.heard().asserted("no duplicate").commits.is_empty());
+    for reader in [&host, &peer] {
+        assert!(reader.hear().asserted("no duplicate").commits.is_empty());
+        check_cache(reader, false, true, true);
     }
     peer.identity.signed_out_for_test("ada-session");
     assert!(invoke(&host, &ada, "press", -1).is_err());
@@ -258,4 +376,123 @@ fn subtree_revocation_between_commit_and_delivery_withholds_the_answer() {
     assert!(answer.is_err(), "{answer:?}");
     assert_eq!(schema.count("pw_interactions"), "1");
     assert_eq!(schema.count("pw_outbox"), "1");
+}
+
+#[test]
+fn subtree_rechecks_reader_coverage_even_when_the_operator_approved_the_files() {
+    let (_dir, build) = program();
+    let bind = || {
+        let files = artifacts(&build).asserted("snapshot");
+        let approval = files.approve(COMMAND, EVENT);
+        files.bind(&approval)
+    };
+    assert!(bind().is_ok());
+    let change = |file: &str, edit: fn(&mut serde_json::Value), reason: &str| {
+        let path = build.join(file);
+        let original = std::fs::read(&path).asserted(file);
+        let mut data = serde_json::from_slice(&original).asserted("parsed");
+        edit(&mut data);
+        std::fs::write(&path, data.to_string()).asserted("change");
+        assert!(matches!(bind(), Err(e) if e.contains(reason)), "{reason}");
+        std::fs::write(&path, original).asserted("restore");
+    };
+    change(
+        "graph.json",
+        |g| {
+            for edge in g["edges"].as_array_mut().into_iter().flatten() {
+                if edge["from"] == "posts.app.HasReply" {
+                    edge["key"] = json!(["id"]);
+                }
+            }
+        },
+        "broad invalidation for posts.app.HasReply",
+    );
+    change(
+        "contracts.json",
+        |contracts| {
+            for c in contracts.as_array_mut().into_iter().flatten() {
+                if c["component_id"] == "posts.app.HasReply" {
+                    c["imports"] = json!([]);
+                }
+            }
+        },
+        "unlisted cascade import in posts.app.HasReply",
+    );
+    change(
+        "graph.json",
+        |g| {
+            if let Some(edges) = g["edges"].as_array_mut() {
+                edges.retain(|edge| edge["from"] != "posts.app.ReplyBadge");
+            }
+        },
+        "broad invalidation for posts.app.ReplyBadge",
+    );
+    change(
+        "tables.json",
+        |p| {
+            assert_eq!(
+                p["commands"][0]["readers"],
+                json!([
+                    "posts.app.HasPost",
+                    "posts.app.HasReply",
+                    "posts.app.ReplyBadge",
+                    "posts.app.ReplySummary"
+                ])
+            );
+            p["commands"][0]["readers"] = json!(["posts.app.HasPost"]);
+        },
+        "incomplete cascade reader list",
+    );
+    assert!(bind().is_ok());
+}
+
+#[test]
+fn subtree_cancels_a_stale_fetch_even_when_the_event_was_trimmed() {
+    let Some(url) = database() else { return };
+    let (_dir, build) = program();
+    let approval = approve(&build);
+    let schema = Schema::new(&url, "trimmed");
+    let writer = SubtreeHost::open(&build, &approval, &schema.database()).asserted("deployment");
+    let peer = SubtreeHost::open(&build, &approval, &schema.database()).asserted("second host");
+    writer.identity.signed_in_for_test("s", "ada", "Ada");
+    let actor = writer
+        .identity
+        .principals()
+        .command_actor("s")
+        .asserted("author");
+    writer
+        .tables
+        .seed_once(&[("pw:tables/roots#insert", json!({"author":"ada","id":-1}))])
+        .asserted("root");
+    let query = "posts.app.HasPost";
+    let key = Key::new(query, "ada/-1");
+    let manifest = Manifest::new(query).last_known_good();
+    let answer = peer.queries.fetch(&manifest, &key, |_| {
+        let row = peer
+            .tables
+            .read("pw:tables/roots#get", &[json!("ada"), json!(-1)])
+            .asserted("pre-commit read");
+        assert!(!row.is_null());
+        assert_eq!(
+            writer.invoke(&topology_for(GRANTS), &actor, "delete", -1),
+            Ok(-1)
+        );
+        writer
+            .tail
+            .trim_older_than("0 seconds")
+            .asserted("trim before delivery");
+        let heard = peer.hear().asserted("detect gap");
+        assert!(heard.missed && heard.commits.is_empty());
+        Ok(Arc::new(Val::Bool(true)))
+    });
+    assert!(matches!(
+        answer,
+        Fetched::Cancelled(StopReason::Invalidated)
+    ));
+    assert!(!peer.hear().asserted("cursor advanced").missed);
+    assert!(matches!(
+        peer.queries
+            .fetch(&manifest, &key, |_| Err("offline".into())),
+        Fetched::Failed(_)
+    ));
 }

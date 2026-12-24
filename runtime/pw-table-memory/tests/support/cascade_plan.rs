@@ -357,3 +357,59 @@ fn compiled_cascade_rejects_incomplete_or_unsafe_declarations() {
         refused(compile(from, to), why);
     }
 }
+
+#[test]
+fn compiled_cascade_requires_broad_delivery_even_for_a_grandchild_read_in_a_helper() {
+    let program = |listener: &str, emits: &str| {
+        let app = r#"module owned.app
+import Photos
+import capability.{ UserId }
+event Deleted(post: Int)
+event Changed(photo: Int)
+
+fn present(author: UserId, id: Int) -> Bool {
+    match Photos.get(author, id) {
+        Some(_) => true,
+        None => false,
+    }
+}
+
+query Visible(author: UserId, id: Int) -> Bool
+    freshness 30.seconds
+    consistency strong
+    LISTENER
+{
+    present(author, id)
+}
+
+query Unrelated(id: Int) -> Int
+    consistency strong
+{
+    id
+}
+"#;
+        let files = FILES
+            .iter()
+            .map(|(name, text)| {
+                let src = text
+                    .replace("module owned.app", app)
+                    .replace("LISTENER", listener)
+                    .replace("transaction serializable", &format!("transaction serializable\n    {emits}"));
+                (name.to_string(), src)
+            })
+            .collect();
+        pw_core::build::build(&units_of(files))
+    };
+    let emits = "emits Deleted(id)";
+    let ok = program("invalidates_on Deleted(_)", emits).assert_ok("broad delivery");
+    assert!(ok.refusals().is_empty(), "{:?}", ok.refusals());
+    assert_eq!(ok.cascades[0].readers, ["owned.app.Visible"]);
+    for (listener, emission) in [
+        ("invalidates_on Deleted(id)", emits),
+        ("invalidates_on Changed(_)", emits),
+        ("", emits),
+        ("invalidates_on Deleted(_)", ""),
+    ] {
+        refused(program(listener, emission), "broad invalidation for owned.app.Visible");
+    }
+}

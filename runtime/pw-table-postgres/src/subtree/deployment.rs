@@ -15,6 +15,7 @@ pub struct SubtreeArtifacts {
     pub tables: String,
     pub uploads: String,
     pub contracts: String,
+    pub graph: String,
     pub components: BTreeMap<String, Vec<u8>>,
 }
 
@@ -36,13 +37,14 @@ pub struct SubtreeDeployment {
     uploads: String,
     command: Component,
     predicate: Component,
+    readers: Vec<String>,
     event: String,
 }
 
 impl SubtreeArtifacts {
     fn fingerprint(&self, command: &str, event: &str) -> [u8; 32] {
         let mut hash = Sha256::new();
-        hash.update(b"pw-subtree-deployment-v1");
+        hash.update(b"pw-subtree-deployment-v2");
         let mut field = |bytes: &[u8]| {
             hash.update((bytes.len() as u64).to_be_bytes());
             hash.update(bytes);
@@ -54,6 +56,7 @@ impl SubtreeArtifacts {
             &self.tables,
             &self.uploads,
             &self.contracts,
+            &self.graph,
         ] {
             field(text.as_bytes());
         }
@@ -70,6 +73,41 @@ impl SubtreeArtifacts {
             event: event.into(),
             fingerprint: self.fingerprint(command, event),
         }
+    }
+
+    // Recheck the approved graph against the compiler's recorded readers
+    // and the actual imports. A component with an unlisted read must never
+    // be able to opt out of deletion invalidation.
+    fn readers(&self, command: &str) -> Result<Vec<String>, String> {
+        use pw_core::{contract, tables::lifetime::CascadePlan};
+        let graph = serde_json::from_str(&self.graph).map_err(|e| format!("cascade graph: {e}"))?;
+        let contracts: Vec<contract::ComponentContract> =
+            serde_json::from_str(&self.contracts).map_err(|e| e.to_string())?;
+        let by_id = contracts
+            .iter()
+            .map(|c| (&c.component_id, c))
+            .collect::<BTreeMap<_, _>>();
+        if by_id.len() != contracts.len() {
+            return Err("duplicate cascade contract".into());
+        }
+        for (id, bytes) in &self.components {
+            let contract = by_id.get(id).ok_or("missing cascade contract")?;
+            if contract::audit(contract, &pw_host::engine::imports_of(bytes)?)
+                != contract::Audit::Satisfied
+            {
+                return Err(format!("unlisted cascade import in {id}"));
+            }
+        }
+        let mut artifact: Value = serde_json::from_str(&self.tables).map_err(|e| e.to_string())?;
+        let plans: Vec<CascadePlan> =
+            serde_json::from_value(artifact["commands"].take()).map_err(|e| e.to_string())?;
+        let mut matches = plans.into_iter().filter(|p| p.component == command);
+        let plan = matches.next().ok_or("missing cascade command")?;
+        if matches.next().is_some() {
+            return Err("duplicate cascade command".into());
+        }
+        plan.check_invalidation(&graph, &contracts)?;
+        Ok(plan.readers)
     }
 
     pub fn bind(self, approval: &SubtreeApproval) -> Result<SubtreeDeployment, String> {
@@ -116,7 +154,9 @@ impl SubtreeArtifacts {
         {
             return Err("unexpected subtree command, predicate or event".into());
         }
+        let readers = self.readers(&approval.command)?;
         Ok(SubtreeDeployment {
+            readers,
             identity: pin.iter().map(|b| format!("{b:02x}")).collect(),
             command,
             predicate,
@@ -141,6 +181,16 @@ pub struct SubtreeInvocation<'a> {
 }
 
 impl SubtreeDeployment {
+    /// All keys of these resources must be dropped. A gap in the retained
+    /// history (None) may have contained the approved event.
+    pub fn invalidations(&self, event: Option<&str>) -> &[String] {
+        if event.is_none_or(|name| name == self.event) {
+            &self.readers
+        } else {
+            &[]
+        }
+    }
+
     pub fn manifest(&self) -> Result<TablesJson, String> {
         let mut plan: Value = serde_json::from_str(&self.tables).map_err(|e| e.to_string())?;
         if plan["format"] != 2 {

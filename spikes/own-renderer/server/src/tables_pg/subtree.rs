@@ -1,5 +1,5 @@
 //! ADR-0441's trusted server entry point. The ordinary loader stays
-//! closed until readers can prove their invalidations.
+//! closed while rendering and memory delivery remain unproven.
 use super::*;
 use pw_table_postgres::{SubtreeApproval, SubtreeArtifacts, SubtreeDeployment, SubtreeInvocation};
 use std::path::Path;
@@ -26,6 +26,7 @@ pub(crate) fn artifacts(build: &Path) -> Result<SubtreeArtifacts, String> {
         build: read("build-id")?,
         tables: read("tables.json")?,
         contracts: read("contracts.json")?,
+        graph: read("graph.json")?,
         uploads: tables::declared_uploads(build)?.unwrap_or_else(|| "[]".into()),
         components,
     })
@@ -35,6 +36,7 @@ pub(crate) struct SubtreeHost {
     pub(crate) tables: Arc<PgTables>,
     pub(crate) identity: identity::Identity,
     pub(crate) tail: hosts::Tail,
+    pub(crate) queries: pw_resource::Resources<Arc<Val>>,
     kept: Arc<dyn identity::Kept>,
     deployment: SubtreeDeployment,
 }
@@ -96,9 +98,31 @@ impl SubtreeHost {
             tables,
             identity,
             tail,
+            queries: pw_resource::Resources::caching(pw_resource::Clock::new()),
             kept,
             deployment,
         })
+    }
+
+    /// Consume the same committed log on the writer and its peers.
+    /// Invalidate even if a fetch started but has not filled the cache yet.
+    pub(crate) fn hear(&self) -> Result<hosts::Heard, String> {
+        let heard = self.tail.heard()?;
+        let drop_readers = |event| {
+            for reader in self.deployment.invalidations(event) {
+                self.queries.invalidate(reader);
+            }
+        };
+        if heard.missed {
+            drop_readers(None);
+        }
+        for (_, (events, _)) in &heard.commits {
+            for (event, _) in events {
+                drop_readers(Some(event));
+            }
+        }
+        self.tail.passed(heard.through);
+        Ok(heard)
     }
 
     pub(crate) fn invoke(

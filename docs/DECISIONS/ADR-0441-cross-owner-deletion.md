@@ -395,3 +395,23 @@ consumer a separate identity from its writer. It must see its own
 commits even after an acknowledgement is lost. Verify the same event
 on a second host and advance each cursor only after reading it.
 The ordinary server retains its existing eager local delivery.
+
+## Invalidation for a deleted tree (2026-12-24)
+
+A post ID cannot identify every cached reply or image. For this first
+operation require a wildcard listener on the command's single event
+for each query, resource or subscription that can read a table in the
+plan, even through a helper or predicate, and even with positive
+freshness. A materialization can also receive that broad event through
+its declared reads (ADR-0102). Check the whole write set at build time,
+including empty tables. A command without an event can only be used
+when there are no such readers.
+
+Include the resource graph in the independently approved release.
+Recheck coverage before opening the trusted host. Derive the affected
+resources locally, without putting their names or keys in the event.
+On each host invalidate every partition and in-flight read of those
+resources before acknowledging the committed event. If the cursor
+missed trimmed history, invalidate all covered resources. The trusted
+test host has a query cache only. Rendering, materialization refresh
+and live document delivery remain behind the ordinary loader gate.

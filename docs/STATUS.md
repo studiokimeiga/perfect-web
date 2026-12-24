@@ -2,6 +2,27 @@
 
 <!-- Charter §3.4 requires exactly these sections. Keep them. -->
 
+**L7 G3, 2026-12-24. Invalidation after deletion.**
+The [compiler](../compiler/pw-core/src/tables/lifetime.rs) records
+readers of every table in the deletion plan. It rejects a missing or
+keyed listener even when a helper reads a grandchild with positive
+freshness. The [deployment](../runtime/pw-table-postgres/src/subtree/deployment.rs)
+pins the graph and checks it against the plan, contracts and executable
+imports before opening the trusted host.
+
+[Two-host tests](../spikes/own-renderer/server/src/tests/tables_pg/subtree.rs)
+use PostgreSQL and the resource cache. Both hosts discard the post
+and reply entries on receipt of the committed event. An unrelated
+query stays cached. A gap in the log cancels a stale fetch. The
+materializer's graph also reaches both levels of derived fragments.
+This tests reachability, leaving rendering and document delivery open.
+The ordinary loader remains closed. Memory publication is next.
+
+```sh
+cargo test --locked -p pw-table-memory --test asset_rows compiled_cascade
+test -n "$PW_TABLES_DATABASE_URL" && cargo test --locked -p pw-dev-server --bin pw-dev-server tests::tables_pg::subtree
+```
+
 **L7 G3, 2026-12-23. Trusted server invocation and a durable deletion event.**
 The [PostgreSQL deployment](../runtime/pw-table-postgres/src/subtree/deployment.rs)
 checks the approved release bytes and uses the node's current grants
