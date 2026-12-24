@@ -1329,7 +1329,7 @@ fn memory_subtree_collects_only_the_last_image_generation_even_after_reuse() {
     assert!(head.starts_with("http/1.1 404"), "{head}");
     crate::tables::FAIL_NEXT_COLLECT.with(|fail| fail.set(true));
     host.server.run_due();
-    assert_eq!(pending_images(&host), [old.clone()]);
+    assert_eq!(pending_images(&host), std::slice::from_ref(&old));
     assert_eq!(kept(&host, &old), Some(png()));
     let (head, _) = get_with(&host.server, &path, "");
     assert!(head.starts_with("http/1.1 404"), "{head}");

@@ -783,6 +783,24 @@ pub(crate) fn objects(names: &Names, tables: &[TableShape]) -> BTreeMap<String, 
             let target = &tables[reference.target];
             let name = reference_name(table, reference);
             let matching = if reference.fields.len() == 2 && target.name == table.name {
+                // Match LifetimeIds::claim even when a hook updates another
+                // post. A seed is earlier than any positive reservation.
+                let rank = object_name(&table.name, "lifetime__order");
+                let id = ident(&table.columns[table.key[1]].name);
+                let parent = ident(&table.columns[reference.fields[1]].name);
+                out.insert(
+                    rank.clone(),
+                    Object {
+                        kind: ObjectKind::Check,
+                        create: format!(
+                            "ALTER TABLE {t} ADD CONSTRAINT {} CHECK ({parent} IS NULL OR \
+                        ({id} > 0 AND {parent} <> 0 AND {parent} < {id}) OR \
+                        ({id} < 0 AND {parent} < 0 AND {parent} > {id}))",
+                            ident(&rank)
+                        ),
+                        drop: format!("ALTER TABLE {t} DROP CONSTRAINT {}", ident(&rank)),
+                    },
+                );
                 " MATCH FULL"
             } else {
                 ""
@@ -902,6 +920,12 @@ pub(crate) fn names_held(tables: &[TableShape]) -> Result<(), Error> {
             )?;
         }
         for reference in &table.references {
+            if reference.fields.len() == 2 && tables[reference.target].name == table.name {
+                take(
+                    object_name(t, "lifetime__order"),
+                    format!("`{t}`'s lifetime order"),
+                )?;
+            }
             take(
                 reference_name(table, reference),
                 format!("`{t}`'s reference"),

@@ -230,3 +230,50 @@ fn postgres_subtree_deletes_a_nested_reply_across_authors() {
     assert!(read(&key).is_null());
     verify(read, &[-1, -2, -3, -4, -5]);
 }
+
+#[test]
+fn postgres_subtree_rechecks_parent_links_after_deferred_seed_hooks() {
+    let Some(url) = database() else { return };
+    let (_dir, build) = posts();
+    let schema = Schema::new(&url, "post_links");
+    let host = SubtreeHost::open(&build, &approve(&build), &schema.database()).asserted("posts");
+    for (change, reason) in [
+        (
+            "SET parent=author, post=id WHERE id=-1",
+            "Roots__lifetime__order",
+        ),
+        (
+            "SET parent=NULL, post=NULL WHERE id=-3",
+            "actual lifetime link differs",
+        ),
+        (
+            "SET parent=convert_to('ada', 'utf8'), post=-1 WHERE id=-3",
+            "actual lifetime link differs",
+        ),
+    ] {
+        schema
+            .sql(&format!(
+                r#"CREATE FUNCTION change_parent() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN UPDATE {}."Roots" {change}; RETURN NEW; END $$;
+            CREATE CONSTRAINT TRIGGER reparent AFTER UPDATE ON pw_initial_rows
+            DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION change_parent()"#,
+                schema.name
+            ))
+            .asserted("deferred parent change");
+        let result = host.tables.seed_once(&tree());
+        assert!(
+            matches!(&result, Err(e) if format!("{e:?}").contains(reason)),
+            "{change}: {result:?}"
+        );
+        assert_eq!(schema.count(r#""Roots""#), "0");
+        assert_eq!(
+            schema.texts("SELECT completed::text FROM pw_initial_rows"),
+            ["false"]
+        );
+        schema
+            .sql("DROP TRIGGER reparent ON pw_initial_rows; DROP FUNCTION change_parent()")
+            .asserted("unmodified seed");
+    }
+    assert_eq!(host.tables.seed_once(&tree()), Ok(true));
+    verify(|args| host.tables.read(GET, args).asserted("post"), &[]);
+}

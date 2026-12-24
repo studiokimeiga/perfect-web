@@ -69,6 +69,14 @@ fn graph(manifest: &Manifest) -> Result<BTreeMap<&str, BTreeSet<&str>>, String> 
         {
             return Err("unsafe lifetime participant".into());
         }
+        if table.key.len() != 2
+            || !table
+                .fields
+                .iter()
+                .any(|f| f.name == table.key[1] && matches!(f.stored, super::Stored::Int { .. }))
+        {
+            return Err("lifetime inserts require an owner and integer key".into());
+        }
         all.insert(table.name.as_str(), table);
         children.insert(table.name.as_str(), BTreeSet::new());
     }
@@ -345,13 +353,6 @@ impl Manifest {
         manifest.whole()?;
         graph(&manifest)?;
         for table in manifest.tables.iter().filter(|t| t.lifetime.is_some()) {
-            if table.key.len() != 2
-                || !table.fields.iter().any(|f| {
-                    f.name == table.key[1] && matches!(f.stored, super::Stored::Int { .. })
-                })
-            {
-                return Err("lifetime inserts require an owner and integer key".into());
-            }
             // An independent row needs a fresh ID. It cannot also name
             // its parent's spent ID in the very same field.
             if let Some(parent) = table

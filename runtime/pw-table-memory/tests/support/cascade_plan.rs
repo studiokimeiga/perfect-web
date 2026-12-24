@@ -459,6 +459,24 @@ fn compiled_cascade_counts_a_self_link_once_and_requires_two_optional_fields() {
     };
     assert_eq!(work(&wire), Ok(Work::Uploads));
     let mut artifact: serde_json::Value = serde_json::from_str(&wire).assert_ok("artifact");
+    let mut single = artifact.clone();
+    let root = single["manifest"]["tables"]
+        .as_array_mut()
+        .assert_ok("tables")
+        .iter_mut()
+        .find(|t| t["name"] == "Roots")
+        .assert_ok("root");
+    let fields = root["fields"].as_array_mut().assert_ok("root fields");
+    let string_type = fields
+        .iter()
+        .find(|f| f["name"] == "author")
+        .assert_ok("author")["stored"]
+        .clone();
+    fields
+        .iter_mut()
+        .find(|f| f["name"] == "id")
+        .assert_ok("post ID")["stored"] = string_type;
+    refused(work(&single.to_string()), "owner and integer key");
     let tables = artifact["manifest"]["tables"]
         .as_array_mut()
         .assert_ok("tables");
@@ -477,5 +495,45 @@ fn compiled_cascade_counts_a_self_link_once_and_requires_two_optional_fields() {
         (optional, "author, id"),
     ] {
         refused(compile_posts(fields, link), "full parent key");
+    }
+}
+
+#[test]
+fn compiled_cascade_rejects_a_self_link_without_an_integer_post_id() {
+    for (key, parent, fields) in [
+        ("author", "parent", "author: UserId, parent: Option<UserId>"),
+        (
+            "author, id",
+            "parent, post",
+            "author: UserId, id: String, parent: Option<UserId>, post: Option<String>",
+        ),
+    ] {
+        let source = format!(
+            r#"module Posts
+import capability.{{ UserId }}
+type Post = Post {{ {fields} }}
+public table Posts
+    row Post
+    key {key}
+    owned by author
+    bounded 4
+    lifetime {parent} in Posts
+    dependents Posts
+"#
+        );
+        let data = r#"module PostData
+import Posts
+source PostData
+    holds Posts
+    transactions serializable
+    reads strong
+    changes none
+    sets one_call
+"#;
+        let units = units_of(vec![
+            ("Posts.pw".into(), source),
+            ("PostData.pw".into(), data.into()),
+        ]);
+        refused(pw_core::build::build(&units), "owner and integer key");
     }
 }

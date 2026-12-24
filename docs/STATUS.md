@@ -12,6 +12,12 @@ keys, missing parents, cycles, child-first insertion and new replies
 to a seeded post. The order of ID reservations prevents cycles.
 The table bound still applies to the entire table.
 
+A deferred trigger on the initial rows marker could make the first
+post its own parent. PostgreSQL now checks the stored ID order and
+compares the final parent fields with the ones inserted. The tests
+also change the link to a different valid parent or clear it. All
+three changes must roll back the rows and the marker together.
+
 Review also found that a deferred rewrite could add an approval
 during a catalog refresh on an unbound schema. The adapter now checks
 the absence of a release too. A second test exercises a command from

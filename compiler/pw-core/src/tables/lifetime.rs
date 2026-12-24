@@ -124,6 +124,15 @@ pub(super) fn check(
     };
     let fields = &link.value.fields;
     let recursive = other.name == t.name;
+    if recursive
+        && t.key.as_ref().is_none_or(|key| {
+            key.value.len() != 2
+                || !field(unit, t, &key.value[1])
+                    .is_some_and(|ty| matches!(stored(sigs, ty), Stored::Int { .. }))
+        })
+    {
+        return Some(fail("requires an owner and integer key"));
+    }
     if other.key.as_ref().is_none_or(|key| {
         key.value.len() != fields.len()
             || fields.iter().zip(&key.value).any(|(from, to)| {

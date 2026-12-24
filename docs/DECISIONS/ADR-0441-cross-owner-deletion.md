@@ -570,3 +570,10 @@ commit order. Check the complete parent key on preparation, so a
 child can still be staged first. A self-linked table admits an
 owner-authorized deletion at any post. Visit its descendants only.
 The feed still needs a limit per tree and rules for private children.
+
+A PostgreSQL hook can change a parent after the adapter admits the
+write. Enforce the same reservation order on the stored self-link
+and compare each touched row's final lifetime fields to the staged
+values after deferred work. A valid but different parent must also
+abort the publication. Apply this to the first seed as well as to
+ordinary inserts, with or without images.
