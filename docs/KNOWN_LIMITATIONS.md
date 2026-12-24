@@ -764,13 +764,15 @@ awaited in order. What remains:
   that is not a key (a record, a list) checks, and is refused when the
   command runs. `invalidates Cart(_)` is every entry (ADR-0256); `_` in
   a `depends_on` key is a name, and resolves to nothing.
-- **Accounts are a development provider's, and sessions are in memory**
+- **Accounts are a development provider's, and so are lost with its process**
   (ADR-0258). No production provider adapter: no OIDC discovery, no JWKS, no
   ID token signature verification; `identity::Provider` is the seam. One
   issuer; no account linking, email, recovery or sign-in rate limits.
   Hosts sharing a database must be given the same `PW_SESSION_KEYS`: with
   different ones each refuses the other's sessions, and nothing says so.
-  Sessions do not outlive the process, expire, or get listed and revoked. A
+  Signed-in sessions are kept, and end, only where a layer is on PostgreSQL
+  (ADR-0369), in memory otherwise; nowhere are they listed for their reader
+  to end. A
   stale tab's command refused with 403 shows the runtime's generic failure.
   The program reads who its reader is through a data layer op: since
   ADR-0263 `context.current_user()` is the host's operation,

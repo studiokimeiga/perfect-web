@@ -64,7 +64,16 @@ impl Deployment {
     /// machine's at `port`; `PW_SESSION_KEYS` is what it signs its sessions
     /// with ([`SessionKeys::read`]). Anything else is refused, not guessed.
     pub fn from_env(port: u16) -> Result<Deployment, String> {
-        let development = match std::env::var("PW_DEPLOYMENT").as_deref() {
+        Deployment::stated(port, |name| std::env::var(name))
+    }
+
+    /// The deployment that what `said` answers by name states, as
+    /// [`Deployment::from_env`] reads it. An empty answer states nothing.
+    fn stated(
+        port: u16,
+        said: impl Fn(&str) -> Result<String, std::env::VarError>,
+    ) -> Result<Deployment, String> {
+        let development = match said("PW_DEPLOYMENT").as_deref() {
             Err(_) | Ok("") | Ok("development") => true,
             Ok("production") => false,
             Ok(other) => {
@@ -73,11 +82,11 @@ impl Deployment {
                 ));
             }
         };
-        let origin = match std::env::var("PW_ORIGIN") {
+        let origin = match said("PW_ORIGIN") {
             Ok(o) if !o.is_empty() => Deployment::origin_checked(&o)?,
             _ => format!("http://127.0.0.1:{port}"),
         };
-        let session_keys = match std::env::var("PW_SESSION_KEYS") {
+        let session_keys = match said("PW_SESSION_KEYS") {
             Ok(keys) if !keys.is_empty() => Some(SessionKeys::read(&keys)?),
             Err(std::env::VarError::NotUnicode(_)) => return Err(SessionKeys::unread()),
             _ => None,
@@ -93,10 +102,17 @@ impl Deployment {
     /// are `Secure`, plain ones on plain HTTP on this machine. A deployment
     /// anyone else can reach is refused without a key: one made here would
     /// sign everyone out at each restart, and be another at each host. On
-    /// this machine over HTTPS, one is made for this process alone.
+    /// this machine over HTTPS, one is made for this process alone. Nor is a
+    /// production deployment served plain ones: its origin was not stated.
     pub fn cookies(&self) -> Result<Cookies, String> {
         if !self.secure_cookies() {
-            return Ok(Cookies::plain());
+            return match self.development {
+                true => Ok(Cookies::plain()),
+                false => Err(format!(
+                    "a production deployment is not at `{}`: PW_ORIGIN is its public origin",
+                    self.origin
+                )),
+            };
         }
         match self.session_keys {
             Some(keys) => Ok(Cookies::signed(keys)),
@@ -189,27 +205,28 @@ impl SessionKey {
 }
 
 /// **The keys a deployment signs its sessions with** (ADR-0258, amended
-/// 2026-12-24): the one it signs with, and the one it signed with before, so
-/// that a key can be changed without signing everyone out.
+/// 2026-12-24): the one it signs with, and another whose sessions it takes
+/// too, so that a key can be changed without signing everyone out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SessionKeys {
     signs: SessionKey,
-    before: Option<SessionKey>,
+    also: Option<SessionKey>,
 }
 
 impl SessionKeys {
     /// What `PW_SESSION_KEYS` is, said where it is refused.
-    const FORM: &'static str = "it is a key, or the new key and the one before it with a comma \
-        between, each 32 random bytes in base64url without padding (43 characters)";
+    const FORM: &'static str = "it is the key that signs, or that one, a comma and another whose \
+        sessions are taken too, each 32 random bytes in base64url without padding (43 characters)";
 
     /// Refused without the text given, which may be most of a key.
     fn unread() -> String {
         format!("PW_SESSION_KEYS is not read: {}", SessionKeys::FORM)
     }
 
-    /// **The keys as a deployment states them**: one, or the new one and the
-    /// one before it. A key of another length, or one written twice, is
-    /// refused.
+    /// **The keys as a deployment states them**: the one that signs, and
+    /// another it takes where there is one. A key of another length, one
+    /// written twice, or one of so few different bytes that it was not made
+    /// at random (32 that were have under 16 about never) is refused.
     pub fn read(stated: &str) -> Result<SessionKeys, String> {
         use base64::Engine;
         let mut keys = Vec::new();
@@ -218,19 +235,15 @@ impl SessionKeys {
                 .decode(key.trim())
                 .ok()
                 .and_then(|b| <[u8; 32]>::try_from(b).ok())
-                // One byte 32 times is a placeholder, not a key.
-                .filter(|b| b.iter().any(|x| *x != b[0]))
+                .filter(|b| b.iter().collect::<std::collections::HashSet<_>>().len() >= 16)
                 .ok_or_else(SessionKeys::unread)?;
             keys.push(SessionKey(bytes));
         }
         match keys[..] {
-            [signs] => Ok(SessionKeys {
+            [signs] => Ok(SessionKeys { signs, also: None }),
+            [signs, also] if signs != also => Ok(SessionKeys {
                 signs,
-                before: None,
-            }),
-            [signs, before] if signs != before => Ok(SessionKeys {
-                signs,
-                before: Some(before),
+                also: Some(also),
             }),
             _ => Err(SessionKeys::unread()),
         }
@@ -240,7 +253,7 @@ impl SessionKeys {
     pub fn made() -> SessionKeys {
         SessionKeys {
             signs: SessionKey(random_bytes()),
-            before: None,
+            also: None,
         }
     }
 
@@ -249,11 +262,13 @@ impl SessionKeys {
         format!("{id}.{}", self.signs.tag(id))
     }
 
-    /// The id `signed` carries, where one of these keys signed it.
-    fn signed(&self, signed: &str) -> Option<String> {
+    /// The id `signed` carries, where one of these keys signed it, and
+    /// whether that is the one that signs now.
+    fn signed(&self, signed: &str) -> Option<(String, bool)> {
         let (id, tag) = signed.rsplit_once('.')?;
         let ours = |key: &SessionKey| same(tag, &key.tag(id));
-        (ours(&self.signs) || self.before.as_ref().is_some_and(ours)).then(|| id.to_string())
+        let now = ours(&self.signs);
+        (now || self.also.as_ref().is_some_and(ours)).then(|| (id.to_string(), now))
     }
 }
 
@@ -364,10 +379,20 @@ pub fn cookie_line(
 pub fn session_in(headers: &str, cookies: Cookies) -> Option<String> {
     let named = cookie(headers, cookies.session)?;
     let id = match cookies.keys {
-        Some(keys) => keys.signed(&named)?,
+        Some(keys) => keys.signed(&named)?.0,
         None => named,
     };
     (!id.is_empty()).then_some(id)
+}
+
+/// **Whether the session a request names is to be signed again**: it was by
+/// the deployment's other key. A guest's session has no end the host knows
+/// of, so unless its cookie is sent again before that key is let go, the
+/// guest is a stranger to their own rows.
+pub fn signs_again(headers: &str, cookies: Cookies) -> bool {
+    let named = cookie(headers, cookies.session);
+    let signed = named.and_then(|named| cookies.keys?.signed(&named));
+    signed.is_some_and(|(_, now)| !now)
 }
 
 /// `n` bytes from the operating system's random source.
@@ -3155,6 +3180,10 @@ pub(crate) mod tests {
                 "{origin}"
             );
         }
+        // One whose public origin was not said is served no plain cookies.
+        let unsaid = at(false, "http://127.0.0.1:3143", Some(SessionKeys::made()));
+        let why = unsaid.cookies().expect_err("production, here");
+        assert!(why.contains("PW_ORIGIN"), "{why}");
         let here = at(true, "https://localhost:8443", None);
         let (one, other) = (here.cookies().expect("here"), here.cookies().expect("here"));
         assert!(one.secure && one.keys.is_some());
@@ -3165,15 +3194,49 @@ pub(crate) mod tests {
         );
     }
 
-    /// **`PW_SESSION_KEYS` is one key, or the new one and the one before**,
+    /// **What the environment states is what is read**: its keys are its
+    /// cookies', and keys that cannot be read are refused, not left out.
+    #[test]
+    fn a_deployment_is_what_the_environment_states() {
+        use std::env::VarError;
+        let read = |said: &[(&str, &str)]| {
+            Deployment::stated(3143, |name| {
+                let value = said.iter().find(|(n, _)| *n == name);
+                value
+                    .map(|(_, v)| v.to_string())
+                    .ok_or(VarError::NotPresent)
+            })
+        };
+        let public = [
+            ("PW_DEPLOYMENT", "production"),
+            ("PW_ORIGIN", "https://a.example"),
+        ];
+        let with = |keys| [public[0], public[1], ("PW_SESSION_KEYS", keys)];
+        let key = token();
+        let deployment = read(&with(&key)).expect("stated");
+        assert!(!deployment.development && deployment.origin == "https://a.example");
+        let keys = SessionKeys::read(&key).expect("a key");
+        assert_eq!(deployment.cookies(), Ok(Cookies::signed(keys)));
+        for unkeyed in [read(&public), read(&with(""))] {
+            assert!(unkeyed.expect("stated").cookies().is_err());
+        }
+        assert!(read(&with(&key[..42])).is_err());
+        let garbled = Deployment::stated(3143, |_| Err(VarError::NotUnicode("k".into())));
+        assert!(garbled.is_err());
+        let here = read(&[]).expect("stated");
+        assert!(here.development && here.origin == "http://127.0.0.1:3143");
+        assert!(read(&[("PW_DEPLOYMENT", "staging")]).is_err());
+    }
+
+    /// **`PW_SESSION_KEYS` is the key that signs, and another it takes**,
     /// each 32 bytes; anything else is refused, and nothing of it is said.
     #[test]
     fn session_keys_are_read_whole_or_refused() {
         let (a, b, c) = (token(), token(), token());
         let one = SessionKeys::read(&a).expect("a key");
-        assert_eq!(one.before, None);
+        assert_eq!(one.also, None);
         let two = SessionKeys::read(&format!("{b}, {a}")).expect("a new key and the last");
-        assert_eq!(two.before, Some(one.signs));
+        assert_eq!(two.also, Some(one.signs));
         assert_ne!(two.signs, one.signs);
         let short = &a[..42];
         for refused in [
@@ -3182,6 +3245,7 @@ pub(crate) mod tests {
             format!("{a}A"),
             format!("{a}="),
             "A".repeat(43),
+            base64url(b"changemechangemechangemechangeme"),
             format!("{a},"),
             format!(",{a}"),
             format!("{a},{a}"),
@@ -3189,7 +3253,9 @@ pub(crate) mod tests {
             format!("{a},{short}"),
         ] {
             let why = SessionKeys::read(&refused).expect_err(&refused);
-            assert!(!why.contains(short), "{why}");
+            for key in [&a, &b, &c] {
+                assert!(!why.contains(&key[..6]), "{why}");
+            }
         }
         let shown = format!("{:?}", Cookies::signed(two));
         assert!(!shown.contains(&a) && !shown.contains(&b), "{shown}");
@@ -3198,9 +3264,9 @@ pub(crate) mod tests {
 
     /// **A signed session is read back as its id, and nothing else is one**:
     /// not an id alone, one signed by another key, a signature of another id,
-    /// a part of one, nor an empty id signed. A key's sessions are read until
-    /// it is neither the key nor the one before it, and are signed by the new
-    /// one from then on.
+    /// a part of one, nor an empty id signed. A key's sessions are read while
+    /// it is either of the two, and one the other signed is to be signed
+    /// again.
     #[test]
     fn a_session_is_one_this_deployment_signed() {
         let (old, new, later) = (token(), token(), token());
@@ -3222,6 +3288,13 @@ pub(crate) mod tests {
         assert_ne!(signed, "s-ours");
         assert_eq!(read(ours, &signed).as_deref(), Some("s-ours"));
         let (_, tag) = signed.rsplit_once('.').expect("signed");
+        // As anyone with the key computes it: Python's `hmac`, over
+        // `pw.session.v1`, a zero byte and the id.
+        let known = base64url(&std::array::from_fn::<u8, 32, _>(|n| n as u8));
+        assert_eq!(
+            value(cookies(&known), "s-ours"),
+            "s-ours.tAQZk2hcPuQFVvaE_M1VRvlLmWoJP2ijpuuKiXlxFJU"
+        );
         for refused in [
             "s-ours".to_string(),
             "s-ours.".to_string(),
@@ -3236,11 +3309,28 @@ pub(crate) mod tests {
         ] {
             assert_eq!(read(ours, &refused), None, "{refused}");
         }
-        // The key changed: read still, and signed anew; then changed again.
+        // The key changed, a host at a time: first the new one taken, then
+        // signing, then the old one let go.
+        let again = |cookies: Cookies, value: &str| {
+            signs_again(&format!("Cookie: __Host-pw-session={value}\r\n"), cookies)
+        };
+        let taken = cookies(&format!("{old},{new}"));
         let changed = cookies(&format!("{new},{old}"));
-        assert_eq!(read(changed, &signed).as_deref(), Some("s-ours"));
-        assert_eq!(value(changed, "s-ours"), value(theirs, "s-ours"));
-        assert_eq!(read(cookies(&format!("{later},{new}")), &signed), None);
+        let anew = value(changed, "s-ours");
+        assert_eq!(anew, value(theirs, "s-ours"));
+        for (host, sent, stale) in [
+            (taken, &signed, false),
+            (taken, &anew, true),
+            (changed, &signed, true),
+            (changed, &anew, false),
+            (theirs, &anew, false),
+        ] {
+            assert_eq!(read(host, sent).as_deref(), Some("s-ours"));
+            assert_eq!(again(host, sent), stale);
+        }
+        let let_go = cookies(&format!("{later},{new}"));
+        assert_eq!(read(let_go, &signed), None);
+        assert!(!again(let_go, &signed) && !again(Cookies::plain(), "s-ours"));
     }
 
     /// **A request's session is its one session cookie, and nothing else of

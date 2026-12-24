@@ -449,6 +449,39 @@ fn a_session_the_deployment_did_not_sign_is_a_first_visit() {
     }
 }
 
+/// **A guest is the same guest after the key is changed** (ADR-0258, amended
+/// 2026-12-24): the page they open next signs their session with the new one,
+/// so that the old one can be let go. Nothing else does: an answer that is
+/// held long would put a cookie back over a newer one.
+#[test]
+fn a_key_is_changed_without_a_guest_becoming_another() {
+    use crate::identity::{Cookies, SessionKeys, token};
+    const COOKIE: &str = "__Host-pw-session";
+    let (old, new) = (token(), token());
+    let keys = |keys: &str| Cookies::signed(SessionKeys::read(keys).expect("keys"));
+    let s = feed_with(Arc::new(TestProvider::default()));
+    s.identity.use_cookies(keys(&old));
+    let (guest, _) = set_cookie(&get(&s, "/", ""), COOKIE).expect("a first visit's");
+    let asked = |path: &str, cookie: &str| {
+        set_cookie(&get(&s, path, &format!("{COOKIE}={cookie}")), COOKIE)
+    };
+    assert_eq!(asked("/", &guest), None, "signed with the key already");
+
+    s.identity.use_cookies(keys(&format!("{new},{old}")));
+    assert_eq!(asked("/bench/clock", &guest), None, "no page");
+    let (again, line) = asked("/", &guest).expect("signed again");
+    host_cookie(&line);
+    let id = |cookie: &str| cookie.split('.').next().map(str::to_string);
+    assert_ne!(again, guest);
+    assert_eq!(id(&again), id(&guest), "the same session");
+    assert_eq!(asked("/", &again), None, "once");
+
+    s.identity.use_cookies(keys(&new));
+    assert_eq!(asked("/", &again), None, "the same guest still");
+    let (stranger, _) = asked("/", &guest).expect("the old key is let go");
+    assert_ne!(id(&stranger), id(&guest));
+}
+
 /// **An ID token is held to what was sent** (Core §3.1.3.7): its issuer
 /// exactly, this client in its audience, not expired, and this sign-in's
 /// nonce. Each forged, the sign-in is refused and no session opened.
