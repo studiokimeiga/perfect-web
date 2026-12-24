@@ -202,9 +202,12 @@ test("a press made as another is answered is answered too", async ({ page }) => 
   await expect.poll(() => sent.length).toBe(1);
   await page.clock.runFor(5000);
   await add.click();
-  sent[0]();
   await expect.poll(() => sent.length).toBe(2);
-  await answered(page);
+  const first = page.waitForResponse("**/command/**");
+  sent[0]();
+  await (await first).finished();
+  // Real time, in which a page that waited for the first alone is read again.
+  await page.waitForTimeout(500);
   expect(told.documents).toBe(2);
   sent[1]();
   await document(page, told, 3);
