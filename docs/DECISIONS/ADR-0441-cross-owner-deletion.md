@@ -1,0 +1,234 @@
+# ADR-0441: Delete a declared subtree across owners
+
+Status: Proposed, 2026-12-22. E14, L7 G3. Part of
+[#145](https://github.com/studiokimeiga/perfect-web/issues/145).
+This decision precedes implementation. It changes no current permission,
+schema or limit. It extends [ADR-0440](ADR-0440-protected-feed-store.md)
+and [ADR-0395](ADR-0395-owned-tables.md).
+
+## The behavior to preserve
+
+In the [feed fixture](../../spikes/own-renderer/server/migrations/feed/0002_seed.sql),
+Ada wrote p1, Grace replied with p2 and Ada replied to p2 with p3. Grace
+can delete p2. That removes p2 and p3, including the like on p3. Ada's p1
+and its two likes remain. Deleting by thread ID would remove too much.
+Filtering descendants by Grace's identity would leave p3 behind.
+
+This is the existing [command](../../examples/feed/app.pw#L506-L516)
+and the behavior of [memory](../../spikes/own-renderer/server/src/feed.rs#L473-L486)
+and [PostgreSQL](../../spikes/own-renderer/server/src/feed_pg.rs#L1806-L1845).
+The declared adapters also have to account for every image reference.
+
+## Authority
+
+1. Expose a separate, single-root delete operation to a signed-in command.
+   Require the root table's write capability, an explicit cascade grant
+   bound to the approved plan and a current owner handle. Check the
+   authenticated actor and the command's predicate against the staged
+   database before traversal. Resolve the full key, including the owner,
+   from that handle and the selected ID. Missing and foreign posts have
+   the same denial. A denial emits nothing and observes no descendants.
+   An ordinary delete or prefix delete never acquires cascade authority.
+   Refuse direct bypasses on participating parents, including replace
+   operations that would silently detach their dependents.
+2. A child declaration explicitly ties that row's lifetime to one parent.
+   Require an accepted relationship at both ends in the deployed plan.
+   Existing single-field `refers` keeps its refusal behavior and PW6924.
+   Use typed, immutable **full parent keys** in one source, with an index
+   for reverse lookup. An optional composite key is entirely present or
+   entirely absent. Only a publicly readable parent can gain a dependent
+   owned by a different user. A private parent can have same-owner
+   dependents only. This relation grants neither reads nor arbitrary
+   writes on the child. Never manufacture a child owner's handle.
+3. Each row has at most one lifecycle parent. Disjoint variants must
+   select at most one edge. Reject ambiguous paths, two active parents,
+   missing keys, cross-source links and cycles. Permit a self-relation
+   between posts because the **rows** form a forest. Validate new links
+   against the final staged graph, including forward references in initial
+   data. Reject reparenting and delete followed by reinsertion under
+   the same identity, even when the parent is unchanged.
+4. Restrict this first operation to one root per invocation. No dynamic
+   predicates on private children, arbitrary callbacks, queries, scheduled
+   commands or identity-transition callers. In particular, the previous
+   guest's existing [owner delete](../../runtime/pw-host/src/engine/table_owners.rs#L40-L62)
+   cannot start a cascade. The server alone walks the approved edges. A
+   child outside them survives. If an ordinary foreign key would break,
+   refuse the entire command. Never allow a private cross-owner reference
+   outside this policy to veto a public delete.
+
+### A post ID must still name the original post
+
+The feed passes a single `PostId` in routes, replies, likes and events.
+The pair (author, ID) alone permits two authors to use that ID. G1
+allocates a number but does not check the keys supplied to inserts.
+
+Require a unique binding from public ID to full key across all authors.
+For lifetime identities, use a fresh reservation bound to creation or
+retain a spent-key record after deletion. Enforce this in both adapters
+on every creation path, including put, seed and import. Reject forged
+IDs and collisions with legacy IDs before admitting data. Include the
+binding or spent-key change in the same commit as the row transition.
+An old delete must never select a replacement. Resolve this before
+porting any route that accepts a bare ID.
+
+## Feed relationships and bounds
+
+| Dependent | Lifetime parent | Effect of deleting the parent |
+| --- | --- | --- |
+| Reply | Its immediate parent post | Recursively remove replies, including replies by other authors. |
+| Like | The particular post liked | Remove every matching press. A like insert still writes only its direct targets. |
+| Reply notification | The reply itself | Remove the notice sent to the author of the post it answered. |
+| Like notification | The liked post | Remove the notice for each press on this post. |
+| Per-notification read mark, if split out | Its recipient's notification | Remove only that mark. Keep unrelated reader watermarks. |
+| Follow notification, follow, message or another copy of the image | None of these edges | Preserve it, even for the same recipient or image hash. |
+
+Keep [notification recipients](../../spikes/own-renderer/server/src/notifications.rs#L234-L269)
+and self-notification suppression unchanged. The recipient can see the
+actor. The public like count must reveal no identities. Verify the act,
+recipient and post together on every path, including seeds and imports.
+Allow at most one notice per distinct act. The act key supplies no
+second deletion path. Creation authority for notifications needs a
+separate decision before the port.
+
+A press stays until its post is removed. Reject an independent delete,
+prefix delete or replacement of a press. Otherwise removing presses
+would free capacity while their notices accumulated. Revisit this rule
+if the feed gains an unlike operation.
+
+Bound work by a declared finite number **P** of publicly observable posts
+and like presses in a top-level tree. Check capacity on admission of a
+new public item, including concurrent inserts. A like's contribution is
+its public count, independent of the liker's identity. Allow at most one
+notice per act and one mark per notice, enforced by unique source keys.
+Reserve their maximum cost even when neither exists. With the root counted,
+the public depth and public fan-out are each bounded by P − 1. A notice
+and its read mark can add two more levels. Count both public children
+and notices when walking a post, up to 2(P − 1) direct children.
+There are at most P − 1 acts, so traversal of the whole tree needs at
+most P + 2(P − 1) rows.
+
+Count every matching press. Traverse iteratively with checked arithmetic.
+Reject shapes that can disclose private occupancy through success, failure
+or counts. For a small fixture use P = 4. The example with p1 through p3
+needs at least six units. Measure real workloads before choosing a value
+for the port. A busy tree at capacity can no longer accept replies or
+likes. If that is unacceptable, revisit this bound before enabling G3.
+Never truncate a deletion or apply this limit to the legacy feed.
+
+For every other graph require checked depth, per-edge fan-out and total
+row limits, enforced on admission for every writer. For example, the
+indirect asset fixture below allows one child and one grandchild, depth
+two and three rows total. A deployment with no enforceable bound, or
+one that can refuse a public delete based on private occupancy, fails
+plan validation.
+
+## One plan, two checks
+
+The compiler owns the typed relationships. Include their key fields,
+variants, authority, limits and deletion rules in the versioned schema and
+the command contract. Changing any requires migration review, validation
+of existing rows and renewed approval of the affected plan. Do not let
+an older reader silently ignore new relationships.
+
+At build time start with actual operations reachable through the command
+and helpers. For each cascade root, follow parent-to-child edges to a
+fixed point over **table types**. Record the permitted edges and possible
+writes, including tables with no current matches. Use that same plan for
+effect checking, grants, invalidation dependencies and both adapters.
+The host independently checks the projection against the loaded imports,
+manifest, deployed schema and approved grants. Reject missing, extra or
+stale authority before acquiring a turn. A fallback upload lock cannot
+repair a bad plan.
+
+Extend [Manifest::work](../../runtime/pw-host/src/tables.rs#L1017-L1032)
+and the [server selection](../../spikes/own-renderer/server/src/main.rs#L2493-L2497)
+to include all possible indirect writes. Use `Work::Uploads` if any
+reachable write touches an asset table or direct upload work requires it.
+An insert into a non-asset child does not follow its parent links. All
+other commands keep `Work::Tables`. Refuse work outside the plan, even
+if the host holds the upload lock. Never upgrade a lock mid-command.
+
+## One transaction
+
+1. Memory takes its writer turn. PostgreSQL takes one pool place, the
+   session fence, the upload namespace when required, then the writer
+   turn, then begins the transaction. Keep [G10's order](ADR-0440-protected-feed-store.md#L2252-L2262).
+   Require serializable execution for every writer of participating
+   relationships, including inserts. Reject a weaker isolation setting.
+2. Traverse by indexed full parent keys within the command's staged view.
+   Validate each concrete edge and owner binding. Identify each row by
+   source, table and full primary key. Check for cycles and duplicate
+   parents before any deletion. Lock candidate keys in deterministic
+   table and key order on PostgreSQL, then recheck membership. Refuse the
+   whole command for a forbidden edge, unexpected duplicate or limit
+   violation. Protect against concurrent new children with serializable
+   execution and
+   [deferred NO ACTION constraints](https://www.postgresql.org/docs/18/ddl-constraints.html#DDL-CONSTRAINTS-FK).
+   Locking existing rows alone misses a new reply.
+3. Stage child-first deletes through the adapter. Do not install database
+   cascades. Require each expected row to be deleted exactly once.
+   Validate surviving references at preparation. For each touched key
+   compare the original row to its final state. Count every asset field
+   separately by declaration and immutable generation. Two fields can
+   remove two uses. A surviving copy keeps that generation live. At zero,
+   retire it and record one cleanup target for that generation.
+4. Commit rows, asset changes, cleanup intent, the interaction receipt
+   and outbox together on PostgreSQL. Recheck the session fence before
+   commit. Return only the selected ID and emit one `Deleted(post)`.
+   Cover indirect readers through the existing broad invalidation or
+   equivalent planned invalidations. Never expose a child key, private
+   recipient, count or affected-table list. A new query that can miss
+   the invalidation must fail plan review.
+5. Memory publishes rows and the asset patch under the writer turn.
+   Preserve the [materializer failure rule](../../spikes/own-renderer/server/src/tables.rs#L754-L773).
+   If publication preceded a failed materializer commit, close the
+   database and report an unknown outcome. Visible rows cannot be undone.
+6. Collect only after known commit. PostgreSQL keeps the same connection
+   and namespace lock to recheck the pending job, generation tombstone
+   and zero references. A failed collection leaves the durable job
+   pending. Memory uses its registry's existing collection path. Neither
+   may retarget cleanup when identical bytes return.
+
+## Refusal and recovery
+
+A definite pre-commit failure discards the whole attempt. A retry after
+a definite abort starts again with fresh authorization and a fresh plan
+check. Never retry a suffix. Compiled browser commands retain their
+existing interaction policy.
+
+On lost acknowledgment release the old staging and locks. Recheck
+delivery authority before returning any recorded answer. Match the
+durable receipt to the deployment, principal, interaction and exact
+request. Authenticate the current actor for receipt access. Do not
+rerun the original ownership predicate on an already deleted row.
+A replayable logical answer and evidence for one physical
+attempt serve different purposes. Require a server-issued attempt ID in
+the durable receipt for cascade commands, including pure deletes.
+[Today's upload marker](../../spikes/own-renderer/server/src/uploads/generic.rs#L340-L367)
+only covers held claims. Verify the exact attempt under fresh exclusion
+before settling its resources. Missing, expired or mismatched evidence
+leaves that attempt unknown. Never infer rollback, repeat a delete or
+collect bytes from the absence of a receipt. Recovery of committed
+cleanup uses the durable generation record.
+
+## Acceptance cases for both adapters
+
+| Fixture or interference | Required result |
+| --- | --- |
+| Grace deletes p2 with an unrelated sibling by Ada and a copy of p3's image on p1 | p2 and p3 disappear. The sibling, p1, its likes and its image survive. |
+| Alice receives a like and reply on the target, another like elsewhere and a follow | [Four unread become two](../../spikes/own-renderer/server/src/tests/notifications.rs#L125-L146). The other like and follow survive. |
+| A non-asset root reaches an asset through a non-asset child | Acquire upload work before the turn even with no matching rows. An unrelated table-only delete takes no namespace lock. |
+| Two active paths to one child, a cycle, forged key, old guest handle or omitted plan edge | Refuse the declaration, admission or transaction before a delete can publish. A valid self-table reply chain succeeds. |
+| A second author supplies p2, or Grace recreates it after deletion | Refuse both writes, including through seed or put. A stale request cannot delete another post. |
+| P = 4 with a root and three self-likes versus three likes from others with three notices and three marks | Both accept deletion at capacity and reject a fifth public item before deletion. The second fixture visits ten rows. |
+| A standalone delete or replacement targets a press | Refuse it. The press cannot leave a notice behind or free a slot. |
+| Two fields hold the last two uses of one generation | Two decrements, one retirement, one cleanup. Delayed collection leaves a new generation of the same hash intact. |
+| A concurrent host adds a reply, or a failure follows the first staged delete | Only serial outcomes or a whole refusal. No orphan, partial retirement, spurious event or new cleanup on rollback. |
+| Commit lands and acknowledgment is lost with the same authorized actor and exact receipt | Recover the original success after the post is gone. No second delete or event. |
+| Commit lands and the reply is lost, then the actor is revoked | No private response after revocation. Only a matching authorized receipt can confirm the attempt. No second event. |
+
+Build the first fixtures through the compiler, run them on both adapters
+and compare committed rows and reference counts with an independent
+recount. Force lock waits and delivery loss explicitly. A model can
+supply schedules. It cannot establish that a compiled command followed
+them. The feed port still needs browser, multi-host and workload evidence.
