@@ -4,7 +4,8 @@ again at once, waits.
 
 Each mutant undoes one part: the wait, its doubling, its bound, the half of
 it that is chance, how long a document goes on before it counts as recovered,
-what the entry holds, and what a waiting page does: asks nothing, and is let
+what the entry holds, and what a waiting page does: hears its host still,
+asks one that has nothing for it less and less, lets a press end, and is let
 go where the reader leaves it.
 
 Each must fail `e2e/reload-paced.spec.mjs` in Chromium, against the staged
@@ -31,19 +32,19 @@ MUTANTS = [
     (
         "the first reload waits",
         RUNTIME,
-        "  return Date.now() - at < 10_000 ? before + 1 : 0;\n",
-        "  return Date.now() - at < 10_000 ? before + 1 : 1;\n",
+        "  return since >= 0 && since < 10_000 ? before + 1 : 0;\n",
+        "  return since >= 0 && since < 10_000 ? before + 1 : 1;\n",
     ),
     (
         "each waits as long as the last",
         RUNTIME,
-        "  return Date.now() - at < 10_000 ? before + 1 : 0;\n",
-        "  return Date.now() - at < 10_000 ? 1 : 0;\n",
+        "  return since >= 0 && since < 10_000 ? before + 1 : 0;\n",
+        "  return since >= 0 && since < 10_000 ? 1 : 0;\n",
     ),
     (
         "a page that went on is told from none",
         RUNTIME,
-        "  return Date.now() - at < 10_000 ? before + 1 : 0;\n",
+        "  return since >= 0 && since < 10_000 ? before + 1 : 0;\n",
         "  return at ? before + 1 : 0;\n",
     ),
     ("a wait has no bound", RUNTIME, "Math.min(60_000, 500 * 2 ** times)", "(500 * 2 ** times)"),
@@ -54,12 +55,59 @@ MUTANTS = [
         "    history.replaceState({ ...history.state, again: [Date.now(), times] }, \"\");\n",
         "",
     ),
-    ("a page that waits asks on", RUNTIME, "      if (reloading) return;\n", ""),
+    (
+        "a page that waits hears no more",
+        RUNTIME,
+        "      if (toldToReload) throw new Error(\"told to read the page again\");\n",
+        "      if (reloading) return;\n",
+    ),
+    (
+        "a host with nothing for the page is asked as fast as it answers",
+        RUNTIME,
+        "      if (toldToReload) throw new Error(\"told to read the page again\");\n",
+        "",
+    ),
     (
         "a page the reader is leaving is read again",
         RUNTIME,
-        "  if (navigating) {\n    setTimeout(recoverNow, 1000, times);\n    return;\n  }\n",
+        "  if (navigating || window.__pwUnloading) {\n",
+        "  if (window.__pwUnloading) {\n",
+    ),
+    (
+        "a page the browser unloads is read again",
+        RUNTIME,
+        "  if (navigating || window.__pwUnloading) {\n",
+        "  if (navigating) {\n",
+    ),
+    (
+        "a reload that cannot be made is not tried again",
+        RUNTIME,
+        "    setTimeout(recoverNow, 1000, times);\n    return;\n",
+        "    return;\n",
+    ),
+    (
+        "a press under way is cut off",
+        RUNTIME,
+        "  await pressesAnswered();\n",
         "",
+    ),
+    (
+        "what else the entry holds is lost",
+        RUNTIME,
+        "    history.replaceState({ ...history.state, again: [Date.now(), times] }, \"\");\n",
+        "    history.replaceState({ again: [Date.now(), times] }, \"\");\n",
+    ),
+    (
+        "a page has recovered as soon as it is shown",
+        RUNTIME,
+        "  return since >= 0 && since < 10_000 ? before + 1 : 0;\n",
+        "  return since >= 0 && since < 1 ? before + 1 : 0;\n",
+    ),
+    (
+        "a clock set back is a reload just made",
+        RUNTIME,
+        "  return since >= 0 && since < 10_000 ? before + 1 : 0;\n",
+        "  return since < 10_000 ? before + 1 : 0;\n",
     ),
     (
         "a second reason waits again",

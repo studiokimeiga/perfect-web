@@ -3503,5 +3503,5 @@ A page read again to recover, and told to again within ten seconds, waits:
 about a second, then twice the last, to a minute, half of it by chance. The
 first is still made at once. A host that answered every document with `reload`
 had been asked for 438 in three seconds by one page.
-- How many have been is in the page's history entry, and a page that waits
-  asks its host nothing more and can be left.
+- How many have been is in the page's history entry. A page that waits hears
+  its host still, lets a press be answered first, and can be left.

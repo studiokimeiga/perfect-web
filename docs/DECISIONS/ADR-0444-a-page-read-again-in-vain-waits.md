@@ -31,13 +31,20 @@ recovery, which were made at once however often they came.
    not come back together.
 4. **How many have been, and when, is in the page's history entry**: it
    belongs to one place in one tab, and holds nothing of the reader's.
-5. **A page that waits asks its host nothing more.** Its subscription ends as
-   the reload is decided. What it was told until then it shows, and it can be
-   typed in, pressed and left. A page left meanwhile is not read again, and one
-   whose next page is on its way in its layout waits for that.
+5. **What is under way ends first**, the first time too. A press is answered,
+   so that its reader is told; and a page whose next page is on its way waits
+   for that, trying again each second in case it is stopped.
+6. **A page is a page until it is replaced.** While it waits it hears its host
+   and shows what it can, as any page does. A host that answered `reload` has
+   nothing for this document, so it is asked again as one that fails is: after
+   a quarter of a second, then twice the last, to five seconds.
 
 ## Why not
 
+- **End the subscription as the reload is decided.** It was this decision's
+  first form. An independent review found that where the reload is then not
+  made, as after a link to a file that the browser downloads, the page heard
+  nothing for good, which it did not do before.
 - **Give up after some number.** A host that is back after ten minutes would
   leave each page as it was, looking current and hearing nothing.
 - **Bound it on the host.** The host that causes it is the one that fails, or
@@ -50,23 +57,30 @@ recovery, which were made at once however often they came.
 
 ## Limits
 
-- **The reader is not told.** A page that waits looks as it did, and what
-  others change does not reach it until it is read again.
+- **The reader is not told.** A page that waits looks as it did. A change it
+  cannot apply is not in what it shows, nor is anything from a host that has
+  forgotten it, a press of its own among them, until it is read again.
+- A page that the browser said was unloading, and was not, is not read again:
+  the browser does not say that it stayed. It hears its host, as before.
+- A press that is never answered is waited for without end.
 - A page that fails each time after more than ten seconds is read again at once
   each time.
 - A reload that the host redirects elsewhere begins its count again.
-- A press, or a navigation in place that fails, keeps its own rule.
+- A press of a refused handler, or a navigation in place that fails, keeps its
+  own rule.
 - What is typed in a page is lost as it is read again, as before. ADR-0443,
   not yet accepted, is about that.
 
 ## Acceptance
 
-- **`e2e/reload-paced.spec.mjs`**, eight tests in three engines on a clock of
+- **`e2e/reload-paced.spec.mjs`**, eleven tests in three engines on a clock of
   their own: the first at once and each wait to the millisecond, its share of
-  chance, two reasons at once, no request while waiting, ten seconds that count
-  as recovered, a change that cannot be applied, a page left while waiting, and
-  one whose next page is on its way. Before the change one page was read 138
-  times where the first test expects two.
-- **`scripts/reload_paced_mutations.py`**, ten mutants, each killed.
+  chance, two reasons at once, ten seconds that count as recovered and one
+  millisecond less that does not, a clock set back, a change that cannot be
+  applied, how often a host with nothing to say is asked, a reload that cannot
+  be made, a press under way, a page left while waiting, and one whose next
+  page is on its way. Before the change one page was read 138 times where the
+  first test expects two.
+- **`scripts/reload_paced_mutations.py`**, seventeen mutants, each killed.
 
 `just e14-reload-paced` records both.

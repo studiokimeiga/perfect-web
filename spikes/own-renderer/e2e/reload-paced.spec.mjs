@@ -41,12 +41,17 @@ async function document(page, told, n) {
   await expect.poll(() => told.asked).toBeGreaterThan(0);
 }
 
+/** The page told to reload, as by a frame of its host's. */
+const reload = (page) => page.evaluate((frame) => window.__pwTestApply(frame), JSON.parse(RELOAD).frames[0]);
+
+/** What a page would have asked for by now, had it, is asked for. */
+const answered = (page) => page.evaluate(() => fetch("/pw-handlers").then((r) => r.text()));
+
 /** That nothing is read again in `ms`, but for its last millisecond. */
 async function waits(page, told, ms) {
   const { documents } = told;
   await page.clock.runFor(ms - 1);
-  // What a reload would have asked for by now, had it been made.
-  await page.evaluate(() => fetch("/pw-handlers").then((r) => r.text()));
+  await answered(page);
   expect(told.documents).toBe(documents);
   await page.clock.runFor(1);
   await expect.poll(() => told.documents).toBe(documents + 1);
@@ -67,18 +72,29 @@ test("a wait is as much as twice as long, by chance", async ({ page }) => {
   const told = await toldToReload(page, 1);
   await page.goto("/cart");
   await document(page, told, 2);
+  await page.evaluate(() => history.replaceState({ ...history.state, other: "kept" }, ""));
   await waits(page, told, 1000);
   await document(page, told, 3);
+  // What else its history entry holds, as the place it was scrolled to.
+  expect(await page.evaluate(() => history.state.other)).toBe("kept");
   await waits(page, told, 2000);
 });
 
-test("a page that waits asks its host nothing more", async ({ page }) => {
-  const told = await toldToReload(page);
+test("a page that waits asks a host that has nothing for it less and less", async ({ page }) => {
+  const told = await toldToReload(page, 7);
   await page.goto("/cart");
+  // Four seconds, by this chance.
   await document(page, told, 2);
-  await page.clock.runFor(400);
-  await page.evaluate(() => fetch("/pw-handlers").then((r) => r.text()));
-  expect(told.asked).toBe(1);
+  for (const [i, ms] of [250, 500, 1000, 2000].entries()) {
+    expect(told.asked).toBe(1 + i);
+    await page.clock.runFor(ms - 1);
+    await answered(page);
+    expect(told.asked).toBe(1 + i);
+    await page.clock.runFor(1);
+    await expect.poll(() => told.asked).toBe(2 + i);
+    await answered(page);
+  }
+  expect(told.documents).toBe(2);
 });
 
 test("a page that went on for ten seconds is read again at once", async ({ page }) => {
@@ -88,8 +104,66 @@ test("a page that went on for ten seconds is read again at once", async ({ page 
   await document(page, told, 2);
   await page.clock.runFor(10_000);
   expect(told.documents).toBe(2);
-  await page.evaluate((frame) => window.__pwTestApply(frame), JSON.parse(RELOAD).frames[0]);
-  await expect.poll(() => told.documents).toBe(3);
+  await reload(page);
+  await document(page, told, 3);
+  // And one that went on for less waits.
+  await page.clock.runFor(9999);
+  await reload(page);
+  await waits(page, told, 500);
+});
+
+test("a page whose reload cannot be made goes on hearing its host, and is read again when it can", async ({ page }) => {
+  const told = await toldToReload(page);
+  await page.goto("/cart");
+  await document(page, told, 2);
+  // The browser says that the page unloads, and it does not, as at a link
+  // to a file that it downloads.
+  await page.evaluate(() => dispatchEvent(new Event("beforeunload")));
+  const { asked } = told;
+  for (let i = 0; i < 20; i++) {
+    await page.clock.runFor(1000);
+    await answered(page);
+  }
+  expect(told.documents).toBe(2);
+  expect(told.asked).toBeGreaterThan(asked + 3);
+  await page.evaluate(() => dispatchEvent(new PageTransitionEvent("pageshow")));
+  await page.clock.runFor(1000);
+  await document(page, told, 3);
+});
+
+test("a press under way is answered before its page is read again", async ({ page }) => {
+  const told = await toldToReload(page);
+  await page.goto("/stores/47");
+  await document(page, told, 2);
+  told.last = 0;
+  let send;
+  const held = new Promise((resolve) => (send = resolve));
+  let pressed = false;
+  await page.route("**/command/**", async (route) => {
+    pressed = true;
+    await held;
+    await route.fallback();
+  });
+  await page.getByRole("button", { name: "Add Espresso" }).click();
+  await expect.poll(() => pressed).toBe(true);
+  await page.clock.runFor(5000);
+  await answered(page);
+  expect(told.documents).toBe(2);
+  const done = page.waitForResponse("**/command/**");
+  send();
+  expect((await done).ok()).toBe(true);
+  await document(page, told, 3);
+  await expect(page.locator("#cart-lines li")).toHaveCount(1);
+});
+
+test("a clock set back is no reload just made", async ({ page }) => {
+  const told = await toldToReload(page);
+  told.last = 0;
+  await page.goto("/cart");
+  await document(page, told, 1);
+  await page.evaluate(() => history.replaceState({ again: [Date.now() + 3_600_000, 6] }, ""));
+  await reload(page);
+  await document(page, told, 2);
 });
 
 test("two reasons at once are one reload", async ({ page }) => {
@@ -139,7 +213,7 @@ test("a page left while it waits is not read again", async ({ page }) => {
   await page.goto("/");
   await document(page, told, 3);
   await page.clock.runFor(60_000);
-  await page.evaluate(() => fetch("/pw-handlers").then((r) => r.text()));
+  await answered(page);
   expect(told.documents).toBe(3);
 });
 
@@ -157,14 +231,14 @@ test("a page whose next page is on its way in its layout waits for that", async 
   await page.evaluate(() => (window.__kept = true));
   await page.locator("#header-cart").click();
   await page.clock.runFor(5000);
-  await page.evaluate(() => fetch("/pw-handlers").then((r) => r.text()));
+  await answered(page);
   expect(told.documents).toBe(2);
   send();
   await expect(page).toHaveURL(/\/cart$/);
   await page.waitForFunction(() => document.documentElement.dataset.pwReady === "1");
   // The page left had one more wait to end, and is let go.
   await page.clock.runFor(60_000);
-  await page.evaluate(() => fetch("/pw-handlers").then((r) => r.text()));
+  await answered(page);
   expect(await page.evaluate(() => window.__kept)).toBe(true);
   expect(told.documents).toBe(2);
 });

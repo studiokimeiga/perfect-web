@@ -4879,14 +4879,18 @@ function recover() {
  * history entry's to hold, as the reload is of its page. */
 function timesInVain() {
   const [at, before] = history.state?.again ?? [0, 0];
-  return Date.now() - at < 10_000 ? before + 1 : 0;
+  const since = Date.now() - at;
+  // Less than none is a clock set back, which says nothing.
+  return since >= 0 && since < 10_000 ? before + 1 : 0;
 }
 
-/** This page read again now, and that it was, kept for the next. */
-function recoverNow(times) {
+/** This page read again now, and that it was, kept for the next. What is
+ * under way ends first: a press, whose answer its reader waits for; and the
+ * next page, on its way, which ends this one, or is stopped. */
+async function recoverNow(times) {
+  await pressesAnswered();
   if (life.signal.aborted) return;
-  // The next page is on its way, and ends this one, or is stopped.
-  if (navigating) {
+  if (navigating || window.__pwUnloading) {
     setTimeout(recoverNow, 1000, times);
     return;
   }
@@ -4895,8 +4899,17 @@ function recoverNow(times) {
   } catch {
     // It is read again all the same, and counts from none.
   }
-  showAgain();
+  location.reload();
 }
+
+/** No press is under way: each made, and each made meanwhile, is answered. */
+async function pressesAnswered() {
+  while (pressing.size > 0) await Promise.allSettled([...pressing]);
+}
+
+/** Whether the host said, in what it last answered, to read this page again:
+ * it has nothing more for this document. */
+let toldToReload = false;
 
 /** When the latest press's handler started (ADR-0152): the next press's
  * starts after it, so presses run in the order they were made. */
@@ -5795,7 +5808,10 @@ function applyFrame(frame) {
       // item 3). Applying later frames to this document would be exactly
       // "try anyway"; a fresh document comes with a fresh queue. Once, so a
       // second reload frame in the same batch does not queue a second one.
-      if (frame.recovery?.recovery === "reload") recover();
+      if (frame.recovery?.recovery === "reload") {
+        toldToReload = true;
+        recover();
+      }
       return;
 
     default:
@@ -5971,10 +5987,12 @@ async function subscribe() {
   let failures = 0;
   for (;;) {
     try {
+      toldToReload = false;
       if (transport === "stream") await streamOnce();
       else await pollOnce();
-      // A page to be read again has nothing more to hear (ADR-0444).
-      if (reloading) return;
+      // The page is here until it is read again (ADR-0444), and asks a host
+      // that has nothing for it as it does one that fails: less and less.
+      if (toldToReload) throw new Error("told to read the page again");
       failures = 0;
     } catch {
       if (leaving || life.signal.aborted) return;
