@@ -282,3 +282,28 @@ with lifecycle scripts disabled and the unchanged Node audit passed
 CI, normal bootstrap, baseline builds/contract, affected recipes and
 browser gates remain pending. Standalone benchmark sandbox offline
 installation and vendor rebuilds are not proven by this check.
+
+## Marko dependency update, 2026-12-23
+
+The [master audit](https://github.com/studiokimeiga/perfect-web/actions/runs/51472618964/job/159065436625)
+reported six advisories for domutils 3.2.2 in both Marko test applications.
+The existing `@marko/run` 0.11.8 range accepts `@marko/vite` 6.1.15.
+That plugin accepts the pinned Vite 8 and Marko compiler 5 and selects
+htmlparser2 12.0.0, which accepts domutils 4.1.2. Updating the workspace
+lock keeps the parser and its DOM libraries on compatible major versions.
+The audit script, four existing exceptions and direct dependencies are unchanged.
+
+The installed packages and npm metadata give these licenses for the updated
+dependency chain. The lock records the optional native parser bindings.
+
+- MIT covers `@marko/vite` 6.1.15, `@chialab/estransform` 0.20.1,
+  `oxc-parser` and `@oxc-project/types` 0.164.0, `htmljs-parser` 5.23.0,
+  `htmlparser2` 12.0.0, `dom-serializer` 3.2.0, `resolve-sync` 1.3.0
+  and `resolve.exports` 2.0.4.
+- BSD-2-Clause covers `domutils` 4.1.2, `domhandler` 6.0.1,
+  `domelementtype` 3.0.0 and `entities` 8.1.0 and 9.0.0.
+
+The legacy Store conversion in `spikes/pw-to-marko/run.sh` stops before
+the Marko build. On the base commit and this branch, `pw emit-marko`
+skips all six layout-composed Store pages. The static, counter and streamed
+routes can be built and tested separately.
