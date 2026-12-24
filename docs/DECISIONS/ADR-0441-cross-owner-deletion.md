@@ -319,3 +319,29 @@ rollback and publication. Return only a prepared transaction and the
 selected ID to the trusted caller. The caller can publish or discard
 the transaction and cannot add writes. An error drops it. Server
 session fencing and recovery of command receipts remain separate work.
+
+## PostgreSQL session and acknowledgement (2026-12-23)
+
+Require the live account fence for every PostgreSQL subtree operation.
+Use the same session lock, namespace, writer turn and final session check
+as ordinary commands. Match the selected owner to the account before
+acquiring the turn. The trusted host supplies the session hash, lifetime
+policy, interaction, retention window and immutable deployment identity.
+
+Keep a distinct interaction key for this operation, scoped to the session,
+component and logical interaction. Bind the canonical request to the
+deployment, approved artifact, upload declarations, immutable account
+including its epoch, and selected ID. Use domain-separated digests so the
+record contains neither cookies nor profile data. Admit the build and
+session again before delivering an unexpired answer. Never ask whether
+the deleted row still exists on this path.
+
+Generate a fresh [random UUID](https://www.postgresql.org/docs/18/functions-uuid.html)
+on the command connection for each new physical attempt, including
+deletes with no assets. Keep the selected ID and attempt together in
+the durable answer. The trusted caller can publish only with that exact
+receipt. For an unknown commit, inspect the original raw record under
+fresh exclusion and check its timestamp and attempt as well as the
+logical request. This inspection cannot issue a new delete. Absence
+or a mismatch cannot confirm the old attempt. Leave cleanup to the
+durable generation machinery. Keep the ordinary server loader closed.

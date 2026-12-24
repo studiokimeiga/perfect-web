@@ -1841,7 +1841,7 @@ fn rewritten_actual_receipt_refuses(case: &str) {
     refused_in(
         &format!("a receipt's {case} rewritten"),
         outcome,
-        "the exact upload interaction record was not kept",
+        "the exact interaction record was not kept",
     );
     assert_eq!(s.texts("SELECT count(*)::text FROM pw_interactions"), ["0"]);
     assert_eq!(
@@ -2655,8 +2655,297 @@ mod cascade {
 
 mod lifetime {
     use super::*;
-    use pw_table_postgres::{Command as Tx, PgTables as Db, Prepared as Removal};
+    use pw_table_postgres::{
+        Command as Tx, PgTables as Db, PreparedSubtree as Removal, SubtreeDelivery,
+        SubtreePreparation,
+    };
     include!("../../pw-table-memory/tests/support/lifetime.rs");
+
+    fn delivery<'a>(fence: pw_table_postgres::Fence, interaction: &'a str) -> SubtreeDelivery<'a> {
+        SubtreeDelivery {
+            fence,
+            deployment: "release-1",
+            interaction,
+            now_ms: 1000,
+            since_ms: 0,
+        }
+    }
+
+    fn prepared(result: SubtreePreparation) -> Removal {
+        match result {
+            SubtreePreparation::Prepared(p) => *p,
+            SubtreePreparation::Replayed(_) => panic!("expected a new attempt"),
+        }
+    }
+
+    fn request_for<T>(
+        program: &Program,
+        wire: &str,
+        id: i64,
+        run: impl FnOnce(&pw_host::engine::Subtree<'_>) -> T,
+    ) -> T {
+        with_request(program, wire, "Remove", as_user("ada"), true, id, run)
+    }
+
+    // The shared contract exercises independent invocations, including a
+    // fresh request for a root deleted by a previous interaction.
+    fn prepare_deletion(
+        db: &Db,
+        request: &pw_host::engine::Subtree<'_>,
+    ) -> Result<(Removal, Vec<Val>), String> {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let user = match request.caller {
+            Caller::User(user) => user.as_str(),
+            _ => "ada",
+        };
+        let fence = account(user, 1);
+        sign_in(db, &fence);
+        let interaction = format!("fixture-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+        let change = prepared(
+            db.prepare_subtree(request, delivery(fence, &interaction))
+                .map_err(|e| format!("{e:?}"))?,
+        );
+        let id = change.selected_id();
+        Ok((change, vec![Val::S64(id)]))
+    }
+
+    fn account(user: &str, epoch: u8) -> pw_table_postgres::Fence {
+        let lives = std::time::Duration::from_secs(3600);
+        pw_table_postgres::Fence {
+            hash: vec![if user == "grace" { 2 } else { 1 }; 32],
+            lifetimes: pw_table_postgres::Lifetimes {
+                idle: lives,
+                absolute: lives,
+            },
+            expected: Some(pw_table_postgres::Session {
+                user: user.into(),
+                issuer: "test".into(),
+                name: user.into(),
+                handle: format!("@{user}"),
+                epoch: [epoch; 16],
+            }),
+        }
+    }
+
+    fn sign_in(db: &Db, fence: &pw_table_postgres::Fence) {
+        db.open_session(&fence.hash, fence.expected.as_ref().assert_ok("account"))
+            .assert_ok("sign in");
+    }
+
+    #[test]
+    fn lifetime_subtree_replay_binds_the_session_build_and_request_but_not_a_losing_attempt() {
+        let Some(url) = common::database() else {
+            return;
+        };
+        let s = common::Scratch::new(&url, "lifetime_replay");
+        let p = lifetime_program();
+        let wire = deletion_wire();
+        let open = || {
+            Db::open_for_lifetime_tables(
+                &s.url,
+                s.schema(),
+                p.tables.clone(),
+                Options::default(),
+                None,
+            )
+            .assert_ok("host")
+        };
+        let db = open();
+        db.seed_once(&[(ROOT, row("ada", -1)), (ROOT, row("ada", -2))])
+            .assert_ok("posts");
+        let fence = account("ada", 1);
+        sign_in(&db, &fence);
+        let context = || delivery(fence.clone(), "press");
+        let revoke = || db.close_session(&fence.hash).assert_ok("sign out");
+        let read = |id| {
+            db.read("pw:tables/roots#get", &[json!("ada"), json!(id)])
+                .assert_ok("root")
+        };
+        let fresh = open();
+        request_for(&p, &wire, -1, |request| {
+            let mut anonymous = context();
+            anonymous.fence.expected = None;
+            must_refuse(db.prepare_subtree(request, anonymous), "account session");
+            let wrong = account("grace", 1);
+            sign_in(&db, &wrong);
+            must_refuse(
+                db.prepare_subtree(request, delivery(wrong, "press")),
+                "differs from its session",
+            );
+            let first = prepared(db.prepare_subtree(request, context()).assert_ok("first"));
+            let abandoned = first.attempt();
+            drop(first);
+            assert_eq!(db.confirm_subtree(request, context(), &abandoned), Ok(None));
+            assert_eq!(read(-1), row("ada", -1));
+            let second = prepared(db.prepare_subtree(request, context()).assert_ok("retry"));
+            let kept = second.attempt();
+            assert!(kept != abandoned);
+            second.publish().assert_ok("delete committed");
+            assert!(read(-1).is_null());
+            assert_eq!(
+                fresh.confirm_subtree(request, context(), &abandoned),
+                Ok(None)
+            );
+            assert_eq!(
+                fresh.confirm_subtree(request, context(), &kept),
+                Ok(Some(-1))
+            );
+            assert!(matches!(
+                fresh.prepare_subtree(request, context()),
+                Ok(SubtreePreparation::Replayed(-1))
+            ));
+            assert_eq!(s.texts("SELECT count(*)::text FROM pw_interactions"), ["1"]);
+            request_for(&p, &wire, -2, |other| {
+                must_refuse(fresh.prepare_subtree(other, context()), "another request");
+                assert_eq!(fresh.confirm_subtree(other, context(), &kept), Ok(None));
+            });
+            assert_eq!(read(-2), row("ada", -2));
+            let mut changed = context();
+            changed.deployment = "release-2";
+            must_refuse(fresh.prepare_subtree(request, changed), "another request");
+            assert_eq!(
+                fresh.confirm_subtree(request, delivery(fence.clone(), "other"), &kept),
+                Ok(None)
+            );
+            let mut expired = context();
+            expired.now_ms = 2000;
+            expired.since_ms = 1001;
+            assert_eq!(fresh.confirm_subtree(request, expired, &kept), Ok(None));
+            revoke();
+            must_refuse(
+                fresh.prepare_subtree(request, context()),
+                "session the command acts for changed",
+            );
+            let renewed = account("ada", 2);
+            sign_in(&db, &renewed);
+            must_refuse(
+                fresh.prepare_subtree(request, context()),
+                "session the command acts for changed",
+            );
+            must_refuse(
+                fresh.prepare_subtree(request, delivery(renewed.clone(), "press")),
+                "another request",
+            );
+            assert_eq!(
+                fresh.confirm_subtree(request, delivery(renewed, "press"), &kept),
+                Ok(None)
+            );
+            revoke();
+            sign_in(&db, &fence);
+            s.sql("UPDATE pw_interactions SET answer='not a receipt'")
+                .assert_ok("bad receipt");
+            assert_eq!(fresh.confirm_subtree(request, context(), &kept), Ok(None));
+            must_refuse(
+                fresh.prepare_subtree(request, context()),
+                "invalid subtree receipt",
+            );
+            s.sql("DELETE FROM pw_interactions").assert_ok("prune");
+            assert_eq!(fresh.confirm_subtree(request, context(), &kept), Ok(None));
+        });
+        assert_eq!(read(-2), row("ada", -2));
+    }
+
+    #[test]
+    fn lifetime_subtree_expiry_after_prepare_undoes_the_delete_and_receipt() {
+        let Some(url) = common::database() else {
+            return;
+        };
+        let s = common::Scratch::new(&url, "lifetime_expiry");
+        let p = lifetime_program();
+        let wire = deletion_wire();
+        let db = Db::open_for_lifetime_tables(
+            &s.url,
+            s.schema(),
+            p.tables.clone(),
+            Options::default(),
+            None,
+        )
+        .assert_ok("adapter");
+        db.seed_once(&[(ROOT, row("ada", -1)), (REPLY, reply(-2, "ada", -1))])
+            .assert_ok("tree");
+        request_for(&p, &wire, -1, |r| {
+            let mut fence = account("ada", 1);
+            fence.lifetimes.idle = std::time::Duration::from_millis(1500);
+            sign_in(&db, &fence);
+            let change = prepared(
+                db.prepare_subtree(r, delivery(fence, "expiring"))
+                    .assert_ok("live"),
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1700));
+            must_refuse(change.publish(), "session the command acts for changed");
+        });
+        assert_eq!(s.texts("SELECT count(*)::text FROM pw_interactions"), ["0"]);
+        assert_eq!(s.texts(r#"SELECT count(*)::text FROM "Roots""#), ["1"]);
+        assert_eq!(s.texts(r#"SELECT count(*)::text FROM "Replies""#), ["1"]);
+    }
+
+    #[test]
+    fn lifetime_subtree_without_assets_refuses_a_deferred_receipt_rewrite() {
+        let Some(url) = common::database() else {
+            return;
+        };
+        let s = common::Scratch::new(&url, "lifetime_tamper");
+        let p = lifetime_program();
+        let wire = deletion_wire();
+        let db = Db::open_for_lifetime_tables(
+            &s.url,
+            s.schema(),
+            p.tables.clone(),
+            Options::default(),
+            None,
+        )
+        .assert_ok("adapter");
+        db.seed_once(&[(ROOT, row("ada", -1))]).assert_ok("post");
+        s.sql(&format!(
+            r#"
+            CREATE FUNCTION alter_attempt() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+              UPDATE "{}".pw_interactions SET at_ms = at_ms + 1 WHERE key = NEW.key;
+              RETURN NULL;
+            END $$;
+            CREATE CONSTRAINT TRIGGER alter_attempt AFTER INSERT ON pw_interactions
+            DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION alter_attempt();
+        "#,
+            s.schema
+        ))
+        .assert_ok("change at commit");
+        let (change, _) =
+            invocation(&p, &db, &wire, "Remove", as_user("ada"), true, -1).assert_ok("prepare");
+        must_refuse(change.publish(), "exact interaction record was not kept");
+        assert_eq!(s.texts("SELECT count(*)::text FROM pw_interactions"), ["0"]);
+        assert_eq!(s.texts(r#"SELECT count(*)::text FROM "Roots""#), ["1"]);
+    }
+
+    #[test]
+    fn lifetime_subtree_after_logout_keeps_the_original_root() {
+        let Some(url) = common::database() else {
+            return;
+        };
+        let s = common::Scratch::new(&url, "lifetime_logout");
+        let p = lifetime_program();
+        let wire = deletion_wire();
+        let db = Db::open_for_lifetime_tables(
+            &s.url,
+            s.schema(),
+            p.tables.clone(),
+            Options::default(),
+            None,
+        )
+        .assert_ok("adapter");
+        db.seed_once(&[(ROOT, row("ada", -1))]).assert_ok("post");
+        let fence = account("ada", 1);
+        sign_in(&db, &fence);
+        db.close_session(&fence.hash).assert_ok("logout");
+        let result = request_for(&p, &wire, -1, |r| {
+            db.prepare_subtree(r, delivery(fence, "logout"))
+        });
+        must_refuse(result, "session the command acts for changed");
+        assert_eq!(
+            db.read("pw:tables/roots#get", &[json!("ada"), json!(-1)])
+                .assert_ok("still held"),
+            row("ada", -1)
+        );
+    }
 
     #[test]
     fn lifetime_subtree_missing_final_delete_rolls_back_children() {
@@ -2752,7 +3041,7 @@ mod lifetime {
         drop(image_removal(&p, &db, &wire, one, false));
         assert_eq!(counts(), ["2"]);
         image_removal(&p, &db, &wire, one, false)
-            .publish_with(record("first"))
+            .publish()
             .assert_ok("one left");
         assert_eq!(counts(), ["1"]);
         assert_eq!(
@@ -2760,9 +3049,17 @@ mod lifetime {
                 .assert_ok("kept"),
             Some((candidate('b'), b"abc".to_vec()))
         );
-        let last = image_removal(&p, &db, &wire, two, true);
+        let fence = account("ada", 1);
+        let last = request_for(&p, &wire, two, |r| {
+            prepared(
+                db.prepare_subtree(r, delivery(fence.clone(), "last"))
+                    .assert_ok("last deletion"),
+            )
+        });
+        assert!(last.asset_plans().assert_ok("asset plan")[0].collect);
+        let attempt = last.attempt();
         proxy.armed.store(true, Ordering::SeqCst);
-        let outcome = last.publish_with(record("last"));
+        let outcome = last.publish();
         assert!(
             matches!(outcome, Err(pw_table_postgres::Error::OutcomeUnknown(_))),
             "{outcome:?}"
@@ -2781,10 +3078,21 @@ mod lifetime {
         assert_eq!(store.collections.load(Ordering::SeqCst), 0);
         drop(db);
         let fresh = open(&url);
-        assert_eq!(
-            fresh.recalled("last", 0).assert_ok("durable receipt"),
-            Some(("canonical command".into(), "applied".into()))
-        );
+        request_for(&p, &wire, two, |r| {
+            assert_eq!(
+                fresh.confirm_subtree(r, delivery(fence.clone(), "last"), &attempt),
+                Ok(Some(two))
+            );
+            assert!(
+                matches!(fresh.prepare_subtree(r,delivery(fence.clone(),"last")), Ok(SubtreePreparation::Replayed(id)) if id==two)
+            );
+            assert_eq!(store.collections.load(Ordering::SeqCst), 0);
+            fresh.close_session(&fence.hash).assert_ok("revoked");
+            must_refuse(
+                fresh.confirm_subtree(r, delivery(fence.clone(), "last"), &attempt),
+                "session the command acts for changed",
+            );
+        });
     }
 
     #[test]

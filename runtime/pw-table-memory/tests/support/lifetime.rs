@@ -355,6 +355,20 @@ fn invocation(
     signed_in: bool,
     id: i64,
 ) -> Result<(Removal, Vec<Val>), String> {
+    with_request(program, wire, command, caller, signed_in, id, |request| {
+        prepare_deletion(db, request)
+    })
+}
+
+fn with_request<T>(
+    program: &Program,
+    wire: &str,
+    command: &str,
+    caller: Caller,
+    signed_in: bool,
+    id: i64,
+    run: impl FnOnce(&pw_host::engine::Subtree<'_>) -> T,
+) -> T {
     let c = program.component(command);
     let request = pw_host::engine::Subtree {
         approved: wire,
@@ -369,7 +383,7 @@ fn invocation(
         signed_in,
         id,
     };
-    db.prepare_subtree(&request).map_err(|e| format!("{e:?}"))
+    run(&request)
 }
 
 fn deletion_wire() -> String {

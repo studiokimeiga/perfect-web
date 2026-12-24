@@ -14,8 +14,8 @@ pub(crate) struct Transaction {
     pub plans: Vec<GenerationPlan>,
     pub receipt_required: bool,
 }
-/// Upload claim settlement relies on this exact durable proof, not an INSERT
-/// acknowledgement which an immediate or deferred database hook can undo.
+/// Upload claims and subtree attempts rely on the exact durable record.
+/// An immediate or deferred database hook can undo an acknowledged INSERT.
 pub(crate) fn verify_receipt(
     inner: &Inner,
     conn: &mut Conn,
@@ -42,7 +42,7 @@ pub(crate) fn verify_receipt(
         || rows[0].get::<_, i64>(2) != at
     {
         return Err(Error::Refused(
-            "the exact upload interaction record was not kept".into(),
+            "the exact interaction record was not kept".into(),
         ));
     }
     Ok(())
@@ -1045,9 +1045,14 @@ pub(crate) fn verify_before_commit(
     open: &mut Open,
     assets: &Transaction,
 ) -> Result<(), Error> {
-    // A command that holds no namespace kept no asset row (its writes and
-    // publications were refused it, L7's G10): it costs what a program
-    // declaring no upload's does.
+    // A table-only subtree still needs the final receipt check to see
+    // changes made by deferred triggers. Ordinary table writes pay no cost.
+    if assets.receipt_required && open.lifetime.is_none() {
+        inner
+            .command_conn(open)?
+            .batch(&inner.counters, "SET CONSTRAINTS ALL IMMEDIATE")
+            .map_err(database)?;
+    }
     if inner.uploads.is_none() || open.lifetime.is_none() {
         return Ok(());
     }

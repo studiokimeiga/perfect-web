@@ -1094,6 +1094,13 @@ mod lifetime {
     use pw_table_memory::{Command as Tx, MemoryTables as Db, Prepared as Removal};
     include!("support/lifetime.rs");
 
+    fn prepare_deletion(
+        db: &Db,
+        request: &pw_host::engine::Subtree<'_>,
+    ) -> Result<(Removal, Vec<Val>), String> {
+        db.prepare_subtree(request).map_err(|e| format!("{e:?}"))
+    }
+
     #[test]
     fn lifetime_subtree_keeps_a_shared_image_until_the_last_use() {
         let (p, wire) = image_program();

@@ -17,12 +17,11 @@ pw-host = { path = "../pw-host", features = ["engine"] }
 # 0.19.14, already in Cargo.lock; no new database client.
 postgres.workspace = true
 serde_json.workspace = true
+# Domain-separated digests of the session scope and bound subtree request.
+sha2.workspace = true
 
 [dev-dependencies]
 # The compiled fixtures (`examples/tables`) are parsed by the tests.
 pw-syntax = { path = "../../compiler/pw-syntax" }
 # The reference adapter, which every answer here is held equal to.
 pw-table-memory = { path = "../pw-table-memory" }
-
-# Native byte-store double validates actual canonical hashes.
-sha2.workspace = true

@@ -2,16 +2,24 @@
 //! connection. No database cascade or guest-visible child operation.
 use super::*;
 use crate::shape::Atom;
-use pw_host::engine::{Subtree, Val};
+use pw_host::engine::{AdmittedSubtree, Subtree};
 use pw_host::tables::cascade::Root;
 
+mod receipt;
+pub use receipt::{PreparedSubtree, SubtreeAttempt, SubtreeDelivery, SubtreePreparation};
+
 impl PgTables {
-    /// Prepare one approved command without exposing a mutable transaction.
-    /// Any failure drops the entire transaction.
-    pub fn prepare_subtree(&self, request: &Subtree<'_>) -> Result<(Prepared, Vec<Val>), Error> {
-        let plan = request.admit(&self.inner.host).map_err(Error::Input)?;
-        let tx = self.begin_for(plan.work())?;
-        let (root, owner, id, answer) = plan.invoke(&tx).map_err(Error::Input)?;
+    // Only the receipt path can enter here, with the session and work class
+    // already held. No caller can supply an unfenced command.
+    fn remove_tree(&self, plan: AdmittedSubtree<'_>, tx: Command) -> Result<Prepared, Error> {
+        let (root, owner, id, _) = plan.invoke(&tx).map_err(|why| {
+            // Keep a database conflict distinct from a predicate denial.
+            tx.state
+                .lock()
+                .ok()
+                .and_then(|open| open.failed.clone())
+                .unwrap_or(Error::Input(why))
+        })?;
         let key = vec![Atom::Str(owner), Atom::Int(id)];
         let mut open = tx.state.lock().map_err(|_| Error::StoragePoisoned)?;
         let inner = &self.inner;
@@ -43,8 +51,10 @@ impl PgTables {
             let before = rows.pop().ok_or(Error::StoragePoisoned)?;
             open.touched.insert((at, key), (Some(before), None));
         }
+        // Even a pure table deletion needs its exact attempt receipt.
+        open.assets.receipt_required = true;
         drop(open);
-        Ok((tx.prepare()?, answer))
+        tx.prepare()
     }
 }
 
