@@ -768,6 +768,8 @@ awaited in order. What remains:
   (ADR-0258). No production provider adapter: no OIDC discovery, no JWKS, no
   ID token signature verification; `identity::Provider` is the seam. One
   issuer; no account linking, email, recovery or sign-in rate limits.
+  Hosts sharing a database must be given the same `PW_SESSION_KEYS`: with
+  different ones each refuses the other's sessions, and nothing says so.
   Sessions do not outlive the process, expire, or get listed and revoked. A
   stale tab's command refused with 403 shows the runtime's generic failure.
   The program reads who its reader is through a data layer op: since

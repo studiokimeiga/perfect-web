@@ -2157,6 +2157,9 @@ deployment's (track `identity`, W1; merged by the integrator).
   cookie of the session's name, nothing else of the request's (a `Referer`
   had chosen it); and where cookies are `Secure`, the session's and the
   sign-in's cookies are `__Host-` cookies at `Path=/`.
+- Amended 2026-12-24: where cookies are `Secure`, a session id is one the
+  deployment signed (`PW_SESSION_KEYS`), any other is a first visit, and a
+  deployment others can reach does not start without a key.
 [ADR-0259](DECISIONS/ADR-0259-a-map-or-set-from-outside-is-sorted-on-arrival.md):
 a map or set from outside is sorted on arrival (ruling 0057-c).
 - A query's map or set, or a host's answer, given out of order is sorted

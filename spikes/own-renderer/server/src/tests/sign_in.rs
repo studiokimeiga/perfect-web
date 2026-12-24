@@ -379,7 +379,9 @@ fn host_cookie(line: &str) {
 fn a_secure_deployment_signs_in_through_host_cookies_alone() {
     let provider = Arc::new(TestProvider::default());
     let s = feed_with(provider.clone());
-    s.identity.use_cookies(crate::identity::Cookies::of(true));
+    s.identity.use_cookies(crate::identity::Cookies::signed(
+        crate::identity::SessionKeys::made(),
+    ));
     let first = exchanged(&s, "GET / HTTP/1.1\r\nHost: t\r\n\r\n");
     let (came_with, line) = set_cookie(&first, "__Host-pw-session").expect("a fresh session");
     host_cookie(&line);
@@ -418,6 +420,33 @@ fn a_secure_deployment_signs_in_through_host_cookies_alone() {
     );
     let (_, line) = set_cookie(&out, "__Host-pw-session").expect("a new session at sign-out");
     host_cookie(&line);
+}
+
+/// **A session id someone else chose is no one's** (ADR-0258, amended
+/// 2026-12-24): where cookies are `Secure`, a request naming an id this
+/// deployment did not sign is a first visit, given a session of its own. A
+/// guest who arrived with a chosen one would otherwise read and write rows
+/// that whoever chose it could open.
+#[test]
+fn a_session_the_deployment_did_not_sign_is_a_first_visit() {
+    let provider = Arc::new(TestProvider::default());
+    let s = feed_with(provider.clone());
+    s.identity.use_cookies(crate::identity::Cookies::signed(
+        crate::identity::SessionKeys::made(),
+    ));
+    // An id alone, one as this host makes them, and one with a signature
+    // of the right length that is no one's.
+    let forged = format!("s-chosen.{}", "A".repeat(43));
+    for chosen in ["s-chosen", "s-00000000000000000000000000000000", &forged] {
+        let answer = get(&s, "/", &format!("__Host-pw-session={chosen}"));
+        let (given, line) = set_cookie(&answer, "__Host-pw-session").expect("a session of its own");
+        host_cookie(&line);
+        let id = chosen.split('.').next().expect("an id");
+        assert!(!given.contains(id), "{given}");
+        // Control: the one it was given is kept, and not given again.
+        let again = get(&s, "/", &format!("__Host-pw-session={given}"));
+        assert!(set_cookie(&again, "__Host-pw-session").is_none(), "{again}");
+    }
 }
 
 /// **An ID token is held to what was sent** (Core §3.1.3.7): its issuer
@@ -1398,6 +1427,7 @@ fn the_development_provider_signs_up_and_in_through_the_flow() {
         .dev_accounts(&crate::identity::Deployment {
             development: true,
             origin: "http://127.0.0.1".to_string(),
+            session_keys: None,
         })
         .expect("started");
     // Through the provider and back, from `came_with`, with the form's

@@ -43,6 +43,8 @@ pub struct Deployment {
     pub development: bool,
     /// `scheme://host[:port]`, no path: `http://127.0.0.1:3143`.
     pub origin: String,
+    /// What it signs its sessions with, where it was given keys.
+    pub session_keys: Option<SessionKeys>,
 }
 
 impl Deployment {
@@ -52,13 +54,15 @@ impl Deployment {
         Deployment {
             development: true,
             origin: format!("http://127.0.0.1:{port}"),
+            session_keys: None,
         }
     }
 
     /// **The deployment the environment states.** `PW_DEPLOYMENT` is
     /// `development` (or unset: this binary is the development server) or
     /// `production`; `PW_ORIGIN` is the public origin, by default this
-    /// machine's at `port`. Anything else is refused, not guessed.
+    /// machine's at `port`; `PW_SESSION_KEYS` is what it signs its sessions
+    /// with ([`SessionKeys::read`]). Anything else is refused, not guessed.
     pub fn from_env(port: u16) -> Result<Deployment, String> {
         let development = match std::env::var("PW_DEPLOYMENT").as_deref() {
             Err(_) | Ok("") | Ok("development") => true,
@@ -73,10 +77,36 @@ impl Deployment {
             Ok(o) if !o.is_empty() => Deployment::origin_checked(&o)?,
             _ => format!("http://127.0.0.1:{port}"),
         };
+        let session_keys = match std::env::var("PW_SESSION_KEYS") {
+            Ok(keys) if !keys.is_empty() => Some(SessionKeys::read(&keys)?),
+            Err(std::env::VarError::NotUnicode(_)) => return Err(SessionKeys::unread()),
+            _ => None,
+        };
         Ok(Deployment {
             development,
             origin,
+            session_keys,
         })
+    }
+
+    /// **Its cookies**: `__Host-` ones whose sessions it signs where they
+    /// are `Secure`, plain ones on plain HTTP on this machine. A deployment
+    /// anyone else can reach is refused without a key: one made here would
+    /// sign everyone out at each restart, and be another at each host. On
+    /// this machine over HTTPS, one is made for this process alone.
+    pub fn cookies(&self) -> Result<Cookies, String> {
+        if !self.secure_cookies() {
+            return Ok(Cookies::plain());
+        }
+        match self.session_keys {
+            Some(keys) => Ok(Cookies::signed(keys)),
+            None if self.development && self.loopback() => Ok(Cookies::signed(SessionKeys::made())),
+            None => Err(format!(
+                "`{}` signs its visitors' sessions, and PW_SESSION_KEYS gives it no key: {}",
+                self.origin,
+                SessionKeys::FORM
+            )),
+        }
     }
 
     /// **`PW_ORIGIN`, read as an origin**: `http` or `https`, a host and a
@@ -138,6 +168,95 @@ pub const SESSION_COOKIE: &str = "pw-session";
 /// where cookies are not `Secure`.
 const SIGN_IN_COOKIE: &str = "pw-sign-in";
 
+/// **A key this deployment signs session ids with**: 256 bits, shown to no
+/// one (its `Debug` says only that it is one).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct SessionKey([u8; 32]);
+
+impl std::fmt::Debug for SessionKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SessionKey(..)")
+    }
+}
+
+impl SessionKey {
+    /// `id`'s signature: HMAC-SHA256 (RFC 2104), over what it is first, so
+    /// that nothing else signed with this key is ever a session.
+    fn tag(&self, id: &str) -> String {
+        let named = format!("pw.session.v1\0{id}");
+        base64url(&crate::payments::hmac_sha256(&self.0, named.as_bytes()))
+    }
+}
+
+/// **The keys a deployment signs its sessions with** (ADR-0258, amended
+/// 2026-12-24): the one it signs with, and the one it signed with before, so
+/// that a key can be changed without signing everyone out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionKeys {
+    signs: SessionKey,
+    before: Option<SessionKey>,
+}
+
+impl SessionKeys {
+    /// What `PW_SESSION_KEYS` is, said where it is refused.
+    const FORM: &'static str = "it is a key, or the new key and the one before it with a comma \
+        between, each 32 random bytes in base64url without padding (43 characters)";
+
+    /// Refused without the text given, which may be most of a key.
+    fn unread() -> String {
+        format!("PW_SESSION_KEYS is not read: {}", SessionKeys::FORM)
+    }
+
+    /// **The keys as a deployment states them**: one, or the new one and the
+    /// one before it. A key of another length, or one written twice, is
+    /// refused.
+    pub fn read(stated: &str) -> Result<SessionKeys, String> {
+        use base64::Engine;
+        let mut keys = Vec::new();
+        for key in stated.split(',') {
+            let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .decode(key.trim())
+                .ok()
+                .and_then(|b| <[u8; 32]>::try_from(b).ok())
+                // One byte 32 times is a placeholder, not a key.
+                .filter(|b| b.iter().any(|x| *x != b[0]))
+                .ok_or_else(SessionKeys::unread)?;
+            keys.push(SessionKey(bytes));
+        }
+        match keys[..] {
+            [signs] => Ok(SessionKeys {
+                signs,
+                before: None,
+            }),
+            [signs, before] if signs != before => Ok(SessionKeys {
+                signs,
+                before: Some(before),
+            }),
+            _ => Err(SessionKeys::unread()),
+        }
+    }
+
+    /// A key of this process's own, for as long as it runs.
+    pub fn made() -> SessionKeys {
+        SessionKeys {
+            signs: SessionKey(random_bytes()),
+            before: None,
+        }
+    }
+
+    /// `id` as its cookie carries it: the id, a dot and its signature.
+    fn sign(&self, id: &str) -> String {
+        format!("{id}.{}", self.signs.tag(id))
+    }
+
+    /// The id `signed` carries, where one of these keys signed it.
+    fn signed(&self, signed: &str) -> Option<String> {
+        let (id, tag) = signed.rsplit_once('.')?;
+        let ours = |key: &SessionKey| same(tag, &key.tag(id));
+        (ours(&self.signs) || self.before.as_ref().is_some_and(ours)).then(|| id.to_string())
+    }
+}
+
 /// **The names and attributes of this process's cookies** (NEXT after L3,
 /// item 2). Where they are `Secure`, each name is `__Host-` prefixed, and
 /// each is set with `Path=/` and no `Domain`: a browser keeps a `__Host-`
@@ -150,6 +269,10 @@ const SIGN_IN_COOKIE: &str = "pw-sign-in";
 /// plain-HTTP origin on this machine, where no cookie is `Secure`, browsers
 /// refuse a `__Host-` cookie (Chromium and WebKit; Firefox takes one: the
 /// HTTP working group's issue 2605, 2023 to 2024), and the names are plain.
+///
+/// Where they are `Secure`, a session's cookie also carries its id signed,
+/// and no other is a session ([`session_in`]): an id is only ever one this
+/// deployment made. There is no way to make `Secure` cookies without a key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cookies {
     /// Whether each is `Secure`.
@@ -162,25 +285,30 @@ pub struct Cookies {
     /// The sign-in cookie's path: `/` where it is `__Host-`, which a
     /// `__Host-` cookie must be.
     sign_in_path: &'static str,
+    /// What a session's id is signed with, where they are `Secure`.
+    keys: Option<SessionKeys>,
 }
 
 impl Cookies {
-    /// The cookies of a process whose cookies are `secure`, or not.
-    pub const fn of(secure: bool) -> Cookies {
-        if secure {
-            Cookies {
-                secure,
-                session: "__Host-pw-session",
-                sign_in: "__Host-pw-sign-in",
-                sign_in_path: "/",
-            }
-        } else {
-            Cookies {
-                secure,
-                session: SESSION_COOKIE,
-                sign_in: SIGN_IN_COOKIE,
-                sign_in_path: "/sign-in",
-            }
+    /// `Secure` cookies, their sessions signed with `keys`.
+    pub const fn signed(keys: SessionKeys) -> Cookies {
+        Cookies {
+            secure: true,
+            session: "__Host-pw-session",
+            sign_in: "__Host-pw-sign-in",
+            sign_in_path: "/",
+            keys: Some(keys),
+        }
+    }
+
+    /// The cookies of plain HTTP on this machine.
+    pub const fn plain() -> Cookies {
+        Cookies {
+            secure: false,
+            session: SESSION_COOKIE,
+            sign_in: SIGN_IN_COOKIE,
+            sign_in_path: "/sign-in",
+            keys: None,
         }
     }
 }
@@ -188,7 +316,7 @@ impl Cookies {
 impl Default for Cookies {
     /// Plain: a server no deployment configured is a loopback one.
     fn default() -> Cookies {
-        Cookies::of(false)
+        Cookies::plain()
     }
 }
 
@@ -196,7 +324,9 @@ impl Cookies {
     /// **The cookie that names `session`**, as every response that issues
     /// one sends it (`main.rs`'s seams).
     pub fn session_line(&self, session: &str) -> String {
-        cookie_line(self.session, session, "/", None, self.secure)
+        let signed = self.keys.map(|keys| keys.sign(session));
+        let value = signed.as_deref().unwrap_or(session);
+        cookie_line(self.session, value, "/", None, self.secure)
     }
 }
 
@@ -224,14 +354,20 @@ pub fn cookie_line(
 
 /// **The session a request names**: its one cookie of the session's name
 /// in `cookies`, read as [`cookie`] reads one, and nothing else of the
-/// request's. An empty one names none. Until 2026-11-16 the host took the
+/// request's. An empty one names none, and where this deployment signs its
+/// sessions so does one it did not sign. Until 2026-11-16 the host took the
 /// text after the first `pw-session=` anywhere in the request's headers: a
 /// `Referer` naming a page of this origin whose query wrote it, sent before
 /// the `Cookie` header as browsers send it, chose the session a request ran
 /// as, and so did a cookie whose name ends in it (`xpw-session`), which a
 /// sibling origin may set.
 pub fn session_in(headers: &str, cookies: Cookies) -> Option<String> {
-    cookie(headers, cookies.session).filter(|id| !id.is_empty())
+    let named = cookie(headers, cookies.session)?;
+    let id = match cookies.keys {
+        Some(keys) => keys.signed(&named)?,
+        None => named,
+    };
+    (!id.is_empty()).then_some(id)
 }
 
 /// `n` bytes from the operating system's random source.
@@ -1618,7 +1754,7 @@ impl Identity {
     /// development deployment on this machine: a production deployment
     /// supplies a [`Provider`] of its own.
     pub fn configure(&self, deployment: &Deployment, choice: Option<&str>) -> Result<(), String> {
-        self.use_cookies(Cookies::of(deployment.secure_cookies()));
+        self.use_cookies(deployment.cookies()?);
         match choice.unwrap_or("guest") {
             "" | "guest" => {
                 if !deployment.development || !deployment.loopback() {
@@ -2910,6 +3046,7 @@ pub(crate) mod tests {
         let at = |origin: &str| Deployment {
             development: true,
             origin: origin.to_string(),
+            session_keys: None,
         };
         for local in [
             "http://127.0.0.1:3143",
@@ -2939,7 +3076,7 @@ pub(crate) mod tests {
     /// their own paths; a test's server's are those.
     #[test]
     fn a_secure_processs_cookies_are_host_cookies() {
-        let secure = Cookies::of(true);
+        let secure = Cookies::signed(SessionKeys::made());
         for (name, path) in [(secure.session, "/"), (secure.sign_in, secure.sign_in_path)] {
             assert!(name.starts_with("__Host-pw-"), "{name}");
             let line = cookie_line(name, "v", path, Some(1), secure.secure);
@@ -2948,17 +3085,18 @@ pub(crate) mod tests {
             assert!(!line.to_ascii_lowercase().contains("domain"), "{line}");
         }
         assert_eq!(
-            Cookies::of(false),
+            Cookies::plain(),
             Cookies {
                 secure: false,
                 session: "pw-session",
                 sign_in: "pw-sign-in",
                 sign_in_path: "/sign-in",
+                keys: None,
             }
         );
         assert_eq!(
             Identity::default().cookies(),
-            Cookies::of(false),
+            Cookies::plain(),
             "a test's server's"
         );
     }
@@ -2974,15 +3112,135 @@ pub(crate) mod tests {
             ("http://127.0.0.1:3143", false),
         ] {
             let identity = Identity::default();
+            let keys = SessionKeys::made();
             let deployment = Deployment {
                 development: true,
                 origin: origin.to_string(),
+                session_keys: Some(keys),
             };
             identity
                 .configure(&deployment, None)
                 .expect("the guest model, here");
-            assert_eq!(identity.cookies(), Cookies::of(secure), "{origin}");
+            let its = if secure {
+                Cookies::signed(keys)
+            } else {
+                Cookies::plain()
+            };
+            assert_eq!(identity.cookies(), its, "{origin}");
         }
+    }
+
+    /// **A deployment others can reach has a key, or does not start**; one on
+    /// this machine over HTTPS makes one of its own, and one on plain HTTP
+    /// here signs nothing.
+    #[test]
+    fn a_deployment_others_reach_signs_its_sessions_or_does_not_start() {
+        let at = |development, origin: &str, session_keys| Deployment {
+            development,
+            origin: origin.to_string(),
+            session_keys,
+        };
+        for (development, origin) in [
+            (false, "https://feed.example.com"),
+            (true, "https://feed.example.com"),
+            (false, "http://192.168.1.5:3143"),
+            (false, "https://localhost:8443"),
+        ] {
+            let why = at(development, origin, None).cookies().expect_err(origin);
+            assert!(why.contains("PW_SESSION_KEYS"), "{why}");
+            let keys = SessionKeys::made();
+            assert_eq!(
+                at(development, origin, Some(keys)).cookies(),
+                Ok(Cookies::signed(keys)),
+                "{origin}"
+            );
+        }
+        let here = at(true, "https://localhost:8443", None);
+        let (one, other) = (here.cookies().expect("here"), here.cookies().expect("here"));
+        assert!(one.secure && one.keys.is_some());
+        assert_ne!(one, other, "each process its own");
+        assert_eq!(
+            at(true, "http://127.0.0.1:3143", None).cookies(),
+            Ok(Cookies::plain())
+        );
+    }
+
+    /// **`PW_SESSION_KEYS` is one key, or the new one and the one before**,
+    /// each 32 bytes; anything else is refused, and nothing of it is said.
+    #[test]
+    fn session_keys_are_read_whole_or_refused() {
+        let (a, b, c) = (token(), token(), token());
+        let one = SessionKeys::read(&a).expect("a key");
+        assert_eq!(one.before, None);
+        let two = SessionKeys::read(&format!("{b}, {a}")).expect("a new key and the last");
+        assert_eq!(two.before, Some(one.signs));
+        assert_ne!(two.signs, one.signs);
+        let short = &a[..42];
+        for refused in [
+            "".to_string(),
+            short.to_string(),
+            format!("{a}A"),
+            format!("{a}="),
+            "A".repeat(43),
+            format!("{a},"),
+            format!(",{a}"),
+            format!("{a},{a}"),
+            format!("{a},{b},{c}"),
+            format!("{a},{short}"),
+        ] {
+            let why = SessionKeys::read(&refused).expect_err(&refused);
+            assert!(!why.contains(short), "{why}");
+        }
+        let shown = format!("{:?}", Cookies::signed(two));
+        assert!(!shown.contains(&a) && !shown.contains(&b), "{shown}");
+        assert!(shown.contains("SessionKey(..)"), "{shown}");
+    }
+
+    /// **A signed session is read back as its id, and nothing else is one**:
+    /// not an id alone, one signed by another key, a signature of another id,
+    /// a part of one, nor an empty id signed. A key's sessions are read until
+    /// it is neither the key nor the one before it, and are signed by the new
+    /// one from then on.
+    #[test]
+    fn a_session_is_one_this_deployment_signed() {
+        let (old, new, later) = (token(), token(), token());
+        let cookies = |keys: &str| Cookies::signed(SessionKeys::read(keys).expect("keys"));
+        let (ours, theirs) = (cookies(&old), cookies(&new));
+        let value = |cookies: Cookies, id: &str| {
+            let line = cookies.session_line(id);
+            let rest = line.strip_prefix("set-cookie: __Host-pw-session=");
+            rest.expect("its cookie")
+                .split(';')
+                .next()
+                .expect("a value")
+                .to_string()
+        };
+        let read = |cookies: Cookies, value: &str| {
+            session_in(&format!("Cookie: __Host-pw-session={value}\r\n"), cookies)
+        };
+        let signed = value(ours, "s-ours");
+        assert_ne!(signed, "s-ours");
+        assert_eq!(read(ours, &signed).as_deref(), Some("s-ours"));
+        let (_, tag) = signed.rsplit_once('.').expect("signed");
+        for refused in [
+            "s-ours".to_string(),
+            "s-ours.".to_string(),
+            format!("s-theirs.{tag}"),
+            format!("s-ours.x.{tag}"),
+            format!(".{tag}"),
+            tag.to_string(),
+            signed[..signed.len() - 1].to_string(),
+            format!("{signed}A"),
+            value(theirs, "s-ours"),
+            value(ours, ""),
+        ] {
+            assert_eq!(read(ours, &refused), None, "{refused}");
+        }
+        // The key changed: read still, and signed anew; then changed again.
+        let changed = cookies(&format!("{new},{old}"));
+        assert_eq!(read(changed, &signed).as_deref(), Some("s-ours"));
+        assert_eq!(value(changed, "s-ours"), value(theirs, "s-ours"));
+        assert_eq!(read(cookies(&format!("{later},{new}")), &signed), None);
     }
 
     /// **A request's session is its one session cookie, and nothing else of
@@ -2997,7 +3255,15 @@ pub(crate) mod tests {
     /// and sixth cases below named theirs.
     #[test]
     fn a_requests_session_is_its_one_session_cookie() {
-        let (plain, secure) = (Cookies::of(false), Cookies::of(true));
+        let (plain, secure) = (Cookies::plain(), Cookies::signed(SessionKeys::made()));
+        // Each id signed where ids are, theirs too: a case below is refused
+        // for where its cookie is, never for want of a signature.
+        let sent = |headers: &str, cookies: Cookies| match cookies.keys {
+            Some(keys) => headers
+                .replace("s-ours", &keys.sign("s-ours"))
+                .replace("s-theirs", &keys.sign("s-theirs")),
+            None => headers.to_string(),
+        };
         let ours = Some("s-ours");
         for (headers, cookies, named) in [
             ("Cookie: pw-session=s-ours\r\n", plain, ours),
@@ -3058,7 +3324,7 @@ pub(crate) mod tests {
             ("Cookie:\tpw-session=s-ours\t\r\n", plain, ours),
         ] {
             assert_eq!(
-                session_in(headers, cookies).as_deref(),
+                session_in(&sent(headers, cookies), cookies).as_deref(),
                 named,
                 "{headers:?}"
             );
@@ -3075,11 +3341,13 @@ pub(crate) mod tests {
         let production = Deployment {
             development: false,
             origin: "http://127.0.0.1:3143".to_string(),
+            session_keys: None,
         };
         assert!(identity.configure(&production, None).is_err());
         let public = Deployment {
             development: true,
             origin: "https://feed.example.com".to_string(),
+            session_keys: Some(SessionKeys::made()),
         };
         assert!(identity.configure(&public, Some("guest")).is_err());
         assert!(

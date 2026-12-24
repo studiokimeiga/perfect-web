@@ -23934,6 +23934,7 @@ public query Store(",
         let at = |development: bool| identity::Deployment {
             development,
             origin: "https://store.example".to_string(),
+            session_keys: None,
         };
         assert_eq!(
             canonical_origin(&s, &at(false), true).as_deref(),

@@ -1156,10 +1156,12 @@ fn the_feeds_schema_is_a_tests_setting() {
         Deployment {
             development: false,
             origin: "http://127.0.0.1:3143".to_string(),
+            session_keys: None,
         },
         Deployment {
             development: true,
             origin: "https://feed.example.com".to_string(),
+            session_keys: None,
         },
     ] {
         let refused = crate::hosts::test_schema(Some("pw_e2e"), &deployment).expect_err("refused");
