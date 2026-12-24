@@ -2,6 +2,27 @@
 
 <!-- Charter §3.4 requires exactly these sections. Keep them. -->
 
+**L7 G3, 2026-12-23. Compile and check the deletion plan.**
+The [compiler](../compiler/pw-core/src/tables/lifetime.rs) checks both
+ends of mandatory lifetime links between bounded public owned tables,
+emits a separate root operation and records the reachable writes in a
+versioned artifact. The [host preview](../runtime/pw-host/src/tables/plan.rs)
+checks an independently supplied approval, the loaded imports, the
+command's authorization requirements and grants. It predicts upload work
+even when the only asset is two edges away and no rows exist.
+
+This is a planning check. One imported root operation can be called more
+than once. The server must still enforce one root per invocation, the
+caller's current identity and the deployed transaction isolation. The
+ordinary loader and adapters refuse lifetime programs. The earlier
+recursive fixture below remains separate.
+
+```sh
+just preflight
+cargo test --locked -p pw-table-memory --test asset_rows compiled_cascade
+cargo test --locked -p pw-core --lib --test platform_contracts --test tables --test table_owners -p pw-syntax
+```
+
 **L7 G3, 2026-12-23. First subtree fixture, no new production permissions.**
 The [host traversal](../runtime/pw-host/src/tables/cascade.rs) orders
 bounded subtrees child first. The [fixture](../runtime/pw-table-memory/tests/support/cascade.rs)

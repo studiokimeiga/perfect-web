@@ -83,12 +83,16 @@ in order:
      per database. The feed still needs its migration.
    - **G3** follows [ADR-0441](DECISIONS/ADR-0441-cross-owner-deletion.md)
      (#159). The [first fixture](../runtime/pw-table-memory/tests/support/cascade.rs)
-     supplies the edges and indirect writes in test code. Next, declare
-     the lifetime edges and emit the reachable tables and grants in the
-     compiler. Check that plan at host admission and use it to select
-     upload work before the transaction. Keep ordinary deletes and
-     refusal-only references separate. Concurrency, recovery, likes,
-     notifications and production capacity remain open.
+     still stages the indirect writes in test code. The separate
+     [compiled plan](../compiler/pw-core/src/tables/lifetime.rs) covers
+     mandatory edges between bounded public tables. The host checks the
+     approved plan and predicts upload work without enabling writes.
+     Next, enforce lifetime identities, immutable parent links and bounds
+     on every writer, including seed and put. Then connect the plan to
+     server admission, enforce one authorized root per invocation and
+     drive child deletes from indexed staged reads on both adapters.
+     Optional self-links, private dependents, concurrent inserts, receipt
+     recovery and the feed's capacity policy remain open.
    - **G6**, `Account`'s handle, and a Payments-invoked command writing its
      payer's owned rows; **G7**, guest session ids the host alone issues,
      and the provider's issuer kept beside `sub`; **G8**, an operator's
