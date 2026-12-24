@@ -88,8 +88,9 @@ in order:
      refuse such a cascade's asset write as `Work::Tables` (G4's review,
      L6).
    - **G6**, `Account`'s handle, and a Payments-invoked command writing its
-     payer's owned rows; **G7**, guest session ids the host alone issues,
-     and the provider's issuer kept beside `sub`; **G8**, an operator's
+     payer's owned rows; ~~**G7**, guest session ids the host alone issues,
+     and the provider's issuer kept beside `sub`~~, done 2026-12-24
+     (ADR-0258, amended twice); **G8**, an operator's
      invoker for the store's operator writes (an ADR first); **G9**, the
      generic adapters' fault hooks, or a ruling; **G11**, no square root or
      trigonometry for the store's reach (seed reach rows instead);
@@ -242,10 +243,10 @@ lifecycle and owned Clock actions. What stays open, in order:
    query wrote it chose the session); and where cookies are `Secure` the
    session's and the sign-in's cookies are `__Host-` cookies at `Path=/`.
    Its second is done (ADR-0258, amended 2026-12-24): where cookies are
-   `Secure`, a session id is one the deployment signed.
-   Still owed before any deployment keeps guest-owned rows (L6, L7), with a
-   test that fails without it: the provider's issuer kept beside its `sub`
-   (guest ids and `sub` values share one owner namespace today).
+   `Secure`, a session id is one the deployment signed. Its third is done
+   (ADR-0258, amended 2026-12-24): an account's user id is a digest of its
+   issuer and its `sub`, where a `sub` written as a guest's id had been that
+   guest.
 3. **A lifecycle that does not commit strands the guest's rows** (the
    review's third). Its named case is done (ADR-0440, amended 2026-11-16):
    a lifecycle the database could not serialize against the account's own

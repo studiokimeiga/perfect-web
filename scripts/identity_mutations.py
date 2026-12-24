@@ -317,6 +317,37 @@ MUTANTS = [
         "    let named_again = || fresh || identity::signs_again(&headers, cookies);\n",
         "    let named_again = || fresh;\n",
     ),
+    # An account's id is its provider's issuer and `sub` (amended 2026-12-24).
+    (
+        "an account's id is its provider's sub",
+        IDENTITY,
+        "        let user = account_user(&claims.iss, &claims.sub);\n",
+        "        let user = claims.sub.clone();\n",
+    ),
+    (
+        "one sub at two providers is one user",
+        IDENTITY,
+        '    let named = format!("{}:{issuer}{sub}", issuer.len());\n    let digest = session_digest(ACCOUNT_DOMAIN',
+        '    let named = format!("{}:{sub}", issuer.len().min(0));\n    let digest = session_digest(ACCOUNT_DOMAIN',
+    ),
+    (
+        "an issuer runs into its sub",
+        IDENTITY,
+        '    let named = format!("{}:{issuer}{sub}", issuer.len());\n    let digest = session_digest(ACCOUNT_DOMAIN',
+        '    let named = format!("{issuer}{sub}");\n    let digest = session_digest(ACCOUNT_DOMAIN',
+    ),
+    (
+        "an account is digested as a guest is",
+        IDENTITY,
+        "    let digest = session_digest(ACCOUNT_DOMAIN, &named);\n    format!(\"a-{}\", hex(&digest[..16]))\n",
+        "    let digest = session_digest(GUEST_DOMAIN, &named);\n    format!(\"u-{}\", hex(&digest[..16]))\n",
+    ),
+    (
+        "an account with no name is shown by its sub",
+        IDENTITY,
+        "claims.preferred_username.unwrap_or_else(|| shown(&user));\n",
+        "claims.preferred_username.unwrap_or_else(|| claims.sub.clone());\n",
+    ),
     (
         "a post is its session's guest's, not its signed-in author's",
         FEED,

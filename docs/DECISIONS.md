@@ -2160,6 +2160,8 @@ deployment's (track `identity`, W1; merged by the integrator).
 - Amended 2026-12-24: where cookies are `Secure`, a session id is one the
   deployment signed (`PW_SESSION_KEYS`), any other is a first visit, and a
   deployment others can reach does not start without a key.
+- Amended 2026-12-24: an account's user id is a digest of its provider's
+  issuer and its `sub`, never a guest's and never the `sub` itself.
 [ADR-0259](DECISIONS/ADR-0259-a-map-or-set-from-outside-is-sorted-on-arrival.md):
 a map or set from outside is sorted on arrival (ruling 0057-c).
 - A query's map or set, or a host's answer, given out of order is sorted
