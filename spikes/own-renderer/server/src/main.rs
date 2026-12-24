@@ -2000,7 +2000,8 @@ impl Server {
         // The page a document with none recorded is (ADR-0218): the store's,
         // where the program has it. A program without one has none.
         // **The data layer the program's contracts import** (ADR-0218): the
-        // feed's where they import `feed:…`, the store's otherwise.
+        // feed's where they import `feed:…`, the store's where they import
+        // `store:…`, and none where they import none.
         // TRACK SEAM (uploads, ADR-0253): the uploads the program declares
         // (`uploads.json`), their blobs where the deployment keeps them.
         let uploads = uploads::Uploads::from_build(&build, &uploads::blob_root(&dist))?;
@@ -2041,6 +2042,14 @@ impl Server {
                 #[cfg(not(test))]
                 let kiokun = kiokun::KiokunData::new()?;
                 (Arc::new(store::StoreData::new()), Arc::new(kiokun))
+            } else if !contracts
+                .iter()
+                .flat_map(|c| &c.imports)
+                .any(|i| i.interface.starts_with("store:"))
+            {
+                // A program that imports none reads none (ADR-0220): the
+                // store's cart and its style are the store's pages'.
+                (Arc::new(store::StoreData::new()), Arc::new(data::NoData))
             } else {
                 #[cfg(test)]
                 let store = store.unwrap_or_else(store::layer_for_tests);
@@ -19457,6 +19466,9 @@ public query Store(",
     // TRACK SEAM (notifications): notifications, in memory and on
     // PostgreSQL where a database is named.
     mod notifications;
+
+    /// A program that reads no data layer (ADR-0220).
+    mod no_data;
 
     /// A materialization kept, and served (ADR-0277).
     mod materializations;

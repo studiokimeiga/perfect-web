@@ -321,6 +321,41 @@ pub(crate) enum ProjectionScope {
     Session,
 }
 
+/// **The layer of a program that imports none** (ADR-0220): it supplies no
+/// operation, grants nothing beyond the platform's, and keeps nothing for a
+/// session.
+pub(crate) struct NoData;
+
+struct NothingStaged;
+
+impl Staged for NothingStaged {
+    fn ops(&self) -> Ops {
+        Ops::new()
+    }
+    fn rows(&self) -> Option<Vec<(String, String)>> {
+        None
+    }
+    fn publish(&mut self) {}
+}
+
+impl DataLayer for NoData {
+    fn reads(&self, _session: &str, _stopped: Option<Stopped>) -> Ops {
+        Ops::new()
+    }
+
+    fn begin<'a>(&'a self, _session: &str) -> Box<dyn Staged + 'a> {
+        Box::new(NothingStaged)
+    }
+
+    fn grants(&self) -> Vec<&'static str> {
+        Vec::new()
+    }
+
+    fn default_page(&self) -> Option<&'static str> {
+        None
+    }
+}
+
 pub(crate) trait Staged {
     /// Admit a fixed browser actor before executing any host operation.
     /// A persistent authority needs its adapter's same-transaction fence.

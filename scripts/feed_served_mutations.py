@@ -5,7 +5,9 @@ browsers by the host that serves the store.
 Each mutant undoes one piece: the drain that regenerated the store's cart
 for every program, which told the feed's page to reload for ever; the
 style each data layer gives its pages, on the feed's and on the store's;
-and a guest named for its session. The tests of each must then fail.
+the layer of a program that imports none, which had been the store's (amended
+2026-12-24); and a guest named for its session. The tests of each must then
+fail.
 
 The browser suite's `e2e/feed.spec.mjs` runs the feed in three engines.
 
@@ -33,6 +35,12 @@ MUTANTS = [
         "        }\n"
         "        let key = self.cart_key(session);\n",
         "        let key = self.cart_key(session);\n",
+    ),
+    (
+        "a program that imports no data layer is given the store's",
+        SERVER,
+        "(Arc::new(store::StoreData::new()), Arc::new(data::NoData))\n",
+        "let store = Arc::new(store::StoreData::new());\n                (store.clone(), store)\n",
     ),
     (
         "every page carries the store's style",
@@ -66,6 +74,7 @@ TESTS = [
         "the_feeds_page_opening_its_stream_is_not_told_to_reload",
         "a_page_carries_its_data_layers_style_and_no_other",
         "a_guests_post_names_the_guest_to_every_reader",
+        "a_page_over_no_data_",
     ],
 ]
 

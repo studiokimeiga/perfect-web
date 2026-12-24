@@ -109,3 +109,31 @@ Milestone: E14.
   step, with enough posts to page.
 - **Optimistic posting, a post's length, computed holes**: the feed's next
   steps (NEXT 24).
+
+## Amended 2026-12-24: a program that imports no data layer has none
+
+Under the owner's delegation of 2026-10-02.
+
+**Found.** This decision ended the reload loop for the feed. The host still
+gave the store's layer to every program that imported no table, no `feed:`
+and no `kiokun:`. That layer keeps a session's cart, so the first page of such
+a program to open its stream had `cart.line_count` read, which it has not, and
+was told to reload, for ever. A page of one query that computes its answer was
+read 438 times in three seconds in Chromium. Its head carried the store's
+menu's style, too.
+
+**Decided.** The store's layer is served where the program imports `store:`,
+and a program that imports none is served by a layer of none
+(`data::NoData`): no operation, no grant beyond the platform's, no style, no
+page of its own and no entry for a session.
+
+**Not chosen.** Asking, before the drain, whether the session's page has a
+cart. It would have kept the store's grants and style on programs that are not
+the store's, and left the next thing the store keeps to be found the same way.
+
+**Limit.** Nothing in the browser bounds a reload the host asks for. A host
+that answers every document with `reload`, whatever the cause, is asked again
+as fast as it answers.
+
+**Held by** `tests::no_data`'s two tests, red before the change, and a mutant
+in `scripts/feed_served_mutations.py`.
