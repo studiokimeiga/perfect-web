@@ -196,6 +196,11 @@ const PLATFORM: &[(&str, &str)] = &[
      );
      INSERT INTO {s}.pw_initial_rows (completed) VALUES (false);",
     ),
+    // L7 G3. Find this transaction's events regardless of identity gaps.
+    (
+        "0008_outbox_by_commit",
+        "CREATE INDEX pw_outbox_by_commit ON {s}.pw_outbox (committed_in);",
+    ),
 ];
 
 /// FNV-1a over `text`, as a lock's key.

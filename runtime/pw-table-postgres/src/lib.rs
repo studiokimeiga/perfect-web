@@ -42,7 +42,10 @@
 mod assets;
 mod subtree;
 pub use assets::{AssetInteraction, AssetPublisher, AssetReceiptMarker};
-pub use subtree::{PreparedSubtree, SubtreeAttempt, SubtreeDelivery, SubtreePreparation};
+pub use subtree::{
+    PreparedSubtree, SubtreeApproval, SubtreeArtifacts, SubtreeAttempt, SubtreeDelivery,
+    SubtreeDeployment, SubtreeInvocation, SubtreePreparation,
+};
 mod migrate;
 pub mod platform;
 mod pool;

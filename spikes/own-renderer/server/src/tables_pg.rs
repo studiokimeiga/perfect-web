@@ -44,6 +44,11 @@
 //!   sign-ins and outbox history beyond its shared retention age, each in
 //!   bounded batches ([`DataLayer::housekeeping`]).
 
+// Only the explicit test deployment can install lifetime tables.
+// The ordinary HTTP server has no path to this authority.
+#[cfg(test)]
+pub(crate) mod subtree;
+
 use super::*;
 use crate::data::{Commit, DataLayer, Ops, Provided, Snapshot, Staged};
 use crate::identity::{CommandActor, ReaderIdentity};
@@ -580,14 +585,7 @@ impl PgStaging<'_> {
             self.actor = Some(actor.clone());
             return Ok(());
         }
-        if actor.is_local() || !actor.belongs_to(&self.layer.kept) {
-            return Err("command session belongs to another authority adapter".into());
-        }
-        let fence = pw_table_postgres::Fence {
-            hash: actor.hash(),
-            lifetimes: lifetimes_of(&actor.lifetimes()),
-            expected: admitted_as(actor),
-        };
+        let fence = session_fence(actor, &self.layer.kept)?;
         let command = self
             .layer
             .tables
@@ -597,6 +595,20 @@ impl PgStaging<'_> {
         self.actor = Some(actor.clone());
         Ok(())
     }
+}
+
+fn session_fence(
+    actor: &CommandActor,
+    kept: &Arc<dyn identity::Kept>,
+) -> Result<pw_table_postgres::Fence, String> {
+    if actor.is_local() || !actor.belongs_to(kept) {
+        return Err("command session belongs to another authority adapter".into());
+    }
+    Ok(pw_table_postgres::Fence {
+        hash: actor.hash(),
+        lifetimes: lifetimes_of(&actor.lifetimes()),
+        expected: admitted_as(actor),
+    })
 }
 
 /// The session `actor` was admitted as, as the adapter keeps one: none

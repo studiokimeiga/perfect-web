@@ -1,0 +1,217 @@
+//! A trusted deployment approves a command before opening its adapter.
+//! Neither the release nor any grants are supplied by a browser.
+use super::*;
+use pw_host::{
+    ComponentContract, Granted, Limits, Topology,
+    engine::{Predicate, Predicates, Prepared as Code},
+    tables::Caller,
+};
+use sha2::{Digest, Sha256};
+
+/// One immutable snapshot of the release files. Compiling from these
+/// buffers avoids a second read between approval and execution.
+pub struct SubtreeArtifacts {
+    pub build: String,
+    pub tables: String,
+    pub uploads: String,
+    pub contracts: String,
+    pub components: BTreeMap<String, Vec<u8>>,
+}
+
+/// Created from the independently reviewed release, never the candidate.
+pub struct SubtreeApproval {
+    command: String,
+    event: String,
+    fingerprint: [u8; 32],
+}
+
+struct Component {
+    code: Code,
+    contract: ComponentContract,
+}
+
+pub struct SubtreeDeployment {
+    identity: String,
+    tables: String,
+    uploads: String,
+    command: Component,
+    predicate: Component,
+    event: String,
+}
+
+impl SubtreeArtifacts {
+    fn fingerprint(&self, command: &str, event: &str) -> [u8; 32] {
+        let mut hash = Sha256::new();
+        hash.update(b"pw-subtree-deployment-v1");
+        let mut field = |bytes: &[u8]| {
+            hash.update((bytes.len() as u64).to_be_bytes());
+            hash.update(bytes);
+        };
+        for text in [
+            command,
+            event,
+            &self.build,
+            &self.tables,
+            &self.uploads,
+            &self.contracts,
+        ] {
+            field(text.as_bytes());
+        }
+        for (id, bytes) in &self.components {
+            field(id.as_bytes());
+            field(bytes);
+        }
+        hash.finalize().into()
+    }
+
+    pub fn approve(&self, command: &str, event: &str) -> SubtreeApproval {
+        SubtreeApproval {
+            command: command.into(),
+            event: event.into(),
+            fingerprint: self.fingerprint(command, event),
+        }
+    }
+
+    pub fn bind(self, approval: &SubtreeApproval) -> Result<SubtreeDeployment, String> {
+        let pin = self.fingerprint(&approval.command, &approval.event);
+        if pin != approval.fingerprint || self.build.trim().is_empty() || approval.event.is_empty()
+        {
+            return Err("unapproved subtree deployment".into());
+        }
+        let contracts = ComponentContract::from_json(&self.contracts).map_err(|e| e.to_string())?;
+        let load = |id: &str| -> Result<Component, String> {
+            let mut matches = contracts.iter().filter(|c| c.component_id == id);
+            let contract = matches.next().ok_or("missing subtree contract")?.clone();
+            if matches.next().is_some() || contract.exports.len() != 1 {
+                return Err("ambiguous subtree component".into());
+            }
+            let bytes = self
+                .components
+                .get(id)
+                .ok_or("missing subtree executable")?;
+            Ok(Component {
+                code: Code::compile(bytes)?,
+                contract,
+            })
+        };
+        let command = load(&approval.command)?;
+        let export = command.contract.exports[0]
+            .component
+            .as_ref()
+            .ok_or("missing subtree export")?;
+        let mut ids = export
+            .authorization
+            .iter()
+            .filter_map(|a| a.component.as_deref());
+        let predicate = load(ids.next().ok_or("missing subtree predicate")?)?;
+        if ids.next().is_some()
+            || command.contract.exports[0].kind != "command"
+            || predicate.contract.exports[0].kind != "predicate"
+            || !command
+                .contract
+                .imports
+                .iter()
+                .filter_map(|i| i.event.as_ref())
+                .eq([&approval.event])
+        {
+            return Err("unexpected subtree command, predicate or event".into());
+        }
+        Ok(SubtreeDeployment {
+            identity: pin.iter().map(|b| format!("{b:02x}")).collect(),
+            command,
+            predicate,
+            tables: self.tables,
+            uploads: self.uploads,
+            event: approval.event.clone(),
+        })
+    }
+}
+
+/// The host fixes the session, grants and budget for the invocation.
+/// It samples the receipt clock anew if an acknowledgement is lost.
+pub struct SubtreeInvocation<'a> {
+    pub fence: Fence,
+    pub topology: &'a Topology,
+    pub node: &'a str,
+    pub limits: &'a Limits,
+    pub interaction: &'a str,
+    pub id: i64,
+    pub retention_ms: u64,
+    pub now_ms: &'a dyn Fn() -> u64,
+}
+
+impl SubtreeDeployment {
+    pub fn manifest(&self) -> Result<TablesJson, String> {
+        let mut plan: Value = serde_json::from_str(&self.tables).map_err(|e| e.to_string())?;
+        if plan["format"] != 2 {
+            return Err("requires a lifetime deployment".into());
+        }
+        serde_json::from_value(plan["manifest"].take()).map_err(|e| e.to_string())
+    }
+
+    /// Answer only the selected ID. Delivery must recheck the original
+    /// browser actor even on a successful commit or a logical retry.
+    pub fn execute(&self, db: &PgTables, call: SubtreeInvocation<'_>) -> Result<i64, Error> {
+        let account = call
+            .fence
+            .expected
+            .as_ref()
+            .ok_or_else(|| Error::Refused("account required".into()))?;
+        let caller = Caller::User(account.user.clone());
+        let grant = |c: &Component| {
+            let admission =
+                pw_host::admit(&c.contract, call.topology, call.node, &c.code.imports());
+            Granted::from(&admission, &BTreeMap::new())
+                .ok_or_else(|| Error::Refused("subtree capability unavailable".into()))
+        };
+        let predicate = Predicate::new(
+            self.predicate.code.clone(),
+            self.predicate.contract.clone(),
+            grant(&self.predicate)?,
+        )
+        .map_err(Error::Input)?;
+        let predicates = Predicates::new([predicate]).map_err(Error::Input)?;
+        let granted = grant(&self.command)?;
+        let request = Subtree {
+            approved: &self.tables,
+            candidate: &self.tables,
+            uploads: &self.uploads,
+            contract: &self.command.contract,
+            command: &self.command.code,
+            event: Some(&self.event),
+            granted: &granted,
+            predicates: &predicates,
+            limits: call.limits,
+            caller: &caller,
+            signed_in: true,
+            id: call.id,
+        };
+        let delivery = || {
+            let now_ms = (call.now_ms)();
+            SubtreeDelivery {
+                fence: call.fence.clone(),
+                deployment: &self.identity,
+                interaction: call.interaction,
+                now_ms,
+                since_ms: now_ms.saturating_sub(call.retention_ms),
+            }
+        };
+        let prepared = match db.prepare_subtree(&request, delivery())? {
+            SubtreePreparation::Replayed(id) => return Ok(id),
+            SubtreePreparation::Prepared(change) => change,
+        };
+        let attempt = prepared.attempt();
+        match prepared.publish() {
+            Ok(_) => Ok(call.id),
+            Err(unknown @ Error::OutcomeUnknown(_)) => {
+                // publish consumed the old transaction. Never run a new
+                // command to resolve a lost acknowledgement.
+                match db.confirm_subtree(&request, delivery(), &attempt) {
+                    Ok(Some(id)) => Ok(id),
+                    Ok(None) | Err(_) => Err(unknown),
+                }
+            }
+            Err(e) => Err(e),
+        }
+    }
+}

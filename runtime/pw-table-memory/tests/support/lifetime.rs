@@ -387,6 +387,26 @@ fn with_request<T>(
     run(&request)
 }
 
+fn event_program(key: &str) -> (Program, String) {
+    let mut units = lifetime_units("parent, post");
+    let app = units.last_mut().assert_ok("app");
+    app.src = app.src.replace(
+        "command Remove(id: Int) -> Int",
+        &format!(
+            "event Deleted(post: Int)\n\ncommand Remove(id: Int) -> Int\n    emits Deleted({key})"
+        ),
+    );
+    app.hir = pw_core::lower::lower_file(&app.src, &pw_syntax::parse_tree(&app.src).green);
+    let wire = pw_core::build::build(&units)
+        .assert_ok("build")
+        .tables_artifact()
+        .assert_ok("wire");
+    (
+        from_units_with(units, pw_host::tables::Manifest::for_lifetime_tables),
+        wire,
+    )
+}
+
 fn deletion_wire() -> String {
     pw_core::build::build(&lifetime_units("parent, post"))
         .assert_ok("compile deletion")

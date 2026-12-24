@@ -381,3 +381,11 @@ attempt answers success. A failed inspection or missing record leaves
 the outcome unknown. Neither inspection nor logical replay emits
 another event. Consuming the log and proving invalidation coverage for
 every indirect reader are separate gates before enabling traffic.
+
+**Outbox cardinality.** A hook can insert into a gap below the newest
+outbox IDs. Check all events tagged with this transaction's
+`committed_in`, stopping at a second row. Verify the persisted ID,
+kind, name, argument and publishing host. Index the existing transaction
+column in platform migration 0008 so checking a single deletion does
+not require scanning the retained log. As for the host cursor, this
+assumes the database maintains the transaction marker.

@@ -5,6 +5,8 @@ use crate::shape::Atom;
 use pw_host::engine::{AdmittedSubtree, Subtree};
 use pw_host::tables::cascade::Root;
 
+mod deployment;
+pub use deployment::{SubtreeApproval, SubtreeArtifacts, SubtreeDeployment, SubtreeInvocation};
 mod receipt;
 pub use receipt::{PreparedSubtree, SubtreeAttempt, SubtreeDelivery, SubtreePreparation};
 
@@ -74,10 +76,8 @@ impl PgTables {
     }
 }
 
-/// A seal applies only to a subtree. It writes at most one event, under
-/// the adapter's outbox lock. An INSERT's RETURNING cannot see subsequent
-/// deferred triggers. Inspect the newest two identity keys in this snapshot
-/// to catch an extra event as well as a missing or rewritten event.
+/// A deferred hook can insert a second event anywhere in the sequence.
+/// Check the transaction's own rows, including any under older IDs.
 pub(super) fn verify_event(
     inner: &Inner,
     conn: &mut Conn,
@@ -95,11 +95,11 @@ pub(super) fn verify_event(
         _ => return Err(fail()),
     };
     let sql = format!(
-        "SELECT id=$1 AND kind='event' AND name=$2 AND args::text=$3 AND host=$4, \
-         committed_in=pg_current_xact_id() FROM {} ORDER BY id DESC LIMIT 2",
+        "SELECT id=$1 AND kind='event' AND name=$2 AND args::text=$3 AND host=$4 \
+         FROM {} WHERE committed_in=pg_current_xact_id() LIMIT 2",
         inner.names.qualified("pw_outbox")
     );
-    let latest = conn
+    let events = conn
         .query(
             &inner.counters,
             &sql,
@@ -111,10 +111,7 @@ pub(super) fn verify_event(
             ],
         )
         .map_err(database)?;
-    let ours = |row: &postgres::Row| row.get::<_, bool>(1);
-    if latest.iter().filter(|row| ours(row)).count() != expected.len()
-        || (!expected.is_empty() && !latest.first().is_some_and(|row| ours(row) && row.get(0)))
-    {
+    if events.len() != expected.len() || events.iter().any(|row| !row.get::<_, bool>(0)) {
         return Err(fail());
     }
     Ok(())

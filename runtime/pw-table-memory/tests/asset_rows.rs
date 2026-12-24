@@ -1135,6 +1135,25 @@ mod lifetime {
     }
 
     #[test]
+    fn lifetime_subtree_never_discards_a_required_event() {
+        let (p, wire) = event_program("id");
+        let db = Db::new_for_lifetime_tables(p.tables.clone(), None).assert_ok("admit");
+        db.seed_once(&[(ROOT, row("ada", -1))]).assert_ok("seed");
+        with_request(&p, &wire, "Remove", as_user("ada"), true, -1, |r| {
+            let call = pw_host::engine::Subtree {
+                event: Some("owned.app.Deleted"),
+                ..*r
+            };
+            must_refuse(db.prepare_subtree(&call), "transactional outbox");
+        });
+        assert_eq!(
+            db.read("pw:tables/roots#get", &[json!("ada"), json!(-1)])
+                .assert_ok("root"),
+            row("ada", -1)
+        );
+    }
+
+    #[test]
     fn lifetime_subtree_requires_a_guarded_callback() {
         let program = lifetime_program();
         let db = Db::new_for_lifetime_tables(program.tables.clone(), None).assert_ok("admit");

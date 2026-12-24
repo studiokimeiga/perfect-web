@@ -69,8 +69,13 @@ fn a_database_holding_nothing_is_made_from_tables_json_and_recorded() {
             "0004_outbox_removals_marked",
             "0005_upload_generations",
             "0006_issued_ids",
-            "0007_initial_rows"
+            "0007_initial_rows",
+            "0008_outbox_by_commit"
         ]
+    );
+    assert_eq!(
+        scratch.texts("SELECT indexname::text FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'pw_outbox' AND indexdef LIKE '%(committed_in)'"),
+        ["pw_outbox_by_commit"]
     );
     // The tables, their keys, checks, indexes and references, as the
     // catalog holds them.
@@ -143,7 +148,7 @@ fn a_schema_is_applied_once_whoever_opens_it_and_whenever() {
     let again = open(&scratch, manifest).assert_ok("opened again");
     drop(again);
     assert_eq!(scratch.texts("SELECT hash FROM pw_schema").len(), 1);
-    assert_eq!(scratch.texts("SELECT version FROM pw_platform").len(), 7);
+    assert_eq!(scratch.texts("SELECT version FROM pw_platform").len(), 8);
 }
 
 /// **An additive change is made**, from any schema: a table, an `Option`

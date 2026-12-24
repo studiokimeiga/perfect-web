@@ -1533,6 +1533,9 @@ pub(super) struct LosingProxy {
     port: u16,
     upstream: String,
     pub(super) armed: Arc<std::sync::atomic::AtomicBool>,
+    // Ignore session and namespace lock transactions. Arm only on the
+    // connection that writes the interaction, for its next commit.
+    arm_on_receipt: Arc<std::sync::atomic::AtomicBool>,
     pub(super) lost: Arc<AtomicUsize>,
     pub(super) before_forward: Arc<std::sync::atomic::AtomicBool>,
     stopped: Arc<std::sync::atomic::AtomicBool>,
@@ -1561,6 +1564,8 @@ impl LosingProxy {
         let lost = Arc::new(AtomicUsize::new(0));
         let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let before_forward = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let arm_on_receipt = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let pending = arm_on_receipt.clone();
         let (to, arm, losses, stop, reject) = (
             upstream.clone(),
             armed.clone(),
@@ -1600,6 +1605,8 @@ impl LosingProxy {
                     });
                 }
                 // The client's messages, one at a time: the first untyped.
+                let pending = Arc::clone(&pending);
+                let mut recorded = false;
                 let (arm, cut, reject, rejected) =
                     (arm.clone(), cut, reject.clone(), losses.clone());
                 std::thread::spawn(move || {
@@ -1626,9 +1633,16 @@ impl LosingProxy {
                         if from.read_exact(&mut body).is_err() {
                             break;
                         }
+                        let receipt = b"pw_interactions AS i";
+                        if head[0] == b'P'
+                            && body.windows(receipt.len()).any(|w| w == receipt)
+                            && pending.swap(false, Ordering::SeqCst)
+                        {
+                            recorded = true;
+                        }
                         if head[0] == b'Q'
                             && body.starts_with(b"COMMIT")
-                            && arm.swap(false, Ordering::SeqCst)
+                            && (recorded || arm.swap(false, Ordering::SeqCst))
                         {
                             if reject.load(Ordering::SeqCst) {
                                 rejected.fetch_add(1, Ordering::SeqCst);
@@ -1650,6 +1664,7 @@ impl LosingProxy {
             port,
             upstream,
             armed,
+            arm_on_receipt,
             lost,
             before_forward,
             stopped,
@@ -2393,3 +2408,5 @@ fn the_suite_holds_for_closed_case_keys_indexes_windows_and_ranges_on_postgresql
     assert!(checked.reads > 0 && checked.writes > 0);
     assert_eq!(checked.refusals, BTreeMap::from([("CaseRows".into(), 1)]));
 }
+
+mod subtree;

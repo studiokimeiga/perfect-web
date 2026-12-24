@@ -2732,23 +2732,6 @@ mod lifetime {
             .assert_ok("sign in");
     }
 
-    fn event_program(key: &str) -> (Program, String) {
-        let mut units = lifetime_units("parent, post");
-        let app = units.last_mut().assert_ok("app");
-        app.src = app.src.replace("command Remove(id: Int) -> Int", &format!(
-            "event Deleted(post: Int)\n\ncommand Remove(id: Int) -> Int\n    emits Deleted({key})"
-        ));
-        app.hir = pw_core::lower::lower_file(&app.src, &pw_syntax::parse_tree(&app.src).green);
-        let wire = pw_core::build::build(&units)
-            .assert_ok("build")
-            .tables_artifact()
-            .assert_ok("wire");
-        (
-            from_units_with(units, pw_host::tables::Manifest::for_lifetime_tables),
-            wire,
-        )
-    }
-
     #[test]
     fn lifetime_subtree_only_the_compiled_root_event_commits_once() {
         let Some(url) = common::database() else {
@@ -2824,6 +2807,30 @@ mod lifetime {
             assert_eq!(s.texts(r#"SELECT count(*)::text FROM "Replies""#), ["1"]);
             s.sql("DROP TRIGGER rewrite_event ON pw_outbox")
                 .assert_ok("remove hook");
+            // A trigger can fill a gap below the newest identity. The
+            // preceding failed commit spent a sequence value but kept no row.
+            s.sql(&format!(
+                r#"
+                INSERT INTO pw_outbox (kind,name,args,host) VALUES ('event','earlier','[]','peer');
+                CREATE FUNCTION inject_event() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                  INSERT INTO "{}".pw_outbox(id,kind,name,args,host) OVERRIDING SYSTEM VALUE
+                  VALUES (1,'event','extra','[7]','peer');
+                  RETURN NULL;
+                END $$;
+                CREATE CONSTRAINT TRIGGER inject_event AFTER INSERT ON pw_interactions
+                DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION inject_event();
+            "#,
+                s.schema
+            ))
+            .assert_ok("backfill a spent identity");
+            let duplicate = prepared(db.prepare_subtree(r, context()).assert_ok("extra event"));
+            must_refuse(duplicate.publish(), "subtree event");
+            assert_eq!(s.texts("SELECT name FROM pw_outbox"), ["earlier"]);
+            assert_eq!(s.texts("SELECT count(*)::text FROM pw_interactions"), ["0"]);
+            assert_eq!(s.texts(r#"SELECT count(*)::text FROM "Replies""#), ["1"]);
+            s.sql("DROP TRIGGER inject_event ON pw_interactions")
+                .assert_ok("remove injection");
             let change = prepared(db.prepare_subtree(r, context()).assert_ok("retry"));
             let committed = change.publish().assert_ok("commit");
             assert_eq!(committed.outbox.len(), 1);
@@ -2835,10 +2842,10 @@ mod lifetime {
             ));
         });
         assert_eq!(
-            s.texts("SELECT kind || '/' || name || '/' || args::text FROM pw_outbox"),
-            ["event/owned.app.Deleted/[-1]"]
+            s.texts("SELECT kind || '/' || name || '/' || args::text FROM pw_outbox ORDER BY id"),
+            ["event/earlier/[]", "event/owned.app.Deleted/[-1]"]
         );
-        assert_eq!(s.texts("SELECT count(DISTINCT x)::text FROM (SELECT xmin::text x FROM pw_interactions UNION ALL SELECT xmin::text FROM pw_outbox) u"), ["1"]);
+        assert_eq!(s.texts("SELECT count(DISTINCT x)::text FROM (SELECT xmin::text x FROM pw_interactions UNION ALL SELECT xmin::text FROM pw_outbox WHERE name<>'earlier') u"), ["1"]);
     }
 
     #[test]
