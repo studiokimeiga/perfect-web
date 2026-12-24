@@ -292,13 +292,17 @@ Keep the server loader closed. Give the two trusted adapters an explicit
 entry point for one invocation with one integer argument. Before taking
 a turn, match the approved artifact, loaded imports, grant, key shape,
 bound uploads and actual adapter schema. Take the required work class
-once. The trusted caller supplies its current user and signed-in state.
+once. The deployment loads the command,
+predicates and grants together from the approved build. Comparing the
+plan checks bindings but cannot authenticate the executable bytes. The
+trusted caller supplies its current user and signed-in state.
 Do not admit a guest, a transition or an invocation needing a receipt key.
 
 Run the compiled predicate on the command's own transaction. Give the
 body only its principal and a private, owner-checked request for the
 selected key. The request records no writes. Require exactly one call
-for the authorized ID and a successful return before any discovery.
+for the authorized ID and a successful return of that same ID before
+any discovery.
 This excludes additional effects and leaves the ordinary table gate
 closed to the subtree operation. Check root existence even if the
 predicate is permissive. A missing or foreign key reveals no children.
@@ -306,7 +310,12 @@ predicate is permissive. A missing or foreign key reveals no children.
 Traverse only declared lifetime links through the staged indexes.
 The sum of table bounds caps the rows. A path cannot be longer than
 the acyclic table graph. On PostgreSQL, lock the keys in stable order
-and recheck membership before the first delete. Record each removal
+with [FOR UPDATE](https://www.postgresql.org/docs/18/explicit-locking.html)
+and recheck membership before the first delete. Check each
+[DELETE RETURNING](https://www.postgresql.org/docs/18/sql-delete.html)
+for the expected key. Record each removal
 in the existing transaction log for reference checks, asset use,
-rollback and publication. An error drops the transaction. Server
+rollback and publication. Return only a prepared transaction and the
+selected ID to the trusted caller. The caller can publish or discard
+the transaction and cannot add writes. An error drops it. Server
 session fencing and recovery of command receipts remain separate work.

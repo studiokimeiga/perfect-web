@@ -4,6 +4,10 @@ const REPLY: &str = "pw:tables/replies#insert";
 const COPY: &str = "pw:tables/extensions#insert";
 
 fn lifetime_units(link: &str) -> Vec<Unit> {
+    lifetime_fixture(link, false)
+}
+
+fn lifetime_fixture(link: &str, images: bool) -> Vec<Unit> {
     let files = [
         (
             "Roots.pw",
@@ -121,6 +125,40 @@ command Twice(id: Int) -> Int
     id
 }
 
+predicate Negative(id: Int)
+    says "Negative only."
+{
+    id < 0
+}
+
+command BySign(id: Int) -> Int
+    requires SignedIn, Negative(id)
+    transaction serializable
+{
+    let removed = erase(id)
+    id
+}
+
+command WrongAnswer(id: Int) -> Int
+    requires SignedIn, OwnsRoot(id)
+    transaction serializable
+{
+    let removed = erase(id)
+    id - 1
+}
+
+command Skip(id: Int) -> Int
+    requires SignedIn, OwnsRoot(id)
+    transaction serializable
+{
+    if id == 0 {
+        let removed = erase(id)
+        id
+    } else {
+        id
+    }
+}
+
 command Redirect(id: Int) -> Int
     requires SignedIn, OwnsRoot(id)
     transaction serializable
@@ -131,18 +169,47 @@ command Redirect(id: Int) -> Int
 "#,
         ),
     ];
-    units_of(
-        files
-            .iter()
-            .map(|(n, s)| (n.to_string(), s.replace("parent, post", link)))
-            .collect(),
-    )
+    let mut files: Vec<_> = files
+        .iter()
+        .map(|(n, s)| (n.to_string(), s.replace("parent, post", link)))
+        .collect();
+    if images {
+        for (name, text) in &mut files {
+            if name == "Extensions.pw" {
+                *text = text
+                    .replace("type Extra", "import PostImage\ntype Extra")
+                    .replace("id: Int }", "id: Int, image: Option<PostImage.Ref> }")
+                    .replace(
+                        "    lifetime",
+                        "    asset image from PostImage\n    lifetime",
+                    );
+            } else if name == "FeedData.pw" {
+                *text = text
+                    .replace("source FeedData", "import PostImage\nsource FeedData")
+                    .replace("Replies, Extensions", "Replies, Extensions, PostImage");
+            }
+        }
+        files.push((
+            "PostImage.pw".into(),
+            r#"module PostImage
+upload PostImage
+    route "/uploads/post-image"
+    serves "/images"
+    max_bytes 5_000_000
+    types png, jpeg
+    max_width 4096
+    max_height 4096
+"#
+            .into(),
+        ));
+    }
+    units_of(files)
 }
 
 fn lifetime_program() -> Program {
     from_units_with(
         lifetime_units("parent, post"),
-        pw_host::tables::Manifest::for_lifetime_inserts,
+        pw_host::tables::Manifest::for_lifetime_tables,
     )
 }
 
@@ -287,7 +354,7 @@ fn invocation(
     caller: Caller,
     signed_in: bool,
     id: i64,
-) -> Result<(Tx, Vec<Val>), String> {
+) -> Result<(Removal, Vec<Val>), String> {
     let c = program.component(command);
     let request = pw_host::engine::Subtree {
         approved: wire,
@@ -302,7 +369,7 @@ fn invocation(
         signed_in,
         id,
     };
-    db.stage_subtree(&request).map_err(|e| format!("{e:?}"))
+    db.prepare_subtree(&request).map_err(|e| format!("{e:?}"))
 }
 
 fn deletion_wire() -> String {
@@ -336,13 +403,52 @@ fn subtree_contract(program: &Program, db: &Db) {
             (COPY, row("grace", -3)),
             (REPLY, reply(-4, "ada", -2)),
             (COPY, row("grace", -4)),
+            (
+                REPLY,
+                json!({"author":"bob","id":-5,"parent":"ada","post":-1})
+            ),
+            (COPY, row("bob", -5)),
         ])
         .assert_ok("seed two trees")
+    );
+    let mut stale: serde_json::Value = serde_json::from_str(&wire).expect("plan");
+    stale["manifest"]["hash"] = json!("an older adapter schema");
+    must_refuse(
+        invocation(
+            program,
+            db,
+            &stale.to_string(),
+            "Remove",
+            as_user("ada"),
+            true,
+            -1,
+        ),
+        "differs from the open adapter",
     );
     let missing = run("Remove", as_user("ada"), true, -99).assert_err("missing");
     let foreign = run("Remove", as_user("grace"), true, -1).assert_err("foreign");
     assert!(missing.contains("denied the invocation"), "{missing}");
     assert_eq!(missing, foreign);
+    // This predicate accepts both IDs. The adapter itself still checks
+    // the complete owner key before discovering even one child.
+    must_refuse(
+        run("BySign", as_user("ada"), true, -99),
+        "subtree root denied",
+    );
+    must_refuse(
+        run("BySign", as_user("grace"), true, -1),
+        "subtree root denied",
+    );
+    let mut seed = db.begin().assert_ok("another root");
+    let positive = seed.allocate_id().assert_ok("reserve");
+    seed.write(ROOT, &[row("ada", positive)])
+        .assert_ok("positive root");
+    seed.commit().assert_ok("publish positive root");
+    must_refuse(
+        run("BySign", as_user("ada"), true, positive),
+        "denied the invocation",
+    );
+    assert_eq!(read("roots", "ada", positive), row("ada", positive));
     must_refuse(run("Remove", as_user("ada"), false, -1), "signed-in user");
     must_refuse(run("Remove", Caller::Nobody, true, -1), "signed-in user");
     must_refuse(
@@ -362,33 +468,82 @@ fn subtree_contract(program: &Program, db: &Db) {
         "exactly one subtree request",
     );
     must_refuse(run("Redirect", as_user("ada"), true, -1), "authorized root");
+    must_refuse(
+        run("Skip", as_user("ada"), true, -1),
+        "exactly one subtree request",
+    );
+    must_refuse(
+        run("WrongAnswer", as_user("ada"), true, -1),
+        "answer must be the selected ID",
+    );
     unchanged();
     let (tx, result) = remove().assert_ok("authorized root");
     assert_eq!(result, [Val::S64(-1)]);
-    for (table, owner, id) in [
-        ("roots", "ada", -1),
-        ("replies", "grace", -3),
-        ("extensions", "grace", -3),
-    ] {
-        assert!(
-            tx.read(
-                &format!("pw:tables/{table}#get"),
-                &[json!(owner), json!(id)]
-            )
-            .assert_ok("staged")
-            .is_null()
-        );
-    }
+    assert_eq!(
+        tx.written().keys().map(String::as_str).collect::<Vec<_>>(),
+        ["Extensions", "Replies", "Roots"]
+    );
     drop(tx);
     unchanged();
-    drop(remove().assert_ok("retry").0.prepare().assert_ok("prepare"));
-    unchanged();
-    remove().assert_ok("publish").0.commit().assert_ok("commit");
+    remove().assert_ok("retry").0.publish().assert_ok("publish");
     assert!(read("roots", "ada", -1).is_null());
     assert!(read("replies", "grace", -3).is_null());
     assert!(read("extensions", "grace", -3).is_null());
+    assert!(read("replies", "bob", -5).is_null());
+    assert!(read("extensions", "bob", -5).is_null());
     assert_eq!(read("roots", "ada", -2), row("ada", -2));
     assert_eq!(read("replies", "grace", -4), reply(-4, "ada", -2));
     assert_eq!(read("extensions", "grace", -4), row("grace", -4));
     assert_eq!(remove().assert_err("already deleted"), missing);
+    let (empty, _) =
+        run("Remove", as_user("ada"), true, positive).assert_ok("root with no children");
+    assert_eq!(
+        empty
+            .written()
+            .keys()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+        ["Roots"]
+    );
+    empty.publish().assert_ok("root only");
+    assert!(read("roots", "ada", positive).is_null());
+}
+
+// The only references are two hops below the non-asset root. Two different
+// trees keep the same generation. A table-only turn cannot pass this test.
+fn image_program() -> (Program, String) {
+    let build = pw_core::build::build(&lifetime_fixture("parent, post", true)).assert_ok("build");
+    let wire = build.tables_artifact().assert_ok("image plan");
+    let program = from_units_with(
+        lifetime_fixture("parent, post", true),
+        pw_host::tables::Manifest::for_lifetime_tables,
+    );
+    (program, wire)
+}
+
+fn seed_images(tx: &mut Tx, image: &Reference) -> [i64; 2] {
+    let mut ids = [0; 2];
+    for id in &mut ids {
+        *id = tx.allocate_id().assert_ok("root id");
+        let child = tx.allocate_id().assert_ok("reply id");
+        tx.write(ROOT, &[row("ada", *id)]).assert_ok("post");
+        tx.write(REPLY, &[reply(child, "ada", *id)])
+            .assert_ok("reply");
+        tx.write(COPY, &[json!({"author":"grace","id":child,"image":image})])
+            .assert_ok("image");
+    }
+    ids
+}
+
+fn image_removal(program: &Program, db: &Db, wire: &str, id: i64, last: bool) -> Removal {
+    let (change, answer) = invocation(program, db, wire, "Remove", as_user("ada"), true, id)
+        .unwrap_or_else(|why| panic!("remove through the compiled command: {why}"));
+    assert_eq!(answer, [Val::S64(id)]);
+    let plans = change.asset_plans().assert_ok("asset delta");
+    assert_eq!(plans.len(), 1);
+    assert_eq!(plans[0].collect, last);
+    if !last {
+        assert_eq!(plans[0].generation.references.get("PostImage"), Some(&1));
+    }
+    change
 }

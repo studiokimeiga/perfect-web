@@ -2,6 +2,35 @@
 
 <!-- Charter §3.4 requires exactly these sections. Keep them. -->
 
+**L7 G3, 2026-12-23. One authorized tree on the trusted adapters.**
+The [host](../runtime/pw-host/src/engine/subtree.rs) checks the approved
+plan against the open adapter before taking a writer turn. It runs the
+predicate on staged rows and requires exactly one request for the selected
+ID. The command must return that ID before any traversal. The
+[memory](../runtime/pw-table-memory/src/subtree.rs) and
+[PostgreSQL](../runtime/pw-table-postgres/src/subtree.rs) adapters
+prepare child-first deletes through the existing transaction logs.
+
+The [shared tests](../runtime/pw-table-memory/tests/support/lifetime.rs)
+cover denial, missing roots, a second request, a changed ID, a wrong
+return value, rollback, sibling trees and indirect image references.
+[PostgreSQL tests](../runtime/pw-table-postgres/tests/asset_rows.rs)
+also race a reply against deletion, suppress the final delete and drop a
+real commit response. A durable receipt and a pending cleanup job survive
+the lost response. The server still needs to authenticate a retry, match
+the physical attempt and settle cleanup. The ordinary loader and the
+feed remain unchanged. G3 is open.
+
+Use a disposable PostgreSQL database. Tests that need it can return early
+without a URL.
+
+```sh
+just preflight
+just audit
+test -n "$PW_TABLES_DATABASE_URL" && cargo test --locked -p pw-table-memory -p pw-table-postgres --test asset_rows lifetime_subtree
+test -n "$PW_TABLES_DATABASE_URL" && cargo test --locked -p pw-table-memory -p pw-table-postgres -p pw-host --features pw-host/engine
+```
+
 **L7 G3, 2026-12-23. Trusted inserts for bounded lifetime tables.**
 The [memory](../runtime/pw-table-memory/src/lib.rs) and
 [PostgreSQL](../runtime/pw-table-postgres/src/lib.rs) adapters have
@@ -18,15 +47,6 @@ checks that only one PostgreSQL writer can commit into the last slot.
 The ordinary constructors and server loader still refuse lifetime
 programs. Production subtree deletion remains disabled.
 
-Run with a disposable PostgreSQL database. Without the URL the database
-tests can return without exercising the adapter.
-
-```sh
-just preflight
-just audit
-test -n "$PW_TABLES_DATABASE_URL" && cargo test --locked -p pw-table-memory -p pw-table-postgres -p pw-host --features pw-host/engine
-```
-
 **L7 G3, 2026-12-23. Compile and check the deletion plan.**
 The [compiler](../compiler/pw-core/src/tables/lifetime.rs) checks both
 ends of mandatory lifetime links between bounded public owned tables,
@@ -36,11 +56,9 @@ checks an independently supplied approval, the loaded imports, the
 command's authorization requirements and grants. It predicts upload work
 even when the only asset is two edges away and no rows exist.
 
-This is a planning check. One imported root operation can be called more
-than once. The server must still enforce one root per invocation, the
-caller's current identity and the deployed transaction isolation. The
-ordinary loader and adapter constructors refuse lifetime programs. The earlier
-recursive fixture below remains separate.
+One imported operation can be called more than once. The trusted
+invocation above enforces the limit at execution. The earlier recursive
+fixture below remains separate.
 
 ```sh
 just preflight

@@ -6,8 +6,9 @@ use pw_host::engine::{Subtree, Val};
 use pw_host::tables::cascade::Root;
 
 impl PgTables {
-    /// Stage one approved command. Any failure drops the entire transaction.
-    pub fn stage_subtree(&self, request: &Subtree<'_>) -> Result<(Command, Vec<Val>), Error> {
+    /// Prepare one approved command without exposing a mutable transaction.
+    /// Any failure drops the entire transaction.
+    pub fn prepare_subtree(&self, request: &Subtree<'_>) -> Result<(Prepared, Vec<Val>), Error> {
         let plan = request.admit(&self.inner.host).map_err(Error::Input)?;
         let tx = self.begin_for(plan.work())?;
         let (root, owner, id, answer) = plan.invoke(&tx).map_err(Error::Input)?;
@@ -43,7 +44,7 @@ impl PgTables {
             open.touched.insert((at, key), (Some(before), None));
         }
         drop(open);
-        Ok((tx, answer))
+        Ok((tx.prepare()?, answer))
     }
 }
 

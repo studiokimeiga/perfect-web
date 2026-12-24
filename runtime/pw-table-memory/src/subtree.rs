@@ -4,8 +4,9 @@ use super::*;
 use pw_host::engine::{Subtree, Val};
 
 impl MemoryTables {
-    /// Stage one approved command. Dropping the command undoes every removal.
-    pub fn stage_subtree(&self, request: &Subtree<'_>) -> Result<(Command, Vec<Val>), Error> {
+    /// Prepare one approved command without exposing a mutable transaction.
+    /// Dropping the prepared change undoes every removal.
+    pub fn prepare_subtree(&self, request: &Subtree<'_>) -> Result<(Prepared, Vec<Val>), Error> {
         let plan = request.admit(&self.inner.host).map_err(Error::Input)?;
         let tx = self.begin_for(plan.work())?;
         let (root, owner, id, answer) = plan.invoke(&tx).map_err(Error::Input)?;
@@ -51,6 +52,6 @@ impl MemoryTables {
             open.touched.insert((at, key), Some(before));
         }
         drop(state);
-        Ok((tx, answer))
+        Ok((tx.prepare()?, answer))
     }
 }

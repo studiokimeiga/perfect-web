@@ -351,8 +351,8 @@ impl PgTables {
         Self::make(url, schema, manifest, options, None, false)
     }
 
-    /// Explicit trusted writer entry for ADR-0441. No subtree callback.
-    pub fn open_for_lifetime_inserts(
+    /// Trusted ADR-0441 tables. Only prepare_subtree can remove a tree.
+    pub fn open_for_lifetime_tables(
         url: &str,
         schema: Option<&str>,
         manifest: TablesJson,
@@ -373,7 +373,7 @@ impl PgTables {
         manifest: TablesJson,
         options: Options,
         uploads: Option<Uploads>,
-        lifetime_inserts: bool,
+        lifetime_tables: bool,
     ) -> Result<Self, Error> {
         let built = Schema::of(manifest.tables.iter().map(|t| t.schema.clone()).collect());
         if manifest.hash != built.hash || manifest.migration.to != built.hash {
@@ -394,8 +394,8 @@ impl PgTables {
         }
         let text = serde_json::to_string(&manifest)
             .map_err(|error| Error::Schema(format!("tables.json: {error}")))?;
-        let mut host = if lifetime_inserts {
-            pw_host::tables::Manifest::for_lifetime_inserts(&text)
+        let mut host = if lifetime_tables {
+            pw_host::tables::Manifest::for_lifetime_tables(&text)
         } else {
             pw_host::tables::Manifest::from_json(&text)
         }

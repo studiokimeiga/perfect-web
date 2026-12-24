@@ -1091,13 +1091,46 @@ mod cascade_plan {
 
 mod lifetime {
     use super::*;
-    use pw_table_memory::{Command as Tx, MemoryTables as Db};
+    use pw_table_memory::{Command as Tx, MemoryTables as Db, Prepared as Removal};
     include!("support/lifetime.rs");
+
+    #[test]
+    fn lifetime_subtree_keeps_a_shared_image_until_the_last_use() {
+        let (p, wire) = image_program();
+        let db = Db::new_for_lifetime_tables(p.tables.clone(), Some(&p.uploads)).assert_ok("bind");
+        let mut tx = db.begin().assert_ok("seed");
+        let image = tx
+            .propose_asset("PostImage", candidate('b'))
+            .assert_ok("image");
+        let [one, two] = seed_images(&mut tx, &image);
+        tx.commit().assert_ok("seeded");
+        drop(image_removal(&p, &db, &wire, one, false));
+        image_removal(&p, &db, &wire, one, false)
+            .publish()
+            .assert_ok("one left");
+        assert_eq!(
+            db.asset_reference("PostImage", &image.key, "png")
+                .assert_ok("kept"),
+            Some(image)
+        );
+        assert!(
+            db.pending_asset_collections(10)
+                .assert_ok("pending")
+                .is_empty()
+        );
+        image_removal(&p, &db, &wire, two, true)
+            .publish()
+            .assert_ok("last use");
+        assert_eq!(
+            db.pending_asset_collections(10).assert_ok("pending"),
+            [candidate('b')]
+        );
+    }
 
     #[test]
     fn lifetime_subtree_requires_a_guarded_callback() {
         let program = lifetime_program();
-        let db = Db::new_for_lifetime_inserts(program.tables.clone(), None).assert_ok("admit");
+        let db = Db::new_for_lifetime_tables(program.tables.clone(), None).assert_ok("admit");
         db.seed_once(&[(ROOT, row("ada", -1))]).assert_ok("seed");
         let tx = db.begin().assert_ok("begin");
         let result = authorized(
@@ -1116,7 +1149,7 @@ mod lifetime {
     #[test]
     fn lifetime_subtree_in_memory() {
         let program = lifetime_program();
-        let db = Db::new_for_lifetime_inserts(program.tables.clone(), None).assert_ok("admit");
+        let db = Db::new_for_lifetime_tables(program.tables.clone(), None).assert_ok("admit");
         subtree_contract(&program, &db);
     }
 
@@ -1124,7 +1157,7 @@ mod lifetime {
     fn lifetime_writes_in_memory() {
         let program = lifetime_program();
         assert!(Db::new(program.tables.clone()).is_err());
-        let db = Db::new_for_lifetime_inserts(program.tables.clone(), None)
+        let db = Db::new_for_lifetime_tables(program.tables.clone(), None)
             .assert_ok("admit lifetime inserts");
         contract(&program, &db);
     }
@@ -1135,12 +1168,12 @@ mod lifetime {
             .assert_ok("compile partial identity link");
         assert!(build.refusals().is_empty());
         must_refuse(
-            Db::new_for_lifetime_inserts(build.tables, None),
+            Db::new_for_lifetime_tables(build.tables, None),
             "share the full parent identity",
         );
         let same_owner = pw_core::build::build(&lifetime_units("author, post"))
             .assert_ok("compile same owner link");
-        Db::new_for_lifetime_inserts(same_owner.tables, None)
+        Db::new_for_lifetime_tables(same_owner.tables, None)
             .assert_ok("same owner with independent ID");
     }
 }

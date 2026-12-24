@@ -2655,8 +2655,196 @@ mod cascade {
 
 mod lifetime {
     use super::*;
-    use pw_table_postgres::{Command as Tx, PgTables as Db};
+    use pw_table_postgres::{Command as Tx, PgTables as Db, Prepared as Removal};
     include!("../../pw-table-memory/tests/support/lifetime.rs");
+
+    #[test]
+    fn lifetime_subtree_missing_final_delete_rolls_back_children() {
+        let Some(url) = common::database() else {
+            return;
+        };
+        let s = common::Scratch::new(&url, "lifetime_rollback");
+        let program = lifetime_program();
+        let wire = deletion_wire();
+        let db = Db::open_for_lifetime_tables(
+            &s.url,
+            s.schema(),
+            program.tables.clone(),
+            Options::default(),
+            None,
+        )
+        .assert_ok("open");
+        assert!(
+            db.seed_once(&[
+                (ROOT, row("ada", -1)),
+                (REPLY, reply(-2, "ada", -1)),
+                (COPY, row("grace", -2))
+            ])
+            .assert_ok("seed")
+        );
+        // Suppress exactly the final DELETE. If the children are still
+        // present at that point the test must fail for a different reason.
+        s.sql(&format!(r#"
+            CREATE FUNCTION skip_root() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+              IF EXISTS (SELECT FROM "{}"."Replies") OR EXISTS (SELECT FROM "{}"."Extensions") THEN
+                RAISE EXCEPTION 'parent before child';
+              END IF;
+              RETURN NULL;
+            END $$;
+            CREATE TRIGGER skip_root BEFORE DELETE ON "Roots" FOR EACH ROW EXECUTE FUNCTION skip_root();
+        "#,s.schema,s.schema)).assert_ok("block root deletion");
+        let remove = || invocation(&program, &db, &wire, "Remove", as_user("ada"), true, -1);
+        must_refuse(remove(), "expected one subtree row");
+        for table in ["Roots", "Replies", "Extensions"] {
+            assert_eq!(
+                s.texts(&format!("SELECT count(*)::text FROM \"{table}\"")),
+                ["1"]
+            );
+        }
+        s.sql(r#"DROP TRIGGER skip_root ON "Roots""#)
+            .assert_ok("unblock root");
+        remove()
+            .assert_ok("retry whole command")
+            .0
+            .publish()
+            .assert_ok("published");
+        assert_eq!(s.texts(r#"SELECT count(*)::text FROM "Roots""#), ["0"]);
+    }
+
+    #[test]
+    fn lifetime_subtree_lost_commit_keeps_the_receipt_and_cleanup_job() {
+        let Some(url) = common::database() else {
+            return;
+        };
+        let s = common::Scratch::new(&url, "lifetime_assets");
+        let proxy = losing_proxy::LosingProxy::start(&url);
+        let via = proxy.url(&url);
+        assert!(via != url, "route COMMIT through the test proxy");
+        let store = Arc::new(ByteStore::default());
+        let (p, wire) = image_program();
+        let open = |connection: &str| {
+            Db::open_for_lifetime_tables(
+                connection,
+                s.schema(),
+                p.tables.clone(),
+                Options::default(),
+                Some(Uploads {
+                    metadata: p.uploads.clone(),
+                    store: store.clone(),
+                    fresh_namespace: Namespace::from_bytes([1; 16]),
+                }),
+            )
+            .assert_ok("bind")
+        };
+        let db = open(&via);
+        let mut tx = db.begin().assert_ok("seed");
+        let image = tx
+            .propose_asset("PostImage", candidate('b'), Arc::from(b"abc".as_slice()))
+            .assert_ok("image");
+        let [one, two] = seed_images(&mut tx, &image);
+        tx.prepare()
+            .assert_ok("seed")
+            .publish_with(record("initial"))
+            .assert_ok("publish");
+        let counts = || s.texts("SELECT count::text FROM pw_asset_references");
+        assert_eq!(counts(), ["2"]);
+        drop(image_removal(&p, &db, &wire, one, false));
+        assert_eq!(counts(), ["2"]);
+        image_removal(&p, &db, &wire, one, false)
+            .publish_with(record("first"))
+            .assert_ok("one left");
+        assert_eq!(counts(), ["1"]);
+        assert_eq!(
+            db.read_asset("PostImage", &image.key, "png")
+                .assert_ok("kept"),
+            Some((candidate('b'), b"abc".to_vec()))
+        );
+        let last = image_removal(&p, &db, &wire, two, true);
+        proxy.armed.store(true, Ordering::SeqCst);
+        let outcome = last.publish_with(record("last"));
+        assert!(
+            matches!(outcome, Err(pw_table_postgres::Error::OutcomeUnknown(_))),
+            "{outcome:?}"
+        );
+        assert_eq!(proxy.lost.load(Ordering::SeqCst), 1);
+        assert_eq!(s.texts("SELECT count(*)::text FROM \"Roots\""), ["0"]);
+        assert_eq!(s.texts("SELECT count(*)::text FROM \"Extensions\""), ["0"]);
+        assert_eq!(
+            s.texts("SELECT state FROM pw_asset_generations"),
+            ["tombstone"]
+        );
+        assert_eq!(
+            s.texts("SELECT generation FROM pw_asset_collections"),
+            ["b".repeat(32)]
+        );
+        assert_eq!(store.collections.load(Ordering::SeqCst), 0);
+        drop(db);
+        let fresh = open(&url);
+        assert_eq!(
+            fresh.recalled("last", 0).assert_ok("durable receipt"),
+            Some(("canonical command".into(), "applied".into()))
+        );
+    }
+
+    #[test]
+    fn lifetime_subtree_racing_a_reply_never_orphans_it() {
+        let Some(url) = common::database() else {
+            return;
+        };
+        let s = common::Scratch::new(&url, "lifetime_race");
+        let p = lifetime_program();
+        let wire = deletion_wire();
+        let open = || {
+            Db::open_for_lifetime_tables(
+                &s.url,
+                s.schema(),
+                p.tables.clone(),
+                Options::default(),
+                None,
+            )
+            .assert_ok("host")
+        };
+        let one = open();
+        let two = open();
+        assert!(
+            one.seed_once(&[(ROOT, row("ada", -1)), (ROOT, row("ada", -2))])
+                .assert_ok("seed")
+        );
+        for (parent, publish) in [(-1, true), (-2, false)] {
+            let mut insert = two.begin().assert_ok("concurrent insert");
+            let id = insert.allocate_id().assert_ok("reservation");
+            insert
+                .write(REPLY, &[reply(id, "ada", parent)])
+                .assert_ok("staged reply");
+            let (remove, _) = invocation(&p, &one, &wire, "Remove", as_user("ada"), true, parent)
+                .assert_ok("only the committed root");
+            if publish {
+                remove.publish().assert_ok("delete wins");
+                let refusal = insert.commit().assert_err("cannot publish an orphan");
+                assert!(
+                    matches!(refusal, pw_table_postgres::Error::Serialization(_))
+                        || matches!(&refusal,pw_table_postgres::Error::Input(why) if why.contains("references a missing Roots")),
+                    "{refusal:?}"
+                );
+            } else {
+                drop(remove);
+                insert.commit().assert_ok("the root survived");
+            }
+            assert_eq!(
+                two.read("pw:tables/roots#get", &[json!("ada"), json!(parent)])
+                    .assert_ok("parent")
+                    .is_null(),
+                publish
+            );
+            assert_eq!(
+                one.read("pw:tables/replies#get", &[json!("grace"), json!(id)])
+                    .assert_ok("child")
+                    .is_null(),
+                publish
+            );
+        }
+    }
 
     #[test]
     fn lifetime_subtree_on_postgres() {
@@ -2665,7 +2853,7 @@ mod lifetime {
         };
         let scratch = common::Scratch::new(&url, "lifetime_delete");
         let program = lifetime_program();
-        let db = Db::open_for_lifetime_inserts(
+        let db = Db::open_for_lifetime_tables(
             &scratch.url,
             scratch.schema(),
             program.tables.clone(),
@@ -2685,7 +2873,7 @@ mod lifetime {
         let program = lifetime_program();
         assert!(Db::open(&s.url, s.schema(), program.tables.clone()).is_err());
         let open = |options| {
-            Db::open_for_lifetime_inserts(&s.url, s.schema(), program.tables.clone(), options, None)
+            Db::open_for_lifetime_tables(&s.url, s.schema(), program.tables.clone(), options, None)
         };
         let weak = Options {
             isolation: pw_table_postgres::Isolation::ConnectionDefault,
@@ -2717,7 +2905,7 @@ mod lifetime {
         changed.migration.steps.clear();
         changed.hash = schema.hash;
         must_refuse(
-            Db::open_for_lifetime_inserts(&s.url, s.schema(), changed, Options::default(), None),
+            Db::open_for_lifetime_tables(&s.url, s.schema(), changed, Options::default(), None),
             "changing lifetime table",
         );
         let reopened = open(Options::default()).assert_ok("reopen");
@@ -2747,7 +2935,7 @@ mod lifetime {
         let s = common::Scratch::new(&url, "lifetime_slots");
         let program = lifetime_program();
         let open = || {
-            Db::open_for_lifetime_inserts(
+            Db::open_for_lifetime_tables(
                 &s.url,
                 s.schema(),
                 program.tables.clone(),

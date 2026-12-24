@@ -276,7 +276,7 @@ fn checked(
 impl Manifest {
     /// Trusted adapters only. The server's ordinary loader still refuses
     /// format 2. This checks storage constraints, never a cascade grant.
-    pub fn for_lifetime_inserts(text: &str) -> Result<Self, String> {
+    pub fn for_lifetime_tables(text: &str) -> Result<Self, String> {
         let manifest: Manifest =
             serde_json::from_str(text).map_err(|e| format!("tables.json: {e}"))?;
         manifest.whole()?;

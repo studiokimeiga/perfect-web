@@ -366,8 +366,8 @@ impl MemoryTables {
         Self::make(manifest, None, false)
     }
 
-    /// Explicit trusted writer entry for ADR-0441. No subtree callback.
-    pub fn new_for_lifetime_inserts(
+    /// Trusted ADR-0441 tables. Only prepare_subtree can remove a tree.
+    pub fn new_for_lifetime_tables(
         manifest: TablesJson,
         uploads: Option<&str>,
     ) -> Result<Self, Error> {
@@ -377,7 +377,7 @@ impl MemoryTables {
     fn make(
         manifest: TablesJson,
         uploads: Option<&str>,
-        lifetime_inserts: bool,
+        lifetime_tables: bool,
     ) -> Result<Self, Error> {
         let schema = Schema::of(manifest.tables.iter().map(|t| t.schema.clone()).collect());
         if manifest.hash != schema.hash || manifest.migration.to != schema.hash {
@@ -397,8 +397,8 @@ impl MemoryTables {
         // and what the engine admits are one manifest, held whole.
         let text = serde_json::to_string(&manifest)
             .map_err(|error| Error::Schema(format!("tables.json: {error}")))?;
-        let mut host = if lifetime_inserts {
-            pw_host::tables::Manifest::for_lifetime_inserts(&text)
+        let mut host = if lifetime_tables {
+            pw_host::tables::Manifest::for_lifetime_tables(&text)
         } else {
             pw_host::tables::Manifest::from_json(&text)
         }

@@ -82,20 +82,17 @@ in order:
    - **G2** merged in #158. Trusted startup can install initial rows once
      per database. The feed still needs its migration.
    - **G3** follows [ADR-0441](DECISIONS/ADR-0441-cross-owner-deletion.md)
-     (#159). The [first fixture](../runtime/pw-table-memory/tests/support/cascade.rs)
-     still stages the indirect writes in test code. The separate
-     [compiled plan](../compiler/pw-core/src/tables/lifetime.rs) covers
-     mandatory edges between bounded public tables. The host checks the
-     approved plan and predicts upload work without enabling writes.
-     [Trusted inserts](../runtime/pw-table-memory/tests/support/lifetime.rs)
-     now enforce fresh IDs, immutable links and bounds on both adapters
-     for owner and integer keys. One-time seeds use negative IDs. Put
-     stays disabled on participating tables.
-     Next, bind the plan to one authorized root per invocation and drive
-     child deletes from indexed staged reads on both adapters. Test a
-     concurrent insert against a deleting parent and recover receipts
-     before enabling the server path. Optional self-links, private
-     dependents and the feed's capacity policy remain open.
+     (#159). The [trusted adapter path](../runtime/pw-host/src/engine/subtree.rs)
+     checks the plan before taking a turn and admits one authorized
+     root per command. Both adapters walk mandatory public lifetime
+     links from staged indexes, prepare all deletes and account for
+     shared images. [Tests](../runtime/pw-table-postgres/tests/asset_rows.rs)
+     cover a racing reply and the loss of a commit response.
+     Next, bind the approved build and caller to the server session
+     fence. Match a durable attempt ID before settling an unknown
+     outcome. Add event delivery and verify invalidation before enabling
+     the server path. Optional self-links, private dependents and the
+     feed's capacity policy remain open.
    - **G6**, `Account`'s handle, and a Payments-invoked command writing its
      payer's owned rows; **G7**, guest session ids the host alone issues,
      and the provider's issuer kept beside `sub`; **G8**, an operator's

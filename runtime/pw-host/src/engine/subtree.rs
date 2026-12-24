@@ -10,7 +10,10 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-/// The deployment supplies the approval and the authenticated principal.
+/// The trusted deployment supplies the authenticated principal, loads the
+/// command, predicates and grants together from its approved build, and
+/// provides the independent approval. The plan checks the interface and
+/// argument bindings. It does not authenticate executable bytes.
 /// The ordinary server loader does not yet admit these programs.
 pub struct Subtree<'a> {
     pub approved: &'a str,
@@ -162,6 +165,9 @@ impl AdmittedSubtree<'_> {
         )?;
         if !requested.load(Ordering::Relaxed) {
             return Err("expected exactly one subtree request".into());
+        }
+        if !matches!(answer.as_slice(), [Val::S64(result)] if *result == id) {
+            return Err("subtree answer must be the selected ID".into());
         }
         Ok((self.root, self.user.into(), id, answer))
     }
