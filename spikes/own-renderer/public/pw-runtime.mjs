@@ -3559,6 +3559,12 @@ function holeSet(kind, node, raw, was) {
  * a row, each one an engine's collector visits apart (ADR-0435). */
 const ROW_OF = !PW_PLANS ? null : Symbol("pw row");
 
+/** What `el`'s handlers capture: its markup's, or the row's a plan made or
+ * set (ADR-0427). */
+function capturedBy(el) {
+  return JSON.parse(el.dataset.pwCaptures ?? (PW_PLANS ? heldCaptures(el) : undefined) ?? "{}");
+}
+
 /** **What `el`'s handlers capture, where no attribute holds it**: as the row
  * a plan made or set shows it, computed now; `undefined` where none did. */
 function heldCaptures(el) {
@@ -4063,6 +4069,7 @@ function setAttributePart(live, source, v = signalAt(live.path)) {
       const typed = source?.el === el && source.event === "input";
       const text = textOf(v);
       if (!typed && el.value !== text) el.value = text;
+      if (PW_SERVER) madeOfTyping(el, source);
     } else {
       el.setAttribute(live.attribute, textOf(v));
     }
@@ -4857,7 +4864,7 @@ function refusedPress(part, el, verdict, e) {
   } catch {}
   REPORT: log.push(`press on refused ${part.id}: ${verdict.recovery}, reading the page again`);
   // One that asked said that nothing typed is kept.
-  if (PW_SERVER && !asks) keepTyped();
+  keepTyped(!asks);
   reloading = true;
   location.reload();
 }
@@ -4868,56 +4875,105 @@ function refusedPress(part, el, verdict, e) {
 // text they typed, where they were in it, and the page's scroll. In this
 // history entry, for the next document alone, and for the same reader.
 
-/** The inputs a person types text in. */
-const TYPED_IN = /^(text|search|url|tel|email|number|date|month|week|time|datetime-local)$/;
+/** The controls a person types text in. */
+const TYPED_IN = /^(textarea|text|search|url|tel|email|number|date|month|week|time|datetime-local)$/;
 
 /** What `autocomplete` calls a field whose text is not to be kept. */
 const NOT_KEPT = /(^|\s)(off|one-time-code|(current|new)-password|cc-\S+)(\s|$)/i;
 
-/** Whether what is typed in `el` may be written down. */
+/** Whether `el`, a field or its form, says so. */
+const saysNotTo = (el) => NOT_KEPT.test(el?.getAttribute("autocomplete") ?? "");
+
+/** Whether what is typed in `el` may be written down, and shown there. */
 function keepable(el) {
-  if (!(el.localName === "textarea" || (el.localName === "input" && TYPED_IN.test(el.type)))) return false;
-  return !NOT_KEPT.test(el.getAttribute("autocomplete") ?? "") && !NOT_KEPT.test(el.form?.getAttribute("autocomplete") ?? "");
+  return el.matches(":read-write") && TYPED_IN.test(el.type) && !saysNotTo(el) && !saysNotTo(el.form);
 }
 
-/** The one element `css` finds, or none where it finds several. */
-function only(css) {
-  const found = document.querySelectorAll(css);
+/** **What the reader typed, by its field**: what the field held before, what
+ * it held after their last key in it, and which came later. A value that a
+ * button, a signal or the server put there is not here; and where one was put
+ * over what was typed, the field no longer holds what is. */
+const typedIn = new WeakMap();
+let turns = 0;
+if (PW_SERVER) {
+  addEventListener(
+    "input",
+    ({ target: el }) => typedIn.set(el, { from: before(el), text: el.value, turn: ++turns }),
+    { capture: true, signal: life.signal },
+  );
+}
+
+/** What `el` held before it was typed in. A block rendered again as it is
+ * typed in has the text in its markup too. */
+function before(el) {
+  const was = typedIn.get(el);
+  return was && el.defaultValue === was.text ? was.from : el.defaultValue;
+}
+
+/** What `el`'s own handler made of what was typed in it is what it holds. */
+function madeOfTyping(el, source) {
+  const typed = typedIn.get(el);
+  if (typed && source?.el === el) typed.text = el.value;
+}
+
+/** The rows and uses of a view `el` is in, outermost first, each by the token
+ * its key gives it: the same row of the same page has the same one again. */
+function rowsAround(el) {
+  const rows = [];
+  const marks = document.createTreeWalker(document.body, NodeFilter.SHOW_COMMENT);
+  while (marks.nextNode() && marks.currentNode.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) {
+    const [, side, token] = /^pw:([se])\d+@(.+)$/.exec(marks.currentNode.data) ?? [];
+    if (side === "s") rows.push(token);
+    if (side === "e") rows.pop();
+  }
+  return rows.join("/");
+}
+
+/** What says of a field that it is the same one. */
+const SAYS = ["id", "name", "localName", "type"];
+
+/** **Which field `el` is**: all that says so, and its address in the
+ * template, which another build's template does not have. */
+function whichField(el) {
+  const at = [...index].find(([, { element }]) => element === el)?.[0];
+  return { at, rows: rowsAround(el), ...Object.fromEntries(SAYS.map((says) => [says, el[says]])) };
+}
+
+/** Whether `el` is the field `kept` was: nothing says otherwise. A `name` or
+ * an `id` alone is not enough: one row's field has the `name` of another's,
+ * and what was typed for one person would be sent to the next. */
+function isField(el, kept) {
+  const there = index.get(kept.at)?.element;
+  if (there ? there !== el : !(kept.id || kept.name)) return false;
+  return SAYS.every((says) => el[says] === kept[says]) && rowsAround(el) === kept.rows;
+}
+
+/** The one field `kept` is, or none. */
+function fieldOf(kept) {
+  const found = [...document.querySelectorAll("input, textarea")].filter((el) => isField(el, kept));
   return found.length === 1 ? found[0] : undefined;
 }
 
-/** What may name `el` in the next document, best first: its `id`, its address
- * in the template, which another build's template does not have, its `name`. */
-function fieldNames(el) {
-  const by = (attribute) => `${el.localName}[${attribute}="${CSS.escape(el.getAttribute(attribute) ?? "")}"]`;
-  const at = [...index].find(([, { element }]) => element === el)?.[0];
-  return [{ css: by("id") }, { at }, { css: by("name") }].filter((name) => fieldNamed([name]) === el);
+/** What the reader typed in `el`, or where they are in it, as the next
+ * document finds it. */
+function typedField(el) {
+  const caret = el === document.activeElement ? [el.selectionStart, el.selectionEnd] : null;
+  const from = before(el);
+  const { text, turn } = typedIn.get(el) ?? { text: from, turn: 0 };
+  // Set since by something else; or neither typed in nor being typed in.
+  if (el.value !== text || (text === from && !caret)) return null;
+  const kept = { ...whichField(el), from, text, turn, caret };
+  return fieldOf(kept) === el ? kept : null;
 }
 
-function fieldNamed(names) {
-  for (const { css, at } of names) {
-    const el = css ? only(css) : index.get(at)?.element;
-    if (el) return el;
-  }
-  return undefined;
-}
-
-/** Each field typed in, and the one being typed in, as the next document
- * finds it. None where the document names no reader: it is everyone's, or it
- * can show a password, which the server knows of every part of the page. One
- * that something else put here is looked for. */
+/** Each field typed in, in the order they were. None where the document
+ * names no reader: it is everyone's, or it can show a password, which the
+ * server knows of every part of the page. One that something else put here is
+ * looked for. */
 function typedFields() {
   if (!parts.reader || document.querySelector("[type=password]")) return [];
-  const fields = [];
-  for (const el of document.querySelectorAll("input, textarea")) {
-    const here = el === document.activeElement;
-    if (!keepable(el) || (el.value === el.defaultValue && !here)) continue;
-    const names = fieldNames(el);
-    if (names.length === 0) continue;
-    const caret = here ? [el.selectionStart, el.selectionEnd] : null;
-    fields.push({ names, type: el.type, from: el.defaultValue, text: el.value, caret });
-  }
-  return fields;
+  const fields = [...document.querySelectorAll("input, textarea")].filter(keepable).map(typedField);
+  return fields.filter(Boolean).sort((a, b) => a.turn - b.turn);
 }
 
 /** None of this stops a page from recovering, or the next from starting. */
@@ -4932,106 +4988,171 @@ function evenSo(what, run) {
 
 /** Written down, just before this page is read again, and as it is typed in
  * until the next document comes. */
-function keepTyped() {
+function keepTyped(keeping) {
+  if (!PW_SERVER || !keeping) return;
   const write = () =>
     evenSo("what was typed is not kept", () => {
       const typed = { reader: parts.reader, scroll: scrollY, fields: typedFields() };
       history.replaceState({ ...history.state, typed }, "");
     });
   write();
-  addEventListener("input", write, { signal: life.signal });
+  // After `typedIn` has it, and though a handler stops the event.
+  document.addEventListener("input", write, { capture: true, signal: life.signal });
 }
 
 /** What the document before this one kept, taken out of the entry whether or
- * not it is this reader's. */
+ * not it is this reader's; and not used where this page was come back to, not
+ * read again: a reload that was stopped left it. */
 function takeTyped() {
   const { typed, ...rest } = history.state ?? {};
   if (!typed) return null;
   history.replaceState(rest, "");
-  return parts.reader && typed.reader === parts.reader ? typed : { ...typed, fields: [] };
+  if (performance.getEntriesByType("navigation")[0]?.type !== "reload") return null;
+  return typed.reader === parts.reader ? typed : { ...typed, fields: [] };
 }
 
-/** **What was typed, shown again**, before the page can be pressed; then the
- * signals that follow it, which any press waits for (ADR-0152): it reads what
- * the page shows. One field after another: two may set one signal. */
-function putBackTyped({ scroll, fields }) {
-  const back = [];
-  for (const { names, type, from, text, caret } of fields) {
-    const el = fieldNamed(names);
-    // The same field, as the server gave it to the last document.
-    if (!el || el.type !== type || !keepable(el) || el.defaultValue !== from) continue;
-    // Not typed in since. A browser may have put the same text back itself.
-    if (el.value !== from && el.value !== text) continue;
-    el.value = text;
-    if (caret && document.activeElement === document.body) {
-      el.focus({ preventScroll: true });
-      // `email` and `number` have no caret to say or set.
-      if (caret[0] !== null) el.setSelectionRange(...caret);
-    }
-    if (text !== from) back.push({ el, from, text, typing: caret !== null });
-  }
-  if (scrollY === 0) scrollTo(0, scroll);
-  lastPressStarted = (async () => {
-    for (const field of back) await follow(field);
+/** **What was typed, shown again**, once this page can be pressed. A field
+ * nothing follows is shown now, before anything can be. Any other is shown
+ * with the signals that follow it, together, once the code that says which is
+ * here; all of it is asked for now, and used in the order of the typing. */
+function putBackTyped() {
+  const typed = takeTyped();
+  if (!typed) return;
+  putBackScroll(typed.scroll);
+  const waiting = typed.fields.map((kept) => evenSo("a field left as it was rendered", () => readied(kept)));
+  (async () => {
+    for (const field of waiting) if (field) await follow(field);
   })();
 }
 
-/** The signals that follow a field's text, set; or the field as the server
- * rendered it, where they cannot be. */
-async function follow({ el, from, text, typing }) {
-  // Typed in again already: that event's own handlers follow it.
-  const asPutBack = () => el.value === text && !life.signal.aborted;
+/** The page where it was, unless the reader has moved it: the browser has it
+ * at its top, or where its address's fragment is. */
+function putBackScroll(top) {
+  const was = scrollY;
+  const its = [0];
+  const target = document.querySelector(":target");
+  if (target) {
+    target.scrollIntoView({ behavior: "instant" });
+    its.push(scrollY);
+  }
+  scrollTo({ top: its.includes(was) ? top : was, behavior: "instant" });
+}
+
+/** The field `kept` was, where it holds what it did before it was typed in:
+ * not a newer value of the server's, nor of the reader's. A browser may have
+ * put the text back. */
+function untouched(kept) {
+  const el = fieldOf(kept);
+  return el && keepable(el) && [kept.from, kept.text].includes(el.value) ? el : undefined;
+}
+
+/** `kept` shown, where nothing follows it; or what does, asked for. */
+function readied(kept) {
+  const el = untouched(kept);
+  if (!el) return null;
+  const ran = kept.text === kept.from ? [] : ranFor(el, kept.caret !== null);
+  if (ran.length === 0) {
+    show(el, kept);
+    return null;
+  }
+  // Not before what follows it, whoever put it there.
+  el.value = el.defaultValue;
+  const code = Promise.all(ran.map(({ part }) => within(loadAhead(part.value), `the handler ${part.value}`)));
+  // Said where it is waited for.
+  code.catch(() => {});
+  return { kept, ran, code };
+}
+
+/** The text in its field, and the reader where they were in it. */
+function show(el, { from, text, caret }) {
+  const here = caret && isFree(document.activeElement);
+  typedIn.set(el, { from, text, turn: ++turns });
+  el.value = text;
+  if (!here) return;
+  el.focus({ preventScroll: true });
+  // `email` and `number` have no caret to say or set.
+  if (caret[0] !== null) el.setSelectionRange(...caret);
+}
+
+/** Whether the reader has put the focus nowhere: it is where the page's own
+ * `autofocus` put it, and nothing is typed there. */
+function isFree(focused) {
+  return focused === document.body || (focused.autofocus && focused.value === (focused.defaultValue ?? focused.value));
+}
+
+/** **A field and the signals that follow it, in one step**, or neither. A
+ * press sends what the page showed as it was made, so each made before this
+ * finishes first; and none waits for it. */
+async function follow({ kept, ran, code }) {
   try {
-    const sets = await setByTyping(el, text, typing);
-    if (!asPutBack()) return;
+    const modules = await code;
+    let el;
+    let sets;
+    do {
+      await Promise.all(pressing);
+      el = untouched(kept);
+      sets = el && (await setBy(ran, modules, el, kept.text));
+    } while (pressing.size > 0);
+    // Gone, typed in or replaced meanwhile, or the page is.
+    if (!sets || untouched(kept) !== el || life.signal.aborted) return;
+    show(el, kept);
     for (const [name, { value, event }] of sets) setSignal(name, value, { el, event });
   } catch (e) {
-    if (asPutBack()) el.value = from;
     REPORT: log.push(`a field left as it was rendered: ${e.message ?? e}`);
   }
 }
 
-/** **The signals `el`'s own handlers set when given `text`**: each that had
- * run for it, run against a context that records them. It throws where that
- * would do anything else, or cannot be told, which a reload never does for
- * the reader. */
-async function setByTyping(el, text, typing) {
-  const sets = new Map();
+/** The events a field's text comes by, in the order they do. */
+const TYPING = ["input", "change", "blur"];
+
+/** Each handler of `TYPING` on `el` or around it. */
+function heardTyping(el) {
+  const heard = [];
   for (let at = el; at; at = at.parentElement) {
     if (at.dataset.pw === undefined) continue;
     const template = [...index.values()].find(({ element }) => element === at)?.template;
-    for (const part of manifests.get(template) ?? []) {
-      if (part.kind !== "event" || String(part.owner) !== at.dataset.pw) continue;
-      const { event } = eventOf(part);
-      if (event !== "input" && event !== "change" && event !== "blur") continue;
-      // What a field is left with is its own, and comes when it is left.
-      if (event === "blur" && (typing || at !== el)) continue;
-      // It heard the text go by, with every other field's it is around.
-      if (at !== el) throw new Error(`handler ${part.value} is around the field`);
-      // It comes when a field someone typed in is left, and no one will have
-      // typed in this one.
-      if (event === "change" && typing) throw new Error(`handler ${part.value} has yet to run`);
-      await recordSets(part, template, el, text, sets);
-    }
+    const own = (manifests.get(template) ?? []).filter((p) => p.kind === "event" && String(p.owner) === at.dataset.pw);
+    for (const part of own) heard.push({ at, part, event: eventOf(part).event, named: nameOf(template, part) });
   }
+  return heard.filter(({ event }) => TYPING.includes(event));
+}
+
+/** **`el`'s own handlers that had run for its text**, in the order they had.
+ * It throws where that cannot be told. */
+function ranFor(el, typing) {
+  // What a field is left with is its own, and comes when it is left.
+  const heard = heardTyping(el).filter(({ at, event }) => event !== "blur" || (at === el && !typing));
+  for (const { at, part, event, named } of heard) {
+    // It heard the text go by, with every other field's it is around.
+    if (at !== el) throw new Error(`handler ${part.value} is around the field`);
+    // It comes when a field someone typed in is left, and no one will have
+    // typed in this one.
+    if (event === "change" && typing) throw new Error(`handler ${part.value} has yet to run`);
+    if (!verdictOf(named, part).attach) throw new Error(`handler ${part.value} is refused`);
+  }
+  return heard.sort((a, b) => TYPING.indexOf(a.event) - TYPING.indexOf(b.event));
+}
+
+/** What `ran` sets when given `text`, each after the one before. */
+async function setBy(ran, modules, el, text) {
+  const sets = new Map();
+  for (const [n, handler] of ran.entries()) await recordSets(handler, modules[n], el, text, sets);
   return sets;
 }
 
-/** What one handler sets, in `sets`, by the signal's instance. */
-async function recordSets(part, template, el, text, sets) {
-  const { event } = eventOf(part);
+/** What one handler sets when given `text`, in `sets`, by the signal's
+ * instance: it runs against a context that records it. It throws where it
+ * would do anything else, which a reload never does for the reader. */
+async function recordSets({ part, event }, module, el, text, sets) {
   const instance = instancesAt(el);
-  let refused = !verdictOf(nameOf(template, part), part).attach;
+  let refused = false;
   const refuse = () => {
     refused = true;
     throw new Error(`handler ${part.value} does more than set signals`);
   };
-  if (refused) refuse();
-  warmHandler(part.value);
-  const module = await within(loadHandler(part.value), `the handler ${part.value}`);
   const get = (name) => (sets.has(name) ? sets.get(name).value : signals.get(name));
   await module.run({
-    captures: JSON.parse(el.dataset.pwCaptures ?? "{}"),
+    captures: capturedBy(el),
     event: { value: text },
     get: (name) => get(instance(name)),
     set: (name, value) => {
@@ -5479,8 +5600,7 @@ async function acted(part, event, modifiers, el, e) {
     ).join("");
     let calls = 0;
     await module.run({
-      // Its markup's, or the row's a plan made or set (ADR-0427).
-      captures: JSON.parse(el.dataset.pwCaptures ?? (PW_PLANS ? heldCaptures(el) : undefined) ?? "{}"),
+      captures: capturedBy(el),
       // What the event was, read in the listener (ADR-0138).
       event: record,
       // The page's signals (ADR-0130), as JSON carries them, and where
@@ -5619,15 +5739,24 @@ function authorised(template, part) {
 /** One handler no press has asked for yet, under any specifier. */
 function warmHandler(identity) {
   if (loaded.has(identity) || (attempts.get(identity) ?? 0) > 0) return;
+  // Said already, and a press loads it for itself.
+  loadAhead(identity).catch(() => {});
+}
+
+/** A handler's code, asked for ahead of any press of it. */
+async function loadAhead(identity) {
   const loading = loadHandler(identity);
-  loading.catch((error) => {
+  try {
+    return await loading;
+  } catch (error) {
     // Forgotten as a press's failed load is, unless a press forgot it.
     if (loaded.get(identity) === loading) {
       loaded.delete(identity);
       attempts.set(identity, (attempts.get(identity) ?? 0) + 1);
     }
     REPORT: log.push(`warming ${identity} failed: ${error.message ?? error}`);
-  });
+    throw error;
+  }
 }
 
 /** **A press's own paths, run once on nothing** (ADR-0399): the morph's on
@@ -5709,10 +5838,6 @@ async function attach() {
   // parser and the paint.
   performance.mark("pw:activate:start");
 
-  // What a recovery's reload kept (ADR-0443), out of the entry before
-  // anything can fail.
-  const typed = PW_SERVER ? evenSo("what was typed is not read", takeTyped) : null;
-
   // One traversal, before anything else. Every later lookup is a map hit.
   const indexed = buildIndex();
   // The announcer a failed press is said by, there before anything is
@@ -5745,7 +5870,12 @@ async function attach() {
   performance.measure("pw:activate", "pw:activate:start", "pw:activate:end");
 
   // The regions still pending, filled as the response goes on (ADR-0148).
-  if (PW_SERVER) watchStreams();
+  if (PW_SERVER) {
+    watchStreams();
+    // What a recovery's reload kept (ADR-0443), out of the entry only now
+    // that the page has started: one that could not leaves it for the next.
+    evenSo("what was typed is not shown", putBackTyped);
+  }
 
   // A page whose values are its signals alone listens for nothing
   // (ADR-0130): no resource of its changes on the server.
@@ -5754,7 +5884,6 @@ async function attach() {
   if (PW_FRAGMENT && parts.fragment) bindFragment(parts.fragment);
   // What a block shows from here on, with `autofocus`, takes focus.
   if (PW_AUTOFOCUS) followAutofocus();
-  if (PW_SERVER && typed) evenSo("what was typed is not shown", () => putBackTyped(typed));
   REPORT: window.__pw.signals = Object.fromEntries(signals);
   REPORT: window.__pw.ready = true;
   document.documentElement.dataset.pwReady = "1";
@@ -6348,7 +6477,7 @@ function loadWhole(url, how) {
  * what was typed (ADR-0443), where the page is still the one typed into. */
 function showAgain(keeping = false) {
   if (window.__pwUnloading) return;
-  if (keeping) keepTyped();
+  keepTyped(keeping);
   location.reload();
 }
 

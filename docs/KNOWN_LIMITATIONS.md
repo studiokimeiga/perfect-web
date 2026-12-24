@@ -1086,6 +1086,8 @@ awaited in order. What remains:
     navigates or changes a value the device keeps, since a reload does nothing
     for the reader; one handled on an element around it; and one still being
     typed in that has a `change` handler;
+  - a field in a list's row, after a deployment, or where the browser rendered
+    the row; and one that nothing tells from another;
   - in Firefox, what is typed after the reload began;
   - anything on a page that can show a password field, and any field marked
     `autocomplete="off"`, a one-time code, a password or a card's. A payment
