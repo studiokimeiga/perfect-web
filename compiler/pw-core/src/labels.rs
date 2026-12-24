@@ -209,7 +209,9 @@ impl<'a> Labels<'a> {
                 }
             }
         }
-        for id in body.walk() {
+        // Each round updates labels, but the body's traversal order is fixed.
+        let walk = body.walk();
+        for &id in &walk {
             if let Expr::Binary {
                 op: crate::hir::BinOp::Pipe,
                 lhs,
@@ -231,7 +233,7 @@ impl<'a> Labels<'a> {
                 .iter()
                 .map(|(b, (l, _))| (*b, l.clone()))
                 .collect();
-            for id in body.walk() {
+            for &id in &walk {
                 let (binder, init, span) = match body.expr(id) {
                     Expr::Let {
                         pat: Some(pat),
@@ -283,7 +285,7 @@ impl<'a> Labels<'a> {
             // collection's label: a `for` loop's, and a lambda's parameters
             // where it is passed to a call, which inherit the call's other
             // arguments' (ADR-0063).
-            for id in body.walk() {
+            for &id in &walk {
                 let (from, pats): (Label, Vec<PatternId>) = match body.expr(id) {
                     Expr::Match { scrutinee, arms } => (
                         me.label(body, *scrutinee),
@@ -392,7 +394,7 @@ impl<'a> Labels<'a> {
             // was labelled by its `let` alone, and `shown = "{token}"` left
             // `shown` public.
             me.conditions = me.conditions_of(body);
-            for id in body.walk() {
+            for &id in &walk {
                 let Expr::Binary {
                     op: BinOp::Assign,
                     lhs,

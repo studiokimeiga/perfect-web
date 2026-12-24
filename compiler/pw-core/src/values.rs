@@ -1368,7 +1368,8 @@ impl<'a> Typer<'a> {
         outer: Vec<Ty>,
     ) -> Typer<'a> {
         let mut piped = BTreeMap::new();
-        for id in body.walk() {
+        let walk = body.walk();
+        for &id in &walk {
             if let Expr::Binary {
                 op: BinOp::Pipe,
                 lhs,
@@ -1397,7 +1398,7 @@ impl<'a> Typer<'a> {
                 locals.insert(Binder::Param(i), Ty::of(ty));
             }
         }
-        for id in body.walk() {
+        for &id in &walk {
             if let Expr::Let {
                 pat: Some(pat),
                 ty: Some(ty),
@@ -1443,7 +1444,7 @@ impl<'a> Typer<'a> {
             mark_used(body, r.root, false, &mut used);
         }
         let mut roots = Vec::new();
-        for id in body.walk() {
+        for &id in &walk {
             if let Expr::Template { roots: r, .. } = body.expr(id) {
                 roots.extend(r.iter().copied());
             }
@@ -4720,16 +4721,22 @@ impl<'a> Typer<'a> {
         })
     }
 
-    fn result_sites(&self) -> Vec<ExprId> {
-        let mut out = Vec::new();
-        self.tail_sites(self.body.root, &mut out);
+    fn lambda_contents(&self, walk: &[ExprId]) -> BTreeSet<ExprId> {
         let mut lambdas: BTreeSet<ExprId> = BTreeSet::new();
-        for id in self.body.walk() {
+        for &id in walk {
             if let Expr::Lambda { body, .. } = self.body.expr(id) {
                 lambdas.extend(self.body.walk_from(*body));
             }
         }
-        for id in self.body.walk() {
+        lambdas
+    }
+
+    fn result_sites(&self) -> Vec<ExprId> {
+        let mut out = Vec::new();
+        self.tail_sites(self.body.root, &mut out);
+        let walk = self.body.walk();
+        let lambdas = self.lambda_contents(&walk);
+        for id in walk {
             if lambdas.contains(&id) {
                 continue;
             }
@@ -4749,15 +4756,9 @@ impl<'a> Typer<'a> {
 
     /// Every `?` that returns from this declaration — not from a lambda.
     fn propagations(&self) -> Vec<ExprId> {
-        let mut lambdas: BTreeSet<ExprId> = BTreeSet::new();
-        for id in self.body.walk() {
-            if let Expr::Lambda { body, .. } = self.body.expr(id) {
-                lambdas.extend(self.body.walk_from(*body));
-            }
-        }
-        self.body
-            .walk()
-            .into_iter()
+        let walk = self.body.walk();
+        let lambdas = self.lambda_contents(&walk);
+        walk.into_iter()
             .filter(|id| !lambdas.contains(id) && matches!(self.body.expr(*id), Expr::Try { .. }))
             .collect()
     }
