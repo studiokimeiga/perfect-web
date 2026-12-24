@@ -1376,6 +1376,9 @@ fn the_final_session_clock_fence_runs_after_blocking_keep_on_the_same_single_con
         issuer: "https://id.example.test".into(),
         epoch: [1; 16],
     };
+    // Leave room for admission on a busy runner. The physical keep must
+    // itself outlast the entire session even when admission is immediate.
+    let live_ms = 3_000;
     let session_hash = vec![7; 32];
     db.open_session(&session_hash, &reader).assert_ok("session");
     let fence = Fence {
@@ -1383,19 +1386,23 @@ fn the_final_session_clock_fence_runs_after_blocking_keep_on_the_same_single_con
         expected: Some(reader.clone()),
         lifetimes: Lifetimes {
             idle: Duration::from_secs(86400),
-            absolute: Duration::from_secs(1),
+            absolute: Duration::from_millis(live_ms as u64),
         },
     };
-    let mut c = db
-        .begin_fenced(fence)
-        .assert_ok("same lease takes session fence then upload lifetime before first snapshot");
+    let admission = db.begin_fenced(fence);
+    let reason = format!(
+        "same lease takes session fence and upload lifetime: {:?}",
+        admission.as_ref().err()
+    );
+    let mut c = admission.assert_ok(&reason);
     let r = c
         .propose_asset("PostImage", candidate('b'), Arc::from(b"abc".as_slice()))
         .assert_ok("proposal");
     c.write("pw:tables/assets#insert", &[row(1, Some(&r))])
         .assert_ok("row");
+    assert_eq!(c.revalidate(), Ok(()), "live before the blocking keep");
     let p = c.prepare().assert_ok("prepare");
-    store.keep_delay_ms.store(1200, Ordering::SeqCst);
+    store.keep_delay_ms.store(live_ms + 200, Ordering::SeqCst);
     let outcome = p.publish_with(record("expired-during-keep"));
     assert!(
         matches!(&outcome,Err(pw_table_postgres::Error::Refused(why)) if why.contains("the session the command acts for changed before it committed")),
