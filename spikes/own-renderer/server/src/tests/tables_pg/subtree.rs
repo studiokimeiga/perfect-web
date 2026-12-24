@@ -549,8 +549,19 @@ fn subtree_cancels_a_stale_fetch_even_when_the_event_was_trimmed() {
             .tail()
             .trim_older_than("0 seconds")
             .asserted("trim before delivery");
-        let heard = peer.hear().asserted("detect gap");
-        assert!(heard.missed && heard.commits.is_empty());
+        let m = &peer.server.materializer;
+        let summary = Server::kept_key(SUMMARY, &reply_args());
+        let old = m
+            .entry(&summary)
+            .ok_or("no summary")
+            .asserted("pre-delete fragment");
+        m.invalidate(&summary, 0);
+        let late = m.regenerate(&summary, None, || {
+            let heard = peer.hear().asserted("detect gap");
+            assert!(heard.missed && heard.commits.is_empty());
+            Ok(old.body)
+        });
+        assert_ne!(late, pw_materialize::Regenerated::Fresh);
         Ok(Arc::new(Val::Bool(true)))
     });
     assert!(matches!(

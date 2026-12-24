@@ -138,8 +138,8 @@ pub(crate) fn read_server(
 }
 
 // All the readers are broad. On a gap there is no event to replay.
-// If a producer failed, a dependent could also have reused an old
-// fallback. Drop both levels before admitting another read.
+// Drop both levels before regenerating so a failed producer cannot
+// expose a deleted reply through a last-known-good fallback.
 pub(crate) fn refresh(
     server: &Server,
     deployment: &SubtreeDeployment,
@@ -153,25 +153,27 @@ pub(crate) fn refresh(
     for reader in readers {
         server.queries.invalidate(reader);
     }
-    let keys = server
-        .kept
-        .lock()
-        .expect("kept")
+    // Snapshot and evict before allowing a first read to register
+    // another entry that could still pick up a pre-delete dependency.
+    let kept = server.kept.lock().expect("kept");
+    let keys = kept
         .iter()
         .filter(|((path, _), _)| readers.contains(path))
         .map(|((path, _), args)| Server::kept_key(path, args))
         .collect::<Vec<_>>();
-    if !missed {
-        let made = server.regenerate_reached(events);
-        if keys
-            .iter()
-            .all(|key| server.materializer.entry(key).is_some_and(|e| !e.stale))
-        {
-            server.made.lock().expect("made").extend(made);
-            return;
-        }
+    let prior = server.materializer.evict_many(&keys);
+    drop(kept);
+    if missed {
+        return;
     }
-    for key in keys {
-        server.materializer.evict(&key);
-    }
+    let mut made = server.regenerate_reached(events);
+    made.retain(|(path, args)| {
+        let key = Server::kept_key(path, args);
+        let before = prior.get(&key).map(|e| &e.body);
+        let after = server.materializer.entry(&key);
+        after
+            .as_ref()
+            .is_some_and(|e| !e.stale && Some(&e.body) != before)
+    });
+    server.made.lock().expect("made").extend(made);
 }

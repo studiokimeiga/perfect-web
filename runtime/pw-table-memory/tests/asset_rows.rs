@@ -1208,7 +1208,7 @@ mod lifetime {
                     .assert_ok("no premature cleanup")
                     .is_empty()
             );
-            assert_eq!(pending(), [first.clone()]);
+            assert_eq!(pending().as_slice(), std::slice::from_ref(&first));
         };
         unchanged();
         assert_eq!(
@@ -1248,7 +1248,9 @@ mod lifetime {
     #[test]
     fn lifetime_subtree_failed_commit_closes_rows_writers_and_asset_cleanup() {
         let (p, wire) = event_fixture("Deleted(id)", true);
-        let db = Db::new_for_lifetime_tables(p.tables.clone(), Some(&p.uploads)).assert_ok("bind");
+        let db = Arc::new(
+            Db::new_for_lifetime_tables(p.tables.clone(), Some(&p.uploads)).assert_ok("bind"),
+        );
         let mut tx = db.begin().assert_ok("seed");
         let image = tx
             .propose_asset("PostImage", candidate('b'))
@@ -1287,21 +1289,23 @@ mod lifetime {
         db.tell_on_wait(move || {
             let _ = waiting.send(());
         });
-        let result = std::thread::scope(|scope| {
-            let mut next = None;
-            let result = remove(two, &mut || {
-                next = Some(scope.spawn(|| db.begin()));
-                arrived
-                    .recv_timeout(std::time::Duration::from_secs(10))
-                    .map_err(|e| e.to_string())
+        let (sent, writer) = std::sync::mpsc::channel();
+        let result = remove(two, &mut || {
+            let shared = db.clone();
+            let sent = sent.clone();
+            std::thread::spawn(move || {
+                let _ = sent.send(shared.begin().map(drop));
             });
-            let writer = next
-                .assert_ok("publication reached")
-                .join()
-                .assert_ok("waiting writer");
-            assert!(matches!(writer, Err(Error::StoragePoisoned)));
-            result
+            arrived
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .map_err(|e| e.to_string())
         });
+        assert_eq!(
+            writer
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .assert_ok("waiting writer must wake"),
+            Err(Error::StoragePoisoned)
+        );
         assert!(
             matches!(&result, Err(SubtreeFailure::OutcomeUnknown(why)) if why.contains("FOREIGN KEY")),
             "{result:?}"

@@ -456,3 +456,12 @@ must not keep a deleted value as a fallback, even through a second
 fragment. Discard the affected entries and let the next read rebuild
 them. Do the same when a gap in the log leaves no event to replay.
 The test hosts have no pages. Live document delivery is still open.
+
+**In-flight fragments.** Dropping a cached body cannot stop a producer
+that read a reply before deletion from restoring it. Give each active
+producer its own token. Evict the affected entries and revoke their
+tokens together, including first reads that have no entry yet. Under
+the same lock, accept a completed body only if its token remains active.
+A revoked producer cannot remove a later producer's token. Keep no token
+after completion. For a known event rebuild from the committed rows,
+comparing against the removed bodies to report only changed values.

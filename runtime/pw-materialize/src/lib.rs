@@ -310,8 +310,9 @@ pub struct Materializer {
     /// The compatibility generation every entry is namespaced by.
     compatibility: String,
     entries: Mutex<BTreeMap<String, Entry>>,
-    /// Keys a regeneration is in flight for, and a condition to wait on.
-    in_flight: Mutex<Vec<String>>,
+    /// One token per producer, including concurrent producers allowed by
+    /// policy. Always lock flights before entries when both are needed.
+    in_flight: Mutex<Vec<Arc<str>>>,
     done: Condvar,
     trace: Mutex<Vec<Trace>>,
     policies: Mutex<BTreeMap<String, FragmentPolicy>>,
@@ -766,11 +767,24 @@ impl Materializer {
     /// from state, so this frees memory and loses nothing: what a host does
     /// for a reader it has forgotten.
     pub fn evict(&self, key: &EntryKey) -> bool {
-        self.entries
-            .lock()
-            .expect("entries")
-            .remove(&self.physical(key))
-            .is_some()
+        !self.evict_many(std::slice::from_ref(key)).is_empty()
+    }
+
+    /// Retire a dependency chain together, even on a first read that has
+    /// no entry yet. Removing a token prevents publication of the old body.
+    /// A new producer for the same key gets a distinct token.
+    pub fn evict_many(&self, keys: &[EntryKey]) -> BTreeMap<EntryKey, Entry> {
+        let keys: BTreeMap<_, _> = keys.iter().map(|k| (self.physical(k), k)).collect();
+        let mut flight = self.in_flight.lock().expect("in_flight");
+        let mut entries = self.entries.lock().expect("entries");
+        let before = flight.len();
+        flight.retain(|id| !keys.contains_key(id.as_ref()));
+        if before != flight.len() {
+            self.done.notify_all();
+        }
+        keys.into_iter()
+            .filter_map(|(id, key)| entries.remove(&id).map(|e| (key.clone(), e)))
+            .collect()
     }
 
     /// How many materialized entries are held: what a sustained load
@@ -920,45 +934,30 @@ impl Materializer {
     ) -> Regenerated {
         let id = self.physical(key);
 
-        // Nothing to do: an entry exists and is not stale. The duplicate
-        // event's path, and the reason duplicates cost nothing.
+        let single_flight = self.policy(&key.fragment).single_flight;
+        let mut flight = self.in_flight.lock().expect("in_flight");
         if let Some(e) = self.entries.lock().expect("entries").get(&id)
             && !e.stale
         {
             self.record(Trace::AlreadyCurrent { entry: id.clone() });
             return Regenerated::AlreadyCurrent;
         }
-
-        let single_flight = self.policy(&key.fragment).single_flight;
-        // Held for the duration of `produce`. Its `Drop` clears the key and
-        // wakes the waiters even when `produce` panics — without it, one
-        // panicking producer strands its key in flight and every later reader
-        // of that entry waits forever. A `catch_unwind` would also work and
-        // would additionally have to decide what to return; the guard does not
-        // have to decide anything, because the panic keeps propagating.
-        let _flight;
-        if single_flight {
-            let mut flight = self.in_flight.lock().expect("in_flight");
-            if flight.contains(&id) {
-                // Someone else is producing this exact entry. Wait for their
-                // answer instead of computing the same thing again — the
-                // difference between a spike in readers and a spike in origin
-                // load.
-                while flight.contains(&id) {
-                    flight = self.done.wait(flight).expect("wait");
-                }
-                self.record(Trace::Coalesced { entry: id.clone() });
-                return Regenerated::Coalesced;
+        if single_flight
+            && let Some(active) = flight.iter().find(|token| token.as_ref() == id).cloned()
+        {
+            // Only wait for the producer we joined. It may be evicted
+            // while a new generation for the same key is already running.
+            while flight.iter().any(|token| Arc::ptr_eq(token, &active)) {
+                flight = self.done.wait(flight).expect("wait");
             }
-            flight.push(id.clone());
-            drop(flight);
-            _flight = Some(FlightGuard {
-                owner: self,
-                id: id.clone(),
-            });
-        } else {
-            _flight = None;
+            self.record(Trace::Coalesced { entry: id.clone() });
+            return Regenerated::Coalesced;
         }
+        let token = Arc::<str>::from(id.as_str());
+        flight.push(token.clone());
+        drop(flight);
+        // On unwind clear only this producer and wake its waiters.
+        let guard = FlightGuard { owner: self, token };
 
         let started = self.clock.now();
         let produced = produce();
@@ -966,6 +965,14 @@ impl Materializer {
 
         match produced {
             Ok(body) => {
+                let flight = self.in_flight.lock().expect("in_flight");
+                if !flight.iter().any(|token| Arc::ptr_eq(token, &guard.token)) {
+                    self.record(Trace::Failed {
+                        entry: id,
+                        error: "evicted during regeneration".into(),
+                    });
+                    return Regenerated::Failed;
+                }
                 self.entries.lock().expect("entries").insert(
                     id.clone(),
                     Entry {
@@ -1076,7 +1083,7 @@ impl Materializer {
 /// Clears a key from the in-flight set on the way out, panic or not.
 struct FlightGuard<'a> {
     owner: &'a Materializer,
-    id: String,
+    token: Arc<str>,
 }
 
 impl Drop for FlightGuard<'_> {
@@ -1086,7 +1093,7 @@ impl Drop for FlightGuard<'_> {
             .in_flight
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        flight.retain(|k| k != &self.id);
+        flight.retain(|token| !Arc::ptr_eq(token, &self.token));
         self.owner.done.notify_all();
     }
 }
@@ -1097,6 +1104,52 @@ pub use scheduled::QueueAuthority;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn eviction_rejects_a_running_producer_without_disturbing_a_neighbor() {
+        for single_flight in [true, false] {
+            let m = Materializer::new(Clock::new(), "test");
+            m.declare(
+                "reply",
+                FragmentPolicy {
+                    single_flight,
+                    ..Default::default()
+                },
+            );
+            let target = EntryKey::new("reply", &["1"]);
+            let neighbor = EntryKey::new("reply", &["2"]);
+            let made = m.regenerate(&neighbor, None, || {
+                let late = m.regenerate(&target, None, || {
+                    assert!(!m.evict(&target), "first read has no stored body");
+                    Ok("deleted".into())
+                });
+                assert_ne!(late, Regenerated::Fresh);
+                assert_eq!(m.read(&target), Read::Missing);
+                Ok("kept".into())
+            });
+            assert_eq!(made, Regenerated::Fresh);
+            assert_eq!(m.read(&neighbor), Read::Fresh("kept".into()));
+            assert_eq!(
+                m.regenerate(&target, None, || Ok("current".into())),
+                Regenerated::Fresh
+            );
+            assert_eq!(m.read(&target), Read::Fresh("current".into()));
+        }
+    }
+
+    #[test]
+    fn an_evicted_producer_cannot_replace_a_newer_body_at_the_same_key() {
+        let m = Materializer::new(Clock::new(), "test");
+        let key = EntryKey::new("reply", &["1"]);
+        let late = m.regenerate(&key, None, || {
+            m.evict(&key);
+            let replacement = m.regenerate(&key, Some(7), || Ok("new".into()));
+            assert_eq!(replacement, Regenerated::Fresh);
+            Ok("deleted".into())
+        });
+        assert_eq!(late, Regenerated::Failed);
+        assert_eq!(m.read(&key), Read::Fresh("new".into()));
+    }
 
     #[test]
     fn a_receipt_decode_error_is_not_a_missing_committed_interaction() {
