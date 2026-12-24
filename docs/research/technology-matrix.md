@@ -79,8 +79,8 @@ untrusted 0.9.0           ISC
 additional Rust transitive BSD-2-Clause / BSD-3-Clause / Zlib
 marko 6.3.32              MIT
 @marko/run 0.11.8         MIT
-@marko/vite 6.1.9         MIT
-vite 8.2.0                MIT
+@marko/vite 6.1.15         MIT
+vite 8.3.7                MIT
 Playwright 1.62.1         Apache-2.0
 Lima 2.2.0                Apache-2.0
 ```
