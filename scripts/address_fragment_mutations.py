@@ -139,8 +139,8 @@ MUTANTS = [
         "a page of signals alone does not say its binding",
         "host",
         SERVER,
-        "    let mut manifest = manifest;\n    // The signal it binds to its address's fragment (track `todomvc`).\n    with_fragment(&mut manifest, plan);\n    // TRACK SEAM (device-store): what the device keeps that it holds.\n    device::with_device(&mut manifest, plan);\n    // What it computes from its signals (ADR-0227), and each row of a list\n",
-        "    let mut manifest = manifest;\n    // TRACK SEAM (device-store): what the device keeps that it holds.\n    device::with_device(&mut manifest, plan);\n    // What it computes from its signals (ADR-0227), and each row of a list\n",
+        "    let mut manifest = manifest;\n    with_reader_mark(&mut manifest, reader, template, templates);\n    // The signal it binds to its address's fragment (track `todomvc`).\n    with_fragment(&mut manifest, plan);\n    // TRACK SEAM (device-store): what the device keeps that it holds.\n    device::with_device(&mut manifest, plan);\n    // What it computes from its signals (ADR-0227), and each row of a list\n",
+        "    let mut manifest = manifest;\n    with_reader_mark(&mut manifest, reader, template, templates);\n    // TRACK SEAM (device-store): what the device keeps that it holds.\n    device::with_device(&mut manifest, plan);\n    // What it computes from its signals (ADR-0227), and each row of a list\n",
     ),
     (
         "a page that reads queries does not say its binding",

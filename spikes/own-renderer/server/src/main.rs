@@ -1515,6 +1515,23 @@ fn menu_identity(store: &str) -> EntryIdentity {
         .generation(BUILD)
 }
 
+/// **The mark a document names its reader by** (ADR-0443): what the browser
+/// compares before it shows text a page kept across its own reload. An
+/// address like an entry's, derived over the reader's partition, so it moves
+/// at a sign-in and a sign-out and says neither the session nor the account.
+/// It names no build: a deployment is what most of those reloads follow.
+fn reader_mark(session: &str, reader: &identity::ReaderIdentity) -> String {
+    ResourceEntryId::derive(
+        &EntryIdentity::new(
+            "pw.reader",
+            &[&reader.partition(session)],
+            session_partition(session),
+        ),
+        &IDENTITY,
+    )
+    .to_string()
+}
+
 /// The parameters of the store page for the store `id` (ADR-0162).
 fn store_params(id: &str) -> Params {
     BTreeMap::from([("id".to_string(), id.to_string())])
@@ -8103,18 +8120,31 @@ impl Server {
         path: &str,
         params: &BTreeMap<String, String>,
         session: &str,
+        reader: &identity::ReaderIdentity,
         settled: &[(u32, Settled)],
     ) -> Result<(String, Env, &Template), String> {
-        self.render_page_in(path, params, session_partition(session), settled)
+        // A page no reader decides (ADR-0409) is one document, whether it is
+        // rendered once or, as here, for a request.
+        let decided = self.plans.get(path).is_some_and(|p| p["prerender"] != true);
+        let mark = decided.then(|| reader_mark(session, reader));
+        self.render_page_in(
+            path,
+            params,
+            session_partition(session),
+            mark.as_deref(),
+            settled,
+        )
     }
 
     /// [`Self::render_page`], its identities in `partition`: a session's, or
-    /// the public one where the page is every reader's (ADR-0409).
+    /// the public one where the page is every reader's (ADR-0409), which
+    /// names no `reader`.
     fn render_page_in(
         &self,
         path: &str,
         params: &BTreeMap<String, String>,
         partition: Partition,
+        reader: Option<&str>,
         settled: &[(u32, Settled)],
     ) -> Result<(String, Env, &Template), String> {
         let plan = self
@@ -8179,6 +8209,7 @@ impl Server {
                 plan,
                 &self.templates,
                 &self.build_id,
+                reader,
             )),
             env,
             template,
@@ -8235,7 +8266,7 @@ impl Server {
                 continue;
             }
             let (document, _, _) = self
-                .render_page_in(page, &BTreeMap::new(), Partition::Public, &[])
+                .render_page_in(page, &BTreeMap::new(), Partition::Public, None, &[])
                 .map_err(|why| format!("`{page}` cannot be prerendered: {why}"))?;
             // A page alone in its build is one document (ADR-0426):
             // the host holds the build to one page, whatever its
@@ -13607,6 +13638,7 @@ fn serve_bound(
                 speculation,
                 &holds,
                 &server.build_id,
+                Some(&reader_mark(session, reader_identity)),
             ));
             server.respond_streaming(
                 stream,
@@ -13764,7 +13796,7 @@ fn serve_page(
         std::thread::scope(|scope| {
             let mut settling = Settling::start(scope, server, session, runs);
             let settled = settling.for_document();
-            match server.render_page(path, &params, session, &settled) {
+            match server.render_page(path, &params, session, reader_identity, &settled) {
                 Ok((page, env, template)) => server.respond_streaming(
                     stream,
                     session,
@@ -14335,6 +14367,7 @@ fn computed_module(plan: &serde_json::Value) -> Option<String> {
 /// each signal's first value, each part a signal decides, and the template
 /// of each block one decides, which the browser's copy of the renderer
 /// renders when it changes.
+#[allow(clippy::too_many_arguments)]
 fn signal_document(
     body: &str,
     title: &str,
@@ -14343,6 +14376,7 @@ fn signal_document(
     plan: &serde_json::Value,
     templates: &[Template],
     build: &str,
+    reader: Option<&str>,
 ) -> String {
     let (signals, _, blocks) = signal_manifest(plan, template);
     let manifest = serde_json::json!({
@@ -14358,6 +14392,7 @@ fn signal_document(
         "listens": false,
     });
     let mut manifest = manifest;
+    with_reader_mark(&mut manifest, reader, template, templates);
     // The signal it binds to its address's fragment (track `todomvc`).
     with_fragment(&mut manifest, plan);
     // TRACK SEAM (device-store): what the device keeps that it holds.
@@ -14495,6 +14530,52 @@ fn with_instance_templates(
     }
 }
 
+/// The document's reader (ADR-0443), where it is one reader's, and what is
+/// typed in it may be kept: a document every reader is given names none, and
+/// neither does a page that can show a password.
+fn with_reader_mark(
+    manifest: &mut serde_json::Value,
+    reader: Option<&str>,
+    template: &Template,
+    templates: &[Template],
+) {
+    if let Some(mark) = reader
+        && !can_show_a_password(template, templates)
+    {
+        manifest["reader"] = serde_json::json!(mark);
+    }
+}
+
+/// **Whether a page can show a password field** (ADR-0443): in any arm of any
+/// block, any stream's part or any view it renders an instance of, whoever
+/// decides it. A `type` that is computed counts: a password being shown is a
+/// text field, and nothing in the document says it was another.
+fn can_show_a_password(template: &Template, templates: &[Template]) -> bool {
+    use pw_render::ir::{Chunk, Part};
+    fn asks(markup: &str) -> bool {
+        let markup = markup.to_ascii_lowercase();
+        markup.split("type").skip(1).any(|rest| {
+            rest.trim_start_matches(|c: char| !c.is_alphanumeric())
+                .starts_with("password")
+        })
+    }
+    fn walk(chunks: &[Chunk]) -> bool {
+        chunks.iter().any(|c| match c {
+            Chunk::Static(markup) => asks(markup),
+            Chunk::Dynamic(
+                Part::Attribute { name, .. }
+                | Part::BooleanAttribute { name, .. }
+                | Part::InterpolatedAttribute { name, .. },
+            ) => name.eq_ignore_ascii_case("type"),
+            Chunk::Dynamic(part) => part.nested().into_iter().any(walk),
+        })
+    }
+    walk(&template.chunks)
+        || pw_render::instances_reached(template, templates)
+            .iter()
+            .any(|t| walk(&t.chunks))
+}
+
 /// The document shell, with the parts manifest and the runtime: titled as
 /// the page states (ADR-0183), and styled as its data layer styles its pages
 /// (ADR-0220).
@@ -14511,6 +14592,7 @@ fn document(
     speculation: Option<(String, serde_json::Value, Vec<u32>, Params)>,
     holds: &BTreeMap<String, bool>,
     build: &str,
+    reader: Option<&str>,
 ) -> String {
     let manifest = serde_json::json!({
         "template": template.path,
@@ -14532,6 +14614,7 @@ fn document(
     // The page's speculation module and the values it starts from (ADR-0122).
     // A private page's own session's values: this document is `cache private`.
     let mut manifest = manifest;
+    with_reader_mark(&mut manifest, reader, template, templates);
     with_instance_templates(&mut manifest, template, templates);
     // **The layout it is shown in** (ADR-0303): what a
     // navigation compares, to keep the layout in place.
@@ -19572,6 +19655,7 @@ public query Store(",
     // type's invariant where it arrives (ADR-0346).
     mod argument_invariants;
     // ADR-0351: the actual member receiver survives component lowering.
+    mod reader_mark;
     mod receiver_identity;
     // TRACK SEAM (scheduled-orders): an order placed for a time its reader
     // chooses, and sent to its stores when it is due.
@@ -20114,6 +20198,7 @@ public query Store(",
             &serde_json::json!({}),
             &[],
             COMMITTED_ARTIFACTS,
+            None,
         );
         for document in [page.as_str(), signals.as_str()] {
             let head = document
@@ -23967,6 +24052,7 @@ public query Store(",
             &serde_json::json!({}),
             &[],
             COMMITTED_ARTIFACTS,
+            None,
         );
         let (head, body) = page.split_once("</head>").expect("a head");
         // And what its runtime boots with last (ADR-0399),
@@ -24002,6 +24088,7 @@ public query Store(",
             &serde_json::json!({}),
             &[],
             COMMITTED_ARTIFACTS,
+            None,
         );
         assert_eq!(page.matches(pw_render::ANNOUNCER).count(), 1, "{page}");
         let (before, _) = page
@@ -24389,6 +24476,7 @@ public query Store(",
             None,
             &BTreeMap::new(),
             COMMITTED_ARTIFACTS,
+            None,
         ));
         assert_eq!(manifest["signals"], serde_json::json!({ "open": true }));
         assert_eq!(manifest["live"][0]["part"], 0);
@@ -24406,6 +24494,7 @@ public query Store(",
             None,
             &BTreeMap::new(),
             COMMITTED_ARTIFACTS,
+            None,
         ));
         assert!(manifest.get("signals").is_none(), "{manifest}");
     }

@@ -4856,9 +4856,197 @@ function refusedPress(part, el, verdict, e) {
     sessionStorage.setItem(key, String(Date.now()));
   } catch {}
   REPORT: log.push(`press on refused ${part.id}: ${verdict.recovery}, reading the page again`);
+  // One that asked said that nothing typed is kept.
+  if (PW_SERVER && !asks) keepTyped();
   reloading = true;
   location.reload();
 }
+
+// --- what a recovery's reload keeps (ADR-0443) -----------------------------
+//
+// The reader asked for no reload, so what they were doing goes across it: the
+// text they typed, where they were in it, and the page's scroll. In this
+// history entry, for the next document alone, and for the same reader.
+
+/** The inputs a person types text in. */
+const TYPED_IN = /^(text|search|url|tel|email|number|date|month|week|time|datetime-local)$/;
+
+/** What `autocomplete` calls a field whose text is not to be kept. */
+const NOT_KEPT = /(^|\s)(off|one-time-code|(current|new)-password|cc-\S+)(\s|$)/i;
+
+/** Whether what is typed in `el` may be written down. */
+function keepable(el) {
+  if (!(el.localName === "textarea" || (el.localName === "input" && TYPED_IN.test(el.type)))) return false;
+  return !NOT_KEPT.test(el.getAttribute("autocomplete") ?? "") && !NOT_KEPT.test(el.form?.getAttribute("autocomplete") ?? "");
+}
+
+/** The one element `css` finds, or none where it finds several. */
+function only(css) {
+  const found = document.querySelectorAll(css);
+  return found.length === 1 ? found[0] : undefined;
+}
+
+/** What may name `el` in the next document, best first: its `id`, its address
+ * in the template, which another build's template does not have, its `name`. */
+function fieldNames(el) {
+  const by = (attribute) => `${el.localName}[${attribute}="${CSS.escape(el.getAttribute(attribute) ?? "")}"]`;
+  const at = [...index].find(([, { element }]) => element === el)?.[0];
+  return [{ css: by("id") }, { at }, { css: by("name") }].filter((name) => fieldNamed([name]) === el);
+}
+
+function fieldNamed(names) {
+  for (const { css, at } of names) {
+    const el = css ? only(css) : index.get(at)?.element;
+    if (el) return el;
+  }
+  return undefined;
+}
+
+/** Each field typed in, and the one being typed in, as the next document
+ * finds it. None where the document names no reader: it is everyone's, or it
+ * can show a password, which the server knows of every part of the page. One
+ * that something else put here is looked for. */
+function typedFields() {
+  if (!parts.reader || document.querySelector("[type=password]")) return [];
+  const fields = [];
+  for (const el of document.querySelectorAll("input, textarea")) {
+    const here = el === document.activeElement;
+    if (!keepable(el) || (el.value === el.defaultValue && !here)) continue;
+    const names = fieldNames(el);
+    if (names.length === 0) continue;
+    const caret = here ? [el.selectionStart, el.selectionEnd] : null;
+    fields.push({ names, type: el.type, from: el.defaultValue, text: el.value, caret });
+  }
+  return fields;
+}
+
+/** None of this stops a page from recovering, or the next from starting. */
+function evenSo(what, run) {
+  try {
+    return run();
+  } catch (e) {
+    REPORT: log.push(`${what}: ${e.message ?? e}`);
+    return null;
+  }
+}
+
+/** Written down, just before this page is read again, and as it is typed in
+ * until the next document comes. */
+function keepTyped() {
+  const write = () =>
+    evenSo("what was typed is not kept", () => {
+      const typed = { reader: parts.reader, scroll: scrollY, fields: typedFields() };
+      history.replaceState({ ...history.state, typed }, "");
+    });
+  write();
+  addEventListener("input", write, { signal: life.signal });
+}
+
+/** What the document before this one kept, taken out of the entry whether or
+ * not it is this reader's. */
+function takeTyped() {
+  const { typed, ...rest } = history.state ?? {};
+  if (!typed) return null;
+  history.replaceState(rest, "");
+  return parts.reader && typed.reader === parts.reader ? typed : { ...typed, fields: [] };
+}
+
+/** **What was typed, shown again**, before the page can be pressed; then the
+ * signals that follow it, which any press waits for (ADR-0152): it reads what
+ * the page shows. One field after another: two may set one signal. */
+function putBackTyped({ scroll, fields }) {
+  const back = [];
+  for (const { names, type, from, text, caret } of fields) {
+    const el = fieldNamed(names);
+    // The same field, as the server gave it to the last document.
+    if (!el || el.type !== type || !keepable(el) || el.defaultValue !== from) continue;
+    // Not typed in since. A browser may have put the same text back itself.
+    if (el.value !== from && el.value !== text) continue;
+    el.value = text;
+    if (caret && document.activeElement === document.body) {
+      el.focus({ preventScroll: true });
+      // `email` and `number` have no caret to say or set.
+      if (caret[0] !== null) el.setSelectionRange(...caret);
+    }
+    if (text !== from) back.push({ el, from, text, typing: caret !== null });
+  }
+  if (scrollY === 0) scrollTo(0, scroll);
+  lastPressStarted = (async () => {
+    for (const field of back) await follow(field);
+  })();
+}
+
+/** The signals that follow a field's text, set; or the field as the server
+ * rendered it, where they cannot be. */
+async function follow({ el, from, text, typing }) {
+  // Typed in again already: that event's own handlers follow it.
+  const asPutBack = () => el.value === text && !life.signal.aborted;
+  try {
+    const sets = await setByTyping(el, text, typing);
+    if (!asPutBack()) return;
+    for (const [name, { value, event }] of sets) setSignal(name, value, { el, event });
+  } catch (e) {
+    if (asPutBack()) el.value = from;
+    REPORT: log.push(`a field left as it was rendered: ${e.message ?? e}`);
+  }
+}
+
+/** **The signals `el`'s own handlers set when given `text`**: each that had
+ * run for it, run against a context that records them. It throws where that
+ * would do anything else, or cannot be told, which a reload never does for
+ * the reader. */
+async function setByTyping(el, text, typing) {
+  const sets = new Map();
+  for (let at = el; at; at = at.parentElement) {
+    if (at.dataset.pw === undefined) continue;
+    const template = [...index.values()].find(({ element }) => element === at)?.template;
+    for (const part of manifests.get(template) ?? []) {
+      if (part.kind !== "event" || String(part.owner) !== at.dataset.pw) continue;
+      const { event } = eventOf(part);
+      if (event !== "input" && event !== "change" && event !== "blur") continue;
+      // What a field is left with is its own, and comes when it is left.
+      if (event === "blur" && (typing || at !== el)) continue;
+      // It heard the text go by, with every other field's it is around.
+      if (at !== el) throw new Error(`handler ${part.value} is around the field`);
+      // It comes when a field someone typed in is left, and no one will have
+      // typed in this one.
+      if (event === "change" && typing) throw new Error(`handler ${part.value} has yet to run`);
+      await recordSets(part, template, el, text, sets);
+    }
+  }
+  return sets;
+}
+
+/** What one handler sets, in `sets`, by the signal's instance. */
+async function recordSets(part, template, el, text, sets) {
+  const { event } = eventOf(part);
+  const instance = instancesAt(el);
+  let refused = !verdictOf(nameOf(template, part), part).attach;
+  const refuse = () => {
+    refused = true;
+    throw new Error(`handler ${part.value} does more than set signals`);
+  };
+  if (refused) refuse();
+  warmHandler(part.value);
+  const module = await within(loadHandler(part.value), `the handler ${part.value}`);
+  const get = (name) => (sets.has(name) ? sets.get(name).value : signals.get(name));
+  await module.run({
+    captures: JSON.parse(el.dataset.pwCaptures ?? "{}"),
+    event: { value: text },
+    get: (name) => get(instance(name)),
+    set: (name, value) => {
+      const to = instance(name);
+      // The device holds what it was left with, and is not written to here.
+      if (PW_KEPT && deviceHeld.has(to) && !renderer.same(get(to), value)) refuse();
+      sets.set(to, { value, event });
+    },
+    command: refuse,
+    navigate: refuse,
+  }, { signal: life.signal });
+  // It may have caught that.
+  if (refused) refuse();
+}
+
 /** When the latest press's handler started (ADR-0152): the next press's
  * starts after it, so presses run in the order they were made. */
 let lastPressStarted = Promise.resolve();
@@ -5219,6 +5407,13 @@ function bindEvent(template, part) {
   }
 }
 
+/** Which instance each signal `el`'s handlers name is, for this use of its
+ * view (ADR-0144). */
+function instancesAt(el) {
+  const instances = JSON.parse(el.dataset.pwSignals ?? "{}");
+  return (name) => instances[name] ?? name;
+}
+
 /** **One press of one element**, from the event to the end of its handler. */
 async function acted(part, event, modifiers, el, e) {
   // Declared, so done now, synchronously (ADR-0131).
@@ -5235,11 +5430,8 @@ async function acted(part, event, modifiers, el, e) {
   // What its last press was told, taken back (ADR-0302).
   untell(el);
   const record = eventRecord(event, e);
-  // Which instance each signal the handler names is, for this use of
-  // its view (ADR-0144). Read at the press: the element is the one the
-  // block rendered last.
-  const instances = JSON.parse(el.dataset.pwSignals ?? "{}");
-  const instance = (name) => instances[name] ?? name;
+  // Read at the press: the element is the one the block rendered last.
+  const instance = instancesAt(el);
   // **Presses run in the order they were made** (ADR-0152). Each
   // handler's module loads on its own, so a second press's could arrive
   // first; its handler waits for the press before it to start. Until
@@ -5517,6 +5709,10 @@ async function attach() {
   // parser and the paint.
   performance.mark("pw:activate:start");
 
+  // What a recovery's reload kept (ADR-0443), out of the entry before
+  // anything can fail.
+  const typed = PW_SERVER ? evenSo("what was typed is not read", takeTyped) : null;
+
   // One traversal, before anything else. Every later lookup is a map hit.
   const indexed = buildIndex();
   // The announcer a failed press is said by, there before anything is
@@ -5558,6 +5754,7 @@ async function attach() {
   if (PW_FRAGMENT && parts.fragment) bindFragment(parts.fragment);
   // What a block shows from here on, with `autofocus`, takes focus.
   if (PW_AUTOFOCUS) followAutofocus();
+  if (PW_SERVER && typed) evenSo("what was typed is not shown", () => putBackTyped(typed));
   REPORT: window.__pw.signals = Object.fromEntries(signals);
   REPORT: window.__pw.ready = true;
   document.documentElement.dataset.pwReady = "1";
@@ -5717,7 +5914,7 @@ function applyFrame(frame) {
           REPORT: log.push(`refused ${op.op} on ${key}: the document disagrees; reloading`);
           if (!reloading) {
             reloading = true;
-            showAgain();
+            showAgain(true);
           }
           return;
         }
@@ -5761,7 +5958,7 @@ function applyFrame(frame) {
       // second reload frame in the same batch does not queue a second one.
       if (frame.recovery?.recovery === "reload" && !reloading) {
         reloading = true;
-        showAgain();
+        showAgain(true);
       }
       return;
 
@@ -6147,9 +6344,12 @@ function loadWhole(url, how) {
 }
 
 /** The page shown again from what the server says now, unless the browser
- * is already loading another: a reload then would stop that load. */
-function showAgain() {
-  if (!window.__pwUnloading) location.reload();
+ * is already loading another: a reload then would stop that load. `keeping`
+ * what was typed (ADR-0443), where the page is still the one typed into. */
+function showAgain(keeping = false) {
+  if (window.__pwUnloading) return;
+  if (keeping) keepTyped();
+  location.reload();
 }
 
 /** The soft navigation in flight, which a reader's next choice abandons. */

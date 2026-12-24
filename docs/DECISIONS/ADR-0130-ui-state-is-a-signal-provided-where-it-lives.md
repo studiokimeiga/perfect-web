@@ -34,7 +34,9 @@ yet: each step under "Order of work" is its own ADR, with tests.
    - Session storage is not offered. It survives a reload without being
      shareable, and it is one more place a label would have to follow.
    - Revisit when a task needs state that survives a reload and must not be
-     shared, such as a draft.
+     shared, such as a draft. (Revisited by ADR-0443, 2026-12-24: a page the
+     platform reads again by itself keeps the text typed in it, for the same
+     reader. A program is still offered no other place to persist a signal.)
 4. **A handler cannot assign a body's `let mut`: state a handler changes is
    a `signal`.** So there is one way to hold UI state.
    - A `let mut` a body uses for its own computation is a local variable

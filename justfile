@@ -3834,6 +3834,26 @@ e14-patch-set:
      } > docs/evidence/E14/patch-set.txt
     @grep -E "^test result|passed|mutants killed|^---- |panicked at" docs/evidence/E14/patch-set.txt
 
+# ADR-0443: a page read again to recover keeps what its reader typed. The
+# server's tests of a reader's mark, the browser's spec in three engines, and
+# the mutation controls, against one staged build.
+e14-recovery-keeps:
+    @BUILD_ONLY=1 bash spikes/own-renderer/run.sh > /dev/null
+    @cargo build --quiet --locked -p pw-dev-server
+    @{ echo "ADR-0443 - a page read again to recover keeps what its reader typed"; echo; \
+       echo "produced by: just e14-recovery-keeps"; \
+       echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' ':(exclude)spikes/own-renderer/store-ir.json' || echo ' + uncommitted changes')"; \
+       echo "rust: $(rustc --version)"; \
+       echo "playwright: $(cd spikes/own-renderer && pnpm exec playwright --version)"; echo; \
+       echo "== the server (spikes/own-renderer/server/src/tests/reader_mark.rs)"; echo; \
+       cargo test --locked -p pw-dev-server reader_mark 2>&1 | grep -E '^(test |test result)|panicked at'; \
+       echo; echo "== the browser (e2e/recovery-keeps.spec.mjs), three engines"; echo; \
+       bash scripts/run_suite.sh -- pnpm exec playwright test e2e/recovery-keeps.spec.mjs --reporter=line; \
+       echo; echo "== mutation controls (scripts/recovery_keeps_mutations.py)"; echo; \
+       python3 scripts/recovery_keeps_mutations.py; \
+     } > docs/evidence/E14/recovery-keeps.txt
+    @grep -E "^test result|passed|mutants killed|^---- |panicked at" docs/evidence/E14/recovery-keeps.txt
+
 # ADR-0144: a view's own signals, and a signal a page provides. The
 # compiler's tests, the browser's spec in three engines, and the mutation
 # controls, compiler and browser, against one staged build.

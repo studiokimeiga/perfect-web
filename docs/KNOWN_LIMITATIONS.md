@@ -1075,6 +1075,22 @@ awaited in order. What remains:
   removed nodes and its version held. A change to the list itself, which
   reads the document, is refused and the page read again. (A patch alone that
   addresses nothing was ignored until 2026-12-24.)
+- **A page read again to recover keeps typed text, not everything**
+  (ADR-0443). The text of the page's fields, the reader's place in it and the
+  scroll go across a reload the runtime makes by itself. These do not:
+  - a signal no field follows, such as an open tab, and so a field in a block
+    that is not shown at first;
+  - a select, a checkbox, a file, `contenteditable`, and a field in a stream's
+    part that arrives after the page starts;
+  - a field whose `input`, `change` or `blur` handler sends a command,
+    navigates or changes a value the device keeps, since a reload does nothing
+    for the reader; one handled on an element around it; and one still being
+    typed in that has a `change` handler;
+  - in Firefox, what is typed after the reload began;
+  - anything on a page that can show a password field, and any field marked
+    `autocomplete="off"`, a one-time code, a password or a card's. A payment
+    field that is not marked so is kept, in the tab's history, until the next
+    document starts: mark it.
 - **A member read is computed for a page in two places only** (ADR-0169):
   text at the top of a page, from a query's value (ADR-0125), and a row of a
   loop over a query's list, from its item. Anywhere else it is a build
