@@ -2,6 +2,24 @@
 
 <!-- Charter §3.4 requires exactly these sections. Keep them. -->
 
+**L7 G3, 2026-12-23. PostgreSQL session checks and retry recovery.**
+The [trusted PostgreSQL adapter](../runtime/pw-table-postgres/src/subtree/receipt.rs)
+requires a live account for deletion and replay. A retry with the same
+session, approved build, interaction and root can recover the answer
+after the root is gone. A caller that lost the commit response can
+confirm its specific attempt only if the entire stored receipt matches.
+Missing evidence leaves the outcome unknown.
+
+[Tests](../runtime/pw-table-postgres/tests/asset_rows.rs) exercise logout,
+expiry during a prepared deletion, a new account generation, a lost
+commit response and an abandoned attempt. The commit rechecks every
+deleted key and the receipt after deferred triggers run. A restored
+parent or altered receipt rolls back the entire deletion.
+
+The server still needs to supply the authenticated session and deployment,
+handle recovery, deliver events and invalidate affected views. The
+ordinary loader and feed remain unchanged. G3 is open.
+
 **L7 G3, 2026-12-23. One authorized tree on the trusted adapters.**
 The [host](../runtime/pw-host/src/engine/subtree.rs) checks the approved
 plan against the open adapter before taking a writer turn. It runs the
@@ -17,9 +35,7 @@ return value, rollback, sibling trees and indirect image references.
 [PostgreSQL tests](../runtime/pw-table-postgres/tests/asset_rows.rs)
 also race a reply against deletion, suppress the final delete and drop a
 real commit response. A durable receipt and a pending cleanup job survive
-the lost response. The server still needs to authenticate a retry, match
-the physical attempt and settle cleanup. The ordinary loader and the
-feed remain unchanged. G3 is open.
+the lost response.
 
 Use a disposable PostgreSQL database. Tests that need it can return early
 without a URL.
@@ -27,6 +43,7 @@ without a URL.
 ```sh
 just preflight
 just audit
+test -n "$PW_TABLES_DATABASE_URL" && python3 scripts/d3_postgres_mutations.py 'deferred receipt hooks finish' 'ordinary commands asset rows'
 test -n "$PW_TABLES_DATABASE_URL" && cargo test --locked -p pw-table-memory -p pw-table-postgres --test asset_rows lifetime_subtree
 test -n "$PW_TABLES_DATABASE_URL" && cargo test --locked -p pw-table-memory -p pw-table-postgres -p pw-host --features pw-host/engine
 ```

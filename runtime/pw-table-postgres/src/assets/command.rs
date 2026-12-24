@@ -850,8 +850,8 @@ impl PgTables {
 }
 
 /// Re-read only key/asset columns at touched keys, in one indexed VALUES batch
-/// per asset table. This detects actual SQL rewrites without fetching unrelated
-/// rows or any row's non-asset payload. Input refs cannot stand in for stored refs.
+/// per table, including every deleted subtree key. A receipt hook may
+/// restore a parent even when only its descendants have asset fields.
 fn verify_rows(inner: &Inner, open: &mut Open) -> Result<(), Error> {
     use crate::shape::{Kind, TableShape};
     use crate::{bind_atom, decode, ident, row_key};
@@ -859,7 +859,7 @@ fn verify_rows(inner: &Inner, open: &mut Open) -> Result<(), Error> {
     let mut by_table: BTreeMap<usize, Vec<AssetRow>> = BTreeMap::new();
     for ((table, key), (_, after)) in &open.touched {
         let shape = &inner.shape.tables[*table];
-        if shape.assets.is_empty() {
+        if shape.assets.is_empty() && !open.subtree {
             continue;
         }
         let fields = after
@@ -984,6 +984,9 @@ fn verify_rows(inner: &Inner, open: &mut Open) -> Result<(), Error> {
         }
         for (key, expected) in touched {
             if actual.remove(&key) != expected {
+                if open.subtree {
+                    return Err(Error::Refused("a deleted subtree key was restored".into()));
+                }
                 return Err(Error::Refused(
                     "actual row asset fields differ from staged writes".into(),
                 ));
@@ -1045,15 +1048,8 @@ pub(crate) fn verify_before_commit(
     open: &mut Open,
     assets: &Transaction,
 ) -> Result<(), Error> {
-    // A table-only subtree still needs the final receipt check to see
-    // changes made by deferred triggers. Ordinary table writes pay no cost.
-    if assets.receipt_required && open.lifetime.is_none() {
-        inner
-            .command_conn(open)?
-            .batch(&inner.counters, "SET CONSTRAINTS ALL IMMEDIATE")
-            .map_err(database)?;
-    }
-    if inner.uploads.is_none() || open.lifetime.is_none() {
+    // Every subtree must survive the receipt hooks, even with no assets.
+    if !open.subtree && (inner.uploads.is_none() || open.lifetime.is_none()) {
         return Ok(());
     }
     let conn = inner.command_conn(open)?;

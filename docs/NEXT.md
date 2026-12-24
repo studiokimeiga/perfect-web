@@ -88,11 +88,14 @@ in order:
      links from staged indexes, prepare all deletes and account for
      shared images. [Tests](../runtime/pw-table-postgres/tests/asset_rows.rs)
      cover a racing reply and the loss of a commit response.
-     Next, bind the approved build and caller to the server session
-     fence. Match a durable attempt ID before settling an unknown
-     outcome. Add event delivery and verify invalidation before enabling
-     the server path. Optional self-links, private dependents and the
-     feed's capacity policy remain open.
+     [PostgreSQL](../runtime/pw-table-postgres/src/subtree/receipt.rs)
+     now checks the live account and distinguishes a logical retry
+     from proof that a specific attempt committed.
+     Next, connect the server's authenticated session and deployment
+     identity to that path and handle an unknown commit. Add event
+     delivery and verify invalidation before enabling the server path.
+     Optional self-links, private dependents and the feed's capacity
+     policy remain open.
    - **G6**, `Account`'s handle, and a Payments-invoked command writing its
      payer's owned rows; **G7**, guest session ids the host alone issues,
      and the provider's issuer kept beside `sub`; **G8**, an operator's

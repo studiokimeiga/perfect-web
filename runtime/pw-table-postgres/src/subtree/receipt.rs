@@ -122,7 +122,7 @@ impl Bound {
         Ok(SubtreeAttempt {
             key: self.key.clone(),
             sent: self.sent.clone(),
-            answer: json!([id, nonce]).to_string(),
+            answer: encoded_answer(id, &nonce),
             at_ms: now_ms,
         })
     }
@@ -139,6 +139,7 @@ impl PgTables {
         let account = fence
             .expected
             .as_ref()
+            .filter(|session| session.issuer != "guest")
             .ok_or_else(|| Error::Refused("subtree requires an account session".into()))?;
         if fence.hash.len() != 32
             || !matches!(request.caller, Caller::User(user) if *user == account.user)
@@ -206,7 +207,7 @@ impl PgTables {
             if !decoded.is_ok_and(|(id, nonce)| {
                 id == request.id
                     && valid_attempt(&nonce)
-                    && json!([id, nonce]).to_string() == receipt.answer
+                    && encoded_answer(id, &nonce) == receipt.answer
             }) {
                 return Err(Error::Refused("invalid subtree receipt".into()));
             }
@@ -241,6 +242,12 @@ impl PgTables {
         bound.tx.revalidate()?;
         Ok(Some(request.id))
     }
+}
+
+// Use exactly the same serialization for publication and replay. Equivalent
+// JSON with another byte representation is not the recorded answer.
+fn encoded_answer(id: i64, nonce: &str) -> String {
+    json!([id, nonce]).to_string()
 }
 
 // The stored marker is the canonical text of PostgreSQL's random UUID.

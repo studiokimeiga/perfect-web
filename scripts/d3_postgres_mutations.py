@@ -185,7 +185,7 @@ UPLOADS = [
     ('upload lifecycle collects with no namespace held', ROOT / 'runtime/pw-table-postgres/src/assets/command.rs',
      '        let command = self.begin()?;\n        let mut open = command.state.lock().map_err(|_| Error::StoragePoisoned)?;\n        let conn = open.lease.as_mut().ok_or(Error::Ended)?.conn()?;\n        // In turn:', '        let command = self.begin_for(crate::Work::Tables)?;\n        let mut open = command.state.lock().map_err(|_| Error::StoragePoisoned)?;\n        let conn = open.lease.as_mut().ok_or(Error::Ended)?.conn()?;\n        // In turn:'),
     ('upload lifecycle checks an ordinary commands asset rows at its commit', ROOT / 'runtime/pw-table-postgres/src/assets/command.rs',
-     '    if inner.uploads.is_none() || open.lifetime.is_none() {\n        return Ok(());\n    }\n    let conn = inner.command_conn(open)?;\n    conn.batch(&inner.counters, "SET CONSTRAINTS ALL IMMEDIATE")', '    if inner.uploads.is_none() {\n        return Ok(());\n    }\n    let conn = inner.command_conn(open)?;\n    conn.batch(&inner.counters, "SET CONSTRAINTS ALL IMMEDIATE")'),
+     '    if !open.subtree && (inner.uploads.is_none() || open.lifetime.is_none()) {', '    if !open.subtree && inner.uploads.is_none() {'),
     # L7's G4 (ADR-0440 amended 2026-11-17): an owned asset table's rows are
     # read back at their whole key, its owner leading it, so two owners'
     # rows at one id are two rows.

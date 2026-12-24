@@ -322,7 +322,8 @@ session fencing and recovery of command receipts remain separate work.
 
 ## PostgreSQL session and acknowledgement (2026-12-23)
 
-Require the live account fence for every PostgreSQL subtree operation.
+Require a live account fence for every PostgreSQL subtree operation.
+A guest cannot act for a user, even with a populated session record.
 Use the same session lock, namespace, writer turn and final session check
 as ordinary commands. Match the selected owner to the account before
 acquiring the turn. The trusted host supplies the session hash, lifetime
@@ -340,7 +341,12 @@ Generate a fresh [random UUID](https://www.postgresql.org/docs/18/functions-uuid
 on the command connection for each new physical attempt, including
 deletes with no assets. Keep the selected ID and attempt together in
 the durable answer. The trusted caller can publish only with that exact
-receipt. For an unknown commit, inspect the original raw record under
+receipt. Flush deferred constraints before checking that every removed
+key is still absent and the exact receipt survived. A receipt hook that
+restores a spent ID must roll back the whole transaction, including its
+asset changes.
+
+For an unknown commit, inspect the original raw record under
 fresh exclusion and check its timestamp and attempt as well as the
 logical request. This inspection cannot issue a new delete. Absence
 or a mismatch cannot confirm the old attempt. Leave cleanup to the

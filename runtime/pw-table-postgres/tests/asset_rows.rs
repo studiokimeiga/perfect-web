@@ -2766,6 +2766,14 @@ mod lifetime {
             let mut anonymous = context();
             anonymous.fence.expected = None;
             must_refuse(db.prepare_subtree(request, anonymous), "account session");
+            let mut guest = account("ada", 1);
+            guest.hash = vec![3; 32];
+            guest.expected.as_mut().assert_ok("account").issuer = "guest".into();
+            sign_in(&db, &guest);
+            must_refuse(
+                db.prepare_subtree(request, delivery(guest, "press")),
+                "account session",
+            );
             let wrong = account("grace", 1);
             sign_in(&db, &wrong);
             must_refuse(
@@ -2832,6 +2840,20 @@ mod lifetime {
             );
             revoke();
             sign_in(&db, &fence);
+            s.sql("UPDATE pw_interactions SET at_ms = at_ms - 1")
+                .assert_ok("different time, still in retention");
+            assert_eq!(fresh.confirm_subtree(request, context(), &kept), Ok(None));
+            assert!(matches!(
+                fresh.prepare_subtree(request, context()),
+                Ok(SubtreePreparation::Replayed(-1))
+            ));
+            s.sql("UPDATE pw_interactions SET at_ms = at_ms + 1, answer = ' ' || answer")
+                .assert_ok("same JSON, different bytes");
+            assert_eq!(fresh.confirm_subtree(request, context(), &kept), Ok(None));
+            must_refuse(
+                fresh.prepare_subtree(request, context()),
+                "invalid subtree receipt",
+            );
             s.sql("UPDATE pw_interactions SET answer='not a receipt'")
                 .assert_ok("bad receipt");
             assert_eq!(fresh.confirm_subtree(request, context(), &kept), Ok(None));
@@ -2881,6 +2903,21 @@ mod lifetime {
 
     #[test]
     fn lifetime_subtree_without_assets_refuses_a_deferred_receipt_rewrite() {
+        deferred_change(
+            r#"UPDATE "{}".pw_interactions SET at_ms = at_ms + 1 WHERE key = NEW.key"#,
+            "exact interaction record was not kept",
+        );
+    }
+
+    #[test]
+    fn lifetime_subtree_deferred_root_reinsertion_rolls_back_the_whole_attempt() {
+        deferred_change(
+            r#"INSERT INTO "{}"."Roots" ("author", "id") VALUES ('ada', -1)"#,
+            "a deleted subtree key was restored",
+        );
+    }
+
+    fn deferred_change(statement: &str, reason: &str) {
         let Some(url) = common::database() else {
             return;
         };
@@ -2895,25 +2932,35 @@ mod lifetime {
             None,
         )
         .assert_ok("adapter");
-        db.seed_once(&[(ROOT, row("ada", -1))]).assert_ok("post");
+        db.seed_once(&[(ROOT, row("ada", -1)), (REPLY, reply(-2, "ada", -1))])
+            .assert_ok("tree");
         s.sql(&format!(
             r#"
             CREATE FUNCTION alter_attempt() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN
-              UPDATE "{}".pw_interactions SET at_ms = at_ms + 1 WHERE key = NEW.key;
+              {};
               RETURN NULL;
             END $$;
             CREATE CONSTRAINT TRIGGER alter_attempt AFTER INSERT ON pw_interactions
             DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION alter_attempt();
         "#,
-            s.schema
+            statement.replace("{}", &s.schema)
         ))
         .assert_ok("change at commit");
         let (change, _) =
             invocation(&p, &db, &wire, "Remove", as_user("ada"), true, -1).assert_ok("prepare");
-        must_refuse(change.publish(), "exact interaction record was not kept");
+        must_refuse(change.publish(), reason);
         assert_eq!(s.texts("SELECT count(*)::text FROM pw_interactions"), ["0"]);
         assert_eq!(s.texts(r#"SELECT count(*)::text FROM "Roots""#), ["1"]);
+        assert_eq!(s.texts(r#"SELECT count(*)::text FROM "Replies""#), ["1"]);
+        s.sql("DROP TRIGGER alter_attempt ON pw_interactions")
+            .assert_ok("remove hook");
+        let (retry, _) =
+            invocation(&p, &db, &wire, "Remove", as_user("ada"), true, -1).assert_ok("retry");
+        retry.publish().assert_ok("commit without hook");
+        assert_eq!(s.texts("SELECT count(*)::text FROM pw_interactions"), ["1"]);
+        assert_eq!(s.texts(r#"SELECT count(*)::text FROM "Roots""#), ["0"]);
+        assert_eq!(s.texts(r#"SELECT count(*)::text FROM "Replies""#), ["0"]);
     }
 
     #[test]

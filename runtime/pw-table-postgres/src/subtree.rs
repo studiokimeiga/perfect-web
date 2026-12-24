@@ -52,6 +52,7 @@ impl PgTables {
             open.touched.insert((at, key), (Some(before), None));
         }
         // Even a pure table deletion needs its exact attempt receipt.
+        open.subtree = true;
         open.assets.receipt_required = true;
         drop(open);
         tx.prepare()

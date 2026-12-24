@@ -710,6 +710,7 @@ impl PgTables {
                 lifetime,
                 assets: assets::Transaction::default(),
                 lifetime_ids: self.inner.host.lifetime_ids(),
+                subtree: false,
                 lease: Some(place),
                 begun: false,
                 prepared: false,
@@ -937,6 +938,8 @@ struct Turns {
 
 /// The open command's state, shared with its host functions.
 struct Open {
+    /// Every touched key belongs to a sealed subtree deletion.
+    subtree: bool,
     lifetime_ids: Option<pw_host::tables::cascade::LifetimeIds>,
     lifetime: Option<i64>,
     assets: assets::Transaction,
