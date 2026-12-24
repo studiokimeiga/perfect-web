@@ -23,11 +23,11 @@ jq               = jq-1.7.1-apple
 limactl          = (absent)
 
 # Pinned but not necessarily installed yet (npm side is pinned in
-# package.json + pnpm-lock.yaml; these are the versions verified on the
-# npm registry on 2026-08-05):
+# package.json + pnpm-lock.yaml). See docs/research/version-verification.md
+# for dates and sources.
 npm_marko        = 6.3.32
 npm_marko_run    = 0.11.8
-npm_marko_vite   = 6.1.9
+npm_marko_vite   = 6.1.15
 npm_vite         = 8.3.7
 npm_playwright   = 1.62.1
 

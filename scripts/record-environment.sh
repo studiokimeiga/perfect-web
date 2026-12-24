@@ -151,12 +151,12 @@ fi
     echo "limactl          = $(v limactl 'limactl --version')"
     echo
     echo "# Pinned but not necessarily installed yet (npm side is pinned in"
-    echo "# package.json + pnpm-lock.yaml; these are the versions verified on the"
-    echo "# npm registry on 2026-08-05):"
+    echo "# package.json + pnpm-lock.yaml). See docs/research/version-verification.md"
+    echo "# for dates and sources."
     echo "npm_marko        = 6.3.32"
     echo "npm_marko_run    = 0.11.8"
-    echo "npm_marko_vite   = 6.1.9"
-    echo "npm_vite         = 8.2.0"
+    echo "npm_marko_vite   = 6.1.15"
+    echo "npm_vite         = 8.3.7"
     echo "npm_playwright   = 1.62.1"
 } > "$LOCK"
 

@@ -6,7 +6,7 @@ charter without checking current primary sources. Pin what was actually tested."
 Every version this project depends on, where it was checked, and whether it was
 merely *read* or actually *run here*.
 
-**All checks below performed 2026-08-05.**
+**Initial checks on 2026-08-05. Later checks are dated below.**
 
 ## Checked against primary sources
 
@@ -21,8 +21,8 @@ merely *read* or actually *run here*.
 | marko | npm registry | **6.3.32** (`latest`), MIT, `engines.node >=22` | **run here** |
 | @marko/run | npm registry | **0.11.8**, MIT | **run here** |
 | @marko/run-adapter-node | npm registry | latest **2.0.6**, MIT, peer `@marko/run ^0.7.4‖^0.8‖^0.9‖^0.10‖^0.11` | **run here** |
-| @marko/vite | npm registry | **6.1.9**, MIT, peer `vite ^8` | transitively |
-| vite | npm registry | **8.2.0**, MIT, `engines.node ^20.19.0 ‖ >=22.12.0` | **run here** |
+| @marko/vite | npm registry | **6.1.15**, MIT, peers `vite ^8` and `@marko/compiler ^5` | tested 2026-12-23, see ADR-0371 |
+| vite | npm registry | **8.3.7**, MIT, `engines.node ^20.19.0 ‖ >=22.12.0` | tested 2026-12-23 |
 | Playwright | npm registry | **1.62.1**, Apache-2.0 | read only (Milestone 3) |
 | annotate-snippets | crates.io | max stable **0.12.16**, MIT OR Apache-2.0 | **run here** |
 | wit-bindgen | crates.io | **0.60.0** | **run here** |
