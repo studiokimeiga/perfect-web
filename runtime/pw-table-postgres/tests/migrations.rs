@@ -73,10 +73,18 @@ fn a_database_holding_nothing_is_made_from_tables_json_and_recorded() {
             "0008_outbox_by_commit"
         ]
     );
-    assert_eq!(
-        scratch.texts("SELECT indexname::text FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'pw_outbox' AND indexdef LIKE '%(committed_in)'"),
-        ["pw_outbox_by_commit"]
+    // Keep indexdef out of WHERE. PostgreSQL can otherwise look up the
+    // definition of an index being dropped in another test's schema.
+    let outbox = scratch.texts(
+        "SELECT indexname::text || ':' || indexdef FROM pg_indexes \
+         WHERE schemaname = current_schema() AND tablename = 'pw_outbox'",
     );
+    let by_commit: Vec<_> = outbox
+        .iter()
+        .filter_map(|line| line.split_once(':'))
+        .filter_map(|(name, definition)| definition.ends_with("(committed_in)").then_some(name))
+        .collect();
+    assert_eq!(by_commit, ["pw_outbox_by_commit"], "{outbox:?}");
     // The tables, their keys, checks, indexes and references, as the
     // catalog holds them.
     let made = scratch.texts(
