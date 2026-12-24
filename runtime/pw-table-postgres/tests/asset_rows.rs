@@ -2630,23 +2630,24 @@ mod cascade {
                 fresh_namespace: Namespace::from_bytes([1; 16]),
             },
         )
-        .unwrap();
-        let mut tx = db.begin().unwrap();
+        .assert_ok("bind the owned tables");
+        let mut tx = db.begin().assert_ok("begin the seed");
         let image = tx
             .propose_asset("PostImage", candidate('b'), Arc::from(b"abc".as_slice()))
-            .unwrap();
+            .assert_ok("propose the shared image");
         seed(&mut tx, &image);
         tx.prepare()
-            .unwrap()
+            .assert_ok("prepare the seed")
             .publish_with(record("subtree-seed"))
-            .unwrap();
+            .assert_ok("publish with a receipt");
         let counts = || s.texts("SELECT count::text FROM pw_asset_references");
         assert_eq!(counts(), ["2"]);
         exercise(&p, &db, &image);
         assert_eq!(counts(), ["1"]);
         assert_eq!(store.collections.load(Ordering::SeqCst), 0);
         assert_eq!(
-            db.read_asset("PostImage", &image.key, "png").unwrap(),
+            db.read_asset("PostImage", &image.key, "png")
+                .assert_ok("read the surviving bytes"),
             Some((candidate('b'), b"abc".to_vec()))
         );
     }

@@ -2,6 +2,24 @@
 
 <!-- Charter §3.4 requires exactly these sections. Keep them. -->
 
+**L7 G3, 2026-12-23. First subtree fixture, no new production permissions.**
+The [host traversal](../runtime/pw-host/src/tables/cascade.rs) orders
+bounded subtrees child first. The [fixture](../runtime/pw-table-memory/tests/support/cascade.rs)
+uses a compiled ownership predicate and root delete on memory and
+PostgreSQL. Only the test driver supplies the relationships, plans the
+indirect writes and stages the child deletes. The compiler and deployed
+host still need to enforce [ADR-0441](DECISIONS/ADR-0441-cross-owner-deletion.md).
+The feed has not switched over.
+
+To reproduce, set `PW_TABLES_DATABASE_URL` to a disposable PostgreSQL
+database. Without it, the PostgreSQL test returns before opening a schema.
+
+```sh
+: "${PW_TABLES_DATABASE_URL:?set the scratch database URL}"
+cargo test --locked -p pw-host --lib tables::cascade
+cargo test --locked -p pw-table-memory -p pw-table-postgres --test asset_rows compiled_subtree
+```
+
 **L7's G4, 2026-11-17: an asset on an owned public table**
 (`wip/l7-owned-assets`, on G10 and G5). The feed's post keeps its image in
 its own row, a `public table` owned by its author, written by them alone

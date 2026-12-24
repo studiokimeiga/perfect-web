@@ -1063,16 +1063,24 @@ mod cascade {
     #[test]
     fn compiled_subtree_in_memory() {
         let p = program();
-        let db = Db::new_with_uploads(p.tables.clone(), &p.uploads).unwrap();
-        let mut tx = db.begin().unwrap();
-        let image = tx.propose_asset("PostImage", candidate('b')).unwrap();
+        let db =
+            Db::new_with_uploads(p.tables.clone(), &p.uploads).assert_ok("bind the owned tables");
+        let mut tx = db.begin().assert_ok("begin the seed");
+        let image = tx
+            .propose_asset("PostImage", candidate('b'))
+            .assert_ok("propose the shared image");
         seed(&mut tx, &image);
-        tx.commit().unwrap();
+        tx.commit().assert_ok("publish the seed");
         exercise(&p, &db, &image);
         assert_eq!(
-            db.asset_reference("PostImage", &image.key, "png").unwrap(),
+            db.asset_reference("PostImage", &image.key, "png")
+                .assert_ok("read the surviving image"),
             Some(image)
         );
-        assert!(db.pending_asset_collections(10).unwrap().is_empty());
+        assert!(
+            db.pending_asset_collections(10)
+                .assert_ok("read pending collections")
+                .is_empty()
+        );
     }
 }

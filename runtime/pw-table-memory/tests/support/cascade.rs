@@ -119,21 +119,21 @@ fn seed(tx: &mut Tx, image: &Reference) {
             "pw:tables/posts#insert",
             &[json!({"author": author, "id": id})],
         )
-        .unwrap();
+        .assert_ok("insert post");
     }
     for (author, id, parent, post) in [(GRACE, 2, ADA, 1), (ADA, 3, GRACE, 2), (ADA, 4, ADA, 1)] {
         tx.write(
             "pw:tables/replies#insert",
             &[json!({"author": author, "id": id, "parent": parent, "post": post})],
         )
-        .unwrap();
+        .assert_ok("insert parent link");
     }
     for id in [1, 3] {
         tx.write(
             "pw:tables/photos#insert",
             &[json!({"author": ADA, "id": id, "image": image})],
         )
-        .unwrap();
+        .assert_ok("insert shared image");
     }
 }
 
@@ -239,9 +239,11 @@ fn discover(
 // Expected committed rows written out independently of the traversal.
 fn check_rows(db: &Db, image: &Reference, deleted: bool) {
     let all = |table: &str| {
-        let rows = db.read(&format!("{table}#all"), &[]).unwrap();
-        let mut rows = rows.as_array().unwrap().clone();
-        rows.sort_by_key(|v| v["id"].as_i64().unwrap());
+        let rows = db
+            .read(&format!("{table}#all"), &[])
+            .assert_ok("read the committed table");
+        let mut rows = rows.as_array().assert_ok("list of rows").clone();
+        rows.sort_by_key(|v| v["id"].as_i64().assert_ok("integer ID"));
         rows
     };
     let mut posts = vec![json!({"author": ADA, "id": 1})];
@@ -267,7 +269,11 @@ fn check_rows(db: &Db, image: &Reference, deleted: bool) {
 
 fn exercise(p: &Program, db: &Db, image: &Reference) {
     check_rows(db, image, false);
-    let bound = p.manifest.clone().with_uploads(&p.uploads).unwrap();
+    let bound = p
+        .manifest
+        .clone()
+        .with_uploads(&p.uploads)
+        .assert_ok("bind uploads");
     let direct = p.component("Remove").imports.iter().map(String::as_str);
     assert_eq!(bound.work(direct.clone()), Work::Tables);
     // Supply the two indirect deletes explicitly until the compiler emits
@@ -275,8 +281,10 @@ fn exercise(p: &Program, db: &Db, image: &Reference) {
     let work = bound.work(direct.chain(["pw:tables/replies#delete", "pw:tables/photos#delete"]));
     assert_eq!(work, Work::Uploads);
 
-    let tx = db.begin_for(work).unwrap();
-    let denied = |caller, signed_in, id| discover(p, &tx, caller, signed_in, id).unwrap_err();
+    let tx = db.begin_for(work).assert_ok("begin denial checks");
+    let denied = |caller, signed_in, id| {
+        discover(p, &tx, caller, signed_in, id).assert_err("deny this caller or missing root")
+    };
     let foreign = denied(as_user(ADA), true, 2);
     assert!(foreign.contains("`OwnsPost` denied"), "{foreign}");
     assert_eq!(foreign, denied(as_user(ADA), true, 99));
@@ -288,58 +296,105 @@ fn exercise(p: &Program, db: &Db, image: &Reference) {
         };
         assert_eq!(denied(transition, true, 2), "not an ordinary caller");
     }
-    tx.commit().unwrap();
+    tx.commit().assert_ok("commit after denials");
+    check_rows(db, image, false);
+
+    // Corrupt the staged graph by making p2 point at p3, which already
+    // points at p2. Check the actual reverse index, then roll back the probe.
+    let mut tx = db.begin_for(work).assert_ok("begin cycle probe");
+    tx.write(
+        "pw:tables/replies#put",
+        &[json!({"author": GRACE, "id": 2, "parent": ADA, "post": 3})],
+    )
+    .assert_ok("stage a back edge");
+    assert_eq!(
+        discover(p, &tx, as_user(GRACE), true, 2),
+        Err("repeated cascade key".into())
+    );
+    drop(tx);
     check_rows(db, image, false);
 
     // A normal delete must never acquire permission to cascade.
-    let tx = db.begin_for(Work::Tables).unwrap();
+    let tx = db
+        .begin_for(Work::Tables)
+        .assert_ok("begin ordinary delete");
     assert_eq!(remove(p, &tx, GRACE, 2), Ok(vec![Val::S64(2)]));
     assert!(
         tx.read("pw:tables/posts#get", &[json!(GRACE), json!(2)])
-            .unwrap()
+            .assert_ok("read root")
             .is_null()
     );
     assert!(
         !tx.read("pw:tables/posts#get", &[json!(ADA), json!(3)])
-            .unwrap()
+            .assert_ok("read nested reply")
             .is_null()
     );
     drop(tx);
 
     // Stop after the first staged delete, then after preparing every
     // change. Each attempt must leave the original committed state intact.
-    for attempt in 0..3 {
-        let mut tx = db.begin_for(work).unwrap();
-        let mut keys = discover(p, &tx, as_user(GRACE), true, 2).unwrap();
+    #[derive(PartialEq)]
+    enum End {
+        FirstWrite,
+        Prepared,
+        Publish,
+    }
+    for end in [End::FirstWrite, End::Prepared, End::Publish] {
+        let mut tx = db.begin_for(work).assert_ok("begin cascade");
+        let mut keys =
+            discover(p, &tx, as_user(GRACE), true, 2).assert_ok("discover the approved subtree");
         assert_eq!(keys.pop(), Some(Key(POSTS, GRACE.into(), 2)));
         assert_eq!(keys.len(), 4);
         for key in &keys {
             let get = format!("{}#get", key.0);
-            assert!(!tx.read(&get, &key.args()).unwrap().is_null());
-            tx.write(&format!("{}#delete", key.0), &key.args()).unwrap();
-            assert!(tx.read(&get, &key.args()).unwrap().is_null());
-            if attempt == 0 {
+            assert!(
+                !tx.read(&get, &key.args())
+                    .assert_ok("read before deletion")
+                    .is_null()
+            );
+            tx.write(&format!("{}#delete", key.0), &key.args())
+                .assert_ok("stage one child delete");
+            assert!(
+                tx.read(&get, &key.args())
+                    .assert_ok("read after deletion")
+                    .is_null()
+            );
+            if end == End::FirstWrite {
                 break;
             }
         }
-        if attempt == 0 {
+        if end == End::FirstWrite {
             drop(tx);
         } else {
             // The root still passes through the compiled command and its
             // own handle check. No ordinary delete runs for another caller.
             assert_eq!(remove(p, &tx, GRACE, 2), Ok(vec![Val::S64(2)]));
-            let prepared = tx.prepare().unwrap();
-            let plans = prepared.asset_plans().unwrap();
+            let prepared = tx.prepare().assert_ok("prepare subtree removal");
+            let plans = prepared.asset_plans().assert_ok("reference plans");
             assert_eq!(plans.len(), 1);
             assert_eq!(&plans[0].generation.descriptor.reference, image);
             assert_eq!(plans[0].generation.references.get("PostImage"), Some(&1));
             assert!(!plans[0].collect);
-            if attempt == 2 {
-                prepared.publish().unwrap();
+            if end == End::Publish {
+                prepared.publish().assert_ok("publish subtree removal");
             } else {
                 drop(prepared);
             }
         }
-        check_rows(db, image, attempt == 2);
+        check_rows(db, image, end == End::Publish);
     }
+
+    // Probe the *published* count independently of the first plan. Removing
+    // the sole survivor must now retire this generation. Never publish that
+    // probe or let it schedule cleanup.
+    let mut tx = db.begin_for(work).assert_ok("begin last-use probe");
+    tx.write("pw:tables/photos#delete", &[json!(ADA), json!(1)])
+        .assert_ok("stage removal of the remaining photo");
+    let prepared = tx.prepare().assert_ok("prepare last-use probe");
+    let plans = prepared.asset_plans().assert_ok("last-use plans");
+    assert_eq!(plans.len(), 1);
+    assert_eq!(&plans[0].generation.descriptor.reference, image);
+    assert!(plans[0].collect);
+    drop(prepared);
+    check_rows(db, image, true);
 }

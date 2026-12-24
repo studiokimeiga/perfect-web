@@ -76,17 +76,19 @@ in order:
      owner's row keeps its image after the author's delete, which is no
      erasure (H9's); G3's cascades into a table keeping an asset go
      through the adapters' write path, and work on the uploads.
-   - **G1**, an id sequence never reused after a delete, a rollback, a
-     restart or on a second host (the feed's post ids); **G2**, seed rows,
-     applied once per database under a lock.
-   - **G3**, a delete that takes other owners' rows (a post's replies,
-     likes and notifications, and their images): `refers` is one field,
-     refuse-only and within one owner (PW6924). The largest; an ADR first.
-     A cascade into a table keeping an asset works on the uploads (G4's
-     ruling), so G3 extends `Manifest::work` to the tables a command's
-     cascades reach: it reads a command's own imports alone, and would
-     refuse such a cascade's asset write as `Work::Tables` (G4's review,
-     L6).
+   - **G1** merged in #150. Issued numbers stay spent. Before the feed
+     accepts bare post IDs, bind each to one full key for its lifetime,
+     including legacy IDs and IDs supplied through inserts, puts or seeds.
+   - **G2** merged in #158. Trusted startup can install initial rows once
+     per database. The feed still needs its migration.
+   - **G3** follows [ADR-0441](DECISIONS/ADR-0441-cross-owner-deletion.md)
+     (#159). The [first fixture](../runtime/pw-table-memory/tests/support/cascade.rs)
+     supplies the edges and indirect writes in test code. Next, declare
+     the lifetime edges and emit the reachable tables and grants in the
+     compiler. Check that plan at host admission and use it to select
+     upload work before the transaction. Keep ordinary deletes and
+     refusal-only references separate. Concurrency, recovery, likes,
+     notifications and production capacity remain open.
    - **G6**, `Account`'s handle, and a Payments-invoked command writing its
      payer's owned rows; **G7**, guest session ids the host alone issues,
      and the provider's issuer kept beside `sub`; **G8**, an operator's
