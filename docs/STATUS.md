@@ -12,7 +12,8 @@ host still need to enforce [ADR-0441](DECISIONS/ADR-0441-cross-owner-deletion.md
 The feed has not switched over.
 
 To reproduce, set `PW_TABLES_DATABASE_URL` to a disposable PostgreSQL
-database. Without it, the PostgreSQL test returns before opening a schema.
+database. Without a configured test database, the PostgreSQL test returns
+before opening a schema.
 
 ```sh
 : "${PW_TABLES_DATABASE_URL:?set the scratch database URL}"
