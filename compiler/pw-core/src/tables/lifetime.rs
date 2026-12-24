@@ -97,18 +97,6 @@ pub(super) fn check(
             }
         }
     }
-    let link = t.parent.as_ref()?;
-    let fail = |why| bad(&link.span, why);
-    let Some((other_unit, other)) = tables.get(&link.value.table) else {
-        return Some(fail("names no parent in the same source"));
-    };
-    if other
-        .dependents
-        .as_ref()
-        .is_none_or(|d| !d.value.contains(&t.name))
-    {
-        return Some(fail("is not accepted by the parent"));
-    }
     let field = |u: usize, table: &Table, name: &str| {
         let row = table.row.as_ref()?;
         let Resolution::Local(def) = ws.resolve_in(u, Namespace::Type, &row.value) else {
@@ -122,17 +110,27 @@ pub(super) fn check(
             .1
             .resolved()
     };
+    if t.key.as_ref().is_none_or(|key| {
+        key.value.len() != 2
+            || !field(unit, t, &key.value[1])
+                .is_some_and(|ty| matches!(stored(sigs, ty), Stored::Int { .. }))
+    }) {
+        return Some(bad(&t.span, "requires an owner and integer key"));
+    }
+    let link = t.parent.as_ref()?;
+    let fail = |why| bad(&link.span, why);
+    let Some((other_unit, other)) = tables.get(&link.value.table) else {
+        return Some(fail("names no parent in the same source"));
+    };
+    if other
+        .dependents
+        .as_ref()
+        .is_none_or(|d| !d.value.contains(&t.name))
+    {
+        return Some(fail("is not accepted by the parent"));
+    }
     let fields = &link.value.fields;
     let recursive = other.name == t.name;
-    if recursive
-        && t.key.as_ref().is_none_or(|key| {
-            key.value.len() != 2
-                || !field(unit, t, &key.value[1])
-                    .is_some_and(|ty| matches!(stored(sigs, ty), Stored::Int { .. }))
-        })
-    {
-        return Some(fail("requires an owner and integer key"));
-    }
     if other.key.as_ref().is_none_or(|key| {
         key.value.len() != fields.len()
             || fields.iter().zip(&key.value).any(|(from, to)| {

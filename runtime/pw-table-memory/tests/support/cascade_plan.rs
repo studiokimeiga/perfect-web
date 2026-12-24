@@ -537,3 +537,31 @@ source PostData
         refused(pw_core::build::build(&units), "owner and integer key");
     }
 }
+
+#[test]
+fn compiled_cascade_requires_integer_ids_even_without_a_self_link() {
+    for change_root in [false, true] {
+        let files = FILES
+            .iter()
+            .filter(|(name, _)| *name != "app.pw")
+            .map(|(name, text)| {
+                let source = if change_root {
+                    match *name {
+                        "Roots.pw" => text.replace("id: Int", "id: String"),
+                        "Replies.pw" => text.replace("post: Int", "post: String"),
+                        _ => text.to_string(),
+                    }
+                } else if matches!(*name, "Replies.pw" | "Photos.pw") {
+                    text.replace("id: Int", "id: String")
+                } else {
+                    text.to_string()
+                };
+                (name.to_string(), source)
+            })
+            .collect();
+        refused(
+            pw_core::build::build(&units_of(files)),
+            "owner and integer key",
+        );
+    }
+}

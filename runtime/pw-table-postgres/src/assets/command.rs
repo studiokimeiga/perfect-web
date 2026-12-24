@@ -990,11 +990,22 @@ fn verify_rows(inner: &Inner, open: &mut Open) -> Result<(), Error> {
             }
         }
         for (key, expected) in touched {
-            if actual.remove(&key) != expected {
+            let stored = actual.remove(&key);
+            if stored != expected {
                 if open.subtree {
                     return Err(Error::Refused("a deleted subtree key was restored".into()));
                 }
-                if table.assets.is_empty() {
+                if table
+                    .references
+                    .iter()
+                    .filter(|r| r.fields.len() == 2)
+                    .flat_map(|r| &r.fields)
+                    .any(|&i| {
+                        let field = &table.columns[i].name;
+                        stored.as_ref().and_then(|row| row.get(field))
+                            != expected.as_ref().and_then(|row| row.get(field))
+                    })
+                {
                     return Err(Error::Refused(
                         "actual lifetime link differs from staged writes".into(),
                     ));

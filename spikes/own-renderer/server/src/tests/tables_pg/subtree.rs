@@ -1690,3 +1690,64 @@ fn subtree_release_rechecks_the_command_on_an_already_open_adapter() {
     );
     assert_eq!(schema.count("pw_outbox"), "1");
 }
+
+#[test]
+fn subtree_deferred_reparenting_rolls_back_a_live_image_publication() {
+    use pw_table_postgres::{Interaction, Records};
+    let Some(url) = database() else { return };
+    let (_dir, build) = compile_program("", true);
+    let schema = Schema::new(&url, "move_image");
+    let host =
+        SubtreeHost::open(&build, &approve(&build), &schema.database()).asserted("deployment");
+    host.tables
+        .seed_once(&[("pw:tables/roots#insert", json!({"author":"ada","id":-1}))])
+        .asserted("other post");
+    schema
+        .sql(&format!(
+            r#"CREATE FUNCTION move_reply() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN UPDATE {}."Replies" SET post=-1; RETURN NEW; END $$;
+        CREATE CONSTRAINT TRIGGER move_reply AFTER INSERT ON pw_interactions
+        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION move_reply()"#,
+            schema.name
+        ))
+        .asserted("late movement to a different post");
+    let publish = |descriptor: Descriptor| {
+        let mut tx = host.tables.begin().asserted("new image");
+        let image = tx
+            .propose_asset("PostImage", descriptor, Arc::from(png()))
+            .asserted("proposal");
+        let parent = tx.allocate_id().asserted("parent");
+        let child = tx.allocate_id().asserted("reply");
+        for (op, row) in image_rows(parent, child, &image) {
+            tx.write(op, &[row]).asserted("stage post and reply");
+        }
+        tx.prepare().asserted("prepared").publish_with(Records {
+            interaction: Some(Interaction {
+                key: "photo",
+                sent: "keep",
+                answer: "done",
+                at_ms: 1000,
+                forget_before_ms: 0,
+            }),
+            outbox: &[],
+        })
+    };
+    let first = image_descriptor("c");
+    let path = format!("/images/{}.png", first.reference.key);
+    let result = publish(first);
+    assert!(
+        matches!(&result, Err(pw_table_postgres::Error::Refused(e)) if e.contains("lifetime link")),
+        "{result:?}"
+    );
+    assert_eq!(schema.count(r#""Roots""#), "1");
+    assert_eq!(schema.count(r#""Replies""#), "0");
+    assert_eq!(schema.count("pw_asset_references"), "0");
+    assert_eq!(schema.count("pw_interactions"), "0");
+    let (head, _) = get_with(&host.server, &path, "");
+    assert!(head.starts_with("http/1.1 404"), "{head}");
+    schema
+        .sql("DROP TRIGGER move_reply ON pw_interactions")
+        .asserted("remove fault");
+    assert!(publish(image_descriptor("d")).is_ok());
+    served_image(&host.server, &path);
+}
