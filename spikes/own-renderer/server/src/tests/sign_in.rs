@@ -451,17 +451,42 @@ fn an_account_is_no_guest_whatever_its_provider_calls_it() {
 /// it gives no name is shown by its id here.
 #[test]
 fn an_account_with_no_name_is_not_shown_by_its_providers_sub() {
-    let provider = Arc::new(TestProvider::default());
-    *provider.forge.lock().expect("forge") = Some(|claims| {
-        claims.preferred_username = None;
-        claims.name = None;
-    });
-    let s = feed_with(provider.clone());
-    let session = signed_in(&s, &provider, "s-came", "104532");
-    let principal = s.identity.principals().of(&session).expect("signed in");
-    let shown = &account("104532")[2..12];
-    assert_eq!(principal.handle, format!("@{shown}"));
-    assert_eq!(principal.name, shown);
+    let user = account("104532");
+    let shown = &user[2..12];
+    for (none, forge) in [
+        (
+            "no name",
+            (|claims| {
+                claims.preferred_username = None;
+                claims.name = None;
+            }) as fn(&mut Claims),
+        ),
+        ("a blank one", |claims| {
+            claims.preferred_username = Some(String::new());
+            claims.name = Some(" ".into());
+        }),
+    ] {
+        let provider = Arc::new(TestProvider::default());
+        *provider.forge.lock().expect("forge") = Some(forge);
+        let s = feed_with(provider.clone());
+        let session = signed_in(&s, &provider, "s-came", "104532");
+        let principal = s.identity.principals().of(&session).expect("signed in");
+        assert_eq!(principal.handle, format!("@{shown}"), "{none}");
+        assert_eq!(principal.name, shown, "{none}");
+    }
+    // And the feed shows one whose names it was never given the same, as no
+    // guest; a guest as one.
+    let feeds = |id: &str| match crate::feed::user_record(id, None) {
+        Val::Record(fields) => fields.into_iter().map(|(_, v)| v).collect::<Vec<_>>(),
+        other => panic!("a user is a record: {other:?}"),
+    };
+    let text = |s: &str| Val::String(s.into());
+    assert_eq!(
+        feeds(&user),
+        [text(&user), text(&format!("@{shown}")), text(shown)]
+    );
+    let guest = crate::identity::guest_user("s-guest");
+    assert_eq!(feeds(&guest)[2], text(&format!("Guest {}", &guest[2..12])));
 }
 
 /// **A session id someone else chose is no one's** (ADR-0258, amended

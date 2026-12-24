@@ -339,14 +339,26 @@ MUTANTS = [
     (
         "an account is digested as a guest is",
         IDENTITY,
-        "    let digest = session_digest(ACCOUNT_DOMAIN, &named);\n    format!(\"a-{}\", hex(&digest[..16]))\n",
+        "    let digest = session_digest(ACCOUNT_DOMAIN, &named);\n    format!(\"{ACCOUNT}{}\", hex(&digest[..16]))\n",
         "    let digest = session_digest(GUEST_DOMAIN, &named);\n    format!(\"u-{}\", hex(&digest[..16]))\n",
     ),
     (
         "an account with no name is shown by its sub",
         IDENTITY,
-        "claims.preferred_username.unwrap_or_else(|| shown(&user));\n",
-        "claims.preferred_username.unwrap_or_else(|| claims.sub.clone());\n",
+        "said(claims.preferred_username).unwrap_or_else(|| shown(&user));\n",
+        "said(claims.preferred_username).unwrap_or_else(|| claims.sub.clone());\n",
+    ),
+    (
+        "an account's blank name is a name",
+        IDENTITY,
+        "        let said = |name: Option<String>| name.filter(|name| !name.trim().is_empty());\n",
+        "        let said = |name: Option<String>| name;\n",
+    ),
+    (
+        "an account the feed knows no name of is a guest",
+        FEED,
+        "        let name = match id.starts_with(crate::identity::ACCOUNT) {\n",
+        "        let name = match false {\n",
     ),
     (
         "a post is its session's guest's, not its signed-in author's",

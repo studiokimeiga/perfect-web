@@ -575,10 +575,14 @@ on no provider doing it, and two providers may give one `sub` to two people.
 2. **It is made in one place**, as a sign-in is answered, from the claims that
    passed `check_claims`. Everything after it holds the id alone: rows,
    sessions, partitions, `requires`.
-3. **An account its provider gives no name is shown by its id here**, its
-   first ten digits, where its raw `sub` had been shown to every reader.
-4. **No migration.** The one provider is the development one, whose accounts
-   end with its process, so no deployment holds a row under a `sub`.
+3. **An account its provider gives no name, or a blank one, is shown by its id
+   here**, its first ten digits, where its raw `sub` had been shown to every
+   reader. So is one whose names the feed was never given.
+4. **No migration.** On PostgreSQL a session, and the rows its reader wrote,
+   outlive the host, so one kept from before still names its reader by the
+   `sub`, and the same account signing in again is another user. The one
+   provider is the development one, whose accounts end with its process, and
+   nothing is deployed, so no reader is waiting on those rows.
 
 **Not chosen.**
 
@@ -599,7 +603,9 @@ on no provider doing it, and two providers may give one `sub` to two people.
   compute it. Nothing is granted by knowing one.
 - A provider that changes its issuer's address makes new accounts of all its
   old ones.
+- The feed is given an account's names as it posts. Until then its likes and
+  follows show it by its id.
 
 **Held by** `identity::tests::an_accounts_id_is_its_issuers_and_its_subs`, the
 test above, `tests::sign_in::an_account_with_no_name_is_not_shown_by_its_providers_sub`,
-and five mutants in `scripts/identity_mutations.py`.
+and seven mutants in `scripts/identity_mutations.py`.

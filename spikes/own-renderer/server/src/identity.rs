@@ -648,6 +648,9 @@ pub fn guest_user(session: &str) -> String {
     format!("u-{}", hex(&digest[..16]))
 }
 
+/// What an account's user id begins with, which no guest's does.
+pub(crate) const ACCOUNT: &str = "a-";
+
 /// **An account's user id** (ADR-0258, amended 2026-12-24): `a-` and 128
 /// bits, in hex, of SHA-256 over [`ACCOUNT_DOMAIN`], its provider's issuer
 /// and its `sub`. A `sub` is a "locally unique and never reassigned
@@ -659,15 +662,15 @@ pub fn guest_user(session: &str) -> String {
 pub fn account_user(issuer: &str, sub: &str) -> String {
     let named = format!("{}:{issuer}{sub}", issuer.len());
     let digest = session_digest(ACCOUNT_DOMAIN, &named);
-    format!("a-{}", hex(&digest[..16]))
+    format!("{ACCOUNT}{}", hex(&digest[..16]))
 }
 
 /// **What a user no provider names is shown as**: the first ten digits of
 /// its id, as the feed shows an author it knows no profile of
 /// (`feed::user_record`).
-fn shown(user: &str) -> String {
+pub(crate) fn shown(user: &str) -> String {
     user.strip_prefix("u-")
-        .or_else(|| user.strip_prefix("a-"))
+        .or_else(|| user.strip_prefix(ACCOUNT))
         .unwrap_or(user)
         .chars()
         .take(10)
@@ -2105,9 +2108,10 @@ impl Identity {
         // One its provider gives no name is shown by its id here: every
         // reader sees it, and what the provider calls the account is not
         // theirs to know.
-        let handle = claims.preferred_username.unwrap_or_else(|| shown(&user));
+        let said = |name: Option<String>| name.filter(|name| !name.trim().is_empty());
+        let handle = said(claims.preferred_username).unwrap_or_else(|| shown(&user));
         let principal = Principal {
-            name: claims.name.unwrap_or_else(|| handle.clone()),
+            name: said(claims.name).unwrap_or_else(|| handle.clone()),
             handle: format!("@{handle}"),
             user,
             issuer: claims.iss,
