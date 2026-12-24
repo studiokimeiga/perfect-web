@@ -47,7 +47,15 @@ MUTANTS = [
     ('early WIT failure erases independent page refusal', BUILD, 'early.extend(build.support_refusals());', ''),
     ('an unmappable export loses source ownership', WIT, 'LocatedError::at(error, declaration)', 'LocatedError::from(error)'),
     ('public report data can mint a validated plan', PROGRAM, '(true, Ok(build)) => Plan::Validated(Executable { build }),', '(_, Ok(build)) => Plan::Validated(Executable { build }),'),
-    ('a caller can mint a proof from a foreign context', LOWER, "impl<'a> Checked<'a> {", "impl<'a> Checked<'a> {\n    pub fn of(units: &'a [crate::check::Unit], cx: Context<'a>) -> Self {\n        let mut inference = crate::effects::Inference::new(cx.sigs, cx.ws); inference.run(cx.hirs); let privacy = std::rc::Rc::new(crate::check::privacy_facts(cx.hirs, cx.sigs, &inference)); Self { cx, units, pages: std::cell::OnceCell::new(), privacy }\n    }"),
+    # Only the forged constructor in the compile-fail control needs to keep
+    # its invented inference alive. Production borrows it from validation.
+    ('a caller can mint a proof from a foreign context', LOWER, "impl<'a> Checked<'a> {", """impl<'a> Checked<'a> {
+    pub fn of(units: &'a [crate::check::Unit], cx: Context<'a>) -> Self {
+        let mut inference = crate::effects::Inference::new(cx.sigs, cx.ws);
+        inference.run(cx.hirs);
+        let privacy = std::rc::Rc::new(crate::check::privacy_facts(cx.hirs, cx.sigs, &inference));
+        Self { cx, units, pages: std::cell::OnceCell::new(), privacy, inference: Box::leak(Box::new(inference)) }
+    }"""),
     ('syntax refusal omits clean sibling diagnostics', PROGRAM, 'if parsed.iter().any(|file| !file.ok()) {', 'if false && parsed.iter().any(|file| !file.ok()) {'),
     ('a page failure hides its signal failure', BUILD, '(Err(why), Err(_)) => early.push(', '(Err(why), Err(_)) => Vec::<crate::program::Refusal>::new().push('),
     ('the complete accepted-corpus gate is not run', JUST, '    cargo test --locked -p pw-cli --test check_build_corpus accepted_corpus_has_exactly_its_known_backend_refusals', '    true'),
