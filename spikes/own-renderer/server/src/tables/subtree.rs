@@ -1,12 +1,14 @@
-//! Trusted, page-free integration host. Only the test harness can install
+//! Trusted integration host. Only the test harness can install
 //! an approval. The ordinary server has no route to this command.
 use super::*;
 use crate::tables_pg::subtree::artifacts;
 use pw_table_postgres::{SubtreeApproval, SubtreeArtifacts, SubtreeDeployment};
+use std::collections::BTreeSet;
 use std::path::Path;
 
 pub(crate) struct MemoryHost {
     pub(crate) server: Server,
+    _dist: tempfile::TempDir,
     layer: Arc<TablesLayer>,
     deployment: SubtreeDeployment,
 }
@@ -29,9 +31,12 @@ impl MemoryHost {
             grants: grants.to_vec(),
             uploads: None,
         });
-        let server = read_server(build, files, layer.clone())?;
+        // Never let the renderer pick up unapproved side files from the release.
+        let dist = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let server = read_server(dist.path(), files, layer.clone())?;
         Ok(Self {
             server,
+            _dist: dist,
             layer,
             deployment,
         })
@@ -78,6 +83,7 @@ impl MemoryHost {
         let selected = match answer {
             Ok(selected) => selected,
             Err(pw_table_memory::SubtreeFailure::OutcomeUnknown(_)) => {
+                reload_all(server);
                 return Err("commit outcome unknown".into());
             }
             Err(_) => return Err("subtree request refused".into()),
@@ -85,12 +91,14 @@ impl MemoryHost {
         let pending = server.materializer.pending();
         let [record] = pending.as_slice() else {
             self.tables().fail_closed();
+            reload_all(server);
             return Err("commit outcome unknown".into());
         };
         if record.event.args != [selected.to_string()]
             || record.event.name != self.deployment.event()
         {
             self.tables().fail_closed();
+            reload_all(server);
             return Err("commit outcome unknown".into());
         }
         refresh(
@@ -119,18 +127,26 @@ pub(crate) fn read_server(
         let imports = prepared.imports();
         components.insert(id.clone(), Loaded { prepared, imports });
     }
+    let mut plans = BTreeMap::new();
+    for (name, text) in files.pages {
+        let plan: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        if plan["page"] != name {
+            return Err(format!("wrong plan for {name}"));
+        }
+        plans.insert(name, plan);
+    }
     Ok(Server::with_layer(
         build.to_owned(),
         topology_for(&layer.grants()),
         Built {
             artifacts: build.to_owned(),
             build_id: files.build,
-            templates: vec![],
+            templates: serde_json::from_str(&files.templates).map_err(|e| e.to_string())?,
             contracts: ComponentContract::from_json(&files.contracts).map_err(|e| e.to_string())?,
             components,
             graph: pw_materialize::Graph::from_json(&files.graph).map_err(|e| format!("{e:?}"))?,
             plan: serde_json::Value::Null,
-            plans: BTreeMap::new(),
+            plans,
         },
         Arc::new(store::StoreData::new()),
         layer,
@@ -163,17 +179,98 @@ pub(crate) fn refresh(
         .collect::<Vec<_>>();
     let prior = server.materializer.evict_many(&keys);
     drop(kept);
-    if missed {
-        return;
+    if !missed {
+        server.regenerate_reached(events);
     }
-    let mut made = server.regenerate_reached(events);
-    made.retain(|(path, args)| {
-        let key = Server::kept_key(path, args);
-        let before = prior.get(&key).map(|e| &e.body);
-        let after = server.materializer.entry(&key);
-        after
-            .as_ref()
-            .is_some_and(|e| !e.stale && Some(&e.body) != before)
-    });
-    server.made.lock().expect("made").extend(made);
+    // Only skip a key we can prove stayed current with the same value.
+    // Include failed producers and first reads racing the eviction.
+    let unchanged = prior
+        .into_iter()
+        .filter_map(|(key, before)| {
+            let after = server.materializer.entry(&key)?;
+            (!before.stale && !after.stale && after.body == before.body).then_some(key)
+        })
+        .collect::<BTreeSet<_>>();
+    deliver(server, readers, &unchanged, missed);
+}
+
+fn deliver(server: &Server, readers: &[String], unchanged: &BTreeSet<EntryKey>, missed: bool) {
+    let open: Vec<_> = server
+        .pending
+        .lock()
+        .expect("pending")
+        .iter()
+        .map(|(doc, waiting)| (doc.clone(), waiting.reader.clone()))
+        .collect();
+    let mut sessions = BTreeMap::<String, BTreeSet<u64>>::new();
+    for (doc, reader) in open {
+        let page = server.page_of(&doc);
+        if !server.reads_any(&page, readers) {
+            continue;
+        }
+        if missed || !server.delivery_allowed(&doc, reader.as_ref()) {
+            reload(server, &doc);
+            continue;
+        }
+        let plan = server.plan_of(&page);
+        let affected = ["bindings", "streams"]
+            .into_iter()
+            .flat_map(|k| plan[k].as_array().into_iter().flatten())
+            .any(|binding| {
+                let Some(path) = binding["resource"].as_str() else {
+                    return false;
+                };
+                readers.iter().any(|r| r == path)
+                    && !(server.derives(path)
+                        && server
+                            .args_of(plan, &doc.0, Some(doc.1), binding, &Keys::Shown)
+                            .is_ok_and(|args| unchanged.contains(&Server::kept_key(path, &args))))
+            });
+        if affected {
+            sessions.entry(doc.0).or_default().insert(doc.1);
+        }
+    }
+    for (session, documents) in sessions {
+        let lock = server.one_at_a_time(&session);
+        let _one = lock.lock().expect("one change of a session at a time");
+        server.clock.advance(1);
+        server.send_documents_where(
+            &session,
+            |doc| documents.contains(&doc.1),
+            &session_documents(&session),
+            Version(server.clock.now()),
+            false,
+        );
+    }
+}
+
+// A queue preceding a gap cannot be replayed. Keep the subscriber so
+// a held poll wakes and an initial render in progress sees the push.
+fn reload(server: &Server, doc: &Doc) {
+    let mut queue = server.pending.lock().expect("pending");
+    if let Some(waiting) = queue.get_mut(doc) {
+        server.shown.lock().expect("shown").remove(doc);
+        waiting.frames.clear();
+        waiting.behind = false;
+        waiting.stale = false;
+        waiting.push(StreamFrame::Recovery {
+            protocol: CURRENT,
+            recovery: Recovery::Reload,
+        });
+        waiting.behind = true;
+        server.pending.wake();
+    }
+}
+
+fn reload_all(server: &Server) {
+    let open: Vec<_> = server
+        .pending
+        .lock()
+        .expect("pending")
+        .keys()
+        .cloned()
+        .collect();
+    for doc in open {
+        reload(server, &doc);
+    }
 }

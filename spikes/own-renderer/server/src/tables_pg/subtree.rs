@@ -1,5 +1,5 @@
 //! ADR-0441's trusted server entry point. The ordinary loader stays
-//! closed while document delivery remains unproven.
+//! closed to these commands.
 use super::*;
 use pw_table_postgres::{SubtreeApproval, SubtreeArtifacts, SubtreeDeployment, SubtreeInvocation};
 use std::path::Path;
@@ -21,12 +21,35 @@ pub(crate) fn artifacts(build: &Path) -> Result<SubtreeArtifacts, String> {
             std::fs::read(path).map_err(|e| e.to_string())?,
         );
     }
+    // A command-only release has no pages directory.
+    let mut pages = BTreeMap::new();
+    match std::fs::read_dir(build.join("pages")) {
+        Ok(entries) => {
+            for entry in entries {
+                let path = entry.map_err(|e| e.to_string())?.path();
+                let name = path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .and_then(|s| s.strip_suffix(".json"))
+                    .filter(|s| !s.is_empty())
+                    .ok_or("invalid page plan name")?;
+                let plan = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+                if pages.insert(name.to_string(), plan).is_some() {
+                    return Err("duplicate page plan".into());
+                }
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.to_string()),
+    }
     let read = |name: &str| std::fs::read_to_string(build.join(name)).map_err(|e| e.to_string());
     Ok(SubtreeArtifacts {
         build: read("build-id")?,
         tables: read("tables.json")?,
         contracts: read("contracts.json")?,
         graph: read("graph.json")?,
+        templates: read("templates.json")?,
+        pages,
         uploads: tables::declared_uploads(build)?.unwrap_or_else(|| "[]".into()),
         components,
     })
@@ -35,6 +58,7 @@ pub(crate) fn artifacts(build: &Path) -> Result<SubtreeArtifacts, String> {
 pub(crate) struct SubtreeHost {
     pub(crate) tables: Arc<PgTables>,
     pub(crate) server: Server,
+    _dist: tempfile::TempDir,
     layer: Arc<TablesPg>,
     deployment: SubtreeDeployment,
 }
@@ -88,10 +112,13 @@ impl SubtreeHost {
             tables.clone(),
             &hosts::new_host(),
         )?);
-        let server = tables::subtree::read_server(build, files, layer.clone())?;
+        // Never let the renderer pick up unapproved side files from the release.
+        let dist = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let server = tables::subtree::read_server(dist.path(), files, layer.clone())?;
         Ok(Self {
             tables,
             server,
+            _dist: dist,
             layer,
             deployment,
         })

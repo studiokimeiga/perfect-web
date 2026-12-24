@@ -465,3 +465,22 @@ the same lock, accept a completed body only if its token remains active.
 A revoked producer cannot remove a later producer's token. Keep no token
 after completion. For a known event rebuild from the committed rows,
 comparing against the removed bodies to report only changed values.
+
+## Live documents in the trusted hosts (2026-12-24)
+
+Include the templates and named page plans in the approved snapshot.
+Render from those same bytes. Keep the ordinary loader closed.
+
+After invalidation and refresh, use the existing document renderer
+and subscription transport on the writer and each peer. Include the
+issuing session. Visit each affected document once per batch, even
+if it reads both a query and a fragment. Skip other pages and
+unchanged fragment keys. A failed rebuild must reach the reader too,
+so the document can recover instead of showing the deleted value.
+On a gap in the log, require a reload of affected documents. Neither
+a gap nor a lost memory commit permits replay from a cached page.
+
+Keep each document bound to its original reader. Check current
+authority when rendering and again on the fixed outgoing batch
+(ADR-0389). A revoked reader can receive only recovery. Hold no
+subscriber lock across a database read.

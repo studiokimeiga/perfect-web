@@ -14,6 +14,80 @@ const GRANTS: &[&str] = &[
 ];
 
 fn program() -> (tempfile::TempDir, std::path::PathBuf) {
+    build_program("")
+}
+
+fn page_program() -> (tempfile::TempDir, std::path::PathBuf) {
+    build_program(
+        r#"
+query Visible(author: UserId) -> String
+    consistency strong
+    invalidates_on Deleted(_)
+{
+    match Replies.get(author, -3) {
+        Some(_) => "Reply visible",
+        None => "Reply removed",
+    }
+}
+
+materialize Caption(author: UserId) -> String {
+    placement origin
+    partition public
+    regenerate on_invalidation
+    stampede single_flight
+    fallback last_known_good
+
+    let text = query Visible(author)
+    text
+}
+
+session page Badge(author: UserId) {
+    route "/badge/{author}"
+    placement origin
+    cache private
+    let text = query Caption(author)
+    view {
+        <title>Replies</title><main><p>{text}</p></main>
+    }
+}
+
+session page Direct(author: UserId) {
+    route "/direct/{author}"
+    placement origin
+    cache private
+    let text = query Visible(author)
+    view {
+        <title>Replies</title><main><p>{text}</p></main>
+    }
+}
+
+session page Both(author: UserId) {
+    route "/both/{author}"
+    placement origin
+    cache private
+    let caption = query Caption(author)
+    let direct = query Visible(author)
+    view {
+        <title>Replies</title><main><p>{caption}</p><p>{direct}</p></main>
+    }
+}
+
+session page Other() {
+    route "/other"
+    placement origin
+    cache private
+    signal id: Int = 1
+    let ok = query Unrelated(id)
+    view {
+        <title>Replies</title><main>{#if ok}<p>Still here</p>{/if}</main>
+    }
+}
+
+"#,
+    )
+}
+
+fn build_program(pages: &str) -> (tempfile::TempDir, std::path::PathBuf) {
     tables::built(
         &[],
         &[
@@ -60,7 +134,7 @@ source PostData
             ),
             (
                 "app.pw",
-                r#"module posts.app
+                &(r#"module posts.app
 import Roots
 import Replies
 import capability.{ id_of, UserId }
@@ -111,6 +185,7 @@ materialize ReplyBadge(author: UserId, id: Int) -> Bool {
 
 query Unrelated(id: Int) -> Bool
     consistency strong
+    on_key_change cancel
 {
     id == 1
 }
@@ -135,7 +210,9 @@ command Remove(id: Int) -> Int
     let removed = Roots.delete_subtree(current_user(), id)
     id
 }
-"#,
+"#
+                .to_owned()
+                    + pages),
             ),
         ],
     )
@@ -174,12 +251,22 @@ fn subtree_approves_the_executable_bytes_not_just_the_published_build_name() {
         );
     }
     assert!(!graph.reaches("posts.app.Unrelated", EVENT, &["-1".into()], &["1".into()]));
+}
+
+#[test]
+fn subtree_approves_templates_and_page_plans_with_the_executable_bytes() {
+    let (_dir, build) = page_program();
+    let approval = approve(&build);
+    let load = || artifacts(&build).asserted("deployment").bind(&approval);
+    assert!(load().is_ok());
     for file in [
         "components/posts.app.Remove.wasm",
         "components/posts.app.Owns.wasm",
         "tables.json",
         "contracts.json",
         "graph.json",
+        "templates.json",
+        "pages/posts.app.Badge~ui.json",
         "build-id",
     ] {
         let path = build.join(file);
@@ -509,7 +596,7 @@ fn subtree_reading_an_event_does_not_subscribe_a_fragment_to_it() {
 #[test]
 fn subtree_cancels_a_stale_fetch_even_when_the_event_was_trimmed() {
     let Some(url) = database() else { return };
-    let (_dir, build) = program();
+    let (_dir, build) = page_program();
     let approval = approve(&build);
     let schema = Schema::new(&url, "trimmed");
     let writer = SubtreeHost::open(&build, &approval, &schema.database()).asserted("deployment");
@@ -532,6 +619,8 @@ fn subtree_cancels_a_stale_fetch_even_when_the_event_was_trimmed() {
         ])
         .asserted("root");
     fragments(&peer.server, true);
+    let doc = document(&peer.server, "reader", "Badge", "grace", "Reply visible");
+    let other = document(&peer.server, "reader", "Other", "", "Still here");
     let query = "posts.app.HasPost";
     let key = Key::new(query, "ada/-1");
     let manifest = Manifest::new(query).last_known_good();
@@ -568,6 +657,9 @@ fn subtree_cancels_a_stale_fetch_even_when_the_event_was_trimmed() {
         answer,
         Fetched::Cancelled(StopReason::Invalidated)
     ));
+    reload(&peer.server, "reader", doc);
+    quiet(&peer.server, "reader", other);
+    document(&peer.server, "reader", "Badge", "grace", "Reply removed");
     fragments(&peer.server, false);
     assert!(!peer.hear().asserted("cursor advanced").missed);
     assert!(matches!(
@@ -583,8 +675,9 @@ use crate::tables::subtree::MemoryHost;
 const SUMMARY: &str = "posts.app.ReplySummary";
 const BADGE: &str = "posts.app.ReplyBadge";
 
-fn memory_tree() -> (tempfile::TempDir, MemoryHost) {
-    let (_dir, build) = program();
+fn memory_tree(
+    (_dir, build): (tempfile::TempDir, std::path::PathBuf),
+) -> (tempfile::TempDir, MemoryHost) {
     let approval = approve(&build);
     assert!(Server::from_build(build.clone(), build.clone()).is_err());
     let grants = [GRANTS, &["database.read<Replies>"]].concat();
@@ -616,17 +709,26 @@ fn fragments(s: &Server, present: bool) {
     }
 }
 
+fn regenerated(server: &Server) -> Vec<&'static str> {
+    server
+        .materializer
+        .trace()
+        .into_iter()
+        .filter_map(|event| {
+            let pw_materialize::Trace::Regenerated { entry, .. } = event else {
+                return None;
+            };
+            [SUMMARY, BADGE]
+                .into_iter()
+                .find(|path| entry.contains(&format!("{path}(grace,-3)")))
+        })
+        .collect()
+}
+
 fn refreshed(server: &Server) {
-    let args = reply_args();
-    // Check the actual kept values before a read could repair either.
-    let changed = server.made.lock().asserted("changed entries");
-    assert_eq!(
-        changed.as_slice(),
-        [
-            (SUMMARY.to_owned(), args.to_vec()),
-            (BADGE.to_owned(), args.to_vec())
-        ]
-    );
+    // First read, then the committed refresh, before another read could
+    // repair an absent fragment. Delivery consumes the changes immediately.
+    assert_eq!(regenerated(server), [SUMMARY, BADGE, SUMMARY, BADGE]);
     let reads = server.data.statements();
     fragments(server, false);
     assert_eq!(server.data.statements(), reads);
@@ -634,7 +736,7 @@ fn refreshed(server: &Server) {
 
 #[test]
 fn memory_subtree_refreshes_both_compiled_fragments_before_delivery() {
-    let (_dir, mut host) = memory_tree();
+    let (_dir, mut host) = memory_tree(program());
     fragments(&host.server, true);
     assert!(host.invoke("visitor", -1, |_| {}).is_err());
     host.server
@@ -645,13 +747,7 @@ fn memory_subtree_refreshes_both_compiled_fragments_before_delivery() {
         .identity
         .signed_in_for_test("owner", "ada", "Ada");
     assert_eq!(host.server.materializer.retained_events(), 0);
-    assert!(
-        host.server
-            .made
-            .lock()
-            .asserted("changed entries")
-            .is_empty()
-    );
+    assert_eq!(regenerated(&host.server), [SUMMARY, BADGE]);
     let result = host.invoke("owner", -1, |server| {
         refreshed(server);
         server
@@ -675,7 +771,8 @@ fn memory_subtree_refreshes_both_compiled_fragments_before_delivery() {
 
 #[test]
 fn memory_subtree_failed_refresh_cannot_serve_deleted_data_through_a_fallback() {
-    let (_dir, mut host) = memory_tree();
+    let (_dir, mut host) = memory_tree(page_program());
+    let doc = document(&host.server, "reader", "Badge", "grace", "Reply visible");
     host.server
         .identity
         .signed_in_for_test("owner", "ada", "Ada");
@@ -684,8 +781,9 @@ fn memory_subtree_failed_refresh_cannot_serve_deleted_data_through_a_fallback() 
         .materializer_faults
         .lock()
         .asserted("faults")
-        .insert(SUMMARY.into());
+        .extend([SUMMARY.into(), "posts.app.Caption".into()]);
     assert_eq!(host.invoke("owner", -1, |_| {}), Ok(-1));
+    reload(&host.server, "reader", doc);
     for path in [SUMMARY, BADGE] {
         assert!(
             host.server.materialized(path, &reply_args()).is_err(),
@@ -702,7 +800,8 @@ fn memory_subtree_failed_refresh_cannot_serve_deleted_data_through_a_fallback() 
 
 #[test]
 fn memory_subtree_unknown_outcome_blocks_even_an_unrelated_cache_hit() {
-    let (_dir, mut host) = memory_tree();
+    let (_dir, mut host) = memory_tree(page_program());
+    let doc = document(&host.server, "reader", "Badge", "grace", "Reply visible");
     host.server
         .identity
         .signed_in_for_test("owner", "ada", "Ada");
@@ -734,8 +833,148 @@ fn memory_subtree_unknown_outcome_blocks_even_an_unrelated_cache_hit() {
         Err("commit outcome unknown".into())
     );
     assert_eq!(host.server.materializer.retained_events(), 0);
+    reload(&host.server, "reader", doc);
     assert!(host.server.materialized(BADGE, &reply_args()).is_err());
     assert!(other(&host.server).is_err());
-    assert!(host.server.made.lock().asserted("no refresh").is_empty());
+    assert_eq!(regenerated(&host.server), [SUMMARY, BADGE]);
     assert!(host.invoke("owner", -1, |_| {}).is_err());
+}
+
+fn document(s: &Server, session: &str, page: &str, author: &str, expected: &str) -> u64 {
+    let params = Params::from([("author".to_string(), author.to_string())]);
+    let (html, doc, _, _) = s
+        .serve_document_settled(session, &format!("posts.app.{page}~ui"), &params, &[])
+        .asserted("serve document");
+    assert!(visible(&html).contains(expected), "{html}");
+    doc
+}
+
+fn poll(s: &Server, session: &str, doc: u64) -> Vec<StreamFrame> {
+    let response = get_as(s, session, &format!("/stream?doc={doc}&since={doc}"));
+    assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+    let (_, body) = response
+        .split_once("\r\n\r\n")
+        .ok_or("no body")
+        .asserted("subscription");
+    let mut batch: serde_json::Value = serde_json::from_str(body).asserted("batch");
+    serde_json::from_value(batch["frames"].take()).asserted("frames")
+}
+
+fn reload(s: &Server, session: &str, doc: u64) {
+    assert_eq!(
+        poll(s, session, doc),
+        [StreamFrame::Recovery {
+            protocol: CURRENT,
+            recovery: Recovery::Reload
+        }]
+    );
+}
+
+fn quiet(s: &Server, session: &str, doc: u64) {
+    let queue = s.pending.lock().asserted("pending");
+    let subscriber = queue
+        .get(&(session.to_string(), doc))
+        .ok_or("forgotten")
+        .asserted("subscribed");
+    assert!(subscriber.frames.is_empty());
+    assert!(!subscriber.stale);
+}
+
+fn updated(s: &Server, session: &str, doc: u64, texts: usize) {
+    let frames = poll(s, session, doc);
+    assert!(
+        matches!(frames.as_slice(), [StreamFrame::ResourceChanged { .. }, StreamFrame::PatchSet(set)]
+        if set.patches.len() == texts && set.patches.iter().all(|p| p.operation == PatchOp::ReplaceText { text: "Reply removed".into() })),
+        "{frames:?}"
+    );
+}
+
+#[test]
+fn memory_subtree_tells_live_readers_only_after_commit() {
+    let (_dir, mut host) = memory_tree(page_program());
+    host.server
+        .identity
+        .signed_in_for_test("owner", "ada", "Ada");
+    let doc = document(&host.server, "owner", "Badge", "grace", "Reply visible");
+    let direct = document(&host.server, "reader", "Direct", "grace", "Reply visible");
+    let both = document(&host.server, "reader", "Both", "grace", "Reply visible");
+    let unchanged = document(&host.server, "owner", "Badge", "ada", "Reply removed");
+    let other = document(&host.server, "owner", "Other", "", "Still here");
+    assert!(host.invoke("guest", -1, |_| {}).is_err());
+    quiet(&host.server, "owner", doc);
+    quiet(&host.server, "reader", direct);
+    assert_eq!(host.invoke("owner", -1, |_| {}), Ok(-1));
+    updated(&host.server, "owner", doc, 1);
+    updated(&host.server, "reader", direct, 1);
+    updated(&host.server, "reader", both, 2);
+    quiet(&host.server, "owner", unchanged);
+    quiet(&host.server, "owner", other);
+}
+
+#[test]
+fn subtree_writer_and_peer_deliver_only_to_current_readers() {
+    let Some(url) = database() else { return };
+    let (_dir, build) = page_program();
+    let approval = approve(&build);
+    let schema = Schema::new(&url, "documents");
+    let writer = SubtreeHost::open(&build, &approval, &schema.database()).asserted("deployment");
+    let peer = SubtreeHost::open(&build, &approval, &schema.database()).asserted("second host");
+    writer
+        .tables
+        .seed_once(&[
+            ("pw:tables/roots#insert", json!({"author":"ada","id":-1})),
+            (
+                "pw:tables/replies#insert",
+                json!({"author":"grace","id":-3,"parent":"ada","post":-1}),
+            ),
+        ])
+        .asserted("tree");
+    let a = &writer.server;
+    let b = &peer.server;
+    a.identity.signed_in_for_test("writer", "ada", "Ada");
+    let actor = a
+        .identity
+        .principals()
+        .command_actor("writer")
+        .asserted("author");
+    let local = document(a, "writer", "Badge", "grace", "Reply visible");
+    for session in ["reader", "early", "late"] {
+        b.identity.signed_in_for_test(session, "grace", "Grace");
+    }
+    let remote = document(b, "reader", "Badge", "grace", "Reply visible");
+    let direct = document(b, "reader", "Direct", "grace", "Reply visible");
+    let early = document(b, "early", "Badge", "grace", "Reply visible");
+    let late = document(b, "late", "Badge", "grace", "Reply visible");
+    assert_eq!(
+        writer.invoke(&topology_for(GRANTS), &actor, "delete", -1),
+        Ok(-1)
+    );
+    quiet(a, "writer", local);
+    quiet(b, "reader", remote);
+    a.identity
+        .try_signed_out_for_test("early")
+        .asserted("sign out before refresh");
+    assert_eq!(writer.hear().asserted("local").commits.len(), 1);
+    updated(a, "writer", local, 1);
+    quiet(b, "reader", remote);
+    assert_eq!(peer.hear().asserted("peer").commits.len(), 1);
+    let queued = |session: &str, doc| {
+        let queue = b.pending.lock().asserted("pending");
+        let waiting = queue
+            .get(&(session.to_string(), doc))
+            .ok_or("forgotten")
+            .asserted("subscribed");
+        waiting.frames.iter().any(
+            |(_, frame)| matches!(frame, StreamFrame::PatchSet(set) if !set.patches.is_empty()),
+        )
+    };
+    assert!(!queued("early", early));
+    assert!(queued("late", late));
+    a.identity
+        .try_signed_out_for_test("late")
+        .asserted("sign out after refresh");
+    reload(b, "early", early);
+    reload(b, "late", late);
+    updated(b, "reader", remote, 1);
+    updated(b, "reader", direct, 1);
 }

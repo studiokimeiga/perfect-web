@@ -17,6 +17,8 @@ pub struct SubtreeArtifacts {
     pub uploads: String,
     pub contracts: String,
     pub graph: String,
+    pub templates: String,
+    pub pages: BTreeMap<String, String>,
     pub components: BTreeMap<String, Vec<u8>>,
 }
 
@@ -45,7 +47,7 @@ pub struct SubtreeDeployment {
 impl SubtreeArtifacts {
     fn fingerprint(&self, command: &str, event: &str) -> [u8; 32] {
         let mut hash = Sha256::new();
-        hash.update(b"pw-subtree-deployment-v2");
+        hash.update(b"pw-subtree-deployment-v3");
         let mut field = |bytes: &[u8]| {
             hash.update((bytes.len() as u64).to_be_bytes());
             hash.update(bytes);
@@ -58,8 +60,14 @@ impl SubtreeArtifacts {
             &self.uploads,
             &self.contracts,
             &self.graph,
+            &self.templates,
         ] {
             field(text.as_bytes());
+        }
+        field(&(self.pages.len() as u64).to_be_bytes());
+        for (name, plan) in &self.pages {
+            field(name.as_bytes());
+            field(plan.as_bytes());
         }
         for (id, bytes) in &self.components {
             field(id.as_bytes());

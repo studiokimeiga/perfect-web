@@ -2,6 +2,24 @@
 
 <!-- Charter §3.4 requires exactly these sections. Keep them. -->
 
+**L7 G3, 2026-12-24. Live documents on the trusted test hosts.**
+The [approved deployment](../runtime/pw-table-postgres/src/subtree/deployment.rs)
+now includes templates and named page plans. Before the delivery change,
+a committed deletion refreshed the reply caption but the open page's
+poll returned no frames. [Server tests](../spikes/own-renderer/server/src/tests/tables_pg/subtree.rs)
+check the actual subscription response on memory and two PostgreSQL
+hosts. The writer and a peer receive the changed text. Revocation on the
+other host before refresh or after queueing yields only a reload.
+A reader also reloads after a log gap, a failed rebuild or an unknown
+memory commit. The page reads public reply presence. The ordinary
+loader and browser command route stay closed. No gate is claimed.
+
+Reproduce against a disposable PostgreSQL database.
+
+```sh
+test -n "$PW_TABLES_DATABASE_URL" && cargo test --locked -p pw-dev-server --bin pw-dev-server tests::tables_pg::subtree
+```
+
 **L7 G3, 2026-12-24. Memory publication and fragment refresh.**
 The [memory adapter](../runtime/pw-table-memory/src/subtree.rs) holds the
 writer and generation cleanup through the materializer's COMMIT. A
