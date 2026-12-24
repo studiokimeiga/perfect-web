@@ -538,7 +538,8 @@ fn the_guestbook_outlives_its_host_killed_or_stopped() {
             "0003_shared_outbox",
             "0004_outbox_removals_marked",
             "0005_upload_generations",
-            "0006_issued_ids"
+            "0006_issued_ids",
+            "0007_initial_rows"
         ]
     );
     other.stop();

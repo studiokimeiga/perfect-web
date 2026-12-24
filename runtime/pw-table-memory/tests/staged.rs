@@ -1011,3 +1011,73 @@ fn allocated_ids_survive_delete_rollback_and_failed_prepare() {
     assert!(committed.written.is_empty());
     assert_eq!(seeded(10).transaction(|tx| tx.allocate_id()), Ok(1));
 }
+
+#[test]
+fn initial_rows_and_completion_publish_together_for_one_memory_lifetime() {
+    let db = MemoryTables::new(manifest(2)).assert_ok("a new database");
+    let ann = (USERS_INSERT, user("ann", "Ann"));
+    let bo = (USERS_INSERT, user("bo", "Bo"));
+    let post = (POSTS_INSERT, post("bo", "seed-1", 1, false));
+    assert!(matches!(db.seed_once(&[]), Err(Error::Input(_))));
+    for import in [USERS_PUT, USERS_DELETE, USERS_ALL, "unknown"] {
+        let refused = db.seed_once(&[(import, user("ann", "Other"))]);
+        assert!(matches!(refused, Err(Error::Input(_))), "{refused:?}");
+    }
+    let duplicate = db.seed_once(&[ann.clone(), ann.clone()]);
+    assert!(matches!(duplicate, Err(Error::Conflict { .. })));
+    assert_eq!(db.read(USERS_ALL, &[]), Ok(json!([])));
+    let missing = db.seed_once(&[ann.clone(), post.clone()]);
+    assert!(matches!(missing, Err(Error::Input(why)) if why.contains("references a missing")));
+    assert_eq!(db.read(USERS_ALL, &[]), Ok(json!([])));
+    assert_eq!(db.read(OF_AUTHOR, &[json!("bo")]), Ok(json!([])));
+
+    // References can point forward within one fixture. An older reader
+    // sees neither row until it takes a new snapshot.
+    let before = db.snapshot().assert_ok("before initialization");
+    let rows = [ann, post, bo];
+    assert_eq!(db.seed_once(&rows), Ok(true));
+    assert_eq!(before.read(USERS_ALL, &[]), Ok(json!([])));
+    assert_eq!(db.read(OF_AUTHOR, &[json!("bo")]), Ok(json!([rows[1].1])));
+    assert_eq!(db.transaction(|tx| tx.allocate_id()), Ok(1));
+    db.transaction(|tx| {
+        tx.write(USERS_PUT, &[user("ann", "Edited")])?;
+        tx.write(POSTS_DELETE, &[json!("bo"), json!("seed-1")])?;
+        tx.write(USERS_DELETE, &[json!("bo")])
+    })
+    .assert_ok("later changes");
+    assert_eq!(db.seed_once(&rows), Ok(false));
+    assert_eq!(db.read(USERS_ALL, &[]), Ok(json!([user("ann", "Edited")])));
+    assert_eq!(db.read(OF_AUTHOR, &[json!("bo")]), Ok(json!([])));
+    db.transaction(|tx| tx.write(USERS_DELETE, &[json!("ann")]))
+        .assert_ok("empty again");
+    assert_eq!(db.seed_once(&rows), Ok(false));
+    assert_eq!(db.read(USERS_ALL, &[]), Ok(json!([])));
+    let fresh = MemoryTables::new(manifest(2)).assert_ok("another database");
+    assert_eq!(fresh.seed_once(&rows), Ok(true));
+}
+
+#[test]
+fn initial_rows_check_completion_only_after_acquiring_the_writer_turn() {
+    let db = Arc::new(MemoryTables::new(manifest(2)).assert_ok("a new database"));
+    let holding = db.begin().assert_ok("hold both starters");
+    let (told, waiting) = mpsc::channel();
+    db.tell_on_wait(move || {
+        let _ = told.send(());
+    });
+    let start = |id: &'static str| {
+        let db = Arc::clone(&db);
+        std::thread::spawn(move || db.seed_once(&[(USERS_INSERT, user(id, id))]))
+    };
+    let a = start("a");
+    let b = start("b");
+    let wait = || waiting.recv_timeout(std::time::Duration::from_secs(5));
+    let both = wait().is_ok() && wait().is_ok();
+    drop(holding);
+    let first = a.join().assert_ok("first host");
+    let second = b.join().assert_ok("second host");
+    assert!(both, "both starters waited for the writer");
+    let winner = if first == Ok(true) { "a" } else { "b" };
+    assert_eq!(first, Ok(winner == "a"));
+    assert_eq!(second, Ok(winner == "b"));
+    assert_eq!(db.read(USERS_ALL, &[]), Ok(json!([user(winner, winner)])));
+}

@@ -186,6 +186,16 @@ const PLATFORM: &[(&str, &str)] = &[
      );
      INSERT INTO {s}.pw_issued_ids (last_id) VALUES (0);",
     ),
+    // L7 G2. Only this migration creates the completion row. Recreating
+    // it on open could resurrect initial data that a user deleted.
+    (
+        "0007_initial_rows",
+        "CREATE TABLE {s}.pw_initial_rows (
+         singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+         completed boolean NOT NULL
+     );
+     INSERT INTO {s}.pw_initial_rows (completed) VALUES (false);",
+    ),
 ];
 
 /// FNV-1a over `text`, as a lock's key.
@@ -1188,7 +1198,7 @@ source UpgradeData
                 .query_one("SELECT count(*) FROM pw_platform", &[])
                 .unwrap()
                 .get::<_, i64>(0),
-            6
+            7
         );
         assert_eq!(
             client
