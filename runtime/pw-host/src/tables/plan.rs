@@ -276,6 +276,17 @@ impl Manifest {
             {
                 return Err("lifetime inserts require an owner and integer key".into());
             }
+            // An independent row needs a fresh ID. It cannot also name
+            // its parent's spent ID in the very same field.
+            if let Some(parent) = table
+                .lifetime
+                .as_ref()
+                .and_then(|life| life.parent.as_ref())
+                && parent.fields != table.key
+                && parent.fields.get(1) == table.key.get(1)
+            {
+                return Err("use a separate ID or share the full parent identity".into());
+            }
         }
         Ok(manifest)
     }
@@ -328,7 +339,7 @@ impl LifetimeIds {
             return Err("lifetime insert expects one row".into());
         };
         let id = row
-            .get(&table.key[1])
+            .get(table.key.get(1).ok_or("missing lifetime ID field")?)
             .and_then(serde_json::Value::as_i64)
             .ok_or("lifetime insert requires an integer ID")?;
         // An extension has no independent identity. Its entire key must

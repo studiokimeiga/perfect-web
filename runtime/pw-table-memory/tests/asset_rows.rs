@@ -1096,8 +1096,25 @@ mod lifetime {
 
     #[test]
     fn lifetime_writes_in_memory() {
-        assert!(Db::new(tables()).is_err());
-        let db = Db::new_for_lifetime_inserts(tables(), None).assert_ok("admit lifetime inserts");
-        contract(&db);
+        let program = lifetime_program();
+        assert!(Db::new(program.tables.clone()).is_err());
+        let db = Db::new_for_lifetime_inserts(program.tables.clone(), None)
+            .assert_ok("admit lifetime inserts");
+        contract(&program, &db);
+    }
+
+    #[test]
+    fn lifetime_writers_reject_an_id_shared_without_its_owner() {
+        let build = pw_core::build::build(&lifetime_units("parent, id"))
+            .assert_ok("compile partial identity link");
+        assert!(build.refusals().is_empty());
+        must_refuse(
+            Db::new_for_lifetime_inserts(build.tables, None),
+            "share the full parent identity",
+        );
+        let same_owner = pw_core::build::build(&lifetime_units("author, post"))
+            .assert_ok("compile same owner link");
+        Db::new_for_lifetime_inserts(same_owner.tables, None)
+            .assert_ok("same owner with independent ID");
     }
 }

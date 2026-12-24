@@ -256,8 +256,8 @@ participating table until an adapter can validate the existing data.
 
 For now the host can check the plan and predict the lock before opening
 a transaction. This returns no execution permission. Keep the ordinary
-loader and both adapters closed to these declarations until the writers
-can enforce them. Keep format 1 unchanged for programs without lifetimes.
+loader and ordinary adapter constructors closed to these declarations.
+Keep format 1 unchanged for programs without lifetimes.
 
 ## Trusted adapter inserts (2026-12-23)
 
@@ -275,7 +275,10 @@ is invalid. No legacy import or high-water mark is inferred from rows.
 A dependent whose whole primary key is the parent link shares its
 parent's identity. It cannot be created without that exact parent or
 removed separately. This permits a one-to-one extension without another
-ID. Retain these constraints when implementing deletion.
+ID. Reject a link that shares only the ID at adapter open. That would
+require the same number to be both fresh and already spent by the
+parent. Sharing only the owner with a separate parent ID is valid.
+Retain these constraints when implementing deletion.
 
 Validate the whole parent key at preparation. Both adapters accept
 child-first insertion within a transaction. PostgreSQL requires

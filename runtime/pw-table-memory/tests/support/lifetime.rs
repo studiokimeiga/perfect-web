@@ -3,8 +3,8 @@ const ROOT: &str = "pw:tables/roots#insert";
 const REPLY: &str = "pw:tables/replies#insert";
 const COPY: &str = "pw:tables/extensions#insert";
 
-fn tables() -> pw_core::tables::TablesJson {
-    built_from_lifetime(&[
+fn lifetime_units(link: &str) -> Vec<Unit> {
+    let files = [
         (
             "Roots.pw",
             r#"module Roots
@@ -61,19 +61,56 @@ source FeedData
     sets one_call
 "#,
         ),
-    ])
+        (
+            "app.pw",
+            r#"module owned.app
+import Roots
+import Roots.{ Root }
+import capability.{ id_of }
+import context.{ current_user }
+
+command create() -> Int
+    requires Anyone
+    transaction serializable
+{
+    let me = current_user()
+    let id = Roots.allocate_id(me)
+    let inserted = Roots.insert(me, Root { author: id_of(me), id: id })
+    id
 }
 
-fn built_from_lifetime(files: &[(&str, &str)]) -> pw_core::tables::TablesJson {
-    let units = units_of(
+command supply(id: Int) -> Int
+    requires Anyone
+    transaction serializable
+{
+    let me = current_user()
+    let inserted = Roots.insert(me, Root { author: id_of(me), id: id })
+    id
+}
+"#,
+        ),
+    ];
+    units_of(
         files
             .iter()
-            .map(|(n, s)| (n.to_string(), s.to_string()))
+            .map(|(n, s)| (n.to_string(), s.replace("parent, post", link)))
             .collect(),
+    )
+}
+
+fn lifetime_program() -> Program {
+    from_units_with(
+        lifetime_units("parent, post"),
+        pw_host::tables::Manifest::for_lifetime_inserts,
+    )
+}
+
+fn must_refuse<T, E: std::fmt::Debug>(result: Result<T, E>, expected: &str) {
+    let actual = format!("{:?}", result.assert_err(expected));
+    assert!(
+        actual.contains(expected),
+        "expected {expected}, got {actual}"
     );
-    let build = pw_core::build::build(&units).assert_ok("compile lifetime tables");
-    assert!(build.refusals().is_empty(), "{:?}", build.refusals());
-    build.tables
 }
 
 fn row(owner: &str, id: i64) -> serde_json::Value {
@@ -84,7 +121,7 @@ fn reply(id: i64, owner: &str, post: i64) -> serde_json::Value {
     json!({"author":"grace","id":id,"parent":owner,"post":post})
 }
 
-fn contract(db: &Db) {
+fn contract(program: &Program, db: &Db) {
     let read = |table: &str, owner: &str, id: i64| {
         db.read(
             &format!("pw:tables/{table}#get"),
@@ -96,9 +133,9 @@ fn contract(db: &Db) {
     // A duplicate identity across authors, a forged seed and an orphan
     // must all roll back the initial rows and their completion flag.
     for invalid in [row("grace", -1), row("grace", 1), row("grace", 0)] {
-        assert!(
-            db.seed_once(&[(ROOT, row("ada", -1)), (ROOT, invalid)])
-                .is_err()
+        must_refuse(
+            db.seed_once(&[(ROOT, row("ada", -1)), (ROOT, invalid)]),
+            "distinct negative lifetime ID",
         );
         empty();
     }
@@ -122,13 +159,13 @@ fn contract(db: &Db) {
     assert_eq!(spent, 1);
     tx.write(ROOT, &[row("ada", spent)])
         .assert_ok("bind fresh id");
-    assert!(tx.write(ROOT, &[row("grace", spent)]).is_err());
-    assert!(tx.commit().is_err());
+    must_refuse(tx.write(ROOT, &[row("grace", spent)]), "fresh lifetime ID");
+    must_refuse(tx.commit(), "fresh lifetime ID");
     assert!(read("roots", "ada", spent).is_null());
     for forged in [spent, 0, -3, 999] {
         let mut tx = db.begin().assert_ok("forgery");
-        assert!(tx.write(ROOT, &[row("grace", forged)]).is_err());
-        assert!(tx.commit().is_err());
+        must_refuse(tx.write(ROOT, &[row("grace", forged)]), "fresh lifetime ID");
+        must_refuse(tx.commit(), "fresh lifetime ID");
     }
 
     let mut tx = db.begin().assert_ok("insert");
@@ -142,7 +179,7 @@ fn contract(db: &Db) {
     let mut tx = db.begin().assert_ok("wrong extension owner");
     tx.write(COPY, &[row("ada", child)])
         .assert_ok("deferred check");
-    assert!(tx.prepare().is_err());
+    must_refuse(tx.prepare(), "references a missing Replies");
     assert!(read("extensions", "ada", child).is_null());
     let mut tx = db.begin().assert_ok("new extension");
     tx.write(COPY, &[row("grace", child)])
@@ -159,17 +196,45 @@ fn contract(db: &Db) {
         ),
     ] {
         let mut tx = db.begin().assert_ok("no bypass");
-        assert!(tx.write(op, &args).is_err(), "{op}");
+        must_refuse(
+            tx.write(op, &args),
+            &format!("undeclared table operation {op}"),
+        );
+        tx.commit().assert_ok("unknown operation staged nothing");
+        assert_eq!(read("roots", "ada", id), row("ada", id));
+        assert_eq!(read("roots", "ada", -1), row("ada", -1));
+        assert_eq!(read("replies", "grace", child), reply(child, "ada", id));
     }
     assert_eq!(read("replies", "grace", child), reply(child, "ada", id));
-    let mut tx = db.begin().assert_ok("fill bound");
-    let third = tx.allocate_id().assert_ok("reserve third");
-    tx.write(ROOT, &[row("lin", third)]).assert_ok("third root");
+    // Exercise the Wasm callbacks as well as the trusted direct API.
+    let call = |name, args: &[Val]| {
+        let tx = db.begin().assert_ok("compiled insert");
+        let result = authorized(
+            program,
+            name,
+            "lin",
+            &tx,
+            &pw_host::Limits::unbounded(),
+            args,
+            true,
+            &AtomicUsize::new(0),
+        );
+        (tx, result)
+    };
+    let (tx, refusal) = call("supply", &[Val::S64(id)]);
+    let why = refusal.assert_err("a component cannot choose an issued ID");
+    assert!(why.contains("fresh lifetime ID"), "{why}");
+    assert!(tx.commit().is_err());
+    let (tx, created) = call("create", &[]);
+    assert_eq!(created, Ok(vec![Val::S64(4)]));
     tx.commit().assert_ok("at capacity");
+    assert_eq!(read("roots", "lin", 4), row("lin", 4));
     let mut tx = db.begin().assert_ok("over bound");
     let fourth = tx.allocate_id().assert_ok("reserve fourth");
-    if tx.write(ROOT, &[row("lin", fourth)]).is_ok() {
-        assert!(tx.commit().is_err());
-    }
+    must_refuse(
+        tx.write(ROOT, &[row("lin", fourth)]),
+        "cannot grow past its declared bound of 3",
+    );
+    tx.commit().assert_ok("no extra row");
     assert!(read("roots", "lin", fourth).is_null());
 }

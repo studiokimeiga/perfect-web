@@ -2664,17 +2664,44 @@ mod lifetime {
             return;
         };
         let s = common::Scratch::new(&url, "lifetime");
-        assert!(Db::open(&s.url, s.schema(), tables()).is_err());
-        let open =
-            |options| Db::open_for_lifetime_inserts(&s.url, s.schema(), tables(), options, None);
+        let program = lifetime_program();
+        assert!(Db::open(&s.url, s.schema(), program.tables.clone()).is_err());
+        let open = |options| {
+            Db::open_for_lifetime_inserts(&s.url, s.schema(), program.tables.clone(), options, None)
+        };
         let weak = Options {
             isolation: pw_table_postgres::Isolation::ConnectionDefault,
             ..Options::default()
         };
         assert!(format!("{:?}", open(weak).assert_err("weak isolation")).contains("serializable"));
         let db = open(Options::default()).assert_ok("admit lifetime inserts");
-        contract(&db);
+        contract(&program, &db);
         drop(db);
+        // A trusted caller can supply a typed manifest directly. Rehashing
+        // the altered bound must not bypass the migration refusal.
+        let mut changed = program.tables.clone();
+        let roots = changed
+            .tables
+            .iter_mut()
+            .find(|t| t.schema.name == "Roots")
+            .assert_ok("root table");
+        roots.bounded = Some(4);
+        roots
+            .schema
+            .lifetime
+            .as_mut()
+            .assert_ok("root declaration")
+            .bound = 4;
+        let schema =
+            pw_core::tables::Schema::of(changed.tables.iter().map(|t| t.schema.clone()).collect());
+        changed.migration.from = Some(changed.hash);
+        changed.migration.to = schema.hash.clone();
+        changed.migration.steps.clear();
+        changed.hash = schema.hash;
+        must_refuse(
+            Db::open_for_lifetime_inserts(&s.url, s.schema(), changed, Options::default(), None),
+            "changing lifetime table",
+        );
         let reopened = open(Options::default()).assert_ok("reopen");
         assert!(
             !reopened
@@ -2690,5 +2717,57 @@ mod lifetime {
         let mut tx = reopened.begin().assert_ok("attempt to rebind an issued ID");
         assert!(tx.write(ROOT, &[row("other", 2)]).is_err());
         assert!(tx.commit().is_err());
+    }
+
+    #[test]
+    fn lifetime_writers_compete_for_the_last_slot() {
+        let Some(url) = common::database() else {
+            return;
+        };
+        let s = common::Scratch::new(&url, "lifetime_slots");
+        let program = lifetime_program();
+        let open = || {
+            Db::open_for_lifetime_inserts(
+                &s.url,
+                s.schema(),
+                program.tables.clone(),
+                Options::default(),
+                None,
+            )
+            .assert_ok("independent writer")
+        };
+        let one = open();
+        let two = open();
+        assert!(
+            one.seed_once(&[(ROOT, row("ada", -1)), (ROOT, row("lin", -2))])
+                .assert_ok("two of three")
+        );
+        let insert = |db: &Db, author: &str| {
+            let mut tx = db.begin().assert_ok("concurrent insert");
+            let id = tx.allocate_id().assert_ok("independent reservation");
+            tx.write(ROOT, &[row(author, id)])
+                .assert_ok("last slot in snapshot");
+            (tx, id)
+        };
+        let (a, id) = insert(&one, "grace");
+        let (b, other) = insert(&two, "ada");
+        assert_ne!(id, other);
+        a.commit().assert_ok("one commit");
+        let result = b.commit();
+        assert!(
+            matches!(result, Err(pw_table_postgres::Error::Serialization(_))),
+            "{result:?}"
+        );
+        assert_eq!(
+            one.read("pw:tables/roots#get", &[json!("grace"), json!(id)])
+                .assert_ok("winner"),
+            row("grace", id)
+        );
+        assert!(
+            two.read("pw:tables/roots#get", &[json!("ada"), json!(other)])
+                .assert_ok("loser")
+                .is_null()
+        );
+        assert_eq!(s.texts("SELECT count(*)::text FROM \"Roots\""), ["3"]);
     }
 }

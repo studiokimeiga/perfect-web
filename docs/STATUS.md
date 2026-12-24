@@ -2,6 +2,31 @@
 
 <!-- Charter §3.4 requires exactly these sections. Keep them. -->
 
+**L7 G3, 2026-12-23. Trusted inserts for bounded lifetime tables.**
+The [memory](../runtime/pw-table-memory/src/lib.rs) and
+[PostgreSQL](../runtime/pw-table-postgres/src/lib.rs) adapters have
+explicit constructors for inserts under [ADR-0441](DECISIONS/ADR-0441-cross-owner-deletion.md).
+Each independent row consumes a fresh ID from its command or a distinct
+negative ID from the one-time seed. A one-to-one extension can share its
+parent's full identity. Both adapters check the complete parent key at
+prepare, so a command can insert the child first.
+
+The [shared test](../runtime/pw-table-memory/tests/support/lifetime.rs)
+runs compiled commands and checks rollback, seed retries, wrong owners
+and table bounds. A [two-host test](../runtime/pw-table-postgres/tests/asset_rows.rs)
+checks that only one PostgreSQL writer can commit into the last slot.
+The ordinary constructors and server loader still refuse lifetime
+programs. Production subtree deletion remains disabled.
+
+Run with a disposable PostgreSQL database. Without the URL the database
+tests can return without exercising the adapter.
+
+```sh
+just preflight
+just audit
+test -n "$PW_TABLES_DATABASE_URL" && cargo test --locked -p pw-table-memory -p pw-table-postgres -p pw-host --features pw-host/engine
+```
+
 **L7 G3, 2026-12-23. Compile and check the deletion plan.**
 The [compiler](../compiler/pw-core/src/tables/lifetime.rs) checks both
 ends of mandatory lifetime links between bounded public owned tables,
@@ -14,7 +39,7 @@ even when the only asset is two edges away and no rows exist.
 This is a planning check. One imported root operation can be called more
 than once. The server must still enforce one root per invocation, the
 caller's current identity and the deployed transaction isolation. The
-ordinary loader and adapters refuse lifetime programs. The earlier
+ordinary loader and adapter constructors refuse lifetime programs. The earlier
 recursive fixture below remains separate.
 
 ```sh
