@@ -2,6 +2,21 @@
 
 <!-- Charter §3.4 requires exactly these sections. Keep them. -->
 
+**L7 G3, 2026-12-24. Mutation test failures.**
+[Verify 51495323983](https://github.com/studiokimeiga/perfect-web/actions/runs/51495323983)
+reported eight invalid mutation results across five recipes. The
+[assertion check](../scripts/cargo_assertion_results.py) requires each
+failure to start at an assertion's own line and column. Use the shared
+result assertions for removal and sign-out, and put the rollback check
+on its own line. Reproduce with the disposable database below.
+
+```sh
+python3 scripts/d2_writes_mutations.py "a write's capability is its table's read" "a command not committed is published" "a command not committed is not undone"
+python3 scripts/row_ownership_mutations.py "upload rows omits final touched field uses" "upload rows publishes rows without their registry patch" "the deployment is asked the program's predicate"
+test -n "$PW_TABLES_DATABASE_URL" && python3 scripts/d3_postgres_mutations.py "a command writes outside a transaction"
+test -n "$PW_TABLES_DATABASE_URL" && python3 scripts/durable_tables_mutations.py "a fenced command's session lock is never given back"
+```
+
 **L7 G3, 2026-12-24. Invalidation after deletion.**
 The [compiler](../compiler/pw-core/src/tables/lifetime.rs) records
 readers of every table in the deletion plan. It rejects a missing or

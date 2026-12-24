@@ -237,7 +237,9 @@ fn contract(program: &Program, db: &Db) {
         )
         .assert_ok("read committed key")
     };
-    let empty = || assert!(read("roots", "ada", -1).is_null());
+    let empty = || {
+        assert!(read("roots", "ada", -1).is_null());
+    };
     // A duplicate identity across authors, a forged seed and an orphan
     // must all roll back the initial rows and their completion flag.
     for invalid in [row("grace", -1), row("grace", 1), row("grace", 0)] {
@@ -570,7 +572,7 @@ fn seed_images(tx: &mut Tx, image: &Reference) -> [i64; 2] {
 
 fn image_removal(program: &Program, db: &Db, wire: &str, id: i64, last: bool) -> Removal {
     let (change, answer) = invocation(program, db, wire, "Remove", as_user("ada"), true, id)
-        .unwrap_or_else(|why| panic!("remove through the compiled command: {why}"));
+        .assert_ok("remove through the compiled command");
     assert_eq!(answer, [Val::S64(id)]);
     let plans = change.asset_plans().assert_ok("asset delta");
     assert_eq!(plans.len(), 1);

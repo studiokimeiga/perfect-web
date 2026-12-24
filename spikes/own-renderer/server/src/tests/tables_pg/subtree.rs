@@ -340,7 +340,9 @@ fn subtree_fences_the_server_account_recovers_a_lost_answer_and_emits_once() {
         assert!(reader.hear().asserted("no duplicate").commits.is_empty());
         check_cache(reader, false, true, true);
     }
-    peer.identity.signed_out_for_test("ada-session");
+    peer.identity
+        .try_signed_out_for_test("ada-session")
+        .asserted("peer can revoke the session after replay");
     assert!(invoke(&host, &ada, "press", -1).is_err());
     assert!(invoke(&host, &ada, "missing", -2).is_err());
     host.identity
@@ -371,7 +373,9 @@ fn subtree_revocation_between_commit_and_delivery_withholds_the_answer() {
         .asserted("root");
     let answer = host.invoke_before_delivery(&topology_for(GRANTS), &actor, "press", -1, || {
         assert_eq!(schema.count(r#""Roots""#), "0");
-        host.identity.signed_out_for_test("session");
+        host.identity
+            .try_signed_out_for_test("session")
+            .asserted("commit releases the session lock before delivery");
     });
     assert!(answer.is_err(), "{answer:?}");
     assert_eq!(schema.count("pw_interactions"), "1");
