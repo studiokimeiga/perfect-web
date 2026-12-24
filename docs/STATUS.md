@@ -11,7 +11,7 @@ pins the graph and checks it against the plan, contracts and executable
 imports before opening the trusted host.
 
 [Two-host tests](../spikes/own-renderer/server/src/tests/tables_pg/subtree.rs)
-use PostgreSQL and the resource cache. Both hosts discard the post
+use PostgreSQL and the resource cache. Both hosts use the same approval. They discard the post
 and reply entries on receipt of the committed event. An unrelated
 query stays cached. A gap in the log cancels a stale fetch. The
 materializer's graph also reaches both levels of derived fragments.

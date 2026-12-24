@@ -415,3 +415,10 @@ resources before acknowledging the committed event. If the cursor
 missed trimmed history, invalidate all covered resources. The trusted
 test host has a query cache only. Rendering, materialization refresh
 and live document delivery remain behind the ordinary loader gate.
+
+Peers in this test use the same approved command and release. Validate
+the root and all reachable writes on each peer before it subscribes,
+even when it never executes a command. Only a wildcard listener can
+start propagation. A fragment can read a resource or another fragment.
+A read of the event itself cannot replace a subscription. Mixed releases
+need a delivery policy before they can serve the same database.

@@ -380,13 +380,15 @@ impl CascadePlan {
         command: &crate::contract::ComponentContract,
     ) -> Result<(), String> {
         use crate::graph::{EdgeKind, NodeKind};
-        let mut paths = BTreeSet::new();
+        let nodes = graph
+            .nodes
+            .iter()
+            .map(|n| (n.path.as_str(), n))
+            .collect::<BTreeMap<_, _>>();
+        let kind = |id: &str| nodes.get(id).map(|n| &n.kind);
         if !graph.dangling.is_empty()
-            || graph.nodes.iter().any(|n| !paths.insert(&n.path))
-            || !matches!(
-                graph.node(&self.component).map(|n| &n.kind),
-                Some(NodeKind::Command)
-            )
+            || nodes.len() != graph.nodes.len()
+            || !matches!(kind(&self.component), Some(NodeKind::Command))
         {
             return Err("invalid cascade resource graph".into());
         }
@@ -397,30 +399,41 @@ impl CascadePlan {
             .iter()
             .filter(|e| e.from == self.component && e.kind == EdgeKind::Emits)
             .map(|e| e.to.as_str());
-        let valid_event = |id| {
-            graph
-                .node(id)
+        let valid_event = |id: &str| {
+            nodes
+                .get(id)
                 .is_some_and(|n| n.kind == NodeKind::Event && n.params.len() == 1)
         };
         if events.next().is_some() || !emitted.eq(event) || !event.is_none_or(valid_event) {
             return Err("incorrect cascade event graph".into());
         }
         let mut broad = graph.clone();
-        broad
-            .edges
-            .retain(|e| e.kind != EdgeKind::InvalidatedBy || e.key == ["_"]);
+        // Only a listener can start propagation. A malformed "reads"
+        // edge to the event itself would otherwise appear to reach a
+        // fragment that the materializer cannot regenerate.
+        let resource = |id: &str| {
+            matches!(
+                kind(id),
+                Some(NodeKind::Resource { .. } | NodeKind::Materialization { .. })
+            )
+        };
+        broad.edges.retain(|e| match e.kind {
+            EdgeKind::InvalidatedBy => {
+                e.key == ["_"]
+                    && Some(e.to.as_str()) == event
+                    && resource(&e.from)
+                    && nodes
+                        .get(e.from.as_str())
+                        .is_some_and(|n| !n.params.iter().any(|p| p == "_"))
+            }
+            EdgeKind::Reads => {
+                resource(&e.to) && matches!(kind(&e.from), Some(NodeKind::Materialization { .. }))
+            }
+            _ => false,
+        });
         let reached = event.map(|id| broad.affected_by(id)).unwrap_or_default();
         for id in &self.readers {
-            let covered = match graph.node(id).map(|n| &n.kind) {
-                Some(NodeKind::Resource { .. }) => broad.edges.iter().any(|e| {
-                    e.kind == EdgeKind::InvalidatedBy
-                        && e.from == *id
-                        && Some(e.to.as_str()) == event
-                }),
-                Some(NodeKind::Materialization { .. }) => reached.contains(id),
-                _ => false,
-            };
-            if !covered {
+            if !reached.contains(id) {
                 return Err(format!(
                     "{} needs broad invalidation for {id}",
                     self.component

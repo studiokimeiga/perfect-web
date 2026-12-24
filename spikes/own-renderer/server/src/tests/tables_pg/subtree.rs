@@ -447,6 +447,44 @@ fn subtree_rechecks_reader_coverage_even_when_the_operator_approved_the_files() 
 }
 
 #[test]
+fn subtree_a_peer_checks_the_full_write_set_before_its_first_command() {
+    let (_dir, build) = program();
+    let mut files = artifacts(&build).asserted("snapshot");
+    let mut plan: serde_json::Value = serde_json::from_str(&files.tables).asserted("plan");
+    plan["commands"][0]["writes"] = json!(["Roots"]);
+    plan["commands"][0]["rows"] = json!(3);
+    plan["commands"][0]["readers"] = json!(["posts.app.HasPost"]);
+    files.tables = plan.to_string();
+    let approval = files.approve(COMMAND, EVENT);
+    assert!(
+        matches!(files.bind(&approval), Err(e) if e.contains("incorrect cascade write set or bound"))
+    );
+}
+
+#[test]
+fn subtree_reading_an_event_does_not_subscribe_a_fragment_to_it() {
+    let (_dir, build) = program();
+    let mut files = artifacts(&build).asserted("snapshot");
+    let mut graph = pw_materialize::Graph::from_json(&files.graph).asserted("graph");
+    let badge = "posts.app.ReplyBadge";
+    let reached = |g: &pw_materialize::Graph| {
+        g.reaches(badge, EVENT, &["-1".into()], &["grace".into(), "-3".into()])
+    };
+    assert!(reached(&graph));
+    for edge in &mut graph.edges {
+        if edge.from == badge && edge.kind == pw_materialize::EdgeKind::Reads {
+            edge.to = EVENT.into();
+        }
+    }
+    assert!(!reached(&graph));
+    files.graph = serde_json::to_string(&graph).asserted("altered graph");
+    let approval = files.approve(COMMAND, EVENT);
+    assert!(
+        matches!(files.bind(&approval), Err(e) if e.contains("broad invalidation for posts.app.ReplyBadge"))
+    );
+}
+
+#[test]
 fn subtree_cancels_a_stale_fetch_even_when_the_event_was_trimmed() {
     let Some(url) = database() else { return };
     let (_dir, build) = program();

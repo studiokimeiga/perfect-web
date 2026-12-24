@@ -154,6 +154,12 @@ impl SubtreeArtifacts {
         {
             return Err("unexpected subtree command, predicate or event".into());
         }
+        pw_host::tables::cascade::validate_deployment(
+            &self.tables,
+            &self.uploads,
+            &command.contract,
+            &command.code.imports(),
+        )?;
         let readers = self.readers(&approval.command)?;
         Ok(SubtreeDeployment {
             readers,

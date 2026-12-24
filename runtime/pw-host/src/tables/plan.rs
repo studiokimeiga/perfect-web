@@ -155,11 +155,46 @@ fn checked(
     if candidate != approved {
         return Err("unapproved cascade artifact".into());
     }
+    let deployment = reviewed(candidate, uploads, contract, actual)?;
+    if required_grants(&deployment.2)
+        .iter()
+        .any(|cap| granted.handle(cap).is_none())
+    {
+        return Err("incorrect cascade grants".into());
+    }
+    Ok(deployment)
+}
+
+fn required_grants(root: &str) -> [String; 2] {
+    [
+        format!("database.write<{root}>"),
+        format!("database.cascade<{root}>"),
+    ]
+}
+
+/// A peer consuming events may never invoke this command. Check the full
+/// write set against the schema and the executable before that peer opens
+/// its cursor. This grants no permission to execute.
+pub fn validate_deployment(
+    artifact: &str,
+    uploads: &str,
+    contract: &ComponentContract,
+    actual: &[String],
+) -> Result<(), String> {
+    reviewed(artifact, uploads, contract, actual).map(|_| ())
+}
+
+fn reviewed(
+    artifact: &str,
+    uploads: &str,
+    contract: &ComponentContract,
+    actual: &[String],
+) -> Result<(Work, Manifest, String, u64), String> {
     let Artifact {
         format,
         manifest,
         commands,
-    } = serde_json::from_str(candidate).map_err(|e| format!("cascade artifact: {e}"))?;
+    } = serde_json::from_str(artifact).map_err(|e| format!("cascade artifact: {e}"))?;
     if format != 2 {
         return Err("unknown cascade format".into());
     }
@@ -228,19 +263,14 @@ fn checked(
     }
     let root = &plan.root;
     let key = format!("pw:tables/{}#delete-subtree", super::wit_name(root));
-    let required = [
-        format!("database.write<{root}>"),
-        format!("database.cascade<{root}>"),
-    ];
+    let required = required_grants(root);
     let capabilities = contract
         .required_capabilities
         .iter()
         .map(|c| c.name())
         .filter(|c| c.starts_with("database."))
         .collect::<BTreeSet<_>>();
-    if capabilities != BTreeSet::from(required.clone())
-        || required.iter().any(|cap| granted.handle(cap).is_none())
-    {
+    if capabilities != BTreeSet::from(required.clone()) {
         return Err("incorrect cascade grants".into());
     }
     let mut table_imports = contract

@@ -6,7 +6,7 @@
 pub use super::plan::Root;
 #[cfg(feature = "engine")]
 pub(crate) use super::plan::binding;
-pub use super::plan::{LifetimeIds, preview_work};
+pub use super::plan::{LifetimeIds, preview_work, validate_deployment};
 use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug)]
