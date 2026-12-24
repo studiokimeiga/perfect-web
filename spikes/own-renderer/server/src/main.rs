@@ -1255,6 +1255,9 @@ struct Server {
     /// cached token and reading its value, and the reader found it gone
     /// (`concurrent_commands_on_one_session_all_commit`, 1 run in 3).
     queries: pw_resource::Resources<Arc<Val>>,
+    // Only approved subtree readers. Ordinary cache invalidation, such as
+    // a stream declining a request, must still render its failed arm.
+    last_deletion: BTreeMap<String, std::sync::atomic::AtomicU64>,
     query_clock: (
         pw_resource::Clock,
         std::time::Instant,
@@ -2452,6 +2455,7 @@ impl Server {
             plan,
             plans,
             queries: pw_resource::Resources::caching(query_clock.clone()),
+            last_deletion: BTreeMap::new(),
             query_clock: (
                 query_clock,
                 std::time::Instant::now(),
@@ -5767,6 +5771,12 @@ impl Server {
         self.read_checked(|| self.materialized_open(path, args))
     }
 
+    fn deleted_since(&self, path: &str, as_of: u64) -> bool {
+        self.last_deletion
+            .get(path)
+            .is_some_and(|epoch| epoch.load(std::sync::atomic::Ordering::SeqCst) > as_of)
+    }
+
     fn materialized_open(&self, path: &str, args: &[Val]) -> Result<Val, String> {
         let key = Self::kept_key(path, args);
         if let pw_materialize::Read::Fresh(body) = self.materializer.read(&key) {
@@ -5804,7 +5814,7 @@ impl Server {
             // after eviction. Check once the producer has its token so that
             // a later eviction also prevents publication (ADR-0441).
             if let Some(render) = render_merge::reading(&*self.data)
-                && self.queries.invalidated_since(path, render.as_of())
+                && self.deleted_since(path, render.as_of())
             {
                 return Err("the render predates the fragment invalidation".into());
             }
@@ -7753,7 +7763,7 @@ impl Server {
                     .any(|stream| {
                         stream["resource"]
                             .as_str()
-                            .is_some_and(|path| self.queries.invalidated_since(path, as_of))
+                            .is_some_and(|path| self.deleted_since(path, as_of))
                     })
                 {
                     return Err(Unread::Failed("a stream changed during rendering".into()));
@@ -16027,6 +16037,32 @@ public query Store(",
             "    freshness     5.minutes\n    consistency   eventual",
             1,
         )
+    }
+
+    #[test]
+    fn a_declined_stream_does_not_invalidate_the_whole_document() {
+        let s = served_from(with_kept_recommendations, None);
+        recommend(&s, 0, Some("declared"));
+        let page = s.store_page();
+        let params = store_params(STORE_ID);
+        let runs = stream_runs(s.plan_of(page), "a", "", &params).expect("streams");
+        let run = runs
+            .iter()
+            .find(|r| {
+                r.stream["resource"]
+                    .as_str()
+                    .is_some_and(|p| p.ends_with(".Recommendations"))
+            })
+            .expect("recommendations");
+        let as_of = s.queries.epoch();
+        // Force the declared failure to settle before the first render.
+        let outcome = settled_of(s.fetch_answer("a", &run.stream, &run.args));
+        assert!(matches!(outcome, Settled::Failed(Some(_))));
+        assert!(s.queries.epoch() > as_of);
+        let (html, _, _, _) = s
+            .serve_document_as_of("a", page, &params, &[(run.part, outcome)], as_of)
+            .expect("page with failed region");
+        assert!(visible(&html).contains("Declined"));
     }
 
     #[test]

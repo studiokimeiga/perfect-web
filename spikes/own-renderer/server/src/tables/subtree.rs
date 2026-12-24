@@ -136,7 +136,7 @@ pub(crate) fn read_server(
         }
         plans.insert(name, plan);
     }
-    let server = Server::with_layer(
+    let mut server = Server::with_layer(
         build.to_owned(),
         topology_for(&layer.grants()),
         Built {
@@ -152,6 +152,9 @@ pub(crate) fn read_server(
         Arc::new(store::StoreData::new()),
         layer,
     );
+    for path in deployment.invalidations(None) {
+        server.last_deletion.entry(path.clone()).or_default();
+    }
     for page in server.plans.keys() {
         if !server.binds_a_query(page) && server.reads_any(page, deployment.invalidations(None)) {
             return Err(format!("{page} requires a live subscription"));
@@ -175,6 +178,8 @@ pub(crate) fn refresh(
     let readers = deployment.invalidations(None);
     for reader in readers {
         server.queries.invalidate(reader);
+        server.last_deletion[reader]
+            .fetch_max(server.queries.epoch(), std::sync::atomic::Ordering::SeqCst);
     }
     // Snapshot and evict before allowing a first read to register
     // another entry that could still pick up a pre-delete dependency.

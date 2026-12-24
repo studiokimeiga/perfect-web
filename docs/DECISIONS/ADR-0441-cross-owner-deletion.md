@@ -503,3 +503,9 @@ that predate a stream invalidation. A page with only a stream has
 no live subscription. Refuse affected pages of this kind in the
 trusted host. When rendering fails, a reload replaces the queue
 for a direct query as well as a stored fragment.
+
+Keep the last deletion epoch per approved reader on the trusted host.
+Use the existing query clock for ordering, but advance this record
+only for a committed deletion or a gap. An ordinary cache eviction
+can come from the query's own declared failure. It must not turn
+the region's failed arm into a failure of the entire page.

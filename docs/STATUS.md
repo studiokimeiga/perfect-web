@@ -19,7 +19,7 @@ Review reproduced two races. A first render could install deleted
 text when a refresh failed before installation. A render holding an
 older snapshot could also start a producer after eviction and fill
 the shared cache. A first render now retries, and the producer checks
-the resource's [invalidation time](../runtime/pw-resource/src/lib.rs)
+the reader's [last deletion](../spikes/own-renderer/server/src/tables/subtree.rs)
 after registering. Affected settled stream regions require a reload.
 Stream queries that ran before subscription must still be current
 on each installation attempt. The trusted hosts refuse affected
@@ -27,8 +27,10 @@ stream regions without a live subscription. If a query or fragment
 cannot be read, recovery replaces any unacknowledged batch.
 Preflight caught two mutation sites that still referred to the old
 epoch comparison and one that moved the old render call inside a
-lock. They now exercise the shared resource check and the guarded
-render call.
+lock. Keep the existing resource comparison and its mutation tests.
+The lock check now targets the guarded render call. A declared error
+can invalidate a stream's cache entry. The host checks only deletions
+so the store can still render its failed recommendations region.
 
 Reproduce against a disposable PostgreSQL database.
 
