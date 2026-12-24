@@ -1091,8 +1091,34 @@ mod cascade_plan {
 
 mod lifetime {
     use super::*;
-    use pw_table_memory::MemoryTables as Db;
+    use pw_table_memory::{Command as Tx, MemoryTables as Db};
     include!("support/lifetime.rs");
+
+    #[test]
+    fn lifetime_subtree_requires_a_guarded_callback() {
+        let program = lifetime_program();
+        let db = Db::new_for_lifetime_inserts(program.tables.clone(), None).assert_ok("admit");
+        db.seed_once(&[(ROOT, row("ada", -1))]).assert_ok("seed");
+        let tx = db.begin().assert_ok("begin");
+        let result = authorized(
+            &program,
+            "Remove",
+            "ada",
+            &tx,
+            &pw_host::Limits::unbounded(),
+            &[Val::S64(-1)],
+            true,
+            &AtomicUsize::new(0),
+        );
+        must_refuse(result, "tables.json declares no function there");
+    }
+
+    #[test]
+    fn lifetime_subtree_in_memory() {
+        let program = lifetime_program();
+        let db = Db::new_for_lifetime_inserts(program.tables.clone(), None).assert_ok("admit");
+        subtree_contract(&program, &db);
+    }
 
     #[test]
     fn lifetime_writes_in_memory() {

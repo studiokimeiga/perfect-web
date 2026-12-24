@@ -1,5 +1,5 @@
-//! Admission preview for the bounded public subset of ADR-0441. This yields
-//! only a work class. No approved artifact can bind a delete callback yet.
+//! Common plan checks for the work preview and the trusted, single-root
+//! execution path. A preview alone grants no execution authority.
 use super::{ComponentContract, Granted, ImportKind, Manifest, Primitive, Table, Work};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -140,6 +140,17 @@ pub fn preview_work(
     granted: &Granted,
     actual: &[String],
 ) -> Result<Work, String> {
+    checked(approved, candidate, uploads, contract, granted, actual).map(|p| p.0)
+}
+
+fn checked(
+    approved: &str,
+    candidate: &str,
+    uploads: &str,
+    contract: &ComponentContract,
+    granted: &Granted,
+    actual: &[String],
+) -> Result<(Work, Manifest, String, u64), String> {
     if candidate != approved {
         return Err("unapproved cascade artifact".into());
     }
@@ -250,14 +261,16 @@ pub fn preview_work(
     {
         return Err("incorrect cascade imports".into());
     }
-    if manifest
+    let work = if manifest
         .tables
         .iter()
         .any(|t| plan.writes.contains(&t.name) && !t.assets.is_empty())
     {
-        return Ok(Work::Uploads);
-    }
-    Ok(manifest.work(actual.iter().map(String::as_str)))
+        Work::Uploads
+    } else {
+        manifest.work(actual.iter().map(String::as_str))
+    };
+    Ok((work, manifest, root.clone(), plan.rows))
 }
 
 impl Manifest {
@@ -356,4 +369,114 @@ impl LifetimeIds {
         }
         Ok(())
     }
+}
+
+/// The adapter and its manifest use the same table order. Only a completed
+/// invocation can hand a root to an adapter. There is no public write by key.
+#[cfg(feature = "engine")]
+pub struct Root {
+    at: usize,
+    edges: BTreeMap<usize, Vec<(usize, Vec<String>, usize)>>,
+    bounds: super::cascade::Bounds,
+}
+
+#[cfg(feature = "engine")]
+impl Root {
+    pub fn table(&self) -> usize {
+        self.at
+    }
+
+    /// Read exact children at the declared index, one more than its bound
+    /// at most. The callback reads the same transaction for the entire walk.
+    pub fn order<K: Ord + Clone, E>(
+        &self,
+        key: K,
+        mut lookup: impl FnMut(usize, &[String], &K, usize) -> Result<Vec<K>, E>,
+        failure: impl Fn(&'static str) -> E,
+    ) -> Result<Vec<(usize, K)>, E> {
+        super::cascade::walk(
+            (self.at, key),
+            self.bounds,
+            |(at, parent)| {
+                let mut next = Vec::new();
+                for (child, fields, bound) in self.edges.get(at).into_iter().flatten() {
+                    let keys = lookup(*child, fields, parent, bound.saturating_add(1))?;
+                    if keys.len() > *bound {
+                        return Err(failure("cascade edge exceeds its table bound"));
+                    }
+                    next.extend(keys.into_iter().map(|k| (*child, k)));
+                }
+                Ok(next)
+            },
+            &failure,
+        )
+    }
+}
+
+/// Private view for the engine to type-check the root request like an
+/// owner-keyed delete. Never install it in an adapter or expose it to a caller.
+#[cfg(feature = "engine")]
+pub(crate) fn binding(
+    request: &crate::engine::Subtree<'_>,
+    actual: &Manifest,
+) -> Result<(Work, Manifest, String, Root), String> {
+    let (work, mut manifest, root, rows) = checked(
+        request.approved,
+        request.candidate,
+        request.uploads,
+        request.contract,
+        request.granted,
+        &request.command.imports(),
+    )?;
+    if actual.uploads.is_none()
+        && manifest
+            .uploads()
+            .is_some_and(|m| m.declarations().next().is_none())
+    {
+        manifest.uploads = None;
+    }
+    if &manifest != actual || manifest.hash.is_none() {
+        return Err("cascade plan differs from the open adapter".into());
+    }
+    let index = |name: &str| {
+        manifest
+            .tables
+            .iter()
+            .position(|t| t.name == name)
+            .ok_or("unknown cascade table")
+    };
+    let at = index(&root)?;
+    let mut edges = BTreeMap::<_, Vec<_>>::new();
+    for (child, table) in manifest.tables.iter().enumerate() {
+        let Some(life) = &table.lifetime else {
+            continue;
+        };
+        if let Some(parent) = &life.parent {
+            let bound = usize::try_from(life.bound).map_err(|_| "cascade edge bound overflow")?;
+            edges.entry(index(&parent.table)?).or_default().push((
+                child,
+                parent.fields.clone(),
+                bound,
+            ));
+        }
+    }
+    let rows = usize::try_from(rows).map_err(|_| "cascade row bound overflow")?;
+    let bounds = super::cascade::Bounds {
+        rows,
+        depth: manifest.tables.len() - 1,
+        children: rows - 1,
+    };
+    let table = &mut manifest.tables[at];
+    let import = format!("{}#delete-subtree", table.interface);
+    table.functions.push(super::Function {
+        name: "delete_subtree".into(),
+        relation: None,
+        import: import.clone(),
+        primitive: Primitive::Delete,
+        effect: "write".into(),
+        by: table.key.clone(),
+        sorted_by: Vec::new(),
+        reader: table.owner.clone(),
+    });
+    Ok((work, manifest, import, Root { at, edges, bounds }))
 }

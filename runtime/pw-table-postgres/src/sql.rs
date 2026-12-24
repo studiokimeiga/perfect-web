@@ -104,7 +104,7 @@ fn param(n: usize, kind: Kind) -> String {
 
 /// `(t."a", t."b") = ($1::bytea, $2::bigint)`, the parameters numbered from
 /// `first`, or one per field at `places`.
-fn equal(alias: &str, table: &TableShape, fields: &[usize], params: &[usize]) -> String {
+pub(crate) fn equal(alias: &str, table: &TableShape, fields: &[usize], params: &[usize]) -> String {
     let columns: Vec<String> = fields
         .iter()
         .map(|&f| format!("{alias}.{}", ident(&table.columns[f].name)))

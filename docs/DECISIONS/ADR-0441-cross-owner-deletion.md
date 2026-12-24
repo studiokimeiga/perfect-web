@@ -285,3 +285,28 @@ child-first insertion within a transaction. PostgreSQL requires
 serializable writers and uses [deferred composite foreign keys](https://www.postgresql.org/docs/18/sql-createtable.html)
 with no database cascades. Keep the existing table bounds. Refuse
 changes to a recorded lifetime table until migration can validate them.
+
+## Trusted single-root command (2026-12-23)
+
+Keep the server loader closed. Give the two trusted adapters an explicit
+entry point for one invocation with one integer argument. Before taking
+a turn, match the approved artifact, loaded imports, grant, key shape,
+bound uploads and actual adapter schema. Take the required work class
+once. The trusted caller supplies its current user and signed-in state.
+Do not admit a guest, a transition or an invocation needing a receipt key.
+
+Run the compiled predicate on the command's own transaction. Give the
+body only its principal and a private, owner-checked request for the
+selected key. The request records no writes. Require exactly one call
+for the authorized ID and a successful return before any discovery.
+This excludes additional effects and leaves the ordinary table gate
+closed to the subtree operation. Check root existence even if the
+predicate is permissive. A missing or foreign key reveals no children.
+
+Traverse only declared lifetime links through the staged indexes.
+The sum of table bounds caps the rows. A path cannot be longer than
+the acyclic table graph. On PostgreSQL, lock the keys in stable order
+and recheck membership before the first delete. Record each removal
+in the existing transaction log for reference checks, asset use,
+rollback and publication. An error drops the transaction. Server
+session fencing and recovery of command receipts remain separate work.

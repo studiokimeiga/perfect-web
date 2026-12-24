@@ -40,6 +40,7 @@
 //!   it acts for, from its first statement to its end.
 
 mod assets;
+mod subtree;
 pub use assets::{AssetInteraction, AssetPublisher, AssetReceiptMarker};
 mod migrate;
 pub mod platform;

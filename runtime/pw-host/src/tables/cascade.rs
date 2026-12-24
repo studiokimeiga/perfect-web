@@ -2,6 +2,10 @@
 //! entire primary key. The caller supplies the approved edges from one staged
 //! snapshot. This module grants no authority and performs no writes.
 
+#[cfg(feature = "engine")]
+pub use super::plan::Root;
+#[cfg(feature = "engine")]
+pub(crate) use super::plan::binding;
 pub use super::plan::{LifetimeIds, preview_work};
 use std::collections::BTreeSet;
 
@@ -22,10 +26,20 @@ pub struct Bounds {
 pub fn deletion_order<K: Ord + Clone, I: IntoIterator<Item = K>>(
     root: K,
     bounds: Bounds,
-    mut children: impl FnMut(&K) -> Result<I, String>,
+    children: impl FnMut(&K) -> Result<I, String>,
 ) -> Result<Vec<K>, String> {
+    walk(root, bounds, children, String::from)
+}
+
+// Preserve adapter errors, in particular PostgreSQL's serialization refusal.
+pub(super) fn walk<K: Ord + Clone, I: IntoIterator<Item = K>, E>(
+    root: K,
+    bounds: Bounds,
+    mut children: impl FnMut(&K) -> Result<I, E>,
+    failure: impl Fn(&'static str) -> E,
+) -> Result<Vec<K>, E> {
     if bounds.rows == 0 {
-        return Err("cascade row limit".into());
+        return Err(failure("cascade row limit"));
     }
     let mut seen = BTreeSet::from([root.clone()]);
     let mut pending = vec![(root, 0usize)];
@@ -33,16 +47,16 @@ pub fn deletion_order<K: Ord + Clone, I: IntoIterator<Item = K>>(
     while let Some((parent, depth)) = pending.pop() {
         for (i, child) in children(&parent)?.into_iter().enumerate() {
             if i >= bounds.children {
-                return Err("cascade child limit".into());
+                return Err(failure("cascade child limit"));
             }
             if depth >= bounds.depth {
-                return Err("cascade depth limit".into());
+                return Err(failure("cascade depth limit"));
             }
             if !seen.insert(child.clone()) {
-                return Err("repeated cascade key".into());
+                return Err(failure("repeated cascade key"));
             }
             if seen.len() > bounds.rows {
-                return Err("cascade row limit".into());
+                return Err(failure("cascade row limit"));
             }
             pending.push((child, depth + 1));
         }

@@ -2655,8 +2655,26 @@ mod cascade {
 
 mod lifetime {
     use super::*;
-    use pw_table_postgres::PgTables as Db;
+    use pw_table_postgres::{Command as Tx, PgTables as Db};
     include!("../../pw-table-memory/tests/support/lifetime.rs");
+
+    #[test]
+    fn lifetime_subtree_on_postgres() {
+        let Some(url) = common::database() else {
+            return;
+        };
+        let scratch = common::Scratch::new(&url, "lifetime_delete");
+        let program = lifetime_program();
+        let db = Db::open_for_lifetime_inserts(
+            &scratch.url,
+            scratch.schema(),
+            program.tables.clone(),
+            Options::default(),
+            None,
+        )
+        .assert_ok("admit");
+        subtree_contract(&program, &db);
+    }
 
     #[test]
     fn lifetime_writes_on_postgres() {

@@ -40,6 +40,7 @@ use pw_core::tables::{Primitive, Schema, Stored, TableJson, TablesJson};
 use serde_json::{Map, Value};
 
 mod assets;
+mod subtree;
 pub use assets::AssetPublisher;
 /// **What a command works on** (L7's G10): the host's, as
 /// `pw_host::tables::Manifest::work` answers it for a command.

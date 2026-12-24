@@ -904,6 +904,9 @@ pub mod engine {
     /// engine does, without depending on a second copy of the engine.
     pub use wasmtime::component::Val;
 
+    mod subtree;
+    pub use subtree::{AdmittedSubtree, Subtree};
+
     /// Strict table selector and row conversion, before an adapter reads them.
     pub mod table_selectors;
 

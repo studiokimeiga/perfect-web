@@ -87,6 +87,47 @@ command supply(id: Int) -> Int
     let inserted = Roots.insert(me, Root { author: id_of(me), id: id })
     id
 }
+
+predicate SignedIn
+    says "Sign in first."
+
+predicate OwnsRoot(id: Int)
+    says "Only its author can remove a post."
+{
+    match Roots.get(id_of(current_user()), id) {
+        Some(_) => true,
+        None => false,
+    }
+}
+
+fn erase(id: Int) -> () {
+    Roots.delete_subtree(current_user(), id)
+}
+
+command Remove(id: Int) -> Int
+    requires SignedIn, OwnsRoot(id)
+    transaction serializable
+{
+    let removed = erase(id)
+    id
+}
+
+command Twice(id: Int) -> Int
+    requires SignedIn, OwnsRoot(id)
+    transaction serializable
+{
+    let first = erase(id)
+    let second = erase(id)
+    id
+}
+
+command Redirect(id: Int) -> Int
+    requires SignedIn, OwnsRoot(id)
+    transaction serializable
+{
+    let removed = erase(id - 1)
+    id
+}
 "#,
         ),
     ];
@@ -236,4 +277,118 @@ fn contract(program: &Program, db: &Db) {
     );
     tx.commit().assert_ok("no extra row");
     assert!(read("roots", "lin", fourth).is_null());
+}
+
+fn invocation(
+    program: &Program,
+    db: &Db,
+    wire: &str,
+    command: &str,
+    caller: Caller,
+    signed_in: bool,
+    id: i64,
+) -> Result<(Tx, Vec<Val>), String> {
+    let c = program.component(command);
+    let request = pw_host::engine::Subtree {
+        approved: wire,
+        candidate: wire,
+        uploads: &program.uploads,
+        command: &pw_host::engine::Prepared::compile(&c.bytes).assert_ok("compile"),
+        contract: &c.contract,
+        granted: &c.granted(),
+        predicates: &program.predicates(),
+        limits: &pw_host::Limits::unbounded(),
+        caller: &caller,
+        signed_in,
+        id,
+    };
+    db.stage_subtree(&request).map_err(|e| format!("{e:?}"))
+}
+
+fn deletion_wire() -> String {
+    pw_core::build::build(&lifetime_units("parent, post"))
+        .assert_ok("compile deletion")
+        .tables_artifact()
+        .assert_ok("plan")
+}
+
+fn subtree_contract(program: &Program, db: &Db) {
+    let wire = deletion_wire();
+    let run = |name, caller, signed, id| invocation(program, db, &wire, name, caller, signed, id);
+    let remove = || run("Remove", as_user("ada"), true, -1);
+    let read = |table: &str, owner: &str, id: i64| {
+        db.read(
+            &format!("pw:tables/{table}#get"),
+            &[json!(owner), json!(id)],
+        )
+        .assert_ok("committed")
+    };
+    let unchanged = || {
+        assert_eq!(read("roots", "ada", -1), row("ada", -1));
+        assert_eq!(read("replies", "grace", -3), reply(-3, "ada", -1));
+        assert_eq!(read("extensions", "grace", -3), row("grace", -3));
+    };
+    assert!(
+        db.seed_once(&[
+            (ROOT, row("ada", -1)),
+            (ROOT, row("ada", -2)),
+            (REPLY, reply(-3, "ada", -1)),
+            (COPY, row("grace", -3)),
+            (REPLY, reply(-4, "ada", -2)),
+            (COPY, row("grace", -4)),
+        ])
+        .assert_ok("seed two trees")
+    );
+    let missing = run("Remove", as_user("ada"), true, -99).assert_err("missing");
+    let foreign = run("Remove", as_user("grace"), true, -1).assert_err("foreign");
+    assert!(missing.contains("denied the invocation"), "{missing}");
+    assert_eq!(missing, foreign);
+    must_refuse(run("Remove", as_user("ada"), false, -1), "signed-in user");
+    must_refuse(run("Remove", Caller::Nobody, true, -1), "signed-in user");
+    must_refuse(
+        run(
+            "Remove",
+            Caller::IdentityTransition {
+                previous_guest: "old".into(),
+                current: "ada".into(),
+            },
+            true,
+            -1,
+        ),
+        "signed-in user",
+    );
+    must_refuse(
+        run("Twice", as_user("ada"), true, -1),
+        "exactly one subtree request",
+    );
+    must_refuse(run("Redirect", as_user("ada"), true, -1), "authorized root");
+    unchanged();
+    let (tx, result) = remove().assert_ok("authorized root");
+    assert_eq!(result, [Val::S64(-1)]);
+    for (table, owner, id) in [
+        ("roots", "ada", -1),
+        ("replies", "grace", -3),
+        ("extensions", "grace", -3),
+    ] {
+        assert!(
+            tx.read(
+                &format!("pw:tables/{table}#get"),
+                &[json!(owner), json!(id)]
+            )
+            .assert_ok("staged")
+            .is_null()
+        );
+    }
+    drop(tx);
+    unchanged();
+    drop(remove().assert_ok("retry").0.prepare().assert_ok("prepare"));
+    unchanged();
+    remove().assert_ok("publish").0.commit().assert_ok("commit");
+    assert!(read("roots", "ada", -1).is_null());
+    assert!(read("replies", "grace", -3).is_null());
+    assert!(read("extensions", "grace", -3).is_null());
+    assert_eq!(read("roots", "ada", -2), row("ada", -2));
+    assert_eq!(read("replies", "grace", -4), reply(-4, "ada", -2));
+    assert_eq!(read("extensions", "grace", -4), row("grace", -4));
+    assert_eq!(remove().assert_err("already deleted"), missing);
 }

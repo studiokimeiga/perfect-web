@@ -47,6 +47,8 @@ use crate::{ComponentContract, Granted, ImportKind};
 /// [`Manifest::from_json`] checked it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Manifest {
+    #[serde(default)]
+    hash: Option<String>,
     tables: Vec<Table>,
     #[serde(skip)]
     uploads: Option<crate::assets::Manifest>,
