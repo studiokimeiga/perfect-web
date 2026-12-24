@@ -3495,3 +3495,13 @@ Protected feed and store data use the declared-table gate, accepted in part, the
 - Proposed amendment 2026-12-22 (L7 G2) applies initial rows once per
   database. Startup commits a trusted insert fixture and its completion
   record together under the memory writer turn or a PostgreSQL row lock.
+
+**2026-12-24 — a page read again in vain.**
+
+[ADR-0444](DECISIONS/ADR-0444-a-page-read-again-in-vain-waits.md):
+A page read again to recover, and told to again within ten seconds, waits:
+about a second, then twice the last, to a minute, half of it by chance. The
+first is still made at once. A host that answered every document with `reload`
+had been asked for 438 in three seconds by one page.
+- How many have been is in the page's history entry, and a page that waits
+  asks its host nothing more and can be left.

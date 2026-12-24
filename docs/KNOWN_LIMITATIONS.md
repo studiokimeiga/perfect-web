@@ -1075,6 +1075,9 @@ awaited in order. What remains:
   removed nodes and its version held. A change to the list itself, which
   reads the document, is refused and the page read again. (A patch alone that
   addresses nothing was ignored until 2026-12-24.)
+- **A page that waits to be read again does not say so** (ADR-0444). Where a
+  reload did not help, the next waits, up to a minute. Until then the page
+  looks as it did, and no change made elsewhere reaches it.
 - **A member read is computed for a page in two places only** (ADR-0169):
   text at the top of a page, from a query's value (ADR-0125), and a row of a
   loop over a query's list, from its item. Anywhere else it is a build

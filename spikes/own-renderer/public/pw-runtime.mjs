@@ -4859,6 +4859,45 @@ function refusedPress(part, el, verdict, e) {
   reloading = true;
   location.reload();
 }
+
+/**
+ * **This page read again, as it cannot go on** (ADR-0444): at once, unless
+ * the document before it was read again the same way less than ten seconds
+ * ago. A reload has then not helped, and each after it waits twice as long as
+ * the last, to a minute: half of it always, and half by chance, so that the
+ * pages of a host that fails do not all come back together.
+ */
+function recover() {
+  if (reloading) return;
+  reloading = true;
+  const times = timesInVain();
+  if (times === 0) recoverNow(times);
+  else setTimeout(recoverNow, (Math.min(60_000, 500 * 2 ** times) * (1 + Math.random())) / 2, times);
+}
+
+/** How many reloads before this page's did not help, one after another: the
+ * history entry's to hold, as the reload is of its page. */
+function timesInVain() {
+  const [at, before] = history.state?.again ?? [0, 0];
+  return Date.now() - at < 10_000 ? before + 1 : 0;
+}
+
+/** This page read again now, and that it was, kept for the next. */
+function recoverNow(times) {
+  if (life.signal.aborted) return;
+  // The next page is on its way, and ends this one, or is stopped.
+  if (navigating) {
+    setTimeout(recoverNow, 1000, times);
+    return;
+  }
+  try {
+    history.replaceState({ ...history.state, again: [Date.now(), times] }, "");
+  } catch {
+    // It is read again all the same, and counts from none.
+  }
+  showAgain();
+}
+
 /** When the latest press's handler started (ADR-0152): the next press's
  * starts after it, so presses run in the order they were made. */
 let lastPressStarted = Promise.resolve();
@@ -5715,10 +5754,7 @@ function applyFrame(frame) {
           // a fresh queue, as a `reload` recovery does.
           REPORT: window.__pw.refused = (window.__pw.refused ?? 0) + 1;
           REPORT: log.push(`refused ${op.op} on ${key}: the document disagrees; reloading`);
-          if (!reloading) {
-            reloading = true;
-            showAgain();
-          }
+          recover();
           return;
         }
         // A block a speculation renders too (ADR-0172): what the server
@@ -5759,10 +5795,7 @@ function applyFrame(frame) {
       // item 3). Applying later frames to this document would be exactly
       // "try anyway"; a fresh document comes with a fresh queue. Once, so a
       // second reload frame in the same batch does not queue a second one.
-      if (frame.recovery?.recovery === "reload" && !reloading) {
-        reloading = true;
-        showAgain();
-      }
+      if (frame.recovery?.recovery === "reload") recover();
       return;
 
     default:
@@ -5940,6 +5973,8 @@ async function subscribe() {
     try {
       if (transport === "stream") await streamOnce();
       else await pollOnce();
+      // A page to be read again has nothing more to hear (ADR-0444).
+      if (reloading) return;
       failures = 0;
     } catch {
       if (leaving || life.signal.aborted) return;
