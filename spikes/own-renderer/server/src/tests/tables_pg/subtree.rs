@@ -1592,3 +1592,99 @@ fn subtree_release_must_survive_a_deferred_rewrite_on_catalog_refresh() {
         ["1"]
     );
 }
+
+#[test]
+fn subtree_release_cannot_be_added_by_a_deferred_hook_to_an_unbound_adapter() {
+    let Some(url) = database() else { return };
+    let (_dir, build) = program();
+    let approval = approve(&build);
+    let approved = Schema::new(&url, "trusted");
+    let host = SubtreeHost::open(&build, &approval, &approved.database()).asserted("approved");
+    let fixture = Schema::new(&url, "fixture");
+    let deployment = artifacts(&build)
+        .asserted("snapshot")
+        .bind(&approval)
+        .asserted("bound");
+    let unbound = || {
+        pw_table_postgres::PgTables::open_for_lifetime_tables(
+            &url,
+            Some(&fixture.name),
+            deployment.manifest().asserted("plan"),
+            Default::default(),
+            None,
+        )
+    };
+    assert!(unbound().is_ok());
+    fixture
+        .sql(&format!(
+            "UPDATE pw_schema SET server_version = 100000;
+        CREATE FUNCTION adopt() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN UPDATE {}.pw_schema SET subtree_release = (SELECT subtree_release FROM {}.pw_schema)
+        WHERE applied = NEW.applied; RETURN NEW; END $$;
+        CREATE CONSTRAINT TRIGGER adopt AFTER INSERT ON pw_schema
+        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION adopt()",
+            fixture.name, approved.name
+        ))
+        .asserted("deferred adoption");
+    assert!(
+        matches!(unbound(), Err(pw_table_postgres::Error::Schema(e)) if e.contains("subtree release was not recorded"))
+    );
+    assert_eq!(fixture.count("pw_schema"), "1");
+    assert!(
+        matches!(SubtreeHost::open(&build, &approval, &fixture.database()),
+        Err(e) if e.contains("subtree release"))
+    );
+    drop(host);
+}
+
+#[test]
+fn subtree_release_rechecks_the_command_on_an_already_open_adapter() {
+    let Some(url) = database() else { return };
+    let (_dir, build) = program();
+    let schema = Schema::new(&url, "dispatch");
+    let host = SubtreeHost::open(&build, &approve(&build), &schema.database()).asserted("approved");
+    let mut files = artifacts(&build).asserted("other release");
+    files.build.push_str("-changed");
+    let approval = files.approve(COMMAND, EVENT);
+    let other = files.bind(&approval).asserted("independently approved");
+    host.tables
+        .seed_once(&[("pw:tables/roots#insert", json!({"author":"ada","id":-1}))])
+        .asserted("root");
+    host.server
+        .identity
+        .signed_in_for_test("owner", "ada", "Ada");
+    let actor = host
+        .server
+        .identity
+        .principals()
+        .command_actor("owner")
+        .asserted("owner");
+    let attempt = || {
+        other.execute(
+            &host.tables,
+            pw_table_postgres::SubtreeInvocation {
+                topology: &topology_for(GRANTS),
+                node: "dev-origin",
+                limits: &Server::invocation_limits(),
+                fence: host.fence(&actor).asserted("current session"),
+                interaction: "press",
+                id: -1,
+                retention_ms: INTERACTIONS_KEPT_MS,
+                now_ms: &|| u64::try_from(wall_millis()).asserted("clock"),
+            },
+        )
+    };
+    assert!(
+        matches!(attempt(), Err(pw_table_postgres::Error::Refused(e)) if e.contains("subtree release"))
+    );
+    assert_eq!(schema.count(r#""Roots""#), "1");
+    assert_eq!(schema.count("pw_interactions"), "0");
+    assert_eq!(
+        host.invoke(&topology_for(GRANTS), &actor, "press", -1),
+        Ok(-1)
+    );
+    assert!(
+        matches!(attempt(), Err(pw_table_postgres::Error::Refused(e)) if e.contains("subtree release"))
+    );
+    assert_eq!(schema.count("pw_outbox"), "1");
+}

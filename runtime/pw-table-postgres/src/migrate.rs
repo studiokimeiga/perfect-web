@@ -785,18 +785,18 @@ pub(crate) fn apply(
         conn.batch(counters, "SET CONSTRAINTS ALL IMMEDIATE")
             .map_err(database)?;
         // A deferred hook could have suppressed or rewritten the record.
-        if let Some(release) = target.release {
-            let sql = format!(
-                "SELECT hash, subtree_release FROM {}.pw_schema ORDER BY applied DESC LIMIT 1",
-                ident(&names.schema)
-            );
-            let rows = conn.query(counters, &sql, &[]).map_err(database)?;
-            if !rows.first().is_some_and(|r| {
-                r.get::<_, String>(0) == target.manifest.hash
-                    && r.get::<_, Option<String>>(1).as_deref() == Some(release)
-            }) {
-                return Err(Error::Schema("subtree release was not recorded".into()));
-            }
+        // An unbound adapter must also remain unbound, or a trusted
+        // reader could later join the schema while that adapter is live.
+        let sql = format!(
+            "SELECT hash, subtree_release FROM {}.pw_schema ORDER BY applied DESC LIMIT 1",
+            ident(&names.schema)
+        );
+        let rows = conn.query(counters, &sql, &[]).map_err(database)?;
+        if !rows.first().is_some_and(|r| {
+            r.get::<_, String>(0) == target.manifest.hash
+                && r.get::<_, Option<String>>(1).as_deref() == target.release
+        }) {
+            return Err(Error::Schema("subtree release was not recorded".into()));
         }
         crate::assets::verify(
             conn,

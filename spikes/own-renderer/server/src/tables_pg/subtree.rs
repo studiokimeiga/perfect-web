@@ -141,6 +141,10 @@ impl SubtreeHost {
         Ok(heard)
     }
 
+    pub(crate) fn fence(&self, actor: &CommandActor) -> Result<pw_table_postgres::Fence, String> {
+        session_fence(actor, &self.layer.kept)
+    }
+
     pub(crate) fn invoke(
         &self,
         topology: &Topology,
@@ -161,7 +165,7 @@ impl SubtreeHost {
     ) -> Result<i64, String> {
         Server::command_interaction("subtree", "interaction", Some(interaction))
             .map_err(|_| "invalid interaction".to_string())?;
-        let fence = session_fence(actor, &self.layer.kept)?;
+        let fence = self.fence(actor)?;
         let answer = self.deployment.execute(
             &self.tables,
             SubtreeInvocation {
