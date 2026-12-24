@@ -1902,7 +1902,7 @@ pub fn check(hirs: &[&Hir], unit: usize, ws: &Workspace, sigs: &Signatures) -> V
         found.extend(unambiguous_sources(hirs, unit, ws, t));
         found.extend(relations::check(hirs, unit, ws, sigs, t));
         found.extend(assets::check(hirs, unit, ws, sigs, t));
-        if let Err(error) = lifetime::check(hirs, unit, ws, sigs, t) {
+        if let Some(error) = lifetime::check(hirs, unit, ws, sigs, t) {
             found.push(error);
         }
         found.extend(distinct_imports(hirs, unit, t));
@@ -3748,13 +3748,17 @@ impl Schema {
         tables.sort_by(|a, b| a.name.cmp(&b.name));
         let hash = Schema::hash_of(&tables);
         Schema {
-            schema: if tables.iter().any(|t| t.lifetime.is_some()) {
-                LIFETIME_FORMAT
-            } else {
-                LOCK_FORMAT
-            },
+            schema: Self::format(&tables),
             hash,
             tables,
+        }
+    }
+
+    fn format(tables: &[TableSchema]) -> u32 {
+        if tables.iter().any(|t| t.lifetime.is_some()) {
+            LIFETIME_FORMAT
+        } else {
+            LOCK_FORMAT
         }
     }
 
@@ -3770,11 +3774,7 @@ impl Schema {
     pub fn read(text: &str) -> Result<Schema, String> {
         let lock: Schema =
             serde_json::from_str(text).map_err(|e| format!("not a schema lock: {e}"))?;
-        let format = if lock.tables.iter().any(|t| t.lifetime.is_some()) {
-            LIFETIME_FORMAT
-        } else {
-            LOCK_FORMAT
-        };
+        let format = Self::format(&lock.tables);
         if lock.schema != format {
             return Err(format!(
                 "a schema lock of format {}, and this compiler reads format {format}",

@@ -53,26 +53,28 @@ pub(super) fn check(
     ws: &Workspace,
     sigs: &Signatures,
     t: &Table,
-) -> Result<(), Diagnostic> {
+) -> Option<Diagnostic> {
     if !t.participates() {
-        return Ok(());
+        return None;
     }
-    let bad =
-        |span: &Span, why: &str| {
-            malformed(
-        format!("lifetime of `{}` {why}", t.name), span.clone(), vec![],
-        "use a bounded public owned table and an indexed full key in one serializable source".into()
-    )
-        };
+    let bad = |span: &Span, why: &str| {
+        malformed(
+            format!("lifetime of `{}` {why}", t.name),
+            span.clone(),
+            vec![],
+            "use a bounded public owned table and an indexed full key in one serializable source"
+                .into(),
+        )
+    };
     if !t.public || t.owner.is_none() || t.bounded.as_ref().is_none_or(|b| b.value == 0) {
-        return Err(bad(&t.span, "requires a bounded public owned table"));
+        return Some(bad(&t.span, "requires a bounded public owned table"));
     }
     let source = source_of(hirs, &t.name);
     if !crate::check::source_clauses(hirs)
         .iter()
         .any(|s| Some(&s.name) == source.as_ref() && s.transactions == "serializable")
     {
-        return Err(bad(&t.span, "requires a serializable source"));
+        return Some(bad(&t.span, "requires a serializable source"));
     }
     // The source names both modules. Requiring them to import one another
     // would force an import cycle even for a single edge.
@@ -88,26 +90,24 @@ pub(super) fn check(
                 .and_then(|(_, child)| child.parent.as_ref())
                 .is_none_or(|p| p.value.table != t.name)
             {
-                return Err(bad(
+                return Some(bad(
                     &children.span,
                     "requires a matching child declaration in the same source",
                 ));
             }
         }
     }
-    let Some(link) = &t.parent else {
-        return Ok(());
-    };
+    let link = t.parent.as_ref()?;
     let fail = |why| bad(&link.span, why);
     let Some((other_unit, other)) = tables.get(&link.value.table) else {
-        return Err(fail("names no parent in the same source"));
+        return Some(fail("names no parent in the same source"));
     };
     if other
         .dependents
         .as_ref()
         .is_none_or(|d| !d.value.contains(&t.name))
     {
-        return Err(fail("is not accepted by the parent"));
+        return Some(fail("is not accepted by the parent"));
     }
     let field = |u: usize, table: &Table, name: &str| {
         let row = table.row.as_ref()?;
@@ -130,18 +130,18 @@ pub(super) fn check(
                 (Some(a), Some(b)) if a.same_as(b))
             })
     }) {
-        return Err(fail("must match the full parent key in order and type"));
+        return Some(fail("must match the full parent key in order and type"));
     }
     if t.key.as_ref().is_none_or(|k| k.value != *fields)
         && !t.indexes.iter().any(|i| i.value.fields == *fields)
     {
-        return Err(fail("requires a reverse index on the complete parent key"));
+        return Some(fail("requires a reverse index on the complete parent key"));
     }
     let mut seen = BTreeSet::new();
     let mut next = Some(t);
     while let Some(table) = next {
         if !seen.insert(&table.name) {
-            return Err(fail("requires an acyclic chain of mandatory parents"));
+            return Some(fail("requires an acyclic chain of mandatory parents"));
         }
         next = table
             .parent
@@ -149,7 +149,7 @@ pub(super) fn check(
             .and_then(|p| tables.get(&p.value.table))
             .map(|(_, t)| t);
     }
-    Ok(())
+    None
 }
 
 /// The schema holds the exact edges. A command names its one root and the
@@ -158,6 +158,8 @@ pub(super) fn check(
 pub struct CascadePlan {
     pub component: String,
     pub abi_schema: String,
+    pub export: crate::contract::ComponentExport,
+    pub imports: Vec<String>,
     pub root: String,
     pub writes: Vec<String>,
     pub rows: u64,
@@ -204,14 +206,13 @@ pub(crate) fn plans(
         let [export] = contract.exports.as_slice() else {
             return Err(format!("{id} needs one export"));
         };
+        let e = export.component.as_ref().ok_or("missing command export")?;
         if export.kind != "command"
-            || export.component.as_ref().is_none_or(|e| {
-                e.invoked_by.is_some()
-                    || !e.authorization.iter().any(|a| {
-                        a.predicate == "SignedIn" && a.arguments.is_empty() && a.component.is_none()
-                    })
-                    || !e.authorization.iter().any(|a| a.component.is_some())
+            || e.invoked_by.is_some()
+            || !e.authorization.iter().any(|a| {
+                a.predicate == "SignedIn" && a.arguments.is_empty() && a.component.is_none()
             })
+            || !e.authorization.iter().any(|a| a.component.is_some())
         {
             return Err(format!(
                 "{id} needs a signed-in command with a compiled predicate"
@@ -233,6 +234,8 @@ pub(crate) fn plans(
         plans.push(CascadePlan {
             component: id.clone(),
             abi_schema: contract.abi_schema.clone(),
+            export: e.clone(),
+            imports: imports.clone(),
             root: root.into(),
             writes: writes.into_iter().collect(),
             rows,

@@ -25,6 +25,8 @@ pub(super) struct Lifetime {
 struct Plan {
     component: String,
     abi_schema: String,
+    export: crate::ComponentExport,
+    imports: Vec<String>,
     root: String,
     writes: Vec<String>,
     rows: u64,
@@ -197,7 +199,8 @@ pub fn preview_work(
     if contract.abi_schema != plan.abi_schema
         || export.kind != "command"
         || export.component.as_ref().is_none_or(|e| {
-            e.invoked_by.is_some()
+            e != &plan.export
+                || e.invoked_by.is_some()
                 || !e.authorization.iter().any(|a| {
                     a.predicate == "SignedIn" && a.component.is_none() && a.arguments.is_empty()
                 })
@@ -227,9 +230,16 @@ pub fn preview_work(
         .imports
         .iter()
         .filter(|i| i.interface.starts_with("pw:tables/"));
-    if table_imports.next().is_none_or(|i| {
-        i.key() != key || i.kind != ImportKind::HostCapability || !required.contains(&i.capability)
-    }) || table_imports.next().is_some()
+    let listed = plan.imports.iter().collect::<BTreeSet<_>>();
+    if listed.len() != plan.imports.len()
+        || actual.len() != listed.len()
+        || actual.iter().collect::<BTreeSet<_>>() != listed
+        || table_imports.next().is_none_or(|i| {
+            i.key() != key
+                || i.kind != ImportKind::HostCapability
+                || !required.contains(&i.capability)
+        })
+        || table_imports.next().is_some()
         || !actual
             .iter()
             .filter(|s| s.starts_with("pw:tables/"))

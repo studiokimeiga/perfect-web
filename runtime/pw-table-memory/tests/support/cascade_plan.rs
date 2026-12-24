@@ -3,7 +3,9 @@
 use super::*;
 
 const FILES: &[(&str, &str)] = &[
-    ("Image.pw", r#"module Image
+    (
+        "Image.pw",
+        r#"module Image
 upload Image
     route "/uploads/image"
     serves "/images"
@@ -11,8 +13,11 @@ upload Image
     types png, jpeg
     max_width 4096
     max_height 4096
-"#),
-    ("Roots.pw", r#"module Roots
+"#,
+    ),
+    (
+        "Roots.pw",
+        r#"module Roots
 import capability.{ UserId }
 type Root = Root { author: UserId, id: Int }
 public table Roots
@@ -21,8 +26,11 @@ public table Roots
     bounded 1
     owned by author
     dependents Replies
-"#),
-    ("Replies.pw", r#"module Replies
+"#,
+    ),
+    (
+        "Replies.pw",
+        r#"module Replies
 import capability.{ UserId }
 type Reply = Reply { author: UserId, id: Int, parent: UserId, post: Int }
 public table Replies
@@ -33,8 +41,11 @@ public table Replies
     owned by author
     lifetime parent, post in Roots
     dependents Photos
-"#),
-    ("Photos.pw", r#"module Photos
+"#,
+    ),
+    (
+        "Photos.pw",
+        r#"module Photos
 import capability.{ UserId }
 import Image
 type Photo = Photo { author: UserId, id: Int, image: Option<Image.Ref> }
@@ -45,8 +56,11 @@ public table Photos
     owned by author
     asset image from Image
     lifetime author, id in Replies
-"#),
-    ("FeedData.pw", r#"module FeedData
+"#,
+    ),
+    (
+        "FeedData.pw",
+        r#"module FeedData
 import Roots
 import Replies
 import Photos
@@ -57,8 +71,11 @@ source FeedData
     reads strong
     changes none
     sets one_call
-"#),
-    ("app.pw", r#"module owned.app
+"#,
+    ),
+    (
+        "app.pw",
+        r#"module owned.app
 import Roots
 import context.{ current_user }
 import capability.{ id_of }
@@ -86,14 +103,96 @@ command Remove(id: Int) -> Int
     let removed = erase(id)
     id
 }
-"#),
+"#,
+    ),
 ];
 
 fn compile(from: &str, to: &str) -> Result<pw_core::build::Build, String> {
     assert!(FILES.iter().any(|(_, text)| text.contains(from)));
-    pw_core::build::build(&units_of(FILES.iter().map(|(name, text)| {
-        (name.to_string(), text.replace(from, to))
-    }).collect()))
+    pw_core::build::build(&units_of(
+        FILES
+            .iter()
+            .map(|(name, text)| (name.to_string(), text.replace(from, to)))
+            .collect(),
+    ))
+}
+
+fn remove_command(build: &pw_core::build::Build) -> Component {
+    let contracts = pw_host::ComponentContract::from_json(
+        &serde_json::to_string(&build.contracts).expect("contracts"),
+    )
+    .assert_ok("read contracts");
+    let contract = contracts
+        .into_iter()
+        .find(|c| c.component_id == "owned.app.Remove")
+        .assert_ok("Remove component");
+    let (_, Built::Component { compiled, .. }) = build
+        .components
+        .iter()
+        .find(|(name, _)| *name == contract.component_id)
+        .assert_ok("artifact")
+    else {
+        panic!("no component")
+    };
+    let bytes = compiled.component.bytes.clone();
+    let imports = pw_host::engine::imports_of(&bytes).assert_ok("Remove component");
+    Component {
+        bytes,
+        contract,
+        imports,
+    }
+}
+
+#[test]
+fn compiled_cascade_without_indirect_asset_needs_only_tables() {
+    let files = FILES
+        .iter()
+        .map(|(name, text)| {
+            (
+                name.to_string(),
+                text.replace(", image: Option<Image.Ref>", "")
+                    .replace("    asset image from Image\n", ""),
+            )
+        })
+        .collect();
+    let build = pw_core::build::build(&units_of(files)).assert_ok("non-asset fixture");
+    assert!(build.refusals().is_empty());
+    assert_eq!(build.uploads.len(), 1);
+    let wire = build.tables_artifact().assert_ok("emit plan");
+    let uploads = serde_json::to_string(&build.uploads).expect("serialize");
+    let c = remove_command(&build);
+    assert_eq!(
+        pw_host::tables::cascade::preview_work(
+            &wire,
+            &wire,
+            &uploads,
+            &c.contract,
+            &c.granted(),
+            &c.imports
+        ),
+        Ok(Work::Tables)
+    );
+}
+
+#[test]
+fn compiled_cascade_schema_needs_review_when_bound_changes() {
+    use pw_core::tables::Schema;
+    let build = compile("Roots", "Roots").assert_ok("two-hop fixture");
+    let lock = Schema::read(&build.schema.written()).assert_ok("read lifetime schema");
+    assert_eq!(lock, build.schema);
+    let mut downgraded = lock.clone();
+    downgraded.schema = 1;
+    refused(Schema::read(&downgraded.written()), "format");
+    let changed = units_of(
+        FILES
+            .iter()
+            .map(|(name, text)| (name.to_string(), text.replace("bounded 1", "bounded 2")))
+            .collect(),
+    );
+    refused(
+        pw_core::build::build_with(&changed, Some(&lock)),
+        "changing lifetime table",
+    );
 }
 
 #[test]
@@ -101,67 +200,159 @@ fn compiled_cascade_plan() {
     let build = compile("Roots", "Roots").assert_ok("two-hop fixture");
     assert!(build.refusals().is_empty(), "{:?}", build.refusals());
     assert_eq!(build.schema.schema, 2);
-    let plan = &build.cascades[0];
     assert_eq!(build.cascades.len(), 1);
+    let plan = &build.cascades[0];
     assert_eq!(plan.root, "Roots");
     assert_eq!(plan.rows, 3);
     assert_eq!(plan.writes, ["Photos", "Replies", "Roots"]);
-    let wire = build.tables_artifact().unwrap();
+    let wire = build.tables_artifact().assert_ok("emit plan");
     let uploads = serde_json::to_string(&build.uploads).unwrap();
     for table in &build.tables.tables {
         assert!(table.functions.iter().all(|f| !f.primitive.writes() || f.primitive == pw_core::tables::Primitive::Insert));
     }
     assert!(pw_host::tables::Manifest::from_json(&wire).is_err());
-    refused(MemoryTables::new_with_uploads(build.tables.clone(), &uploads), "lifetime");
-    let contracts = pw_host::ComponentContract::from_json(&serde_json::to_string(&build.contracts).unwrap()).unwrap();
-    let contract = contracts.into_iter().find(|c| c.component_id=="owned.app.Remove").unwrap();
-    let (_, Built::Component {compiled,..}) = build.components.iter().find(|(name,_)| *name==contract.component_id).unwrap() else {panic!("no component")};
-    let bytes=compiled.component.bytes.clone();
-    let imports=pw_host::engine::imports_of(&bytes).unwrap();
-    let c = Component {bytes, contract, imports};
-    assert!(c.imports.iter().any(|i| i=="pw:tables/roots#delete-subtree"));
-    assert!(!c.imports.iter().any(|i| i.contains("photos") || i.contains("replies")));
-    let grants=c.granted();
+    refused(
+        MemoryTables::new_with_uploads(build.tables.clone(), &uploads),
+        "lifetime",
+    );
+    let c = remove_command(&build);
+    assert!(
+        c.imports
+            .iter()
+            .any(|i| i == "pw:tables/roots#delete-subtree")
+    );
+    assert!(
+        !c.imports
+            .iter()
+            .any(|i| i.contains("photos") || i.contains("replies"))
+    );
+    let grants = c.granted();
     assert!(grants.handle("database.write<Photos>").is_none());
-    let work=|approved: &str, candidate: &str, contract: &pw_host::ComponentContract, actual: &[String]| {
-        pw_host::tables::cascade::preview_work(approved,candidate,&uploads,contract,&grants,actual)
+    let work = |approved: &str,
+                candidate: &str,
+                contract: &pw_host::ComponentContract,
+                actual: &[String]| {
+        pw_host::tables::cascade::preview_work(
+            approved, candidate, &uploads, contract, &grants, actual,
+        )
     };
-    assert_eq!(work(&wire,&wire,&c.contract,&c.imports),Ok(Work::Uploads));
-    refused(work(&wire,&wire,&c.contract,&[]),"incorrect cascade imports");
-    refused(pw_host::tables::cascade::preview_work(&wire,&wire,&uploads,&c.contract,&pw_host::Granted::default(),&c.imports),"incorrect cascade grants");
-    let mut altered=c.contract.clone();
-    altered.required_capabilities.retain(|c| c.name()!="database.cascade<Roots>");
-    refused(work(&wire,&wire,&altered,&c.imports),"incorrect cascade grants");
+    assert_eq!(
+        work(&wire, &wire, &c.contract, &c.imports),
+        Ok(Work::Uploads)
+    );
+    refused(
+        work(&wire, &wire, &c.contract, &[]),
+        "incorrect cascade imports",
+    );
+    refused(
+        pw_host::tables::cascade::preview_work(
+            &wire,
+            &wire,
+            &uploads,
+            &c.contract,
+            &pw_host::Granted::default(),
+            &c.imports,
+        ),
+        "incorrect cascade grants",
+    );
+    let mut altered = c.contract.clone();
+    altered
+        .required_capabilities
+        .retain(|c| c.name() != "database.cascade<Roots>");
+    refused(
+        work(&wire, &wire, &altered, &c.imports),
+        "incorrect cascade grants",
+    );
+    // The ABI label alone cannot vouch for a predicate binding.
+    let mut wrong = c.contract.clone();
+    let export = wrong.exports[0].component.as_mut().assert_ok("command");
+    let check = export
+        .authorization
+        .iter_mut()
+        .find(|a| a.component.is_some())
+        .assert_ok("compiled predicate");
+    check.arguments = vec![99];
+    refused(
+        work(&wire, &wire, &wrong, &c.imports),
+        "wrong cascade command or authorization",
+    );
     for (pointer, replacement, reason) in [
-        ("/commands/0/writes",json!(["Replies","Roots"]),"incorrect cascade write set"),
-        ("/commands/0/writes",json!(["Other","Photos","Replies","Roots"]),"incorrect cascade write set"),
-        ("/commands/0/rows",json!(2),"incorrect cascade write set"),
-        ("/commands/0/root",json!("Replies"),"invalid cascade root"),
-        ("/manifest/tables/1/lifetime/dependents",json!([]),"endpoints disagree"),
-        ("/manifest/tables/1/lifetime/parent/fields",json!(["parent"]),"invalid indexed lifetime key"),
-        ("/manifest/tables/1/source",json!("Other"),"multiple sources"),
-        ("/format",json!(3),"unknown cascade format"),
+        (
+            "/commands/0/writes",
+            json!(["Replies", "Roots"]),
+            "incorrect cascade write set",
+        ),
+        (
+            "/commands/0/writes",
+            json!(["Other", "Photos", "Replies", "Roots"]),
+            "incorrect cascade write set",
+        ),
+        ("/commands/0/rows", json!(2), "incorrect cascade write set"),
+        ("/commands/0/root", json!("Replies"), "invalid cascade root"),
+        (
+            "/manifest/tables/1/lifetime/dependents",
+            json!([]),
+            "endpoints disagree",
+        ),
+        (
+            "/manifest/tables/1/lifetime/parent/fields",
+            json!(["parent"]),
+            "invalid indexed lifetime key",
+        ),
+        (
+            "/manifest/tables/1/source",
+            json!("Other"),
+            "multiple sources",
+        ),
+        ("/format", json!(3), "unknown cascade format"),
     ] {
-        let mut changed:serde_json::Value=serde_json::from_str(&wire).unwrap();
-        *changed.pointer_mut(pointer).unwrap()=replacement;
-        let changed=changed.to_string();
-        refused(work(&wire,&changed,&c.contract,&c.imports),"unapproved cascade artifact");
-        refused(work(&changed,&changed,&c.contract,&c.imports),reason);
+        let mut changed: serde_json::Value = serde_json::from_str(&wire).unwrap();
+        *changed.pointer_mut(pointer).unwrap() = replacement;
+        let changed = changed.to_string();
+        refused(
+            work(&wire, &changed, &c.contract, &c.imports),
+            "unapproved cascade artifact",
+        );
+        refused(work(&changed, &changed, &c.contract, &c.imports), reason);
     }
 }
 
 #[test]
 fn compiled_cascade_rejects_incomplete_or_unsafe_declarations() {
     for (from, to, why) in [
-        ("lifetime parent, post", "lifetime parent", "full parent key"),
-        ("lifetime parent, post", "lifetime post, parent", "full parent key"),
+        (
+            "lifetime parent, post",
+            "lifetime parent",
+            "full parent key",
+        ),
+        (
+            "lifetime parent, post",
+            "lifetime post, parent",
+            "full parent key",
+        ),
         ("index by_parent on parent, post", "", "reverse index"),
         ("dependents Replies", "", "not accepted by the parent"),
-        ("lifetime author, id in Replies", "", "matching child declaration"),
-        ("transactions serializable", "transactions snapshot", "serializable source"),
-        ("public table Photos", "table Photos", "bounded public owned table"),
+        (
+            "lifetime author, id in Replies",
+            "",
+            "matching child declaration",
+        ),
+        (
+            "transactions serializable",
+            "transactions snapshot",
+            "serializable source",
+        ),
+        (
+            "public table Photos",
+            "table Photos",
+            "bounded public owned table",
+        ),
         ("Roots.delete_subtree", "Roots.delete", "delete"),
-        ("requires SignedIn, OwnsRoot(id)", "requires OwnsRoot(id)", "signed-in command"),
+        (
+            "requires SignedIn, OwnsRoot(id)",
+            "requires OwnsRoot(id)",
+            "signed-in command",
+        ),
     ] {
         refused(compile(from, to), why);
     }

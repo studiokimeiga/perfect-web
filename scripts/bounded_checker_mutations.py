@@ -65,12 +65,12 @@ MUTANTS = [
     (
         "`set` is no clause",
         GRAMMAR,
-        "    \"set\",\n",
-        "",
+        "    \"sets\",\n    \"set\",\n",
+        "    \"sets\",\n",
     ),
     ('`set` and `sets` head a clause wherever they are written', GRAMMAR,
-     'const NAMED_HEADS: &[&str] = &[\n    "layout", "set", "sets", "row",',
-     'const NAMED_HEADS: &[&str] = &[\n    "layout", "row",'),
+     'const NAMED_HEADS: &[&str] = &[\n    "layout",\n    "set",\n    "sets",\n    "row",',
+     'const NAMED_HEADS: &[&str] = &[\n    "layout",\n    "row",'),
     (
         "`sets` takes any value",
         POLICY,
