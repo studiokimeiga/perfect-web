@@ -107,7 +107,7 @@ pub(crate) struct IndexShape {
 /// `target`, or nothing where it is an `Option`.
 #[derive(Debug, Clone)]
 pub(crate) struct ReferenceShape {
-    pub field: usize,
+    pub fields: Vec<usize>,
     pub target: usize,
 }
 
@@ -286,9 +286,6 @@ pub(crate) fn shape_of_with_assets(
     manifest: &TablesJson,
     assets_bound: bool,
 ) -> Result<Shape, Error> {
-    if manifest.tables.iter().any(|t| t.schema.lifetime.is_some()) {
-        return Err(Error::Schema("lifetime writes are not enabled".into()));
-    }
     if manifest
         .tables
         .iter()
@@ -415,7 +412,29 @@ pub(crate) fn shape_of_with_assets(
                 )));
             }
             references.push(ReferenceShape {
-                field: at_field(&reference.field)?,
+                fields: vec![at_field(&reference.field)?],
+                target,
+            });
+        }
+        // The host validates the typed, bilateral declaration on open.
+        // Recorded schemas also pass through here to reconstruct their DDL.
+        if let Some(parent) = table
+            .schema
+            .lifetime
+            .as_ref()
+            .and_then(|l| l.parent.as_ref())
+        {
+            let target = place(&parent.table)
+                .ok_or_else(|| Error::Schema("missing lifetime parent".into()))?;
+            if parent.fields.len() != 2 || manifest.tables[target].schema.key.len() != 2 {
+                return Err(Error::Schema("invalid lifetime key".into()));
+            }
+            references.push(ReferenceShape {
+                fields: parent
+                    .fields
+                    .iter()
+                    .map(|f| at_field(f))
+                    .collect::<Result<_, _>>()?,
                 target,
             });
         }

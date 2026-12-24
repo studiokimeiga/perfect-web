@@ -259,3 +259,90 @@ pub fn preview_work(
     }
     Ok(manifest.work(actual.iter().map(String::as_str)))
 }
+
+impl Manifest {
+    /// Trusted adapters only. The server's ordinary loader still refuses
+    /// format 2. This checks storage constraints, never a cascade grant.
+    pub fn for_lifetime_inserts(text: &str) -> Result<Self, String> {
+        let manifest: Manifest =
+            serde_json::from_str(text).map_err(|e| format!("tables.json: {e}"))?;
+        manifest.whole()?;
+        graph(&manifest)?;
+        for table in manifest.tables.iter().filter(|t| t.lifetime.is_some()) {
+            if table.key.len() != 2
+                || !table.fields.iter().any(|f| {
+                    f.name == table.key[1] && matches!(f.stored, super::Stored::Int { .. })
+                })
+            {
+                return Err("lifetime inserts require an owner and integer key".into());
+            }
+        }
+        Ok(manifest)
+    }
+
+    /// Reservations are local to a single writer. Ordinary programs retain
+    /// no issued numbers in the command.
+    pub fn lifetime_ids(&self) -> Option<LifetimeIds> {
+        self.tables
+            .iter()
+            .any(|t| t.lifetime.is_some())
+            .then(LifetimeIds::default)
+    }
+}
+
+/// The allocator spends a positive ID outside the transaction. This set
+/// permits one use inside the transaction that obtained it. A seed instead
+/// records its negative IDs here until the one-time marker is published.
+#[derive(Default)]
+pub struct LifetimeIds {
+    ids: BTreeSet<i64>,
+    seed: bool,
+}
+
+impl LifetimeIds {
+    pub fn begin_seed(&mut self) {
+        self.seed = true;
+    }
+
+    pub fn issued(&mut self, id: i64) {
+        self.ids.insert(id);
+    }
+
+    /// Called under the adapter's command lock, before any change. A failed
+    /// check aborts the command. Composite parent keys are checked at prepare.
+    pub fn claim(
+        &mut self,
+        manifest: &Manifest,
+        name: &str,
+        args: &[serde_json::Value],
+    ) -> Result<(), String> {
+        let table = manifest
+            .tables
+            .iter()
+            .find(|t| t.name == name)
+            .ok_or("unknown lifetime table")?;
+        let Some(life) = &table.lifetime else {
+            return Ok(());
+        };
+        let [row] = args else {
+            return Err("lifetime insert expects one row".into());
+        };
+        let id = row
+            .get(&table.key[1])
+            .and_then(serde_json::Value::as_i64)
+            .ok_or("lifetime insert requires an integer ID")?;
+        // An extension has no independent identity. Its entire key must
+        // exist on the parent and neither table allows a replacement.
+        if life.parent.as_ref().is_some_and(|p| p.fields == table.key) {
+            return Ok(());
+        }
+        if self.seed {
+            if id >= 0 || !self.ids.insert(id) {
+                return Err("seed requires a distinct negative lifetime ID".into());
+            }
+        } else if id <= 0 || !self.ids.remove(&id) {
+            return Err("insert requires a fresh lifetime ID from this command".into());
+        }
+        Ok(())
+    }
+}

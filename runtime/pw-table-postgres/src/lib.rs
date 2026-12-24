@@ -347,7 +347,23 @@ impl PgTables {
         manifest: TablesJson,
         options: Options,
     ) -> Result<PgTables, Error> {
-        Self::make(url, schema, manifest, options, None)
+        Self::make(url, schema, manifest, options, None, false)
+    }
+
+    /// Explicit trusted writer entry for ADR-0441. No subtree callback.
+    pub fn open_for_lifetime_inserts(
+        url: &str,
+        schema: Option<&str>,
+        manifest: TablesJson,
+        options: Options,
+        uploads: Option<Uploads>,
+    ) -> Result<Self, Error> {
+        if options.isolation != Isolation::Serializable {
+            return Err(Error::Schema(
+                "lifetime inserts require serializable isolation".into(),
+            ));
+        }
+        Self::make(url, schema, manifest, options, uploads, true)
     }
 
     fn make(
@@ -356,6 +372,7 @@ impl PgTables {
         manifest: TablesJson,
         options: Options,
         uploads: Option<Uploads>,
+        lifetime_inserts: bool,
     ) -> Result<Self, Error> {
         let built = Schema::of(manifest.tables.iter().map(|t| t.schema.clone()).collect());
         if manifest.hash != built.hash || manifest.migration.to != built.hash {
@@ -376,7 +393,12 @@ impl PgTables {
         }
         let text = serde_json::to_string(&manifest)
             .map_err(|error| Error::Schema(format!("tables.json: {error}")))?;
-        let mut host = pw_host::tables::Manifest::from_json(&text).map_err(Error::Schema)?;
+        let mut host = if lifetime_inserts {
+            pw_host::tables::Manifest::for_lifetime_inserts(&text)
+        } else {
+            pw_host::tables::Manifest::from_json(&text)
+        }
+        .map_err(Error::Schema)?;
         // A manifest that declares no upload binds none (L5a's review,
         // 2026-11-16: an empty one enrolled a namespace for good, so every
         // later open that bound no uploads was refused).
@@ -478,9 +500,8 @@ impl PgTables {
         let mut foreign = BTreeMap::new();
         for table in &shape.tables {
             for reference in &table.references {
-                let field = &table.columns[reference.field].name;
                 foreign.insert(
-                    sql::object_name(&table.name, &format!("{field}__fkey")),
+                    sql::reference_name(table, reference),
                     (
                         table.name.clone(),
                         shape.tables[reference.target].name.clone(),
@@ -686,6 +707,7 @@ impl PgTables {
                 id,
                 lifetime,
                 assets: assets::Transaction::default(),
+                lifetime_ids: self.inner.host.lifetime_ids(),
                 lease: Some(place),
                 begun: false,
                 prepared: false,
@@ -720,6 +742,14 @@ impl PgTables {
             // entire transaction, including the check, on that refusal.
             if command.seed_marker(&self.inner.platform.lock_seed)? {
                 return Ok(false);
+            }
+            if let Some(ids) = &mut command
+                .state
+                .lock()
+                .map_err(|_| Error::StoragePoisoned)?
+                .lifetime_ids
+            {
+                ids.begin_seed();
             }
             for (import, row) in rows {
                 command.write(import, std::slice::from_ref(row))?;
@@ -905,6 +935,7 @@ struct Turns {
 
 /// The open command's state, shared with its host functions.
 struct Open {
+    lifetime_ids: Option<pw_host::tables::cascade::LifetimeIds>,
     lifetime: Option<i64>,
     assets: assets::Transaction,
     id: u64,
@@ -1056,8 +1087,13 @@ impl Inner {
             return Err(error.clone());
         }
         let result = self.reserve_id();
-        if let Err(error) = &result {
-            open.failed = Some(error.clone());
+        match &result {
+            Ok(id) => {
+                if let Some(ids) = &mut open.lifetime_ids {
+                    ids.issued(*id);
+                }
+            }
+            Err(error) => open.failed = Some(error.clone()),
         }
         result
     }
@@ -1112,6 +1148,14 @@ impl Inner {
             .statements
             .get(import)
             .ok_or_else(|| Error::Input(format!("undeclared table operation {import}")))?;
+        if function.primitive == Primitive::Insert
+            && let Some(ids) = &mut open.lifetime_ids
+            && let Err(why) = ids.claim(&self.host, &table.name, args)
+        {
+            let error = Error::Input(why);
+            open.failed.get_or_insert_with(|| error.clone());
+            return Err(error);
+        }
         // Everything a write is given is held before the database sees it.
         let (params, written): Bound = match function.primitive {
             Primitive::Insert | Primitive::Put => {

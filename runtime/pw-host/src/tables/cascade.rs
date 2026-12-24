@@ -2,7 +2,7 @@
 //! entire primary key. The caller supplies the approved edges from one staged
 //! snapshot. This module grants no authority and performs no writes.
 
-pub use super::plan::preview_work;
+pub use super::plan::{LifetimeIds, preview_work};
 use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug)]

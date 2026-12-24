@@ -2652,3 +2652,43 @@ mod cascade {
         );
     }
 }
+
+mod lifetime {
+    use super::*;
+    use pw_table_postgres::PgTables as Db;
+    include!("../../pw-table-memory/tests/support/lifetime.rs");
+
+    #[test]
+    fn lifetime_writes_on_postgres() {
+        let Some(url) = common::database() else {
+            return;
+        };
+        let s = common::Scratch::new(&url, "lifetime");
+        assert!(Db::open(&s.url, s.schema(), tables()).is_err());
+        let open =
+            |options| Db::open_for_lifetime_inserts(&s.url, s.schema(), tables(), options, None);
+        let weak = Options {
+            isolation: pw_table_postgres::Isolation::ConnectionDefault,
+            ..Options::default()
+        };
+        assert!(format!("{:?}", open(weak).assert_err("weak isolation")).contains("serializable"));
+        let db = open(Options::default()).assert_ok("admit lifetime inserts");
+        contract(&db);
+        drop(db);
+        let reopened = open(Options::default()).assert_ok("reopen");
+        assert!(
+            !reopened
+                .seed_once(&[(ROOT, row("ada", -1))])
+                .assert_ok("seed marker")
+        );
+        assert_eq!(
+            reopened
+                .read("pw:tables/extensions#get", &[json!("grace"), json!(-2)])
+                .assert_ok("durable extension"),
+            row("grace", -2)
+        );
+        let mut tx = reopened.begin().assert_ok("attempt to rebind an issued ID");
+        assert!(tx.write(ROOT, &[row("other", 2)]).is_err());
+        assert!(tx.commit().is_err());
+    }
+}

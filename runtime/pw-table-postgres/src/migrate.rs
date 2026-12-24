@@ -454,6 +454,11 @@ pub(crate) fn changes(
             continue;
         };
         let table = &was.name;
+        if (was.lifetime.is_some() || now.lifetime.is_some()) && was != now {
+            return Err(Error::Migration(format!(
+                "changing lifetime table `{table}` requires validation of existing rows"
+            )));
+        }
         if was.source != now.source {
             refused.push(format!(
                 "`{table}` is recorded in another source: its rows would stay in the other database"

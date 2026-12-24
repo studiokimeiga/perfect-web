@@ -258,3 +258,27 @@ For now the host can check the plan and predict the lock before opening
 a transaction. This returns no execution permission. Keep the ordinary
 loader and both adapters closed to these declarations until the writers
 can enforce them. Keep format 1 unchanged for programs without lifetimes.
+
+## Trusted adapter inserts (2026-12-23)
+
+Start the writer checks behind an explicit adapter constructor. Keep the
+server loader closed to format 2 and leave `delete_subtree` unbound. The
+first writable subset uses public tables with a two-part key, the owner
+and an integer ID. It accepts inserts only. The parent link cannot change
+through put, prefix delete or ordinary delete, even in a forged manifest.
+
+An independent row consumes one fresh G1 reservation from the same
+command. The reservation belongs to that transaction until first use and
+expires on every exit, including rollback. The counter survives rollback.
+G2's one trusted seed uses distinct negative IDs, disjoint from G1. Zero
+is invalid. No legacy import or high-water mark is inferred from rows.
+A dependent whose whole primary key is the parent link shares its
+parent's identity. It cannot be created without that exact parent or
+removed separately. This permits a one-to-one extension without another
+ID. Retain these constraints when implementing deletion.
+
+Validate the whole parent key at preparation. Both adapters accept
+child-first insertion within a transaction. PostgreSQL requires
+serializable writers and uses [deferred composite foreign keys](https://www.postgresql.org/docs/18/sql-createtable.html)
+with no database cascades. Keep the existing table bounds. Refuse
+changes to a recorded lifetime table until migration can validate them.

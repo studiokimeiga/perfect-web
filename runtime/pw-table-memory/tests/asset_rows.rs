@@ -1088,3 +1088,16 @@ mod cascade {
 mod cascade_plan {
     include!("support/cascade_plan.rs");
 }
+
+mod lifetime {
+    use super::*;
+    use pw_table_memory::MemoryTables as Db;
+    include!("support/lifetime.rs");
+
+    #[test]
+    fn lifetime_writes_in_memory() {
+        assert!(Db::new(tables()).is_err());
+        let db = Db::new_for_lifetime_inserts(tables(), None).assert_ok("admit lifetime inserts");
+        contract(&db);
+    }
+}

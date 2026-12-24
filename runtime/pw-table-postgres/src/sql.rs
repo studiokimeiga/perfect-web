@@ -720,6 +720,21 @@ pub(crate) fn index_columns(table: &TableShape, fields: &[usize], unique: bool) 
     out
 }
 
+/// Keep a single constraint identity across DDL, catalog collision checks
+/// and attribution of deferred failures during preparation.
+pub(crate) fn reference_name(
+    table: &TableShape,
+    reference: &crate::shape::ReferenceShape,
+) -> String {
+    match reference.fields.as_slice() {
+        [field] => object_name(
+            &table.name,
+            &format!("{}__fkey", table.columns[*field].name),
+        ),
+        _ => object_name(&table.name, "lifetime__parent"),
+    }
+}
+
 /// **Every object of `tables`**, by name: each field's check, each index,
 /// each reference's foreign key, deferred to the commit (a command's writes
 /// held to their references at its end, as the memory adapter holds them
@@ -766,8 +781,14 @@ pub(crate) fn objects(names: &Names, tables: &[TableShape]) -> BTreeMap<String, 
         }
         for reference in &table.references {
             let target = &tables[reference.target];
-            let field = &table.columns[reference.field].name;
-            let name = object_name(&table.name, &format!("{field}__fkey"));
+            let name = reference_name(table, reference);
+            let columns = |t: &TableShape, fields: &[usize]| {
+                fields
+                    .iter()
+                    .map(|&i| ident(&t.columns[i].name))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
             out.insert(
                 name.clone(),
                 Object {
@@ -776,9 +797,9 @@ pub(crate) fn objects(names: &Names, tables: &[TableShape]) -> BTreeMap<String, 
                         "ALTER TABLE {t} ADD CONSTRAINT {} FOREIGN KEY ({}) REFERENCES {} ({}) \
                          DEFERRABLE INITIALLY DEFERRED",
                         ident(&name),
-                        ident(field),
+                        columns(table, &reference.fields),
                         names.qualified(&target.name),
-                        ident(&target.columns[target.key[0]].name)
+                        columns(target, &target.key)
                     ),
                     drop: format!("ALTER TABLE {t} DROP CONSTRAINT {}", ident(&name)),
                 },
@@ -875,10 +896,9 @@ pub(crate) fn names_held(tables: &[TableShape]) -> Result<(), Error> {
             )?;
         }
         for reference in &table.references {
-            let field = &table.columns[reference.field].name;
             take(
-                object_name(t, &format!("{field}__fkey")),
-                format!("`{t}.{field}`'s reference"),
+                reference_name(table, reference),
+                format!("`{t}`'s reference"),
             )?;
         }
     }
