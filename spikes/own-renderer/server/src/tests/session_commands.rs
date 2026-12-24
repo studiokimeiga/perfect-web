@@ -802,8 +802,9 @@ fn tracing_an_actual_store_command_never_discloses_private_state() {
             .materializer
             .entry(&s.cart_key(COOKIE))
             .expect("the original entry recovers");
+        let committed = s.cart_json(COOKIE).to_string();
         assert!(
-            !recovered.stale && recovered.body == "6174",
+            !recovered.stale && recovered.body == committed && committed.contains("6174"),
             "the original materializer body converges to the actual committed state"
         );
         s.unshowable(&doc, WHY);

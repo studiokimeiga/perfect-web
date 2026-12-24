@@ -3152,7 +3152,7 @@ e14-feed:
        echo "rust: $(rustc --version)"; echo "node: $(node --version)"; \
        echo "playwright: $(cd spikes/own-renderer && pnpm exec playwright --version)"; echo; \
        echo "== the server (spikes/own-renderer/server/src/main.rs)"; echo; \
-       cargo test --locked -p pw-dev-server -- the_feeds_page_opening_its_stream_is_not_told_to_reload a_page_carries_its_data_layers_style_and_no_other a_guests_post_names_the_guest_to_every_reader a_page_over_no_data_ 2>&1 | grep -E '^(test |test result)|panicked at'; \
+       cargo test --locked -p pw-dev-server -- the_feeds_page_opening_its_stream_is_not_told_to_reload a_page_carries_its_data_layers_style_and_no_other a_guests_post_names_the_guest_to_every_reader tests::no_data:: a_command_drops_the_entry_it_invalidates_and_no_other 2>&1 | grep -E '^(test |test result)|panicked at'; \
        echo; echo "== the feed in three engines (e2e/feed.spec.mjs)"; echo; \
        bash scripts/run_suite.sh -- pnpm exec playwright test e2e/feed.spec.mjs --reporter=line; \
        echo; echo "== mutation controls (scripts/feed_served_mutations.py)"; echo; \

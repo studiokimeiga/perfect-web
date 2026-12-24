@@ -3,6 +3,9 @@
 //! answer, in a program that declares no table. The store's layer had served
 //! it: its style in the page's head, and its cart, which the page has not,
 //! read as its stream opened, so the page was told to reload for ever.
+//!
+//! And so was a page of any program the store's layer serves that reads no
+//! cart, or shows no count of it.
 
 use super::*;
 
@@ -50,19 +53,63 @@ fn answered(s: &Server, path: &str) -> String {
         .collect()
 }
 
-/// A page that is told to reload as its stream opens reloads for ever: the
-/// document it reads next opens its own stream.
-#[test]
-fn a_page_over_no_data_opening_its_stream_is_not_told_to_reload() {
-    let s = served_greeting();
-    let page = answered(&s, "/hello");
-    assert!(page.contains("-->Hello<!--"), "{page}");
+/// `path`'s document opens its stream, both ways, and is told nothing: one
+/// told to reload would be for ever, as the next opens its own.
+#[track_caller]
+fn told_nothing(s: &Server, path: &str, shows: &str) {
+    let page = answered(s, path);
+    assert!(page.contains(shows), "{page}");
     let doc = latest(&s.pending.lock().expect("pending"), "a");
     for mode in ["", "&mode=stream"] {
-        let told = answered(&s, &format!("/stream?doc={}&since={}{mode}", doc.1, doc.1));
+        let told = answered(s, &format!("/stream?doc={}&since={}{mode}", doc.1, doc.1));
         assert!(told.starts_with("HTTP/1.1 200"), "{told}");
         assert!(!told.contains("reload"), "{told}");
     }
+}
+
+#[test]
+fn a_page_over_no_data_opening_its_stream_is_not_told_to_reload() {
+    told_nothing(&served_greeting(), "/hello", "-->Hello<!--");
+}
+
+/// The store's stores, read by a program with no cart.
+#[test]
+fn a_page_of_the_stores_data_and_no_cart_is_not_told_to_reload() {
+    let (_dir, out) = super::tables::built(
+        &[
+            "examples/domain.pw",
+            "examples/lib",
+            "examples/accepted/A-038-a-loop-over-a-querys-value.pw",
+        ],
+        &[],
+    );
+    let s = Server::from_build(out.clone(), out).expect("served");
+    told_nothing(&s, "/directory", "<h1>Stores</h1>");
+}
+
+/// The store, whose first page shows its cart and no count of it: told
+/// nothing as it opens, and of a change to the cart after.
+#[test]
+fn a_store_that_shows_no_count_is_not_told_to_reload_and_hears_its_cart() {
+    let s = served_from_patches_in(
+        "examples",
+        |app| {
+            let count = "                <p aria-live=\"polite\" aria-atomic=\"true\">\
+                         Items in cart: <span id=\"cart-count\">{cart.line_count}</span></p>\n";
+            assert_eq!(app.matches(count).count(), 1);
+            app.replace(count, "")
+        },
+        &[],
+    );
+    told_nothing(&s, "/StorePage.html", "id=\"cart-lines\"");
+    let doc = latest(&s.pending.lock().expect("pending"), "a");
+    s.command(ADD, "a", &add_shown("espresso", 1), false)
+        .expect("added");
+    let told = answered(&s, &format!("/stream?doc={}&since={}", doc.1, doc.1));
+    assert!(
+        told.contains("Espresso") && !told.contains("reload"),
+        "{told}"
+    );
 }
 
 #[test]
@@ -70,4 +117,66 @@ fn a_page_over_no_data_carries_no_style_of_the_stores() {
     let page = answered(&served_greeting(), "/hello");
     assert!(page.contains("<title>Hello</title>"), "{page}");
     assert!(!page.contains("<style>"), "{page}");
+}
+
+const REMINDERS: &str = r#"module reminders
+
+import domain.{ InteractionId }
+import clock.{ minutes }
+
+command remind(order: String) -> Result<Int, String>
+    invoked_by    Clock
+    idempotent_by InteractionId
+{
+    Ok(1)
+}
+
+command remind_later(order: String) -> Result<Int, String> !{ clock.schedule }
+    requires      Anyone
+    idempotent_by InteractionId
+{
+    schedule remind(order) after minutes(30)
+    Ok(1)
+}
+"#;
+
+/// **What the platform keeps for a program with no data outlives its host**,
+/// where the deployment names a database: a run scheduled on one is the
+/// next's to run, and an interaction sent again is answered, not made again.
+#[test]
+fn a_program_over_no_data_keeps_its_runs_and_interactions_in_the_database() {
+    let Ok(url) = std::env::var("PW_STORE_DATABASE_URL") else {
+        eprintln!("skipped: PW_STORE_DATABASE_URL is not set");
+        return;
+    };
+    let (_dir, out) = super::tables::built(&["examples/domain.pw"], &[("reminders.pw", REMINDERS)]);
+    let layer = Arc::new(crate::store_pg::StorePg::for_test(&url).expect("the database"));
+    let host = || {
+        Server::from_build_layers(out.clone(), out.clone(), None, Some(layer.clone()))
+            .expect("served")
+    };
+    let runs = |s: &Server| s.runs().all_runs().expect("the runs read");
+    let later = |s: &Server| {
+        s.command_answer(
+            "reminders.remind_later",
+            "a",
+            &[serde_json::json!("o-1")],
+            Some("i-1"),
+        )
+        .expect("a well-formed request")
+        .committed
+    };
+    let first = host();
+    assert!(later(&first));
+    assert_eq!(runs(&first).len(), 1);
+    drop(first);
+    let next = host();
+    let kept = runs(&next);
+    assert_eq!(kept.len(), 1, "the run outlived its host");
+    assert!(later(&next));
+    assert_eq!(runs(&next), kept, "the same interaction schedules no other");
+    assert!(next.data.sessions().is_some() && next.data.tail().is_some());
+    next.query_clock.0.advance(31 * 60 * 1000);
+    assert_eq!(next.run_due().0, 1);
+    assert!(runs(&next).is_empty());
 }

@@ -110,30 +110,48 @@ Milestone: E14.
 - **Optimistic posting, a post's length, computed holes**: the feed's next
   steps (NEXT 24).
 
-## Amended 2026-12-24: a program that imports no data layer has none
+## Amended 2026-12-24: a page of a program with no cart is not told to reload
 
 Under the owner's delegation of 2026-10-02.
 
-**Found.** This decision ended the reload loop for the feed. The host still
-gave the store's layer to every program that imported no table, no `feed:`
-and no `kiokun:`. That layer keeps a session's cart, so the first page of such
-a program to open its stream had `cart.line_count` read, which it has not, and
-was told to reload, for ever. A page of one query that computes its answer was
-read 438 times in three seconds in Chromium. Its head carried the store's
-menu's style, too.
+**Found.** This decision ended the reload loop for the feed alone. The host
+still gave the store's layer to every program that imported no table, no
+`feed:` and no `kiokun:`. That layer keeps an entry for a session's cart,
+whose value was the count the store's first page shows, `cart.line_count`. A
+document of any other program was told, as it opened its stream, that this
+cannot be shown: to reload, for ever. One page was read 438 times in three
+seconds in Chromium. Three kinds of program met it:
 
-**Decided.** The store's layer is served where the program imports `store:`,
-and a program that imports none is served by a layer of none
-(`data::NoData`): no operation, no grant beyond the platform's, no style, no
-page of its own and no entry for a session.
+- one that imports no data at all, whose head carried the store's menu's style
+  too;
+- one that imports `store:` and reads no cart, as the corpus's A-038 and the
+  demo's `streamed.pw` do;
+- the store itself, with that count taken out of its first page.
 
-**Not chosen.** Asking, before the drain, whether the session's page has a
-cart. It would have kept the store's grants and style on programs that are not
-the store's, and left the next thing the store keeps to be found the same way.
+**Decided.**
 
-**Limit.** Nothing in the browser bounds a reload the host asks for. A host
-that answers every document with `reload`, whatever the cause, is asked again
-as fast as it answers.
+1. **A session's documents are versioned by its cart's entry only where the
+   program reads the cart.** Any other's move on the host's clock, as the
+   feed's do.
+2. **The entry is the cart query's value**, read by the policies of the `let`
+   that reads it, whatever of it a page shows.
+3. **A program that imports no data is served by a layer of none**
+   (`data::NoData`): no operation, no grant beyond the platform's, no style,
+   no page of its own.
+4. **What the platform keeps for it stays where it was**: its sessions, runs,
+   interactions and outbox are in the database `PW_STORE_DATABASE_URL` names,
+   where the deployment names one, and end with the host otherwise.
 
-**Held by** `tests::no_data`'s two tests, red before the change, and a mutant
-in `scripts/feed_served_mutations.py`.
+**Not chosen.** The layer of none alone. It was this amendment's first form,
+and an independent review found that it left the other two loops, and that a
+run scheduled by a program with no data ended with its host.
+
+**Limits.**
+
+- A program that imports `store:` carries the store's menu's style, whatever
+  of the store it reads.
+- A document whose stream comes as another session's, as from a browser that
+  keeps no cookie, is told to reload, each time.
+
+**Held by** `tests::no_data`'s five tests, and mutants in
+`scripts/feed_served_mutations.py` and `scripts/store_postgres_mutations.py`.

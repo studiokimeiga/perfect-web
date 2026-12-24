@@ -323,8 +323,10 @@ pub(crate) enum ProjectionScope {
 
 /// **The layer of a program that imports none** (ADR-0220): it supplies no
 /// operation, grants nothing beyond the platform's, and keeps nothing for a
-/// session.
-pub(crate) struct NoData;
+/// session of the program's own. What the platform keeps for it (sessions,
+/// runs, interactions, the outbox other hosts read) is in the database's
+/// layer, where the deployment names one, and the host's memory otherwise.
+pub(crate) struct NoData(pub(crate) Option<Arc<dyn DataLayer>>);
 
 struct NothingStaged;
 
@@ -343,8 +345,13 @@ impl DataLayer for NoData {
         Ops::new()
     }
 
-    fn begin<'a>(&'a self, _session: &str) -> Box<dyn Staged + 'a> {
-        Box::new(NothingStaged)
+    /// The database's staging commits the platform's records. What else it
+    /// can do links to nothing: the program imports none of it.
+    fn begin<'a>(&'a self, session: &str) -> Box<dyn Staged + 'a> {
+        match &self.0 {
+            Some(kept) => kept.begin(session),
+            None => Box::new(NothingStaged),
+        }
     }
 
     fn grants(&self) -> Vec<&'static str> {
@@ -353,6 +360,62 @@ impl DataLayer for NoData {
 
     fn default_page(&self) -> Option<&'static str> {
         None
+    }
+
+    fn operations(&self) -> BTreeSet<String> {
+        BTreeSet::new()
+    }
+
+    fn check_read(&self) -> Result<(), String> {
+        self.0.as_ref().map_or(Ok(()), |kept| kept.check_read())
+    }
+
+    fn provides(&self) -> Result<Provided, String> {
+        match &self.0 {
+            Some(kept) => kept.provides(),
+            None => Ok(Provided::host_database()),
+        }
+    }
+
+    fn identified_by(&self, principals: crate::identity::Principals) {
+        if let Some(kept) = &self.0 {
+            kept.identified_by(principals);
+        }
+    }
+
+    fn keeps_interactions(&self) -> bool {
+        self.0
+            .as_ref()
+            .is_some_and(|kept| kept.keeps_interactions())
+    }
+
+    fn recalled(&self, key: &str, since_ms: u64) -> Result<Option<(String, String)>, String> {
+        match &self.0 {
+            Some(kept) => kept.recalled(key, since_ms),
+            None => Ok(None),
+        }
+    }
+
+    fn runs(&self) -> Option<&dyn crate::schedules::Runs> {
+        self.0.as_ref()?.runs()
+    }
+
+    fn tail(&self) -> Option<&crate::hosts::Tail> {
+        self.0.as_ref()?.tail()
+    }
+
+    fn instance(&self) -> Option<u64> {
+        self.0.as_ref()?.instance()
+    }
+
+    fn sessions(&self) -> Option<Arc<dyn crate::identity::Kept>> {
+        self.0.as_ref()?.sessions()
+    }
+
+    fn housekeeping(&self, now_ms: i64, sessions: &crate::identity::SessionLifetimes) {
+        if let Some(kept) = &self.0 {
+            kept.housekeeping(now_ms, sessions);
+        }
     }
 }
 

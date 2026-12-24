@@ -2048,8 +2048,14 @@ impl Server {
                 .any(|i| i.interface.starts_with("store:"))
             {
                 // A program that imports none reads none (ADR-0220): the
-                // store's cart and its style are the store's pages'.
-                (Arc::new(store::StoreData::new()), Arc::new(data::NoData))
+                // store's cart and its style are the store's pages'. Its
+                // sessions, runs and interactions outlive the host all the
+                // same, where the deployment names a database.
+                let kept = store.map(|store| store as Arc<dyn data::DataLayer>);
+                (
+                    Arc::new(store::StoreData::new()),
+                    Arc::new(data::NoData(kept)),
+                )
             } else {
                 #[cfg(test)]
                 let store = store.unwrap_or_else(store::layer_for_tests);
@@ -2617,6 +2623,28 @@ impl Server {
             // The session as the program holds it (track `data-path`).
             _ => identity::session_handle(session),
         }
+    }
+
+    /// **Whether a session's documents are versioned by its cart's entry**
+    /// (ADR-0220, amended 2026-12-24): the layer keeps one, and the program
+    /// reads the cart. The store's layer serves any program that imports
+    /// `store:`, and one that reads no cart was told, as each document
+    /// opened its stream, that its cart cannot be shown: to reload, for ever.
+    fn session_entry(&self) -> bool {
+        self.cart_by_reader.is_some() && self.data.session_entry()
+    }
+
+    /// **The session's cart, as its entry keeps it**: the cart query's value,
+    /// by the policies of the page's `let` that reads it (ADR-0127), so that
+    /// a page rendered after reads what this read.
+    fn cart_kept(&self, session: &str) -> Result<String, String> {
+        let binding = std::iter::once(&self.plan)
+            .chain(self.plans.values())
+            .flat_map(|plan| plan["bindings"].as_array().into_iter().flatten())
+            .find(|b| b["resource"] == "store.page.Cart")
+            .ok_or("no page reads the cart")?;
+        let cart = self.fetch_binding(session, binding, &[Val::String(self.owner(session))])?;
+        Ok(val_to_json(&cart).to_string())
     }
 
     /// The session's cart's entry, as its pages are sent it.
@@ -3784,7 +3812,7 @@ impl Server {
             // The session's documents, at the version the commit made: by the
             // layer's own entry for the session (the store's cart), or on the
             // host's clock (ADR-0218).
-            if self.data.session_entry() {
+            if self.session_entry() {
                 if completing.is_none() {
                     self.drain_held(session);
                 }
@@ -3827,7 +3855,7 @@ impl Server {
         events: &[data::Handed],
     ) {
         let reached = self.invalidate_queries(session, invalidated, events);
-        if self.data.session_entry() {
+        if self.session_entry() {
             // A lost acknowledgement may precede local event/materializer
             // installation. Mark the fixed actor's entry stale explicitly;
             // the adapter's real data, never attempted events, rebuilds it.
@@ -3861,7 +3889,7 @@ impl Server {
         events: &[data::Handed],
     ) {
         let reached = self.invalidate_queries(session, invalidated, events);
-        if !self.data.session_entry() {
+        if !self.session_entry() {
             self.clock.advance(1);
         }
         if !reached.is_empty() {
@@ -4110,7 +4138,7 @@ impl Server {
         )? {
             data::Commit::Applied(committed) => {
                 let mut ids = Vec::new();
-                if self.data.session_entry() {
+                if self.session_entry() {
                     let recorded = committed
                         .0
                         .iter()
@@ -6424,6 +6452,7 @@ impl Server {
 
     /// One binding's value, by its name, read for none of the session's
     /// documents: a binding no signal keys is every document's.
+    #[cfg(test)]
     fn binding(&self, session: &str, name: &str) -> Result<BTreeMap<String, Val>, String> {
         Ok(self.bindings_where(session, None, |b| b == name, &Keys::Shown)?)
     }
@@ -6756,6 +6785,7 @@ impl Server {
     }
 
     /// The text a part shows, found by its template path.
+    #[cfg(test)]
     fn part_text(&self, session: &str, path: &str) -> Result<String, String> {
         let part = self.plan["parts"]
             .as_array()
@@ -6807,7 +6837,7 @@ impl Server {
             return;
         }
         *tried = std::time::Instant::now();
-        let failed = self.data.session_entry()
+        let failed = self.session_entry()
             && self
                 .materializer
                 .entry(&self.cart_key(session))
@@ -6834,7 +6864,7 @@ impl Server {
         // the host's clock. Until ADR-0220 the store's cart was regenerated
         // for every program, and a feed's page, which has no cart, was told
         // to reload whenever it opened its stream.
-        if !self.data.session_entry() {
+        if !self.session_entry() {
             return;
         }
         let key = self.cart_key(session);
@@ -6864,9 +6894,10 @@ impl Server {
         // (the integrator's ruling 2).
         let told = existing.then(|| self.to_tell(session, |_| true));
         let render = render_merge::begin(&*self.data, self.queries.epoch());
-        // The count the page shows, as the page computes it: the cart query's
-        // value, read through `domain.line_count` (ADR-0125).
-        let value = match self.part_text(session, "cart.line_count") {
+        // The entry is the cart query's value, whatever of it a page shows:
+        // until 2026-12-24 it was the count the store's first page shows, and
+        // a store whose page shows none was told to reload, for ever.
+        let value = match self.cart_kept(session) {
             Ok(value) => value,
             Err(why) => {
                 drop(render);
@@ -6897,7 +6928,7 @@ impl Server {
             if failing {
                 Err("the materializer failed".to_string())
             } else {
-                Ok(value.to_string())
+                Ok(value)
             }
         });
         // A regeneration that failed sends nothing (ADR-0176). The entry
@@ -8019,7 +8050,7 @@ impl Server {
         // A layer with no session entry (ADR-0222): each value the session's
         // pages speculate on, at the version it was last sent. A commit sends
         // its value before it is answered, so the page waits for that one.
-        if !self.data.session_entry() {
+        if !self.session_entry() {
             let reader = self
                 .identity
                 .principals()

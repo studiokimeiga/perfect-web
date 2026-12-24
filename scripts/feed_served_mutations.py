@@ -30,7 +30,7 @@ MUTANTS = [
     (
         "the drain regenerates the store's cart for every program",
         SERVER,
-        "        if !self.data.session_entry() {\n"
+        "        if !self.session_entry() {\n"
         "            return;\n"
         "        }\n"
         "        let key = self.cart_key(session);\n",
@@ -39,8 +39,36 @@ MUTANTS = [
     (
         "a program that imports no data layer is given the store's",
         SERVER,
-        "(Arc::new(store::StoreData::new()), Arc::new(data::NoData))\n",
-        "let store = Arc::new(store::StoreData::new());\n                (store.clone(), store)\n",
+        "                (\n"
+        "                    Arc::new(store::StoreData::new()),\n"
+        "                    Arc::new(data::NoData(kept)),\n"
+        "                )\n",
+        "                drop(kept);\n"
+        "                let store = Arc::new(store::StoreData::new());\n"
+        "                (store.clone(), store)\n",
+    ),
+    (
+        "a program that reads no cart has a cart's entry",
+        SERVER,
+        "        self.cart_by_reader.is_some() && self.data.session_entry()\n",
+        "        self.data.session_entry()\n",
+    ),
+    (
+        "the cart's entry is the count the store's first page shows",
+        SERVER,
+        "        let value = match self.cart_kept(session) {\n",
+        "        let shown = self.plan[\"parts\"]\n"
+        "            .as_array()\n"
+        "            .is_some_and(|parts| parts.iter().any(|p| p[\"path\"] == \"cart.line_count\"));\n"
+        "        let kept = if shown { self.cart_kept(session) } else { Err(\"no such part\".to_string()) };\n"
+        "        let value = match kept {\n",
+    ),
+    (
+        "the cart's entry is read around what its query keeps",
+        SERVER,
+        "        let cart = self.fetch_binding(session, binding, &[Val::String(self.owner(session))])?;\n",
+        "        let _ = binding;\n"
+        "        let cart = self.query(\"store.page.Cart\", session, &[Val::String(self.owner(session))])?;\n",
     ),
     (
         "every page carries the store's style",
@@ -74,7 +102,8 @@ TESTS = [
         "the_feeds_page_opening_its_stream_is_not_told_to_reload",
         "a_page_carries_its_data_layers_style_and_no_other",
         "a_guests_post_names_the_guest_to_every_reader",
-        "a_page_over_no_data_",
+        "tests::no_data::",
+        "a_command_drops_the_entry_it_invalidates_and_no_other",
     ],
 ]
 
