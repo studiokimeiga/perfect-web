@@ -97,6 +97,37 @@ test("a page that waits asks a host that has nothing for it less and less", asyn
   expect(told.documents).toBe(2);
 });
 
+test("a host that has something again is asked as before", async ({ page }) => {
+  const told = await toldToReload(page, 7);
+  await page.goto("/cart");
+  await document(page, told, 2);
+  // Told once more, then answered: with nothing new, and at once.
+  told.last = 0;
+  let now = 0;
+  await page.route("**/stream?**", (route) => {
+    now += 1;
+    return now > 3 ? route.fallback() : route.fulfill({ contentType: "application/x-ndjson", body: "" });
+  });
+  await page.clock.runFor(250);
+  await expect.poll(() => now).toBe(4);
+});
+
+test("a page hidden and shown again as it waits to ask has one subscription", async ({ page }) => {
+  const told = await toldToReload(page, 7);
+  await page.goto("/cart");
+  await document(page, told, 2);
+  await page.evaluate(() => {
+    dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+  });
+  await expect.poll(() => told.asked).toBe(2);
+  await answered(page);
+  await page.clock.runFor(250);
+  await expect.poll(() => told.asked).toBe(3);
+  await answered(page);
+  expect(told.asked).toBe(3);
+});
+
 test("a page that went on for ten seconds is read again at once", async ({ page }) => {
   const told = await toldToReload(page);
   told.last = 1;
@@ -154,6 +185,30 @@ test("a press under way is answered before its page is read again", async ({ pag
   expect((await done).ok()).toBe(true);
   await document(page, told, 3);
   await expect(page.locator("#cart-lines li")).toHaveCount(1);
+});
+
+test("a press made as another is answered is answered too", async ({ page }) => {
+  const told = await toldToReload(page);
+  await page.goto("/stores/47");
+  await document(page, told, 2);
+  told.last = 0;
+  const sent = [];
+  await page.route("**/command/**", async (route) => {
+    await new Promise((resolve) => sent.push(resolve));
+    await route.fallback();
+  });
+  const add = page.getByRole("button", { name: "Add Espresso" });
+  await add.click();
+  await expect.poll(() => sent.length).toBe(1);
+  await page.clock.runFor(5000);
+  await add.click();
+  sent[0]();
+  await expect.poll(() => sent.length).toBe(2);
+  await answered(page);
+  expect(told.documents).toBe(2);
+  sent[1]();
+  await document(page, told, 3);
+  await expect(page.locator("#cart-lines")).toContainText("2");
 });
 
 test("a clock set back is no reload just made", async ({ page }) => {
