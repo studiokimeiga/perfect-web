@@ -1,4 +1,6 @@
 //! Trusted deployments only. No HTTP handler accepts the approval.
+mod posts;
+
 use super::*;
 use crate::tables_pg::subtree::{SubtreeHost, artifacts};
 use pw_resource::{Fetched, Key, Manifest, StopReason};

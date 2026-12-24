@@ -1520,9 +1520,11 @@ pub fn generate(hir: &mut Hir) {
     }
     for p in &functions {
         // A lifetime participant cannot replace a row or detach dependents.
-        // Only a top-level root supplies a distinct owner-keyed operation.
+        // A self-linked post can also be the root of a deletion.
         if t.participates() && p.primitive.writes() && p.primitive != Primitive::Insert {
-            if p.primitive == Primitive::Delete && t.parent.is_none() {
+            if p.primitive == Primitive::Delete
+                && t.parent.as_ref().is_none_or(|p| p.value.table == t.name)
+            {
                 let mut decl = host_function(
                     &t.name,
                     "delete_subtree",

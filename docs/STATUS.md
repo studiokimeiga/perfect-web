@@ -2,6 +2,26 @@
 
 <!-- Charter §3.4 requires exactly these sections. Keep them. -->
 
+**L7 G3, 2026-12-24. Nested public replies.**
+A post can now name another post on the same public table as its
+lifetime parent. [The tests](../spikes/own-renderer/server/src/tests/tables_pg/subtree/posts.rs)
+compare all six posts before and after a deletion on each adapter.
+Grace can remove her reply and the replies beneath it. Her ancestor,
+a sibling and a separate thread survive. Tests cover partial parent
+keys, missing parents, cycles, child-first insertion and new replies
+to a seeded post. The order of ID reservations prevents cycles.
+The table bound still applies to the entire table.
+
+Review also found that a deferred rewrite could add an approval
+during a catalog refresh on an unbound schema. The adapter now checks
+the absence of a release too. A second test exercises a command from
+a different approved build on an already open adapter.
+
+```sh
+cargo test --locked -p pw-table-memory --test asset_rows compiled_cascade
+test -n "$PW_TABLES_DATABASE_URL" && cargo test --locked -p pw-dev-server --bin pw-dev-server tests::tables_pg::subtree
+```
+
 **L7 G3, 2026-12-24. Shared images and PostgreSQL peers.**
 The trusted memory host used to refuse every upload declaration.
 [Tests](../spikes/own-renderer/server/src/tests/tables_pg/subtree.rs)

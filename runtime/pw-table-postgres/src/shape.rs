@@ -438,7 +438,7 @@ pub(crate) fn shape_of_with_assets(
                 target,
             });
         }
-        let shaped_table = TableShape {
+        let mut shaped_table = TableShape {
             assets: table.schema.assets.clone(),
             name: name.clone(),
             key: table
@@ -468,6 +468,17 @@ pub(crate) fn shape_of_with_assets(
             bounded: table.bounded,
             columns,
         };
+        // Optional parent fields are not public selectors. Index them
+        // only for the adapter's reverse walk, as memory does.
+        for reference in &shaped_table.references {
+            if reference.target == at && reference.fields.len() == 2 {
+                shaped_table.indexes.push(IndexShape {
+                    name: "lifetime__children".into(),
+                    fields: reference.fields.clone(),
+                    unique: false,
+                });
+            }
+        }
         for function in &table.functions {
             if function.primitive == Primitive::All && table.bounded.is_none() {
                 return Err(Error::Schema(format!("{name} grants an unbounded all()")));

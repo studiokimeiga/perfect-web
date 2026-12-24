@@ -782,6 +782,11 @@ pub(crate) fn objects(names: &Names, tables: &[TableShape]) -> BTreeMap<String, 
         for reference in &table.references {
             let target = &tables[reference.target];
             let name = reference_name(table, reference);
+            let matching = if reference.fields.len() == 2 && target.name == table.name {
+                " MATCH FULL"
+            } else {
+                ""
+            };
             let columns = |t: &TableShape, fields: &[usize]| {
                 fields
                     .iter()
@@ -794,7 +799,7 @@ pub(crate) fn objects(names: &Names, tables: &[TableShape]) -> BTreeMap<String, 
                 Object {
                     kind: ObjectKind::Foreign,
                     create: format!(
-                        "ALTER TABLE {t} ADD CONSTRAINT {} FOREIGN KEY ({}) REFERENCES {} ({}) \
+                        "ALTER TABLE {t} ADD CONSTRAINT {} FOREIGN KEY ({}) REFERENCES {} ({}){matching} \
                          DEFERRABLE INITIALLY DEFERRED",
                         ident(&name),
                         columns(table, &reference.fields),

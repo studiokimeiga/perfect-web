@@ -286,8 +286,12 @@ fn references(shape: &TableShape, row: &Row) -> Result<Vec<Option<Key>>, Error> 
         .references
         .iter()
         .map(|reference| {
-            if let [field] = reference.fields.as_slice()
-                && row.get(field).is_none_or(Value::is_null)
+            // A root post has no entry in the reverse index. A partial
+            // pair is invalid and must still go through key validation.
+            if reference
+                .fields
+                .iter()
+                .all(|f| row.get(f).is_some_and(Value::is_null))
             {
                 return Ok(None);
             }

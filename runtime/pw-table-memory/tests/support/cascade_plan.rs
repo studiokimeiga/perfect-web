@@ -394,7 +394,10 @@ query Unrelated(id: Int) -> Int
                 let src = text
                     .replace("module owned.app", app)
                     .replace("LISTENER", listener)
-                    .replace("transaction serializable", &format!("transaction serializable\n    {emits}"));
+                    .replace(
+                        "transaction serializable",
+                        &format!("transaction serializable\n    {emits}"),
+                    );
                 (name.to_string(), src)
             })
             .collect();
@@ -410,6 +413,69 @@ query Unrelated(id: Int) -> Int
         ("", emits),
         ("invalidates_on Deleted(_)", ""),
     ] {
-        refused(program(listener, emission), "broad invalidation for owned.app.Visible");
+        refused(
+            program(listener, emission),
+            "broad invalidation for owned.app.Visible",
+        );
+    }
+}
+
+#[test]
+fn compiled_cascade_counts_a_self_link_once_and_requires_two_optional_fields() {
+    let compile_posts = |fields: &str, parent: &str| {
+        let files = FILES
+            .iter()
+            .map(|(name, text)| {
+                let text = text
+                    .replace(
+                        "type Root = Root { author: UserId, id: Int }",
+                        &format!("type Root = Root {{ author: UserId, id: Int, {fields} }}"),
+                    )
+                    .replace(
+                        "dependents Replies",
+                        &format!("dependents Roots, Replies\n    lifetime {parent} in Roots"),
+                    );
+                (name.to_string(), text)
+            })
+            .collect();
+        pw_core::build::build(&units_of(files))
+    };
+    let optional = "parent: Option<UserId>, post: Option<Int>";
+    let build = compile_posts(optional, "parent, post").assert_ok("self-linked posts");
+    assert_eq!(build.cascades[0].writes, ["Photos", "Replies", "Roots"]);
+    assert_eq!(build.cascades[0].rows, 3);
+    let wire = build.tables_artifact().assert_ok("plan");
+    let component = remove_command(&build);
+    let uploads = serde_json::to_string(&build.uploads).assert_ok("upload declarations");
+    let work = |plan: &str| {
+        pw_host::tables::cascade::preview_work(
+            plan,
+            plan,
+            &uploads,
+            &component.contract,
+            &component.granted(),
+            &component.imports,
+        )
+    };
+    assert_eq!(work(&wire), Ok(Work::Uploads));
+    let mut artifact: serde_json::Value = serde_json::from_str(&wire).assert_ok("artifact");
+    let tables = artifact["manifest"]["tables"]
+        .as_array_mut()
+        .assert_ok("tables");
+    let root = tables
+        .iter_mut()
+        .find(|t| t["name"] == "Roots")
+        .assert_ok("root");
+    root["lifetime"]["parent"]["fields"] = json!(["author", "id"]);
+    let changed = artifact.to_string();
+    refused(work(&changed), "invalid indexed lifetime key");
+    for (fields, link) in [
+        ("parent: UserId, post: Int", "parent, post"),
+        ("parent: Option<UserId>, post: Int", "parent, post"),
+        ("parent: UserId, post: Option<Int>", "parent, post"),
+        (optional, "post, parent"),
+        (optional, "author, id"),
+    ] {
+        refused(compile_posts(fields, link), "full parent key");
     }
 }

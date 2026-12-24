@@ -20,6 +20,12 @@ pub(super) struct Lifetime {
     bound: u64,
 }
 
+impl Lifetime {
+    fn is_root(&self, table: &str) -> bool {
+        self.parent.as_ref().is_none_or(|p| p.table == table)
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Plan {
@@ -83,10 +89,21 @@ fn graph(manifest: &Manifest) -> Result<BTreeMap<&str, BTreeSet<&str>>, String> 
                 .find(|f| f.name == key)
                 .map(|f| f.stored.clone())
         };
-        if parent.source != table.source || link.fields.len() != parent.key.len()
-            || !(table.key == link.fields || table.indexes.iter().any(|i| i.fields == link.fields))
-            || link.fields.iter().zip(&parent.key).any(|(from,to)| {
-                !matches!((field(table, from), field(parent, to)), (Some(a),Some(b)) if a == b)
+        let recursive = name == link.table;
+        if parent.source != table.source
+            || link.fields.len() != parent.key.len()
+            || !(recursive
+                || table.key == link.fields
+                || table.indexes.iter().any(|i| i.fields == link.fields))
+            || link.fields.iter().zip(&parent.key).any(|(from, to)| {
+                let (Some(a), Some(b)) = (field(table, from), field(parent, to)) else {
+                    return true;
+                };
+                if recursive {
+                    !matches!(a, super::Stored::Option(inner) if *inner == b)
+                } else {
+                    a != b
+                }
             })
         {
             return Err("invalid indexed lifetime key".into());
@@ -110,7 +127,7 @@ fn graph(manifest: &Manifest) -> Result<BTreeMap<&str, BTreeSet<&str>>, String> 
         {
             return Err("lifetime endpoints disagree".into());
         }
-        if life.parent.is_none() {
+        if life.is_root(name) {
             if expected.is_empty() {
                 return Err("empty cascade root".into());
             }
@@ -122,7 +139,12 @@ fn graph(manifest: &Manifest) -> Result<BTreeMap<&str, BTreeSet<&str>>, String> 
         if !seen.insert(name) {
             return Err("repeated lifetime path".into());
         }
-        pending.extend(&children[name]);
+        pending.extend(
+            children[name]
+                .iter()
+                .copied()
+                .filter(|child| *child != name),
+        );
     }
     if seen.len() != all.len() || all.is_empty() {
         return Err("cyclic or absent lifetime graph".into());
@@ -214,7 +236,7 @@ fn reviewed(
         if !manifest
             .tables
             .iter()
-            .any(|t| t.name == plan.root && t.lifetime.as_ref().is_some_and(|l| l.parent.is_none()))
+            .any(|t| t.name == plan.root && t.lifetime.as_ref().is_some_and(|l| l.is_root(&t.name)))
         {
             return Err("invalid cascade root".into());
         }
@@ -232,7 +254,12 @@ fn reviewed(
             rows = rows
                 .checked_add(bound)
                 .ok_or("cascade row bound overflow")?;
-            pending.extend(&children[name]);
+            pending.extend(
+                children[name]
+                    .iter()
+                    .copied()
+                    .filter(|child| *child != name),
+            );
         }
         if !writes
             .into_iter()
@@ -391,6 +418,25 @@ impl LifetimeIds {
             .get(table.key.get(1).ok_or("missing lifetime ID field")?)
             .and_then(serde_json::Value::as_i64)
             .ok_or("lifetime insert requires an integer ID")?;
+        if let Some(parent) = &life.parent
+            && parent.table == name
+        {
+            // Rank the edge by reservation, never by insertion order.
+            // Negative seeds run from -1 down. Every seed precedes G1.
+            let [owner, post] = parent.fields.as_slice() else {
+                return Err("invalid lifetime parent fields".into());
+            };
+            match (row.get(owner), row.get(post)) {
+                (Some(serde_json::Value::Null), Some(serde_json::Value::Null)) => {}
+                (Some(serde_json::Value::String(_)), Some(value))
+                    if value.as_i64().is_some_and(|prior| {
+                        (id > 0 && prior != 0 && prior < id) || (id < 0 && prior < 0 && prior > id)
+                    }) => {}
+                _ => {
+                    return Err("reply requires a complete, earlier parent key or no parent".into());
+                }
+            }
+        }
         // An extension has no independent identity. Its entire key must
         // exist on the parent and neither table allows a replacement.
         if life.parent.as_ref().is_some_and(|p| p.fields == table.key) {
@@ -499,7 +545,8 @@ pub(crate) fn binding(
     let rows = usize::try_from(rows).map_err(|_| "cascade row bound overflow")?;
     let bounds = super::cascade::Bounds {
         rows,
-        depth: manifest.tables.len() - 1,
+        // Each step consumes a distinct row, possibly in the same table.
+        depth: rows - 1,
         children: rows - 1,
     };
     let table = &mut manifest.tables[at];

@@ -123,16 +123,31 @@ pub(super) fn check(
             .resolved()
     };
     let fields = &link.value.fields;
+    let recursive = other.name == t.name;
     if other.key.as_ref().is_none_or(|key| {
         key.value.len() != fields.len()
             || fields.iter().zip(&key.value).any(|(from, to)| {
-                !matches!((field(unit, t, from), field(*other_unit, other, to)),
-                (Some(a), Some(b)) if a.same_as(b))
+                let (Some(a), Some(b)) = (field(unit, t, from), field(*other_unit, other, to))
+                else {
+                    return true;
+                };
+                if recursive {
+                    a.as_builtin() != Some(crate::resolved::Builtin::Option)
+                        || a.args().first().is_none_or(|inner| !inner.same_as(b))
+                } else {
+                    !a.same_as(b)
+                }
             })
     }) {
-        return Some(fail("must match the full parent key in order and type"));
+        return Some(fail(if recursive {
+            "requires optional fields for the full parent key in order and type"
+        } else {
+            "must match the full parent key in order and type"
+        }));
     }
-    if t.key.as_ref().is_none_or(|k| k.value != *fields)
+    // Only the adapter can read the reverse index of a self-link.
+    if !recursive
+        && t.key.as_ref().is_none_or(|k| k.value != *fields)
         && !t.indexes.iter().any(|i| i.value.fields == *fields)
     {
         return Some(fail("requires a reverse index on the complete parent key"));
@@ -146,6 +161,7 @@ pub(super) fn check(
         next = table
             .parent
             .as_ref()
+            .filter(|p| p.value.table != table.name)
             .and_then(|p| tables.get(&p.value.table))
             .map(|(_, t)| t);
     }
@@ -196,7 +212,8 @@ pub(crate) fn plans(
         };
         let contract = &compiled.contract;
         let Some((&root, _)) = by_name.iter().find(|(name, life)| {
-            life.parent.is_none() && import_of(name, "delete_subtree") == *key
+            life.parent.as_ref().is_none_or(|p| p.table == **name)
+                && import_of(name, "delete_subtree") == *key
         }) else {
             return Err(format!("{id} imports an undeclared cascade root"));
         };
@@ -233,7 +250,12 @@ pub(crate) fn plans(
             rows = rows
                 .checked_add(life.bound)
                 .ok_or("cascade row bound overflow")?;
-            pending.extend(life.dependents.iter().map(String::as_str));
+            pending.extend(
+                life.dependents
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|child| *child != name),
+            );
         }
         // Some resources (notably subscriptions) have no executable
         // contract. Keep the checked program's reads in the approved plan.

@@ -545,3 +545,28 @@ This rules out rolling updates on these test schemas. Test a new
 release on a new schema. There is no automatic adoption of existing
 rows or transfer of a release while an older reader might still be
 connected. A production cutover still needs a separate decision.
+
+## Optional parent on a public post (2026-12-24)
+
+Use the same bilateral declaration for replies on one public table.
+The table lists itself in `dependents` and names itself as the
+`lifetime` parent. Require both parent fields to be optional, with
+the same underlying types and order as the full key. A post without
+a parent has two absent fields. Reject a partial pair. Keep mandatory
+links between distinct tables unchanged.
+
+Index this self-link inside the adapters. Memory already indexes every
+reference. PostgreSQL must create a reverse index and a deferred
+[full match foreign key](https://www.postgresql.org/docs/18/sql-createtable.html).
+This index grants no new query. The self-link adds no second copy of
+the table to the write set or the row budget. A chain can be deeper
+than the number of tables. Its depth stays below the total row bound.
+
+Keep the graph acyclic at insertion. A positive post may refer to a
+negative seed or a smaller positive reservation. Among seeds, assign
+the parent a negative number closer to zero. Never negate an ID.
+This order applies to reservations, independent of insertion or
+commit order. Check the complete parent key on preparation, so a
+child can still be staged first. A self-linked table admits an
+owner-authorized deletion at any post. Visit its descendants only.
+The feed still needs a limit per tree and rules for private children.

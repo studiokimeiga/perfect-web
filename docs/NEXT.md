@@ -84,7 +84,7 @@ in order:
    - **G3** follows [ADR-0441](DECISIONS/ADR-0441-cross-owner-deletion.md)
      (#159). The [trusted adapter path](../runtime/pw-host/src/engine/subtree.rs)
      checks the plan before taking a turn and admits one authorized
-     root per command. Both adapters walk mandatory public lifetime
+     root per command. Both adapters walk public lifetime
      links from staged indexes, prepare all deletes and account for
      shared images. [Tests](../runtime/pw-table-postgres/tests/asset_rows.rs)
      cover a racing reply and the loss of a commit response.
@@ -103,9 +103,11 @@ in order:
      gap in the log. Both hosts check shared images through HTTP.
      Memory retries collection by generation. PostgreSQL now requires
      the same approved release on each trusted peer, including restarts.
-     Next, support optional self-links on public posts so deleting a
-     reply preserves its ancestors. Private dependents and the feed's
-     capacity policy remain open. Keep the ordinary loader closed.
+     [Nested replies](../spikes/own-renderer/server/src/tests/tables_pg/subtree/posts.rs)
+     now use optional self-links. Next, model the public tree limit
+     and reserve space for private dependents without exposing who
+     liked a post. Check the notification and mark cases in ADR-0441.
+     Keep the ordinary loader closed.
    - **G6**, `Account`'s handle, and a Payments-invoked command writing its
      payer's owned rows; **G7**, guest session ids the host alone issues,
      and the provider's issuer kept beside `sub`; **G8**, an operator's
