@@ -1,5 +1,5 @@
 //! ADR-0441's trusted server entry point. The ordinary loader stays
-//! closed while rendering and memory delivery remain unproven.
+//! closed while document delivery remains unproven.
 use super::*;
 use pw_table_postgres::{SubtreeApproval, SubtreeArtifacts, SubtreeDeployment, SubtreeInvocation};
 use std::path::Path;
@@ -34,10 +34,8 @@ pub(crate) fn artifacts(build: &Path) -> Result<SubtreeArtifacts, String> {
 
 pub(crate) struct SubtreeHost {
     pub(crate) tables: Arc<PgTables>,
-    pub(crate) identity: identity::Identity,
-    pub(crate) tail: hosts::Tail,
-    pub(crate) queries: pw_resource::Resources<Arc<Val>>,
-    kept: Arc<dyn identity::Kept>,
+    pub(crate) server: Server,
+    layer: Arc<TablesPg>,
     deployment: SubtreeDeployment,
 }
 
@@ -49,7 +47,7 @@ impl SubtreeHost {
     ) -> Result<Self, String> {
         let files = artifacts(build)?;
         let uploads = files.uploads.clone();
-        let deployment = files.bind(approval)?;
+        let deployment = files.clone().bind(approval)?;
         crate::tests::pg_places::hold(&database.url);
         let options = pw_table_postgres::Options {
             host: hosts::new_host(),
@@ -85,43 +83,39 @@ impl SubtreeHost {
         }
         // This host has no eager delivery. Its cursor must also receive
         // the local writer's events if its commit response was lost.
-        let outbox = hosts::Outbox::for_tables(
-            tables.schema(),
-            tables.outbox_channel(),
-            tables.outbox_lock_key(),
-        );
-        let tail = hosts::Tail::open(&database.url, outbox, &hosts::new_host())?;
-        let identity = identity::Identity::default();
-        let kept: Arc<dyn identity::Kept> = Arc::new(KeptSessions(Arc::clone(&tables)));
-        identity.principals().keep_in(Arc::clone(&kept));
+        let layer = Arc::new(TablesPg::from_opened(
+            database,
+            tables.clone(),
+            &hosts::new_host(),
+        )?);
+        let server = tables::subtree::read_server(build, files, layer.clone())?;
         Ok(Self {
             tables,
-            identity,
-            tail,
-            queries: pw_resource::Resources::caching(pw_resource::Clock::new()),
-            kept,
+            server,
+            layer,
             deployment,
         })
     }
 
-    /// Consume the same committed log on the writer and its peers.
-    /// Invalidate even if a fetch started but has not filled the cache yet.
+    pub(crate) fn tail(&self) -> &hosts::Tail {
+        &self.layer.tail
+    }
+
+    /// Both the writer and its peers consume the committed event.
     pub(crate) fn hear(&self) -> Result<hosts::Heard, String> {
-        let heard = self.tail.heard()?;
-        let drop_readers = |event| {
-            for reader in self.deployment.invalidations(event) {
-                self.queries.invalidate(reader);
-            }
-        };
-        if heard.missed {
-            drop_readers(None);
-        }
-        for (_, (events, _)) in &heard.commits {
-            for (event, _) in events {
-                drop_readers(Some(event));
-            }
-        }
-        self.tail.passed(heard.through);
+        let heard = self.tail().heard()?;
+        let events: Vec<_> = heard
+            .commits
+            .iter()
+            .flat_map(|(_, (events, _))| {
+                events
+                    .iter()
+                    .filter(|(name, _)| name == self.deployment.event())
+                    .cloned()
+            })
+            .collect();
+        tables::subtree::refresh(&self.server, &self.deployment, &events, heard.missed);
+        self.tail().passed(heard.through);
         Ok(heard)
     }
 
@@ -145,7 +139,7 @@ impl SubtreeHost {
     ) -> Result<i64, String> {
         Server::command_interaction("subtree", "interaction", Some(interaction))
             .map_err(|_| "invalid interaction".to_string())?;
-        let fence = session_fence(actor, &self.kept)?;
+        let fence = session_fence(actor, &self.layer.kept)?;
         let answer = self.deployment.execute(
             &self.tables,
             SubtreeInvocation {

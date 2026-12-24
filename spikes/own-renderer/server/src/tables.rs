@@ -38,6 +38,9 @@ use super::*;
 use crate::data::{Commit, DataLayer, Ops, Snapshot, Staged};
 use pw_table_memory::{Command, MemoryTables, Prepared};
 
+#[cfg(test)]
+pub(crate) mod subtree;
+
 /// **A program's tables in memory**, as its build declares them, and what a
 /// node is granted of them: each table's read and write.
 pub(crate) struct TablesLayer {

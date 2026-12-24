@@ -195,7 +195,14 @@ impl TablesPg {
             None => PgTables::open_json(&database.url, database.schema.as_deref(), &text, options)
                 .map_err(|e| format!("PW_TABLES_DATABASE_URL: the program's tables: {e:?}"))?,
         };
-        let tables = Arc::new(tables);
+        Self::from_opened(database, Arc::new(tables), &host)
+    }
+
+    fn from_opened(
+        database: &Database,
+        tables: Arc<PgTables>,
+        consumer: &str,
+    ) -> Result<TablesPg, String> {
         let outbox = hosts::Outbox::for_tables(
             tables.schema(),
             tables.outbox_channel(),
@@ -210,7 +217,7 @@ impl TablesPg {
         .map_err(feed_pg::pg)?;
         let instance = hosts::instance_in(&mut c, &outbox)?;
         let highest = hosts::highest_in(&mut c, &outbox)?;
-        let tail = hosts::Tail::at(&database.url, outbox, &host, highest);
+        let tail = hosts::Tail::at(&database.url, outbox, consumer, highest);
         let grants = tables
             .host_tables()
             .names()

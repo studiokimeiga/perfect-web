@@ -87,22 +87,26 @@ query HasReply(author: UserId, id: Int) -> Bool
     }
 }
 
-materialize ReplySummary(author: UserId, id: Int) {
+materialize ReplySummary(author: UserId, id: Int) -> Bool {
     placement origin
     partition private
-    depends_on HasReply(author, id)
     regenerate on_invalidation
     stampede single_flight
     fallback last_known_good
+
+    let present = query HasReply(author, id)
+    present
 }
 
-materialize ReplyBadge(author: UserId, id: Int) {
+materialize ReplyBadge(author: UserId, id: Int) -> Bool {
     placement origin
     partition private
-    depends_on ReplySummary(author, id)
     regenerate on_invalidation
     stampede single_flight
     fallback last_known_good
+
+    let present = query ReplySummary(author, id)
+    present
 }
 
 query Unrelated(id: Int) -> Bool
@@ -207,7 +211,7 @@ fn check_cache(host: &SubtreeHost, present: bool, cached: bool, unrelated_cached
             manifest.private()
         };
         let key = Key::new(resource, &format!("{partition}/{author}/{id}"));
-        let answer = host.queries.fetch(&manifest, &key, |_| {
+        let answer = host.server.queries.fetch(&manifest, &key, |_| {
             let row = host
                 .tables
                 .read(
@@ -225,6 +229,7 @@ fn check_cache(host: &SubtreeHost, present: bool, cached: bool, unrelated_cached
     }
     let other = "posts.app.Unrelated";
     let answer = host
+        .server
         .queries
         .fetch(&Manifest::new(other), &Key::new(other, "1"), |_| {
             Ok(Arc::new(Val::Bool(true)))
@@ -258,10 +263,12 @@ fn subtree_fences_the_server_account_recovers_a_lost_answer_and_emits_once() {
         .asserted("tree");
     for reader in [&host, &peer] {
         check_cache(reader, true, false, false);
+        fragments(&reader.server, true);
     }
     let topology = topology_for(GRANTS);
     let actor = |h: &SubtreeHost| {
-        h.identity
+        h.server
+            .identity
             .principals()
             .command_actor("ada-session")
             .asserted("reader")
@@ -270,11 +277,15 @@ fn subtree_fences_the_server_account_recovers_a_lost_answer_and_emits_once() {
         h.invoke(&topology, a, key, id)
     };
     assert!(invoke(&host, &actor(&host), "press", -1).is_err());
-    host.identity
+    host.server
+        .identity
         .signed_in_for_test("ada-session", "ada", "Ada");
-    peer.identity.signed_in_for_test("other", "grace", "Grace");
+    peer.server
+        .identity
+        .signed_in_for_test("other", "grace", "Grace");
     let ada = actor(&host);
     let grace = peer
+        .server
         .identity
         .principals()
         .command_actor("other")
@@ -318,6 +329,7 @@ fn subtree_fences_the_server_account_recovers_a_lost_answer_and_emits_once() {
             matches!(events.as_slice(), [(name, values)] if name == EVENT && matches!(values.as_slice(),[Val::S64(-1)]))
         );
         check_cache(reader, false, false, true);
+        refreshed(&reader.server);
     }
     let again = actor(&peer);
     assert_eq!(invoke(&peer, &again, "press", -1), Ok(-1));
@@ -340,12 +352,14 @@ fn subtree_fences_the_server_account_recovers_a_lost_answer_and_emits_once() {
         assert!(reader.hear().asserted("no duplicate").commits.is_empty());
         check_cache(reader, false, true, true);
     }
-    peer.identity
+    peer.server
+        .identity
         .try_signed_out_for_test("ada-session")
         .asserted("peer can revoke the session after replay");
     assert!(invoke(&host, &ada, "press", -1).is_err());
     assert!(invoke(&host, &ada, "missing", -2).is_err());
-    host.identity
+    host.server
+        .identity
         .signed_in_for_test("ada-session", "ada", "Ada");
     assert!(invoke(&host, &actor(&host), "press", -1).is_err());
     assert_eq!(s.count("pw_interactions"), "1");
@@ -362,8 +376,11 @@ fn subtree_revocation_between_commit_and_delivery_withholds_the_answer() {
     let approval = approve(&build);
     let schema = Schema::new(&url, "delivery");
     let host = SubtreeHost::open(&build, &approval, &schema.database()).asserted("deployment");
-    host.identity.signed_in_for_test("session", "ada", "Ada");
+    host.server
+        .identity
+        .signed_in_for_test("session", "ada", "Ada");
     let actor = host
+        .server
         .identity
         .principals()
         .command_actor("session")
@@ -373,7 +390,8 @@ fn subtree_revocation_between_commit_and_delivery_withholds_the_answer() {
         .asserted("root");
     let answer = host.invoke_before_delivery(&topology_for(GRANTS), &actor, "press", -1, || {
         assert_eq!(schema.count(r#""Roots""#), "0");
-        host.identity
+        host.server
+            .identity
             .try_signed_out_for_test("session")
             .asserted("commit releases the session lock before delivery");
     });
@@ -496,20 +514,28 @@ fn subtree_cancels_a_stale_fetch_even_when_the_event_was_trimmed() {
     let schema = Schema::new(&url, "trimmed");
     let writer = SubtreeHost::open(&build, &approval, &schema.database()).asserted("deployment");
     let peer = SubtreeHost::open(&build, &approval, &schema.database()).asserted("second host");
-    writer.identity.signed_in_for_test("s", "ada", "Ada");
+    writer.server.identity.signed_in_for_test("s", "ada", "Ada");
     let actor = writer
+        .server
         .identity
         .principals()
         .command_actor("s")
         .asserted("author");
     writer
         .tables
-        .seed_once(&[("pw:tables/roots#insert", json!({"author":"ada","id":-1}))])
+        .seed_once(&[
+            ("pw:tables/roots#insert", json!({"author":"ada","id":-1})),
+            (
+                "pw:tables/replies#insert",
+                json!({"author":"grace","id":-3,"parent":"ada","post":-1}),
+            ),
+        ])
         .asserted("root");
+    fragments(&peer.server, true);
     let query = "posts.app.HasPost";
     let key = Key::new(query, "ada/-1");
     let manifest = Manifest::new(query).last_known_good();
-    let answer = peer.queries.fetch(&manifest, &key, |_| {
+    let answer = peer.server.queries.fetch(&manifest, &key, |_| {
         let row = peer
             .tables
             .read("pw:tables/roots#get", &[json!("ada"), json!(-1)])
@@ -520,7 +546,7 @@ fn subtree_cancels_a_stale_fetch_even_when_the_event_was_trimmed() {
             Ok(-1)
         );
         writer
-            .tail
+            .tail()
             .trim_older_than("0 seconds")
             .asserted("trim before delivery");
         let heard = peer.hear().asserted("detect gap");
@@ -531,10 +557,174 @@ fn subtree_cancels_a_stale_fetch_even_when_the_event_was_trimmed() {
         answer,
         Fetched::Cancelled(StopReason::Invalidated)
     ));
+    fragments(&peer.server, false);
     assert!(!peer.hear().asserted("cursor advanced").missed);
     assert!(matches!(
-        peer.queries
+        peer.server
+            .queries
             .fetch(&manifest, &key, |_| Err("offline".into())),
         Fetched::Failed(_)
     ));
+}
+
+use crate::tables::subtree::MemoryHost;
+
+const SUMMARY: &str = "posts.app.ReplySummary";
+const BADGE: &str = "posts.app.ReplyBadge";
+
+fn memory_tree() -> (tempfile::TempDir, MemoryHost) {
+    let (_dir, build) = program();
+    let approval = approve(&build);
+    assert!(Server::from_build(build.clone(), build.clone()).is_err());
+    let grants = [GRANTS, &["database.read<Replies>"]].concat();
+    let host = MemoryHost::open(&build, &approval, &grants).asserted("trusted memory host");
+    host.tables()
+        .seed_once(&[
+            ("pw:tables/roots#insert", json!({"author":"ada","id":-1})),
+            ("pw:tables/roots#insert", json!({"author":"ada","id":-2})),
+            (
+                "pw:tables/replies#insert",
+                json!({"author":"grace","id":-3,"parent":"ada","post":-1}),
+            ),
+        ])
+        .asserted("seed");
+    (_dir, host)
+}
+
+fn reply_args() -> [Val; 2] {
+    [Val::String("grace".into()), Val::S64(-3)]
+}
+
+fn fragments(s: &Server, present: bool) {
+    for path in [BADGE, SUMMARY] {
+        assert_eq!(
+            s.materialized(path, &reply_args())
+                .asserted("compiled fragment"),
+            Val::Bool(present)
+        );
+    }
+}
+
+fn refreshed(server: &Server) {
+    let args = reply_args();
+    // Check the actual kept values before a read could repair either.
+    let changed = server.made.lock().asserted("changed entries");
+    assert_eq!(
+        changed.as_slice(),
+        [
+            (SUMMARY.to_owned(), args.to_vec()),
+            (BADGE.to_owned(), args.to_vec())
+        ]
+    );
+    let reads = server.data.statements();
+    fragments(server, false);
+    assert_eq!(server.data.statements(), reads);
+}
+
+#[test]
+fn memory_subtree_refreshes_both_compiled_fragments_before_delivery() {
+    let (_dir, mut host) = memory_tree();
+    fragments(&host.server, true);
+    assert!(host.invoke("visitor", -1, |_| {}).is_err());
+    host.server
+        .identity
+        .signed_in_for_test("other", "grace", "Grace");
+    assert!(host.invoke("other", -1, |_| {}).is_err());
+    host.server
+        .identity
+        .signed_in_for_test("owner", "ada", "Ada");
+    assert_eq!(host.server.materializer.retained_events(), 0);
+    assert!(
+        host.server
+            .made
+            .lock()
+            .asserted("changed entries")
+            .is_empty()
+    );
+    let result = host.invoke("owner", -1, |server| {
+        refreshed(server);
+        server
+            .identity
+            .try_signed_out_for_test("owner")
+            .asserted("revoked before delivery");
+    });
+    assert_eq!(result, Err(identity::AuthorityError::Changed.into()));
+    assert_eq!(host.server.materializer.retained_events(), 0);
+    assert_eq!(
+        host.tables()
+            .read("pw:tables/replies#get", &[json!("grace"), json!(-3)])
+            .asserted("reply"),
+        json!(null)
+    );
+    host.server
+        .identity
+        .signed_in_for_test("owner", "ada", "Ada");
+    assert_eq!(host.invoke("owner", -2, |_| {}), Ok(-2));
+}
+
+#[test]
+fn memory_subtree_failed_refresh_cannot_serve_deleted_data_through_a_fallback() {
+    let (_dir, mut host) = memory_tree();
+    host.server
+        .identity
+        .signed_in_for_test("owner", "ada", "Ada");
+    fragments(&host.server, true);
+    host.server
+        .materializer_faults
+        .lock()
+        .asserted("faults")
+        .insert(SUMMARY.into());
+    assert_eq!(host.invoke("owner", -1, |_| {}), Ok(-1));
+    for path in [SUMMARY, BADGE] {
+        assert!(
+            host.server.materialized(path, &reply_args()).is_err(),
+            "{path}"
+        );
+    }
+    host.server
+        .materializer_faults
+        .lock()
+        .asserted("remove fault")
+        .clear();
+    fragments(&host.server, false);
+}
+
+#[test]
+fn memory_subtree_unknown_outcome_blocks_even_an_unrelated_cache_hit() {
+    let (_dir, mut host) = memory_tree();
+    host.server
+        .identity
+        .signed_in_for_test("owner", "ada", "Ada");
+    fragments(&host.server, true);
+    let binding = json!({"resource":"posts.app.Unrelated",
+        "policy":{"freshness_ms":60000,"cache":"shared","privacy":"public","key":[0]}});
+    let other = |s: &Server| s.fetch_answer("other", &binding, &[Val::S64(1)]);
+    assert_eq!(
+        other(&host.server).asserted("warm unrelated"),
+        Val::Bool(true)
+    );
+    host.server
+        .materializer
+        .command(|tx| {
+            tx.execute_batch(
+                "COMMIT; PRAGMA foreign_keys=ON; BEGIN;
+            CREATE TABLE missing(event TEXT PRIMARY KEY);
+            DROP TABLE outbox;
+            CREATE TABLE outbox(id INTEGER PRIMARY KEY AUTOINCREMENT,
+              event TEXT REFERENCES missing(event) DEFERRABLE INITIALLY DEFERRED,
+              args TEXT NOT NULL);",
+            )
+            .map_err(|e| e.to_string())?;
+            Ok::<_, String>(Vec::new())
+        })
+        .asserted("deferred constraint");
+    assert_eq!(
+        host.invoke("owner", -1, |_| {}),
+        Err("commit outcome unknown".into())
+    );
+    assert_eq!(host.server.materializer.retained_events(), 0);
+    assert!(host.server.materialized(BADGE, &reply_args()).is_err());
+    assert!(other(&host.server).is_err());
+    assert!(host.server.made.lock().asserted("no refresh").is_empty());
+    assert!(host.invoke("owner", -1, |_| {}).is_err());
 }

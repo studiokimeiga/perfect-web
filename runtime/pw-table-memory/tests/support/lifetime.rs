@@ -390,8 +390,15 @@ fn with_request<T>(
 }
 
 fn event_program(events: &str) -> (Program, String) {
-    let mut units = lifetime_units("parent, post");
-    let app = units.last_mut().assert_ok("app");
+    event_fixture(events, false)
+}
+
+fn event_fixture(events: &str, images: bool) -> (Program, String) {
+    let mut units = lifetime_fixture("parent, post", images);
+    let app = units
+        .iter_mut()
+        .find(|u| u.src.starts_with("module owned.app"))
+        .assert_ok("app");
     app.src = app.src.replace(
         "command Remove(id: Int) -> Int",
         &format!("event Deleted(post: Int)\n\ncommand Remove(id: Int) -> Int\n    emits {events}"),

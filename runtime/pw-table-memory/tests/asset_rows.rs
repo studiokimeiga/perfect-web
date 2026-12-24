@@ -1134,6 +1134,197 @@ mod lifetime {
         );
     }
 
+    use pw_materialize::{Clock, Event, Materializer};
+    use pw_table_memory::{Error, SubtreeFailure};
+
+    fn install(outbox: &Materializer, sql: &str) {
+        outbox
+            .command(|tx| {
+                tx.execute_batch(sql).map_err(|e| e.to_string())?;
+                Ok::<_, String>(vec![])
+            })
+            .assert_ok("install outbox fault");
+    }
+
+    #[test]
+    fn lifetime_subtree_publication_keeps_rows_assets_and_the_single_event_together() {
+        let (p, wire) = event_fixture("Deleted(id)", true);
+        let db = Db::new_for_lifetime_tables(p.tables.clone(), Some(&p.uploads)).assert_ok("bind");
+        let mut tx = db.begin().assert_ok("seed");
+        let image = tx
+            .propose_asset("PostImage", candidate('b'))
+            .assert_ok("image");
+        let [one, two] = seed_images(&mut tx, &image);
+        tx.commit().assert_ok("seeded");
+        let records = Materializer::new(Clock::new(), "memory");
+        let event = "owned.app.Deleted";
+        let remove = |id, user: &str, current: bool| {
+            with_request(&p, &wire, "Remove", as_user(user), true, id, |r| {
+                let call = pw_host::engine::Subtree {
+                    event: Some(event),
+                    ..*r
+                };
+                db.publish_subtree(&call, &records, || {
+                    current.then_some(()).ok_or("authority changed".into())
+                })
+            })
+        };
+        let check_tree = |id: i64, present| {
+            for (table, owner, key) in [
+                ("roots", "ada", id),
+                ("replies", "grace", id + 1),
+                ("extensions", "grace", id + 1),
+            ] {
+                let value = db
+                    .read(
+                        &format!("pw:tables/{table}#get"),
+                        &[json!(owner), json!(key)],
+                    )
+                    .assert_ok("committed");
+                assert_eq!(!value.is_null(), present, "{table}");
+            }
+        };
+        let pending = || {
+            records
+                .pending()
+                .into_iter()
+                .map(|c| c.event)
+                .collect::<Vec<_>>()
+        };
+        let first = Event::new(event, &[&one.to_string()]);
+        assert!(matches!(
+            remove(one, "grace", true),
+            Err(SubtreeFailure::Refused(_))
+        ));
+        check_tree(one, true);
+        assert!(pending().is_empty());
+        assert_eq!(remove(one, "ada", true), Ok(one));
+        check_tree(one, false);
+        let unchanged = || {
+            check_tree(two, true);
+            assert_eq!(visible(&db), Some(image.clone()));
+            assert!(
+                db.pending_asset_collections(1)
+                    .assert_ok("no premature cleanup")
+                    .is_empty()
+            );
+            assert_eq!(pending(), [first.clone()]);
+        };
+        unchanged();
+        assert_eq!(
+            remove(two, "ada", false),
+            Err(SubtreeFailure::Refused("authority changed".into()))
+        );
+        unchanged();
+        for fault in [
+            "BEFORE INSERT ON outbox BEGIN SELECT RAISE(ABORT, 'refused'); END",
+            "BEFORE INSERT ON outbox BEGIN SELECT RAISE(IGNORE); END",
+            "AFTER INSERT ON outbox BEGIN UPDATE outbox SET args='[]' WHERE id=NEW.id; END",
+            "AFTER INSERT ON outbox BEGIN INSERT INTO outbox(event,args) VALUES('extra','[]'); END",
+        ] {
+            install(&records, &format!("CREATE TRIGGER fault {fault};"));
+            let result = remove(two, "ada", true);
+            assert!(
+                matches!(&result, Err(SubtreeFailure::Refused(why)) if why.contains("outbox")),
+                "{fault}: {result:?}"
+            );
+            unchanged();
+            install(&records, "DROP TRIGGER fault;");
+        }
+        assert_eq!(remove(two, "ada", true), Ok(two));
+        check_tree(two, false);
+        assert_eq!(visible(&db), None);
+        assert_eq!(
+            db.pending_asset_collections(2).assert_ok("last use"),
+            [candidate('b')]
+        );
+        assert!(matches!(
+            remove(two, "ada", true),
+            Err(SubtreeFailure::Refused(_))
+        ));
+        assert_eq!(pending(), [first, Event::new(event, &[&two.to_string()])]);
+    }
+
+    #[test]
+    fn lifetime_subtree_failed_commit_closes_rows_writers_and_asset_cleanup() {
+        let (p, wire) = event_fixture("Deleted(id)", true);
+        let db = Db::new_for_lifetime_tables(p.tables.clone(), Some(&p.uploads)).assert_ok("bind");
+        let mut tx = db.begin().assert_ok("seed");
+        let image = tx
+            .propose_asset("PostImage", candidate('b'))
+            .assert_ok("image");
+        let [one, two] = seed_images(&mut tx, &image);
+        tx.commit().assert_ok("seeded");
+        let records = Materializer::new(Clock::new(), "memory");
+        let remove = |id, current: &mut dyn FnMut() -> Result<(), String>| {
+            with_request(&p, &wire, "Remove", as_user("ada"), true, id, |r| {
+                let call = pw_host::engine::Subtree {
+                    event: Some("owned.app.Deleted"),
+                    ..*r
+                };
+                db.publish_subtree(&call, &records, current)
+            })
+        };
+        assert_eq!(remove(one, &mut || Ok(())), Ok(one));
+        let prior = records.pending();
+        // No trigger writes. The insert succeeds, only COMMIT checks the missing parent.
+        install(
+            &records,
+            "COMMIT; PRAGMA foreign_keys=ON; BEGIN;
+            CREATE TABLE missing(args TEXT PRIMARY KEY);
+            ALTER TABLE outbox RENAME TO previous;
+            CREATE TABLE outbox(id INTEGER PRIMARY KEY AUTOINCREMENT,
+                event TEXT NOT NULL,
+                args TEXT NOT NULL REFERENCES missing(args) DEFERRABLE INITIALLY DEFERRED);
+            INSERT INTO missing SELECT args FROM previous;
+            INSERT INTO outbox SELECT * FROM previous;
+            DROP TABLE previous;",
+        );
+        let before = db.asset_operations();
+        // A writer already queued at publication must wake to the same
+        // terminal failure. Observe its arrival rather than relying on a delay.
+        let (waiting, arrived) = std::sync::mpsc::channel();
+        db.tell_on_wait(move || {
+            let _ = waiting.send(());
+        });
+        let result = std::thread::scope(|scope| {
+            let mut next = None;
+            let result = remove(two, &mut || {
+                next = Some(scope.spawn(|| db.begin()));
+                arrived
+                    .recv_timeout(std::time::Duration::from_secs(10))
+                    .map_err(|e| e.to_string())
+            });
+            let writer = next
+                .assert_ok("publication reached")
+                .join()
+                .assert_ok("waiting writer");
+            assert!(matches!(writer, Err(Error::StoragePoisoned)));
+            result
+        });
+        assert!(
+            matches!(&result, Err(SubtreeFailure::OutcomeUnknown(why)) if why.contains("FOREIGN KEY")),
+            "{result:?}"
+        );
+        assert_eq!(
+            db.asset_operations() - before,
+            2,
+            "planned and published the registry patch"
+        );
+        assert_eq!(records.pending(), prior);
+        assert_eq!(db.check_health(), Err(Error::StoragePoisoned));
+        assert_eq!(
+            db.read("pw:tables/roots#get", &[json!("ada"), json!(two)]),
+            Err(Error::StoragePoisoned)
+        );
+        assert!(matches!(db.begin(), Err(Error::StoragePoisoned)));
+        assert_eq!(db.pending_asset_collections(1), Err(Error::StoragePoisoned));
+        assert_eq!(
+            db.asset_reference("PostImage", &image.key, "png"),
+            Err(Error::StoragePoisoned)
+        );
+    }
+
     #[test]
     fn lifetime_subtree_never_discards_a_required_event() {
         let (p, wire) = event_program("Deleted(id)");

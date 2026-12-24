@@ -511,6 +511,28 @@ impl Materializer {
         last: impl FnOnce() -> Result<(), E>,
         uncommitted: impl FnOnce(&str),
     ) -> Result<Vec<i64>, E> {
+        self.transaction_then(apply, last, uncommitted, false)
+    }
+
+    /// Publish a deletion whose only SQLite write is the outbox insert.
+    /// Suppressed inserts and extra trigger writes must be caught before
+    /// the caller publishes rows that it cannot take back.
+    pub fn event_then(
+        &self,
+        event: Event,
+        last: impl FnOnce() -> Result<(), String>,
+        uncommitted: impl FnOnce(&str),
+    ) -> Result<Vec<i64>, String> {
+        self.transaction_then(|_| Ok(vec![event]), last, uncommitted, true)
+    }
+
+    fn transaction_then<E: From<String>>(
+        &self,
+        apply: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<Vec<Event>, E>,
+        last: impl FnOnce() -> Result<(), E>,
+        uncommitted: impl FnOnce(&str),
+        single_insert: bool,
+    ) -> Result<Vec<i64>, E> {
         let mut db = self.db();
         let tx = db
             .transaction()
@@ -523,6 +545,17 @@ impl Materializer {
                 let _ = tx.rollback();
                 return Err(e);
             }
+        };
+        let before = single_insert.then(|| tx.total_changes());
+        let last = || {
+            // changes counts the direct insert. total_changes also counts
+            // trigger writes, including a replacement of the event payload.
+            if let Some(before) = before
+                && (tx.changes() != 1 || tx.total_changes().checked_sub(before) != Some(1))
+            {
+                return Err(E::from("expected one unchanged outbox insert".into()));
+            }
+            last()
         };
         let mut ids = Vec::new();
         for ev in &events {

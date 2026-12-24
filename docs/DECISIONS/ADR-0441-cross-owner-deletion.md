@@ -422,3 +422,37 @@ even when it never executes a command. Only a wildcard listener can
 start propagation. A fragment can read a resource or another fragment.
 A read of the event itself cannot replace a subscription. Mixed releases
 need a delivery policy before they can serve the same database.
+
+## Memory publication (2026-12-24)
+
+Use the approved command, predicate and single event on a trusted
+memory host. This is a local event in the host's materializer. It
+cannot satisfy a durable receipt or serve a browser retry. Keep the
+ordinary loader closed. The existing prepare-only entry point still
+refuses a required event.
+
+Keep the preparation private. Insert the event with only the selected
+ID into the materializer's transaction. This operation has no other
+SQLite writes. Refuse a suppressed insert or extra writes before
+publication. Recheck the account under its session gate, then publish
+rows and the asset patch as the last step before COMMIT. Keep the
+working lock through COMMIT so neither the next writer nor generation
+cleanup can act on an unconfirmed publication.
+
+Before publication, an error drops the whole preparation and rolls
+back the event. After publication, a failed COMMIT closes the adapter
+before releasing the lock. Return an unknown outcome and do not retry,
+deliver or collect. A row reader may have observed the published state.
+After a confirmed commit, invalidate affected readers before attempting
+delivery. A later session change withholds the answer.
+
+## Refreshing stored fragments (2026-12-24)
+
+Run the approved query and materialization bodies on the server's
+existing table layers. Drop affected query entries before regenerating
+the fragments in dependency order. Do this also when the actor that
+issued the command can no longer receive the answer. A failed refresh
+must not keep a deleted value as a fallback, even through a second
+fragment. Discard the affected entries and let the next read rebuild
+them. Do the same when a gap in the log leaves no event to replay.
+The test hosts have no pages. Live document delivery is still open.

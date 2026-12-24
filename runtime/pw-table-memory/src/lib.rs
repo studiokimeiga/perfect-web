@@ -45,6 +45,7 @@ pub use assets::AssetPublisher;
 /// **What a command works on** (L7's G10): the host's, as
 /// `pw_host::tables::Manifest::work` answers it for a command.
 pub use pw_host::tables::Work;
+pub use subtree::SubtreeFailure;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Error {
@@ -366,7 +367,7 @@ impl MemoryTables {
         Self::make(manifest, None, false)
     }
 
-    /// Trusted ADR-0441 tables. Only prepare_subtree can remove a tree.
+    /// Trusted ADR-0441 tables. Only the trusted subtree paths can remove a tree.
     pub fn new_for_lifetime_tables(
         manifest: TablesJson,
         uploads: Option<&str>,
@@ -1347,6 +1348,12 @@ impl Inner {
     /// Both remove every touched key first and then set each row it holds
     /// after, so that no unique value is held twice between the two.
     fn end(&self, id: u64, publish: bool) -> Result<(), Error> {
+        drop(self.end_locked(id, publish)?);
+        self.turn.notify_one();
+        Ok(())
+    }
+
+    fn end_locked(&self, id: u64, publish: bool) -> Result<WorkingLease<'_>, Error> {
         let mut working = self.lock_working()?;
         let Working {
             tables,
@@ -1395,9 +1402,7 @@ impl Inner {
             replay(&self.shape, tables, &rows);
         }
         drop(published);
-        drop(working);
-        self.turn.notify_one();
-        Ok(())
+        Ok(working)
     }
 }
 

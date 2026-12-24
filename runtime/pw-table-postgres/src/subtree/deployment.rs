@@ -10,6 +10,7 @@ use sha2::{Digest, Sha256};
 
 /// One immutable snapshot of the release files. Compiling from these
 /// buffers avoids a second read between approval and execution.
+#[derive(Clone)]
 pub struct SubtreeArtifacts {
     pub build: String,
     pub tables: String,
@@ -187,6 +188,10 @@ pub struct SubtreeInvocation<'a> {
 }
 
 impl SubtreeDeployment {
+    pub fn event(&self) -> &str {
+        &self.event
+    }
+
     /// All keys of these resources must be dropped. A gap in the retained
     /// history (None) may have contained the approved event.
     pub fn invalidations(&self, event: Option<&str>) -> &[String] {
@@ -205,18 +210,21 @@ impl SubtreeDeployment {
         serde_json::from_value(plan["manifest"].take()).map_err(|e| e.to_string())
     }
 
-    /// Answer only the selected ID. Delivery must recheck the original
-    /// browser actor even on a successful commit or a logical retry.
-    pub fn execute(&self, db: &PgTables, call: SubtreeInvocation<'_>) -> Result<i64, Error> {
-        let account = call
-            .fence
-            .expected
-            .as_ref()
-            .ok_or_else(|| Error::Refused("account required".into()))?;
-        let caller = Caller::User(account.user.clone());
+    /// Use the approved bytes and the node's current grants for either
+    /// adapter. The trusted host must supply its fenced account and keep
+    /// that authority through publication.
+    pub fn with_request<T>(
+        &self,
+        user: &str,
+        topology: &Topology,
+        node: &str,
+        limits: &Limits,
+        id: i64,
+        run: impl FnOnce(&Subtree<'_>) -> T,
+    ) -> Result<T, Error> {
+        let caller = Caller::User(user.to_owned());
         let grant = |c: &Component| {
-            let admission =
-                pw_host::admit(&c.contract, call.topology, call.node, &c.code.imports());
+            let admission = pw_host::admit(&c.contract, topology, node, &c.code.imports());
             Granted::from(&admission, &BTreeMap::new())
                 .ok_or_else(|| Error::Refused("subtree capability unavailable".into()))
         };
@@ -237,11 +245,38 @@ impl SubtreeDeployment {
             event: Some(&self.event),
             granted: &granted,
             predicates: &predicates,
-            limits: call.limits,
+            limits,
             caller: &caller,
             signed_in: true,
-            id: call.id,
+            id,
         };
+        Ok(run(&request))
+    }
+
+    /// Answer only the selected ID. Delivery must recheck the original
+    /// browser actor even on a successful commit or a logical retry.
+    pub fn execute(&self, db: &PgTables, call: SubtreeInvocation<'_>) -> Result<i64, Error> {
+        let account = call
+            .fence
+            .expected
+            .as_ref()
+            .ok_or_else(|| Error::Refused("account required".into()))?;
+        self.with_request(
+            &account.user,
+            call.topology,
+            call.node,
+            call.limits,
+            call.id,
+            |request| self.execute_bound(db, &call, request),
+        )?
+    }
+
+    fn execute_bound(
+        &self,
+        db: &PgTables,
+        call: &SubtreeInvocation<'_>,
+        request: &Subtree<'_>,
+    ) -> Result<i64, Error> {
         let delivery = || {
             let now_ms = (call.now_ms)();
             SubtreeDelivery {
@@ -252,7 +287,7 @@ impl SubtreeDeployment {
                 since_ms: now_ms.saturating_sub(call.retention_ms),
             }
         };
-        let prepared = match db.prepare_subtree(&request, delivery())? {
+        let prepared = match db.prepare_subtree(request, delivery())? {
             SubtreePreparation::Replayed(id) => return Ok(id),
             SubtreePreparation::Prepared(change) => change,
         };
@@ -262,7 +297,7 @@ impl SubtreeDeployment {
             Err(unknown @ Error::OutcomeUnknown(_)) => {
                 // publish consumed the old transaction. Never run a new
                 // command to resolve a lost acknowledgement.
-                match db.confirm_subtree(&request, delivery(), &attempt) {
+                match db.confirm_subtree(request, delivery(), &attempt) {
                     Ok(Some(id)) => Ok(id),
                     Ok(None) | Err(_) => Err(unknown),
                 }
