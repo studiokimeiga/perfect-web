@@ -3827,8 +3827,8 @@ e14-patch-set:
        cargo test --locked -p pw-protocol 2>&1 | grep -E '^(test |test result)|panicked at'; \
        echo; echo "== pw-render --plan (runtime/pw-render/tests/plan_lists.rs)"; echo; \
        cargo test --locked -p pw-render --test plan_lists 2>&1 | grep -E '^(test |test result)|panicked at'; \
-       echo; echo "== the browser (e2e/resource-path.spec.mjs, e2e/store.spec.mjs), three engines"; echo; \
-       bash scripts/run_suite.sh -- pnpm exec playwright test e2e/resource-path.spec.mjs e2e/store.spec.mjs --reporter=line; \
+       echo; echo "== the browser (e2e/resource-path.spec.mjs, e2e/store.spec.mjs, e2e/keyed-list.spec.mjs), three engines"; echo; \
+       bash scripts/run_suite.sh -- pnpm exec playwright test e2e/resource-path.spec.mjs e2e/store.spec.mjs e2e/keyed-list.spec.mjs --reporter=line; \
        echo; echo "== mutation controls (scripts/patch_set_mutations.py)"; echo; \
        python3 scripts/patch_set_mutations.py; \
      } > docs/evidence/E14/patch-set.txt

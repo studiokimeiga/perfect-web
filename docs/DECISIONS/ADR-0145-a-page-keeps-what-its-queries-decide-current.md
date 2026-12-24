@@ -111,3 +111,46 @@ basis, and the second would be refused as advancing nothing.
 - **A list of lists**: an instance's address carries one frame here.
 - **Any page but the store's**: the server serves queries for the store's
   route (ADR-0140).
+
+## Amended, 2026-12-24: a patch sent alone is a set of one
+
+Decision 3 kept the single `patch` frame for the menu's broadcast, and the
+browser kept the code that applied it. Decision 5 was not carried over to it,
+and ADR-0168 left that as a ruling of its own. This is that ruling.
+
+That code held the new version before it applied the patch, dropped a patch
+it could not apply, and bound no event to what a patch inserted. The server
+sends one patch alone whenever a menu change is one operation: an insert, a
+removal, a move, or the rename of an item with no button. So, on the store's
+page:
+
+- a document that had lost an item never showed the one the server put after
+  it, and held the version that added it. Each change is derived from the last
+  one sent, so nothing sent it again;
+- an inserted item's Add button did nothing until another frame arrived. The
+  menu's count follows an insert in a set of its own, which bound the button,
+  so on this page the gap was short.
+
+The browser now applies both frames by the one path: `patch` is a set of one,
+held once it applied, and one it cannot apply reloads the page. The protocol
+and the server are unchanged.
+
+**What it costs.** A patch alone that cannot be applied now reads the page
+again, and what a person had typed and not sent goes with it, as it did for a
+set. It happens only where the document is already wrong.
+
+**What it does not do.** Text and attributes are set through the page's index
+of its own nodes. Where something else removed a row, a change to that row's
+text is still written to the removed nodes and held, in a set or alone
+(`docs/KNOWN_LIMITATIONS.md`).
+
+The failure census has the held version as I08 (`research/failures`). Its
+worse form, the next change taken for one the page already has, could not
+happen here: each menu change moves the server's clock, so the next version
+is newer than one held by mistake.
+
+Tests, in three engines: `keyed-list.spec.mjs` (a change the document cannot
+take is shown all the same; an inserted item can be pressed at once; a patch
+aimed at no instance reads the page again) and `resource-path.spec.mjs` (a
+patch of text, of an attribute and of a list's item that cannot be applied,
+its version not held). Four mutants in `scripts/patch_set_mutations.py`.

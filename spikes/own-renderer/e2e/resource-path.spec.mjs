@@ -297,6 +297,41 @@ test("a patch set the document cannot apply whole reloads it", async ({ page }) 
   await expect(page.locator("#cart-count")).toHaveText("0");
 });
 
+// One patch alone is held to what a set is: until 2026-12-24 its version was
+// held before it was applied, and a patch that addressed nothing was dropped.
+for (const [what, operation] of [
+  ["text", { op: "replace_text", text: "nowhere" }],
+  ["an attribute", { op: "set_attribute", name: "title", value: "nowhere" }],
+  ["a list's item", { op: "remove_instance", instance: "nosuchinstance" }],
+]) {
+  test(`a patch of ${what} the document cannot apply reloads it`, async ({ page }) => {
+    await ready(page);
+    const schema = await page.evaluate(() => {
+      window.__t = "this document";
+      return window.__pw.parts.schema;
+    });
+    const reloaded = page.waitForEvent("load");
+    // Read at once, before the page is gone: a refused version is not held.
+    const held = await page.evaluate(
+      (f) => {
+        window.__pwTestApply(f);
+        return window.__pwHeld()["a-new-entry"] ?? null;
+      },
+      {
+        frame: "patch",
+        protocol: 1,
+        basis: { resources: [{ entry: "a-new-entry", version: 1 }] },
+        target: { template: schema, instances: [], part: 9999 },
+        operation,
+      },
+    );
+    expect(held).toBeNull();
+    await reloaded;
+    await page.waitForFunction(() => document.documentElement.dataset.pwReady);
+    expect(await page.evaluate(() => window.__t)).toBeUndefined();
+  });
+}
+
 // ADR-0146: a block a query decides is rendered again where it is.
 test("a patch set renders a range again where it is", async ({ page }) => {
   await ready(page);

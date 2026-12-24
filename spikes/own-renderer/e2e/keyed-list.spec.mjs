@@ -372,22 +372,96 @@ test("an item with no key is refused", async ({ page }) => {
   await expect(page.locator("#menu li")).toHaveCount(3);
 });
 
-test("a patch aimed at an instance that does not exist is refused", async ({ page }) => {
+test("a patch aimed at an instance that does not exist reads the page again", async ({ page }) => {
   // The page and the server disagreeing about what the document contains. The
-  // browser must say so rather than treat "addressed nothing" as "nothing to
-  // do" — the two are indistinguishable from the outside and one of them is a
-  // bug.
+  // browser must not treat "addressed nothing" as "nothing to do" — the two
+  // are indistinguishable from the outside and one of them is a bug. A patch
+  // alone is refused as a set is (ADR-0145): the document is read again.
   await ready(page);
   await command(page, "op=insert_after&id=mocha&name=Mocha&at=espresso");
   await expect(page.locator("#menu li")).toHaveCount(4);
 
-  const before = await page.evaluate(() => window.__pw.refused ?? 0);
+  await page.evaluate(() => (window.__t = "this document"));
+  const reloaded = page.waitForEvent("load");
   await page.request.post("/command/menu_ghost");
-  await page.waitForFunction((n) => (window.__pw.refused ?? 0) > n, before);
+  await reloaded;
+  await page.waitForFunction(() => document.documentElement.dataset.pwReady);
 
-  await expect(page.locator("#menu li"), "and it changed nothing").toHaveCount(4);
-  const log = await page.evaluate(() => window.__pw.log.join("\n"));
-  expect(log).toMatch(/refused remove_instance/);
+  expect(await page.evaluate(() => window.__t)).toBeUndefined();
+  await expect(page.locator("#menu li"), "and it shows the server's list").toHaveCount(4);
+});
+
+test("a change the document cannot take is shown all the same", async ({ page }) => {
+  // Each change is derived from the last one sent, so one the page drops is
+  // never sent again. Here the document has lost an item, anchors and all,
+  // and the server puts the next one after it. Dropped, Mocha was missing for
+  // as long as the page stayed open, and the page held the version that added
+  // it.
+  await ready(page);
+  await page.evaluate(() => {
+    const row = [...document.querySelectorAll("#menu li")].find((li) =>
+      li.textContent.includes("Cortado"),
+    );
+    let first = row;
+    while (!first.data?.startsWith("pw:s")) first = first.previousSibling;
+    const end = first.data.replace("pw:s", "pw:e");
+    for (let n = first; n; ) {
+      const next = n.data === end ? null : n.nextSibling;
+      n.remove();
+      n = next;
+    }
+  });
+  await expect(page.locator("#menu li")).toHaveCount(2);
+  await command(page, "op=insert_after&id=mocha&name=Mocha&at=cortado");
+
+  // Asked of the locator, which outlives the page being read again.
+  await expect(page.locator("#menu li")).toContainText(
+    ["Espresso", "Cortado", "Mocha", "Cold Brew"],
+    { timeout: 15000 },
+  );
+});
+
+test("an item inserted into an open page can be pressed at once", async ({ page }) => {
+  // One insert is one patch, sent alone, and its button is new to the
+  // document. The menu's count follows in a set of its own, which bound the
+  // button by the way; so what follows the insert is withheld here.
+  let armed = false;
+  // By document: `restore` reads the page again, and the one before it may
+  // have a poll still waiting, which the insert answers too.
+  const inserted = new Set();
+  await page.addInitScript(() => Object.defineProperty(navigator, "locks", { value: undefined }));
+  // Before the first poll: one already waiting would bring the insert past it.
+  await page.route("**/stream*", async (route) => {
+    const doc = new URL(route.request().url()).searchParams.get("doc");
+    if (inserted.has(doc)) return; // never answered
+    const response = await route.fetch();
+    let body = await response.text();
+    try {
+      const batch = JSON.parse(body);
+      const at = (batch.frames ?? []).findIndex((f) => f.operation?.op === "insert_after");
+      if (armed && at >= 0) {
+        inserted.add(doc);
+        batch.frames = batch.frames.slice(0, at + 1);
+        body = JSON.stringify(batch);
+      }
+    } catch {
+      /* an empty poll */
+    }
+    await route.fulfill({ response, body });
+  });
+  await page.goto("/StorePage.html?transport=poll");
+  await page.waitForFunction(() => document.documentElement.dataset.pwReady);
+  await restore(page);
+  armed = true;
+  await command(page, "op=insert_after&id=mocha&name=Mocha&at=espresso");
+  await settled(page, ["Espresso", "Mocha", "Cortado", "Cold Brew"]);
+  expect(inserted.size, "the insert came as one patch alone").toBeGreaterThan(0);
+
+  await expect(page.locator("#cart-count")).toHaveText("0");
+  await page.locator("#menu li", { hasText: "Mocha" }).locator("button").click();
+  // The page's own speculation (ADR-0122): no frame is needed to show it.
+  await expect(page.locator("#cart-count")).toHaveText("1");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test("the server refuses a move naming an item it does not have", async ({ page }) => {
