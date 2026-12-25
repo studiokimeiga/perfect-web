@@ -55,6 +55,12 @@ pub(crate) trait DataLayer: Send + Sync {
     /// query does commits.
     fn reads(&self, session: &str, stopped: Option<Stopped>) -> Ops;
 
+    /// Whether the program has any operation of its own data to call. Where
+    /// it has none, what its staging can do is not handed out.
+    fn supplies(&self) -> bool {
+        true
+    }
+
     /// Whether reads may still be answered, including from a query cache or
     /// materialization. A layer that fails closed must refuse those answers
     /// too. The host checks before reading and before delivering a value.
@@ -319,6 +325,108 @@ pub(crate) enum Commit {
 pub(crate) enum ProjectionScope {
     Application,
     Session,
+}
+
+/// **The layer of a program that imports none** (ADR-0220): it supplies no
+/// operation, grants nothing beyond the platform's, and keeps nothing for a
+/// session of the program's own. What the platform keeps for it (sessions,
+/// runs, interactions, the outbox other hosts read) is in the database's
+/// layer, where the deployment names one, and the host's memory otherwise.
+pub(crate) struct NoData(pub(crate) Option<Arc<dyn DataLayer>>);
+
+struct NothingStaged;
+
+impl Staged for NothingStaged {
+    fn ops(&self) -> Ops {
+        Ops::new()
+    }
+    fn rows(&self) -> Option<Vec<(String, String)>> {
+        None
+    }
+    fn publish(&mut self) {}
+}
+
+impl DataLayer for NoData {
+    fn reads(&self, _session: &str, _stopped: Option<Stopped>) -> Ops {
+        Ops::new()
+    }
+
+    fn supplies(&self) -> bool {
+        false
+    }
+
+    /// The database's staging commits the platform's records. Of what else it
+    /// can do nothing is handed out ([`DataLayer::supplies`]).
+    fn begin<'a>(&'a self, session: &str) -> Box<dyn Staged + 'a> {
+        match &self.0 {
+            Some(kept) => kept.begin(session),
+            None => Box::new(NothingStaged),
+        }
+    }
+
+    fn grants(&self) -> Vec<&'static str> {
+        Vec::new()
+    }
+
+    fn default_page(&self) -> Option<&'static str> {
+        None
+    }
+
+    fn operations(&self) -> BTreeSet<String> {
+        BTreeSet::new()
+    }
+
+    fn check_read(&self) -> Result<(), String> {
+        self.0.as_ref().map_or(Ok(()), |kept| kept.check_read())
+    }
+
+    fn provides(&self) -> Result<Provided, String> {
+        match &self.0 {
+            Some(kept) => kept.provides(),
+            None => Ok(Provided::host_database()),
+        }
+    }
+
+    fn identified_by(&self, principals: crate::identity::Principals) {
+        if let Some(kept) = &self.0 {
+            kept.identified_by(principals);
+        }
+    }
+
+    fn keeps_interactions(&self) -> bool {
+        self.0
+            .as_ref()
+            .is_some_and(|kept| kept.keeps_interactions())
+    }
+
+    fn recalled(&self, key: &str, since_ms: u64) -> Result<Option<(String, String)>, String> {
+        match &self.0 {
+            Some(kept) => kept.recalled(key, since_ms),
+            None => Ok(None),
+        }
+    }
+
+    fn runs(&self) -> Option<&dyn crate::schedules::Runs> {
+        self.0.as_ref()?.runs()
+    }
+
+    fn tail(&self) -> Option<&crate::hosts::Tail> {
+        self.0.as_ref()?.tail()
+    }
+
+    fn instance(&self) -> Option<u64> {
+        self.0.as_ref()?.instance()
+    }
+
+    fn sessions(&self) -> Option<Arc<dyn crate::identity::Kept>> {
+        self.0.as_ref()?.sessions()
+    }
+
+    fn housekeeping(&self, now_ms: i64, sessions: &crate::identity::SessionLifetimes) {
+        if let Some(kept) = &self.0 {
+            kept.housekeeping(now_ms, sessions);
+        }
+    }
 }
 
 pub(crate) trait Staged {

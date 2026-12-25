@@ -14,15 +14,13 @@ Each mutant undoes one rule:
   the render; a render begun inside another its own; a render answering
   for another layer; a render's queries each reading as a query of their
   own; a render taking no snapshot, and no seat;
-- the host (`main.rs`): the drain's count and its documents two renders;
-  each document read again a render of its own; a page's bindings not one
-  render; a call answered again counted as made (`/metrics`); the
+- the host (`main.rs`): each document read again a render of its own; a
+  page's bindings not one render; a call answered again counted as made (`/metrics`); the
   platform's calls merged (the clock's, which note what a read holds
   until); a render reading as any reader does what was invalidated since
-  it began; a render held through its telling (the drain's, a session's
-  documents'), or begun before its documents are taken (the drain's, a
-  session's documents'); a document, or a session, said unshowable inside
-  the render;
+  it began; a render held through its telling, or begun before its
+  documents are taken (a session's documents', a drain's among them); a
+  document said unshowable inside the render;
 - the seats (`feed_pg.rs`): a render seated past the bound; a seat never
   given back; an idle connection never taken again; a render's
   transaction ended after every read, or kept after a read that failed; a
@@ -148,23 +146,6 @@ MUTANTS = [
         "        snapshot: None,\n",
     ),
     (
-        "the drain's count and its documents are two renders",
-        "memory",
-        MAIN,
-        "            Err(why) => {\n"
-        "                drop(render);\n"
-        "                return self.unshowable_session(session, &why);\n"
-        "            }\n"
-        "        };\n",
-        "            Err(why) => {\n"
-        "                drop(render);\n"
-        "                return self.unshowable_session(session, &why);\n"
-        "            }\n"
-        "        };\n"
-        "        drop(render);\n"
-        "        let render = render_merge::begin(&*self.data, self.queries.epoch());\n",
-    ),
-    (
         "each document read again is a render of its own",
         "memory",
         MAIN,
@@ -209,20 +190,6 @@ MUTANTS = [
         "                self.queries.fetch_cancellable(manifest, key, load)\n",
     ),
     (
-        "the drain's render is held through its telling",
-        "memory",
-        MAIN,
-        "        self.tell_in(\n"
-        "            session,\n"
-        "            told,\n"
-        "            render,\n",
-        "        let _held = render;\n"
-        "        self.tell_in(\n"
-        "            session,\n"
-        "            told,\n"
-        "            render_merge::begin(&*self.data, self.queries.epoch()),\n",
-    ),
-    (
         "a session's documents' render is held through their telling",
         "memory",
         MAIN,
@@ -241,15 +208,6 @@ MUTANTS = [
         "        let told = self.to_tell(session, which);\n",
     ),
     (
-        "the drain's render begins before its documents are taken",
-        "memory",
-        MAIN,
-        "        let told = existing.then(|| self.to_tell(session, |_| true));\n"
-        "        let render = render_merge::begin(&*self.data, self.queries.epoch());\n",
-        "        let render = render_merge::begin(&*self.data, self.queries.epoch());\n"
-        "        let told = existing.then(|| self.to_tell(session, |_| true));\n",
-    ),
-    (
         "a document that could not be read is said so inside its render",
         "memory",
         MAIN,
@@ -258,17 +216,6 @@ MUTANTS = [
         "                    self.unshowable(&doc, &why);\n"
         "                    unread.push((doc, why));\n"
         "                }\n",
-    ),
-    (
-        "a session whose count could not be read is said so inside its render",
-        "memory",
-        MAIN,
-        "            Err(why) => {\n"
-        "                drop(render);\n"
-        "                return self.unshowable_session(session, &why);\n",
-        "            Err(why) => {\n"
-        "                let _ = &render;\n"
-        "                return self.unshowable_session(session, &why);\n",
     ),
     (
         "a render past the bound is seated",

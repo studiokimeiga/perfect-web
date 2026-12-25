@@ -119,6 +119,10 @@ materialization kept).
 
 ## Decision
 
+*Amended 2026-12-24 ([ADR-0220](ADR-0220-the-feed-is-served-in-browsers.md)):
+the drain reads no cart for the session's entry, which holds a version alone.
+Its render is the session's documents, read again.*
+
 1. **A render** is the host reading what a session's documents show at
    one moment, on one thread: a page's bindings (`bindings_where`); a
    session's documents read again (`send_documents_where`); the drain after

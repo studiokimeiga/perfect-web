@@ -233,6 +233,41 @@ fn a_guests_cart_follows_them_in() {
     assert_eq!(s.cart_lines(&earlier).len(), 2, "ada keeps hers");
 }
 
+/// The store, its cart read by its reader and one thing more: theirs still.
+#[test]
+fn a_cart_read_by_its_reader_and_more_is_joined_at_their_sign_in() {
+    let s = served_from_patches_in(
+        "examples",
+        |app| {
+            let cart = "user query Cart(reader: User<UserId>) -> Result<UserCart, CartError>";
+            let (before, after) = app.split_once(cart).expect("the cart's query");
+            let after = after.replacen("reader\n", "reader, again\n", 1);
+            let cart = cart.replace(
+                "reader: User<UserId>",
+                "reader: User<UserId>, again: User<UserId>",
+            );
+            format!("{before}{cart}{after}").replace(
+                " Cart(current_user())",
+                " Cart(current_user(), current_user())",
+            )
+        },
+        &[],
+    );
+    assert!(!s.session_entry(), "control: read by more than whom it is");
+    let provider = Arc::new(TestProvider::default());
+    s.identity.use_provider(provider.clone(), REDIRECT);
+    let elsewhere = signed_in(&s, &provider, "came-earlier", "ada");
+    s.command(ADD, "guest-1", &add_shown("cortado", 1), false)
+        .expect("the guest adds");
+    let ada = signed_in(&s, &provider, "guest-1", "ada");
+    for session in [&ada, &elsewhere] {
+        assert_eq!(s.cart_lines(session), [("cortado".to_string(), 1)]);
+        assert!(shown_to(&s, session, CART_PAGE).contains("Cortado"));
+    }
+    assert_eq!(s.cart_event(), "Events.UserCartChanged");
+    assert_eq!(s.order_event(), "Events.UserOrderChanged");
+}
+
 /// **A session already signed in that signs in as someone else joins
 /// nothing to them**, on a program that keys its cart by the session (the
 /// benchmark's copy of the store), where the session's cart is what the
