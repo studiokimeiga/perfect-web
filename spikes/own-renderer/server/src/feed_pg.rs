@@ -1442,15 +1442,22 @@ impl crate::schedules::Runs for FeedPg {
     }
     fn due_runs(
         &self,
+        commands: &[String],
         now_ms: i64,
         limit: usize,
     ) -> Result<Vec<pw_materialize::ScheduledRun>, String> {
         self.pool
-            .with(|c| crate::schedules::pg::due_runs(c, now_ms, limit))
+            .with(|c| crate::schedules::pg::due_runs(c, commands, now_ms, limit))
     }
 
-    fn next_run(&self) -> Result<Option<i64>, String> {
-        self.pool.with(crate::schedules::pg::next_run)
+    fn next_run(&self, commands: &[String]) -> Result<Option<i64>, String> {
+        self.pool
+            .with(|c| crate::schedules::pg::next_run(c, commands))
+    }
+
+    fn strange_runs(&self, commands: &[String]) -> Result<Vec<String>, String> {
+        self.pool
+            .with(|c| crate::schedules::pg::strange_runs(c, commands))
     }
 
     #[cfg(test)]

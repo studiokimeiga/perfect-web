@@ -1026,17 +1026,24 @@ impl schedules::Runs for TablesPg {
 
     fn due_runs(
         &self,
+        commands: &[String],
         now_ms: i64,
         limit: usize,
     ) -> Result<Vec<pw_materialize::ScheduledRun>, String> {
         self.tables
-            .due_runs(now_ms, limit)
+            .due_runs(commands, now_ms, limit)
             .map(|runs| runs.into_iter().map(scheduled_run).collect())
             .map_err(|e| format!("{e:?}"))
     }
 
-    fn next_run(&self) -> Result<Option<i64>, String> {
-        self.tables.next_run().map_err(|e| format!("{e:?}"))
+    fn next_run(&self, commands: &[String]) -> Result<Option<i64>, String> {
+        self.tables.next_run(commands).map_err(|e| format!("{e:?}"))
+    }
+
+    fn strange_runs(&self, commands: &[String]) -> Result<Vec<String>, String> {
+        self.tables
+            .strange_runs(commands)
+            .map_err(|e| format!("{e:?}"))
     }
 
     #[cfg(test)]

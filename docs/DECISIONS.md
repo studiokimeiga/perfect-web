@@ -2963,7 +2963,8 @@ sweep, NEXT 4).
   cmd(args)`, a command's statements (PW6501 to PW6503), written with its
   writes; each run made as a press is, on its scheduler's behalf, keyed so
   it commits once; the store's abandoned orders taken back at thirty
-  minutes.
+  minutes. A host takes the runs of its own program's commands alone
+  (amended 2026-12-24).
 [ADR-0335](DECISIONS/ADR-0335-wasmtime-48-0-6.md):
 Wasmtime 48.0.6, for RUSTSEC-2026-0353 to 0364 (the integrator's; the
 downloads approved by the owner, 2026-10-14).

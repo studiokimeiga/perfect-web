@@ -45,10 +45,12 @@ fn session(user: &str, epoch: u8) -> Session {
     }
 }
 
+const REMIND: &str = "app.remind";
+
 fn scheduling(key: &str, due: Option<i64>) -> Scheduling {
     Scheduling {
         key: key.to_string(),
-        command: "app.remind".to_string(),
+        command: REMIND.to_string(),
         args: format!("[\"{key}\"]"),
         user: "u-a".to_string(),
         due_ms: due,
@@ -75,7 +77,11 @@ fn kept(tables: &PgTables) -> Vec<(String, i64)> {
 
 /// The one run due at `now`.
 fn due(tables: &PgTables, now: i64) -> Run {
-    let mut due = tables.due_runs(now, 16).assert_ok("the runs due");
+    let others = ["other.act".to_string()];
+    assert_eq!(tables.due_runs(&others, now, 16), Ok(vec![]), "no other's");
+    let mut due = tables
+        .due_runs(&[REMIND.to_string()], now, 16)
+        .assert_ok("the runs due");
     assert_eq!(due.len(), 1, "{due:?}");
     due.remove(0)
 }
@@ -167,12 +173,18 @@ fn a_commands_runs_commit_with_its_writes_or_not_at_all() {
     assert_eq!(again.len(), 1, "{again:?}");
     assert_ne!(again[0].id, first.id, "a new generation");
     assert_eq!(again[0].due_ms, 5000);
+    // Told to a host that has its command, and to no other.
+    let (own, others) = ([REMIND.to_string()], ["other.act".to_string()]);
+    assert_eq!(tables.next_run(&own), Ok(Some(5000)));
+    assert_eq!(tables.next_run(&others), Ok(None));
+    assert_eq!(tables.strange_runs(&own), Ok(vec![]));
+    assert_eq!(tables.strange_runs(&others), Ok(own.to_vec()));
     // Cancelled: gone.
     tables
         .transaction(|tx| tx.schedule(&[scheduling("k1", None)]))
         .assert_ok("cancelled");
     assert_eq!(kept(&tables), []);
-    assert_eq!(tables.next_run(), Ok(None));
+    assert_eq!(tables.next_run(&[REMIND.to_string()]), Ok(None));
 }
 
 /// **A run is taken once, by the command that completes it**, and only as
@@ -186,8 +198,9 @@ fn a_run_is_taken_once_by_the_command_that_completes_it() {
     tables
         .transaction(|tx| tx.schedule(&[scheduling("k", Some(1000))]))
         .assert_ok("scheduled");
-    assert_eq!(tables.due_runs(999, 16), Ok(vec![]), "not due yet");
-    assert_eq!(tables.next_run(), Ok(Some(1000)));
+    let own = [REMIND.to_string()];
+    assert_eq!(tables.due_runs(&own, 999, 16), Ok(vec![]), "not due yet");
+    assert_eq!(tables.next_run(&own), Ok(Some(1000)));
     let run = due(&tables, 1000);
     assert_eq!(tables.run_current(&run, 1000), Ok(true));
     assert_eq!(tables.run_current(&run, 999), Ok(false));
@@ -240,8 +253,9 @@ fn a_failed_run_is_retried_by_its_generation_alone() {
     );
     assert_eq!(due(&tables, 3000), after);
     assert_eq!(tables.retry_run(&after, 2, 3000, Some("trapped")), Ok(true));
-    assert_eq!(tables.due_runs(i64::MAX, 16), Ok(vec![]));
-    assert_eq!(tables.next_run(), Ok(None));
+    let own = [REMIND.to_string()];
+    assert_eq!(tables.due_runs(&own, i64::MAX, 16), Ok(vec![]));
+    assert_eq!(tables.next_run(&own), Ok(None));
     let failed = tables.runs().assert_ok("the runs");
     assert_eq!(failed.len(), 1);
     assert_eq!(failed[0].failed.as_deref(), Some("trapped"));

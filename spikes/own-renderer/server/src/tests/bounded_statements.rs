@@ -1212,7 +1212,7 @@ fn sweep_cleanup_and_payment_commit_share_the_same_write_guard() {
         );
         provider.hold();
         s.query_clock.0.advance(30 * 60 * 1000);
-        let runs = crate::schedules::select(s.runs(), s.now(), 16)
+        let runs = crate::schedules::select(s.runs(), &s.clock_commands(), s.now(), 16)
             .expect("the actual adapter-bound due sweep");
         let [run] = runs.as_slice() else {
             panic!("one due sweep");

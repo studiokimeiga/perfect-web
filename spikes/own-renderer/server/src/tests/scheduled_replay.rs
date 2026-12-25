@@ -162,8 +162,10 @@ fn on_postgres_a_stale_fetched_schedule_cannot_repeat_a_completed_action() {
     a.query_clock.0.advance(FIVE);
     b.query_clock.0.advance(FIVE);
     c.query_clock.0.advance(FIVE);
-    let before = schedules::select(b.runs(), b.now(), 16).expect("B selects due work");
-    let c_before = schedules::select(c.runs(), c.now(), 16).expect("C selects due work");
+    let before =
+        schedules::select(b.runs(), &b.clock_commands(), b.now(), 16).expect("B selects due work");
+    let c_before =
+        schedules::select(c.runs(), &c.clock_commands(), c.now(), 16).expect("C selects due work");
     assert_eq!(before.len(), 1);
     assert_eq!(c_before.len(), 1);
     assert_eq!(before[0].id, c_before[0].id);
@@ -307,7 +309,7 @@ fn a_foreign_adapter_candidate_must_reselect_even_on_the_same_database() {
     assert!(super::store_scheduled::in_five(&a, "espresso", false, "foreign-seed").committed);
     a.query_clock.0.advance(FIVE);
     b.query_clock.0.advance(FIVE);
-    let foreign = schedules::select(b.runs(), b.now(), 16).expect("B selects");
+    let foreign = schedules::select(b.runs(), &b.clock_commands(), b.now(), 16).expect("B selects");
     a.run_scheduled(&foreign[0]);
     assert!(lab.host().cart_lines("a").is_empty());
     assert_eq!(
@@ -325,7 +327,7 @@ fn stale_retries_failed_rows_and_changed_descriptors_cannot_act_or_clean_up() {
     let a = lab.host();
     assert!(super::store_scheduled::in_five(&a, "espresso", false, "revision-seed").committed);
     a.query_clock.0.advance(FIVE);
-    let held = schedules::select(a.runs(), a.now(), 16).expect("selected");
+    let held = schedules::select(a.runs(), &a.clock_commands(), a.now(), 16).expect("selected");
     lab.layer
         .sql()
         .execute(
@@ -363,7 +365,7 @@ fn rescheduling_after_selection_preserves_the_replacement_generation() {
     let a = lab.host();
     assert!(super::store_scheduled::in_five(&a, "espresso", false, "replace-first").committed);
     a.query_clock.0.advance(FIVE);
-    let old = schedules::select(a.runs(), a.now(), 16).expect("old selected");
+    let old = schedules::select(a.runs(), &a.clock_commands(), a.now(), 16).expect("old selected");
     assert!(super::store_scheduled::in_five(&a, "espresso", false, "replace-second").committed);
     let replacement = a.runs().all_runs().expect("replacement");
     assert_ne!(replacement[0].id, old[0].id);
@@ -383,8 +385,8 @@ fn two_hosts_racing_the_same_generation_commit_one_action_and_event() {
     assert!(super::store_scheduled::in_five(&a, "espresso", false, "race-seed").committed);
     a.query_clock.0.advance(FIVE);
     b.query_clock.0.advance(FIVE);
-    let ac = schedules::select(a.runs(), a.now(), 16).expect("A selected");
-    let bc = schedules::select(b.runs(), b.now(), 16).expect("B selected");
+    let ac = schedules::select(a.runs(), &a.clock_commands(), a.now(), 16).expect("A selected");
+    let bc = schedules::select(b.runs(), &b.clock_commands(), b.now(), 16).expect("B selected");
     let barrier = std::sync::Barrier::new(2);
     std::thread::scope(|scope| {
         let first = scope.spawn(|| {
@@ -613,7 +615,7 @@ fn self_rescheduling_creates_a_new_generation_before_old_cleanup_can_touch_it() 
         .committed
     );
     a.query_clock.0.advance(FIVE);
-    let old = schedules::select(a.runs(), a.now(), 16).expect("old selected");
+    let old = schedules::select(a.runs(), &a.clock_commands(), a.now(), 16).expect("old selected");
     assert_eq!(a.run_due().0, 1);
     assert_eq!(lab.host().cart_lines("a"), [("espresso".to_string(), 1)]);
     let next = a.runs().all_runs().expect("replacement");
@@ -748,7 +750,8 @@ fn feed_post_and_event_commit_once_across_hosts_and_expired_stale_selection() {
     assert!(scheduled.contains("\"committed\":true"), "{scheduled}");
     a.query_clock.0.advance(FIVE);
     b.query_clock.0.advance(FIVE);
-    let held = schedules::select(b.runs(), b.now(), 16).expect("B selected feed work");
+    let held = schedules::select(b.runs(), &b.clock_commands(), b.now(), 16)
+        .expect("B selected feed work");
     let version = a.clock.now();
     assert_eq!(a.run_due().0, 1);
     assert!(
@@ -889,7 +892,8 @@ fn lost_adapter_ack_after_real_commit_never_resurrects_consumed_work() {
         assert!(super::store_scheduled::in_five(&a, "espresso", false, "lost-ack").committed);
         let crossed = probe(&mut a, None, true, hidden);
         a.query_clock.0.advance(FIVE);
-        let held = schedules::select(a.runs(), a.now(), 16).expect("a real candidate");
+        let held = schedules::select(a.runs(), &a.clock_commands(), a.now(), 16)
+            .expect("a real candidate");
         a.run_scheduled(&held[0]);
         assert_eq!(
             crossed.load(std::sync::atomic::Ordering::SeqCst),

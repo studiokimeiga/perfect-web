@@ -702,3 +702,61 @@ fn on_postgres_a_feeds_run_is_kept_by_its_database() {
     assert_eq!(db.count("SELECT count(*) FROM posts"), posts + 1);
     assert_eq!(db.count("SELECT count(*) FROM schedules"), 0, "removed");
 }
+
+/// **A host leaves the runs of commands it has not** (ADR-0334, amended
+/// 2026-12-24): one program's, or one version's, on the database of another.
+/// It neither tries one, which would use up its attempts and fail it for
+/// good, nor is woken for it, nor has its own runs wait behind it. A host
+/// that has the command runs it.
+#[test]
+fn on_postgres_a_host_leaves_the_runs_of_commands_it_has_not() {
+    let Some(url) = database() else { return };
+    let db = Schema::new(&url, "strangers");
+    let host = |out: &std::path::Path| {
+        let layer = FeedPg::open(&url, Some(&db.name)).expect("the layer");
+        Server::from_build_with(out.into(), out.into(), Some(Arc::new(layer))).expect("served")
+    };
+    let (_newer, with) = built_feed_with(with_scheduling);
+    let (_older, without) = built_feed_with(str::to_string);
+    let s = host(&with);
+    let scheduled = posted(
+        &s,
+        "/command/feed.app.post_in_five",
+        "a",
+        "i-1",
+        "[\"Later\"]",
+    );
+    assert!(scheduled.contains("\"committed\":true"), "{scheduled}");
+    let posts = db.count("SELECT count(*) FROM posts");
+    let past = |s: &Server, id: &str| posted(s, "/bench/clock?advance=360000", "clock", id, "");
+
+    let older = host(&without);
+    past(&older, "c-1");
+    assert_eq!(older.run_due(), (0, 1000), "not selected, nor woken for");
+    assert_eq!(
+        db.count("SELECT count(*) FROM schedules WHERE attempts = 0 AND failed IS NULL"),
+        1,
+        "as it was"
+    );
+    assert_eq!(older.strange_runs(), ["feed.app.post_later"], "and says so");
+
+    // More of another program's, due before it, than one pass takes, and one
+    // of a command that is this program's, but its reader's to press.
+    db.sql()
+        .execute(
+            "INSERT INTO schedules (key, command, args, user_id, due_ms, protocol) \
+             SELECT 'k' || n, CASE n WHEN 1 THEN 'feed.app.post' ELSE 'other.app.act' END, \
+             '[]', 'u', n, 1 FROM generate_series(1, 40) n",
+            &[],
+        )
+        .expect("another program's runs");
+    past(&s, "c-2");
+    assert_eq!(s.run_due(), (1, 1000));
+    assert_eq!(db.count("SELECT count(*) FROM posts"), posts + 1);
+    assert_eq!(
+        db.count("SELECT count(*) FROM schedules WHERE attempts = 0 AND failed IS NULL"),
+        40,
+        "the other program's, as they were"
+    );
+    assert_eq!(s.strange_runs(), ["feed.app.post", "other.app.act"]);
+}

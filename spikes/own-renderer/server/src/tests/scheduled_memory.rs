@@ -45,7 +45,7 @@ fn memory_consumed_work_is_fenced_after_all_client_receipts_are_pruned() {
     audit(&s);
     assert!(super::store_scheduled::in_five(&s, "espresso", false, "memory-seed").committed);
     s.query_clock.0.advance(FIVE);
-    let old = schedules::select(s.runs(), s.now(), 16).expect("selected");
+    let old = schedules::select(s.runs(), &s.clock_commands(), s.now(), 16).expect("selected");
     assert_eq!(s.run_due().0, 1);
     s.materializer
         .command(|tx| {
@@ -103,7 +103,7 @@ fn memory_old_generation_does_not_execute_or_remove_its_replacement() {
     let s = memory();
     assert!(super::store_scheduled::in_five(&s, "espresso", false, "memory-first").committed);
     s.query_clock.0.advance(FIVE);
-    let old = schedules::select(s.runs(), s.now(), 16).expect("old selected");
+    let old = schedules::select(s.runs(), &s.clock_commands(), s.now(), 16).expect("old selected");
     assert!(super::store_scheduled::in_five(&s, "espresso", false, "memory-second").committed);
     let replacement = s.runs().all_runs().expect("replacement");
     assert_ne!(old[0].id, replacement[0].id);
@@ -123,7 +123,8 @@ fn memory_foreign_materializer_selection_is_not_rebound_to_another_server() {
     assert!(super::store_scheduled::in_five(&b, "espresso", false, "source-b").committed);
     a.query_clock.0.advance(FIVE);
     b.query_clock.0.advance(FIVE);
-    let foreign = schedules::select(b.runs(), b.now(), 16).expect("B selected");
+    let foreign =
+        schedules::select(b.runs(), &b.clock_commands(), b.now(), 16).expect("B selected");
     a.run_scheduled(&foreign[0]);
     assert!(a.cart_lines("a").is_empty());
     assert_eq!(a.runs().all_runs().expect("A unchanged")[0].attempts, 0);

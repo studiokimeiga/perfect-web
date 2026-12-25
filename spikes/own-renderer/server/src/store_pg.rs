@@ -1409,16 +1409,22 @@ impl crate::schedules::Runs for StorePg {
     }
     fn due_runs(
         &self,
+        commands: &[String],
         now_ms: i64,
         limit: usize,
     ) -> Result<Vec<pw_materialize::ScheduledRun>, String> {
         let mut conn = self.pool.take()?;
-        crate::schedules::pg::due_runs(conn.client(), now_ms, limit).map_err(pg)
+        crate::schedules::pg::due_runs(conn.client(), commands, now_ms, limit).map_err(pg)
     }
 
-    fn next_run(&self) -> Result<Option<i64>, String> {
+    fn next_run(&self, commands: &[String]) -> Result<Option<i64>, String> {
         let mut conn = self.pool.take()?;
-        crate::schedules::pg::next_run(conn.client()).map_err(pg)
+        crate::schedules::pg::next_run(conn.client(), commands).map_err(pg)
+    }
+
+    fn strange_runs(&self, commands: &[String]) -> Result<Vec<String>, String> {
+        let mut conn = self.pool.take()?;
+        crate::schedules::pg::strange_runs(conn.client(), commands).map_err(pg)
     }
 
     #[cfg(test)]

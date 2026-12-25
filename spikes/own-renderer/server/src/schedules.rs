@@ -50,14 +50,16 @@ impl Completing<'_> {
         self.authority.matches(authority)
     }
 }
-pub(crate) fn select(
-    runs: &dyn Runs,
+/// The runs of `commands` due in `runs`, at most `limit`.
+pub(crate) fn select<'a>(
+    runs: &'a dyn Runs,
+    commands: &[String],
     now_ms: i64,
     limit: usize,
-) -> Result<Vec<Candidate<'_>>, String> {
+) -> Result<Vec<Candidate<'a>>, String> {
     let authority = runs.authority();
     Ok(runs
-        .due_runs(now_ms, limit)?
+        .due_runs(commands, now_ms, limit)?
         .into_iter()
         .map(|run| Candidate { run, authority })
         .collect())
@@ -140,6 +142,12 @@ pub(crate) fn backoff_ms(failures: i64) -> i64 {
 /// transaction: the runs due, and each answered or failed. A layer whose
 /// writes outlive the host keeps its own, written with its commands' writes
 /// (`Staged::commit`); the host's materializer keeps the rest.
+///
+/// **A layer's may be of more than one program**, or of two versions of one
+/// as a deployment replaces its hosts (ADR-0334, amended 2026-12-24). So a
+/// host names the commands it runs by the clock, and is given the runs of
+/// those alone. Another's would fail here, and after [`RETRIES`] more be kept
+/// as failed for good, which no host would run.
 pub(crate) trait Runs: Send + Sync {
     fn authority(&self) -> &QueueAuthority;
     fn current(&self, expected: &ScheduledRun, now_ms: i64) -> Result<bool, String>;
@@ -150,11 +158,18 @@ pub(crate) trait Runs: Send + Sync {
         due_ms: i64,
         failed: Option<&str>,
     ) -> Result<bool, String>;
-    /// The runs due at `now_ms`, at most `limit`, earliest first; those
-    /// failed for good aside.
-    fn due_runs(&self, now_ms: i64, limit: usize) -> Result<Vec<ScheduledRun>, String>;
-    /// When the next pending run is due, where one is.
-    fn next_run(&self) -> Result<Option<i64>, String>;
+    /// The runs of `commands` due at `now_ms`, at most `limit`, earliest
+    /// first; those failed for good aside.
+    fn due_runs(
+        &self,
+        commands: &[String],
+        now_ms: i64,
+        limit: usize,
+    ) -> Result<Vec<ScheduledRun>, String>;
+    /// When the next pending run of `commands` is due, where one is.
+    fn next_run(&self, commands: &[String]) -> Result<Option<i64>, String>;
+    /// Each command but `commands` that has a run pending.
+    fn strange_runs(&self, commands: &[String]) -> Result<Vec<String>, String>;
     /// A run answered: its scheduling removed. One scheduled again since is
     /// another scheduling, and stays.
     #[cfg(test)]
@@ -191,12 +206,22 @@ impl Runs for Materializer {
     ) -> Result<bool, String> {
         self.retry_current_run(expected, attempts, due_ms, failed)
     }
-    fn due_runs(&self, now_ms: i64, limit: usize) -> Result<Vec<ScheduledRun>, String> {
+    // One host's own, in its memory: every run in it is of its program.
+    fn due_runs(
+        &self,
+        _commands: &[String],
+        now_ms: i64,
+        limit: usize,
+    ) -> Result<Vec<ScheduledRun>, String> {
         Ok(Materializer::due_runs(self, now_ms, limit))
     }
 
-    fn next_run(&self) -> Result<Option<i64>, String> {
+    fn next_run(&self, _commands: &[String]) -> Result<Option<i64>, String> {
         Ok(Materializer::next_run(self))
+    }
+
+    fn strange_runs(&self, _commands: &[String]) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
     }
 
     #[cfg(test)]
@@ -260,14 +285,16 @@ pub(crate) mod pg {
 
     pub(crate) fn due_runs(
         c: &mut Client,
+        commands: &[String],
         now_ms: i64,
         limit: usize,
     ) -> Result<Vec<ScheduledRun>, postgres::Error> {
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         Ok(c.query(
             "SELECT id, command, args, user_id, due_ms, attempts, failed, protocol FROM schedules \
-             WHERE failed IS NULL AND due_ms <= $1 ORDER BY due_ms, id LIMIT $2",
-            &[&now_ms, &limit],
+             WHERE failed IS NULL AND due_ms <= $1 AND command = ANY($3) \
+             ORDER BY due_ms, id LIMIT $2",
+            &[&now_ms, &limit, &commands],
         )?
         .iter()
         .map(run)
@@ -349,12 +376,29 @@ pub(crate) mod pg {
         }
     }
 
-    pub(crate) fn next_run(c: &mut Client) -> Result<Option<i64>, postgres::Error> {
+    pub(crate) fn next_run(
+        c: &mut Client,
+        commands: &[String],
+    ) -> Result<Option<i64>, postgres::Error> {
         c.query_one(
-            "SELECT MIN(due_ms) FROM schedules WHERE failed IS NULL",
-            &[],
+            "SELECT MIN(due_ms) FROM schedules WHERE failed IS NULL AND command = ANY($1)",
+            &[&commands],
         )
         .map(|r| r.get(0))
+    }
+
+    pub(crate) fn strange_runs(
+        c: &mut Client,
+        commands: &[String],
+    ) -> Result<Vec<String>, postgres::Error> {
+        Ok(c.query(
+            "SELECT DISTINCT command FROM schedules \
+             WHERE failed IS NULL AND command <> ALL($1) ORDER BY command",
+            &[&commands],
+        )?
+        .iter()
+        .map(|r| r.get(0))
+        .collect())
     }
 
     #[cfg(test)]

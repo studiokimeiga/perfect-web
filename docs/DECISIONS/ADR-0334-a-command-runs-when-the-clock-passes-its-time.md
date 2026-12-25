@@ -198,3 +198,36 @@ its scheduler.
 - Mutation controls: `scheduled_mutations.py`'s key mutant is re-anchored on
   `schedules::key`, and a new one leaves the user out of it. Both are
   killed.
+
+## Amendment, 2026-12-24: a host runs its own program's commands
+
+Decision 1 has the host run each run due. Where the runs are a database's, that
+database may be of more than one program, or of two versions of one while a
+deployment replaces its hosts. Each host took every run due, and one of a
+command it has not failed there: six times in about a minute, and was then
+kept as failed for good, which no host runs. So an old host, still up, lost
+what a new version's readers had scheduled. Two test programs on one database
+did it to each other.
+
+Now a host asks its queue for the runs of its program's `invoked_by Clock`
+commands alone (`Server::clock_commands`), in the statement that selects them:
+
+- a run of another command is not tried, so its attempts are not used up;
+- nor does it wake the host, which would otherwise ask again each millisecond
+  while it is due;
+- nor do many of them hold up the host's own, sixteen of which it takes at a
+  time.
+
+A run whose command no host has stays pending and is never run. Before, it was
+kept as failed for good. A host names such commands once, as it starts. It
+cannot tell one that was taken out of the program from one that another program
+has.
+
+- Not changed: the queue in a host's memory, which is one program's.
+- Not covered: a command that both versions have, whose parameters or meaning
+  changed. Either host may take its run, as either may take a press. Nor two
+  programs that share a database and name a command alike.
+- Tests, on PostgreSQL: `on_postgres_a_host_leaves_the_runs_of_commands_it_has_not`
+  (the feed's queue; the store's is the same code), and
+  `a_host_leaves_the_runs_of_commands_it_has_not_on_postgresql` (the declared
+  tables' queue). Mutation controls: six more in `scripts/scheduled_mutations.py`.

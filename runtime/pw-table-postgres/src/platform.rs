@@ -128,6 +128,7 @@ pub(crate) struct Fenced {
 pub(crate) struct Statements {
     due: String,
     next: String,
+    strange: String,
     one: String,
     held_run: String,
     retry: String,
@@ -170,9 +171,15 @@ impl Statements {
         Statements {
             due: format!(
                 "SELECT {RUN} FROM {runs} WHERE failed IS NULL AND due_ms <= $1 \
-                 ORDER BY due_ms, id LIMIT $2"
+                 AND command = ANY($3) ORDER BY due_ms, id LIMIT $2"
             ),
-            next: format!("SELECT min(due_ms) FROM {runs} WHERE failed IS NULL"),
+            next: format!(
+                "SELECT min(due_ms) FROM {runs} WHERE failed IS NULL AND command = ANY($1)"
+            ),
+            strange: format!(
+                "SELECT DISTINCT command FROM {runs} \
+                 WHERE failed IS NULL AND command <> ALL($1) ORDER BY command"
+            ),
             one: format!("SELECT {RUN} FROM {runs} WHERE id = $1"),
             held_run: format!("SELECT {RUN} FROM {runs} WHERE id = $1 FOR UPDATE"),
             retry: format!(
@@ -709,20 +716,48 @@ impl PgTables {
         Ok(command)
     }
 
-    /// **The runs due at `now_ms`**, at most `limit`, earliest first; those
-    /// failed for good aside. One statement.
-    pub fn due_runs(&self, now_ms: i64, limit: usize) -> Result<Vec<Run>, Error> {
+    /// **The runs of `commands` due at `now_ms`**, at most `limit`, earliest
+    /// first; those failed for good aside. One statement. A run of any other
+    /// command is another program's, or another version's, to take.
+    pub fn due_runs(
+        &self,
+        commands: &[String],
+        now_ms: i64,
+        limit: usize,
+    ) -> Result<Vec<Run>, Error> {
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         self.inner
-            .run_read(&self.inner.places.due, &[Box::new(now_ms), Box::new(limit)])?
+            .run_read(
+                &self.inner.places.due,
+                &[
+                    Box::new(now_ms),
+                    Box::new(limit),
+                    Box::new(commands.to_vec()),
+                ],
+            )?
             .iter()
             .map(run_of)
             .collect()
     }
 
-    /// When the next run not failed for good is due, where one is.
-    pub fn next_run(&self) -> Result<Option<i64>, Error> {
-        let rows = self.inner.run_read(&self.inner.places.next, &[])?;
+    /// **Each command but `commands` that has a run pending**, by name.
+    pub fn strange_runs(&self, commands: &[String]) -> Result<Vec<String>, Error> {
+        self.inner
+            .run_read(&self.inner.places.strange, &[Box::new(commands.to_vec())])?
+            .iter()
+            .map(|row| {
+                row.try_get(0)
+                    .map_err(|e| Error::Database(format!("a run's command: {e}")))
+            })
+            .collect()
+    }
+
+    /// When the next run of `commands` not failed for good is due, where one
+    /// is.
+    pub fn next_run(&self, commands: &[String]) -> Result<Option<i64>, Error> {
+        let rows = self
+            .inner
+            .run_read(&self.inner.places.next, &[Box::new(commands.to_vec())])?;
         match rows.first() {
             Some(row) => row
                 .try_get(0)

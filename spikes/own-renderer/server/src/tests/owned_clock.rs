@@ -141,8 +141,13 @@ fn owned_clock_contract(server: &Server) {
         assert!(answer.committed, "{answer:?}");
     };
     schedule();
-    let old = schedules::select(server.runs(), server.now() + 31 * 60 * 1000, 16)
-        .asserted("the first schedule's run");
+    let old = schedules::select(
+        server.runs(),
+        &server.clock_commands(),
+        server.now() + 31 * 60 * 1000,
+        16,
+    )
+    .asserted("the first schedule's run");
     assert_eq!(old.len(), 1);
     // The run is the scheduling reader's, and the clock runs it as them.
     assert_eq!(old[0].user, "alice");
@@ -169,8 +174,13 @@ fn owned_clock_contract(server: &Server) {
     );
     assert!(out.starts_with("HTTP/1.1 303"), "{out}");
     assert!(server.identity.principals().of("alice-session").is_none());
-    let due = schedules::select(server.runs(), server.now() + 31 * 60 * 1000, 16)
-        .asserted("the current run");
+    let due = schedules::select(
+        server.runs(),
+        &server.clock_commands(),
+        server.now() + 31 * 60 * 1000,
+        16,
+    )
+    .asserted("the current run");
     assert_eq!(due.len(), 1);
     server.query_clock.0.advance(31 * 60 * 1000);
     assert_eq!(server.run_due().0, 1);

@@ -37,8 +37,10 @@ the store in memory:
 And on PostgreSQL, which the same tests with the store there
 (`PW_STORE_TEST_LAYER=postgres`) and the database's own
 (`tests::store_pg::on_postgres_a_run…`, `…two_hosts…`, and the feed's
-`tests::feed_pg::on_postgres_a_feeds_run…`) must catch: the store's or the
-feed's commit writing no runs; a run due a minute early, or kept once
+`tests::feed_pg::on_postgres_a_feeds_run…`; and `…a_host_leaves_the_runs…`, the
+feed's and the declared tables') must catch: the store's or the feed's commit
+writing no runs; a host taking, or woken for, a run of a command it has not, or
+saying nothing of it; a run due a minute early, or kept once
 answered; a completion retaining its queue row, or its result receipt omitted
 from the transaction. They need a database: `PW_STORE_DATABASE_URL`, a throwaway one,
 which each test uses in a schema of its own; without it this refuses to
@@ -68,6 +70,7 @@ SERVER = ROOT / "spikes/own-renderer/server/src/main.rs"
 SCHEDULES = ROOT / "spikes/own-renderer/server/src/schedules.rs"
 STORE_PG = ROOT / "spikes/own-renderer/server/src/store_pg.rs"
 FEED_PG = ROOT / "spikes/own-renderer/server/src/feed_pg.rs"
+PLATFORM = ROOT / "runtime/pw-table-postgres/src/platform.rs"
 STORE = ROOT / "examples/store/app.pw"
 
 COMPILER, MEMORY, POSTGRES = "compiler", "memory", "postgres"
@@ -307,8 +310,50 @@ MUTANTS = [
         "a run on PostgreSQL is due a minute early",
         POSTGRES,
         SCHEDULES,
-        "             WHERE failed IS NULL AND due_ms <= $1 ORDER BY due_ms, id LIMIT $2\",\n",
-        "             WHERE failed IS NULL AND due_ms <= $1 + 60000 ORDER BY due_ms, id LIMIT $2\",\n",
+        "             WHERE failed IS NULL AND due_ms <= $1 AND command = ANY($3) \\\n",
+        "             WHERE failed IS NULL AND due_ms <= $1 + 60000 AND command = ANY($3) \\\n",
+    ),
+    (
+        "a host takes a run of a command it has not",
+        POSTGRES,
+        SCHEDULES,
+        "             WHERE failed IS NULL AND due_ms <= $1 AND command = ANY($3) \\\n",
+        "             WHERE failed IS NULL AND due_ms <= $1 AND $3::text[] IS NOT NULL \\\n",
+    ),
+    (
+        "a host is woken for a run it leaves",
+        POSTGRES,
+        SCHEDULES,
+        "WHERE failed IS NULL AND command = ANY($1)\",\n",
+        "WHERE failed IS NULL AND $1::text[] IS NOT NULL\",\n",
+    ),
+    (
+        "a host does not say which runs it leaves",
+        POSTGRES,
+        SCHEDULES,
+        "WHERE failed IS NULL AND command <> ALL($1) ORDER",
+        "WHERE failed IS NULL AND command <> ALL($1) AND false ORDER",
+    ),
+    (
+        "in the adapter's queue, a host takes a run of a command it has not",
+        POSTGRES,
+        PLATFORM,
+        "                 AND command = ANY($3) ORDER BY",
+        "                 AND $3::text[] IS NOT NULL ORDER BY",
+    ),
+    (
+        "in the adapter's queue, a host is woken for a run it leaves",
+        POSTGRES,
+        PLATFORM,
+        "WHERE failed IS NULL AND command = ANY($1)\"\n",
+        "WHERE failed IS NULL AND $1::text[] IS NOT NULL\"\n",
+    ),
+    (
+        "a host takes a command that its reader presses for one of the clock's",
+        POSTGRES,
+        SERVER,
+        "                export.is_some_and(|e| e.invoked_by.as_deref() == Some(\"Clock\"))\n",
+        "                export.is_some()\n",
     ),
     ('a PostgreSQL completion leaves its generation pending', POSTGRES, SCHEDULES, '        let changed = c.execute("DELETE FROM schedules WHERE id = $1 AND command = $2 AND args = $3 AND user_id = $4 AND due_ms = $5 AND attempts = $6 AND failed IS NULL AND protocol = 1", &[&expected.id, &expected.command, &expected.args, &expected.user, &expected.due_ms, &expected.attempts])?;\n', '        let changed = 1;\n'),
     ('a Clock result receipt is omitted from its action transaction', POSTGRES, SERVER, '            let recorded = record.map(|(key, sent)| data::Recorded {\n                key,\n                sent,\n                answer: &answer,\n', '            let recorded = record.filter(|_| completing.is_none()).map(|(key, sent)| data::Recorded {\n                key,\n                sent,\n                answer: &answer,\n'),
@@ -335,6 +380,7 @@ TESTS = {
             "tests::store_pg::on_postgres_a_run",
             "tests::store_pg::on_postgres_two_hosts",
             "tests::feed_pg::on_postgres_a_feeds_run",
+            "a_host_leaves_the_runs",
         ],
         {"PW_STORE_TEST_LAYER": "postgres"},
     ),

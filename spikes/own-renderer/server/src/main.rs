@@ -4971,10 +4971,38 @@ impl Server {
         }
     }
 
+    /// **The commands this host runs by the clock**: its program's `invoked_by
+    /// Clock`. The runs of these are its to make, and no other's.
+    fn clock_commands(&self) -> Vec<String> {
+        self.contracts
+            .iter()
+            .filter(|c| {
+                let export = c.exports.first().and_then(|e| e.component.as_ref());
+                export.is_some_and(|e| e.invoked_by.as_deref() == Some("Clock"))
+            })
+            .map(|c| c.component_id.clone())
+            .collect()
+    }
+
+    /// Each command that has a run pending where this host's are kept, and that
+    /// is none of [`Self::clock_commands`].
+    fn strange_runs(&self) -> Vec<String> {
+        self.runs()
+            .strange_runs(&self.clock_commands())
+            .unwrap_or_default()
+    }
+
     /// **Each scheduled run, run once the clock passes its time** (the
     /// scheduled-commands track), for as long as the host runs: woken when a
     /// commit schedules one or the clock is moved, and each second at least.
+    /// Those it leaves to others are said once: where no host has their
+    /// command, none is ever run.
     fn run_when_due(&self) {
+        for command in self.strange_runs() {
+            eprintln!(
+                "pw dev server: runs of `{command}` are left pending: this program has no such command"
+            );
+        }
         self.drive_scheduled(|| true, |wait| self.timers.wait(wait));
     }
 
@@ -4996,7 +5024,8 @@ impl Server {
         // TRACK SEAM (uploads, ADR-0440, L5b): attempts whose own inspection
         // could not be made, inspected again, a few each pass, in turn.
         self.reconcile_uploads(16);
-        let due = match schedules::select(self.runs(), now, 16) {
+        let commands = self.clock_commands();
+        let due = match schedules::select(self.runs(), &commands, now, 16) {
             Ok(due) => due,
             Err(why) => {
                 eprintln!("pw dev server: the scheduled runs were not read: {why}");
@@ -5013,7 +5042,7 @@ impl Server {
         if !due.is_empty() {
             self.tell_waiting();
         }
-        let next = self.runs().next_run().unwrap_or(None);
+        let next = self.runs().next_run(&commands).unwrap_or(None);
         let wait = if blocked {
             1000
         } else {
