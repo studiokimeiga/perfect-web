@@ -305,3 +305,46 @@ justfile keeps its import line, as identity's and uploads' are; and
 keeps the header it was recorded with, `ADR-XXXX`, until a run records it
 again. The speculated row's Like (Found) is the feed's to fix, queued in
 NEXT.
+
+## Amended 2026-12-24: whoever acts has a page, under their name
+
+**Found.** A notification says who acted and links to `/user/{id}`. The feed
+kept an account's names only as it posted or sent a message. One that had only
+liked was no one it knew: the link answered 404, and the notification called
+them by the first digits of their id. One that had only followed had a page,
+under those digits.
+
+**Decided.**
+
+- A like and a follow keep an account's names, as a post does, in the same
+  transaction. In PostgreSQL the row is neither written nor locked where the
+  names are those kept: two hosts' commands of one reader would otherwise wait
+  on it, or be refused for it.
+- Whom a notification says acted is someone the feed knows, so the link has a
+  page: a guest's, under their session's digits, and that of one whose follow
+  is gone. Migration `0015_notifications_actor` gives the question its index.
+- What the platform does on somebody's behalf, a run by the clock or a payment
+  settled, is given their id alone, and leaves their names as they are. Until
+  now a post run by the clock wrote empty ones over them.
+
+**Limits.**
+
+- An account that has only liked or followed, and last did so before this, is
+  under digits until it acts again. So is one for which the clock alone has
+  acted.
+- The names are those given at the session's sign-in. An older session of an
+  account since renamed puts the old name back as it acts, and a page read less
+  than five seconds before shows the name it had.
+- Two hosts that at once write one account's names, its first or changed ones,
+  conflict as any two writes of a row do: one of the two commands is refused.
+- Who holds an account's id can read its name and handle once it has acted, as
+  they could once it had posted. The id is no secret (ADR-0258).
+
+**Found in review.** The first form wrote empty names over an account's as the
+clock ran a like or a follow for it, left a guest's link answering 404, and
+locked the reader's row at each like, so that a second host's waited for it.
+
+**Held by** `tests::notifications`: `whoever_likes_or_follows_has_a_page_under_their_name`,
+`a_guest_a_notification_names_has_a_page` and
+`a_run_by_the_clock_leaves_its_users_names`, each on both stores, and ten
+mutants in `scripts/notifications_mutations.py`.

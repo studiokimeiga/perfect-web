@@ -44,7 +44,7 @@ impl Schema {
     }
 
     /// A connection in the test's schema, to look at what was committed.
-    fn sql(&self) -> postgres::Client {
+    pub(super) fn sql(&self) -> postgres::Client {
         let mut c = self.admin();
         c.batch_execute(&format!("SET search_path TO {}", self.name))
             .expect("the test's schema");
@@ -101,15 +101,15 @@ pub(super) fn served_on(url: &str, test: &str) -> OnPostgres {
     served(url, test)
 }
 
+/// The feed, its `app.pw` changed by `change`, on PostgreSQL.
+pub(super) fn served_changed_on(url: &str, test: &str, change: fn(&str) -> String) -> OnPostgres {
+    served_with(url, test, change, |schema| FeedPg::open(url, Some(schema)))
+        .expect("served on PostgreSQL")
+}
+
 /// The feed as it is, on PostgreSQL.
 fn served(url: &str, test: &str) -> OnPostgres {
-    served_with(
-        url,
-        test,
-        |app| app.to_string(),
-        |schema| FeedPg::open(url, Some(schema)),
-    )
-    .expect("served on PostgreSQL")
+    served_changed_on(url, test, |app| app.to_string())
 }
 
 /// **Every row the outbox is given is seen**, with the transaction that

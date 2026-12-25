@@ -1,0 +1,35 @@
+ADR-0444 - a page read again to recover, and told to again at once, waits
+
+produced by: just e14-reload-paced
+commit: c5f8687700290d116a8670bfbe48a6e7a1ed5728
+playwright: Version 1.58.0
+
+== the browser (e2e/reload-paced.spec.mjs), three engines
+
+  42 passed (28.0s)
+
+== mutation controls (scripts/reload_paced_mutations.py)
+
+baseline: 14 passed, 0 failed
+no reload waits: KILLED (11 of 14 tests fail)
+the first reload waits: KILLED (14 of 14 tests fail)
+each waits as long as the last: KILLED (2 of 14 tests fail)
+a page that went on is told from none: KILLED (2 of 14 tests fail)
+a wait has no bound: KILLED (1 of 14 tests fail)
+nothing of a wait is chance: KILLED (2 of 14 tests fail)
+the entry does not hold how often: KILLED (12 of 14 tests fail)
+a page that waits hears no more: KILLED (4 of 14 tests fail)
+a host with nothing for the page is asked as fast as it answers: KILLED (2 of 14 tests fail)
+a page the reader is leaving is read again: KILLED (1 of 14 tests fail)
+a page the browser unloads is read again: KILLED (1 of 14 tests fail)
+a reload that cannot be made is not tried again: KILLED (1 of 14 tests fail)
+a host told of once is asked slowly for good: KILLED (1 of 14 tests fail)
+a page shown again has two subscriptions: KILLED (1 of 14 tests fail)
+a press made since is cut off: KILLED (1 of 14 tests fail)
+a press under way is cut off: KILLED (2 of 14 tests fail)
+what else the entry holds is lost: KILLED (1 of 14 tests fail)
+a page has recovered as soon as it is shown: KILLED (2 of 14 tests fail)
+a clock set back is a reload just made: KILLED (1 of 14 tests fail)
+a second reason waits again: KILLED (2 of 14 tests fail)
+20 of 20 mutants killed
+memory bound: no process was stopped

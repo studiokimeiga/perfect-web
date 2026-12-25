@@ -2287,6 +2287,8 @@ notifications, a row a like, a reply or a follow writes, private to its user
   with it. Its queries are keyed by the reader's handle, `cache private`;
   an unread count on the home page, a page of them, and mark-read reaching
   each of the reader's sessions.
+- Amended 2026-12-24: a like and a follow keep an account's names, and whom a
+  notification says acted is known, so each says who and its link has a page.
 [ADR-0275](DECISIONS/ADR-0275-a-row-shown-before-the-server-answers-waits.md):
 a row shown before the server answers waits.
 - A row the page made, `pending-..`, links nowhere and acts on nothing until
@@ -3501,3 +3503,13 @@ Protected feed and store data use the declared-table gate, accepted in part, the
 - Proposed amendment 2026-12-22 (L7 G2) applies initial rows once per
   database. Startup commits a trusted insert fixture and its completion
   record together under the memory writer turn or a PostgreSQL row lock.
+
+**2026-12-24 — a page read again in vain.**
+
+[ADR-0444](DECISIONS/ADR-0444-a-page-read-again-in-vain-waits.md):
+A page read again to recover, and told to again within ten seconds, waits:
+about a second, then twice the last, to a minute, half of it by chance. The
+first is still made at once. A host that answered every document with `reload`
+had been asked for 438 in three seconds by one page.
+- How many have been is in the page's history entry. A page that waits hears
+  its host still, lets a press be answered first, and can be left.

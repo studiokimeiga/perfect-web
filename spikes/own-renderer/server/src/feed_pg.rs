@@ -83,6 +83,11 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0014_schedule_key_names_its_scheduler",
         include_str!("../migrations/feed/0014_schedule_key_names_its_scheduler.sql"),
     ),
+    // ADR-0274, amended 2026-12-24: who a notification says acted is known.
+    (
+        "0015_notifications_actor",
+        include_str!("../migrations/feed/0015_notifications_actor.sql"),
+    ),
     // ADR-0334, amended 2026-12-24: a host reads its own commands' runs.
     (
         "0016_schedules_by_command",
@@ -595,7 +600,8 @@ fn following(
 /// Whether the feed knows `id` (ADR-0257), as `feed.rs` reads it.
 const KNOWN: &str = "EXISTS (SELECT 1 FROM users WHERE id = $1) \
      OR EXISTS (SELECT 1 FROM posts WHERE author = $1) \
-     OR EXISTS (SELECT 1 FROM follows WHERE follower = $1 OR followee = $1)";
+     OR EXISTS (SELECT 1 FROM follows WHERE follower = $1 OR followee = $1) \
+     OR EXISTS (SELECT 1 FROM notifications WHERE actor = $1)";
 
 /// **A user's page** (ADR-0257), read in one statement, so one snapshot:
 /// who they are, their counts, and their newest posts that reply to none.
@@ -905,14 +911,18 @@ fn reads_through(
 
 /// **The author `session` writes as** (track `identity`): its principal's
 /// user, and a signed-in one's handle and name written with what they
-/// write, as their provider last gave them.
+/// write, a like and a follow too, as their provider gave them at this
+/// session's sign-in. Names the feed has already are neither written nor
+/// locked: two hosts' commands of one reader would wait on that row, or be
+/// refused for it.
 fn author(c: &mut Client, principals: &Principals, session: &str) -> Result<String, String> {
     let Some(p) = principals.of(session) else {
         return Ok(user_of(session));
     };
     if let Some((handle, name)) = profile_of(&p) {
         c.execute(
-            "INSERT INTO users (id, handle, name) VALUES ($1, $2, $3) \
+            "INSERT INTO users (id, handle, name) SELECT $1, $2, $3 \
+             WHERE NOT EXISTS (SELECT 1 FROM users WHERE (id, handle, name) = ($1, $2, $3)) \
              ON CONFLICT (id) DO UPDATE SET handle = EXCLUDED.handle, name = EXCLUDED.name",
             &[&p.user, &handle, &name],
         )
@@ -1755,14 +1765,15 @@ impl crate::data::DataLayer for FeedPg {
             "feed:data/users#follow",
             Arc::new(move |c: &mut Client, args: &[Val]| match args {
                 [Val::String(handle), Val::String(user)] => {
-                    let follower = p.user_of(a.session("users#follow", handle)?);
+                    let session = a.session("users#follow", handle)?;
                     let known: bool = c
                         .query_one(&format!("SELECT {KNOWN}"), &[user])
                         .map_err(pg)?
                         .get(0);
-                    if follower == *user || !known {
+                    if p.user_of(session) == *user || !known {
                         return Ok((not_found(), false));
                     }
+                    let follower = author(c, &p, session)?;
                     let new = c
                         .execute(
                             "INSERT INTO follows (follower, followee) VALUES ($1, $2) \
@@ -1901,7 +1912,7 @@ impl crate::data::DataLayer for FeedPg {
                     if !there {
                         return Ok((not_found(), false));
                     }
-                    let liker = p.user_of(session);
+                    let liker = author(c, &p, session)?;
                     c.execute(
                         "INSERT INTO likes (post, liker) VALUES ($1, $2)",
                         &[id, &liker],
