@@ -112,10 +112,7 @@ fn who_acts_has_a_page(s: &Server) {
     s.identity.signed_in_for_test("s-dan", "dan", "Dan");
     let post = posted(s, "s-alice-1", "Alice writes", "i-1");
     // The control: one who has done nothing has none.
-    let page = |user: &str| -> String {
-        let answer = fetched_as(s, &format!("/user/{user}"), Some("s-alice-1"));
-        answer.into_iter().map(|(_, c)| c).collect()
-    };
+    let page = |user: &str| page_of(s, "s-alice-1", user);
     assert!(
         page("carol").starts_with("HTTP/1.1 404"),
         "{}",
@@ -135,6 +132,103 @@ fn who_acts_has_a_page(s: &Server) {
 #[test]
 fn whoever_likes_or_follows_has_a_page_under_their_name() {
     who_acts_has_a_page(&served_feed());
+}
+
+/// `user`'s page, as `session` is answered it.
+fn page_of(s: &Server, session: &str, user: &str) -> String {
+    let answer = fetched_as(s, &format!("/user/{user}"), Some(session));
+    answer.into_iter().map(|(_, c)| c).collect()
+}
+
+/// **A guest who acts has a page too** (the guest model), under their
+/// session's digits: one who has only liked, and one whose follow is gone and
+/// its notification not.
+fn a_guest_who_acts_has_a_page(s: &Server) {
+    let of = crate::identity::guest_user;
+    let post = posted(s, "writes", "A guest writes", "i-1");
+    // The control: neither has one before.
+    for session in ["likes", "follows"] {
+        let theirs = page_of(s, "writes", &of(session));
+        assert!(theirs.starts_with("HTTP/1.1 404"), "{theirs}");
+    }
+    run(s, "like", "likes", &[&post], "i-2");
+    run(s, "follow", "follows", &[&of("writes")], "i-3");
+    run(s, "unfollow", "follows", &[&of("writes")], "i-4");
+    let told = shown(s, "writes", PAGE);
+    for session in ["likes", "follows"] {
+        // By the name their page is under.
+        let name = format!("Guest {}", crate::identity::shown(&of(session)));
+        assert!(told.contains(&name), "{told}");
+        let theirs = page_of(s, "writes", &of(session));
+        assert!(theirs.starts_with("HTTP/1.1 200"), "{theirs}");
+        assert!(theirs.contains(&name), "{theirs}");
+    }
+}
+
+#[test]
+fn a_guest_a_notification_names_has_a_page() {
+    a_guest_who_acts_has_a_page(&served_feed());
+}
+
+/// The feed's `app.pw`, with a like and a follow run by the clock, and what
+/// schedules them.
+fn acting_later(app: &str) -> String {
+    let imported = app.replacen(
+        "\nimport List\n",
+        "\nimport List\nimport clock.{ minutes }\n",
+        1,
+    );
+    format!("{imported}{LATER}")
+}
+
+const LATER: &str = r#"
+command like_later(post: PostId) -> Result<Post, FeedError>
+    invoked_by    Clock
+    idempotent_by InteractionId
+    emits         Liked(post), Notified(owner(post))
+{
+    add_like(current_session(), post)
+}
+
+command follow_later(user: UserId) -> Result<UserId, FeedError>
+    invoked_by    Clock
+    idempotent_by InteractionId
+    emits         Followed(author(current_session()), user)
+    invalidates   FollowingTimeline(current_session(), _), Relation(current_session(), user)
+{
+    add_follow(current_session(), user)
+}
+
+command act_in_five(post: PostId, user: UserId) -> Result<Int, FeedError>
+    requires      SignedIn
+    idempotent_by InteractionId
+{
+    schedule like_later(post) after minutes(5)
+    schedule follow_later(user) after minutes(5)
+    Ok(1)
+}
+"#;
+
+/// **What the clock does for a user leaves them their names**: it is told who
+/// they are by their id alone.
+fn a_run_leaves_the_names(s: &Server) {
+    people(s);
+    let post = posted(s, "s-alice-1", "Alice writes", "i-1");
+    posted(s, "s-bob", "Bob writes", "i-2");
+    run(s, "act_in_five", "s-bob", &[&post, "alice"], "i-3");
+    s.query_clock.0.advance(5 * 60 * 1000);
+    assert_eq!(s.run_due().0, 2);
+    let told = shown(s, "s-alice-1", PAGE);
+    assert!(told.contains("liked your post"), "{told}");
+    assert!(told.contains("followed you"), "{told}");
+    assert!(told.contains("Bob"), "{told}");
+    let theirs = page_of(s, "s-alice-1", "bob");
+    assert!(theirs.contains("@bob"), "{theirs}");
+}
+
+#[test]
+fn a_run_by_the_clock_leaves_its_users_names() {
+    a_run_leaves_the_names(&served_feed_with(acting_later));
 }
 
 /// **One's own act notifies no one.**
@@ -479,6 +573,14 @@ fn another_users_session_sees_none_of_it() {
 
 /// The feed on PostgreSQL, where the environment names a database.
 fn on_postgres(test: &str) -> Option<super::feed_pg::OnPostgres> {
+    on_postgres_changed(test, |app| app.to_string())
+}
+
+/// The feed, its `app.pw` changed by `change`.
+fn on_postgres_changed(
+    test: &str,
+    change: fn(&str) -> String,
+) -> Option<super::feed_pg::OnPostgres> {
     let url = match std::env::var("PW_FEED_DATABASE_URL") {
         Ok(url) if !url.is_empty() => url,
         _ => {
@@ -486,7 +588,7 @@ fn on_postgres(test: &str) -> Option<super::feed_pg::OnPostgres> {
             return None;
         }
     };
-    Some(super::feed_pg::served_on(&url, test))
+    Some(super::feed_pg::served_changed_on(&url, test, change))
 }
 
 #[test]
@@ -508,8 +610,9 @@ fn on_postgres_a_like_a_reply_and_a_follow_each_tell_the_user_they_involve() {
     assert_eq!(s.db.count("SELECT count(*) FROM notifications"), 3);
 }
 
-/// And names the feed has already are not written again: `xmin` is the
-/// transaction that wrote a row.
+/// And names the feed has already are not written again, `xmin` being the
+/// transaction that wrote a row, nor waited for: another host's command of
+/// the same reader may hold the row.
 #[test]
 fn on_postgres_whoever_likes_or_follows_has_a_page_under_their_name() {
     let Some(s) = on_postgres("notify_names") else {
@@ -520,7 +623,12 @@ fn on_postgres_whoever_likes_or_follows_has_a_page_under_their_name() {
         s.db.count("SELECT xmin::text::bigint FROM users WHERE id = 'carol'")
     };
     let first = written();
+    let mut elsewhere = s.db.sql();
+    elsewhere
+        .batch_execute("BEGIN; SELECT 1 FROM users WHERE id = 'carol' FOR UPDATE")
+        .expect("the row held");
     run(&s, "follow", "s-carol", &["alice"], "i-4");
+    elsewhere.batch_execute("ROLLBACK").expect("let go");
     assert_eq!(written(), first);
     // The control: a name changed is.
     s.identity
@@ -528,6 +636,22 @@ fn on_postgres_whoever_likes_or_follows_has_a_page_under_their_name() {
     run(&s, "follow", "s-carol-2", &["dan"], "i-5");
     assert_ne!(written(), first);
     assert!(shown(&s, "s-dan", PAGE).contains("Carol C."));
+}
+
+#[test]
+fn on_postgres_a_guest_a_notification_names_has_a_page() {
+    let Some(s) = on_postgres("notify_guests") else {
+        return;
+    };
+    a_guest_who_acts_has_a_page(&s);
+}
+
+#[test]
+fn on_postgres_a_run_by_the_clock_leaves_its_users_names() {
+    let Some(s) = on_postgres_changed("notify_runs", acting_later) else {
+        return;
+    };
+    a_run_leaves_the_names(&s);
 }
 
 #[test]

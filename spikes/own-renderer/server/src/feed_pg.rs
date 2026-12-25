@@ -83,6 +83,11 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0014_schedule_key_names_its_scheduler",
         include_str!("../migrations/feed/0014_schedule_key_names_its_scheduler.sql"),
     ),
+    // ADR-0274, amended 2026-12-24: who a notification says acted is known.
+    (
+        "0015_notifications_actor",
+        include_str!("../migrations/feed/0015_notifications_actor.sql"),
+    ),
 ];
 
 /// **How a command's transaction is opened.** The layer sets serializable on
@@ -590,7 +595,8 @@ fn following(
 /// Whether the feed knows `id` (ADR-0257), as `feed.rs` reads it.
 const KNOWN: &str = "EXISTS (SELECT 1 FROM users WHERE id = $1) \
      OR EXISTS (SELECT 1 FROM posts WHERE author = $1) \
-     OR EXISTS (SELECT 1 FROM follows WHERE follower = $1 OR followee = $1)";
+     OR EXISTS (SELECT 1 FROM follows WHERE follower = $1 OR followee = $1) \
+     OR EXISTS (SELECT 1 FROM notifications WHERE actor = $1)";
 
 /// **A user's page** (ADR-0257), read in one statement, so one snapshot:
 /// who they are, their counts, and their newest posts that reply to none.
@@ -900,18 +906,19 @@ fn reads_through(
 
 /// **The author `session` writes as** (track `identity`): its principal's
 /// user, and a signed-in one's handle and name written with what they
-/// write, a like and a follow too, as their provider last gave them. Names
-/// the feed has already are not written again: two hosts' commands of one
-/// reader would be refused for that row alone.
+/// write, a like and a follow too, as their provider gave them at this
+/// session's sign-in. Names the feed has already are neither written nor
+/// locked: two hosts' commands of one reader would wait on that row, or be
+/// refused for it.
 fn author(c: &mut Client, principals: &Principals, session: &str) -> Result<String, String> {
     let Some(p) = principals.of(session) else {
         return Ok(user_of(session));
     };
     if let Some((handle, name)) = profile_of(&p) {
         c.execute(
-            "INSERT INTO users (id, handle, name) VALUES ($1, $2, $3) \
-             ON CONFLICT (id) DO UPDATE SET handle = EXCLUDED.handle, name = EXCLUDED.name \
-             WHERE (users.handle, users.name) IS DISTINCT FROM (EXCLUDED.handle, EXCLUDED.name)",
+            "INSERT INTO users (id, handle, name) SELECT $1, $2, $3 \
+             WHERE NOT EXISTS (SELECT 1 FROM users WHERE (id, handle, name) = ($1, $2, $3)) \
+             ON CONFLICT (id) DO UPDATE SET handle = EXCLUDED.handle, name = EXCLUDED.name",
             &[&p.user, &handle, &name],
         )
         .map_err(pg)?;

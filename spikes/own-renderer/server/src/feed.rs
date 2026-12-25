@@ -165,10 +165,12 @@ pub(crate) fn viewer_val(principal: Option<Principal>) -> Val {
 }
 
 /// **A signed-in author, as the feed shows them**: the handle and name their
-/// provider vouched for, written with their post. A guest has none, and is
-/// named for their session.
+/// provider vouched for, written with what they write. A guest has none, and
+/// is named for their session; nor has who a run by the clock or a payment
+/// acts for (`Principals::on_behalf`), whose names stay as the feed has them.
 pub(crate) fn profile_of(principal: &Principal) -> Option<(String, String)> {
-    (!principal.is_guest()).then(|| (principal.handle.clone(), principal.name.clone()))
+    let given = !principal.is_guest() && !principal.handle.is_empty();
+    given.then(|| (principal.handle.clone(), principal.name.clone()))
 }
 
 fn user_val(state: &State, id: &str) -> Val {
@@ -243,10 +245,12 @@ fn item_val(state: &State, row: &Row, reader: &str) -> Val {
 }
 
 /// **Whether the feed knows `id`** (ADR-0257): a user with a row, or one
-/// who wrote a post, follows or is followed. A session's guest is known once
-/// it has done one.
+/// who wrote a post, follows or is followed, or whom a notification says
+/// acted, as it links to them (ADR-0274). A session's guest is known once it
+/// has done one.
 fn known(state: &State, id: &str) -> bool {
     state.users.contains_key(id)
+        || state.notes.iter().any(|n| n.actor == id)
         || state.posts.iter().any(|r| r.author == id)
         || state.follows.iter().any(|(a, b)| a == id || b == id)
 }

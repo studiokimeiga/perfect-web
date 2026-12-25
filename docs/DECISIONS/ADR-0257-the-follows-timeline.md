@@ -53,7 +53,8 @@ of ADR-0195's ruling 10 ("A feed needs this"), the integrator's track
 5. **`Relation(session, user)`**: `Yourself`, `Following` or
    `NotFollowing`, the reader's own, which decides the page's button.
 6. **A user the feed knows** has a row, or wrote a post, follows or is
-   followed: a session's guest is someone once it has done one.
+   followed, or, since 2026-12-24, is whom a notification says acted
+   (ADR-0274): a session's guest is someone once it has done one.
 7. **The browser suite's hosts keep the feed in memory**, whatever the
    environment of whoever runs it (`playwright.config.mjs`, `IN_MEMORY`).
    Playwright gives a server the caller's environment with its own over

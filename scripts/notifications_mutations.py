@@ -119,6 +119,20 @@ MUTANTS = [
         "                            let liker = p.user_of(session);\n",
     ),
     (
+        "who a notification says acted is not known",
+        SERVER,
+        FEED,
+        "        || state.notes.iter().any(|n| n.actor == id)\n",
+        "",
+    ),
+    (
+        "a run by the clock leaves its user no names",
+        SERVER,
+        FEED,
+        "    let given = !principal.is_guest() && !principal.handle.is_empty();\n",
+        "    let given = !principal.is_guest();\n",
+    ),
+    (
         "a follower's names are not kept",
         SERVER,
         FEED,
@@ -228,15 +242,31 @@ MUTANTS = [
         "on PostgreSQL, names the feed has are written again",
         POSTGRES,
         PG,
-        "             WHERE (users.handle, users.name) IS DISTINCT FROM (EXCLUDED.handle, EXCLUDED.name)\",\n",
-        "             WHERE true\",\n",
+        "             WHERE NOT EXISTS (SELECT 1 FROM users WHERE (id, handle, name) = ($1, $2, $3)) \\\n",
+        "             WHERE true \\\n",
     ),
     (
         "on PostgreSQL, a name changed is not written",
         POSTGRES,
         PG,
+        "             WHERE NOT EXISTS (SELECT 1 FROM users WHERE (id, handle, name) = ($1, $2, $3)) \\\n",
+        "             WHERE NOT EXISTS (SELECT 1 FROM users WHERE id = $1) \\\n",
+    ),
+    (
+        "on PostgreSQL, names the feed has are waited for",
+        POSTGRES,
+        PG,
+        "             WHERE NOT EXISTS (SELECT 1 FROM users WHERE (id, handle, name) = ($1, $2, $3)) \\\n"
+        "             ON CONFLICT (id) DO UPDATE SET handle = EXCLUDED.handle, name = EXCLUDED.name\",\n",
+        "             ON CONFLICT (id) DO UPDATE SET handle = EXCLUDED.handle, name = EXCLUDED.name \\\n"
         "             WHERE (users.handle, users.name) IS DISTINCT FROM (EXCLUDED.handle, EXCLUDED.name)\",\n",
-        "             WHERE false\",\n",
+    ),
+    (
+        "on PostgreSQL, who a notification says acted is not known",
+        POSTGRES,
+        PG,
+        "     OR EXISTS (SELECT 1 FROM notifications WHERE actor = $1)\";\n",
+        "     OR false\";\n",
     ),
     (
         "on PostgreSQL, a deleted post's notifications are kept, unlinked",
