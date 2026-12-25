@@ -6,11 +6,10 @@ origin refused (CSRF), the session rotated at sign-in and forgotten at
 sign-out, the sign-in bound to the browser that started it, the ID token's
 nonce, PKCE's verifier, `SignedIn` and `OwnsPost` evaluated, a refusal
 answered as its own case, cookies HttpOnly, a request's session its one
-session cookie and `__Host-` where cookies are `Secure`, session ids
-unguessable, a
-password kept only as its hash, the development identities refused outside
-development, and a post attributed to its signed-in author. The tests of
-each must then fail.
+session cookie, `__Host-` and signed where cookies are `Secure`, session ids
+unguessable, a password kept only as its hash, the development identities
+refused outside development, and a post attributed to its signed-in author.
+The tests of each must then fail.
 
 The browser suite's `e2e/identity.spec.mjs` runs the flows in three engines.
 
@@ -155,26 +154,26 @@ MUTANTS = [
     (
         "an empty session cookie is a session",
         IDENTITY,
-        "    cookie(headers, cookies.session).filter(|id| !id.is_empty())\n",
-        "    cookie(headers, cookies.session)\n",
+        "    (!id.is_empty()).then_some(id)\n",
+        "    Some(id)\n",
     ),
     (
         "a secure process's session cookie is not a `__Host-` cookie",
         IDENTITY,
-        "                session: \"__Host-pw-session\",\n",
-        "                session: SESSION_COOKIE,\n",
+        "            session: \"__Host-pw-session\",\n",
+        "            session: SESSION_COOKIE,\n",
     ),
     (
         "a secure process's sign-in cookie is not a `__Host-` cookie",
         IDENTITY,
-        "                sign_in: \"__Host-pw-sign-in\",\n",
-        "                sign_in: SIGN_IN_COOKIE,\n",
+        "            sign_in: \"__Host-pw-sign-in\",\n",
+        "            sign_in: SIGN_IN_COOKIE,\n",
     ),
     (
         "a secure process's sign-in cookie stays at `/sign-in`, which a `__Host-` cookie may not",
         IDENTITY,
-        "                sign_in_path: \"/\",\n",
-        "                sign_in_path: \"/sign-in\",\n",
+        "            sign_in_path: \"/\",\n",
+        "            sign_in_path: \"/sign-in\",\n",
     ),
     # The session cookie's review (2026-11-16): a Unicode trim, a name in
     # any case, and a server that names its cookies otherwise than its
@@ -195,7 +194,7 @@ MUTANTS = [
         "a server reads and issues its sessions by the plain names, whatever its identity's",
         SERVER,
         "    let cookies = server.identity.cookies();\n",
-        "    let cookies = identity::Cookies::of(false);\n",
+        "    let cookies = identity::Cookies::plain();\n",
     ),
     (
         "a callback reads the sign-in's state by the plain name",
@@ -206,8 +205,117 @@ MUTANTS = [
     (
         "a deployment's cookies are plain, whatever it is",
         IDENTITY,
-        "        self.use_cookies(Cookies::of(deployment.secure_cookies()));\n",
-        "        self.use_cookies(Cookies::of(false));\n",
+        "        self.use_cookies(deployment.cookies()?);\n",
+        "        self.use_cookies(Cookies::plain());\n",
+    ),
+    # A session is one the deployment signed (ADR-0258, amended 2026-12-24).
+    (
+        "a session's id is not held to its signature",
+        IDENTITY,
+        "        (now || self.also.as_ref().is_some_and(ours)).then(|| (id.to_string(), now))\n",
+        "        Some((id.to_string(), now))\n",
+    ),
+    (
+        "a session is issued unsigned",
+        IDENTITY,
+        "        let signed = self.keys.map(|keys| keys.sign(session));\n",
+        "        let signed: Option<String> = None;\n",
+    ),
+    (
+        "a session's signature is of no id",
+        IDENTITY,
+        '        let named = format!("pw.session.v1\\0{id}");\n',
+        '        let named = format!("pw.session.v1\\0{}", id.len().min(0));\n',
+    ),
+    (
+        "a changed key signs everyone out",
+        IDENTITY,
+        "        (now || self.also.as_ref().is_some_and(ours)).then(|| (id.to_string(), now))\n",
+        "        now.then(|| (id.to_string(), now))\n",
+    ),
+    (
+        "a changed key goes on signing with the one before it",
+        IDENTITY,
+        '        format!("{id}.{}", self.signs.tag(id))\n',
+        '        format!("{id}.{}", self.also.unwrap_or(self.signs).tag(id))\n',
+    ),
+    (
+        "a deployment others can reach starts with a key of its own making",
+        IDENTITY,
+        "            None if self.development && self.loopback() => Ok(",
+        "            None if self.development || self.loopback() => Ok(",
+    ),
+    (
+        "a production deployment starts with a key of its own making",
+        IDENTITY,
+        "            None if self.development && self.loopback() => Ok(",
+        "            None if self.loopback() => Ok(",
+    ),
+    (
+        "a placeholder is a key",
+        IDENTITY,
+        "<std::collections::HashSet<_>>().len() >= 16)\n",
+        "<std::collections::HashSet<_>>().len() >= 2)\n",
+    ),
+    (
+        "one key written twice is two",
+        IDENTITY,
+        "            [signs, also] if signs != also => Ok(SessionKeys {\n",
+        "            [signs, also] => Ok(SessionKeys {\n",
+    ),
+    (
+        "a key is shown where its cookies are",
+        IDENTITY,
+        '        f.write_str("SessionKey(..)")\n',
+        '        write!(f, "SessionKey(..){}", base64url(&self.0))\n',
+    ),
+    (
+        "a refused key is quoted in part",
+        IDENTITY,
+        "                .ok_or_else(SessionKeys::unread)?;\n",
+        '                .ok_or_else(|| format!("{}: {key:.20}", SessionKeys::unread()))?;\n',
+    ),
+    (
+        "a session's signature is of its id alone",
+        IDENTITY,
+        '        let named = format!("pw.session.v1\\0{id}");\n',
+        '        let named = format!("{id}");\n',
+    ),
+    (
+        "keys that cannot be read are left out",
+        IDENTITY,
+        "            Ok(keys) if !keys.is_empty() => Some(SessionKeys::read(&keys)?),\n",
+        "            Ok(keys) if !keys.is_empty() => SessionKeys::read(&keys).ok(),\n",
+    ),
+    (
+        "the environment's keys are not asked for",
+        IDENTITY,
+        '        let session_keys = match said("PW_SESSION_KEYS") {\n',
+        '        let session_keys = match said("PW_SESSION_KEY") {\n',
+    ),
+    (
+        "a production deployment that says no origin has plain cookies",
+        IDENTITY,
+        "            return match self.development {\n",
+        "            return match self.development || self.loopback() {\n",
+    ),
+    (
+        "a session the other key signed is never signed again",
+        IDENTITY,
+        "    signed.is_some_and(|(_, now)| !now)\n",
+        "    signed.is_some_and(|_| false)\n",
+    ),
+    (
+        "a session is signed again at every page",
+        IDENTITY,
+        "    signed.is_some_and(|(_, now)| !now)\n",
+        "    signed.is_some()\n",
+    ),
+    (
+        "a page does not send a session signed again",
+        SERVER,
+        "    let named_again = || fresh || identity::signs_again(&headers, cookies);\n",
+        "    let named_again = || fresh;\n",
     ),
     (
         "a post is its session's guest's, not its signed-in author's",

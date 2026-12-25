@@ -241,12 +241,11 @@ lifecycle and owned Clock actions. What stays open, in order:
    `pw-session=` anywhere in its headers (a `Referer` naming a page whose
    query wrote it chose the session); and where cookies are `Secure` the
    session's and the sign-in's cookies are `__Host-` cookies at `Path=/`.
-   Still owed before any deployment keeps guest-owned rows (L6, L7), each
-   with a test that fails without it: a session id only the host issues,
-   any other refused, kept where every host sharing the database reads it
-   (ADR-0369) or signed by a key the deployment holds; and the provider's
-   issuer kept beside its `sub` (guest ids and `sub` values share one owner
-   namespace today).
+   Its second is done (ADR-0258, amended 2026-12-24): where cookies are
+   `Secure`, a session id is one the deployment signed.
+   Still owed before any deployment keeps guest-owned rows (L6, L7), with a
+   test that fails without it: the provider's issuer kept beside its `sub`
+   (guest ids and `sub` values share one owner namespace today).
 3. **A lifecycle that does not commit strands the guest's rows** (the
    review's third). Its named case is done (ADR-0440, amended 2026-11-16):
    a lifecycle the database could not serialize against the account's own

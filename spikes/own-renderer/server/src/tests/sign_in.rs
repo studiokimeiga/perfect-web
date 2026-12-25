@@ -379,7 +379,9 @@ fn host_cookie(line: &str) {
 fn a_secure_deployment_signs_in_through_host_cookies_alone() {
     let provider = Arc::new(TestProvider::default());
     let s = feed_with(provider.clone());
-    s.identity.use_cookies(crate::identity::Cookies::of(true));
+    s.identity.use_cookies(crate::identity::Cookies::signed(
+        crate::identity::SessionKeys::made(),
+    ));
     let first = exchanged(&s, "GET / HTTP/1.1\r\nHost: t\r\n\r\n");
     let (came_with, line) = set_cookie(&first, "__Host-pw-session").expect("a fresh session");
     host_cookie(&line);
@@ -418,6 +420,66 @@ fn a_secure_deployment_signs_in_through_host_cookies_alone() {
     );
     let (_, line) = set_cookie(&out, "__Host-pw-session").expect("a new session at sign-out");
     host_cookie(&line);
+}
+
+/// **A session id someone else chose is no one's** (ADR-0258, amended
+/// 2026-12-24): where cookies are `Secure`, a request naming an id this
+/// deployment did not sign is a first visit, given a session of its own. A
+/// guest who arrived with a chosen one would otherwise read and write rows
+/// that whoever chose it could open.
+#[test]
+fn a_session_the_deployment_did_not_sign_is_a_first_visit() {
+    let provider = Arc::new(TestProvider::default());
+    let s = feed_with(provider.clone());
+    s.identity.use_cookies(crate::identity::Cookies::signed(
+        crate::identity::SessionKeys::made(),
+    ));
+    // An id alone, one as this host makes them, and one with a signature
+    // of the right length that is no one's.
+    let forged = format!("s-chosen.{}", "A".repeat(43));
+    for chosen in ["s-chosen", "s-00000000000000000000000000000000", &forged] {
+        let answer = get(&s, "/", &format!("__Host-pw-session={chosen}"));
+        let (given, line) = set_cookie(&answer, "__Host-pw-session").expect("a session of its own");
+        host_cookie(&line);
+        let id = chosen.split('.').next().expect("an id");
+        assert!(!given.contains(id), "{given}");
+        // Control: the one it was given is kept, and not given again.
+        let again = get(&s, "/", &format!("__Host-pw-session={given}"));
+        assert!(set_cookie(&again, "__Host-pw-session").is_none(), "{again}");
+    }
+}
+
+/// **A guest is the same guest after the key is changed** (ADR-0258, amended
+/// 2026-12-24): the page they open next signs their session with the new one,
+/// so that the old one can be let go. Nothing else does: an answer that is
+/// held long would put a cookie back over a newer one.
+#[test]
+fn a_key_is_changed_without_a_guest_becoming_another() {
+    use crate::identity::{Cookies, SessionKeys, token};
+    const COOKIE: &str = "__Host-pw-session";
+    let (old, new) = (token(), token());
+    let keys = |keys: &str| Cookies::signed(SessionKeys::read(keys).expect("keys"));
+    let s = feed_with(Arc::new(TestProvider::default()));
+    s.identity.use_cookies(keys(&old));
+    let (guest, _) = set_cookie(&get(&s, "/", ""), COOKIE).expect("a first visit's");
+    let asked = |path: &str, cookie: &str| {
+        set_cookie(&get(&s, path, &format!("{COOKIE}={cookie}")), COOKIE)
+    };
+    assert_eq!(asked("/", &guest), None, "signed with the key already");
+
+    s.identity.use_cookies(keys(&format!("{new},{old}")));
+    assert_eq!(asked("/bench/clock", &guest), None, "no page");
+    let (again, line) = asked("/", &guest).expect("signed again");
+    host_cookie(&line);
+    let id = |cookie: &str| cookie.split('.').next().map(str::to_string);
+    assert_ne!(again, guest);
+    assert_eq!(id(&again), id(&guest), "the same session");
+    assert_eq!(asked("/", &again), None, "once");
+
+    s.identity.use_cookies(keys(&new));
+    assert_eq!(asked("/", &again), None, "the same guest still");
+    let (stranger, _) = asked("/", &guest).expect("the old key is let go");
+    assert_ne!(id(&stranger), id(&guest));
 }
 
 /// **An ID token is held to what was sent** (Core §3.1.3.7): its issuer
@@ -1398,6 +1460,7 @@ fn the_development_provider_signs_up_and_in_through_the_flow() {
         .dev_accounts(&crate::identity::Deployment {
             development: true,
             origin: "http://127.0.0.1".to_string(),
+            session_keys: None,
         })
         .expect("started");
     // Through the provider and back, from `came_with`, with the form's

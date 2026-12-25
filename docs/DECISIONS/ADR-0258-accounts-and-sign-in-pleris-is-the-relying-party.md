@@ -463,3 +463,89 @@ cookie `xpw-session` holding it, reads Ada's page; none, a new session),
 and twelve mutants in `scripts/identity_mutations.py`, each one reading of
 the old host or one rule above undone: the old `split` put back is killed
 by the HTTP test alone, which is how the host read a session before.
+
+## Amended 2026-12-24: where cookies are `Secure`, a session id is one the deployment signed
+
+Under the owner's delegation of 2026-10-02. This is the first of the two
+parts the 2026-11-16 amendment left owed before a deployment keeps
+guest-owned rows. The second, the provider's issuer kept beside its `sub`,
+is still owed.
+
+**Found.** A `__Host-` cookie keeps other origins from setting the session,
+but the host still took any id the cookie held. A secure server sent
+`__Host-pw-session=s-chosen` ran the request as `s-chosen` and issued nothing
+(`tests::sign_in::a_session_the_deployment_did_not_sign_is_a_first_visit`,
+red before the change). An id was whatever a request said it was: one made
+up, short enough to guess, or another deployment's.
+
+**Decided.**
+
+1. **Where cookies are `Secure`, the session's cookie carries its id signed**:
+   `<id>.<tag>`, the tag the HMAC-SHA256 of the id under the deployment's key,
+   after a prefix that says what it is. An id without this deployment's tag
+   names no session: the request is a first visit, and is given one.
+2. **Only the cookie changes.** The host strips the tag as it reads the cookie
+   and adds it as it writes one, each at one place. What it keeps, and what
+   every host sharing a database reads (ADR-0369), is the id as before.
+3. **`PW_SESSION_KEYS` is the key**, 32 random bytes in base64url without
+   padding, or two with a comma between. The first signs; either is read.
+   Hosts that share a database are given the same keys. A key is changed in
+   three steps, each on every host before the next: `old,new`, so that each
+   host reads what the others are about to sign; `new,old`; then `new`.
+   **A page signs its session again** where the second key signed it, so a
+   guest keeps their rows if they open a page between the last two steps.
+   Only a page does: its head is written at once, where an answer held long
+   could put an old cookie back over the one a sign-in has given since.
+4. **No key, no start.** A deployment others can reach (`Secure` cookies, and
+   not a development one on this machine) is refused at start without one.
+   There is no way in the code to make `Secure` cookies without keys. A
+   development server on this machine over HTTPS makes a key for its own
+   process. It is asked for before any database is opened.
+5. **Plain HTTP on this machine signs nothing**, as it has no `Secure` cookies.
+   Only development runs there: a production deployment that does not say its
+   public origin is refused, where it would have been given plain cookies.
+6. **A key is told to no one.** A refused `PW_SESSION_KEYS` is not quoted, and
+   a key's `Debug` does not hold it. One with fewer than 16 different bytes
+   among its 32 is a placeholder, and refused.
+
+**Not chosen.**
+
+- *Ids the hosts keep, any other refused.* It writes a row for each first
+  visit, a crawler's included, and reads one for each request. A signature
+  needs neither, and cannot be forged by a reader of the database.
+- *A key made at start where none is given.* Each restart would sign everyone
+  out and strand their guest rows, and two hosts would each refuse the
+  other's sessions.
+- *Signing on plain HTTP too.* It protects nothing there, and changes every
+  test that names a session by a literal.
+
+**Found in review** (an independent one of `c18ca9a2`; none got past the
+signature). A guest whose session the old key signed was never given another
+cookie, so letting that key go made them a stranger to their rows: a page now
+signs it again. The one documented way to change a key signed readers out
+while hosts restarted one by one: the order above. Production with no
+`PW_ORIGIN` would have had plain cookies. No test read `PW_SESSION_KEYS`
+itself, or fixed what is signed. The text above claimed that signing stops
+someone who can write a browser's cookies; it does not, as the first limit
+says.
+
+**Limits.**
+
+- **It does not stop a session being fixed by someone who can write the
+  browser's cookies.** A signature says the deployment made the id, not for
+  whom: they open one page, and leave the cookie it gave them. `__Host-`
+  keeps other origins from doing it; someone with the browser in their hands
+  can. Signing in is given a new session, so what they could open is a
+  guest's rows.
+- A guest who opens no page between the second and the third step of a key's
+  change is a new guest. The host cannot know of them: it keeps no guest's
+  session.
+- Hosts given different keys refuse each other's sessions, and nothing says so.
+- An id does not carry its age. How long a session lives is ADR-0369's.
+
+**Held by** `identity::tests::a_session_is_one_this_deployment_signed`,
+`session_keys_are_read_whole_or_refused`,
+`a_deployment_is_what_the_environment_states`,
+`a_deployment_others_reach_signs_its_sessions_or_does_not_start`, the HTTP
+test above and `tests::sign_in::a_key_is_changed_without_a_guest_becoming_another`,
+and eighteen mutants in `scripts/identity_mutations.py`.

@@ -918,6 +918,7 @@ fn a_tables_schema_is_a_development_deployments_alone() {
     let at = |development: bool, origin: &str| identity::Deployment {
         development,
         origin: origin.to_string(),
+        session_keys: None,
     };
     let schema = crate::tables_pg::test_schema;
     assert_eq!(
