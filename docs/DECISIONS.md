@@ -2287,6 +2287,8 @@ notifications, a row a like, a reply or a follow writes, private to its user
   with it. Its queries are keyed by the reader's handle, `cache private`;
   an unread count on the home page, a page of them, and mark-read reaching
   each of the reader's sessions.
+- Amended 2026-12-24: a like and a follow keep the names of who made them, so
+  each notification says who by name and its link has a page.
 [ADR-0275](DECISIONS/ADR-0275-a-row-shown-before-the-server-answers-waits.md):
 a row shown before the server answers waits.
 - A row the page made, `pending-..`, links nowhere and acts on nothing until

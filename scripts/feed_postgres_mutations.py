@@ -76,7 +76,7 @@ MUTANTS = [
     (
         "on PostgreSQL, a reader may follow itself",
         LAYER,
-        "                    if follower == *user || !known {\n",
+        "                    if p.user_of(session) == *user || !known {\n",
         "                    if !known {\n",
     ),
 ]

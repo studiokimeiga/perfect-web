@@ -603,8 +603,9 @@ on no provider doing it, and two providers may give one `sub` to two people.
   compute it. Nothing is granted by knowing one.
 - A provider that changes its issuer's address makes new accounts of all its
   old ones.
-- The feed is given an account's names as it posts. Until then its likes and
-  follows show it by its id.
+- The feed is given an account's names as it posts, likes or follows
+  (ADR-0274, amended 2026-12-24). One that last did so before that is shown by
+  its id until it does again.
 
 **Held by** `identity::tests::an_accounts_id_is_its_issuers_and_its_subs`, the
 test above, `tests::sign_in::an_account_with_no_name_is_not_shown_by_its_providers_sub`,

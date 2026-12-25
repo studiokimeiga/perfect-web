@@ -900,7 +900,9 @@ fn reads_through(
 
 /// **The author `session` writes as** (track `identity`): its principal's
 /// user, and a signed-in one's handle and name written with what they
-/// write, as their provider last gave them.
+/// write, a like and a follow too, as their provider last gave them. Names
+/// the feed has already are not written again: two hosts' commands of one
+/// reader would be refused for that row alone.
 fn author(c: &mut Client, principals: &Principals, session: &str) -> Result<String, String> {
     let Some(p) = principals.of(session) else {
         return Ok(user_of(session));
@@ -908,7 +910,8 @@ fn author(c: &mut Client, principals: &Principals, session: &str) -> Result<Stri
     if let Some((handle, name)) = profile_of(&p) {
         c.execute(
             "INSERT INTO users (id, handle, name) VALUES ($1, $2, $3) \
-             ON CONFLICT (id) DO UPDATE SET handle = EXCLUDED.handle, name = EXCLUDED.name",
+             ON CONFLICT (id) DO UPDATE SET handle = EXCLUDED.handle, name = EXCLUDED.name \
+             WHERE (users.handle, users.name) IS DISTINCT FROM (EXCLUDED.handle, EXCLUDED.name)",
             &[&p.user, &handle, &name],
         )
         .map_err(pg)?;
@@ -1743,14 +1746,15 @@ impl crate::data::DataLayer for FeedPg {
             "feed:data/users#follow",
             Arc::new(move |c: &mut Client, args: &[Val]| match args {
                 [Val::String(handle), Val::String(user)] => {
-                    let follower = p.user_of(a.session("users#follow", handle)?);
+                    let session = a.session("users#follow", handle)?;
                     let known: bool = c
                         .query_one(&format!("SELECT {KNOWN}"), &[user])
                         .map_err(pg)?
                         .get(0);
-                    if follower == *user || !known {
+                    if p.user_of(session) == *user || !known {
                         return Ok((not_found(), false));
                     }
+                    let follower = author(c, &p, session)?;
                     let new = c
                         .execute(
                             "INSERT INTO follows (follower, followee) VALUES ($1, $2) \
@@ -1889,7 +1893,7 @@ impl crate::data::DataLayer for FeedPg {
                     if !there {
                         return Ok((not_found(), false));
                     }
-                    let liker = p.user_of(session);
+                    let liker = author(c, &p, session)?;
                     c.execute(
                         "INSERT INTO likes (post, liker) VALUES ($1, $2)",
                         &[id, &liker],

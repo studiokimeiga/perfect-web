@@ -305,3 +305,28 @@ justfile keeps its import line, as identity's and uploads' are; and
 keeps the header it was recorded with, `ADR-XXXX`, until a run records it
 again. The speculated row's Like (Found) is the feed's to fix, queued in
 NEXT.
+
+## Amended 2026-12-24: whoever acts has a page, under their name
+
+**Found.** A notification says who acted and links to `/user/{id}`. The feed
+kept an account's names only as it posted or sent a message. One that had only
+liked was no one it knew: the link answered 404, and the notification called
+them by the first digits of their id. One that had only followed had a page,
+under those digits.
+
+**Decided.** A like and a follow keep the names of who made them, as a post
+does, in the same transaction. In PostgreSQL the row is written only where the
+names differ from those kept: two hosts' commands of one reader would
+otherwise conflict on it, and each like would leave a dead row.
+
+**Not chosen.** Counting an actor of a notification as known, and no more. The
+link would have a page, still under digits, for someone whose name the host
+holds.
+
+**Limits.** An account that last acted before this has no names, and where it
+has only liked no page, until it likes, follows or posts again. Nothing is
+deployed.
+
+**Held by** `tests::notifications::whoever_likes_or_follows_has_a_page_under_their_name`
+and its PostgreSQL twin, both red before the change, and six mutants in
+`scripts/notifications_mutations.py`.

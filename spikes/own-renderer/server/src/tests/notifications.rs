@@ -103,6 +103,40 @@ fn a_like_a_reply_and_a_follow_each_tell_the_user_they_involve() {
     each_act_tells_its_user(&served_feed());
 }
 
+/// **Whoever acts has a page, under their name**: a notification says who by
+/// it, and links to it. One who had only liked was no one the feed knew: the
+/// link answered 404, and the name was the first digits of an id.
+fn who_acts_has_a_page(s: &Server) {
+    people(s);
+    s.identity.signed_in_for_test("s-carol", "carol", "Carol");
+    s.identity.signed_in_for_test("s-dan", "dan", "Dan");
+    let post = posted(s, "s-alice-1", "Alice writes", "i-1");
+    // The control: one who has done nothing has none.
+    let page = |user: &str| -> String {
+        let answer = fetched_as(s, &format!("/user/{user}"), Some("s-alice-1"));
+        answer.into_iter().map(|(_, c)| c).collect()
+    };
+    assert!(
+        page("carol").starts_with("HTTP/1.1 404"),
+        "{}",
+        page("carol")
+    );
+    run(s, "like", "s-carol", &[&post], "i-2");
+    run(s, "follow", "s-dan", &["alice"], "i-3");
+    let told = shown(s, "s-alice-1", PAGE);
+    for (user, name) in [("carol", "Carol"), ("dan", "Dan")] {
+        assert!(told.contains(name), "{name}: {told}");
+        let theirs = page(user);
+        assert!(theirs.starts_with("HTTP/1.1 200"), "{theirs}");
+        assert!(theirs.contains(&format!("@{user}")), "{theirs}");
+    }
+}
+
+#[test]
+fn whoever_likes_or_follows_has_a_page_under_their_name() {
+    who_acts_has_a_page(&served_feed());
+}
+
 /// **One's own act notifies no one.**
 fn ones_own_act_is_quiet(s: &Server) {
     people(s);
@@ -472,6 +506,28 @@ fn on_postgres_a_like_a_reply_and_a_follow_each_tell_the_user_they_involve() {
         0
     );
     assert_eq!(s.db.count("SELECT count(*) FROM notifications"), 3);
+}
+
+/// And names the feed has already are not written again: `xmin` is the
+/// transaction that wrote a row.
+#[test]
+fn on_postgres_whoever_likes_or_follows_has_a_page_under_their_name() {
+    let Some(s) = on_postgres("notify_names") else {
+        return;
+    };
+    who_acts_has_a_page(&s);
+    let written = || {
+        s.db.count("SELECT xmin::text::bigint FROM users WHERE id = 'carol'")
+    };
+    let first = written();
+    run(&s, "follow", "s-carol", &["alice"], "i-4");
+    assert_eq!(written(), first);
+    // The control: a name changed is.
+    s.identity
+        .signed_in_for_test("s-carol-2", "carol", "Carol C.");
+    run(&s, "follow", "s-carol-2", &["dan"], "i-5");
+    assert_ne!(written(), first);
+    assert!(shown(&s, "s-dan", PAGE).contains("Carol C."));
 }
 
 #[test]
