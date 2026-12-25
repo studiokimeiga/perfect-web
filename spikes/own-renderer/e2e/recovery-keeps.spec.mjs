@@ -441,8 +441,12 @@ const row = (token, field) => `<!--pw:s900@${token}--><p>${field}</p><!--pw:e900
 const ALICE = "AAAAAAAAAAAAAAAA";
 const BOB = "BBBBBBBBBBBBBBBB";
 const REPLY = '<textarea name="reply"></textarea>';
-for (const [what, before, after, there] of [
-  ["is there where its row is, wherever that is now", row(ALICE, REPLY), row(BOB, "no field") + row(ALICE, REPLY), true],
+const LEFT = { reply: "about your diagnosis", tip: "4.5", documents: 1 };
+// Where it is not, nothing else is either, and the page is as rendered: read
+// once more, and no more than that.
+const RENDERED = { reply: "", tip: "", documents: 2 };
+for (const [what, before, after, shown = RENDERED] of [
+  ["is there where its row is, wherever that is now", row(ALICE, REPLY), row(BOB, "no field") + row(ALICE, REPLY), LEFT],
   ["is not another row's, whose field has its name", row(ALICE, REPLY), row(BOB, REPLY)],
   [
     "is not another row's, whose field has its id",
@@ -457,26 +461,22 @@ for (const [what, before, after, there] of [
   ["is not one of two's that nothing tells apart", REPLY, REPLY + REPLY],
   ["is not a field's of another type", '<input name="reply">', '<input name="reply" type="search">'],
   ["is not a field's the page can change, where its own is not one", REPLY, '<textarea data-pw="4" name="reply"></textarea>'],
-  ["is not over a newer value of the server's", REPLY, '<textarea name="reply">newer</textarea>'],
+  ["is not over a newer value of the server's", REPLY, '<textarea name="reply">newer</textarea>', { ...RENDERED, reply: "newer" }],
 ]) {
   test(`what was typed for one ${what}`, async ({ page }) => {
     await endingWith(page, before, after);
-    await type(page, '[name="reply"]', "about your diagnosis");
-    await type(page, "#tip-amount", "4.5");
-    // Where it is not, nothing else is either, and the page is as rendered:
-    // read once more, and no more than that.
-    const documents = there ? 1 : 2;
+    await type(page, '[name="reply"]', LEFT.reply);
+    await type(page, "#tip-amount", LEFT.tip);
     let read = 0;
     page.on("load", () => read++);
     await refusedPatch(page);
-    await expect.poll(() => read).toBe(documents);
+    await expect.poll(() => read).toBe(shown.documents);
     await ready(page);
-    const reply = page.locator('[name="reply"]').first();
-    await expect(reply).toHaveValue(there ? "about your diagnosis" : after.includes("newer") ? "newer" : "");
-    await expect(page.locator("#tip-amount")).toHaveValue(there ? "4.5" : "");
-    await expect.poll(() => signal(page, "tip_typed")).toBe(there ? "4.5" : "");
+    await expect(page.locator('[name="reply"]').first()).toHaveValue(shown.reply);
+    await expect(page.locator("#tip-amount")).toHaveValue(shown.tip);
+    await expect.poll(() => signal(page, "tip_typed")).toBe(shown.tip);
     await page.waitForTimeout(300);
-    expect(read).toBe(documents);
+    expect(read).toBe(shown.documents);
   });
 }
 

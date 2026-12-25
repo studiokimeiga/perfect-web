@@ -4939,13 +4939,20 @@ if (PW_SERVER) {
  * its key gives it: the same row of the same page has the same one again. */
 function rowsAround(el) {
   const rows = [];
-  const marks = document.createTreeWalker(document.body, NodeFilter.SHOW_COMMENT);
-  while (marks.nextNode() && marks.currentNode.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) {
-    const [, side, token] = /^pw:([se])\d+@(.+)$/.exec(marks.currentNode.data) ?? [];
+  for (const [, side, token] of rowMarksBefore(el)) {
     if (side === "s") rows.push(token);
-    if (side === "e") rows.pop();
+    else rows.pop();
   }
   return rows.join("/");
+}
+
+/** Where each row before `el` starts and ends. */
+function* rowMarksBefore(el) {
+  const marks = document.createTreeWalker(document.body, NodeFilter.SHOW_COMMENT);
+  while (marks.nextNode() && marks.currentNode.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) {
+    const mark = /^pw:([se])\d+@(.+)$/.exec(marks.currentNode.data);
+    if (mark) yield mark;
+  }
 }
 
 /** What says of a control that it is the same one. */
@@ -4980,15 +4987,20 @@ function isHeard(el, event) {
   );
 }
 
-/** Whether this page may be written down, and would be the same again. None
- * may where the document names no reader: it is everyone's, or it can show a
- * password, which the server knows of every part of it. One that something
- * else put here is looked for. */
+/** Whether something here is not to be written down. A page that can show a
+ * password names no reader, by its template; one that something else put here
+ * is looked for. */
+const isSecret = () => withheld || document.querySelector("[type=password]");
+
+/** Whether a handler has yet to hear the text typed last. It hears it as the
+ * field is left after someone typed, which no one will have in the next
+ * document. */
+const isUnheard = () => unfinished && isHeard(unfinished, "change");
+
+/** Whether this page may be written down, and would be the same again. One
+ * that names no reader is everyone's. */
 function canKeep(changed) {
-  if (!parts.reader || withheld || document.querySelector("[type=password]")) return false;
-  // Its handler has not heard the text, and hears it as the field is left
-  // after someone typed, which no one will have in the next document.
-  if (unfinished && isHeard(unfinished, "change")) return false;
+  if (!parts.reader || isSecret() || isUnheard()) return false;
   return changed.every((el) => keepable(el) && controlOf(whichControl(el)) === el);
 }
 
@@ -5065,22 +5077,40 @@ const wasPressedSince = (written) => {
   }
 };
 
+/** What the device keeps, and then what the document before this one held. */
+async function showWhatIsKept() {
+  if (PW_KEPT) await readDevice();
+  if (PW_SERVER) await putBackPage();
+}
+
 /** **The page as the document before this one was left**, before anything in
  * it can be pressed. What was kept leaves the entry first, used or not. A page
  * that cannot be made the same again is read once more, without it. */
 async function putBackPage() {
-  const { kept, ...rest } = history.state ?? {};
+  const kept = takeKept();
   if (!kept) return;
-  history.replaceState(rest, "");
   try {
-    if (!isReadAgain(kept)) return;
-    if (!wasPressedSince(kept.writing) && isAsKept(kept.page)) await putBack(kept.page);
+    if (isAsKept(kept)) await putBack(kept.page);
     putBackScroll(kept.scroll);
   } catch (e) {
-    REPORT: log.push(`the page is not as it was: ${e.message ?? e}`);
-    navigating = true;
-    showAgain();
+    readOnceMore(e);
   }
+}
+
+/** This page is in part as it was: it takes no press, and gives way to one
+ * that is as it is rendered. */
+function readOnceMore(why) {
+  REPORT: log.push(`the page is not as it was: ${why.message ?? why}`);
+  navigating = true;
+  showAgain();
+}
+
+/** What was kept for this document, out of its entry. */
+function takeKept() {
+  const { kept, ...rest } = history.state ?? {};
+  if (!kept) return null;
+  history.replaceState(rest, "");
+  return isReadAgain(kept) ? kept : null;
 }
 
 /** Whether this document is the one `kept` was written for: not where the page
@@ -5089,20 +5119,27 @@ function isReadAgain({ at }) {
   return at === location.href && !window.__pwSoftNavigations && performance.getEntriesByType("navigation")[0]?.type === "reload";
 }
 
-/** Whether this page is the same reader's, of the same template, its signals
- * start as that one's did, and nothing is typed or chosen in it already but
- * what a browser put back. */
-function isAsKept(page) {
-  if (page?.reader !== parts.reader || page?.schema !== parts.schema) return false;
-  const starts = page.signals.every(([name, first]) => renderer.same(firstValues.get(name), first));
-  const was = page.controls.map(([which, , state]) => [controlOf(which), state]);
-  return starts && changedControls().every((el) => was.some(([of, state]) => of === el && renderer.same(stateOf(el), state)));
+/** Whether this page can be made the same: nothing was pressed in that one
+ * since, and this is the same reader's, of the same template, starts as that
+ * one did, and holds nothing else already. */
+const isAsKept = ({ writing, page }) =>
+  !wasPressedSince(writing) && isOfTheSame(page) && startsAsItDid(page) && isUntouched(page);
+
+const isOfTheSame = (page) => page?.schema === parts.schema && page.reader === parts.reader;
+
+const startsAsItDid = ({ signals: set }) =>
+  set.every(([name, first]) => renderer.same(firstValues.get(name), first));
+
+/** Whether nothing is typed or chosen here but what a browser put back. */
+function isUntouched({ controls }) {
+  const was = new Map(controls.map(([which, , state]) => [controlOf(which), state]));
+  return changedControls().every((el) => was.has(el) && renderer.same(stateOf(el), was.get(el)));
 }
 
 /** It throws where the page is then not as it was. */
 async function putBack({ signals: set, controls, focus }) {
   await putBackSignals(set);
-  for (const [which, from, state] of controls) putBackControl(controlOf(which), from, state);
+  for (const [which, from, state] of controls) putBackControl(controlThatIs(which), from, state);
   if (focus) await putBackFocus(controlOf(focus[0]), focus);
 }
 
@@ -5117,10 +5154,16 @@ async function putBackSignals(set) {
   }
 }
 
+/** The control `kept` is, which is to be there. */
+function controlThatIs(kept) {
+  const el = controlOf(kept);
+  if (!el) throw new Error("a control is gone");
+  return el;
+}
+
 /** `el` as it was, where its signal has not made it so, and it is as it was
  * rendered then: not with a newer value of the server's, nor another tab's. */
 function putBackControl(el, from, state) {
-  if (!el) throw new Error("a control is gone");
   if (renderer.same(stateOf(el), state)) return;
   if (![renderedState(el), stateOf(el)].every((is) => renderer.same(is, from))) throw new Error("a control has another value");
   setState(el, state);
@@ -5132,18 +5175,22 @@ function putBackControl(el, from, state) {
 const isFree = (focused) => focused === document.body || focused.autofocus;
 
 async function putBackFocus(el, [, start, end]) {
-  // WebKit focuses what a block just shown has with `autofocus` as it next
-  // draws the page, whatever has the focus then. A hidden page draws nothing.
-  if (!document.hidden && document.querySelector("[autofocus]")) {
-    await new Promise((resolve) => {
-      requestAnimationFrame(() => setTimeout(resolve));
-      setTimeout(resolve, 1000);
-    });
-  }
+  await ownAutofocus();
   if (!isFree(document.activeElement)) return;
   el?.focus({ preventScroll: true });
   // `email`, `number` and what is chosen have no caret to say or set.
   if (typeof start === "number") el?.setSelectionRange(start, end);
+}
+
+/** The page's own `autofocus` followed: WebKit focuses what a block just shown
+ * has with one as it next draws the page, whatever has the focus then. A
+ * hidden page draws nothing. */
+async function ownAutofocus() {
+  if (document.hidden || !document.querySelector("[autofocus]")) return;
+  await new Promise((resolve) => {
+    requestAnimationFrame(() => setTimeout(resolve));
+    setTimeout(resolve, 1000);
+  });
 }
 
 /** The page where it was, unless the reader has moved it: the browser has it
@@ -5886,8 +5933,7 @@ async function attach() {
 
   // What the device keeps, read, and what it decides shown, before any
   // handler binds (track `device-store`).
-  if (PW_KEPT) await readDevice();
-  if (PW_SERVER) await putBackPage();
+  await showWhatIsKept();
 
   bindEvents();
   booted = true;

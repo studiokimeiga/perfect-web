@@ -109,60 +109,57 @@ MUTANTS = [
         "what was kept stays in the entry",
         "chromium",
         RUNTIME,
-        '  history.replaceState(rest, "");\n'
-        "  try {\n"
-        "    if (!isReadAgain(kept)) return;\n",
-        "  try {\n"
-        "    if (!isReadAgain(kept)) return;\n",
+        '  history.replaceState(rest, "");\n',
+        "",
     ),
     (
         "another reader is shown it",
         "chromium",
         RUNTIME,
-        "  if (page?.reader !== parts.reader || page?.schema !== parts.schema) return false;\n",
-        "  if (page?.schema !== parts.schema) return false;\n",
+        "page?.schema === parts.schema && page.reader === parts.reader;",
+        "page?.schema === parts.schema;",
     ),
     (
         "a page of another template is given it",
         "chromium",
         RUNTIME,
-        "  if (page?.reader !== parts.reader || page?.schema !== parts.schema) return false;\n",
-        "  if (page?.reader !== parts.reader) return false;\n",
+        "page?.schema === parts.schema && page.reader === parts.reader;",
+        "page && page.reader === parts.reader;",
     ),
     (
         "the server's newer first value of a signal is written over",
         "chromium",
         RUNTIME,
-        "  const starts = page.signals.every(([name, first]) => renderer.same(firstValues.get(name), first));\n",
-        "  const starts = true;\n",
+        " && startsAsItDid(page) && isUntouched(page);",
+        " && isUntouched(page);",
     ),
     (
         "what the reader did first in the new page is undone",
         "chromium",
         RUNTIME,
-        "  return starts && changedControls().every(",
-        "  return starts || changedControls().every(",
+        " && startsAsItDid(page) && isUntouched(page);",
+        " && startsAsItDid(page);",
     ),
     (
         "a document that names no reader writes the page down",
         "chromium",
         RUNTIME,
-        "  if (!parts.reader || withheld ||",
-        "  if (withheld ||",
+        "  if (!parts.reader || isSecret() ||",
+        "  if (isSecret() ||",
     ),
     (
         "what is typed where it is not to be kept is forgotten by the time it matters",
         "chromium",
         RUNTIME,
-        "  if (!parts.reader || withheld || document",
-        "  if (!parts.reader || document",
+        "const isSecret = () => withheld || document",
+        "const isSecret = () => document",
     ),
     (
         "a page that shows a password is written down",
         "chromium",
         RUNTIME,
-        ' || document.querySelector("[type=password]")) return false;\n',
-        ") return false;\n",
+        'withheld || document.querySelector("[type=password]");',
+        "withheld;",
     ),
     (
         "a field that says not to keep its text is kept",
@@ -210,15 +207,15 @@ MUTANTS = [
         "text its `change` handler has not heard is kept without it",
         "chromium",
         RUNTIME,
-        '  if (unfinished && isHeard(unfinished, "change")) return false;\n',
-        "",
+        " || isUnheard()) return false;\n",
+        ") return false;\n",
     ),
     (
         "every handler of `change` is taken for the field's",
         "chromium",
         RUNTIME,
-        '  if (unfinished && isHeard(unfinished, "change")) return false;\n',
-        "  if (unfinished) return false;\n",
+        'unfinished && isHeard(unfinished, "change");',
+        "unfinished;",
     ),
     (
         "a field left is still to be heard",
@@ -273,8 +270,8 @@ MUTANTS = [
         "a control that is gone is passed over",
         "chromium",
         RUNTIME,
-        '  if (!el) throw new Error("a control is gone");\n',
-        "  if (!el) return;\n",
+        "  for (const [which, from, state] of controls) putBackControl(controlThatIs(which), from, state);\n",
+        "  for (const [which, from, state] of controls) if (controlOf(which)) putBackControl(controlOf(which), from, state);\n",
     ),
     (
         "the server's newer value of a control is written over",
@@ -301,17 +298,28 @@ MUTANTS = [
         "a page that is in part as it was is shown",
         "chromium",
         RUNTIME,
-        "    navigating = true;\n"
-        "    showAgain();\n",
-        "",
+        "  navigating = true;\n"
+        "  showAgain();\n"
+        "}\n"
+        "\n"
+        "/** What was kept",
+        "}\n"
+        "\n"
+        "/** What was kept",
     ),
     (
         "a page that is in part as it was takes a press",
         "chromium",
         RUNTIME,
-        "    navigating = true;\n"
-        "    showAgain();\n",
-        "    showAgain();\n",
+        "  navigating = true;\n"
+        "  showAgain();\n"
+        "}\n"
+        "\n"
+        "/** What was kept",
+        "  showAgain();\n"
+        "}\n"
+        "\n"
+        "/** What was kept",
     ),
     (
         "the focus is taken from where the reader has put it",
@@ -331,8 +339,8 @@ MUTANTS = [
         "a block's `autofocus` takes the reader's place",
         "webkit",
         RUNTIME,
-        '  if (!document.hidden && document.querySelector("[autofocus]")) {\n',
-        "  if (false) {\n",
+        "  await ownAutofocus();\n",
+        "",
     ),
     (
         "the page moves from where the reader has moved it",
@@ -397,8 +405,8 @@ MUTANTS = [
         "a press since is not asked after",
         "firefox",
         RUNTIME,
-        "    if (!wasPressedSince(kept.writing) && isAsKept(kept.page))",
-        "    if (isAsKept(kept.page))",
+        "  !wasPressedSince(writing) && isOfTheSame",
+        "  isOfTheSame",
     ),
     (
         "a field left as the page goes is taken for a press",
@@ -411,12 +419,12 @@ MUTANTS = [
         "it is put back once handlers listen",
         "chromium",
         RUNTIME,
-        "  if (PW_SERVER) await putBackPage();\n"
+        "  await showWhatIsKept();\n"
         "\n"
         "  bindEvents();\n",
         "\n"
         "  bindEvents();\n"
-        "  if (PW_SERVER) await putBackPage();\n",
+        "  await showWhatIsKept();\n",
     ),
     (
         "it is put back before what the device keeps is read",
