@@ -3542,3 +3542,14 @@ them at most, so a press always finds a place.
   answering, for eight seconds at most.
 - It logs one line for each request, by the route the program declares: never an
   address, a parameter or whose it was. A panic says where it was, and not what.
+
+**2026-12-25 — one machine, set up and released to.**
+
+[ADR-0447](DECISIONS/ADR-0447-one-machine-set-up-and-released-to.md):
+A release is one file made of one commit. A script sets an Ubuntu 26.04 machine up
+with nothing on it but Ubuntu's own, and another puts a release in place, and the
+one before back where it does not serve. A database is copied each night.
+- All of it is tried on one of GitHub's machines. Nothing reaches a real one but by
+  the owner's hand.
+- A production host has its search index before it listens. The first reader of a new
+  dictionary had an error page.

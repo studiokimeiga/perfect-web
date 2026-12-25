@@ -10957,6 +10957,14 @@ fn main() {
         eprintln!("pw dev server: {e}");
         std::process::exit(1);
     }
+    // **What its data works out is worked out before it listens** (ADR-0447):
+    // a development server's first reader waits for it instead.
+    if !deployment.development
+        && let Err(e) = server.data.prepare()
+    {
+        eprintln!("pw dev server: {e}");
+        std::process::exit(1);
+    }
     let listener = TcpListener::bind(("127.0.0.1", port)).expect("bind");
     println!("pw dev server on {port}");
     // TRACK SEAM (identity): which identity model runs.

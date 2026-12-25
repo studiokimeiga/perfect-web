@@ -1,0 +1,18 @@
+# A copy of what a Pleris program keeps (ADR-0447).
+[Unit]
+Description=A copy of the Pleris database
+After=postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=oneshot
+User=postgres
+Group=postgres
+ExecStart=/usr/local/sbin/pleris-backup
+UMask=0077
+Nice=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/backups/pleris
+ProtectHome=yes
+PrivateTmp=yes

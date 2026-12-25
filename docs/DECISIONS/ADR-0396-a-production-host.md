@@ -100,8 +100,8 @@ word for each.
 
 This is the first of three parts. The second keeps it up (ADR-0446): a bound on
 open connections, an end that finishes what is under way, and a log of requests. The
-third packages it: the proxy, the service, the database's backups, a release and
-its way back.
+third packages it (ADR-0447): the proxy, the service, the database's backups, a
+release and its way back.
 
 ## Why not
 

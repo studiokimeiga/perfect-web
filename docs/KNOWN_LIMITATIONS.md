@@ -7,9 +7,13 @@
   TLS.
 - **One thread holds each open page** (ADR-0446): of the 2048 connections it
   takes, 1536 are open pages at most. One more is asked to come back later.
-- **A new version is started once the last has ended**: for a moment nothing
-  listens, and the proxy says so to whoever asks then. A press under way for
-  more than eight seconds is cut off, whole or not done at all.
+- **A new version is started once the last has ended**: for a few seconds
+  nothing listens, and the proxy says so to whoever asks then. A press under way
+  for more than eight seconds is cut off, whole or not done at all.
+- **The nightly copies of a database are on its own machine** (ADR-0447), until
+  its owner keeps some elsewhere.
+- **A release goes back only over data it can read**: nothing undoes what a newer
+  one changed in the database.
 - **A new signing key tells every open page to read itself again**: what the
   server sends is named with a key made from it.
 - **A file whose type the server does not know is not sent**, a JSON file among

@@ -55,6 +55,13 @@ pub(crate) trait DataLayer: Send + Sync {
     /// query does commits.
     fn reads(&self, session: &str, stopped: Option<Stopped>) -> Ops;
 
+    /// **What it works out before it answers** (ADR-0447), done before a
+    /// production host listens: the first reader does not wait for it, and one
+    /// that cannot do it does not start. By default nothing.
+    fn prepare(&self) -> Result<(), String> {
+        Ok(())
+    }
+
     /// Whether reads may still be answered, including from a query cache or
     /// materialization. A layer that fails closed must refuse those answers
     /// too. The host checks before reading and before delivering a value.
