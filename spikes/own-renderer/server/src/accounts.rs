@@ -518,12 +518,14 @@ mod tests {
         let production = Deployment {
             development: false,
             origin: "http://127.0.0.1:3143".to_string(),
+            session_keys: None,
         };
         let why = DevProvider::start(&production).err().unwrap_or_default();
         assert!(why.contains("production"), "{why}");
         let public = Deployment {
             development: true,
             origin: "https://feed.example.com".to_string(),
+            session_keys: None,
         };
         let why = DevProvider::start(&public).err().unwrap_or_default();
         assert!(why.contains("loopback"), "{why}");
