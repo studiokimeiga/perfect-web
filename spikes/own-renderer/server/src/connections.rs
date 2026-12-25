@@ -84,6 +84,13 @@ impl Connections {
         self.count().open
     }
 
+    /// **Whether one more may be kept for its next request**: `at_most` of
+    /// them, and no more than half of what the host takes, so that those who
+    /// ask nothing never have every place.
+    pub(crate) fn may_keep(&self, at_most: usize) -> bool {
+        self.open() <= at_most.min(self.at_most / 2)
+    }
+
     /// **One of them held for a page's subscription, until what is answered
     /// here is dropped**; none where three quarters of what the host takes are:
     /// the rest is for everything else.

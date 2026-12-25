@@ -11658,7 +11658,7 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
     let persists = version == "HTTP/1.1"
         && !head_only
         && !asks_to_close(&headers)
-        && server.connections.open() <= KEPT_AT_MOST
+        && server.connections.may_keep(KEPT_AT_MOST)
         && !server.connections.is_stopping()
         && !server.dropping_a_command_for(&session);
     stream.keep(persists && length == 0);

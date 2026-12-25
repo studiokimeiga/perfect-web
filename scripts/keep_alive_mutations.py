@@ -115,7 +115,7 @@ MUTANTS = [
      "    stream.keep(persists && length == 0);\n",
      "    stream.keep(persists);\n"),
     ("the host's cap on connections is not held", MAIN,
-     "        && server.open.load(std::sync::atomic::Ordering::SeqCst) <= KEPT_AT_MOST\n",
+     "        && server.connections.may_keep(KEPT_AT_MOST)\n",
      "        && true\n"),
     ("a kept connection waits without end for its next request", MAIN,
      "    conn.set_read_timeout(Some(idle)).is_ok()\n",

@@ -44,6 +44,17 @@ fn subscriptions_leave_room_for_a_press() {
     assert!(connections.hold().is_some());
 }
 
+/// One kept for its next request has a place for as long as it asks nothing.
+#[test]
+fn kept_connections_leave_room_for_a_press() {
+    let connections = Arc::new(Connections::new(8));
+    let mut open: Vec<_> = (0..4).map(|_| connections.enter()).collect();
+    assert!(connections.may_keep(256), "half of them");
+    assert!(!connections.may_keep(3), "as few as its caller says");
+    open.push(connections.enter());
+    assert!(!connections.may_keep(256), "one more than half");
+}
+
 /// A host waits for what is open to close, and no longer than it says.
 #[test]
 fn a_host_waits_for_what_it_is_answering() {

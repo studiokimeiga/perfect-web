@@ -429,17 +429,9 @@ fn a_deployment_takes_as_many_connections_as_it_says() {
         "a press has the place that is left"
     );
 
-    // The last place taken by one that asks nothing yet.
-    let mut last = None;
-    assert!(
-        comes_to(|| {
-            let mut asked = deployed.asked(PAGE);
-            let is_taken = read_to(&mut asked, "\r\n").starts_with("HTTP/1.1 200");
-            last = is_taken.then_some(asked);
-            last.is_some()
-        }),
-        "one kept"
-    );
+    // The last place taken by one that has not said all it asks.
+    let last = deployed.asked(HALF);
+    std::thread::sleep(Duration::from_millis(300));
     let answer = rest(&mut deployed.asked(PAGE));
     assert!(
         answer.starts_with("HTTP/1.1 503") && answer.contains("retry-after: 1\r\n"),
@@ -447,8 +439,7 @@ fn a_deployment_takes_as_many_connections_as_it_says() {
     );
     pages.pop();
     assert!(
-        comes_to(|| rest(&mut deployed.asked(HALF)).is_empty()
-            || deployed.get("/").0.starts_with("HTTP/1.1 200")),
+        comes_to(|| deployed.get("/").0.starts_with("HTTP/1.1 200")),
         "a page that left gave its place back"
     );
     drop((pages, last));
@@ -487,14 +478,16 @@ fn a_deployment_asks_for_the_files_its_connections_need() {
         "{said:?}"
     );
 
-    // Given fewer than it may have, it takes what it needs: sixty kept
-    // connections are more files than it was given.
+    // Given fewer than it may have, it takes what it needs: sixty connections
+    // are more files than it was given.
     let port = free_port();
     let deployed = Deployed::started(limited("-Sn 64", port, &but("PW_CONNECTIONS", "64")), port);
-    let mut kept: Vec<TcpStream> = (0..60).map(|_| deployed.asked(PAGE)).collect();
-    for asked in &mut kept {
-        assert!(read_to(asked, "\r\n").starts_with("HTTP/1.1 200"));
-    }
+    let mut open: Vec<TcpStream> = (0..60).map(|_| deployed.asked(HALF)).collect();
+    let mut last = open.pop().expect("the sixtieth");
+    last.write_all(b"cd").expect("the rest of it");
+    let mut answer = [0; 9];
+    let is_taken = last.read_exact(&mut answer).is_ok();
+    assert!(is_taken && &answer == b"HTTP/1.1 ", "{is_taken}");
 }
 
 /// One line a request, of what the program declares: nothing of who asked, or
@@ -516,7 +509,7 @@ fn a_deployment_says_what_it_answered_and_not_to_whom() {
         let headers = "Host: a\r\nCookie: canary=canary\r\nConnection: close\r\n\r\n";
         rest(&mut deployed.asked(&format!("{method} {path} HTTP/1.1\r\n{headers}")));
     }
-    rest(&mut deployed.asked("GET / HTTP/1.1\r\nCanary: \u{ff}\r\n\r\n"));
+    rest(&mut deployed.asked("GET / HTTP/1.1\r\nCanary: \u{ff}\r\nConnection: close\r\n\r\n"));
     rest(&mut deployed.asked(&format!(
         "GET /{} HTTP/1.1\r\n\r\n",
         "canary".repeat(20_000)
