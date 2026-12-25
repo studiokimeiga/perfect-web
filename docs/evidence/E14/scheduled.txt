@@ -1,75 +1,74 @@
 The scheduled-commands track - a command runs when the clock passes its time
 
 produced by: just e14-scheduled
-commit: 44e55a2efe12de1ef6b7b0a63665f32e23adef2b
-ci: https://github.com/studiokimeiga/perfect-web/actions/runs/44051793903 (Ubuntu 24.04.5 LTS on GitHub Actions, x86_64, PostgreSQL 18.6)
+commit: 005b74ca00e5b74c282441686bf7251bc7e8b59f
 rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
-postgres: 18.6 (Debian 18.6-1.pgdg13+2)
+postgres: 18.6 (Homebrew)
 
 == the statements and their refusals (compiler/pw-core/tests/scheduled.rs)
 
 test a_programs_own_instant_is_not_the_clocks ... ok
-test a_command_the_clock_invokes_checks_clean_and_says_so_in_its_contract ... ok
 test a_schedule_is_a_commands_statement ... ok
-test a_command_the_clock_invokes_requires_nothing_and_is_idempotent ... ok
 test a_schedule_performs_clock_schedule ... ok
-test a_runs_time_is_an_instant_or_a_duration ... ok
-test a_schedule_at_an_instant_or_after_a_duration_checks_clean ... ok
-test a_schedule_names_a_command_the_clock_invokes ... ok
+test a_command_the_clock_invokes_checks_clean_and_says_so_in_its_contract ... ok
 test a_schedule_relates_its_arguments_as_a_call ... ok
-test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+test a_command_the_clock_invokes_requires_nothing_and_is_idempotent ... ok
+test a_schedule_names_a_command_the_clock_invokes ... ok
+test a_schedule_at_an_instant_or_after_a_duration_checks_clean ... ok
+test a_runs_time_is_an_instant_or_a_duration ... ok
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
 
 == the host's runs and the store's sweep, the store in memory (tests/store_scheduled.rs, schedules.rs)
 
 test schedules::tests::a_runs_key_names_the_user_whose_command_scheduled_it ... ok
 test schedules::tests::a_duration_is_counted_from_the_commit ... ok
 test schedules::tests::a_failed_run_waits_two_seconds_doubling_to_a_minute ... ok
-test tests::store_scheduled::a_command_that_answers_an_error_schedules_nothing ... ok
-test tests::store_scheduled::a_run_refused_runs_again_and_is_then_kept_failed ... ok
-test tests::store_scheduled::a_paid_order_is_not_swept_and_a_declined_card_keeps_its_sweep ... ok
-test tests::store_scheduled::a_readers_press_of_the_sweep_is_not_a_command ... ok
-test tests::store_scheduled::a_sweep_takes_back_only_its_own_order ... ok
-test tests::store_scheduled::an_order_no_one_pays_is_taken_back_thirty_minutes_on ... ok
-test tests::store_scheduled::a_run_runs_at_its_time_on_its_schedulers_behalf_and_once ... ok
 test tests::store_scheduled::a_run_scheduled_again_moves ... ok
-test tests::store_scheduled::an_order_swept_is_told_to_its_readers_open_page ... ok
+test tests::store_scheduled::a_run_runs_at_its_time_on_its_schedulers_behalf_and_once ... ok
+test tests::store_scheduled::a_command_that_answers_an_error_schedules_nothing ... ok
 test tests::store_scheduled::another_readers_scheduling_moves_no_run_of_mine ... ok
+test tests::store_scheduled::a_run_refused_runs_again_and_is_then_kept_failed ... ok
+test tests::store_scheduled::a_readers_press_of_the_sweep_is_not_a_command ... ok
 test tests::store_scheduled::an_order_taken_back_by_its_reader_is_not_swept ... ok
-test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 1224 filtered out; finished in 13.73s
+test tests::store_scheduled::an_order_no_one_pays_is_taken_back_thirty_minutes_on ... ok
+test tests::store_scheduled::a_sweep_takes_back_only_its_own_order ... ok
+test tests::store_scheduled::a_paid_order_is_not_swept_and_a_declined_card_keeps_its_sweep ... ok
+test tests::store_scheduled::an_order_swept_is_told_to_its_readers_open_page ... ok
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 1241 filtered out; finished in 6.16s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
 
 == the same, the store on PostgreSQL (PW_STORE_TEST_LAYER=postgres)
 
-test tests::store_scheduled::a_run_refused_runs_again_and_is_then_kept_failed ... ok
-test tests::store_scheduled::a_command_that_answers_an_error_schedules_nothing ... ok
 test tests::store_scheduled::a_paid_order_is_not_swept_and_a_declined_card_keeps_its_sweep ... ok
-test tests::store_scheduled::a_readers_press_of_the_sweep_is_not_a_command ... ok
-test tests::store_scheduled::a_run_runs_at_its_time_on_its_schedulers_behalf_and_once ... ok
-test tests::store_scheduled::a_run_scheduled_again_moves ... ok
+test tests::store_scheduled::an_order_taken_back_by_its_reader_is_not_swept ... ok
 test tests::store_scheduled::a_sweep_takes_back_only_its_own_order ... ok
 test tests::store_scheduled::an_order_no_one_pays_is_taken_back_thirty_minutes_on ... ok
+test tests::store_scheduled::a_command_that_answers_an_error_schedules_nothing ... ok
+test tests::store_scheduled::a_run_scheduled_again_moves ... ok
 test tests::store_scheduled::an_order_swept_is_told_to_its_readers_open_page ... ok
-test tests::store_scheduled::an_order_taken_back_by_its_reader_is_not_swept ... ok
+test tests::store_scheduled::a_run_refused_runs_again_and_is_then_kept_failed ... ok
+test tests::store_scheduled::a_run_runs_at_its_time_on_its_schedulers_behalf_and_once ... ok
+test tests::store_scheduled::a_readers_press_of_the_sweep_is_not_a_command ... ok
 test tests::store_scheduled::another_readers_scheduling_moves_no_run_of_mine ... ok
-test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 1227 filtered out; finished in 14.23s
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 1244 filtered out; finished in 6.26s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
 
 == a run in the database: its transaction, a restart, two hosts, the feed (tests/store_pg.rs, tests/feed_pg.rs)
 
 test tests::feed_pg::on_postgres_a_feeds_run_is_kept_by_its_database ... ok
-test tests::store_pg::on_postgres_a_run_outlives_the_host_that_scheduled_it ... ok
 test tests::store_pg::on_postgres_a_run_is_written_by_its_commands_transaction ... ok
 test tests::store_pg::on_postgres_a_run_kept_under_the_old_key_is_its_schedulers_after_the_upgrade ... ok
-test tests::store_pg::on_postgres_a_run_committed_and_not_removed_commits_once ... ok
+test tests::store_pg::on_postgres_a_run_outlives_the_host_that_scheduled_it ... ok
 test tests::store_pg::on_postgres_two_hosts_commit_a_run_once ... ok
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 1232 filtered out; finished in 10.60s
+test tests::store_pg::on_postgres_a_run_committed_and_not_removed_commits_once ... ok
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 1249 filtered out; finished in 5.31s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
 
 == mutation controls (scripts/scheduled_mutations.py)
 
 baseline (compiler): 44 passed, 0 failed
 baseline (memory): 14 passed, 0 failed
-baseline (postgres): 17 passed, 0 failed
+baseline (postgres): 21 passed, 0 failed
 a schedule's time is read as words: KILLED (9 of 20 tests fail)
 a command a reader presses is scheduled: KILLED (4 of 20 tests fail)
 a schedule outside a command is taken: KILLED (4 of 20 tests fail)
@@ -103,10 +102,25 @@ a payment declined cancels its order's sweep: KILLED (1 of 14 tests fail)
 a payment paid keeps its order's sweep: KILLED (1 of 14 tests fail)
 an order taken back is swept still: KILLED (1 of 14 tests fail)
 a sweep takes back an order it was not scheduled for: KILLED (1 of 14 tests fail)
-the store's commit on PostgreSQL writes no runs: KILLED (15 of 17 tests fail)
-the feed's commit on PostgreSQL writes no runs: KILLED (1 of 17 tests fail)
-a run on PostgreSQL is due a minute early: KILLED (10 of 17 tests fail)
-a PostgreSQL completion leaves its generation pending: KILLED (8 of 17 tests fail)
-a Clock result receipt is omitted from its action transaction: KILLED (1 of 17 tests fail)
-38 of 38 mutants killed
+the store's commit on PostgreSQL writes no runs: KILLED (15 of 21 tests fail)
+the feed's commit on PostgreSQL writes no runs: KILLED (2 of 21 tests fail)
+a run on PostgreSQL is due a minute early: KILLED (12 of 21 tests fail)
+a host takes a run of a command it has not: KILLED (11 of 21 tests fail)
+a host is woken for a run it leaves: KILLED (1 of 21 tests fail)
+the runs of one command are taken before those of another: KILLED (1 of 21 tests fail)
+a look for the runs left that fails counts none: KILLED (1 of 21 tests fail)
+a host is not woken for its own: KILLED (1 of 21 tests fail)
+a host does not say which runs nobody makes: KILLED (1 of 21 tests fail)
+a run failed for good is one that nobody makes: KILLED (1 of 21 tests fail)
+a run is one that nobody makes as soon as it is due: KILLED (1 of 21 tests fail)
+a host says each minute what it has said: KILLED (1 of 21 tests fail)
+a host looks once for runs that nobody makes: KILLED (1 of 21 tests fail)
+a pass does not look for runs that nobody makes: KILLED (1 of 21 tests fail)
+a host runs what its program schedules, and not what it has: KILLED (1 of 21 tests fail)
+in the adapter's queue, a host takes a run of a command it has not: KILLED (1 of 21 tests fail)
+in the adapter's queue, a host is woken for a run it leaves: KILLED (7 of 21 tests fail)
+a host takes a command that its reader presses for one of the clock's: KILLED (1 of 21 tests fail)
+a PostgreSQL completion leaves its generation pending: KILLED (9 of 21 tests fail)
+a Clock result receipt is omitted from its action transaction: KILLED (1 of 21 tests fail)
+53 of 53 mutants killed
 memory bound: no process was stopped
