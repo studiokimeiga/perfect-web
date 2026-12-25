@@ -35,23 +35,31 @@ outgrown, what `master` still lacked.
      not said, since it may hold a password;
    - a setting is a measurement's (`PW_FEED_TRANSACTIONS`), a test's
      (`PW_FEED_SCHEMA`, `PW_TABLES_SCHEMA`), or one it cannot read or run
-     (`PW_IDENTITY`, `PW_PAYMENTS`, a session's life, the render seats);
+     (`PW_IDENTITY`, `PW_PAYMENTS`, a session's life, the render seats, an
+     upload's limits), or is no text, which had counted as one not said;
    - its program keeps something and its place is not said. That is a database
      for the feed's, the store's or its declared tables, and for the runs it
      schedules. It is a directory that exists for uploads (`PW_BLOB_DIR`) and
      for the dictionary (`KIOKUN_DATA`, `KIOKUN_APP`, `KIOKUN_CACHE`);
+   - it takes uploads and signs no one in. Only a reader who is signed in may
+     send one, so none would ever be taken;
    - its build was made for development, with files named by no version.
 
    What it reads to know what it is (`PORT`, `PW_DEPLOYMENT`, `PW_ORIGIN`,
    `PW_SESSION_KEYS`) is refused first and alone where it cannot be read. An
    empty `PW_DEPLOYMENT` is refused too: it was to be said, and was not.
+
+   A development server is refused at an origin that is not this machine's,
+   whoever may sign in, `none` too. It is what a deployment is when
+   `PW_DEPLOYMENT` is forgotten, and it serves a test's controls to anyone.
 3. **It serves its program's routes, the files its build sends a browser and the
    platform's own routes**, each by the method it is asked for with. Everything
    else is 404, for no session and kept by no cache. What it serves is listed. A
    new control of the development server is therefore not served until someone
    lists it.
    - A page at `/{slug}` is at every path of one part but the host's own. It is
-     not at `/metrics`, in production or in development.
+     not at `/metrics`, in production or in development. Nor is it at
+     `/app.css` where the build has that file: its own pages ask for it.
    - A file is sent where its name says a type a browser is sent: scripts,
      styles, images, fonts, plain text, a web manifest. What the compiler says to
      the host (`contracts.json`) is not.
@@ -70,7 +78,9 @@ outgrown, what `master` still lacked.
    and a sign-out are each logged. The words of a failure may hold what a reader
    wrote, or what a database keeps, and no log line holds either (the rule traces
    have had since 2026-10-27). Where the database failed, the log says how, in
-   words of the server's own: not reached, out of room, stopped. So does every
+   words of the server's own: not reached, out of room, stopped. A reader may
+   write what such a failure looks like, so it says so only where the database
+   has failed that way within a minute. So does every
    line a server writes once it serves, of its scheduled runs, uploads and
    outboxes too: each goes through the one function that keeps this rule. A
    development server tells a page's reader why, as before.
@@ -116,6 +126,8 @@ its way back.
 - **A sign-in's token that does not hold is explained** to whoever signs in (it
   expired, or is another client's). What its provider or a database said is told
   to no one.
+- **How the database failed may be said of another failure**, where a reader
+  wrote a failure's likeness within a minute of a real one of that kind.
 - **Why something other than its database failed is in no log.** The same build,
   served by a development server, tells whoever asks for the page.
 - **A file whose type is not known here is not sent**, a JSON file among them.
@@ -137,11 +149,13 @@ its way back.
   which is the server's own. Another holds every line written there to the log.
 - `src/identity.rs`: a kept session where no one signs in; what an origin is.
 - `tests/production.rs`: the binary as a process, given a deployment's
-  environment. It is refused, waits for its database, serves, and names things
-  with its key.
+  environment. It is refused, a forgotten `PW_DEPLOYMENT` too, waits for its
+  database, serves, and names things with its key.
+- `runtime/pw-table-postgres/tests/failed_lately.rs`: how a database failed is
+  known only where one did.
 - `production_host.rs` again, on PostgreSQL: a command that anyone may run
   commits where no one signs in, and one that requires a reader is refused by
   that, on the store's layer, the feed's and a program's own tables.
-- `scripts/production_host_mutations.py`, 87 mutants.
+- `scripts/production_host_mutations.py`, 103 mutants.
 
 `just e14-production-host` records them.

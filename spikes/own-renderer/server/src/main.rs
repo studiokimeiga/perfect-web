@@ -8366,6 +8366,10 @@ impl Server {
         self.plans.iter().find_map(|(page, plan)| {
             let route = plan["route"].as_str()?;
             let mut params = route_params(route_path(route), path)?;
+            // A page at `/{slug}` is not at `/app.css`, where the build has one.
+            if !params.is_empty() && self.sends_a_file_at(path) {
+                return None;
+            }
             // And the names its query part gives (ADR-0309), as the address
             // says them.
             Some(match query_params(route, query) {
@@ -8378,6 +8382,14 @@ impl Server {
                 None => Err(format!("`{path}`'s query is no text its route can read")),
             })
         })
+    }
+
+    /// Whether the build has a file for a browser at `path`, a development one
+    /// as it is now.
+    fn sends_a_file_at(&self, path: &str) -> bool {
+        let name = path.trim_start_matches('/');
+        let is_there = || type_of(name.as_ref()).is_some() && self.dist.join(name).is_file();
+        self.delivery.sent.contains(path) || (!self.production && !name.contains('/') && is_there())
     }
 
     /// Whether a page of the program's is at `path`, whatever its parameters
@@ -10704,11 +10716,13 @@ fn main() {
     });
     if !deployment.development {
         let places = (std::path::Path::new(&dist), std::path::Path::new(&build));
-        production::refuse(&production::refused(
+        let mut refused = production::not_text(std::env::vars_os());
+        refused.extend(production::refused(
             &deployment,
             places,
             &production::environment,
         ));
+        production::refuse(&refused);
     }
     if let Some(keys) = &deployment.session_keys {
         production::keyed_by(keys);

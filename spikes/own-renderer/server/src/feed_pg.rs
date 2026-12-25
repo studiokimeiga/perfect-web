@@ -103,10 +103,7 @@ pub(crate) enum Isolation {
 /// A database error, as one line: its SQLSTATE and message where the server
 /// sent one.
 pub(crate) fn pg(e: postgres::Error) -> String {
-    match e.as_db_error() {
-        Some(db) => format!("PostgreSQL {}: {}", db.code().code(), db.message()),
-        None => format!("PostgreSQL: {e}"),
-    }
+    pw_table_postgres::pg(&e)
 }
 
 /// An identifier, quoted.

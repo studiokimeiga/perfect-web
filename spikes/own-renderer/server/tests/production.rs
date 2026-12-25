@@ -9,6 +9,7 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::{Duration, Instant};
 
 const SERVER: &str = env!("CARGO_BIN_EXE_pw-dev-server");
@@ -86,14 +87,24 @@ fn command(build: &Path, port: u16, said: &[(&str, &str)]) -> Command {
     command
 }
 
+/// A port nothing is on, and that no other test here is given: below those a
+/// system gives to whoever asks for any, which the tests beside this one do.
 fn free_port() -> u16 {
-    let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a free port");
-    listener.local_addr().expect("its address").port()
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    let of_this_process = 20_000 + (std::process::id() % 600) as u16 * 16;
+    let port = std::iter::repeat_with(|| of_this_process + NEXT.fetch_add(1, Ordering::SeqCst))
+        .take(1_000)
+        .find(|port| TcpListener::bind(("127.0.0.1", *port)).is_ok());
+    port.expect("a free port")
 }
 
 /// What a deployment that must not start says as it ends, by line.
 fn refused(build: &Path, said: &[(&str, &str)]) -> Vec<String> {
-    let mut child = command(build, free_port(), said).spawn().expect("it runs");
+    refused_as(command(build, free_port(), said))
+}
+
+fn refused_as(mut command: Command) -> Vec<String> {
+    let mut child = command.spawn().expect("it runs");
     let deadline = Instant::now() + Duration::from_secs(20);
     while child.try_wait().expect("asked").is_none() {
         if Instant::now() > deadline {
@@ -139,7 +150,8 @@ impl Deployed {
         let mut answer = Vec::new();
         let _ = stream.read_to_end(&mut answer);
         let answer = String::from_utf8_lossy(&answer).to_string();
-        let (head, body) = answer.split_once("\r\n\r\n").expect("a head");
+        let (head, body) = answer.split_once("\r\n\r\n").unwrap_or_default();
+        assert!(!head.is_empty(), "{path} is answered: `{answer}`");
         (head.to_string(), body.to_string())
     }
 }
@@ -155,6 +167,34 @@ impl Drop for Deployed {
 fn but<'a>(name: &'a str, value: &'a str) -> Vec<(&'a str, &'a str)> {
     let rest = WHOLE.into_iter().filter(|(n, _)| *n != name);
     rest.chain([(name, value)]).collect()
+}
+
+/// A development server at a public origin would serve its test's controls to
+/// whoever asked, and one setting forgotten is all that it takes.
+#[test]
+fn a_development_server_is_refused_at_a_public_origin() {
+    let (_dir, build) = built(true);
+    let forgotten: Vec<_> = WHOLE.into_iter().skip(1).collect();
+    let said = refused(&build, &forgotten);
+    assert!(
+        matches!(&said[..], [why] if why.contains("PW_DEPLOYMENT=production")),
+        "{said:?}"
+    );
+}
+
+/// And a setting that is no text, which is not one that was not said.
+#[test]
+#[cfg(unix)]
+fn a_deployment_is_refused_a_setting_that_is_no_text() {
+    use std::os::unix::ffi::OsStrExt;
+    let (_dir, build) = built(true);
+    let mut command = command(&build, free_port(), &WHOLE);
+    command.env("PW_SESSION_IDLE", std::ffi::OsStr::from_bytes(b"\xff"));
+    let said = refused_as(command);
+    assert!(
+        matches!(&said[..], [why] if why.contains("PW_SESSION_IDLE is no text")),
+        "{said:?}"
+    );
 }
 
 #[test]

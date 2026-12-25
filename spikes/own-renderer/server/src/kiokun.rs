@@ -61,7 +61,11 @@ pub(crate) struct Search {
 /// deployment says (ADR-0396), or else the workspace's `target/`, gone with
 /// `cargo clean` (the integrator's ruling of 2026-10-10, B5).
 fn search_cache() -> PathBuf {
-    crate::production::environment("KIOKUN_CACHE").map_or_else(
+    search_cache_at(crate::production::environment("KIOKUN_CACHE"))
+}
+
+pub(crate) fn search_cache_at(said: Option<String>) -> PathBuf {
+    said.map_or_else(
         || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../target/kiokun-search"),
         PathBuf::from,
     )

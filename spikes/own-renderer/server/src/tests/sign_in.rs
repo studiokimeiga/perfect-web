@@ -645,6 +645,7 @@ fn what_a_provider_or_a_database_said_is_logged() {
     is_logged_alone(&answer, "400", what, "invalid_grant: unknown code");
 
     let why = "PostgreSQL P0001: a trigger of its own";
+    pw_table_postgres::note_failure("P0001");
     let s = feed_with(provider);
     s.identity.principals().keep_in(Arc::new(Down(why)));
     let answer = get(&s, "/sign-in", "pw-session=s-a");

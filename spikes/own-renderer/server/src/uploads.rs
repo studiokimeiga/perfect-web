@@ -282,6 +282,32 @@ pub(crate) fn lowered(mut declared: Vec<Declared>, by: &Lowered) -> Result<Vec<D
     Ok(declared)
 }
 
+/// The uploads the build in `build` declares.
+pub(crate) fn declared_by(build: &std::path::Path) -> Result<Vec<Declared>, String> {
+    match std::fs::read_to_string(build.join("uploads.json")) {
+        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("uploads.json: {e}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(format!("uploads.json: {e}")),
+    }
+}
+
+/// `declared`, each limit lowered as the deployment says ([`lowered`]).
+pub(crate) fn lowered_as_said(
+    declared: Vec<Declared>,
+    said: crate::production::Said<'_>,
+) -> Result<Vec<Declared>, String> {
+    let limit = |name: &str| -> Result<Option<u64>, String> {
+        let said = said(name).map(|v| v.parse().map_err(|_| format!("{name}={v} is not a count")));
+        said.transpose()
+    };
+    let by = Lowered {
+        max_bytes: limit("PW_UPLOAD_MAX_BYTES")?,
+        max_width: limit("PW_UPLOAD_MAX_WIDTH")?,
+        max_height: limit("PW_UPLOAD_MAX_HEIGHT")?,
+    };
+    lowered(declared, &by)
+}
+
 /// **Where a development server keeps its blobs**: `PW_BLOB_DIR` where the
 /// deployment names it, and `blobs/` beside the documents otherwise.
 pub fn blob_root(dist: &std::path::Path) -> std::path::PathBuf {
@@ -304,31 +330,11 @@ impl Uploads {
     /// and what leases hold in memory, since no lease outlives the server
     /// that made it. A build that declares none has none, and claims nothing.
     pub fn from_build(build: &std::path::Path, root: &std::path::Path) -> Result<Uploads, String> {
-        let declared: Vec<Declared> = match std::fs::read_to_string(build.join("uploads.json")) {
-            Ok(text) => serde_json::from_str(&text).map_err(|e| format!("uploads.json: {e}"))?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-            Err(e) => return Err(format!("uploads.json: {e}")),
-        };
+        let declared = declared_by(build)?;
         if declared.is_empty() {
             return Ok(Uploads::default());
         }
-        let deployment = |name: &str| -> Result<Option<u64>, String> {
-            match std::env::var(name) {
-                Ok(v) if !v.is_empty() => v
-                    .parse()
-                    .map(Some)
-                    .map_err(|_| format!("{name}={v} is not a count")),
-                _ => Ok(None),
-            }
-        };
-        let declared = lowered(
-            declared,
-            &Lowered {
-                max_bytes: deployment("PW_UPLOAD_MAX_BYTES")?,
-                max_width: deployment("PW_UPLOAD_MAX_WIDTH")?,
-                max_height: deployment("PW_UPLOAD_MAX_HEIGHT")?,
-            },
-        )?;
+        let declared = lowered_as_said(declared, &crate::production::environment)?;
         let blobs = LocalBlobs::new(root).map_err(|e| format!("{}: {e}", root.display()))?;
         Ok(Uploads::with(
             declared,

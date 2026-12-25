@@ -873,6 +873,10 @@ impl Default for SessionLifetimes {
     }
 }
 
+/// The longest a session may be said to live, in seconds: a database counts
+/// back from now by it, and has no date for any count at all.
+const A_CENTURY: u64 = 100 * 365 * 86_400;
+
 impl SessionLifetimes {
     /// **The lifetimes as the deployment states them**: `idle`, the value
     /// of `PW_SESSION_IDLE`, and `absolute`, of `PW_SESSION_LIFETIME`, each
@@ -890,10 +894,11 @@ impl SessionLifetimes {
         ] {
             if let Some(v) = value.filter(|v| !v.is_empty()) {
                 *into = match v.parse::<u64>() {
-                    Ok(n) if n >= 1 => Duration::from_secs(n),
+                    Ok(n) if (1..=A_CENTURY).contains(&n) => Duration::from_secs(n),
                     _ => {
                         return Err(format!(
-                            "{name}={v} is not a count of seconds, one at least"
+                            "{name}={v} is not a count of seconds, one at least and a hundred \
+                             years at most"
                         ));
                     }
                 };
@@ -1864,8 +1869,9 @@ impl Identity {
     /// `PW_IDENTITY` is `guest` (or unset) for the guest model, or
     /// `dev-accounts` for the development provider. Neither runs outside a
     /// development deployment on this machine: a production deployment
-    /// supplies a [`Provider`] of its own, or has no sign-in, `none`, which
-    /// signs no one in and so runs anywhere.
+    /// supplies a [`Provider`] of its own, or has no sign-in, `none`. Nor does
+    /// that one: a development server serves a test's controls to whoever
+    /// reaches it, whoever they are.
     pub fn configure(&self, deployment: &Deployment, choice: Option<&str>) -> Result<(), String> {
         self.use_cookies(deployment.cookies()?);
         self.choose(deployment, choice)
@@ -1893,6 +1899,14 @@ impl Identity {
             }
             DEV_ACCOUNTS => self.use_dev_accounts(deployment),
             NO_SIGN_IN => {
+                if deployment.development && !deployment.loopback() {
+                    return Err(format!(
+                        "a development deployment serves a test's controls to anyone, and runs \
+                         only on this machine, not at `{}`: PW_DEPLOYMENT=production is one that \
+                         others may reach",
+                        deployment.origin
+                    ));
+                }
                 self.use_no_sign_in();
                 Ok(())
             }

@@ -5,7 +5,7 @@
 use super::device_store::served;
 use super::prerender::{asked, get, header, status};
 use super::*;
-use crate::identity::{Deployment, SessionKeys};
+use crate::identity::{Deployment, Identity, SessionKeys};
 
 /// A page the build marks, one a query fills, one at `/menu`, where the
 /// development server has a route of its own, and one that sends a command
@@ -160,6 +160,25 @@ fn a_page_anywhere_is_not_where_the_hosts_routes_are() {
     let mut s = served(ANYWHERE);
     s.identity.use_no_sign_in();
     s.server.production = true;
+    // Nor is it where the build has a file, which its own pages may name.
+    std::fs::write(s.dist.join("app.css"), "a file").expect("a stylesheet");
+    let (dist, artifacts, build) = (s.dist.clone(), s.artifacts.clone(), s.build_id.clone());
+    for is_production in [false, true] {
+        s.server.production = is_production;
+        if is_production {
+            std::fs::write(dist.join("delivery.json"), "{\"versioned\": true}").expect("written");
+            s.server.delivery = Delivery::of(&dist, &artifacts, &build);
+        }
+        let (head, body) = get(&s, "/app.css", "");
+        assert_eq!(
+            (status(&head), &body[..]),
+            ("200", &b"a file"[..]),
+            "{head}"
+        );
+        let (head, body) = get(&s, "/other.css", "");
+        let title = "<title>One</title>";
+        assert!(String::from_utf8_lossy(&body).contains(title), "{head}");
+    }
     let is_at = |path: &str, title: &str| {
         let (head, body) = get(&s, path, "");
         assert_eq!(status(&head), "200", "{path}: {head}");
@@ -390,6 +409,7 @@ fn what_failed_is_in_the_log_whoever_was_told() {
         logged("a query was not read again"),
         "a query not read again"
     );
+    pw_table_postgres::note_failure("53300");
     s.unshowable(&("no one's".to_string(), 1), "PostgreSQL 53300: canary-1");
     assert!(
         logged("an open page cannot be kept current: the database has no room"),
@@ -406,6 +426,11 @@ fn what_failed_is_in_the_log_whoever_was_told() {
 /// what it said; a failure of anything else is what failed alone.
 #[test]
 fn the_log_says_how_a_database_failed_and_none_of_its_words() {
+    for code in [
+        "", "08006", "23505", "42P01", "40001", "53300", "57014", "P0001",
+    ] {
+        pw_table_postgres::note_failure(code);
+    }
     let line = |what: &str, why: &str| {
         production::log(what, why);
         let logged = production::LOGGED.lock().expect("logged");
@@ -438,6 +463,12 @@ forged",
         "`a@b.example` is no address",
     );
     assert_eq!(said, "canary-2 forged");
+    // What a failure looks like is a reader's to write: no database failed so.
+    let said = line(
+        "canary-2",
+        "`PostgreSQL 53100: ` is no word, nor PostgreSQL 53",
+    );
+    assert_eq!(said, "canary-2");
 }
 
 /// Every route the server answers itself is one no program may declare
@@ -603,6 +634,7 @@ fn a_production_deployment_is_refused_for_every_reason_at_once() {
         ("PW_RENDER_SEATS", "many"),
         ("PW_FEED_SCHEMA", "a_test"),
         ("PW_TABLES_SCHEMA", "a_test"),
+        ("PW_UPLOAD_MAX_BYTES", "5MB"),
     ];
     let deployment = stated("http://a.example", None);
     let reasons = refused_at(&served_feed(), &deployment, &said);
@@ -618,6 +650,7 @@ fn a_production_deployment_is_refused_for_every_reason_at_once() {
         "PW_TABLES_SCHEMA",
         "PW_FEED_DATABASE_URL",
         "PW_BLOB_DIR",
+        "PW_UPLOAD_MAX_BYTES",
         "optimize-assets.mjs",
     ];
     is_for(&reasons, &each);
@@ -633,6 +666,7 @@ fn a_database_is_on_this_machine_or_refused() {
         "postgresql://u@127.0.0.1:5432/x",
         "host=/run/postgresql user=u dbname=x",
         "host=::1 user=u",
+        "hostaddr=127.0.0.1 user=u",
     ] {
         assert!(!refused(here), "{here}");
     }
@@ -641,6 +675,7 @@ fn a_database_is_on_this_machine_or_refused() {
         "postgresql://u@db.example/x?sslmode=require",
         "postgresql://u@localhost,db.example/x",
         "host=localhost hostaddr=10.0.0.4 user=u",
+        "hostaddr=10.0.0.4 user=u",
         "user=u dbname=x",
         "not an address",
     ] {
@@ -680,17 +715,66 @@ fn a_program_is_refused_where_what_it_keeps_would_be_lost() {
     ] {
         std::fs::write(program.dist.join("delivery.json"), "{\"versioned\": true}")
             .expect("written");
+        // An upload is a signed-in reader's, and no one signs in.
+        let sent = (places == ["PW_BLOB_DIR"]).then_some("it takes uploads");
+        let and_sent = |names: &[&'static str]| -> Vec<&'static str> {
+            names.iter().copied().chain(sent).collect()
+        };
         let names: Vec<&str> = database.into_iter().chain(places.iter().copied()).collect();
-        is_for(&refused(&program, &[]), &names);
+        is_for(&refused(&program, &[]), &and_sent(&names));
         let database = database.map(|name| (name, "host=localhost"));
         let at = |place: &'static str| -> Vec<(&str, &str)> {
             let places = places.iter().map(|name| (*name, place));
             database.into_iter().chain(places).collect()
         };
-        is_for(&refused(&program, &at("/no/such/place")), places);
+        is_for(&refused(&program, &at("/no/such/place")), &and_sent(places));
         let here: &'static str = Box::leak(here.to_string().into_boxed_str());
-        is_for(&refused(&program, &at(here)), &[]);
+        is_for(&refused(&program, &at(here)), &and_sent(&[]));
     }
+}
+
+/// The dictionary's search index is kept where its deployment says.
+#[test]
+fn the_index_is_kept_where_it_is_said() {
+    let said = crate::kiokun::search_cache_at(Some("/var/lib/pleris".to_string()));
+    assert_eq!(said, std::path::Path::new("/var/lib/pleris"));
+    let in_the_checkout = crate::kiokun::search_cache_at(None);
+    assert!(in_the_checkout.ends_with("target/kiokun-search"));
+}
+
+/// Every reader of a setting takes one that is no text for one not said.
+#[test]
+#[cfg(unix)]
+fn a_setting_that_is_no_text_is_refused() {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+    let stated = [
+        ("PW_PAYMENTS", OsString::from_vec(vec![0xff])),
+        ("KIOKUN_CACHE", OsString::from_vec(vec![b'/', 0xff])),
+        ("ANOTHERS", OsString::from_vec(vec![0xff])),
+        ("PW_IDENTITY", "none".into()),
+    ];
+    let stated = stated.map(|(name, value)| (OsString::from(name), value));
+    let refused = production::not_text(stated.into_iter());
+    is_for(&refused, &["PW_PAYMENTS", "KIOKUN_CACHE"]);
+}
+
+/// A development server is no one's but this machine's, whoever may sign in.
+#[test]
+fn a_development_server_is_not_at_a_public_origin() {
+    let at = |origin: &str, development: bool| {
+        let deployment = Deployment {
+            development,
+            ..stated(origin, Some(SessionKeys::made()))
+        };
+        let identity = Identity::default();
+        ["none", "guest", "dev-accounts"]
+            .map(|choice| identity.choose(&deployment, Some(choice)).is_ok())
+    };
+    assert_eq!(at("http://127.0.0.1:3143", true), [true; 3]);
+    assert_eq!(at("https://a.example", true), [false; 3]);
+    assert_eq!(at("http://a.example", true), [false; 3]);
+    assert_eq!(at("https://a.example", false), [true, false, false]);
 }
 
 /// The dictionary's files keep no run, whatever database is named.
@@ -761,12 +845,16 @@ fn runs_its_commands(s: &Server, anyones: Sent, guarded: Sent) {
     s.identity.use_no_sign_in();
     for (session, first, second) in [("", "i-1", "i-2"), ("a", "i-3", "i-4")] {
         let answer = s.command_answer(anyones.0, session, anyones.1, Some(first));
-        let answer = answer.expect("answered");
-        assert!(answer.committed, "{}: {:?}", anyones.0, answer.why);
+        let is_done = answer.as_ref().is_ok_and(|answer| answer.committed);
+        assert!(is_done, "{}: {:?}", anyones.0, answer.map(|a| a.why));
         let answer = s.command_answer(guarded.0, session, guarded.1, Some(second));
-        let answer = answer.expect("answered");
-        let refused = answer.refused.as_deref();
-        assert_eq!(refused, Some("SignedIn"), "{:?}", answer.why);
+        let refused = answer.as_ref().ok().and_then(|a| a.refused.as_deref());
+        assert_eq!(
+            refused,
+            Some("SignedIn"),
+            "{:?}",
+            answer.as_ref().map(|a| &a.why)
+        );
     }
 }
 
@@ -811,4 +899,18 @@ fn on_postgres_tables_that_sign_no_one_in_are_written() {
     let guarded = ("tables.guarded.make_signed", &list[..]);
     runs_its_commands(&s, ("tables.writer.rename", &list), guarded);
     assert_eq!(schema.count("\"Lists\""), "1", "one list");
+
+    // Who asks is still who asked as it commits, and is asked there again: no
+    // statement of its transaction says so.
+    let actor = s.identity.principals().command_actor("b").expect("no one");
+    let commits = |changed: bool| {
+        let mut staged = s.data.begin("b");
+        staged.authorize(&actor).expect("admitted");
+        if changed {
+            s.identity.signed_in_for_test("b", "ada", "Ada");
+        }
+        staged.commit(&[], &[], None, &[], None).is_ok()
+    };
+    assert!(commits(false), "no one's, and no one's still");
+    assert!(!commits(true), "another's by then");
 }
