@@ -427,7 +427,10 @@ impl DataLayer for TablesPg {
         for (what, done) in swept {
             match done {
                 Ok(n) => full |= n >= SWEPT as u64,
-                Err(e) => eprintln!("pw dev server: the tables' {what} were not swept: {e:?}"),
+                Err(e) => crate::production::log(
+                    &format!("the tables' {what} were not swept"),
+                    &format!("{e:?}"),
+                ),
             }
         }
         // The upload generations no committed row names any more, a bounded
@@ -436,8 +439,9 @@ impl DataLayer for TablesPg {
         if self.tables.host_tables().uploads().is_some() {
             match self.tables.collect_assets(SWEPT) {
                 Ok(n) => full |= n >= SWEPT,
-                Err(e) => eprintln!(
-                    "pw dev server: the tables' upload generations were not collected: {e:?}"
+                Err(e) => crate::production::log(
+                    "the tables' upload generations were not collected",
+                    &format!("{e:?}"),
                 ),
             }
         }
@@ -917,7 +921,7 @@ impl Staged for PgStaging<'_> {
         match delivered(committed.outbox) {
             Ok(outboxed) => Ok(Commit::Applied(outboxed)),
             Err(why) => {
-                eprintln!("pw dev server: the tables' outbox was not read back: {why}");
+                crate::production::log("the tables' outbox was not read back", &why);
                 Ok(Commit::Applied((events.to_vec(), invalidated.to_vec())))
             }
         }

@@ -1007,7 +1007,7 @@ impl Shared {
                 Ok(Some(asset)) => asset,
                 Ok(None) => return Answer::text(404, "not found"),
                 Err(why) => {
-                    eprintln!("pw dev server: reading a current upload generation: {why}");
+                    crate::production::log("an upload's current generation was not read", &why);
                     return Answer::text(503, "unavailable");
                 }
             };
@@ -1039,7 +1039,7 @@ impl Shared {
             Some(Ok(true)) => {}
             Some(Ok(false)) | None => return Answer::text(404, "not found"),
             Some(Err(why)) => {
-                eprintln!("pw dev server: whether a post names {}: {why}", key.hex());
+                crate::production::log("whether a row names an upload was not read", &why);
                 return Answer::text(503, "unavailable");
             }
         }

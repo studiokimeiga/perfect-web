@@ -23,7 +23,7 @@ MUTANTS = [
     ('serves an unreferenced hash as cache valid', ROOT / 'spikes/own-renderer/server/src/uploads.rs',
      '                Ok(None) => return Answer::text(404, "not found"),', '                Ok(None) => return Answer::new(304,"image/png",Vec::new()),'),
     ('turns a LIVE storage error into not found', ROOT / 'spikes/own-renderer/server/src/uploads.rs',
-     '                    eprintln!("pw dev server: reading a current upload generation: {why}");\n                    return Answer::text(503, "unavailable");', '                    eprintln!("pw dev server: reading a current upload generation: {why}");\n                    return Answer::text(404, "not found");'),
+     '                    crate::production::log("an upload\'s current generation was not read", &why);\n                    return Answer::text(503, "unavailable");', '                    crate::production::log("an upload\'s current generation was not read", &why);\n                    return Answer::text(404, "not found");'),
     ('answers validators before authority and file verification', ROOT / 'spikes/own-renderer/server/src/uploads.rs',
      '        if let Some(read) = self.generations.get() {', '        if let Some(read) = self.generations.get() {\n            if header(headers,"if-none-match").is_some() { return Answer::new(304,"image/png",Vec::new()); }'),
     ('accepts file kind differing from its descriptor', ROOT / 'spikes/own-renderer/server/src/uploads.rs',

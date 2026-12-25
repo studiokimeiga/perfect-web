@@ -2746,7 +2746,7 @@ impl Server {
                 answer
             });
             if !result.as_ref().is_ok_and(|answer| answer.committed) {
-                eprintln!("pw dev server: identity lifecycle result was not confirmed");
+                production::say("identity lifecycle result was not confirmed");
             }
             return;
         }
@@ -2778,7 +2778,7 @@ impl Server {
             },
         );
         if let Err(why) = joined {
-            eprintln!("pw dev server: the cart join result at sign-in was not confirmed: {why}");
+            production::log("the cart join result at sign-in was not confirmed", &why);
         }
     }
 
@@ -2812,16 +2812,16 @@ impl Server {
                 return answer;
             }
             if attempt >= LIFECYCLE_ATTEMPTS {
-                eprintln!(
-                    "pw dev server: identity lifecycle {component} could not be serialized in \
-                     {attempt} attempts; the guest's rows stay where they were"
-                );
+                production::say(&format!(
+                    "identity lifecycle {component} could not be serialized in {attempt} \
+                     attempts; the guest's rows stay where they were"
+                ));
                 return answer;
             }
-            eprintln!(
-                "pw dev server: identity lifecycle {component} could not be serialized \
-                 (attempt {attempt} of {LIFECYCLE_ATTEMPTS}); running it again"
-            );
+            production::say(&format!(
+                "identity lifecycle {component} could not be serialized (attempt {attempt} of \
+                 {LIFECYCLE_ATTEMPTS}); running it again"
+            ));
             // The attempt kept nothing, so it has no outcome to share: what
             // the host reserved of it for its interaction (ADR-0121) is let
             // go, or the next attempt is handed it and nothing runs. Its
@@ -3791,7 +3791,7 @@ impl Server {
                     CommitOutcome::NoWrites | CommitOutcome::NotCurrent => invocation.refused(),
                 });
                 if let Err(why) = settled {
-                    eprintln!("pw dev server: a command's upload claims were not settled: {why}");
+                    production::log("a command's upload claims were not settled", &why);
                 }
             }
             // A run it scheduled may be due before the next the host
@@ -4058,7 +4058,7 @@ impl Server {
                 _ => invocation.refused(),
             });
         if let Err(why) = settled {
-            eprintln!("pw dev server: a failed command's upload claims were not settled: {why}");
+            production::log("a failed command's upload claims were not settled", &why);
         }
     }
 
@@ -4077,7 +4077,7 @@ impl Server {
         let due = match leases.due_attempts(limit) {
             Ok(due) => due,
             Err(why) => {
-                return eprintln!("pw dev server: the pending uploads were not read: {why}");
+                return production::log("the pending uploads were not read", &why);
             }
         };
         for ticket in due {
@@ -4090,7 +4090,7 @@ impl Server {
                 }
             });
             if let Err(why) = inspected {
-                eprintln!("pw dev server: a pending upload was not inspected: {why}");
+                production::log("a pending upload was not inspected", &why);
             }
         }
     }
@@ -4186,8 +4186,9 @@ impl Server {
                         });
                     match recorded {
                         Ok(recorded) => ids = recorded,
-                        Err(why) => eprintln!(
-                            "pw dev server: a commit was not recorded in the materializer: {why}"
+                        Err(why) => production::log(
+                            "a commit was not recorded in the materializer, whose results are now behind it",
+                            &why,
                         ),
                     }
                 }
@@ -5117,7 +5118,7 @@ impl Server {
         let due = match schedules::select(self.runs(), &commands, now, 16) {
             Ok(due) => due,
             Err(why) => {
-                eprintln!("pw dev server: the scheduled runs were not read: {why}");
+                production::log("the scheduled runs were not read", &why);
                 return (0, 1000);
             }
         };
@@ -5166,7 +5167,7 @@ impl Server {
         let _one = lock.lock().expect("one scheduled generation on this host");
         let source = self.runs();
         if !run.belongs_to(source.authority()) {
-            eprintln!("pw dev server: scheduled candidate belongs to another adapter");
+            production::say("scheduled candidate belongs to another adapter");
             return false;
         }
         match source.current(run, self.now()) {
@@ -5178,7 +5179,7 @@ impl Server {
                 return false;
             }
             Err(why) => {
-                eprintln!("pw dev server: scheduled authority could not be checked: {why}");
+                production::log("scheduled authority could not be checked", &why);
                 return true;
             }
         }
@@ -5197,7 +5198,7 @@ impl Server {
                 }
                 Ok(false) => self.scheduled_update_blocked(source, run),
                 Err(why) => {
-                    eprintln!("pw dev server: legacy scheduled quarantine failed: {why}");
+                    production::log("legacy scheduled quarantine failed", &why);
                     true
                 }
             };
@@ -5243,16 +5244,16 @@ impl Server {
                 };
                 counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 if terminal {
-                    eprintln!(
-                        "pw dev server: scheduled command {} failed after {} attempts",
-                        run.command, failures
-                    );
+                    production::say(&format!(
+                        "scheduled command {} failed after {failures} attempts",
+                        run.command
+                    ));
                 }
                 false
             }
             Ok(false) => self.scheduled_update_blocked(source, run),
             Err(why) => {
-                eprintln!("pw dev server: scheduled retry was not kept: {why}");
+                production::log("scheduled retry was not kept", &why);
                 true
             }
         }
@@ -5273,11 +5274,11 @@ impl Server {
                 false
             }
             Ok(true) => {
-                eprintln!("pw dev server: scheduled persistence left its due generation unchanged");
+                production::say("scheduled persistence left its due generation unchanged");
                 true
             }
             Err(why) => {
-                eprintln!("pw dev server: scheduled update could not be reconciled: {why}");
+                production::log("scheduled update could not be reconciled", &why);
                 true
             }
         }
@@ -5346,7 +5347,7 @@ impl Server {
         let heard = match tail.heard() {
             Ok(heard) => heard,
             Err(why) => {
-                eprintln!("pw dev server: the other hosts' commits were not read: {why}");
+                production::log("the other hosts' commits were not read", &why);
                 return false;
             }
         };
@@ -11403,9 +11404,9 @@ fn next_request(conn: &Conn, reader: &mut BufReader<TcpStream>, idle: std::time:
 /// a failed read and an admission superseded past its bound answer the same
 /// body, and only the host's log tells them apart. The kind names no session,
 /// reader or source error (`identity::AuthorityError`).
-fn refused_admission(server: &Server, why: &dyn std::fmt::Display) {
-    let line = format!("pw dev server: session admission refused: {why}");
-    eprintln!("{line}");
+fn refused_admission(server: &Server, why: &identity::AuthorityError) {
+    let line = format!("session admission refused: {why}");
+    production::say(&line);
     #[cfg(test)]
     server.refusals.lock().expect("refusals").push(line);
     #[cfg(not(test))]

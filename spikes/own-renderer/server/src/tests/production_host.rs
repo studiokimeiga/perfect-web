@@ -471,6 +471,60 @@ fn each_route_of_the_servers_own_is_reserved() {
     }
 }
 
+/// **Nothing a server does once it serves writes a line of its own**: each
+/// goes through the log, which keeps a failure's words out ([`production::log`],
+/// [`production::say`]). What `main` says as it starts is whoever starts it's
+/// to read, and a trace is asked for by name (`PW_TRACE`).
+#[test]
+fn every_line_a_server_writes_goes_through_its_log() {
+    fn files(at: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(at).expect("the server's source") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                files(&path, found);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                found.push(path);
+            }
+        }
+    }
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut found = Vec::new();
+    files(&src, &mut found);
+    found.retain(|path| !path.starts_with(src.join("tests")));
+    let mut writes = Vec::new();
+    for path in &found {
+        let source = std::fs::read_to_string(path).expect("a source file");
+        let own = source.split("mod tests {\n").next().unwrap_or_default();
+        let mut of = "";
+        for line in own.lines() {
+            // The item a line is in: a function, or one of an `impl`.
+            let item = line.trim_start().trim_start_matches("pub(crate) ");
+            if let Some(name) = item.trim_start_matches("pub ").strip_prefix("fn ") {
+                of = name.split(['(', '<']).next().unwrap_or_default();
+            }
+            let says = ["println!(", "eprint!(", "dbg!(", "stderr()", "stdout()"];
+            if says.iter().any(|by| item.contains(by)) && !item.starts_with("//") {
+                writes.push(format!(
+                    "{}: {of}",
+                    path.strip_prefix(&src).expect("under src").display()
+                ));
+            }
+        }
+    }
+    writes.sort();
+    writes.dedup();
+    assert!(found.len() > 25, "{found:?}");
+    assert_eq!(
+        writes,
+        [
+            "main.rs: main",
+            "main.rs: trace",
+            "production.rs: refuse",
+            "production.rs: say"
+        ]
+    );
+}
+
 /// The routes a match arm or a prefix names in `source`.
 fn routes_named_in(source: &str) -> Vec<String> {
     let openings = [
