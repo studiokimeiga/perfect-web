@@ -68,10 +68,11 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
 sudo cp front.pem /etc/pleris/tls/front.pem
 sudo cat /etc/pleris/tls/site.pem > site.pem
 sudo systemctl restart nginx
-KEPT="$(sudo sha256sum /etc/pleris/secrets.env /etc/pleris/settings.env /etc/pleris/tls/*)"
+# Root's to list, as what is in its folder of keys is.
+kept() { sudo sh -c 'sha256sum /etc/pleris/*.env /etc/pleris/tls/*'; }
+KEPT="$(kept)"
 sudo release/machine/setup.sh "$DOMAIN" --database PW_TABLES_DATABASE_URL > /dev/null
-is "set up again, what it was told and its keys are as they were" "$KEPT" \
-  "$(sudo sha256sum /etc/pleris/secrets.env /etc/pleris/settings.env /etc/pleris/tls/*)" > /dev/null
+[ "$(kept)" = "$KEPT" ] || fail "set up again, its keys or its settings are others"
 ok "set up again, its keys and settings are as they were"
 is "who may read its secrets" "root 600" "$(sudo stat -c '%U %a' /etc/pleris/secrets.env)"
 
@@ -84,10 +85,10 @@ grep -qi '^strict-transport-security: max-age=31536000' <<< "$HEAD" || fail "no 
 grep -qi '^content-encoding' <<< "$HEAD" && fail "a reader's page is packed: $HEAD"
 grep -q '^HTTP/2 200' <<< "$HEAD" || fail "not HTTP/2: $HEAD"
 ok "over HTTP/2, with HSTS, as the host wrote it"
-RUNTIME="$(ask / | grep -o '/pw-runtime[^"]*' | head -1)"
+RUNTIME="$(ask / | grep -o '/pw-runtime[^"]*' | sort -u | sed -n 1p || true)"
 [ -n "$RUNTIME" ] || fail "its page names no runtime"
-ask "$RUNTIME" -D - -o /dev/null -H 'accept-encoding: br' | grep -qi '^content-encoding: br' \
-  || fail "the runtime is not packed"
+HEAD="$(ask "$RUNTIME" -D - -o /dev/null -H 'accept-encoding: br')"
+grep -qi '^content-encoding: br' <<< "$HEAD" || fail "the runtime is not packed: $HEAD"
 ok "$RUNTIME, packed"
 for path in /bench/clock /metrics /dev-idp/authorize /build/contracts.json; do
   is "$path" 404 "$(status "$path")"
@@ -166,12 +167,13 @@ sudo journalctl -u pleris --no-pager -o cat > log
 grep -q 'GET /note/{id}: 200' log || fail "a request is not logged by its route"
 if sudo grep -rq canary-reader /var/log/nginx log; then fail "what a reader asked for is in a log"; fi
 KEY="$(sudo sed -n 's/^PW_SESSION_KEYS=//p' /etc/pleris/secrets.env)"
-if sudo grep -rqF "$KEY" log /var/log/nginx; then fail "its key is in a log"; fi
+if sudo grep -rqF -e "$KEY" log /var/log/nginx; then fail "its key is in a log"; fi
 ok "each request by its route; no address and no key"
 
 step "what it may do"
-systemd-analyze security --no-pager pleris | tail -1
-systemd-analyze security --no-pager --threshold=25 pleris > /dev/null || fail "it may do more than it should"
+systemd-analyze security --no-pager --threshold=25 pleris > may \
+  || { cat may; fail "it may do more than it should"; }
+tail -1 may
 
 step "kiokun.com's program, on what the smallest machine gives it"
 sudo install -d /srv/kiokun/app
