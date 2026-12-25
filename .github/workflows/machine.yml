@@ -1,0 +1,74 @@
+# **A machine set up, released to and brought back** (ADR-0447): on one of
+# GitHub's Ubuntu 26.04 machines, thrown away after. And, asked for by hand, a
+# release of kiokun.com's program, kept for the owner to put on a machine:
+# nothing here reaches one.
+name: Machine
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - "deploy/**"
+      - ".github/workflows/machine.yml"
+      - "spikes/own-renderer/optimize-assets.mjs"
+      - "spikes/own-renderer/server/src/connections.rs"
+      - "spikes/own-renderer/server/src/production.rs"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: machine-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  try:
+    name: machine
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # stable
+        with:
+          toolchain: stable
+      # A release is built from its sources alone, never from a cache.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: github.event_name == 'pull_request'
+        with:
+          shared-key: machine
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      # The packer (esbuild), as the lock file names it.
+      - run: pnpm install --frozen-lockfile --filter "./spikes/own-renderer"
+      - name: Two releases
+        run: |
+          mkdir -p "$RUNNER_TEMP/releases"
+          deploy/package.sh "$RUNNER_TEMP/releases/notes.tar.gz" deploy/try
+          deploy/package.sh "$RUNNER_TEMP/releases/kiokun.tar.gz" \
+            examples/kiokun-site examples/kiokun/Shards.pw examples/kiokun/dictionary.pw
+          ls -l "$RUNNER_TEMP/releases"
+      - name: On a machine
+        run: deploy/try-machine.sh "$RUNNER_TEMP/releases/notes.tar.gz" "$RUNNER_TEMP/releases/kiokun.tar.gz"
+      # Only of a commit whose machine came through all of the above, and only
+      # where someone asked for it.
+      - name: Its digest
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          cd "$RUNNER_TEMP/releases"
+          sha256sum kiokun.tar.gz | tee kiokun.tar.gz.sha256 >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: kiokun-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/releases/kiokun.tar.gz
+            ${{ runner.temp }}/releases/kiokun.tar.gz.sha256
+          retention-days: 30

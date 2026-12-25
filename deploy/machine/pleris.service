@@ -1,0 +1,68 @@
+# A Pleris program's production host (ADR-0447). `setup.sh` installs it;
+# `switch.sh` puts a release at /opt/pleris/current and restarts it.
+
+[Unit]
+Description=Pleris production host
+After=network.target postgresql.service
+# A host refused at its start says why, and is not started for ever.
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+User=pleris
+Group=pleris
+Environment=PW_DEPLOYMENT=production
+EnvironmentFile=/etc/pleris/settings.env
+# Root's alone: the service manager reads it, and hands the process its values.
+EnvironmentFile=/etc/pleris/secrets.env
+ExecStart=/opt/pleris/current/pleris-host /opt/pleris/current/site
+Restart=on-failure
+RestartSec=2
+# Told to stop, it finishes what it is answering, for 8 seconds (ADR-0446).
+KillSignal=SIGTERM
+TimeoutStopSec=20
+
+# What it may write: an upload's files, and what it works out again (the
+# dictionary's search index).
+StateDirectory=pleris
+CacheDirectory=pleris
+UMask=0077
+
+# What it may hold. A connection is a thread and three files at most, and it
+# takes 2048 (PW_CONNECTIONS). It starts with compiling its program, which for
+# kiokun.com takes over a gigabyte for a moment: of 2 GiB, the smallest machine
+# it runs on, these are 1536 MiB, past which it is slowed, and 1740, past which
+# it is ended and started again.
+TasksMax=4096
+LimitNOFILE=65536
+MemoryHigh=75%
+MemoryMax=85%
+
+# What it may do, which is little. Not MemoryDenyWriteExecute: a program's
+# components are compiled to machine code as it starts.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+RemoveIPC=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

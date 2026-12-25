@@ -1,0 +1,51 @@
+// The smallest program that a machine can lose something of (ADR-0447): one
+// page of notes, and a command that leaves one. `deploy/try-machine.sh` puts it
+// on a machine, and asks whether each note is still there after a new release,
+// a release that does not start, and a copy put back.
+
+module notes.app
+
+import List
+import Notes.{ Note }
+import Notes
+
+source Board
+    holds        Notes
+    transactions serializable
+    reads        strong
+    changes      none
+
+query Every() -> List<Note>
+    consistency strong
+{
+    Notes.all()
+}
+
+command leave(note: Note) -> ()
+    requires    Anyone
+    transaction serializable
+    invalidates Every()
+{
+    Notes.put(note)
+}
+
+page Home() {
+    route "/"
+
+    let notes = query Every()
+
+    view {
+        <title>Notes</title>
+        <h1>Notes</h1>
+        <ul>{#each notes as note (note.id)}<li>{note.text}</li>{/each}</ul>
+    }
+}
+
+page One(id: String) {
+    route "/note/{id}"
+
+    view {
+        <title>A note</title>
+        <p>{id}</p>
+    }
+}

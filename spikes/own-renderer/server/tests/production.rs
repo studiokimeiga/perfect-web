@@ -6,7 +6,8 @@
 //! reads, and each route, is `src/tests/production_host.rs`'s.
 //!
 //! And ADR-0446: it takes as many connections as it says, says in its log what
-//! it answered, and ends as it should when it is told to.
+//! it answered, and ends as it should when it is told to. And ADR-0447: what
+//! its data works out is worked out before it listens.
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -40,22 +41,34 @@ const OTHER: &str = "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA";
 
 /// `APP` built as `pw build` builds it, and packaged where `packaged`.
 fn built(packaged: bool) -> (tempfile::TempDir, PathBuf) {
+    built_of(&[], vec![unit("t.pw", APP.to_string())], packaged)
+}
+
+/// The program of `more` and of `of`, each a source or a folder of them, built
+/// and packaged so.
+fn built_of(
+    of: &[&str],
+    more: Vec<pw_core::check::Unit>,
+    packaged: bool,
+) -> (tempfile::TempDir, PathBuf) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let dir = tempfile::TempDir::with_prefix("pw-production-").expect("a temporary directory");
     let mut units = Vec::new();
-    for source in ["packages/pw-std", "packages/pw-platform-web"] {
-        let mut paths: Vec<PathBuf> = std::fs::read_dir(root.join(source))
-            .expect(source)
-            .filter_map(|e| Some(e.ok()?.path()))
-            .filter(|p| p.extension().is_some_and(|x| x == "pw"))
-            .collect();
+    let platform = ["packages/pw-std", "packages/pw-platform-web"];
+    for source in platform.iter().chain(of) {
+        let source = root.join(source);
+        let mut paths: Vec<PathBuf> = match std::fs::read_dir(&source) {
+            Ok(folder) => folder.filter_map(|e| Some(e.ok()?.path())).collect(),
+            Err(_) => vec![source],
+        };
+        paths.retain(|p| p.extension().is_some_and(|x| x == "pw"));
         paths.sort();
         for path in paths {
             let src = std::fs::read_to_string(&path).expect("a source");
             units.push(unit(&path.display().to_string(), src));
         }
     }
-    units.push(unit("t.pw", APP.to_string()));
+    units.extend(more);
     let build = pw_core::build::build(&units).expect("it builds");
     assert!(build.refusals().is_empty(), "{:?}", build.refusals());
     let out = dir.path().join("build");
@@ -651,4 +664,56 @@ fn a_deployment_told_twice_ends_at_once() {
     deployed.told("TERM");
     let (status, said) = deployed.ended(Duration::from_secs(3));
     assert_eq!(status.signal(), Some(15), "{said:?}");
+}
+
+/// kiokun.com's program.
+const KIOKUN: [&str; 3] = [
+    "examples/kiokun-site",
+    "examples/kiokun/Shards.pw",
+    "examples/kiokun/dictionary.pw",
+];
+
+/// **A dictionary has its search index before it listens** (ADR-0447): the
+/// first reader does not wait for it, and where there is none to make it of,
+/// it does not start.
+#[test]
+fn a_dictionary_is_ready_before_it_listens() {
+    let (dir, build) = built_of(&KIOKUN, Vec::new(), true);
+    let at = |name: &str| dir.path().join(name);
+    let app = at("app");
+    for of in ["src/lib/generated", "static/game_data"] {
+        std::fs::create_dir_all(app.join(of)).expect("its app");
+    }
+    for of in [
+        "src/lib/japanese-labels.json",
+        "src/lib/generated/search-aliases.json",
+        "static/game_data/component_glosses.json",
+    ] {
+        std::fs::write(app.join(of), "{}").expect("its app");
+    }
+    let (data, cache) = (at("output_dictionary"), at("cache"));
+    std::fs::create_dir_all(&data).expect("its entries");
+    std::fs::create_dir_all(&cache).expect("its cache");
+    let places = [
+        ("KIOKUN_DATA", &data),
+        ("KIOKUN_APP", &app),
+        ("KIOKUN_CACHE", &cache),
+    ];
+    let places = places.map(|(name, at)| (name, at.to_str().expect("a path")));
+    let said: Vec<_> = WHOLE.into_iter().chain(places).collect();
+
+    let refused = refused(&build, &said);
+    let missing = refused.last().expect("why");
+    assert!(missing.contains("output_search_index.csv"), "{refused:?}");
+
+    // Past what is kept in memory: the index is a file, there once it is made.
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../examples/kiokun/data/search-sample.csv");
+    let sample = std::fs::read_to_string(sample).expect("the sample");
+    let (head, rows) = sample.split_once('\n').expect("its rows");
+    let rows = rows.repeat(5 * (1 << 20) / rows.len() + 1);
+    std::fs::write(at("output_search_index.csv"), format!("{head}\n{rows}")).expect("its rows");
+    let _deployed = Deployed::start(&build, &said);
+    let indexes = std::fs::read_dir(&cache).expect("its cache").count();
+    assert_eq!(indexes, 1, "made by the time it answers its first request");
 }
