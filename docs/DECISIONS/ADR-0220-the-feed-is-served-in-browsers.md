@@ -133,8 +133,9 @@ seconds in Chromium. Three kinds of program met it:
 1. **A session's documents are versioned by its cart's entry only where the
    program reads the cart by whom it is**, `Cart(current_user())` or
    `Cart(current_session())`. Any other's move on the host's clock, as the
-   feed's do. One read by its reader and something more is still theirs, joined
-   at their sign-in.
+   feed's do. One read by its reader first and something more is still theirs,
+   joined at their sign-in. One whose first key is not its reader is not, as
+   before.
 2. **The entry holds a version and no value.** Nothing read the value. Each
    document is read for its own page, and one whose cart cannot be read is
    told so itself; another of the session, that shows no cart, is not.
@@ -162,10 +163,10 @@ seconds in Chromium. Three kinds of program met it:
 - A document whose stream comes as another session's, as from a browser that
   keeps no cookie, is told to reload, each time.
 
-- **Hosts of two programs on one database share its runs**, as they did. A
-  host picks up a run of a command its program has not, fails it six times,
-  and the run is then failed for the host that has it.
+- **Hosts of two programs on one database shared its runs**: one took a run of
+  a command its program has not, failed it six times, and it was then failed
+  for the host that has it. ADR-0334's amendment of the same day ends that.
 
-**Held by** `tests::no_data`'s eight tests and `tests::store_accounts`'s
+**Held by** `tests::no_data`'s nine tests and `tests::store_accounts`'s
 `a_cart_read_by_its_reader_and_more_is_joined_at_their_sign_in`, and mutants in
 `scripts/feed_served_mutations.py` and `scripts/store_postgres_mutations.py`.

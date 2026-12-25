@@ -113,7 +113,8 @@ fn a_store_that_shows_no_count_is_not_told_to_reload_and_hears_its_cart() {
         told.contains("Espresso") && !told.contains("reload"),
         "{told}"
     );
-    // As of the entry's version now, which the browser asks for more than.
+    // As of the entry's version now: the browser takes one that is newer than
+    // its own.
     let basis = serde_json::json!({
         "entry": s.cart_entry("a").to_string(),
         "version": s.version("a").0,
@@ -202,6 +203,24 @@ fn a_page_of_a_cart_read_by_more_than_its_owner_is_not_told_to_reload() {
     assert!(!s.session_entry());
     told_nothing(&s, "/basket/1", "<li>");
     told_nothing(&s, "/listing", "<li>");
+}
+
+/// Whose the program's cart is, and that it has an entry, is asked of each of
+/// its pages: the first of these reads none.
+#[test]
+fn a_cart_that_the_first_page_does_not_read_is_its_readers() {
+    let s = beside_a_cart(
+        "user query Cart(reader: User<UserId>) -> List<Store>
+    cache private
+    key   reader
+{
+    Stores.list()
+}",
+        "Cart(current_user())",
+    );
+    assert_eq!(s.cart_event(), "Events.UserCartChanged");
+    assert_eq!(s.order_event(), "Events.UserOrderChanged");
+    assert!(s.session_entry());
 }
 
 #[test]
