@@ -44,6 +44,19 @@ async function document(page, told, n) {
 /** The page told to reload, as by a frame of its host's. */
 const reload = (page) => page.evaluate((frame) => window.__pwTestApply(frame), JSON.parse(RELOAD).frames[0]);
 
+/** A change the page cannot apply. */
+const refused = (page) =>
+  page.evaluate(() =>
+    window.__pwTestApply({
+      frame: "patch_set",
+      protocol: 1,
+      basis: { resources: [{ entry: "a-new-entry", version: 1 }] },
+      patches: [
+        { target: { template: window.__pw.parts.schema, instances: [], part: 9999 }, operation: { op: "replace_text", text: "x" } },
+      ],
+    }),
+  );
+
 /** What a page would have asked for by now, had it, is asked for. */
 const answered = (page) => page.evaluate(() => fetch("/pw-handlers").then((r) => r.text()));
 
@@ -245,21 +258,10 @@ test("a change that cannot be applied, again and again, waits as a reload does",
   const told = await toldToReload(page);
   told.last = 0;
   await page.goto("/cart");
-  const refused = () =>
-    page.evaluate(() =>
-      window.__pwTestApply({
-        frame: "patch_set",
-        protocol: 1,
-        basis: { resources: [{ entry: "a-new-entry", version: 1 }] },
-        patches: [
-          { target: { template: window.__pw.parts.schema, instances: [], part: 9999 }, operation: { op: "replace_text", text: "x" } },
-        ],
-      }),
-    );
   await document(page, told, 1);
-  await refused();
+  await refused(page);
   await document(page, told, 2);
-  await refused();
+  await refused(page);
   await waits(page, told, 500);
 });
 
