@@ -1,0 +1,93 @@
+ADR-0443 - a page read again to recover is as its reader left it, or as it is rendered
+
+produced by: just e14-recovery-keeps
+commit: 547d576644560488b0aa93dab1df9f9047ed1e19
+rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
+playwright: Version 1.58.0
+
+== the server (spikes/own-renderer/server/src/tests/reader_mark.rs)
+
+test tests::reader_mark::a_reader_has_one_mark_on_every_page_and_no_other_reader_has_it ... ok
+test tests::reader_mark::a_page_rendered_for_every_reader_names_none ... ok
+test tests::reader_mark::another_build_names_the_same_reader_by_the_same_mark ... ok
+test tests::reader_mark::a_page_that_can_show_a_password_names_no_reader ... ok
+test tests::reader_mark::a_mark_moves_at_a_sign_out ... ok
+test tests::reader_mark::a_mark_moves_at_a_sign_in_and_says_neither_session_nor_account ... ok
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 1248 filtered out; finished in 1.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+== the browser (e2e/recovery-keeps.spec.mjs), three engines
+
+  165 passed (36.4s)
+
+== mutation controls (scripts/recovery_keeps_mutations.py)
+
+baseline (server): 6 passed, 0 failed
+baseline (chromium): 55 passed, 0 failed
+baseline (firefox): 55 passed, 0 failed
+baseline (webkit): 55 passed, 0 failed
+a page read again keeps nothing [chromium]: KILLED (47 of 55 tests fail)
+no signal is kept [chromium]: KILLED (12 of 55 tests fail)
+what is typed or chosen is not kept but by its signal [chromium]: KILLED (16 of 55 tests fail)
+which control the reader is in is not kept [chromium]: KILLED (9 of 55 tests fail)
+their place in its text is not kept [chromium]: KILLED (4 of 55 tests fail)
+where the page is scrolled is not kept [chromium]: KILLED (5 of 55 tests fail)
+what is ticked is kept as its value [chromium]: KILLED (1 of 55 tests fail)
+one option is kept of those chosen [chromium]: KILLED (1 of 55 tests fail)
+a page that cannot be written down is not read again [chromium]: KILLED (1 of 55 tests fail)
+what was kept stays in the entry [chromium]: KILLED (16 of 55 tests fail)
+another reader is shown it [chromium]: KILLED (2 of 55 tests fail)
+a page of another template is given it [chromium]: KILLED (1 of 55 tests fail)
+the server's newer first value of a signal is written over [chromium]: KILLED (1 of 55 tests fail)
+what the reader did first in the new page is undone [chromium]: KILLED (2 of 55 tests fail)
+a document that names no reader writes the page down [chromium]: KILLED (1 of 55 tests fail)
+what is typed where it is not to be kept is forgotten by the time it matters [chromium]: KILLED (2 of 55 tests fail)
+a page that shows a password is written down [chromium]: KILLED (1 of 55 tests fail)
+a field that says not to keep its text is kept [chromium]: KILLED (1 of 55 tests fail)
+a form that says so is not asked [chromium]: KILLED (1 of 55 tests fail)
+a one-time code is kept [chromium]: KILLED (1 of 55 tests fail)
+a password by its `autocomplete` is kept [chromium]: KILLED (1 of 55 tests fail)
+a card's number is kept [chromium]: KILLED (1 of 55 tests fail)
+a file's name is kept [chromium]: KILLED (1 of 55 tests fail)
+text its `change` handler has not heard is kept without it [chromium]: KILLED (1 of 55 tests fail)
+every handler of `change` is taken for the field's [chromium]: KILLED (35 of 55 tests fail)
+a field left is still to be heard [chromium]: KILLED (1 of 55 tests fail)
+a control in another's row is taken for it [chromium]: KILLED (2 of 55 tests fail)
+a control says nothing of which it is [chromium]: KILLED (4 of 55 tests fail)
+one of two controls nothing tells apart is taken [chromium]: KILLED (2 of 55 tests fail)
+what the device keeps is kept twice [chromium]: KILLED (2 of 55 tests fail)
+what the device had no room for is lost [chromium]: KILLED (1 of 55 tests fail)
+what the device took at last is still the page's alone [chromium]: KILLED (1 of 55 tests fail)
+another tab's is taken for this page's own [chromium]: KILLED (1 of 55 tests fail)
+a signal its block starts again is left so [chromium]: KILLED (1 of 55 tests fail)
+a control that is gone is passed over [chromium]: KILLED (7 of 55 tests fail)
+the server's newer value of a control is written over [chromium]: KILLED (1 of 55 tests fail)
+a choice there is no more is passed over [chromium]: KILLED (1 of 55 tests fail)
+a page that is in part as it was is shown [chromium]: KILLED (9 of 55 tests fail)
+a page that is in part as it was takes a press [chromium]: KILLED (1 of 55 tests fail)
+the focus is taken from where the reader has put it [chromium]: KILLED (1 of 55 tests fail)
+a page's own `autofocus` is taken for the reader's [chromium]: KILLED (4 of 55 tests fail)
+a block's `autofocus` takes the reader's place [webkit]: KILLED (1 of 55 tests fail)
+the page moves from where the reader has moved it [chromium]: KILLED (1 of 55 tests fail)
+the page goes to its address's fragment [chromium]: KILLED (1 of 55 tests fail)
+what was written for one address is shown at another's [chromium]: KILLED (1 of 55 tests fail)
+it is shown on coming back in place [chromium]: KILLED (1 of 55 tests fail)
+it is shown on coming back to a page whose reload was stopped [chromium]: KILLED (1 of 55 tests fail)
+what is typed as the next document comes is lost [chromium]: KILLED (1 of 55 tests fail)
+the page after a press is not written down [chromium]: KILLED (1 of 55 tests fail)
+what a press sent is shown as unsent, where the entry is of before it [firefox]: KILLED (1 of 55 tests fail)
+a press since is not asked after [firefox]: KILLED (1 of 55 tests fail)
+a field left as the page goes is taken for a press [firefox]: KILLED (1 of 55 tests fail)
+it is put back once handlers listen [chromium]: KILLED (1 of 55 tests fail)
+it is put back before what the device keeps is read [chromium]: KILLED (1 of 55 tests fail)
+every session has one mark [server]: KILLED (1 of 6 tests fail)
+a sign-in leaves the mark as it was [server]: KILLED (2 of 6 tests fail)
+a page of signals names no reader [server]: KILLED (1 of 6 tests fail)
+a page rendered for every reader names one [server]: KILLED (1 of 6 tests fail)
+a page no reader decides names one where it is rendered for a request [server]: KILLED (1 of 6 tests fail)
+a mark is one build's [server]: KILLED (1 of 6 tests fail)
+a page that can show a password names its reader [server]: KILLED (1 of 6 tests fail)
+a password in a block is not seen [server]: KILLED (1 of 6 tests fail)
+a type that is computed is not taken for a password's [server]: KILLED (1 of 6 tests fail)
+63 of 63 mutants killed
+memory bound: no process was stopped
