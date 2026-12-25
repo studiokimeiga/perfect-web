@@ -343,15 +343,17 @@ pub(crate) fn serves(server: &Server, method: &str, route: &str) -> bool {
 /// database keeps (the rule of 2026-10-27, for traces). Where its database
 /// failed, the line says how, in words of this server's own.
 pub(crate) fn log(what: &str, why: &str) {
-    // Nor may a name end the line: what followed would be a line of its own.
-    let mut line: String = what
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
-    if let Some(how) = the_databases(why) {
-        line.push_str(": ");
-        line.push_str(how);
+    match the_databases(why) {
+        Some(how) => say(&format!("{what}: {how}")),
+        None => say(what),
     }
+}
+
+/// **One line of the log**, which is all a server writes once it serves: of
+/// words of its own, and names its program declares.
+pub(crate) fn say(line: &str) {
+    // Nor may a name end the line: what followed would be a line of its own.
+    let line = line.replace(char::is_control, " ");
     #[cfg(test)]
     LOGGED.lock().expect("logged").push(line.clone());
     eprintln!("pw dev server: {line}");

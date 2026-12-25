@@ -70,8 +70,10 @@ outgrown, what `master` still lacked.
    and a sign-out are each logged. The words of a failure may hold what a reader
    wrote, or what a database keeps, and no log line holds either (the rule traces
    have had since 2026-10-27). Where the database failed, the log says how, in
-   words of the server's own: not reached, out of room, stopped. A development
-   server tells a page's reader why, as before.
+   words of the server's own: not reached, out of room, stopped. So does every
+   line a server writes once it serves, of its scheduled runs, uploads and
+   outboxes too: each goes through the one function that keeps this rule. A
+   development server tells a page's reader why, as before.
 8. **A program may declare no page or upload at a route the server answers
    itself** (PW7001): `/stream` is the server's, and `/stream/{id}` is not. The
    development server's own pages, `/menu`, `/menu-entry` and `/page/…`, give way
@@ -132,7 +134,7 @@ its way back.
   a page at `/{slug}` and at `/{user}/{post}`; each kind of file; what a reader
   is told, and what the log is. One test reads the server's own source, and
   holds every route written there, and every route it lists, to PW7001's list,
-  which is the server's own.
+  which is the server's own. Another holds every line written there to the log.
 - `src/identity.rs`: a kept session where no one signs in; what an origin is.
 - `tests/production.rs`: the binary as a process, given a deployment's
   environment. It is refused, waits for its database, serves, and names things
@@ -140,6 +142,6 @@ its way back.
 - `production_host.rs` again, on PostgreSQL: a command that anyone may run
   commits where no one signs in, and one that requires a reader is refused by
   that, on the store's layer, the feed's and a program's own tables.
-- `scripts/production_host_mutations.py`, 85 mutants.
+- `scripts/production_host_mutations.py`, 87 mutants.
 
 `just e14-production-host` records them.
