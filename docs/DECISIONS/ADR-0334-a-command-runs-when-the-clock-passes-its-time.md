@@ -198,3 +198,62 @@ its scheduler.
 - Mutation controls: `scheduled_mutations.py`'s key mutant is re-anchored on
   `schedules::key`, and a new one leaves the user out of it. Both are
   killed.
+
+## Amendment, 2026-12-24: a host runs its own program's commands
+
+Decision 1 has the host run each run due. Where the runs are a database's, that
+database may be of more than one program, or of two versions of one while a
+deployment replaces its hosts. Each host took every run due, and one of a
+command it has not failed there: six times in about a minute, and was then
+kept as failed for good, which no host runs. So an old host, still up, lost
+what a new version's readers had scheduled. Two test programs on one database
+did it to each other.
+
+Now a host asks its queue for the runs of its program's `invoked_by Clock`
+commands alone (`Server::clock_commands`), in the statement that selects them:
+
+- a run of another command is not tried, so its attempts are not used up;
+- nor does it wake the host, which would otherwise ask again each millisecond
+  while it is due;
+- nor do many of them hold up the host's own, sixteen of which it takes at a
+  time.
+
+**A run nobody makes is said.** One whose command no host has, as once a
+deployment renamed it, stays pending. Before, it was kept as failed for good,
+said and counted. A host now looks once a minute for runs that are a minute
+past due and whose command it has not. It names each such command in its log
+when it finds it and had not a minute before, and `/metrics` counts the runs
+(`runs.left`). It cannot tell a command taken out of the program from one of
+another program whose hosts are down, are behind, or have a clock more than a
+minute after its own.
+
+**Others' runs cost a pass nothing.** On the store's and the feed's queues each
+statement reads a command's earliest runs from an index by command and time,
+which replaces the one by time (`schedules_by_command`; migrations 0016 of the
+feed and 0023 of the store). Beside a million runs of another program a pass
+takes 0.6 ms, as beside none; with the old index it took from 0.6 to 430 ms.
+The look for runs left reads them all, once a minute.
+
+- Not changed: the queue in a host's memory, which is one program's.
+- Not covered:
+  - a command that both versions have, whose parameters or meaning changed.
+    Either host may take its run, as either may take a press. Nor two programs
+    that share a database and name a command alike;
+  - a host from before this change, which takes every run still. The deployment
+    that brings the change is not protected, nor is a rollback past it. Such a
+    host has lost its index, too, and reads the whole queue at each pass;
+  - how late a run is: one left is made as soon as a host has its command
+    again, a month on too;
+  - the declared tables' queue, which keeps its index by time, so a pass there
+    reads the runs of others that are due before its own.
+- Tests, on PostgreSQL: `on_postgres_a_host_leaves_the_runs_of_commands_it_has_not`,
+  `on_postgres_a_run_nobody_makes_is_said` and
+  `on_postgres_runs_of_two_commands_are_taken_by_their_time` (the feed's queue;
+  the store's is the same code), and
+  `a_host_leaves_the_runs_of_commands_it_has_not_on_postgresql` (the declared
+  tables' queue). Mutation controls: fifteen more in
+  `scripts/scheduled_mutations.py`.
+- Found in review: the first form named the commands of runs left once, as a
+  host started, so never those that an old host scheduled as it was replaced;
+  its statements read every run of others; and nothing held that a host is
+  woken for its own runs, or makes those that its program no longer schedules.

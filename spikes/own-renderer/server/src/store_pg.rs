@@ -117,6 +117,11 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0022_schedule_key_names_its_scheduler",
         include_str!("../migrations/store/0022_schedule_key_names_its_scheduler.sql"),
     ),
+    // ADR-0334, amended 2026-12-24: a host reads its own commands' runs.
+    (
+        "0023_schedules_by_command",
+        include_str!("../migrations/store/0023_schedules_by_command.sql"),
+    ),
 ];
 
 /// **The schema a deployment's store is in**, unless it names another.
@@ -1409,16 +1414,22 @@ impl crate::schedules::Runs for StorePg {
     }
     fn due_runs(
         &self,
+        commands: &[String],
         now_ms: i64,
         limit: usize,
     ) -> Result<Vec<pw_materialize::ScheduledRun>, String> {
         let mut conn = self.pool.take()?;
-        crate::schedules::pg::due_runs(conn.client(), now_ms, limit).map_err(pg)
+        crate::schedules::pg::due_runs(conn.client(), commands, now_ms, limit).map_err(pg)
     }
 
-    fn next_run(&self) -> Result<Option<i64>, String> {
+    fn next_run(&self, commands: &[String]) -> Result<Option<i64>, String> {
         let mut conn = self.pool.take()?;
-        crate::schedules::pg::next_run(conn.client()).map_err(pg)
+        crate::schedules::pg::next_run(conn.client(), commands).map_err(pg)
+    }
+
+    fn left_runs(&self, commands: &[String], due_by: i64) -> Result<Vec<(String, i64)>, String> {
+        let mut conn = self.pool.take()?;
+        crate::schedules::pg::left_runs(conn.client(), commands, due_by).map_err(pg)
     }
 
     #[cfg(test)]

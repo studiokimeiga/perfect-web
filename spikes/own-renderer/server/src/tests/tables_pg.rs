@@ -762,6 +762,37 @@ fn a_commands_scheduled_run_commits_with_its_rows() {
     assert_eq!(s.run_due().0, 0, "a run runs once");
 }
 
+/// **A host leaves the runs of commands it has not**, in the adapter's queue
+/// too (ADR-0334, amended 2026-12-24): not tried, not woken for, and its own
+/// not held up by more of them than one pass takes.
+#[test]
+fn a_host_leaves_the_runs_of_commands_it_has_not_on_postgresql() {
+    let Some(url) = database() else { return };
+    let (_dir, out) = super::tables::built(&[], &[("Notes.pw", NOTES), ("later.pw", LATER)]);
+    let schema = Schema::new(&url, "strangers");
+    let s = serve(&out, &schema);
+    schema
+        .sql(
+            "INSERT INTO pw_runs (key, command, args, user_id, due_ms) \
+             SELECT 'k' || n, 'other.app.act', '[]', 'u', n FROM generate_series(1, 40) n",
+        )
+        .asserted("another program's runs");
+    assert_eq!(s.run_due(), (0, 1000), "not selected, nor woken for");
+    let noted = s
+        .command_answered(NOTE_LATER, "a", &[Val::String("x".into())], None)
+        .asserted("answered");
+    assert!(noted.committed, "{noted:?}");
+    s.query_clock.0.advance(31 * 60 * 1000);
+    assert_eq!(s.run_due(), (1, 1000));
+    assert_eq!(
+        schema.count("pw_runs WHERE attempts = 0 AND failed IS NULL"),
+        "40",
+        "as they were"
+    );
+    let left = s.runs().left_runs(&s.clock_commands(), s.now());
+    assert_eq!(left, Ok(vec![("other.app.act".to_string(), 40)]));
+}
+
 /// **A run's key names the user whose command scheduled it, on PostgreSQL
 /// too** (ADR-0334, amended 2026-11-07, which master landed after this
 /// layer was written; ADR-0397's landing): two readers scheduling one
@@ -857,7 +888,7 @@ fn an_old_generation_of_a_run_does_not_run() {
     assert_eq!(kept.len(), 1, "{kept:?}");
     assert_eq!(kept[0].attempts, 1, "the generation the other hand made");
     // Selected, then scheduled again by its command: not run at all.
-    let old = schedules::select(s.runs(), s.now(), 16).asserted("selected");
+    let old = schedules::select(s.runs(), &s.clock_commands(), s.now(), 16).asserted("selected");
     assert_eq!(old.len(), 1);
     assert!(note_later(&s).committed, "scheduled again");
     let again = s.runs().all_runs().asserted("the runs");

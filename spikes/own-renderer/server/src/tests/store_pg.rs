@@ -1063,8 +1063,8 @@ fn on_postgres_two_hosts_commit_a_run_once() {
     assert!(super::store_scheduled::in_five(&a, "espresso", false, "two-real-hosts").committed);
     a.query_clock.0.advance(300000);
     b.query_clock.0.advance(300000);
-    let ac = schedules::select(a.runs(), a.now(), 16).expect("A selects");
-    let bc = schedules::select(b.runs(), b.now(), 16).expect("B selects");
+    let ac = schedules::select(a.runs(), &a.clock_commands(), a.now(), 16).expect("A selects");
+    let bc = schedules::select(b.runs(), &b.clock_commands(), b.now(), 16).expect("B selects");
     assert_eq!(ac.len(), 1);
     assert_eq!(bc.len(), 1);
     assert_eq!(ac[0].id, bc[0].id);

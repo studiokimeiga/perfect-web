@@ -88,6 +88,11 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0015_notifications_actor",
         include_str!("../migrations/feed/0015_notifications_actor.sql"),
     ),
+    // ADR-0334, amended 2026-12-24: a host reads its own commands' runs.
+    (
+        "0016_schedules_by_command",
+        include_str!("../migrations/feed/0016_schedules_by_command.sql"),
+    ),
 ];
 
 /// **How a command's transaction is opened.** The layer sets serializable on
@@ -1452,15 +1457,22 @@ impl crate::schedules::Runs for FeedPg {
     }
     fn due_runs(
         &self,
+        commands: &[String],
         now_ms: i64,
         limit: usize,
     ) -> Result<Vec<pw_materialize::ScheduledRun>, String> {
         self.pool
-            .with(|c| crate::schedules::pg::due_runs(c, now_ms, limit))
+            .with(|c| crate::schedules::pg::due_runs(c, commands, now_ms, limit))
     }
 
-    fn next_run(&self) -> Result<Option<i64>, String> {
-        self.pool.with(crate::schedules::pg::next_run)
+    fn next_run(&self, commands: &[String]) -> Result<Option<i64>, String> {
+        self.pool
+            .with(|c| crate::schedules::pg::next_run(c, commands))
+    }
+
+    fn left_runs(&self, commands: &[String], due_by: i64) -> Result<Vec<(String, i64)>, String> {
+        self.pool
+            .with(|c| crate::schedules::pg::left_runs(c, commands, due_by))
     }
 
     #[cfg(test)]

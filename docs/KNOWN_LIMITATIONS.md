@@ -1528,7 +1528,8 @@ preserved, not replaced with invented results.
   runs, as they keep their data; an effect outside a run's transaction (the
   provider's cancel) may be asked twice by two hosts, as a press sent twice
   asks it; a run failed for good is kept and said, and runs again only when
-  it is scheduled again.
+  it is scheduled again; a run whose command no host has is left pending and
+  said, and is made, however late, once a host has it.
 
 
 - **Scheduler write ordering is per data-layer instance (ADR-0352).** The

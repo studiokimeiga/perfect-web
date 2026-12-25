@@ -37,8 +37,10 @@ the store in memory:
 And on PostgreSQL, which the same tests with the store there
 (`PW_STORE_TEST_LAYER=postgres`) and the database's own
 (`tests::store_pg::on_postgres_a_run…`, `…two_hosts…`, and the feed's
-`tests::feed_pg::on_postgres_a_feeds_run…`) must catch: the store's or the
-feed's commit writing no runs; a run due a minute early, or kept once
+`tests::feed_pg::on_postgres_a_feeds_run…`; and `…a_host_leaves_the_runs…`, the
+feed's and the declared tables') must catch: the store's or the feed's commit
+writing no runs; a host taking, or woken for, a run of a command it has not, or
+saying nothing of it; a run due a minute early, or kept once
 answered; a completion retaining its queue row, or its result receipt omitted
 from the transaction. They need a database: `PW_STORE_DATABASE_URL`, a throwaway one,
 which each test uses in a schema of its own; without it this refuses to
@@ -68,6 +70,7 @@ SERVER = ROOT / "spikes/own-renderer/server/src/main.rs"
 SCHEDULES = ROOT / "spikes/own-renderer/server/src/schedules.rs"
 STORE_PG = ROOT / "spikes/own-renderer/server/src/store_pg.rs"
 FEED_PG = ROOT / "spikes/own-renderer/server/src/feed_pg.rs"
+PLATFORM = ROOT / "runtime/pw-table-postgres/src/platform.rs"
 STORE = ROOT / "examples/store/app.pw"
 
 COMPILER, MEMORY, POSTGRES = "compiler", "memory", "postgres"
@@ -307,8 +310,117 @@ MUTANTS = [
         "a run on PostgreSQL is due a minute early",
         POSTGRES,
         SCHEDULES,
-        "             WHERE failed IS NULL AND due_ms <= $1 ORDER BY due_ms, id LIMIT $2\",\n",
-        "             WHERE failed IS NULL AND due_ms <= $1 + 60000 ORDER BY due_ms, id LIMIT $2\",\n",
+        "s.command = own.command AND due_ms <= $1 \\\n",
+        "s.command = own.command AND due_ms <= $1 + 60000 \\\n",
+    ),
+    (
+        "a host takes a run of a command it has not",
+        POSTGRES,
+        SCHEDULES,
+        "s.command = own.command AND due_ms <= $1 \\\n",
+        "own.command IS NOT NULL AND due_ms <= $1 \\\n",
+    ),
+    (
+        "a host is woken for a run it leaves",
+        POSTGRES,
+        SCHEDULES,
+        "s.command = own.command \\\n",
+        "own.command IS NOT NULL \\\n",
+    ),
+    (
+        "the runs of one command are taken before those of another",
+        POSTGRES,
+        SCHEDULES,
+        "             ORDER BY r.due_ms, r.id LIMIT $2\",\n",
+        "             LIMIT $2\",\n",
+    ),
+    (
+        "a look for the runs left that fails counts none",
+        POSTGRES,
+        SERVER,
+        "                eprintln!(\"pw dev server: the runs left were not read: {why}\");\n",
+        "                self.counted_runs.left.store(0, std::sync::atomic::Ordering::SeqCst);\n"
+        "                eprintln!(\"pw dev server: the runs left were not read: {why}\");\n",
+    ),
+    (
+        "a host is not woken for its own",
+        POSTGRES,
+        SERVER,
+        "        let next = self.runs().next_run(&commands).unwrap_or(None);\n",
+        "        let next = self.runs().next_run(&[]).unwrap_or(None);\n",
+    ),
+    (
+        "a host does not say which runs nobody makes",
+        POSTGRES,
+        SCHEDULES,
+        "WHERE failed IS NULL AND due_ms <= $2 AND command <> ALL($1) \\\n",
+        "WHERE failed IS NULL AND due_ms <= $2 AND command <> ALL($1) AND false \\\n",
+    ),
+    (
+        "a run failed for good is one that nobody makes",
+        POSTGRES,
+        SCHEDULES,
+        "WHERE failed IS NULL AND due_ms <= $2 AND command <> ALL($1) \\\n",
+        "WHERE due_ms <= $2 AND command <> ALL($1) \\\n",
+    ),
+    (
+        "a run is one that nobody makes as soon as it is due",
+        POSTGRES,
+        SERVER,
+        "self.runs().left_runs(commands, now - LEFT_AFTER_MS)",
+        "self.runs().left_runs(commands, now)",
+    ),
+    (
+        "a host says each minute what it has said",
+        POSTGRES,
+        SERVER,
+        "        known.commands.difference(&was).cloned().collect()\n",
+        "        known.commands.difference(&Default::default()).chain(&was).cloned().collect()\n",
+    ),
+    (
+        "a host looks once for runs that nobody makes",
+        POSTGRES,
+        SERVER,
+        "        if known.asked.is_some_and(|at| now - at < LEFT_AFTER_MS) {\n",
+        "        if known.asked.is_some() {\n",
+    ),
+    (
+        "a pass does not look for runs that nobody makes",
+        POSTGRES,
+        SERVER,
+        "        for command in self.newly_left(&commands, now) {\n",
+        "        for command in Vec::<String>::new() {\n",
+    ),
+    (
+        "a host runs what its program schedules, and not what it has",
+        POSTGRES,
+        SERVER,
+        "        let commands = self.clock_commands();\n",
+        "        let mut commands = self.clock_commands();\n"
+        "        commands.retain(|c| self.contracts.iter().any(|s| {\n"
+        "            s.component_id != *c && serde_json::to_string(s).unwrap().contains(c.as_str())\n"
+        "        }));\n",
+    ),
+    (
+        "in the adapter's queue, a host takes a run of a command it has not",
+        POSTGRES,
+        PLATFORM,
+        "                 AND command = ANY($3) ORDER BY",
+        "                 AND $3::text[] IS NOT NULL ORDER BY",
+    ),
+    (
+        "in the adapter's queue, a host is woken for a run it leaves",
+        POSTGRES,
+        PLATFORM,
+        "WHERE failed IS NULL AND command = ANY($1)\"\n",
+        "WHERE failed IS NULL AND $1::text[] IS NOT NULL\"\n",
+    ),
+    (
+        "a host takes a command that its reader presses for one of the clock's",
+        POSTGRES,
+        SERVER,
+        "                export.is_some_and(|e| e.invoked_by.as_deref() == Some(\"Clock\"))\n",
+        "                export.is_some()\n",
     ),
     ('a PostgreSQL completion leaves its generation pending', POSTGRES, SCHEDULES, '        let changed = c.execute("DELETE FROM schedules WHERE id = $1 AND command = $2 AND args = $3 AND user_id = $4 AND due_ms = $5 AND attempts = $6 AND failed IS NULL AND protocol = 1", &[&expected.id, &expected.command, &expected.args, &expected.user, &expected.due_ms, &expected.attempts])?;\n', '        let changed = 1;\n'),
     ('a Clock result receipt is omitted from its action transaction', POSTGRES, SERVER, '            let recorded = record.map(|(key, sent)| data::Recorded {\n                key,\n                sent,\n                answer: &answer,\n', '            let recorded = record.filter(|_| completing.is_none()).map(|(key, sent)| data::Recorded {\n                key,\n                sent,\n                answer: &answer,\n'),
@@ -335,6 +447,9 @@ TESTS = {
             "tests::store_pg::on_postgres_a_run",
             "tests::store_pg::on_postgres_two_hosts",
             "tests::feed_pg::on_postgres_a_feeds_run",
+            "a_host_leaves_the_runs",
+            "a_run_nobody_makes",
+            "runs_of_two_commands",
         ],
         {"PW_STORE_TEST_LAYER": "postgres"},
     ),

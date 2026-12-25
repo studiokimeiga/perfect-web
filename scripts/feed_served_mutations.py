@@ -85,6 +85,13 @@ MUTANTS = [
         "            .find(|args| by_whom_alone(args))\n",
     ),
     (
+        "whose the cart is is asked of the first page alone",
+        SERVER,
+        "        let carts: Vec<_> = std::iter::once(&plan)\n"
+        "            .chain(plans.values())\n",
+        "        let carts: Vec<_> = std::iter::once(&plan)\n",
+    ),
+    (
         "a change to the cart is told as of a version its pages have",
         SERVER,
         "            let version = self.version(session);\n"

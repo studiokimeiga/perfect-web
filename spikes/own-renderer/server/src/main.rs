@@ -1460,6 +1460,7 @@ struct Server {
     /// **How the scheduled runs ended** since the host started (the
     /// scheduled-commands track), which `/metrics` reports.
     counted_runs: CountedRuns,
+    left_runs: Mutex<LeftRuns>,
     scheduled_locks: Mutex<BTreeMap<i64, std::sync::Weak<Mutex<()>>>>,
     /// **The deployment's public origin** (ADR-0311), `PW_ORIGIN`, as the
     /// identity reads it: what a page's canonical address is written
@@ -2485,6 +2486,7 @@ impl Server {
             identity,
             uploads: uploads::Uploads::default(),
             counted_runs: CountedRuns::default(),
+            left_runs: Mutex::default(),
             scheduled_locks: Mutex::new(BTreeMap::new()),
         }
     }
@@ -5021,6 +5023,48 @@ impl Server {
         }
     }
 
+    /// **The commands this host runs by the clock**: its program's `invoked_by
+    /// Clock`. The runs of these are its to make, and no other's.
+    fn clock_commands(&self) -> Vec<String> {
+        self.contracts
+            .iter()
+            .filter(|c| {
+                let export = c.exports.first().and_then(|e| e.component.as_ref());
+                export.is_some_and(|e| e.invoked_by.as_deref() == Some("Clock"))
+            })
+            .map(|c| c.component_id.clone())
+            .collect()
+    }
+
+    /// **The runs left**: those a minute past due whose command is none of
+    /// `commands`, this host's own. A host that has the command, whose clock is
+    /// this one's and that is not behind, would have made one by then, or put
+    /// it off. Where none has it, as once a deployment renamed it, a run is
+    /// left for good. So each such command is answered, to be said, as it is
+    /// found and was not a minute before, and `/metrics` counts the runs.
+    /// Looked for once a minute.
+    fn newly_left(&self, commands: &[String], now: i64) -> Vec<String> {
+        let mut known = self.left_runs.lock().expect("left runs");
+        if known.asked.is_some_and(|at| now - at < LEFT_AFTER_MS) {
+            return Vec::new();
+        }
+        known.asked = Some(now);
+        let left = match self.runs().left_runs(commands, now - LEFT_AFTER_MS) {
+            Ok(left) => left,
+            Err(why) => {
+                eprintln!("pw dev server: the runs left were not read: {why}");
+                return Vec::new();
+            }
+        };
+        let runs = left.iter().map(|(_, n)| u64::try_from(*n).unwrap_or(0));
+        self.counted_runs
+            .left
+            .store(runs.sum(), std::sync::atomic::Ordering::SeqCst);
+        let was = std::mem::take(&mut known.commands);
+        known.commands = left.into_iter().map(|(command, _)| command).collect();
+        known.commands.difference(&was).cloned().collect()
+    }
+
     /// **Each scheduled run, run once the clock passes its time** (the
     /// scheduled-commands track), for as long as the host runs: woken when a
     /// commit schedules one or the clock is moved, and each second at least.
@@ -5046,7 +5090,14 @@ impl Server {
         // TRACK SEAM (uploads, ADR-0440, L5b): attempts whose own inspection
         // could not be made, inspected again, a few each pass, in turn.
         self.reconcile_uploads(16);
-        let due = match schedules::select(self.runs(), now, 16) {
+        let commands = self.clock_commands();
+        for command in self.newly_left(&commands, now) {
+            eprintln!(
+                "pw dev server: runs of `{command}` are over a minute past due, and \
+                 this program has no such command for the clock"
+            );
+        }
+        let due = match schedules::select(self.runs(), &commands, now, 16) {
             Ok(due) => due,
             Err(why) => {
                 eprintln!("pw dev server: the scheduled runs were not read: {why}");
@@ -5063,7 +5114,7 @@ impl Server {
         if !due.is_empty() {
             self.tell_waiting();
         }
-        let next = self.runs().next_run().unwrap_or(None);
+        let next = self.runs().next_run(&commands).unwrap_or(None);
         let wait = if blocked {
             1000
         } else {
@@ -9574,10 +9625,23 @@ struct Staged {
 
 type StagedEvents = Arc<Mutex<Staged>>;
 
+/// How long past due a run of a command that this host has not is, before it
+/// counts as left, and how often such runs are looked for.
+const LEFT_AFTER_MS: i64 = 60_000;
+
+/// What [`Server::newly_left`] last found, and when it last asked.
+#[derive(Default)]
+struct LeftRuns {
+    asked: Option<i64>,
+    commands: std::collections::BTreeSet<String>,
+}
+
 /// **How a host's scheduled runs ended** (the scheduled-commands track):
-/// done, to run again, or kept, failed for good.
+/// done, to run again, or kept, failed for good; and how many runs of other
+/// commands were left when last looked for.
 #[derive(Default)]
 struct CountedRuns {
+    left: std::sync::atomic::AtomicU64,
     stale: std::sync::atomic::AtomicU64,
     ran: std::sync::atomic::AtomicU64,
     retried: std::sync::atomic::AtomicU64,
@@ -12956,6 +13020,7 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
                     "retried": runs.retried.load(std::sync::atomic::Ordering::SeqCst),
                     "stale": runs.stale.load(std::sync::atomic::Ordering::SeqCst),
                     "failed": runs.failed.load(std::sync::atomic::Ordering::SeqCst),
+                    "left": runs.left.load(std::sync::atomic::Ordering::SeqCst),
                 },
             });
             respond_json(&mut stream, 200, &session, fresh, &body.to_string());
