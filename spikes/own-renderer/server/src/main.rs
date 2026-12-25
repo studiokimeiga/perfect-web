@@ -5070,7 +5070,7 @@ impl Server {
         let left = match self.runs().left_runs(commands, now - LEFT_AFTER_MS) {
             Ok(left) => left,
             Err(why) => {
-                eprintln!("pw dev server: the runs left were not read: {why}");
+                production::log("the runs left were not read", &why);
                 return Vec::new();
             }
         };
@@ -5110,10 +5110,10 @@ impl Server {
         self.reconcile_uploads(16);
         let commands = self.clock_commands();
         for command in self.newly_left(&commands, now) {
-            eprintln!(
-                "pw dev server: runs of `{command}` are over a minute past due, and \
-                 this program has no such command for the clock"
-            );
+            production::say(&format!(
+                "runs of `{command}` are over a minute past due, and this program has no such \
+                 command for the clock"
+            ));
         }
         let due = match schedules::select(self.runs(), &commands, now, 16) {
             Ok(due) => due,
