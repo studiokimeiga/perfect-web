@@ -54,6 +54,30 @@ test("the page is usable while its region is pending", async ({ page, request })
   await expect(page.locator("#picks li")).toHaveCount(0);
 });
 
+test("a page read again takes what comes after its body, in its place (ADR-0443)", async ({ page, request }) => {
+  await recommender(request, "delay=300");
+  const listened = [];
+  page.on("request", (r) => r.url().includes("/stream?") && listened.push(r.url()));
+  await opened(page);
+  await expect(page.locator("#picks li")).toHaveCount(2);
+  await page.locator("#press").click();
+  await page.locator("#picks button").first().click();
+  await expect(page.locator("#picked")).toHaveText("Cortado");
+  await page.evaluate(() => {
+    window.__first = document.querySelector("#picks li");
+    document.querySelector("#picks li:last-child").remove();
+    window.__pwTestApply({ frame: "recovery", protocol: 1, recovery: { recovery: "reload" } });
+  });
+  await page.waitForFunction(() => window.__pw.takenAt !== undefined);
+  await expect(page.locator("#picks li")).toHaveCount(2);
+  await expect(page.locator("#pending")).toHaveCount(0);
+  expect(await page.evaluate(() => window.__first.isConnected), "the row that was there").toBe(true);
+  await expect(page.locator("#presses")).toHaveText("1");
+  await page.locator("#picks button").last().click();
+  await expect(page.locator("#picked")).toHaveText("Cold Brew");
+  expect(listened, "a page that nothing changes asks for no changes").toEqual([]);
+});
+
 test("the region fills in place, and what it holds works", async ({ page, request }) => {
   await recommender(request, "delay=800");
   await opened(page);

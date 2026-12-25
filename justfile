@@ -3851,6 +3851,25 @@ e14-reload-paced:
      } > docs/evidence/E14/reload-paced.txt
     @grep -E "passed|mutants killed" docs/evidence/E14/reload-paced.txt
 
+# ADR-0443: a page read again stands where it was. The host's tests of whose a
+# document's mark is, the browser's in three engines, and the mutation
+# controls, against one staged build.
+e14-read-again:
+    @BUILD_ONLY=1 bash spikes/own-renderer/run.sh > /dev/null
+    @cargo build --quiet --locked -p pw-dev-server
+    @{ echo "ADR-0443 - a page read again stands where it was"; echo; \
+       echo "produced by: just e14-read-again"; \
+       echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' ':(exclude)spikes/own-renderer/store-ir.json' || echo ' + uncommitted changes')"; \
+       echo "playwright: $(cd spikes/own-renderer && pnpm exec playwright --version)"; echo; \
+       echo "== the host (src/tests/page_mark.rs)"; echo; \
+       cargo test --locked -p pw-dev-server --bin pw-dev-server -- tests::page_mark 2>&1 | grep -E '^(test |test result)|panicked at'; \
+       echo; echo "== the browser (e2e/read-again.spec.mjs, e2e/recovery.spec.mjs), three engines"; echo; \
+       bash scripts/run_suite.sh -- pnpm exec playwright test e2e/read-again.spec.mjs e2e/recovery.spec.mjs --reporter=line; \
+       echo; echo "== mutation controls (scripts/read_again_mutations.py)"; echo; \
+       python3 scripts/read_again_mutations.py; \
+     } > docs/evidence/E14/read-again.txt
+    @grep -E "^test result|passed|mutants killed|panicked at" docs/evidence/E14/read-again.txt
+
 # ADR-0144: a view's own signals, and a signal a page provides. The
 # compiler's tests, the browser's spec in three engines, and the mutation
 # controls, compiler and browser, against one staged build.

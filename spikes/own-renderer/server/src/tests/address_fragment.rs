@@ -65,6 +65,7 @@ fn queried(plan: &serde_json::Value) -> serde_json::Value {
         None,
         &BTreeMap::new(),
         COMMITTED_ARTIFACTS,
+        None,
     ))
 }
 
@@ -79,6 +80,7 @@ fn alone(plan: &serde_json::Value) -> serde_json::Value {
         plan,
         &templates,
         COMMITTED_ARTIFACTS,
+        None,
     ))
 }
 

@@ -94,8 +94,8 @@ MUTANTS = [
     (
         "a page shown again has two subscriptions",
         RUNTIME,
-        "      if (leaving || life.signal.aborted || mine !== subscription) return;\n",
-        "      if (leaving || life.signal.aborted) return;\n",
+        "async function subscribe() {\n  subscription.abort();\n",
+        "async function subscribe() {\n",
     ),
     (
         "a press made since is cut off",

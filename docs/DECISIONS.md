@@ -3519,3 +3519,13 @@ first is still made at once. A host that answered every document with `reload`
 had been asked for 438 in three seconds by one page.
 - How many have been is in the page's history entry. A page that waits hears
   its host still, lets a press be answered first, and can be left.
+
+**2026-12-25 — a page read again where it stands.**
+
+[ADR-0443](DECISIONS/ADR-0443-a-page-read-again-stands-where-it-was.md):
+A page its host has forgotten, or that a change could not be applied to, asks
+for its own document and takes from it what the host decides, instead of being
+loaded again. Text not yet sent, an open dialog, focus and every signal stay.
+- Only where the document's mark, derived from its reader and its code, is the
+  page's own. Another reader's, or one whose code changed, is loaded whole.
+- A host that is not there is asked again, and the page stays.
