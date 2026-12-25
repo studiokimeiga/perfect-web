@@ -4986,12 +4986,13 @@ impl Server {
             .collect()
     }
 
-    /// **The runs nobody makes**: those a minute past due whose command is
-    /// none of `commands`, this host's own. A host that has the command would
-    /// have made one by then, or put it off. Where none has it, as once a
-    /// deployment renamed it, a run is left for good, so each such command is
-    /// answered as it is first found, to be said, and `/metrics` counts the
-    /// runs. Looked for once a minute.
+    /// **The runs left**: those a minute past due whose command is none of
+    /// `commands`, this host's own. A host that has the command, whose clock is
+    /// this one's and that is not behind, would have made one by then, or put
+    /// it off. Where none has it, as once a deployment renamed it, a run is
+    /// left for good. So each such command is answered, to be said, as it is
+    /// found and was not a minute before, and `/metrics` counts the runs.
+    /// Looked for once a minute.
     fn newly_left(&self, commands: &[String], now: i64) -> Vec<String> {
         let mut known = self.left_runs.lock().expect("left runs");
         if known.asked.is_some_and(|at| now - at < LEFT_AFTER_MS) {
@@ -5042,7 +5043,7 @@ impl Server {
         let commands = self.clock_commands();
         for command in self.newly_left(&commands, now) {
             eprintln!(
-                "pw dev server: runs of `{command}` are due and nobody makes them: \
+                "pw dev server: runs of `{command}` are over a minute past due, and \
                  this program has no such command for the clock"
             );
         }
@@ -9602,7 +9603,7 @@ struct Staged {
 type StagedEvents = Arc<Mutex<Staged>>;
 
 /// How long past due a run of a command that this host has not is, before it
-/// is one nobody makes, and how often such runs are looked for.
+/// counts as left, and how often such runs are looked for.
 const LEFT_AFTER_MS: i64 = 60_000;
 
 /// What [`Server::newly_left`] last found, and when it last asked.

@@ -328,6 +328,21 @@ MUTANTS = [
         "own.command IS NOT NULL \\\n",
     ),
     (
+        "the runs of one command are taken before those of another",
+        POSTGRES,
+        SCHEDULES,
+        "             ORDER BY r.due_ms, r.id LIMIT $2\",\n",
+        "             LIMIT $2\",\n",
+    ),
+    (
+        "a look for the runs left that fails counts none",
+        POSTGRES,
+        SERVER,
+        "                eprintln!(\"pw dev server: the runs left were not read: {why}\");\n",
+        "                self.counted_runs.left.store(0, std::sync::atomic::Ordering::SeqCst);\n"
+        "                eprintln!(\"pw dev server: the runs left were not read: {why}\");\n",
+    ),
+    (
         "a host is not woken for its own",
         POSTGRES,
         SERVER,
@@ -434,6 +449,7 @@ TESTS = {
             "tests::feed_pg::on_postgres_a_feeds_run",
             "a_host_leaves_the_runs",
             "a_run_nobody_makes",
+            "runs_of_two_commands",
         ],
         {"PW_STORE_TEST_LAYER": "postgres"},
     ),

@@ -779,6 +779,34 @@ fn on_postgres_a_host_leaves_the_runs_of_commands_it_has_not() {
     );
 }
 
+/// **The runs of two commands are taken in the order of their times**, not a
+/// command at a time: one with many due would hold up the other.
+#[test]
+fn on_postgres_runs_of_two_commands_are_taken_by_their_time() {
+    let Some(url) = database() else { return };
+    let db = Schema::new(&url, "in_turn");
+    let layer = FeedPg::open(&url, Some(&db.name)).expect("the layer");
+    db.sql()
+        .execute(
+            "INSERT INTO schedules (key, command, args, user_id, due_ms, protocol) \
+             SELECT 'k' || n, CASE WHEN n % 3 = 0 THEN 'b.act' ELSE 'a.act' END, \
+             '[]', 'u', n / 2, 1 FROM generate_series(1, 12) n ORDER BY n",
+            &[],
+        )
+        .expect("runs of two commands");
+    let own = ["a.act", "b.act"].map(str::to_string);
+    let taken = |commands: &[String], limit: usize| -> String {
+        let runs = crate::schedules::Runs::due_runs(&layer, commands, 5, limit);
+        let runs = runs.expect("the runs due").into_iter();
+        runs.map(|r| r.id.to_string()).collect::<Vec<_>>().join(" ")
+    };
+    // Two at each time, the first scheduled first; the one due at 6 aside.
+    assert_eq!(taken(&own, 16), "1 2 3 4 5 6 7 8 9 10 11");
+    assert_eq!(taken(&own, 4), "1 2 3 4");
+    assert_eq!(taken(&own[1..], 16), "3 6 9");
+    assert_eq!(taken(&[], 16), "");
+}
+
 /// **A run nobody makes is said** (ADR-0334, amended 2026-12-24): each command
 /// that this host has not, once a run of it is a minute past due, whether it
 /// was scheduled before this host started or since, as by an old host that a
@@ -831,5 +859,11 @@ fn on_postgres_a_run_nobody_makes_is_said() {
         .0
         .advance(u64::try_from(5 * minute).expect("ms"));
     s.run_due();
+    assert_eq!(left(), 1);
+    // A look that fails says nothing of them, and the count is the last one's.
+    let away = "ALTER TABLE schedules RENAME TO away";
+    db.sql().batch_execute(away).expect("away");
+    let later = s.now() + minute;
+    assert_eq!(s.newly_left(&own, later), [""; 0]);
     assert_eq!(left(), 1);
 }

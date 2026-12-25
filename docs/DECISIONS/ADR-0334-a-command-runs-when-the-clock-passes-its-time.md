@@ -222,9 +222,10 @@ commands alone (`Server::clock_commands`), in the statement that selects them:
 deployment renamed it, stays pending. Before, it was kept as failed for good,
 said and counted. A host now looks once a minute for runs that are a minute
 past due and whose command it has not. It names each such command in its log
-as it first finds it, and `/metrics` counts the runs (`runs.left`). It cannot
-tell a command taken out of the program from one of another program whose
-hosts are down.
+when it finds it and had not a minute before, and `/metrics` counts the runs
+(`runs.left`). It cannot tell a command taken out of the program from one of
+another program whose hosts are down, are behind, or have a clock more than a
+minute after its own.
 
 **Others' runs cost a pass nothing.** On the store's and the feed's queues each
 statement reads a command's earliest runs from an index by command and time,
@@ -239,15 +240,18 @@ The look for runs left reads them all, once a minute.
     Either host may take its run, as either may take a press. Nor two programs
     that share a database and name a command alike;
   - a host from before this change, which takes every run still. The deployment
-    that brings the change is not protected, nor is a rollback past it;
+    that brings the change is not protected, nor is a rollback past it. Such a
+    host has lost its index, too, and reads the whole queue at each pass;
   - how late a run is: one left is made as soon as a host has its command
     again, a month on too;
   - the declared tables' queue, which keeps its index by time, so a pass there
     reads the runs of others that are due before its own.
-- Tests, on PostgreSQL: `on_postgres_a_host_leaves_the_runs_of_commands_it_has_not`
-  and `on_postgres_a_run_nobody_makes_is_said` (the feed's queue; the store's is
-  the same code), and `a_host_leaves_the_runs_of_commands_it_has_not_on_postgresql`
-  (the declared tables' queue). Mutation controls: thirteen more in
+- Tests, on PostgreSQL: `on_postgres_a_host_leaves_the_runs_of_commands_it_has_not`,
+  `on_postgres_a_run_nobody_makes_is_said` and
+  `on_postgres_runs_of_two_commands_are_taken_by_their_time` (the feed's queue;
+  the store's is the same code), and
+  `a_host_leaves_the_runs_of_commands_it_has_not_on_postgresql` (the declared
+  tables' queue). Mutation controls: fifteen more in
   `scripts/scheduled_mutations.py`.
 - Found in review: the first form named the commands of runs left once, as a
   host started, so never those that an old host scheduled as it was replaced;
