@@ -83,6 +83,11 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0014_schedule_key_names_its_scheduler",
         include_str!("../migrations/feed/0014_schedule_key_names_its_scheduler.sql"),
     ),
+    // ADR-0334, amended 2026-12-24: a host reads its own commands' runs.
+    (
+        "0016_schedules_by_command",
+        include_str!("../migrations/feed/0016_schedules_by_command.sql"),
+    ),
 ];
 
 /// **How a command's transaction is opened.** The layer sets serializable on
@@ -1455,9 +1460,9 @@ impl crate::schedules::Runs for FeedPg {
             .with(|c| crate::schedules::pg::next_run(c, commands))
     }
 
-    fn strange_runs(&self, commands: &[String]) -> Result<Vec<String>, String> {
+    fn left_runs(&self, commands: &[String], due_by: i64) -> Result<Vec<(String, i64)>, String> {
         self.pool
-            .with(|c| crate::schedules::pg::strange_runs(c, commands))
+            .with(|c| crate::schedules::pg::left_runs(c, commands, due_by))
     }
 
     #[cfg(test)]

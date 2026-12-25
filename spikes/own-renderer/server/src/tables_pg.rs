@@ -1040,9 +1040,9 @@ impl schedules::Runs for TablesPg {
         self.tables.next_run(commands).map_err(|e| format!("{e:?}"))
     }
 
-    fn strange_runs(&self, commands: &[String]) -> Result<Vec<String>, String> {
+    fn left_runs(&self, commands: &[String], due_by: i64) -> Result<Vec<(String, i64)>, String> {
         self.tables
-            .strange_runs(commands)
+            .left_runs(commands, due_by)
             .map_err(|e| format!("{e:?}"))
     }
 

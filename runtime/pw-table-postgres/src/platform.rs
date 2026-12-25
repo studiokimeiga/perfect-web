@@ -128,7 +128,7 @@ pub(crate) struct Fenced {
 pub(crate) struct Statements {
     due: String,
     next: String,
-    strange: String,
+    left: String,
     one: String,
     held_run: String,
     retry: String,
@@ -176,9 +176,10 @@ impl Statements {
             next: format!(
                 "SELECT min(due_ms) FROM {runs} WHERE failed IS NULL AND command = ANY($1)"
             ),
-            strange: format!(
-                "SELECT DISTINCT command FROM {runs} \
-                 WHERE failed IS NULL AND command <> ALL($1) ORDER BY command"
+            left: format!(
+                "SELECT command, count(*) FROM {runs} \
+                 WHERE failed IS NULL AND due_ms <= $2 AND command <> ALL($1) \
+                 GROUP BY command ORDER BY command"
             ),
             one: format!("SELECT {RUN} FROM {runs} WHERE id = $1"),
             held_run: format!("SELECT {RUN} FROM {runs} WHERE id = $1 FOR UPDATE"),
@@ -740,14 +741,19 @@ impl PgTables {
             .collect()
     }
 
-    /// **Each command but `commands` that has a run pending**, by name.
-    pub fn strange_runs(&self, commands: &[String]) -> Result<Vec<String>, Error> {
+    /// **Each command but `commands` that has runs pending due at `due_by`**,
+    /// by name, and how many.
+    pub fn left_runs(&self, commands: &[String], due_by: i64) -> Result<Vec<(String, i64)>, Error> {
+        let read = |row: &postgres::Row| Ok((row.try_get(0)?, row.try_get(1)?));
         self.inner
-            .run_read(&self.inner.places.strange, &[Box::new(commands.to_vec())])?
+            .run_read(
+                &self.inner.places.left,
+                &[Box::new(commands.to_vec()), Box::new(due_by)],
+            )?
             .iter()
             .map(|row| {
-                row.try_get(0)
-                    .map_err(|e| Error::Database(format!("a run's command: {e}")))
+                read(row)
+                    .map_err(|e: postgres::Error| Error::Database(format!("the runs left: {e}")))
             })
             .collect()
     }

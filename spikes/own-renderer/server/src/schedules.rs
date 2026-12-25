@@ -168,8 +168,9 @@ pub(crate) trait Runs: Send + Sync {
     ) -> Result<Vec<ScheduledRun>, String>;
     /// When the next pending run of `commands` is due, where one is.
     fn next_run(&self, commands: &[String]) -> Result<Option<i64>, String>;
-    /// Each command but `commands` that has a run pending.
-    fn strange_runs(&self, commands: &[String]) -> Result<Vec<String>, String>;
+    /// Each command but `commands` that has runs pending due at `due_by`, and
+    /// how many.
+    fn left_runs(&self, commands: &[String], due_by: i64) -> Result<Vec<(String, i64)>, String>;
     /// A run answered: its scheduling removed. One scheduled again since is
     /// another scheduling, and stays.
     #[cfg(test)]
@@ -220,7 +221,7 @@ impl Runs for Materializer {
         Ok(Materializer::next_run(self))
     }
 
-    fn strange_runs(&self, _commands: &[String]) -> Result<Vec<String>, String> {
+    fn left_runs(&self, _commands: &[String], _due_by: i64) -> Result<Vec<(String, i64)>, String> {
         Ok(Vec::new())
     }
 
@@ -283,6 +284,8 @@ pub(crate) mod pg {
         Ok(())
     }
 
+    /// Each command's earliest, and of those the earliest: what others'
+    /// commands have waiting is not read.
     pub(crate) fn due_runs(
         c: &mut Client,
         commands: &[String],
@@ -291,9 +294,12 @@ pub(crate) mod pg {
     ) -> Result<Vec<ScheduledRun>, postgres::Error> {
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         Ok(c.query(
-            "SELECT id, command, args, user_id, due_ms, attempts, failed, protocol FROM schedules \
-             WHERE failed IS NULL AND due_ms <= $1 AND command = ANY($3) \
-             ORDER BY due_ms, id LIMIT $2",
+            "SELECT r.* FROM unnest($3::text[]) AS own (command) CROSS JOIN LATERAL ( \
+                 SELECT id, s.command, args, user_id, due_ms, attempts, failed, protocol \
+                 FROM schedules s \
+                 WHERE failed IS NULL AND s.command = own.command AND due_ms <= $1 \
+                 ORDER BY due_ms, id LIMIT $2) AS r \
+             ORDER BY r.due_ms, r.id LIMIT $2",
             &[&now_ms, &limit, &commands],
         )?
         .iter()
@@ -381,23 +387,28 @@ pub(crate) mod pg {
         commands: &[String],
     ) -> Result<Option<i64>, postgres::Error> {
         c.query_one(
-            "SELECT MIN(due_ms) FROM schedules WHERE failed IS NULL AND command = ANY($1)",
+            "SELECT MIN(r.due_ms) FROM unnest($1::text[]) AS own (command) CROSS JOIN LATERAL ( \
+                 SELECT due_ms FROM schedules s \
+                 WHERE failed IS NULL AND s.command = own.command \
+                 ORDER BY due_ms LIMIT 1) AS r",
             &[&commands],
         )
         .map(|r| r.get(0))
     }
 
-    pub(crate) fn strange_runs(
+    pub(crate) fn left_runs(
         c: &mut Client,
         commands: &[String],
-    ) -> Result<Vec<String>, postgres::Error> {
+        due_by: i64,
+    ) -> Result<Vec<(String, i64)>, postgres::Error> {
         Ok(c.query(
-            "SELECT DISTINCT command FROM schedules \
-             WHERE failed IS NULL AND command <> ALL($1) ORDER BY command",
-            &[&commands],
+            "SELECT command, count(*) FROM schedules \
+             WHERE failed IS NULL AND due_ms <= $2 AND command <> ALL($1) \
+             GROUP BY command ORDER BY command",
+            &[&commands, &due_by],
         )?
         .iter()
-        .map(|r| r.get(0))
+        .map(|r| (r.get(0), r.get(1)))
         .collect())
     }
 

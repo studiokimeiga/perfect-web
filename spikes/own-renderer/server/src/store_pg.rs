@@ -117,6 +117,11 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0022_schedule_key_names_its_scheduler",
         include_str!("../migrations/store/0022_schedule_key_names_its_scheduler.sql"),
     ),
+    // ADR-0334, amended 2026-12-24: a host reads its own commands' runs.
+    (
+        "0023_schedules_by_command",
+        include_str!("../migrations/store/0023_schedules_by_command.sql"),
+    ),
 ];
 
 /// **The schema a deployment's store is in**, unless it names another.
@@ -1422,9 +1427,9 @@ impl crate::schedules::Runs for StorePg {
         crate::schedules::pg::next_run(conn.client(), commands).map_err(pg)
     }
 
-    fn strange_runs(&self, commands: &[String]) -> Result<Vec<String>, String> {
+    fn left_runs(&self, commands: &[String], due_by: i64) -> Result<Vec<(String, i64)>, String> {
         let mut conn = self.pool.take()?;
-        crate::schedules::pg::strange_runs(conn.client(), commands).map_err(pg)
+        crate::schedules::pg::left_runs(conn.client(), commands, due_by).map_err(pg)
     }
 
     #[cfg(test)]

@@ -177,8 +177,10 @@ fn a_commands_runs_commit_with_its_writes_or_not_at_all() {
     let (own, others) = ([REMIND.to_string()], ["other.act".to_string()]);
     assert_eq!(tables.next_run(&own), Ok(Some(5000)));
     assert_eq!(tables.next_run(&others), Ok(None));
-    assert_eq!(tables.strange_runs(&own), Ok(vec![]));
-    assert_eq!(tables.strange_runs(&others), Ok(own.to_vec()));
+    assert_eq!(tables.left_runs(&own, 5000), Ok(vec![]));
+    assert_eq!(tables.left_runs(&others, 4999), Ok(vec![]), "not due by it");
+    let left = vec![(REMIND.to_string(), 1)];
+    assert_eq!(tables.left_runs(&others, 5000), Ok(left));
     // Cancelled: gone.
     tables
         .transaction(|tx| tx.schedule(&[scheduling("k1", None)]))
@@ -256,6 +258,8 @@ fn a_failed_run_is_retried_by_its_generation_alone() {
     let own = [REMIND.to_string()];
     assert_eq!(tables.due_runs(&own, i64::MAX, 16), Ok(vec![]));
     assert_eq!(tables.next_run(&own), Ok(None));
+    let left = tables.left_runs(&[], i64::MAX);
+    assert_eq!(left, Ok(vec![]), "failed, and said already");
     let failed = tables.runs().assert_ok("the runs");
     assert_eq!(failed.len(), 1);
     assert_eq!(failed[0].failed.as_deref(), Some("trapped"));

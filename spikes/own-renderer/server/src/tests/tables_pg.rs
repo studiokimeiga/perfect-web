@@ -789,7 +789,8 @@ fn a_host_leaves_the_runs_of_commands_it_has_not_on_postgresql() {
         "40",
         "as they were"
     );
-    assert_eq!(s.strange_runs(), ["other.app.act"]);
+    let left = s.runs().left_runs(&s.clock_commands(), s.now());
+    assert_eq!(left, Ok(vec![("other.app.act".to_string(), 40)]));
 }
 
 /// **A run's key names the user whose command scheduled it, on PostgreSQL

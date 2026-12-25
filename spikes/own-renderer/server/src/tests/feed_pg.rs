@@ -703,11 +703,20 @@ fn on_postgres_a_feeds_run_is_kept_by_its_database() {
     assert_eq!(db.count("SELECT count(*) FROM schedules"), 0, "removed");
 }
 
+/// [`with_scheduling`]'s feed once nothing in it schedules `post_later`, which
+/// it has still.
+fn with_nothing_scheduling(app: &str) -> String {
+    let whole = with_scheduling(app);
+    let at = whole.find("// A test's: `post_later(text)` scheduled");
+    whole[..at.expect("what schedules it")].replace("\nimport clock.{ minutes }\n", "\n")
+}
+
 /// **A host leaves the runs of commands it has not** (ADR-0334, amended
 /// 2026-12-24): one program's, or one version's, on the database of another.
 /// It neither tries one, which would use up its attempts and fail it for
 /// good, nor is woken for it, nor has its own runs wait behind it. A host
-/// that has the command runs it.
+/// that has the command runs it, though nothing in its program schedules it
+/// any more.
 #[test]
 fn on_postgres_a_host_leaves_the_runs_of_commands_it_has_not() {
     let Some(url) = database() else { return };
@@ -716,11 +725,11 @@ fn on_postgres_a_host_leaves_the_runs_of_commands_it_has_not() {
         let layer = FeedPg::open(&url, Some(&db.name)).expect("the layer");
         Server::from_build_with(out.into(), out.into(), Some(Arc::new(layer))).expect("served")
     };
-    let (_newer, with) = built_feed_with(with_scheduling);
-    let (_older, without) = built_feed_with(str::to_string);
-    let s = host(&with);
+    let (_schedules, schedules) = built_feed_with(with_scheduling);
+    let (_without, without) = built_feed_with(str::to_string);
+    let (_keeps, keeps) = built_feed_with(with_nothing_scheduling);
     let scheduled = posted(
-        &s,
+        &host(&schedules),
         "/command/feed.app.post_in_five",
         "a",
         "i-1",
@@ -730,15 +739,14 @@ fn on_postgres_a_host_leaves_the_runs_of_commands_it_has_not() {
     let posts = db.count("SELECT count(*) FROM posts");
     let past = |s: &Server, id: &str| posted(s, "/bench/clock?advance=360000", "clock", id, "");
 
-    let older = host(&without);
-    past(&older, "c-1");
-    assert_eq!(older.run_due(), (0, 1000), "not selected, nor woken for");
+    let s = host(&without);
+    past(&s, "c-1");
+    assert_eq!(s.run_due(), (0, 1000), "not selected, nor woken for");
     assert_eq!(
         db.count("SELECT count(*) FROM schedules WHERE attempts = 0 AND failed IS NULL"),
         1,
         "as it was"
     );
-    assert_eq!(older.strange_runs(), ["feed.app.post_later"], "and says so");
 
     // More of another program's, due before it, than one pass takes, and one
     // of a command that is this program's, but its reader's to press.
@@ -750,6 +758,17 @@ fn on_postgres_a_host_leaves_the_runs_of_commands_it_has_not() {
             &[],
         )
         .expect("another program's runs");
+    let s = host(&keeps);
+    let soon = s.now() + 900;
+    db.sql()
+        .execute(
+            "UPDATE schedules SET due_ms = $1 WHERE command = 'feed.app.post_later'",
+            &[&soon],
+        )
+        .expect("its own, soon");
+    let (ran, wait) = s.run_due();
+    assert_eq!(ran, 0, "the control: before its time");
+    assert!(wait <= 900, "woken for its own: {wait}");
     past(&s, "c-2");
     assert_eq!(s.run_due(), (1, 1000));
     assert_eq!(db.count("SELECT count(*) FROM posts"), posts + 1);
@@ -758,5 +777,59 @@ fn on_postgres_a_host_leaves_the_runs_of_commands_it_has_not() {
         40,
         "the other program's, as they were"
     );
-    assert_eq!(s.strange_runs(), ["feed.app.post", "other.app.act"]);
+}
+
+/// **A run nobody makes is said** (ADR-0334, amended 2026-12-24): each command
+/// that this host has not, once a run of it is a minute past due, whether it
+/// was scheduled before this host started or since, as by an old host that a
+/// deployment is replacing. Once, and `/metrics` counts them.
+#[test]
+fn on_postgres_a_run_nobody_makes_is_said() {
+    let Some(url) = database() else { return };
+    let db = Schema::new(&url, "left");
+    let (_dir, out) = built_feed_with(str::to_string);
+    let layer = FeedPg::open(&url, Some(&db.name)).expect("the layer");
+    let s = Server::from_build_with(out.clone(), out, Some(Arc::new(layer))).expect("served");
+    let own = s.clock_commands();
+    let left = || {
+        s.counted_runs
+            .left
+            .load(std::sync::atomic::Ordering::SeqCst)
+    };
+    let start = 1_000_000;
+    assert_eq!(s.newly_left(&own, start), [""; 0]);
+    let schedule = |key: &str, command: &str, due: i64, failed: Option<&str>| {
+        db.sql()
+            .execute(
+                "INSERT INTO schedules (key, command, args, user_id, due_ms, failed, protocol) \
+                 VALUES ($1, $2, '[]', 'u', $3, $4, 1)",
+                &[&key, &command, &due, &failed],
+            )
+            .expect("a run");
+    };
+    schedule("k1", "old.act", start + 1, None);
+    schedule("k2", "old.act", start + 2, None);
+    schedule("k3", "failed.act", start, Some("trapped"));
+    // Not before each has been due a minute, nor asked at every pass.
+    let minute = 60_000;
+    assert_eq!(s.newly_left(&own, start + minute), [""; 0]);
+    assert_eq!(s.newly_left(&own, start + minute + 10), [""; 0]);
+    assert_eq!(left(), 0);
+    assert_eq!(s.newly_left(&own, start + 2 * minute), ["old.act"]);
+    assert_eq!(left(), 2);
+    schedule("k4", "other.act", start, None);
+    assert_eq!(s.newly_left(&own, start + 3 * minute), ["other.act"]);
+    assert_eq!(left(), 3);
+    db.sql()
+        .batch_execute("DELETE FROM schedules")
+        .expect("made elsewhere");
+    assert_eq!(s.newly_left(&own, start + 4 * minute), [""; 0]);
+    assert_eq!(left(), 0);
+    // Each pass asks.
+    schedule("k5", "old.act", start, None);
+    s.query_clock
+        .0
+        .advance(u64::try_from(5 * minute).expect("ms"));
+    s.run_due();
+    assert_eq!(left(), 1);
 }
