@@ -91,9 +91,10 @@ Twenty-five mutants anchored in the moved code now name `store.rs`
    The store implements them, and its test fault is a one-shot flag on its
    data.
 6. **The host chooses the layer the build's contracts import**: the feed's
-   for `feed:…`, the store's otherwise. The node's grants are the platform's
-   and the layer's, and the default page is the layer's. A program with none
-   needs no store page. Without a session entry, a commit sends the
+   for `feed:…`, the store's for `store:…`, and none for a program that
+   imports none (ADR-0220, amended 2026-12-24). The node's grants are the
+   platform's and the layer's, and the default page is the layer's. A program
+   with none needs no store page. Without a session entry, a commit sends the
    session's documents at the host's clock.
 7. **The feed's data layer** (`server/src/feed.rs`): users and posts in
    memory, its timeline, a thread with its replies as deep as they go, the

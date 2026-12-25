@@ -174,9 +174,9 @@ CONTROLS.extend([
 ])
 
 CONTROLS.extend([
-    ("private-trace-payload", "memory", "private materializer trace prints bearer cookie and derived query data", [
+    ("private-trace-payload", "memory", "private materializer trace prints the bearer cookie", [
         (MAIN, '        trace(TraceEvent::Drain {\n            invalidated: invalidated.len(),\n            existing,\n        });\n',
-         '        trace(TraceEvent::Drain {\n            invalidated: invalidated.len(),\n            existing,\n        });\n        if std::env::var("PW_TRACE").is_ok() {\n            eprintln!("private drain {session}: {value}");\n        }\n')]),
+         '        trace(TraceEvent::Drain {\n            invalidated: invalidated.len(),\n            existing,\n        });\n        if std::env::var("PW_TRACE").is_ok() {\n            eprintln!("private drain {session}");\n        }\n')]),
 ])
 
 CONTROLS.extend([

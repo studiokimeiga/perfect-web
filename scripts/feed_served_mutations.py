@@ -5,7 +5,9 @@ browsers by the host that serves the store.
 Each mutant undoes one piece: the drain that regenerated the store's cart
 for every program, which told the feed's page to reload for ever; the
 style each data layer gives its pages, on the feed's and on the store's;
-and a guest named for its session. The tests of each must then fail.
+the layer of a program that imports none, which had been the store's (amended
+2026-12-24); and a guest named for its session. The tests of each must then
+fail.
 
 The browser suite's `e2e/feed.spec.mjs` runs the feed in three engines.
 
@@ -28,11 +30,81 @@ MUTANTS = [
     (
         "the drain regenerates the store's cart for every program",
         SERVER,
-        "        if !self.data.session_entry() {\n"
+        "        if !self.session_entry() {\n"
         "            return;\n"
         "        }\n"
         "        let key = self.cart_key(session);\n",
         "        let key = self.cart_key(session);\n",
+    ),
+    (
+        "a program that imports no data layer is given the store's",
+        SERVER,
+        "                (\n"
+        "                    Arc::new(store::StoreData::new()),\n"
+        "                    Arc::new(data::NoData(kept)),\n"
+        "                )\n",
+        "                drop(kept);\n"
+        "                let store = Arc::new(store::StoreData::new());\n"
+        "                (store.clone(), store)\n",
+    ),
+    (
+        "a program that reads no cart has a cart's entry",
+        SERVER,
+        "        self.cart_by_whom_alone && self.data.session_entry()\n",
+        "        self.data.session_entry()\n",
+    ),
+    (
+        "the cart is read for its entry, and each page told where it cannot be",
+        SERVER,
+        "        let regenerated = self.materializer.regenerate(&key, because, || {\n"
+        "            if failing {\n",
+        "        let owner = [Val::String(self.owner(session))];\n"
+        "        if self.query(\"store.page.Cart\", session, &owner).is_err() {\n"
+        "            let docs = documents_of(&self.pending.lock().expect(\"pending\"), session);\n"
+        "            for doc in docs {\n"
+        "                self.unshowable(&doc, \"the cart\");\n"
+        "            }\n"
+        "            return;\n"
+        "        }\n"
+        "        let regenerated = self.materializer.regenerate(&key, because, || {\n"
+        "            if failing {\n",
+    ),
+    (
+        "a cart read by more than its owner has the session's entry",
+        SERVER,
+        "        let cart_by_whom_alone = carts.iter().any(|args| by_whom_alone(args));\n",
+        "        let cart_by_whom_alone = !carts.is_empty();\n",
+    ),
+    (
+        "a cart read by its reader and more is no reader's",
+        SERVER,
+        "        let cart_by_reader = carts\n"
+        "            .first()\n",
+        "        let cart_by_reader = carts\n"
+        "            .iter()\n"
+        "            .find(|args| by_whom_alone(args))\n",
+    ),
+    (
+        "a change to the cart is told as of a version its pages have",
+        SERVER,
+        "            let version = self.version(session);\n"
+        "            self.send_documents(",
+        "            let version = Version(self.version(session).0 - 1);\n"
+        "            self.send_documents(",
+    ),
+    (
+        "a change to the cart is told as another entry's",
+        SERVER,
+        "            self.send_documents(session, &self.cart_entry(session), version, true);\n",
+        "            self.send_documents(session, &session_documents(session), version, true);\n",
+    ),
+    (
+        "a change to the cart is told to no page",
+        SERVER,
+        "        if existing {\n"
+        "            let version = self.version(session);\n",
+        "        if !existing {\n"
+        "            let version = self.version(session);\n",
     ),
     (
         "every page carries the store's style",
@@ -66,6 +138,9 @@ TESTS = [
         "the_feeds_page_opening_its_stream_is_not_told_to_reload",
         "a_page_carries_its_data_layers_style_and_no_other",
         "a_guests_post_names_the_guest_to_every_reader",
+        "tests::no_data::",
+        "a_cart_read_by_its_reader_and_more_is_joined_at_their_sign_in",
+        "a_command_drops_the_entry_it_invalidates_and_no_other",
     ],
 ]
 

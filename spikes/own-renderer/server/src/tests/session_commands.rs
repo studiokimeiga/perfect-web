@@ -802,9 +802,14 @@ fn tracing_an_actual_store_command_never_discloses_private_state() {
             .materializer
             .entry(&s.cart_key(COOKIE))
             .expect("the original entry recovers");
+        assert!(!recovered.stale, "the armed failure was the entry's last");
         assert!(
-            !recovered.stale && recovered.body == "6174",
-            "the original materializer body converges to the actual committed state"
+            recovered.body.is_empty(),
+            "the session's entry holds nothing of its cart"
+        );
+        assert!(
+            s.cart_json(COOKIE).to_string().contains("6174"),
+            "the cart is read as it was committed"
         );
         s.unshowable(&doc, WHY);
         assert!(

@@ -86,7 +86,7 @@ fn checkout_subtotal(checkout: &Val) -> i64 {
 
 /// **A session's documents read again after a commit are one render, and
 /// each identical call of it is made once**: the cart every page's layout
-/// shows, which the drain reads and each of three documents reads, is read
+/// shows, which each of three documents reads, is read
 /// once. The control: each store page's reach, one operation called with
 /// two stores, is read for each.
 #[test]
@@ -109,7 +109,7 @@ fn a_commits_documents_are_read_in_one_render_each_identical_call_once() {
     assert_eq!(
         made.get("store:data/user-carts#current"),
         Some(&1),
-        "the cart, once for the drain and three documents: {made:?}"
+        "the cart, once for three documents: {made:?}"
     );
     assert_eq!(
         made.get("store:data/coverage#for-store"),
@@ -934,12 +934,11 @@ fn a_document_that_could_not_be_read_is_said_so_after_its_render() {
     assert!(told_to_reload(&s, &("a".to_string(), doc)));
 }
 
-/// **A session whose count could not be read is said so after the drain's
-/// render ends**: the reader's command commits, and its drain's read of the
-/// cart fails; the reader's page is told to read itself again, the table
-/// taken once the render ended.
+/// **So is one that a drain could not read**: the reader's command commits,
+/// and the read of the cart for their page fails; the page is told to read
+/// itself again, the table taken once the drain's render ended.
 #[test]
-fn a_session_whose_count_could_not_be_read_is_said_so_after_its_render() {
+fn a_document_that_a_drain_could_not_read_is_said_so_after_its_render() {
     let s = store();
     let doc = cart_page(&s);
     the_next_cart_read_fails(&s);
