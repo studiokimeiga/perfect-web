@@ -1124,7 +1124,7 @@ struct Server {
     /// **Whom the program's cart and order are** (track `store-accounts`):
     /// `Some(true)` where it reads them by the reader's handle
     /// (`Cart(current_user())`), `Some(false)` by the session (the benchmark's
-    /// copy of the store), and `None` where it reads no cart.
+    /// copy of the store), and `None` where it reads no cart by either alone.
     cart_by_reader: Option<bool>,
     /// The materializer's clock, advanced once per regeneration.
     ///
@@ -1490,6 +1490,20 @@ const INTERACTIONS_KEPT_MS: u64 = 24 * 60 * 60 * 1000;
 fn session_partition(session: &str) -> Partition {
     Partition::Session {
         id: identity::session_handle(session),
+    }
+}
+
+/// **Whose cart a binding with `args` reads** (track `store-accounts`): its
+/// reader's user's (`true`), or the session's (`false`), where that alone is
+/// the key. One keyed by more is a query as any other: which of its values
+/// an event of the cart reaches, the host does not know.
+fn whose_cart(args: &serde_json::Value) -> Option<bool> {
+    match args.as_array()?.as_slice() {
+        [whose] => match whose.as_str()? {
+            "current_session()" => Some(false),
+            whose => notifications::is_current_user(whose).then_some(true),
+        },
+        _ => None,
     }
 }
 
@@ -2330,12 +2344,8 @@ impl Server {
         let cart_by_reader = std::iter::once(&plan)
             .chain(plans.values())
             .flat_map(|plan| plan["bindings"].as_array().into_iter().flatten())
-            .find(|b| b["resource"] == "store.page.Cart")
-            .map(|b| {
-                b["args"][0]
-                    .as_str()
-                    .is_some_and(notifications::is_current_user)
-            });
+            .filter(|b| b["resource"] == "store.page.Cart")
+            .find_map(|b| whose_cart(&b["args"]));
         // TRACK SEAM (device-store): a page that holds a value the device
         // keeps hides what it decides until it is read, by a style its
         // policy allows by its hash (ADR-0366).
@@ -2627,24 +2637,23 @@ impl Server {
 
     /// **Whether a session's documents are versioned by its cart's entry**
     /// (ADR-0220, amended 2026-12-24): the layer keeps one, and the program
-    /// reads the cart. The store's layer serves any program that imports
+    /// reads the cart by whom it is alone. The store's layer serves any program that imports
     /// `store:`, and one that reads no cart was told, as each document
     /// opened its stream, that its cart cannot be shown: to reload, for ever.
     fn session_entry(&self) -> bool {
         self.cart_by_reader.is_some() && self.data.session_entry()
     }
 
-    /// **The session's cart, as its entry keeps it**: the cart query's value,
-    /// by the policies of the page's `let` that reads it (ADR-0127), so that
-    /// a page rendered after reads what this read.
-    fn cart_kept(&self, session: &str) -> Result<String, String> {
-        let binding = std::iter::once(&self.plan)
-            .chain(self.plans.values())
-            .flat_map(|plan| plan["bindings"].as_array().into_iter().flatten())
-            .find(|b| b["resource"] == "store.page.Cart")
-            .ok_or("no page reads the cart")?;
-        let cart = self.fetch_binding(session, binding, &[Val::String(self.owner(session))])?;
-        Ok(val_to_json(&cart).to_string())
+    /// **The operations a staging has for this program** (ADR-0220, amended
+    /// 2026-12-24): none where its layer supplies none, whoever stages for it.
+    /// The database that keeps a program's sessions and runs has the store's
+    /// writes too, and a route of the host's own reached them.
+    fn supplied(&self, staging: &dyn data::Staged) -> data::Ops {
+        if self.data.supplies() {
+            staging.ops()
+        } else {
+            data::Ops::new()
+        }
     }
 
     /// The session's cart's entry, as its pages are sent it.
@@ -3510,7 +3519,7 @@ impl Server {
             {
                 hook(self, component_id, session);
             }
-            let mut host = staging.ops();
+            let mut host = self.supplied(&*staging);
             // The host's own operations are its routes', never a
             // component's (track `store-pg`).
             host.retain(|key, _| !key.starts_with(store::HOST_OPS));
@@ -4295,7 +4304,7 @@ impl Server {
         if let Some(actor) = actor {
             staging.authorize(actor)?;
         }
-        let ops = staging.ops();
+        let ops = self.supplied(&*staging);
         let run = ops
             .get(op)
             .ok_or_else(|| format!("the data layer has no `{op}`"))?;
@@ -6885,25 +6894,6 @@ impl Server {
         if existing && !stale && invalidated.is_empty() {
             return;
         }
-        // TRACK SEAM (render-merge): one render, the count read here and the
-        // session's documents read again below (NEXT 4c): the entry's value
-        // and what its documents show are of one snapshot, and the cart
-        // every page shows is read once. The documents it tells are taken
-        // before it begins, and it ends once they are read, before they are
-        // told: a render never waits for the table while it holds its seat
-        // (the integrator's ruling 2).
-        let told = existing.then(|| self.to_tell(session, |_| true));
-        let render = render_merge::begin(&*self.data, self.queries.epoch());
-        // The entry is the cart query's value, whatever of it a page shows:
-        // until 2026-12-24 it was the count the store's first page shows, and
-        // a store whose page shows none was told to reload, for ever.
-        let value = match self.cart_kept(session) {
-            Ok(value) => value,
-            Err(why) => {
-                drop(render);
-                return self.unshowable_session(session, &why);
-            }
-        };
         trace(TraceEvent::Drain {
             invalidated: invalidated.len(),
             existing,
@@ -6924,11 +6914,16 @@ impl Server {
             .lock()
             .expect("materializer faults")
             .remove(session);
+        // The entry is the session's documents' version, and holds no value:
+        // each is read for its own page, and says so itself where it cannot
+        // be shown. Until 2026-12-24 the cart was read for it here, and where
+        // that failed every page of the session was told to reload, those
+        // that show no cart too, for ever.
         let regenerated = self.materializer.regenerate(&key, because, || {
             if failing {
                 Err("the materializer failed".to_string())
             } else {
-                Ok(value)
+                Ok(String::new())
             }
         });
         // A regeneration that failed sends nothing (ADR-0176). The entry
@@ -6949,17 +6944,10 @@ impl Server {
         // browser to replace a part with what it already shows — harmless
         // here, and wrong in general because it spends a version the page then
         // treats as the newest it has seen.
-        let Some(told) = told else {
-            return;
-        };
-        self.tell_in(
-            session,
-            told,
-            render,
-            &self.cart_entry(session),
-            self.version(session),
-            true,
-        );
+        if existing {
+            let version = self.version(session);
+            self.send_documents(session, &self.cart_entry(session), version, true);
+        }
     }
 
     /// **Each of a session's documents, read again and sent what changed**
@@ -9021,15 +9009,6 @@ impl Server {
                 recovery: Recovery::Reload,
             });
             self.pending.wake();
-        }
-    }
-
-    /// [`Server::unshowable`], for every document of a session: what none of
-    /// them can show.
-    fn unshowable_session(&self, session: &str, why: &str) {
-        let documents = documents_of(&self.pending.lock().expect("pending"), session);
-        for doc in documents {
-            self.unshowable(&doc, why);
         }
     }
 

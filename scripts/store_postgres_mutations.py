@@ -13,7 +13,8 @@ Each mutant undoes one piece:
 - the store's connections searching more than its own schema;
 - a program let name one of the host's own operations;
 - a delivered event left in the materializer's outbox;
-- what the platform keeps for a program with no data, ended with its host.
+- what the platform keeps for a program with no data, ended with its host;
+- the store's writes, handed to a program with none.
 
 The tests then fail: the store's PostgreSQL tests, and the store's tests
 of an order, its events and its host operations, run in memory and with
@@ -98,6 +99,12 @@ MUTANTS = [
         "                drop(store);\n                let kept = None;\n",
     ),
     (
+        "a program with no data is handed the store's writes",
+        SERVER,
+        "        if self.data.supplies() {\n",
+        "        if true {\n",
+    ),
+    (
         "a commit on PostgreSQL is recorded without its rows",
         SERVER,
         "                            self.materializer.command(|tx| {\n"
@@ -134,6 +141,7 @@ STORE_TESTS = [
     "the_store_moving_an_order_along_reaches_its_open_page",
     "an_empty_cart_places_no_order",
     "a_program_over_no_data_keeps_its_runs_and_interactions_in_the_database",
+    "a_program_over_no_data_is_handed_none_of_the_stores_writes",
 ]
 
 CARGO = ["cargo", "test", "--quiet", "--locked", "-p", "pw-dev-server", "--"]

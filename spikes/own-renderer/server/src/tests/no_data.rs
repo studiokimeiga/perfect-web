@@ -69,7 +69,10 @@ fn told_nothing(s: &Server, path: &str, shows: &str) {
 
 #[test]
 fn a_page_over_no_data_opening_its_stream_is_not_told_to_reload() {
-    told_nothing(&served_greeting(), "/hello", "-->Hello<!--");
+    let s = served_greeting();
+    told_nothing(&s, "/hello", "-->Hello<!--");
+    // Nor is one made for it: one a session would be held for no page.
+    assert!(s.materializer.entry(&s.cart_key("a")).is_none());
 }
 
 /// The store's stores, read by a program with no cart.
@@ -110,6 +113,89 @@ fn a_store_that_shows_no_count_is_not_told_to_reload_and_hears_its_cart() {
         told.contains("Espresso") && !told.contains("reload"),
         "{told}"
     );
+}
+
+/// The store's stores, on a page beside one that reads a cart: `query`'s.
+fn beside_a_cart(query: &str, read: &str) -> Served {
+    let app = format!(
+        r#"module store.page
+
+import Stores
+import domain.{{ CartError, Store }}
+import capability.{{ User, UserId }}
+import context.{{ current_user }}
+
+public query StoreList() -> List<Store> {{
+    Stores.list()
+}}
+
+{query}
+
+page Listing() {{
+    route "/listing"
+    cache private
+
+    let stores = query StoreList()
+
+    view {{
+        <title>Stores</title>
+        <main><ul>{{#each stores as store (store.id)}}<li>{{store.name}}</li>{{/each}}</ul></main>
+    }}
+}}
+
+page Basket(id: String) {{
+    route "/basket/{{id}}"
+    cache private
+
+    let cart = query {read}
+
+    view {{
+        <title>Basket</title>
+        <main><ul>{{#each cart as store (store.id)}}<li>{{store.name}}</li>{{/each}}</ul></main>
+    }}
+}}
+"#
+    );
+    let (dir, out) =
+        super::tables::built(&["examples/domain.pw", "examples/lib"], &[("app.pw", &app)]);
+    Served {
+        server: Server::from_build(out.clone(), out).expect("served"),
+        _dir: dir,
+    }
+}
+
+/// A cart its query answers no cart for: the page that shows it is refused,
+/// and the one beside it is not told to reload.
+#[test]
+fn a_page_beside_a_cart_that_cannot_be_read_is_not_told_to_reload() {
+    let s = beside_a_cart(
+        "user query Cart(reader: User<UserId>) -> Result<List<Store>, CartError>
+    cache private
+    key   reader
+{
+    Err(CartError.CartExpired)
+}",
+        "Cart(current_user())",
+    );
+    assert!(answered(&s, "/basket/1").starts_with("HTTP/1.1 503"));
+    told_nothing(&s, "/listing", "<li>");
+}
+
+/// A cart read by more than whom it is: the host makes no key for it.
+#[test]
+fn a_page_of_a_cart_read_by_more_than_its_owner_is_not_told_to_reload() {
+    let s = beside_a_cart(
+        "user query Cart(id: String, reader: User<UserId>) -> List<Store>
+    cache private
+    key   id, reader
+{
+    Stores.list()
+}",
+        "Cart(id, current_user())",
+    );
+    assert!(!s.session_entry());
+    told_nothing(&s, "/basket/1", "<li>");
+    told_nothing(&s, "/listing", "<li>");
 }
 
 #[test]
@@ -179,4 +265,29 @@ fn a_program_over_no_data_keeps_its_runs_and_interactions_in_the_database() {
     next.query_clock.0.advance(31 * 60 * 1000);
     assert_eq!(next.run_due().0, 1);
     assert!(runs(&next).is_empty());
+}
+
+/// The database that keeps it has the store's writes, which this program
+/// imports none of: a route of the host's own is refused them too.
+#[test]
+fn a_program_over_no_data_is_handed_none_of_the_stores_writes() {
+    let Ok(url) = std::env::var("PW_STORE_DATABASE_URL") else {
+        eprintln!("skipped: PW_STORE_DATABASE_URL is not set");
+        return;
+    };
+    let (_dir, out) = super::tables::built(&[], &[("app.pw", APP)]);
+    let layer = Arc::new(crate::store_pg::StorePg::for_test(&url).expect("the database"));
+    let s = Server::from_build_layers(out.clone(), out, None, Some(layer)).expect("served");
+    let told = posted(
+        &s,
+        "/bench/stock?item=espresso&available=false",
+        "a",
+        "",
+        "",
+    );
+    assert!(told.starts_with("HTTP/1.1 409"), "{told}");
+    assert!(
+        told.contains("the data layer has no `store:host/menus#stock`"),
+        "{told}"
+    );
 }

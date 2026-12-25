@@ -55,6 +55,12 @@ pub(crate) trait DataLayer: Send + Sync {
     /// query does commits.
     fn reads(&self, session: &str, stopped: Option<Stopped>) -> Ops;
 
+    /// Whether the program has any operation of its own data to call. Where
+    /// it has none, what its staging can do is not handed out.
+    fn supplies(&self) -> bool {
+        true
+    }
+
     /// Whether reads may still be answered, including from a query cache or
     /// materialization. A layer that fails closed must refuse those answers
     /// too. The host checks before reading and before delivering a value.
@@ -345,8 +351,12 @@ impl DataLayer for NoData {
         Ops::new()
     }
 
-    /// The database's staging commits the platform's records. What else it
-    /// can do links to nothing: the program imports none of it.
+    fn supplies(&self) -> bool {
+        false
+    }
+
+    /// The database's staging commits the platform's records. Of what else it
+    /// can do nothing is handed out ([`DataLayer::supplies`]).
     fn begin<'a>(&'a self, session: &str) -> Box<dyn Staged + 'a> {
         match &self.0 {
             Some(kept) => kept.begin(session),

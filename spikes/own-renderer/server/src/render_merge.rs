@@ -7,8 +7,8 @@
 //!
 //! - **A render** is the host reading what a session's documents show at one
 //!   moment: a page's bindings (`bindings_where`), and a session's documents
-//!   read again after a commit, with the drain's read of the cart before them
-//!   (`drain_held`, `send_documents_where`). **A thread reads in one render
+//!   read again after a commit (`send_documents_where`, which a drain's are
+//!   told by too). **A thread reads in one render
 //!   of a layer at a time**: one begun inside it, for any session, is that
 //!   one, and each call is still its session's own (the session is part of
 //!   its key).
@@ -29,7 +29,7 @@
 //!   a read in flight, since no render begins inside a query's read or a
 //!   materialization's making. Holding its seat, a render waits on nothing a
 //!   waiter for one may hold: it ends before its thread waits for the table
-//!   (`drain_held`, `send_documents_where`), and takes no session's turn
+//!   (`send_documents_where`), and takes no session's turn
 //!   (both checked in a debug build, every test's and the development
 //!   server's: the table's and a turn's `lock`); what it waits
 //!   for otherwise (a lock held for a moment, a read in flight or a making

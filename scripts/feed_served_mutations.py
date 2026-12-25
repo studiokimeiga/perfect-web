@@ -54,21 +54,38 @@ MUTANTS = [
         "        self.data.session_entry()\n",
     ),
     (
-        "the cart's entry is the count the store's first page shows",
+        "the cart is read for its entry, and each page told where it cannot be",
         SERVER,
-        "        let value = match self.cart_kept(session) {\n",
-        "        let shown = self.plan[\"parts\"]\n"
-        "            .as_array()\n"
-        "            .is_some_and(|parts| parts.iter().any(|p| p[\"path\"] == \"cart.line_count\"));\n"
-        "        let kept = if shown { self.cart_kept(session) } else { Err(\"no such part\".to_string()) };\n"
-        "        let value = match kept {\n",
+        "        let regenerated = self.materializer.regenerate(&key, because, || {\n"
+        "            if failing {\n",
+        "        let owner = [Val::String(self.owner(session))];\n"
+        "        if self.query(\"store.page.Cart\", session, &owner).is_err() {\n"
+        "            let docs = documents_of(&self.pending.lock().expect(\"pending\"), session);\n"
+        "            for doc in docs {\n"
+        "                self.unshowable(&doc, \"the cart\");\n"
+        "            }\n"
+        "            return;\n"
+        "        }\n"
+        "        let regenerated = self.materializer.regenerate(&key, because, || {\n"
+        "            if failing {\n",
     ),
     (
-        "the cart's entry is read around what its query keeps",
+        "a cart read by more than its owner has the session's entry",
         SERVER,
-        "        let cart = self.fetch_binding(session, binding, &[Val::String(self.owner(session))])?;\n",
-        "        let _ = binding;\n"
-        "        let cart = self.query(\"store.page.Cart\", session, &[Val::String(self.owner(session))])?;\n",
+        "            whose => notifications::is_current_user(whose).then_some(true),\n"
+        "        },\n"
+        "        _ => None,\n",
+        "            whose => notifications::is_current_user(whose).then_some(true),\n"
+        "        },\n"
+        "        _ => Some(false),\n",
+    ),
+    (
+        "a change to the cart is told to no page",
+        SERVER,
+        "        if existing {\n"
+        "            let version = self.version(session);\n",
+        "        if !existing {\n"
+        "            let version = self.version(session);\n",
     ),
     (
         "every page carries the store's style",

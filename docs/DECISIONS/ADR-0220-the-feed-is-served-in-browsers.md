@@ -131,20 +131,28 @@ seconds in Chromium. Three kinds of program met it:
 **Decided.**
 
 1. **A session's documents are versioned by its cart's entry only where the
-   program reads the cart.** Any other's move on the host's clock, as the
+   program reads the cart by whom it is**, `Cart(current_user())` or
+   `Cart(current_session())`. Any other's move on the host's clock, as the
    feed's do.
-2. **The entry is the cart query's value**, read by the policies of the `let`
-   that reads it, whatever of it a page shows.
+2. **The entry holds a version and no value.** Nothing read the value. Each
+   document is read for its own page, and one whose cart cannot be read is
+   told so itself; another of the session, that shows no cart, is not.
 3. **A program that imports no data is served by a layer of none**
    (`data::NoData`): no operation, no grant beyond the platform's, no style,
-   no page of its own.
+   no page of its own. What stages its commits has the store's writes, and
+   none is handed out, to a route of the host's own either.
 4. **What the platform keeps for it stays where it was**: its sessions, runs,
    interactions and outbox are in the database `PW_STORE_DATABASE_URL` names,
    where the deployment names one, and end with the host otherwise.
 
-**Not chosen.** The layer of none alone. It was this amendment's first form,
-and an independent review found that it left the other two loops, and that a
-run scheduled by a program with no data ended with its host.
+**Not chosen.**
+
+- The layer of none alone. It was this amendment's first form, and an
+  independent review found that it left the other two loops, and that a run
+  scheduled by a program with no data ended with its host.
+- The cart query's value as the entry. It was the second form, and the same
+  review found that a cart whose query answers an error then reloaded, for
+  ever, each page of the session that shows no cart.
 
 **Limits.**
 
@@ -153,5 +161,9 @@ run scheduled by a program with no data ended with its host.
 - A document whose stream comes as another session's, as from a browser that
   keeps no cookie, is told to reload, each time.
 
-**Held by** `tests::no_data`'s five tests, and mutants in
+- **Hosts of two programs on one database share its runs**, as they did. A
+  host picks up a run of a command its program has not, fails it six times,
+  and the run is then failed for the host that has it.
+
+**Held by** `tests::no_data`'s nine tests, and mutants in
 `scripts/feed_served_mutations.py` and `scripts/store_postgres_mutations.py`.

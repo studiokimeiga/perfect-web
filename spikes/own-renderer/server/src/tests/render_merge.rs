@@ -86,7 +86,7 @@ fn checkout_subtotal(checkout: &Val) -> i64 {
 
 /// **A session's documents read again after a commit are one render, and
 /// each identical call of it is made once**: the cart every page's layout
-/// shows, which the drain reads and each of three documents reads, is read
+/// shows, which each of three documents reads, is read
 /// once. The control: each store page's reach, one operation called with
 /// two stores, is read for each.
 #[test]
@@ -109,7 +109,7 @@ fn a_commits_documents_are_read_in_one_render_each_identical_call_once() {
     assert_eq!(
         made.get("store:data/user-carts#current"),
         Some(&1),
-        "the cart, once for the drain and three documents: {made:?}"
+        "the cart, once for three documents: {made:?}"
     );
     assert_eq!(
         made.get("store:data/coverage#for-store"),

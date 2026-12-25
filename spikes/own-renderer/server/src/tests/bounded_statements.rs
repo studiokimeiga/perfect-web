@@ -672,12 +672,17 @@ fn a_commands_commit_is_counted_with_it() {
 // rows take their ids (`hosts::ordered`), so every host reads them in
 // commit order: each command here one more than before, each page the
 // same.
+// ADR-0220, amended 2026-12-24: the session's entry holds a version and no
+// cart, so a command that changes the cart does not read it for the entry:
+// `add_to_cart`, `choose_tip` and `choose_time` one less each. What the open
+// pages read after `place_order` and `rate_order` is as it was: the render
+// merge had given them that same read.
 const PAGES: &[(&str, u64)] = &[
-    ("add_to_cart (47)", 11),
-    ("add_to_cart (48)", 12),
+    ("add_to_cart (47)", 10),
+    ("add_to_cart (48)", 11),
     ("add_address", 7),
-    ("choose_tip", 7),
-    ("choose_time (as soon as possible)", 7),
+    ("choose_tip", 6),
+    ("choose_time (as soon as possible)", 6),
     // TRACK SEAM (reviews): each list's ratings one read more, the store's
     // page two (its ratings and its reviews), the order page one.
     ("/", 6),

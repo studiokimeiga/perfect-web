@@ -1881,8 +1881,10 @@ step).
   hosts of its own.
 - Amended 2026-12-24: a page of any other program with no cart had been told
   the same. A session's documents have its cart's entry only where the program
-  reads the cart, and a program that imports no data has a layer of none, its
-  sessions and runs still in the database the deployment names.
+  reads the cart by whom it is, and the entry holds a version alone, so a cart
+  that cannot be read reloads no page that shows none. A program that imports
+  no data has a layer of none, its sessions and runs still in the database the
+  deployment names.
 [ADR-0221](DECISIONS/ADR-0221-a-form-controls-value-is-written-where-html-reads-it.md):
 a form control's value is written where HTML reads it (found by the feed).
 - `bind:value` on a `<textarea>` was written as an attribute it does not
