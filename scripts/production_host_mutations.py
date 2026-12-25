@@ -220,7 +220,7 @@ MUTANTS = [
      '            None | Some("development") => true,\n', '            None | Some("" | "development") => true,\n'),
     ("a setting that is no text was not said", "host", IDENTITY,
      'Err(std::env::VarError::NotUnicode(_)) => Err(format!("{name} is no text")),',
-     "Err(std::env::VarError::NotUnicode(_)) => Ok(None),"),
+     "Err(std::env::VarError::NotUnicode(_)) => Ok::<_, String>(None),"),
     ("an origin's host may be anything", "host", IDENTITY,
      "    !host.is_empty() && host.bytes().all(is_in_a_name) &&", "    !host.is_empty() &&"),
     ("an origin's port may be anything", "host", IDENTITY,
