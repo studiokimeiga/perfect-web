@@ -234,6 +234,7 @@ fn a_deployment_that_must_not_start_says_every_reason_and_ends() {
         ("PW_PAYMENTS", "dev", "payment provider"),
         ("PW_DEPLOYMENT", "", "PW_DEPLOYMENT"),
         ("PORT", "80a", "PORT"),
+        ("PORT", "0", "PORT"),
     ] {
         let said = refused(&packaged, &but(name, value));
         assert!(

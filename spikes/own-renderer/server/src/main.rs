@@ -4593,6 +4593,10 @@ impl Server {
                 },
             };
             answered.refused = identity::take_refusal();
+            // Whoever sent it is told that it did not commit, and no more.
+            if let (Some(why), None) = (&answered.why, &answered.refused) {
+                production::log(&format!("`{component_id}` did not commit"), why);
+            }
             Ok::<_, String>(answered)
         };
         let Some(key_type) = &export.idempotent_by else {
@@ -8765,7 +8769,9 @@ impl Server {
         let shown = self
             .showing(&page, session, &params, &bindings)
             .map_err(|e| format!("`{}`'s values: {e}", template.name))?;
-        let mut env = self.document_env(&page, session, &params, &bindings);
+        let mut env = self
+            .document_env(&page, session, &params, &bindings)
+            .map_err(|e| format!("`{}`'s values: {e}", template.name))?;
         for (part, outcome) in settled {
             env = env.settle(PartId(*part), outcome.clone());
         }
@@ -9314,7 +9320,7 @@ impl Server {
         session: &str,
         params: &Params,
         bindings: &BTreeMap<String, Val>,
-    ) -> Env {
+    ) -> Result<Env, String> {
         let plan = self.plan_of(page);
         // The store a document of the store's page shows (ADR-0162): its
         // `id`, or the benchmark's.
@@ -9324,14 +9330,16 @@ impl Server {
         // menu inside the chain and locking it again inside `menu_fragment`
         // deadlocked a non-reentrant mutex against itself — presenting as a
         // request that simply never returned.
-        let menu = (page == self.store_page()).then(|| {
+        let menu = if page == self.store_page() {
             let rows = self
                 .rendered_value(plan, "menu", &bindings["menu"])
-                .unwrap_or_else(|e| panic!("the menu's rows: {e}"));
+                .map_err(|e| format!("the menu's rows: {e}"))?;
             // The rows the fragment shows, which the open pages do
             // (ADR-0178).
-            self.menu_fragment(store, &rows)
-        });
+            Some(self.menu_fragment(store, &rows))
+        } else {
+            None
+        };
         // **Its parameters, as its address gave them** (ADR-0231): each one
         // text, as a page that binds no query is rendered with them
         // (ADR-0130). Until 2026-10-05 none was here, and a title, an
@@ -9356,7 +9364,7 @@ impl Server {
         for (name, value) in bindings {
             let rendered = self
                 .rendered_value(plan, name, value)
-                .unwrap_or_else(|e| panic!("`{name}`: {e}"));
+                .map_err(|e| format!("`{name}`: {e}"))?;
             env = env.set(name, rendered);
         }
         if let Some((fragment, rows)) = menu {
@@ -9381,7 +9389,7 @@ impl Server {
             // its arm is not shown (the integrator's, 2026-10-13).
             if let Some(value) = self
                 .read_part(bindings, part)
-                .unwrap_or_else(|e| panic!("part `{path}`: {e}"))
+                .map_err(|e| format!("part `{path}`: {e}"))?
             {
                 env = env.set(path, val_to_value(&value));
             }
@@ -9389,15 +9397,16 @@ impl Server {
         // What it computes from its signals, at their first values (ADR-0227).
         let env = self
             .with_computed_signals(env, plan, self.template_of(page))
-            .unwrap_or_else(|e| panic!("`{page}`'s computed values: {e}"));
+            .map_err(|e| format!("`{page}`'s computed values: {e}"))?;
         // Its signals, at their first values (ADR-0140), and what each row of
         // a list the browser renders computes from them (ADR-0424).
-        self.with_browser_rows(with_signals(env, plan), plan, self.template_of(page))
-            .unwrap_or_else(|e| panic!("`{page}`'s rows' computed values: {e}"))
-            // A page, not a materialization: its domain is the route identity
-            // and its partition. The generation is carried whatever the
-            // partition is — the two are orthogonal.
-            .in_domain(self.domain_of(page, session))
+        let env = self
+            .with_browser_rows(with_signals(env, plan), plan, self.template_of(page))
+            .map_err(|e| format!("`{page}`'s rows' computed values: {e}"))?;
+        // A page, not a materialization: its domain is the route identity
+        // and its partition. The generation is carried whatever the
+        // partition is — the two are orthogonal.
+        Ok(env.in_domain(self.domain_of(page, session)))
     }
 
     /// **The lists a document of `page` keeps current itself** (ADR-0145):
@@ -9463,7 +9472,7 @@ impl Server {
         // Each block that renders a query's value, as it renders now
         // (ADR-0146), and what it was rendered from, where one is told part
         // by part (ADR-0320).
-        let env = self.document_env(page, session, params, bindings);
+        let env = self.document_env(page, session, params, bindings)?;
         let template = self.template_of(page);
         for block in plan["blocks"].as_array().into_iter().flatten() {
             let id = block.as_u64().unwrap_or_default() as u32;
@@ -9551,7 +9560,7 @@ impl Server {
                 },
             });
         }
-        let env = self.document_env(page, session, params, bindings);
+        let env = self.document_env(page, session, params, bindings)?;
         for (list, items) in &now.lists {
             // A list at the top of the page only. One inside a block would
             // have no range while the block is not shown, and patching it
@@ -9618,7 +9627,8 @@ impl Server {
         let before = was
             .bindings
             .as_ref()
-            .map(|b| self.document_env(page, session, params, b));
+            .map(|b| self.document_env(page, session, params, b))
+            .transpose()?;
         for (id, html) in &now.blocks {
             if was.blocks.get(id) == Some(html) {
                 continue;
@@ -10783,10 +10793,14 @@ fn main() {
         .unwrap_or_else(|| "dist".to_string());
     let port: u16 = match std::env::var("PORT") {
         Err(std::env::VarError::NotPresent) => 3143,
-        said => said.ok().and_then(|p| p.parse().ok()).unwrap_or_else(|| {
-            eprintln!("pw dev server: PORT is no port, a number to 65535");
-            std::process::exit(1);
-        }),
+        // Not 0 either, any port that is free: no proxy knows which.
+        said => said
+            .ok()
+            .and_then(|p| p.parse().ok().filter(|port| *port > 0))
+            .unwrap_or_else(|| {
+                eprintln!("pw dev server: PORT is no port, a number from 1 to 65535");
+                std::process::exit(1);
+            }),
     };
 
     // What `pw build` wrote (ADR-0123): the second argument, or `build/`
@@ -11915,7 +11929,8 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
                     server.kept_answer(&session, *document, id, &args, interaction.as_deref())
                 }).transpose() {
                     Ok(kept) => kept.flatten(),
-                    Err(_) => {
+                    Err(why) => {
+                        production::log(&format!("whether `{id}` committed is not known"), &why);
                         respond_json(&mut stream, 503, &session, fresh,
                             r#"{"outcome":"unknown","error":"The command outcome could not be confirmed."}"#);
                         return;

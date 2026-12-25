@@ -422,6 +422,47 @@ fn what_failed_is_in_the_log_whoever_was_told() {
     );
 }
 
+/// A page whose progress is what nothing divides, and a command that stops
+/// where it is sent nothing to divide by.
+const DIVIDES: &str = "module t\n\n\
+opaque type InteractionId = String\n\n\
+public query Parts() -> Int !{} {\n    0\n}\n\n\
+command divide(by: Int) -> Result<Int, String>\n    requires Anyone\n    \
+idempotent_by InteractionId\n{\n    Ok(100 / by)\n}\n\n\
+page Divided() {\n    route \"/\"\n\n    let parts = query Parts()\n\n    \
+view {\n        <title>Divided</title>\n        <progress value={100 / parts}></progress>\n        \
+<button type=\"button\" \
+on:press={() => match divide(1) { Ok(_) => (), Err(_) => () }}>Divide</button>\n    \
+}\n}\n";
+
+/// **What stopped is said**: a page an attribute of which cannot be computed is
+/// answered, as one whose text cannot, and a command that did not commit is
+/// named, as one that did is not, nor one its reader may not send.
+#[test]
+fn a_page_and_a_command_that_stop_are_in_the_log() {
+    let said = |what: &str| {
+        let logged = production::logged();
+        logged.iter().filter(|line| line.starts_with(what)).count()
+    };
+    let mut s = served(DIVIDES);
+    s.server.production = true;
+    s.identity.use_no_sign_in();
+    let (head, body) = get(&s, "/", "");
+    assert_eq!(status(&head), "503", "{head}");
+    assert_eq!(String::from_utf8_lossy(&body), "`Divided` cannot be shown");
+    assert_eq!(said("`Divided` cannot be shown"), 1, "its page");
+
+    let (head, body) = post(&s, "/command/t.divide", "[0]");
+    assert_eq!(status(&head), "202", "{head}");
+    assert_eq!(&body[..], &br#"{"committed":false}"#[..]);
+    assert_eq!(said("`t.divide` did not commit"), 1, "its command");
+    post(&s, "/command/t.divide", "[1]");
+    assert_eq!(said("`t.divide` did not commit"), 1, "one that did");
+    let (head, _) = post(&deployed(), "/command/t.send", "[\"a\"]");
+    assert_eq!(status(&head), "403", "{head}");
+    assert_eq!(said("`t.send`"), 0, "its reader's to know, who may not");
+}
+
 /// How a database failed is said in words of the host's own, and nothing of
 /// what it said; a failure of anything else is what failed alone.
 #[test]
@@ -878,6 +919,34 @@ fn on_postgres_a_feed_that_signs_no_one_in_runs_its_commands() {
     let s = super::feed_pg::served_changed_on(&url, "no_sign_in", anyones);
     let text = [serde_json::json!("Hello")];
     runs_its_commands(&s, ("feed.app.post", &text), ("feed.app.mark_read", &[]));
+}
+
+/// **A command its database refused is in the log**, with how it was, and none
+/// of its words: who sent it is told that it did not commit.
+#[test]
+fn on_postgres_a_command_its_database_refuses_is_in_the_log() {
+    let Some(url) = database() else { return };
+    let schema = super::tables_pg::Schema::new(&url, "refused_log");
+    let sources = [super::tables::TABLES, &["examples/tables/writer.pw"]].concat();
+    let (_dir, out) = super::tables::built(&sources, &[]);
+    let s = super::tables_pg::serve(&out, &schema);
+    s.identity.use_no_sign_in();
+    let kept = schema.sql("ALTER TABLE \"Lists\" RENAME TO \"Moved\"");
+    assert_eq!(kept, Ok(()), "its table, moved");
+    let list = serde_json::json!({ "id": "canary-3", "name": "N", "slug": "home", "added": 1 });
+    let answer = s.command_answer("tables.writer.rename", "a", &[list], Some("i-1"));
+    let committed = answer.map(|answer| answer.committed);
+    assert_eq!(committed, Ok(false));
+    let logged = production::logged();
+    let how = "`tables.writer.rename` did not commit: the database does not have";
+    assert!(
+        logged.iter().any(|line| line.starts_with(how)),
+        "{logged:?}"
+    );
+    assert!(
+        !logged.iter().any(|line| line.contains("canary-3")),
+        "{logged:?}"
+    );
 }
 
 /// And declared tables; a session their database still keeps, of when the

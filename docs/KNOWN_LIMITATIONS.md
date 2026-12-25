@@ -11,8 +11,9 @@
   server sends is named with a key made from it.
 - **A file whose type the server does not know is not sent**, a JSON file among
   them: it is 404 in production, and served in development.
-- **A program that takes uploads needs a sign-in**: `PW_IDENTITY=none` with one is
-  refused at start, as only a signed-in reader may send a file.
+- **No one signs in to it yet**: `PW_IDENTITY=none` is the only identity that
+  starts. What requires a signed-in reader always refuses, and a program that
+  takes uploads, which only such a reader may send, is refused at start.
 - **The log says what failed, and how the database did**, and no other reason: a
   failure's own words may hold what a reader wrote.
 

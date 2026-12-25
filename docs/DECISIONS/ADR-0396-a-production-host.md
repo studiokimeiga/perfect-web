@@ -74,8 +74,8 @@ outgrown, what `master` still lacked.
    one's either: it is not read. A command is then its program's to refuse, on
    every data layer: one that keeps sessions has none to hold its transaction to.
 7. **A reader is told what failed and not why, and so is the log**, on one line. A
-   page, a region that did not come, a query that was not read again, a sign-in
-   and a sign-out are each logged. The words of a failure may hold what a reader
+   page, a region that did not come, a query that was not read again, a command
+   that did not commit, a sign-in and a sign-out are each logged. The words of a failure may hold what a reader
    wrote, or what a database keeps, and no log line holds either (the rule traces
    have had since 2026-10-27). Where the database failed, the log says how, in
    words of the server's own: not reached, out of room, stopped. A reader may
@@ -120,9 +120,17 @@ its way back.
 
 - **A new signing key renames everything.** Each open page is then told to read
   itself again. A key is changed by replacing every worker at once.
-- **A command that a database refused** says which command, and that its outcome
-  is not known. Arguments that are not the command's are still explained to
-  whoever sent them: how many it takes, or which type one does not hold.
+- **A command that did not commit** is answered so, and no more, and the log
+  names it. One whose commit was not answered is told that its outcome is not
+  known. Arguments that are not the command's are still explained to whoever
+  sent them: how many it takes, or which type one does not hold. So is an
+  address whose value its page cannot take, and neither is in the log.
+- **No one signs in to it yet.** Development accounts and guests are refused, and
+  there is no provider to name: a program that takes uploads cannot start, and a
+  command that requires its reader to have signed in always refuses.
+- **A deployment told neither that it is one nor its origin is a development
+  server**, behind a proxy too, and answers what one does. Its service sets both
+  (the third part).
 - **A sign-in's token that does not hold is explained** to whoever signs in (it
   expired, or is another client's). What its provider or a database said is told
   to no one.
@@ -156,6 +164,6 @@ its way back.
 - `production_host.rs` again, on PostgreSQL: a command that anyone may run
   commits where no one signs in, and one that requires a reader is refused by
   that, on the store's layer, the feed's and a program's own tables.
-- `scripts/production_host_mutations.py`, 103 mutants.
+- `scripts/production_host_mutations.py`, 107 mutants.
 
 `just e14-production-host` records them.

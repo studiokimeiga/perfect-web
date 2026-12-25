@@ -74,8 +74,8 @@ MUTANTS = [
     (
         "every page renders the store's menu",
         SERVER,
-        "        let menu = (page == self.store_page()).then(|| {\n",
-        "        let menu = true.then(|| {\n",
+        "        let menu = if page == self.store_page() {\n",
+        "        let menu = if !page.is_empty() {\n",
     ),
     (
         "the store's menu is told to every document of its store",

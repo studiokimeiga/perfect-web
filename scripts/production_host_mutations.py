@@ -59,6 +59,7 @@ HOST_NAMES = [
     "tests::production_host::a_development_server_is_not_at_a_public_origin",
     "tests::production_host::a_dictionary_that_schedules_is_refused",
     "tests::production_host::a_key_made_for_one_use_is_no_others",
+    "tests::production_host::a_page_and_a_command_that_stop_are_in_the_log",
     "tests::production_host::a_page_anywhere_is_not_where_the_hosts_routes_are",
     "tests::production_host::a_production_deployment_is_refused_a_build_that_is_not_its",
     "tests::production_host::a_production_deployment_is_refused_for_every_reason_at_once",
@@ -81,6 +82,7 @@ HOST_NAMES = [
 # Either names a throwaway one, where each test makes a schema of its own.
 DATABASES = ["PW_TABLES_DATABASE_URL", "PW_STORE_DATABASE_URL", "PW_FEED_DATABASE_URL"]
 DATABASE_NAMES = [
+    "tests::production_host::on_postgres_a_command_its_database_refuses_is_in_the_log",
     "tests::production_host::on_postgres_a_feed_that_signs_no_one_in_runs_its_commands",
     "tests::production_host::on_postgres_a_store_that_signs_no_one_in_runs_its_commands",
     "tests::production_host::on_postgres_tables_that_sign_no_one_in_are_written",
@@ -228,8 +230,15 @@ MUTANTS = [
     ("it starts whatever its environment", "process", MAIN,
      "    if !deployment.development {\n        let places", "    if !deployment.development && false {\n        let places"),
     ("a port that is none is another", "process", MAIN,
-     '.unwrap_or_else(|| {\n            eprintln!("pw dev server: PORT is no port, a number to 65535");\n'
-     "            std::process::exit(1);\n        }),\n", ".unwrap_or(3143),\n"),
+     '.unwrap_or_else(|| {\n                eprintln!("pw dev server: PORT is no port, a number from 1 to 65535");\n'
+     "                std::process::exit(1);\n            }),\n", ".unwrap_or(3143),\n"),
+    ("any port that is free is one", "process", MAIN, "p.parse().ok().filter(|port| *port > 0)", "p.parse().ok()"),
+    ("a command that did not commit is not logged", "host", MAIN,
+     '                production::log(&format!("`{component_id}` did not commit"), why);\n', "                let _ = why;\n"),
+    ("one that was refused is logged as one that failed", "host", MAIN,
+     "if let (Some(why), None) = (&answered.why, &answered.refused) {", "if let (Some(why), _) = (&answered.why, &answered.refused) {"),
+    ("an attribute that cannot be computed is nought", "host", MAIN,
+     '                .map_err(|e| format!("part `{path}`: {e}"))?\n', '                .unwrap_or(Some(Val::S64(0)))\n'),
     ("it listens before its database has answered", "process", MAIN,
      '    let feed = match std::env::var("PW_FEED_DATABASE_URL") {\n',
      '    let _early = TcpListener::bind(("127.0.0.1", port));\n'

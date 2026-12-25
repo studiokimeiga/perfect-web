@@ -391,7 +391,7 @@ fn the_databases(why: &str) -> Option<&'static str> {
         pw_table_postgres::failed_lately(code).then_some(code)
     })?;
     Some(match code.get(..2) {
-        None => "the database was not reached",
+        None => "the database was not reached, or not understood",
         Some("08") => "the database's connection was lost",
         Some("22" | "23") => "the database refused a value",
         Some("28" | "3D" | "3F" | "42") => {

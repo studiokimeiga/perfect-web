@@ -142,8 +142,8 @@ MUTANTS = [
         "what a block showed is read from what it shows now",
         "host",
         SERVER,
-        "            .map(|b| self.document_env(page, session, params, b));\n",
-        "            .map(|_| self.document_env(page, session, params, bindings));\n",
+        "            .map(|b| self.document_env(page, session, params, b))\n",
+        "            .map(|_| self.document_env(page, session, params, bindings))\n",
     ),
     (
         "the browser is sent every block whole, its status region with it",
