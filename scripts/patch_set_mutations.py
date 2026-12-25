@@ -14,12 +14,14 @@ Each mutant undoes one part:
 - `pw-render --plan`: a private list the values do not give is empty, and a
   shared one must be given;
 - the browser: a patch set applied, held once whole, and a document that
-  cannot apply one read again.
+  cannot apply one read again; a patch sent alone the same (the amendment of
+  2026-12-24), and what either inserted bound.
 
 A server mutant must fail the server's tests, a protocol mutant
 `pw-protocol`'s, a renderer mutant `plan_lists.rs`, and a browser mutant
-`e2e/resource-path.spec.mjs` or `e2e/store.spec.mjs` in Chromium, against
-the staged build: run `BUILD_ONLY=1 bash spikes/own-renderer/run.sh` first.
+`e2e/resource-path.spec.mjs`, `e2e/store.spec.mjs` or
+`e2e/keyed-list.spec.mjs` in Chromium, against the staged build: run
+`BUILD_ONLY=1 bash spikes/own-renderer/run.sh` first.
 
 ADR-0145's refusal of a block a query decides is ADR-0146's to plan, and
 its mutants are `query_blocks_mutations.py`'s.
@@ -151,6 +153,34 @@ MUTANTS = [
         "      for (const r of frame.basis.resources) held.set(r.entry, r.version);\n      // What a change inserted may be pressed.\n",
         "      // What a change inserted may be pressed.\n",
     ),
+    (
+        "the browser ignores a patch sent alone",
+        "browser",
+        RUNTIME,
+        "    case \"patch\":\n    case \"patch_set\": {\n",
+        "    case \"patch_set\": {\n",
+    ),
+    (
+        "the browser drops a patch sent alone that it cannot apply",
+        "browser",
+        RUNTIME,
+        "        if (!applied) {\n",
+        "        if (!applied && !frame.patches) return;\n        if (!applied) {\n",
+    ),
+    (
+        "the browser holds a version before it applies the patch",
+        "browser",
+        RUNTIME,
+        "      for (const { target, operation: op } of frame.patches ?? [frame]) {\n",
+        "      for (const r of frame.basis.resources) held.set(r.entry, r.version);\n      for (const { target, operation: op } of frame.patches ?? [frame]) {\n",
+    ),
+    (
+        "the browser binds nothing a change inserted",
+        "browser",
+        RUNTIME,
+        "      // What a change inserted may be pressed.\n      bindEvents();\n",
+        "      // What a change inserted may be pressed.\n",
+    ),
 ]
 
 CARGO = {
@@ -173,7 +203,7 @@ CARGO = {
 }
 BROWSER = [
     "pnpm", "exec", "playwright", "test", "e2e/resource-path.spec.mjs", "e2e/store.spec.mjs",
-    "--project=chromium", "--reporter=line",
+    "e2e/keyed-list.spec.mjs", "--project=chromium", "--reporter=line",
 ]
 
 

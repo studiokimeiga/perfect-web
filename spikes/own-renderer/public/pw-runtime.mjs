@@ -5686,60 +5686,19 @@ function applyFrame(frame) {
       REPORT: log.push(`resource ${frame.entry.slice(0, 8)} at ${frame.version}`);
       return;
 
-    case "patch": {
+    case "patch":
+    case "patch_set": {
+      // **One change, every place it reaches** (ADR-0145): applied in order,
+      // and the version held once all of them applied. A patch sent alone is a
+      // set of one: until 2026-12-24 it had a path of its own, which held the
+      // version first, dropped what it could not apply, and bound nothing.
       if (!isNewer(frame.basis)) {
         REPORT: window.__pw.ignored = (window.__pw.ignored ?? 0) + 1;
         REPORT: log.push(`ignored a patch that advances nothing`);
         return;
       }
-      for (const r of frame.basis.resources) held.set(r.entry, r.version);
-      const key = addressKey(frame.target);
-      const op = frame.operation;
       const at = frame.basis.resources.map((r) => r.version).join(",");
-
-      if (op.op === "replace_text") {
-        if (setRange(key, op.text)) {
-          REPORT: window.__pw.updated.push(key);
-          REPORT: log.push(`updated ${key} at version ${at}`);
-        }
-        return;
-      }
-      if (isAttributeOp(op)) {
-        if (setAttributeAt(frame.target, op)) {
-          REPORT: window.__pw.updated.push(`${key}:${op.name}`);
-          REPORT: log.push(`${op.op} ${op.name} on ${key} at version ${at}`);
-        }
-        return;
-      }
-
-      // Structural operations on a keyed collection. The target names the LOOP;
-      // `op.instance` names which of its instances.
-      const scope = frame.target.part;
-      if (applyList(key, scope, op)) {
-        // The index maps addresses to nodes, and a structural change moves
-        // nodes. Rebuilt rather than patched incrementally: an index that
-        // tracked its own edits is a second model of the document, and the
-        // document is right here to be read.
-        buildIndex();
-        REPORT: window.__pw.updated.push(`${key}:${op.op}`);
-        REPORT: log.push(`${op.op} on ${key} at version ${at}`);
-      } else {
-        REPORT: log.push(`refused ${op.op}: no instance ${op.instance}`);
-        REPORT: window.__pw.refused = (window.__pw.refused ?? 0) + 1;
-      }
-      return;
-    }
-
-    case "patch_set": {
-      // **One change, every place it reaches** (ADR-0145): applied in order,
-      // and the version held once all of them applied.
-      if (!isNewer(frame.basis)) {
-        REPORT: window.__pw.ignored = (window.__pw.ignored ?? 0) + 1;
-        REPORT: log.push(`ignored a patch set that advances nothing`);
-        return;
-      }
-      const at = frame.basis.resources.map((r) => r.version).join(",");
-      for (const { target, operation: op } of frame.patches) {
+      for (const { target, operation: op } of frame.patches ?? [frame]) {
         const key = addressKey(target);
         const applied =
           op.op === "replace_text"

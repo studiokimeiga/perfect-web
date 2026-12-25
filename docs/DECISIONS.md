@@ -1126,6 +1126,8 @@ and keeps a page current by difference.
   insert after the one before, move, and set in place inside an instance.
 - One change's patches travel as one `patch_set` frame, held once whole.
 - A set the document cannot apply reloads it.
+- Amended 2026-12-24: a patch sent alone is a set of one, held and refused
+  the same, and what it inserts is bound.
 
 Until then the store patched its cart count and its menu by name, and a page
 listing a private query's values did not render. T03 is gradable on Pleris

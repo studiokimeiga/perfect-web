@@ -1072,10 +1072,13 @@ awaited in order. What remains:
   alone, and the build refuses a load from another origin written in
   markup (PW5052). A program's declaration of another origin is not: none
   can be made, until a program needs one.
-- **A single patch that addresses nothing is ignored** (ADR-0168): a patch
-  set that does is refused and the page read again, but a lone
-  `ReplaceText` or `SetAttribute` is not. It hid E7-P's scrambled list until
-  2026-10-03.
+- **A patch to nodes that left the document is taken as applied**
+  (ADR-0145, amended 2026-12-24): text and attributes are set through the
+  page's index of its own nodes. Where something other than the runtime
+  removed a row, a change to that row's text or attribute is written to the
+  removed nodes and its version held. A change to the list itself, which
+  reads the document, is refused and the page read again. (A patch alone that
+  addresses nothing was ignored until 2026-12-24.)
 - **A member read is computed for a page in two places only** (ADR-0169):
   text at the top of a page, from a query's value (ADR-0125), and a row of a
   loop over a query's list, from its item. Anywhere else it is a build

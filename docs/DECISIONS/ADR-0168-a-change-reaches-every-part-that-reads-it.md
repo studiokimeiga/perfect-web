@@ -103,7 +103,8 @@ found that a change did not reach an attribute.
 
 - **A single patch that addresses nothing is still ignored.** A patch set
   that does refuses and reloads. Making the single form refuse too is its own
-  ruling.
+  ruling. (Ruled 2026-12-24: it refuses and reloads too, by ADR-0145's
+  amendment.)
 - **Test 14's automated audit** (axe-core or similar) is not run yet.
   ADR-0182 runs one.
 - **A row's block, or what its handler captures, changing in place.** The
