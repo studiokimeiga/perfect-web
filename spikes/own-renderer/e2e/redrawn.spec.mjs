@@ -111,6 +111,19 @@ test("a block keeps what is typed in it as a press changes it", async ({ page })
   await isTypedIn(page.locator("#sent-to"));
 });
 
+test("a block's list shows what a press makes of each row (ADR-0449)", async ({ page }) => {
+  const answered = await redrawn(page, 2);
+  const packing = page.locator("#packing > li");
+  await expect(packing).toHaveText([/^1 of /, /^1 of /]);
+  await page.evaluate(() => document.querySelector("#lines .more").click());
+  // Shown before it is answered, and as the server has it after.
+  await expect(packing).toHaveText([/^2 of /, /^1 of /]);
+  await page.evaluate(() => document.querySelectorAll(".add")[2].click());
+  await expect(packing).toHaveText([/^2 of /, /^1 of /, /^1 of /]);
+  await answered(2);
+  await expect(packing).toHaveText([/^2 of /, /^1 of /, /^1 of /]);
+});
+
 test("a block's list keeps each row's own, one a press added among them", async ({ page }) => {
   const answered = await redrawn(page, 2);
   const box = (at) => page.locator("#packing > li").nth(at).locator(".box");
