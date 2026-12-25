@@ -62,6 +62,7 @@ chmod 0600 /etc/pleris/secrets.env
 
 if [ "${#DATABASES[@]}" -gt 0 ]; then
   echo "== its database"
+  systemctl enable -q --now postgresql
   as_postgres() { runuser -u postgres -- "$@"; }
   [ "$(as_postgres psql -tAc "SELECT 1 FROM pg_roles WHERE rolname = 'pleris'")" = 1 ] \
     || as_postgres createuser pleris
