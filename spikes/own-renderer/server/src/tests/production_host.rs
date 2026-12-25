@@ -900,17 +900,24 @@ fn on_postgres_tables_that_sign_no_one_in_are_written() {
     runs_its_commands(&s, ("tables.writer.rename", &list), guarded);
     assert_eq!(schema.count("\"Lists\""), "1", "one list");
 
-    // Who asks is still who asked as it commits, and is asked there again: no
-    // statement of its transaction says so.
-    let actor = s.identity.principals().command_actor("b").expect("no one");
-    let commits = |changed: bool| {
-        let mut staged = s.data.begin("b");
-        staged.authorize(&actor).expect("admitted");
-        if changed {
-            s.identity.signed_in_for_test("b", "ada", "Ada");
-        }
-        staged.commit(&[], &[], None, &[], None).is_ok()
-    };
-    assert!(commits(false), "no one's, and no one's still");
-    assert!(!commits(true), "another's by then");
+    // Who asks is still who asked as it commits, and where it wrote nothing: it
+    // is asked again, as no statement of its transaction says so.
+    for (session, writes) in [("b", true), ("c", false)] {
+        let actor = s.identity.principals().command_actor(session);
+        let actor = actor.expect("no one");
+        let ends = |changed: bool| {
+            let mut staged = s.data.begin(session);
+            staged.authorize(&actor).expect("admitted");
+            if changed {
+                s.identity.signed_in_for_test(session, "ada", "Ada");
+            }
+            if !writes {
+                return staged.revalidate();
+            }
+            staged.commit(&[], &[], None, &[], None).map(drop)
+        };
+        let ended = ends(false);
+        assert!(ended.is_ok(), "no one's, and no one's still: {ended:?}");
+        assert!(ends(true).is_err(), "another's by then");
+    }
 }

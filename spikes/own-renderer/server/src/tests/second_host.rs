@@ -1020,8 +1020,9 @@ fn a_deployment_states_how_long_its_sessions_live() {
         (None, Some("3153600001"), "PW_SESSION_LIFETIME"),
         (Some("18446744073709551615"), None, "PW_SESSION_IDLE"),
     ] {
-        let refused = SessionLifetimes::stated(idle, lifetime).expect_err("refused");
-        assert!(refused.contains(named), "{refused}");
+        let stated = SessionLifetimes::stated(idle, lifetime);
+        let is_refused = stated.as_ref().is_err_and(|why| why.contains(named));
+        assert!(is_refused, "{named}: {stated:?}");
     }
     let Some(url) = database() else { return };
     let db = Schema::new(&url, "lifetimes");
