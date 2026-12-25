@@ -531,6 +531,8 @@ test("a page its host could not read is asked for again", async ({ page }) => {
 test("a host that is long away, and then cannot read the page once, keeps it", async ({ page }) => {
   await listening(page, 0);
   await page.locator("#draft").fill("half");
+  // Each wait at its shortest: at their longest they are all a test may take.
+  await page.evaluate(() => (Math.random = () => 0));
   const asked = await answered(page, async (route, times) => {
     if (times <= 4) return route.fulfill({ status: 502, contentType: "text/html", body: "<h1>Bad gateway</h1>" });
     if (times === 5) await failNext(page);
