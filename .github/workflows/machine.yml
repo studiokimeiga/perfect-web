@@ -7,7 +7,7 @@ name: Machine
 on:
   pull_request:
     branches: [master]
-    paths:
+    paths: &paths
       - "deploy/**"
       - ".github/workflows/machine.yml"
       - "spikes/own-renderer/optimize-assets.mjs"
@@ -15,6 +15,9 @@ on:
       - "spikes/own-renderer/server/src/production.rs"
       - "Cargo.lock"
       - "rust-toolchain.toml"
+  push:
+    branches: ["wip/**"]
+    paths: *paths
   workflow_dispatch:
 
 permissions:
@@ -38,7 +41,7 @@ jobs:
           toolchain: stable
       # A release is built from its sources alone, never from a cache.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: github.event_name == 'pull_request'
+        if: github.event_name != 'workflow_dispatch'
         with:
           shared-key: machine
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
