@@ -2,8 +2,11 @@
 //! binary Cargo builds, given a deployment's environment. It is refused at
 //! start for every reason that holds, each said; stated whole, it waits for its
 //! databases, then serves its program and nothing of the development
-//! server's; and it names what it sends with its own key. What each refusal reads, and each route, is
-//! `src/tests/production_host.rs`'s.
+//! server's; and it names what it sends with its own key. What each refusal
+//! reads, and each route, is `src/tests/production_host.rs`'s.
+//!
+//! And ADR-0446: it takes as many connections as it says, says in its log what
+//! it answered, and ends as it should when it is told to.
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -20,7 +23,9 @@ public query Greeting() -> String !{} {\n    \"hello\"\n}\n\n\
 page Home() {\n    route \"/\"\n\n    signal rows: List<Int> = [1, 2]\n\n    view {\n        \
 <title>Home</title>\n        {#each rows as n (n)}<p>{n}</p>{/each}\n    }\n}\n\n\
 page Bound() {\n    route \"/bound\"\n\n    let greeting = query Greeting()\n\n    \
-view {\n        <title>Bound</title>\n        <p>{greeting}</p>\n    }\n}\n";
+view {\n        <title>Bound</title>\n        <p>{greeting}</p>\n    }\n}\n\n\
+page One(id: String) {\n    route \"/one/{id}\"\n\n    view {\n        <title>One</title>\n        \
+<p>{id}</p>\n    }\n}\n";
 
 /// A deployment's environment, whole.
 const WHOLE: [(&str, &str); 4] = [
@@ -127,7 +132,11 @@ struct Deployed {
 impl Deployed {
     fn start(build: &Path, said: &[(&str, &str)]) -> Deployed {
         let port = free_port();
-        let child = command(build, port, said).spawn().expect("it runs");
+        Deployed::started(command(build, port, said), port)
+    }
+
+    fn started(mut command: Command, port: u16) -> Deployed {
+        let child = command.spawn().expect("it runs");
         let mut deployed = Deployed { child, port };
         let deadline = Instant::now() + Duration::from_secs(60);
         while TcpStream::connect(("127.0.0.1", port)).is_err() {
@@ -139,6 +148,38 @@ impl Deployed {
             std::thread::sleep(Duration::from_millis(20));
         }
         deployed
+    }
+
+    /// A connection of its own, on which `request` was sent.
+    fn asked(&self, request: &str) -> TcpStream {
+        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).expect("a connection");
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
+        // One turned away may be closed before this is written.
+        let _ = stream.write_all(request.as_bytes());
+        stream
+    }
+
+    /// Sent the signal `name`, as a service manager sends one.
+    fn told(&self, name: &str) {
+        let pid = self.child.id().to_string();
+        let sent = Command::new("kill").args(["-s", name, &pid]).status();
+        assert!(sent.expect("kill runs").success(), "it is there to be told");
+    }
+
+    /// How it ended, within `most`, and what it had said, by line.
+    fn ended(&mut self, most: Duration) -> (std::process::ExitStatus, Vec<String>) {
+        let until = Instant::now() + most;
+        let status = loop {
+            if let Some(status) = self.child.try_wait().expect("asked") {
+                break status;
+            }
+            assert!(Instant::now() < until, "it has not ended in {most:?}");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let mut said = String::new();
+        let mut stderr = self.child.stderr.take().expect("what it says");
+        stderr.read_to_string(&mut said).expect("read");
+        (status, said.lines().map(str::to_string).collect())
     }
 
     /// `path` asked for: the answer's head and body, as sent.
@@ -306,4 +347,283 @@ fn a_deployment_names_what_it_sends_with_its_own_key() {
     assert_eq!(one, entry(&[("PW_SESSION_KEYS", ONE)]));
     assert_ne!(one, entry(&[("PW_SESSION_KEYS", OTHER)]));
     assert_ne!(one, entry(&[]));
+}
+
+// ---------------------------------------------------------------------------
+// ADR-0446: what it takes, what it says, and how it ends
+// ---------------------------------------------------------------------------
+
+/// What is left to read of `stream`, to its end.
+fn rest(stream: &mut TcpStream) -> String {
+    let mut rest = Vec::new();
+    let _ = stream.read_to_end(&mut rest);
+    String::from_utf8_lossy(&rest).to_string()
+}
+
+/// Read as far as `last`.
+fn read_to(stream: &mut TcpStream, last: &str) -> String {
+    let mut read = String::new();
+    let mut byte = [0];
+    while !read.ends_with(last) {
+        stream.read_exact(&mut byte).expect("more of an answer");
+        read.push(char::from(byte[0]));
+    }
+    read
+}
+
+/// A page's subscription, held as long as a page holds one.
+const SUBSCRIPTION: &str =
+    "GET /stream?doc=1&since=0&mode=stream&hold=long HTTP/1.1\r\nHost: a\r\n\r\n";
+
+/// A page asked for on a connection that is kept.
+const PAGE: &str = "GET / HTTP/1.1\r\nHost: a\r\n\r\n";
+
+/// A request whose body is half sent.
+const HALF: &str = "POST /sign-out HTTP/1.1\r\nHost: a\r\nContent-Length: 4\r\n\r\nab";
+
+/// Whether `is` comes to hold, within ten seconds.
+fn comes_to(mut is: impl FnMut() -> bool) -> bool {
+    let until = Instant::now() + Duration::from_secs(10);
+    while !is() {
+        if Instant::now() > until {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    true
+}
+
+/// The pages that are only open leave room for a press, and whoever comes past
+/// the last place is told so, until one leaves.
+#[test]
+fn a_deployment_takes_as_many_connections_as_it_says() {
+    let (_dir, build) = built(true);
+    let mut deployed = Deployed::start(&build, &but("PW_CONNECTIONS", "4"));
+    // The connection that found it listening has closed.
+    let mut pages = Vec::new();
+    let subscribed = || {
+        let mut page = deployed.asked(SUBSCRIPTION);
+        let head = read_to(&mut page, "\r\n\r\n");
+        (page, head)
+    };
+    assert!(
+        comes_to(|| {
+            let (page, head) = subscribed();
+            if head.starts_with("HTTP/1.1 200") {
+                pages.push(page);
+            }
+            pages.len() == 3
+        }),
+        "three pages are open"
+    );
+    let (mut page, head) = subscribed();
+    assert!(
+        head.starts_with("HTTP/1.1 503") && head.contains("retry-after: 1\r\n"),
+        "{head}"
+    );
+    // Its connection is kept, as any answer's is, until it is closed here.
+    assert_eq!(read_to(&mut page, "busy"), "busy");
+    drop(page);
+    assert!(
+        comes_to(|| deployed.get("/").0.starts_with("HTTP/1.1 200")),
+        "a press has the place that is left"
+    );
+
+    // The last place taken by one that asks nothing yet.
+    let mut last = None;
+    assert!(
+        comes_to(|| {
+            let mut asked = deployed.asked(PAGE);
+            let is_taken = read_to(&mut asked, "\r\n").starts_with("HTTP/1.1 200");
+            last = is_taken.then_some(asked);
+            last.is_some()
+        }),
+        "one kept"
+    );
+    let answer = rest(&mut deployed.asked(PAGE));
+    assert!(
+        answer.starts_with("HTTP/1.1 503") && answer.contains("retry-after: 1\r\n"),
+        "{answer}"
+    );
+    pages.pop();
+    assert!(
+        comes_to(|| rest(&mut deployed.asked(HALF)).is_empty()
+            || deployed.get("/").0.starts_with("HTTP/1.1 200")),
+        "a page that left gave its place back"
+    );
+    drop((pages, last));
+    deployed.told("TERM");
+    let (_, said) = deployed.ended(Duration::from_secs(20));
+    let full = said.iter().filter(|line| line.contains("PW_CONNECTIONS"));
+    assert_eq!(full.count(), 1, "said once a minute: {said:?}");
+}
+
+/// The files its connections need are asked for as it starts, and one that may
+/// not have them is refused.
+#[test]
+#[cfg(unix)]
+fn a_deployment_asks_for_the_files_its_connections_need() {
+    let (_dir, build) = built(true);
+    let limited = |limit: &str, port: u16, said: &[(&str, &str)]| {
+        let whole = command(&build, port, said);
+        let mut limited = Command::new("/bin/sh");
+        limited
+            .args([
+                "-c",
+                &format!("ulimit {limit} && exec \"$0\" \"$@\""),
+                SERVER,
+            ])
+            .args(whole.get_args())
+            .env_clear()
+            .envs(whole.get_envs().filter_map(|(name, v)| Some((name, v?))))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+        limited
+    };
+    let said = refused_as(limited("-n 200", free_port(), &WHOLE));
+    assert!(
+        matches!(&said[..], [why] if why.contains("6400 open files") && why.contains("may have 200")),
+        "{said:?}"
+    );
+
+    // Given fewer than it may have, it takes what it needs: sixty kept
+    // connections are more files than it was given.
+    let port = free_port();
+    let deployed = Deployed::started(limited("-Sn 64", port, &but("PW_CONNECTIONS", "64")), port);
+    let mut kept: Vec<TcpStream> = (0..60).map(|_| deployed.asked(PAGE)).collect();
+    for asked in &mut kept {
+        assert!(read_to(asked, "\r\n").starts_with("HTTP/1.1 200"));
+    }
+}
+
+/// One line a request, of what the program declares: nothing of who asked, or
+/// for what.
+#[test]
+fn a_deployment_says_what_it_answered_and_not_to_whom() {
+    let (_dir, build) = built(true);
+    let mut deployed = Deployed::start(&build, &WHOLE);
+    for (method, path) in [
+        ("GET", "/one/canary?q=canary"),
+        ("HEAD", "/"),
+        ("GET", "/canary"),
+        ("CANARY", "/canary"),
+        ("POST", "/command/canary"),
+        ("GET", "/bundle/canary.mjs"),
+        ("GET", "/_pw/health"),
+        ("GET", "/pw-handlers"),
+    ] {
+        let headers = "Host: a\r\nCookie: canary=canary\r\nConnection: close\r\n\r\n";
+        rest(&mut deployed.asked(&format!("{method} {path} HTTP/1.1\r\n{headers}")));
+    }
+    rest(&mut deployed.asked("GET / HTTP/1.1\r\nCanary: \u{ff}\r\n\r\n"));
+    rest(&mut deployed.asked(&format!(
+        "GET /{} HTTP/1.1\r\n\r\n",
+        "canary".repeat(20_000)
+    )));
+    deployed.told("TERM");
+    let (_, said) = deployed.ended(Duration::from_secs(20));
+    let mut answered: Vec<&str> = Vec::new();
+    for line in &said {
+        let Some((what, took)) = line.rsplit_once(", ") else {
+            continue;
+        };
+        let took = took
+            .strip_suffix(" ms")
+            .and_then(|ms| ms.parse::<u64>().ok());
+        assert!(took.is_some_and(|ms| ms < 20_000), "{line}");
+        answered.push(what.strip_prefix("pw dev server: ").expect("its name"));
+    }
+    assert_eq!(
+        answered,
+        [
+            "GET /one/{id}: 200",
+            "HEAD /: 200",
+            "GET a route it does not have: 404",
+            "another method, a route it does not have: 404",
+            "POST a route it does not have: 404",
+            "GET /bundle/: 404",
+            "GET /pw-handlers: 200",
+            "GET /: 200",
+            "a request it could not read: 431",
+        ],
+        "{said:?}"
+    );
+    assert!(
+        !said.iter().any(|l| l.to_lowercase().contains("canary")),
+        "{said:?}"
+    );
+}
+
+/// Told to stop, it takes no more, lets go of what only waits, answers whoever
+/// had asked, and ends.
+#[test]
+#[cfg(unix)]
+fn a_deployment_told_to_stop_finishes_what_it_is_answering() {
+    let (_dir, build) = built(true);
+    let mut deployed = Deployed::start(&build, &WHOLE);
+    let mut idle = deployed.asked(PAGE);
+    read_to(&mut idle, "</html>");
+    let mut page = deployed.asked(SUBSCRIPTION);
+    read_to(&mut page, "\r\n\r\n");
+    let mut polled = deployed.asked(&SUBSCRIPTION.replace("&mode=stream", ""));
+    let mut pressed = deployed.asked(HALF);
+    std::thread::sleep(Duration::from_millis(300));
+
+    let began = Instant::now();
+    deployed.told("TERM");
+    assert_eq!(rest(&mut page), "", "the page asks again");
+    let polled = rest(&mut polled);
+    assert!(polled.ends_with("{\"cursor\":0,\"frames\":[]}"), "{polled}");
+    assert!(rest(&mut idle).trim().is_empty(), "nothing more");
+    let port = deployed.port;
+    let is_gone = || TcpStream::connect(("127.0.0.1", port)).is_err();
+    assert!(comes_to(is_gone), "it takes no more");
+    assert!(began.elapsed() < Duration::from_secs(5), "at once");
+    let ended = deployed.child.try_wait().expect("asked");
+    assert!(ended.is_none(), "it is answering: {ended:?}");
+
+    pressed.write_all(b"cd").expect("the rest");
+    let answer = rest(&mut pressed);
+    assert!(
+        answer.starts_with("HTTP/1.1 ") && answer.contains("connection: close\r\n"),
+        "{answer}"
+    );
+    let (status, said) = deployed.ended(Duration::from_secs(5));
+    assert_eq!(status.code(), Some(0), "{said:?}");
+    assert_eq!(
+        said.last().map(String::as_str),
+        Some("pw dev server: stopped")
+    );
+}
+
+/// It waits for one that does not end no longer than it says, and says so.
+#[test]
+#[cfg(unix)]
+fn a_deployment_told_to_stop_ends() {
+    let (_dir, build) = built(true);
+    let mut deployed = Deployed::start(&build, &WHOLE);
+    let _pressed = deployed.asked(HALF);
+    std::thread::sleep(Duration::from_millis(300));
+    deployed.told("INT");
+    let (status, said) = deployed.ended(Duration::from_millis(9_500));
+    assert_eq!(status.code(), Some(0), "{said:?}");
+    let last = said.last().expect("its last word");
+    assert!(last.contains("stopped, with 1 connection"), "{said:?}");
+}
+
+/// Told twice, it ends at once, as a program that hears no signal does.
+#[test]
+#[cfg(unix)]
+fn a_deployment_told_twice_ends_at_once() {
+    use std::os::unix::process::ExitStatusExt;
+    let (_dir, build) = built(true);
+    let mut deployed = Deployed::start(&build, &WHOLE);
+    let _pressed = deployed.asked(HALF);
+    std::thread::sleep(Duration::from_millis(300));
+    deployed.told("TERM");
+    std::thread::sleep(Duration::from_millis(300));
+    deployed.told("TERM");
+    let (status, said) = deployed.ended(Duration::from_secs(3));
+    assert_eq!(status.signal(), Some(15), "{said:?}");
 }

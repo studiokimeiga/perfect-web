@@ -342,7 +342,7 @@ pub(crate) fn serves(server: &Server, method: &str, route: &str) -> bool {
         "GET" => {
             MODULES.iter().any(|under| route.starts_with(under))
                 || server.delivery.sent.contains(route)
-                || server.has_a_page_at(route)
+                || server.page_route_at(route).is_some()
         }
         "POST" => {
             route.strip_prefix("/command/").is_some_and(|id| {
@@ -402,6 +402,96 @@ fn the_databases(why: &str) -> Option<&'static str> {
         Some("57") => "the database was stopped, or stopped it",
         Some(_) => "the database refused it",
     })
+}
+
+/// **A request, said in the log once it has been answered** (ADR-0446), on
+/// whichever way out: its method, its route as the program declares it, the
+/// status its answer began with, and how long it took.
+pub(crate) struct Answering {
+    /// Its method and route.
+    asked: String,
+    /// One that comes with every page, or is held as long as one is open:
+    /// said only where it fails.
+    is_quiet: bool,
+    began: std::time::Instant,
+    keeping: std::sync::Arc<crate::Keeping>,
+}
+
+/// The request that `asked` for a method at a route, or one that could not be
+/// read, being answered on `conn`; none for a development server.
+pub(crate) fn answering(
+    server: &Server,
+    conn: &crate::Conn,
+    asked: Option<(&str, &str)>,
+) -> Option<Answering> {
+    let (asked, is_quiet) = match asked {
+        _ if !server.production => return None,
+        None => ("a request it could not read".to_string(), false),
+        Some((method, route)) => {
+            let (route, is_quiet) = declared(server, method, route);
+            // A method is the client's word, and may be any.
+            let known = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
+            let method = known.into_iter().find(|known| *known == method);
+            (
+                format!("{} {route}", method.unwrap_or("another method,")),
+                is_quiet,
+            )
+        }
+    };
+    Some(Answering {
+        asked,
+        is_quiet,
+        began: std::time::Instant::now(),
+        keeping: conn.keeping.clone(),
+    })
+}
+
+/// **`route` as it is declared**, never as it was asked for, which says who
+/// someone is or what they looked for; and whether it is a quiet one.
+fn declared<'a>(server: &'a Server, method: &str, route: &'a str) -> (&'a str, bool) {
+    let get = if method == "HEAD" { "GET" } else { method };
+    if let Some((_, own)) = PLATFORM.iter().find(|asked| **asked == (get, route)) {
+        return (own, [HEALTH, "/stream"].contains(own));
+    }
+    if let Some(under) = MODULES.iter().find(|under| route.starts_with(**under)) {
+        return (under, true);
+    }
+    if server.delivery.sent.contains(route) {
+        return ("a file of the build", true);
+    }
+    if serves(server, get, route) {
+        // A command's name, and the webhook's route, are in the build.
+        let page = server.page_route_at(route).filter(|_| get == "GET");
+        let upload = server.uploads.declared_at(get, route);
+        return (page.or(upload).unwrap_or(route), false);
+    }
+    ("a route it does not have", false)
+}
+
+impl Drop for Answering {
+    fn drop(&mut self) {
+        let status = self
+            .keeping
+            .status
+            .load(std::sync::atomic::Ordering::SeqCst);
+        if self.is_quiet && status < 400 {
+            return;
+        }
+        let took = self.began.elapsed().as_millis();
+        say(&match status {
+            0 => format!("{}: not answered, {took} ms", self.asked),
+            _ => format!("{}: {status}, {took} ms", self.asked),
+        });
+    }
+}
+
+/// **A panic says where it was, and not what it said**, from now on: its words
+/// may be a reader's. It loses the request it was in, and no other.
+pub(crate) fn hide_panics() {
+    std::panic::set_hook(Box::new(|panic| {
+        let at = panic.location().map(ToString::to_string);
+        say(&format!("a thread panicked at {}", at.unwrap_or_default()));
+    }));
 }
 
 /// What a test's servers logged, all of them.

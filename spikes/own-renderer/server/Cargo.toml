@@ -69,6 +69,10 @@ miniz_oxide = "0.9.1"
 # document). 9.1.1, BSD-3-Clause AND MIT, checked on crates.io 2026-11-09;
 # dropbox/rust-brotli, pure Rust; for this host alone.
 brotli = "=9.1.1"
+# ADR-0446: a production host is told to stop by a signal, and asks for the
+# files its connections need. libc 0.2.189, MIT OR Apache-2.0, already in
+# Cargo.lock.
+libc = "0.2.189"
 # Track `kiokun` (W6): kiokun.com's search is an FTS5 table, which the
 # workspace's bundled SQLite builds with (libsqlite3-sys's
 # `-DSQLITE_ENABLE_FTS5`). The workspace's crate, already in Cargo.lock

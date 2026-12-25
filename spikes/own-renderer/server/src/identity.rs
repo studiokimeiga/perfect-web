@@ -24,7 +24,6 @@
 
 use std::collections::HashMap;
 use std::io::Write;
-use std::net::TcpStream;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -2032,7 +2031,7 @@ impl Identity {
         session: &str,
         fresh: bool,
         body: &[u8],
-        stream: &mut TcpStream,
+        stream: &mut impl Write,
         query: &str,
         admitted: Option<&ReaderIdentity>,
         on_sign_in: &dyn Fn(SignedIn<'_>),
@@ -2689,7 +2688,7 @@ impl Reply {
         out
     }
 
-    fn write(&self, stream: &mut TcpStream, session: &str, fresh: bool, cookies: Cookies) {
+    fn write(&self, stream: &mut impl Write, session: &str, fresh: bool, cookies: Cookies) {
         let _ = stream.write_all(&self.bytes(session, fresh, cookies));
     }
 }
