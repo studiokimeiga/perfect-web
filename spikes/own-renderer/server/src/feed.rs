@@ -178,19 +178,19 @@ fn user_val(state: &State, id: &str) -> Val {
 /// **A user as the program's `User` is**: its handle and name where it has
 /// them. A session's own user, which signed up as no one, is a guest named
 /// for its id, the same to every reader. Until ADR-0220 it was "You" to
-/// every reader.
+/// every reader. An account whose names the feed was never given, as it has
+/// only liked or followed, is shown by its id, and is no guest (ADR-0258,
+/// amended 2026-12-24).
 pub(crate) fn user_record(id: &str, known: Option<(String, String)>) -> Val {
     let (handle, name) = known.unwrap_or_else(|| {
-        // A guest's id is its session's digest (track `data-path`), long
-        // since it is random: a guest is named for its first ten characters,
-        // as `identity::Principal::guest` names it.
-        let session: String = id
-            .strip_prefix("u-")
-            .unwrap_or(id)
-            .chars()
-            .take(10)
-            .collect();
-        (format!("@{session}"), format!("Guest {session}"))
+        // An id is a digest (track `data-path`), long since it is random:
+        // its first ten digits, as `identity` names who it knows no name of.
+        let shown = crate::identity::shown(id);
+        let name = match id.starts_with(crate::identity::BY_PROVIDER) {
+            true => shown.clone(),
+            false => format!("Guest {shown}"),
+        };
+        (format!("@{shown}"), name)
     });
     Val::Record(vec![
         ("id".into(), Val::String(id.to_string())),

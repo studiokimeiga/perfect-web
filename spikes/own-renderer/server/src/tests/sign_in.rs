@@ -35,6 +35,12 @@ type Forgery = (fn(&mut Claims), &'static str);
 
 const ISSUER: &str = "https://id.example.test";
 const CLIENT: &str = "feed-client";
+
+/// The id the host gives whoever is `sub` at this provider.
+pub(super) fn id_at_provider(sub: &str) -> String {
+    crate::identity::provider_user(ISSUER, sub)
+}
+
 pub(super) const REDIRECT: &str = "http://127.0.0.1/sign-in/callback";
 
 impl TestProvider {
@@ -282,7 +288,7 @@ fn a_sign_in_rotates_the_session_and_the_old_one_is_no_one() {
             principal.name.as_str(),
             principal.issuer.as_str()
         ),
-        ("ada", "Ada Lovelace", ISSUER)
+        (id_at_provider("ada").as_str(), "Ada Lovelace", ISSUER)
     );
     // The callback is single use: the same answer again completes nothing.
     let again = get(
@@ -420,6 +426,67 @@ fn a_secure_deployment_signs_in_through_host_cookies_alone() {
     );
     let (_, line) = set_cookie(&out, "__Host-pw-session").expect("a new session at sign-out");
     host_cookie(&line);
+}
+
+/// **An account is no guest, whatever its provider calls it** (ADR-0258,
+/// amended 2026-12-24): a provider whose subject is written as a guest's id,
+/// or as a user the program made up, signs in as neither.
+#[test]
+fn an_account_is_no_guest_whatever_its_provider_calls_it() {
+    let guest = crate::identity::guest_user("s-victim");
+    for sub in [guest.as_str(), "u-ada"] {
+        let provider = Arc::new(TestProvider::default());
+        let s = feed_with(provider.clone());
+        let session = signed_in(&s, &provider, "s-came", sub);
+        let principal = s.identity.principals().of(&session).expect("signed in");
+        assert_ne!(principal.user, sub);
+        // Control: the same account is the same user in another session.
+        let again = signed_in(&s, &provider, "s-again", sub);
+        let same = s.identity.principals().of(&again).expect("signed in");
+        assert_eq!(principal.user, same.user);
+    }
+}
+
+/// **What a provider calls an account is not shown to other readers**: one
+/// it gives no name is shown by its id here.
+#[test]
+fn an_account_with_no_name_is_not_shown_by_its_providers_sub() {
+    let user = id_at_provider("104532");
+    let shown = &user[2..12];
+    for (none, forge) in [
+        (
+            "no name",
+            (|claims| {
+                claims.preferred_username = None;
+                claims.name = None;
+            }) as fn(&mut Claims),
+        ),
+        ("a blank one", |claims| {
+            claims.preferred_username = Some(String::new());
+            claims.name = Some(" ".into());
+        }),
+    ] {
+        let provider = Arc::new(TestProvider::default());
+        *provider.forge.lock().expect("forge") = Some(forge);
+        let s = feed_with(provider.clone());
+        let session = signed_in(&s, &provider, "s-came", "104532");
+        let principal = s.identity.principals().of(&session).expect("signed in");
+        assert_eq!(principal.handle, format!("@{shown}"), "{none}");
+        assert_eq!(principal.name, shown, "{none}");
+    }
+    // And the feed shows one whose names it was never given the same, as no
+    // guest; a guest as one.
+    let feeds = |id: &str| match crate::feed::user_record(id, None) {
+        Val::Record(fields) => fields.into_iter().map(|(_, v)| v).collect::<Vec<_>>(),
+        other => panic!("a user is a record: {other:?}"),
+    };
+    let text = |s: &str| Val::String(s.into());
+    assert_eq!(
+        feeds(&user),
+        [text(&user), text(&format!("@{shown}")), text(shown)]
+    );
+    let guest = crate::identity::guest_user("s-guest");
+    assert_eq!(feeds(&guest)[2], text(&format!("Guest {}", &guest[2..12])));
 }
 
 /// **A session id someone else chose is no one's** (ADR-0258, amended
@@ -1327,7 +1394,7 @@ mod on_postgres {
             "SELECT p.author, u.handle, u.name FROM posts p JOIN users u ON u.id = p.author \
              WHERE p.text = 'On the database'",
         );
-        assert_eq!(row, ["ada", "@ada", "Name of ada"]);
+        assert_eq!(row, [id_at_provider("ada").as_str(), "@ada", "Name of ada"]);
         let theirs = home(&s, "s-reader");
         let row = theirs
             .split("<li")
