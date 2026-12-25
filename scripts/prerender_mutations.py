@@ -68,7 +68,7 @@ HOST_NAMES = [
     "tests::prerender::a_browser_that_holds_a_representation_is_told_so",
     "tests::prerender::a_gzip_trailers_checksum_is_crc_32",
     "tests::prerender::a_head_is_answered_as_its_get_is",
-    "tests::prerender::a_host_route_keeps_its_place",
+    "tests::prerender::a_page_where_the_development_server_has_a_route_is_the_programs",
     "tests::prerender::a_page_someone_decides_is_as_it_was",
     "tests::prerender::a_page_that_does_not_render_stops_the_host",
     "tests::prerender::a_page_with_no_rows_is_the_same_bytes_as_a_request_would_have_been",

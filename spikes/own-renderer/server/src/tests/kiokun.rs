@@ -129,7 +129,7 @@ fn compiled(units: &[pw_core::check::Unit]) -> Files {
     files
 }
 
-fn served_kiokun() -> Served {
+pub(super) fn served_kiokun() -> Served {
     served_kiokun_with(|app| app.to_string())
 }
 

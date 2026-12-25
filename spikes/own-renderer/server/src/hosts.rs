@@ -679,7 +679,7 @@ pub(crate) fn command_session_live(
     mut counted: impl FnMut(),
 ) -> Result<(), String> {
     use crate::identity::ReaderIdentity;
-    if matches!(actor.reader, ReaderIdentity::Guest) {
+    if actor.has_no_session() {
         return actor.ensure_local_current().map_err(String::from);
     }
     if actor.is_local() {

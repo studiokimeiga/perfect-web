@@ -1,5 +1,19 @@
 # Known limitations
 
+## A production deployment, 2026-12-25 (ADR-0396)
+
+- **It is one server on one machine**, its database beside it and its TLS its
+  proxy's. A database across a network is refused at start: the driver has no
+  TLS.
+- **Nothing bounds how many connections are open**, each holding a thread, and
+  a stop ends what is under way. Both are the next part's.
+- **A new signing key tells every open page to read itself again**: what the
+  server sends is named with a key made from it.
+- **A file whose type the server does not know is not sent**, a JSON file among
+  them: it is 404 in production, and served in development.
+- **The log says what failed, and how the database did**, and no other reason: a
+  failure's own words may hold what a reader wrote.
+
 ## Declared uploads and the claim bridge, 2026-11-16 (ADR-0440, L5b)
 
 - **An unknown outcome that in fact rolled back holds its session's lease.**

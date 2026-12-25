@@ -153,7 +153,7 @@ MUTANTS = [
      "        ReaderIdentity::Account(identity) => Some(session_of(identity)),\n",
      "        ReaderIdentity::Account(_) => None,\n"),
     ("a guest's command is refused as another adapter's", LAYER,
-     "        if matches!(actor.reader, ReaderIdentity::Guest) {\n"
+     "        if actor.has_no_session() {\n"
      "            actor.ensure_local_current()?;\n",
      "        if false {\n"
      "            actor.ensure_local_current()?;\n"),
