@@ -9,7 +9,7 @@
 //! (`store::layer_for_tests`), so each holds on both.
 
 use super::sign_in::{
-    REDIRECT, TestProvider, account, exchanged, get, location, set_cookie, signed_in, text,
+    REDIRECT, TestProvider, exchanged, get, id_at_provider, location, set_cookie, signed_in, text,
 };
 use super::*;
 
@@ -75,8 +75,8 @@ fn two_users_carts_never_share_a_line() {
             },
         )
     };
-    assert_eq!(read(&account("ada")), [("espresso".to_string(), 3)]);
-    assert_eq!(read(&account("ben")), [("cortado".to_string(), 1)]);
+    assert_eq!(read(&id_at_provider("ada")), [("espresso".to_string(), 3)]);
+    assert_eq!(read(&id_at_provider("ben")), [("cortado".to_string(), 1)]);
 }
 
 /// **A user's cart changed in one session reaches their other sessions'
@@ -161,7 +161,7 @@ fn a_shared_entry_still_reaches_every_reader() {
         &ada,
         &[(
             "store.page.Cart".to_string(),
-            vec![Some(Val::String(account("ada")))],
+            vec![Some(Val::String(id_at_provider("ada")))],
         )],
         &[],
     );
@@ -169,7 +169,7 @@ fn a_shared_entry_still_reaches_every_reader() {
         cart,
         [Reached {
             resource: "store.page.Cart".to_string(),
-            user: Some(account("ada"))
+            user: Some(id_at_provider("ada"))
         }],
         "ada's"
     );

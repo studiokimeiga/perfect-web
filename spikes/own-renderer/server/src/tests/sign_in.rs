@@ -36,8 +36,8 @@ type Forgery = (fn(&mut Claims), &'static str);
 const ISSUER: &str = "https://id.example.test";
 const CLIENT: &str = "feed-client";
 
-/// The user `sub` is at this provider.
-pub(super) fn account(sub: &str) -> String {
+/// The id the host gives whoever is `sub` at this provider.
+pub(super) fn id_at_provider(sub: &str) -> String {
     crate::identity::account_user(ISSUER, sub)
 }
 
@@ -288,7 +288,7 @@ fn a_sign_in_rotates_the_session_and_the_old_one_is_no_one() {
             principal.name.as_str(),
             principal.issuer.as_str()
         ),
-        (account("ada").as_str(), "Ada Lovelace", ISSUER)
+        (id_at_provider("ada").as_str(), "Ada Lovelace", ISSUER)
     );
     // The callback is single use: the same answer again completes nothing.
     let again = get(
@@ -451,7 +451,7 @@ fn an_account_is_no_guest_whatever_its_provider_calls_it() {
 /// it gives no name is shown by its id here.
 #[test]
 fn an_account_with_no_name_is_not_shown_by_its_providers_sub() {
-    let user = account("104532");
+    let user = id_at_provider("104532");
     let shown = &user[2..12];
     for (none, forge) in [
         (
@@ -1394,7 +1394,7 @@ mod on_postgres {
             "SELECT p.author, u.handle, u.name FROM posts p JOIN users u ON u.id = p.author \
              WHERE p.text = 'On the database'",
         );
-        assert_eq!(row, [account("ada").as_str(), "@ada", "Name of ada"]);
+        assert_eq!(row, [id_at_provider("ada").as_str(), "@ada", "Name of ada"]);
         let theirs = home(&s, "s-reader");
         let row = theirs
             .split("<li")

@@ -467,7 +467,7 @@ fn built_join(join: &str) -> (tempfile::TempDir, std::path::PathBuf) {
 
 /// The user the provider's `target` signs in as.
 fn target() -> String {
-    super::sign_in::account("target")
+    super::sign_in::id_at_provider("target")
 }
 
 fn quantity(server: &Server, session: &str, user: &str) -> i64 {

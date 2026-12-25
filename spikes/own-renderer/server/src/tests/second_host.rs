@@ -553,7 +553,7 @@ fn a_sign_in_begun_on_one_host_completes_on_another_and_holds_on_both() {
     assert_eq!(
         db.count(&format!(
             "SELECT count(*) FROM posts WHERE author = '{}'",
-            super::sign_in::account("ada")
+            super::sign_in::id_at_provider("ada")
         )),
         2,
         "both ada's"
@@ -1137,7 +1137,7 @@ fn signing_in_rotates_the_session_on_every_host() {
     assert_eq!(
         db.count(&format!(
             "SELECT count(*) FROM posts WHERE author = '{}'",
-            super::sign_in::account("grace")
+            super::sign_in::id_at_provider("grace")
         )),
         1,
         "grace's post"
