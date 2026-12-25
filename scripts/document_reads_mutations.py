@@ -6,9 +6,10 @@ Each mutant undoes one piece:
 - a document read inside the table again, so pages read at once wait for
   each other and never share a query's flight;
 - a document installed although a change reached its session while it was
-  read, or a frame pushed to a session not counted;
-- the cart's count read from every binding, so a command asks every query
-  its page reads.
+  read, or a frame pushed to a session not counted.
+
+A fourth read the cart's count from every binding. No command reads that count
+since ADR-0220's amendment of 2026-12-24: a session's entry holds no value.
 
 A mutant must fail the server's tests that see it: ADR-0148's controls
 found tests a name filter left out.
@@ -48,12 +49,6 @@ MUTANTS = [
         SERVER,
         "        self.pushed += 1;\n",
         "        self.pushed += 0;\n",
-    ),
-    (
-        "the cart's count is read from every binding",
-        SERVER,
-        "        let bindings = self.binding(session, part[\"binding\"].as_str().unwrap_or_default())?;\n",
-        "        let bindings = self.bindings_where(session, None, |_| true, &Keys::Shown)?;\n",
     ),
 ]
 
