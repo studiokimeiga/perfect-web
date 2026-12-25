@@ -3834,13 +3834,13 @@ e14-patch-set:
      } > docs/evidence/E14/patch-set.txt
     @grep -E "^test result|passed|mutants killed|^---- |panicked at" docs/evidence/E14/patch-set.txt
 
-# ADR-0443: a page read again to recover keeps what its reader typed. The
+# ADR-0443: a page read again to recover is as its reader left it. The
 # server's tests of a reader's mark, the browser's spec in three engines, and
 # the mutation controls, against one staged build.
 e14-recovery-keeps:
     @BUILD_ONLY=1 bash spikes/own-renderer/run.sh > /dev/null
     @cargo build --quiet --locked -p pw-dev-server
-    @{ echo "ADR-0443 - a page read again to recover keeps what its reader typed"; echo; \
+    @{ echo "ADR-0443 - a page read again to recover is as its reader left it, or as it is rendered"; echo; \
        echo "produced by: just e14-recovery-keeps"; \
        echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' ':(exclude)spikes/own-renderer/store-ir.json' || echo ' + uncommitted changes')"; \
        echo "rust: $(rustc --version)"; \

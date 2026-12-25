@@ -138,7 +138,7 @@ and the server are unchanged.
 **What it costs.** A patch alone that cannot be applied now reads the page
 again, and what a person had typed and not sent goes with it, as it did for a
 set. It happens only where the document is already wrong. (Since ADR-0443, the
-same day, the text and the scroll are kept across it.)
+same day, the page is as they left it after, where it is the same page.)
 
 **What it does not do.** Text and attributes are set through the page's index
 of its own nodes. Where something else removed a row, a change to that row's

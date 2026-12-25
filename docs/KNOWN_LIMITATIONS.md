@@ -1079,24 +1079,22 @@ awaited in order. What remains:
   removed nodes and its version held. A change to the list itself, which
   reads the document, is refused and the page read again. (A patch alone that
   addresses nothing was ignored until 2026-12-24.)
-- **A page read again to recover keeps typed text, not everything**
-  (ADR-0443). The text of the page's fields, the reader's place in it and the
-  scroll go across a reload the runtime makes by itself. These do not:
-  - a signal no field follows, such as an open tab, and so a field in a block
-    that is not shown at first;
-  - a select, a checkbox, a file, `contenteditable`, and a field in a stream's
-    part that arrives after the page starts;
-  - a field whose `input`, `change` or `blur` handler sends a command,
-    navigates or changes a value the device keeps, since a reload does nothing
-    for the reader; one handled on an element around it; and one still being
-    typed in that has a `change` handler;
-  - a field in a list's row, after a deployment, or where the browser rendered
-    the row; and one that nothing tells from another;
-  - in Firefox, what is typed after the reload began;
-  - anything on a page that can show a password field, and any field marked
+- **A page read again to recover is as its reader left it, or as it is
+  rendered** (ADR-0443). Its signals, what is typed or chosen, the reader's
+  place and the scroll go across a reload the runtime makes by itself. Only the
+  scroll does:
+  - after a deployment that changed the page, and in a list's row after any;
+  - where the server has a newer value of a signal or a control the reader had
+    changed, or a control is gone, as one in a stream's part is until it comes;
+  - on a page rendered for every reader, or that can show a password field;
+  - once something is typed in a `contenteditable`, or in a field marked
     `autocomplete="off"`, a one-time code, a password or a card's. A payment
     field that is not marked so is kept, in the tab's history, until the next
-    document starts: mark it.
+    document starts: mark it;
+  - while a field with a `change` handler is being typed in, and where nothing
+    tells a changed control from another.
+
+  In Firefox, what is typed after the reload began is not kept.
 - **A page that waits to be read again does not say so** (ADR-0444). Where a
   reload did not help, the next waits, up to a minute. Until then a change the
   page could not apply may be shown in part, and nothing more comes from a host

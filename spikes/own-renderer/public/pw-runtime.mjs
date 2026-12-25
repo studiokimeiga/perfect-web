@@ -4328,6 +4328,9 @@ const deviceHeld = new Map((parts.device ?? []).map((h) => [h.signal, h]));
 const deviceState = {};
 let deviceWrites = 0;
 
+/** What this page alone holds: the device did not take its last change. */
+const unkept = new Set();
+
 /** The platform's words for what the device did not keep. */
 const DEVICE_SAYS = {
   full: "This device has no room to keep that.",
@@ -4482,6 +4485,7 @@ async function readKept(store, held) {
 
 /** **A change kept**: the whole value, under its version's key. */
 function keep(held, value, source) {
+  unkept.add(held.signal);
   if (deviceState[held.signal] === "stale") {
     if (source?.el) tell(source.el, DEVICE_SAYS.stale, "device-stale");
     else say(DEVICE_SAYS.stale);
@@ -4499,6 +4503,7 @@ function keep(held, value, source) {
     }
     store.setItem(key, wire(value));
     deviceState[held.signal] = "read";
+    unkept.delete(held.signal);
     deviceWrites++;
   } catch (error) {
     // The store refused it: what was kept stays (the HTML algorithm throws
@@ -4528,6 +4533,7 @@ async function heardKept(e) {
       // said: it waited for this tab to be idle.
       const got = e.key === null ? await readKept(store, held) : heardValue(held, store.getItem(e.key));
       deviceState[held.signal] = got.state;
+      unkept.delete(held.signal);
       REPORT: if (got.state === "unreadable") log.push(`device: ${held.name} unreadable: ${got.why}`);
       REPORT: log.push(`device: ${held.name} heard from another tab`);
       setSignal(held.signal, "value" in got ? got.value : firstValues.get(held.signal), null, false);
@@ -5005,7 +5011,7 @@ function canKeep(changed) {
 }
 
 /** What the device keeps, it gives the next document too. */
-const isOnDevice = (name) => /^(read|migrated)$/.test(deviceState[name]);
+const isOnDevice = (name) => deviceHeld.has(name) && !unkept.has(name);
 
 /** This page as its reader has it, for one of the same template: a schema is
  * the same where the markup, what decides it and each handler's code are. */
@@ -5161,11 +5167,11 @@ function controlThatIs(kept) {
   return el;
 }
 
-/** `el` as it was, where its signal has not made it so, and it is as it was
- * rendered then: not with a newer value of the server's, nor another tab's. */
+/** `el` as it was, where its signal has not made it so, and it is rendered as
+ * it was then: not with a newer value of the server's. */
 function putBackControl(el, from, state) {
   if (renderer.same(stateOf(el), state)) return;
-  if (![renderedState(el), stateOf(el)].every((is) => renderer.same(is, from))) throw new Error("a control has another value");
+  if (!renderer.same(renderedState(el), from)) throw new Error("a control is rendered with another value");
   setState(el, state);
   if (!renderer.same(stateOf(el), state)) throw new Error("a control does not take what it held");
 }

@@ -367,19 +367,45 @@ test("a page with a field it says not to keep typed in writes nothing down", asy
     ["a-card", { autocomplete: "section-a billing cc-number" }],
     ["not-kept", { autocomplete: "OFF" }],
     ["in-an-off-form", {}, { autocomplete: "off" }],
-    // Which pages can show one, the server says of the whole template
-    // (`tests/reader_mark.rs`). This is one that something else put here.
-    ["a-secret", { type: "password" }],
   ]) {
     await cart(page);
     await type(page, "#promo-code", "HALF");
     await field(page, id, how, form);
     // Gone since, and a signal may have it still.
-    if (how.type !== "password") await page.evaluate((id) => document.getElementById(id).remove(), id);
+    await page.evaluate((id) => document.getElementById(id).remove(), id);
     await recover(page);
     expect(await written(page), id).toContain("scroll");
     expect(await written(page), id).not.toMatch(/text of|HALF/);
   }
+});
+
+// Which pages can show one, the server says of the whole template
+// (`tests/reader_mark.rs`). This is one that something else put here.
+test("a page that shows a password field writes nothing down, whatever is typed in it", async ({ page }) => {
+  await cart(page);
+  await type(page, "#promo-code", "HALF");
+  await page.evaluate(() => {
+    document.body.appendChild(document.createElement("input")).type = "password";
+  });
+  await recover(page);
+  expect(await written(page)).toContain("scroll");
+  expect(await written(page)).not.toContain("HALF");
+});
+
+test("a page that cannot be written down is read again all the same", async ({ page }) => {
+  await cart(page);
+  await type(page, "#promo-code", "HALF");
+  await recover(page, async (page) => {
+    await page.evaluate(() => {
+      const write = history.replaceState;
+      history.replaceState = function (state, ...rest) {
+        if (state?.kept) throw new DOMException("too large", "DataCloneError");
+        return write.call(this, state, ...rest);
+      };
+    });
+    await refusedPatch(page);
+  });
+  await expect(page.locator("#promo-code")).toHaveValue("");
 });
 
 test("what is typed where no field is, or a file, is not kept, nor anything with it", async ({ page }) => {
@@ -788,6 +814,31 @@ test("a field being typed in runs what leaving it runs as it is left, not before
   await expect.poll(() => signal(page, "code")).toBe("HALF");
 });
 
+test("the reader's place put back runs nothing of the field it leaves", async ({ page }) => {
+  await manifestChanged(page, "cart", handledOn("blur"));
+  // The page's own `autofocus` has the focus as each document comes.
+  await page.addInitScript(() => {
+    document.addEventListener("readystatechange", () => {
+      const el = document.readyState === "interactive" && document.querySelector("#promo-code");
+      if (el) el.autofocus = true;
+      if (el) el.focus();
+    });
+  });
+  await cart(page);
+  await handledBy(page, "#promo-code", 'context.set("notice", `${context.get("notice")}left `);', "blur");
+  await expect(page.locator("#promo-code")).toBeFocused();
+  await type(page, "#tip-amount", "4.5");
+  await expect.poll(() => signal(page, "notice")).toBe("left ");
+  await recover(page);
+  await expect(page.locator("#tip-amount")).toBeFocused();
+  await page.waitForTimeout(300);
+  expect(await signal(page, "notice")).toBe("left ");
+  // The control: the reader's own leaving it does.
+  await page.locator("#promo-code").focus();
+  await page.locator("#tip-amount").focus();
+  await expect.poll(() => signal(page, "notice")).toBe("left left ");
+});
+
 /** `signal` as one the device keeps. */
 const onDevice = (signal) => (parts) => {
   parts.device = [{ signal, name: "draft", version: 1, schemas: [{ t: "string" }] }];
@@ -808,12 +859,57 @@ test("a draft the device keeps is the device's, and stays there", async ({ page 
   await expect.poll(() => draft(page)).toBe('"HALF"');
 });
 
-for (const [held, code] of [["code", "NEWER"], ["notice", "HALF"]]) {
+/** The cart, whose `notice` the device keeps as "older", and had no room for
+ * as "newer". */
+async function noRoom(page) {
+  await manifestChanged(page, "cart", onDevice("notice"));
+  await cart(page);
+  await handledBy(page, "#tip-other", 'context.set("notice", context.get("notice") ? "newer" : "older");');
+  await page.locator("#tip-other").click();
+  await expect.poll(() => draft(page)).toBe('"older"');
+  // It keeps what it held, and the page alone has what came after.
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === "draft") throw new DOMException("full", "QuotaExceededError");
+      return set.call(this, key, value);
+    };
+  });
+  await page.locator("#tip-other").click();
+  await expect.poll(() => signal(page, "notice")).toBe("newer");
+  expect(await draft(page)).toBe('"older"');
+}
+
+test("what the device had no room for goes with the page", async ({ page }) => {
+  await noRoom(page);
+  await type(page, "#promo-code", "HALF");
+  await recover(page);
+  await expect(page.locator("#promo-code")).toHaveValue("HALF");
+  await expect.poll(() => signal(page, "notice")).toBe("newer");
+  // There is room again.
+  await expect.poll(() => draft(page)).toBe('"newer"');
+});
+
+test("what another tab has kept since then is the device's again", async ({ page, context }) => {
+  await noRoom(page);
+  const other = await context.newPage();
+  await other.goto("/cart");
+  await other.evaluate(() => localStorage.setItem("draft", '"another tab\'s"'));
+  await expect.poll(() => signal(page, "notice")).toBe("another tab's");
+  await page.addInitScript(() => localStorage.setItem("draft", '"NEWER"'));
+  await recover(page);
+  await expect.poll(() => signal(page, "notice")).toBe("NEWER");
+  expect(await draft(page)).toBe('"NEWER"');
+});
+
+// Where a field has the newer value, the rest is as rendered with it.
+for (const [held, code, tip] of [["code", "NEWER", ""], ["notice", "HALF", "4.5"]]) {
   test(`what another tab has since kept on the device is shown (${held})`, async ({ page }) => {
     await manifestChanged(page, "cart", onDevice(held));
     await cart(page);
     await handledBy(page, "#tip-other", 'context.set("notice", "older");');
     await page.locator("#tip-other").click();
+    await type(page, "#tip-amount", "4.5");
     await type(page, "#promo-code", "HALF");
     await expect.poll(() => draft(page)).toBe(held === "code" ? '"HALF"' : '"older"');
     await page.addInitScript(() => localStorage.setItem("draft", '"NEWER"'));
@@ -821,6 +917,7 @@ for (const [held, code] of [["code", "NEWER"], ["notice", "HALF"]]) {
     await expect.poll(() => signal(page, held)).toBe("NEWER");
     // The field says what its signal does.
     await expect(page.locator("#promo-code")).toHaveValue(code);
+    await expect(page.locator("#tip-amount")).toHaveValue(tip);
     expect(await signal(page, "code")).toBe(code);
     expect(await draft(page)).toBe('"NEWER"');
   });

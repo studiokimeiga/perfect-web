@@ -253,11 +253,27 @@ MUTANTS = [
         "filter(([name, v]) => !renderer",
     ),
     (
-        "what the device could not keep is lost",
+        "what the device had no room for is lost",
         "chromium",
         RUNTIME,
-        "const isOnDevice = (name) => /^(read|migrated)$/.test(deviceState[name]);",
-        "const isOnDevice = (name) => name in deviceState;",
+        "deviceHeld.has(name) && !unkept.has(name);",
+        "deviceHeld.has(name);",
+    ),
+    (
+        "what the device took at last is still the page's alone",
+        "chromium",
+        RUNTIME,
+        "    unkept.delete(held.signal);\n"
+        "    deviceWrites++;\n",
+        "    deviceWrites++;\n",
+    ),
+    (
+        "another tab's is taken for this page's own",
+        "chromium",
+        RUNTIME,
+        "      unkept.delete(held.signal);\n"
+        "      REPORT: if",
+        "      REPORT: if",
     ),
     (
         "a signal its block starts again is left so",
@@ -277,15 +293,8 @@ MUTANTS = [
         "the server's newer value of a control is written over",
         "chromium",
         RUNTIME,
-        '  if (![renderedState(el), stateOf(el)].every((is) => renderer.same(is, from))) throw new Error("a control has another value");\n',
+        '  if (!renderer.same(renderedState(el), from)) throw new Error("a control is rendered with another value");\n',
         "",
-    ),
-    (
-        "another tab's newer value of a control is written over",
-        "chromium",
-        RUNTIME,
-        "  if (![renderedState(el), stateOf(el)].every(",
-        "  if (![renderedState(el)].every(",
     ),
     (
         "a choice there is no more is passed over",

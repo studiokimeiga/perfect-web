@@ -1,5 +1,5 @@
-//! **The mark a document names its reader by** (ADR-0443): the browser shows
-//! text a page kept across its own reload to the reader it was kept for.
+//! **The mark a document names its reader by** (ADR-0443): the browser makes a
+//! page as the one before its own reload was left for the same reader alone.
 
 use super::device_store::served;
 use super::*;

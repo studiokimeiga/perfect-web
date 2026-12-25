@@ -1,4 +1,4 @@
-# ADR-0443: A page read again to recover keeps what its reader typed
+# ADR-0443: A page read again to recover is as its reader left it, or as it is rendered
 
 Status: Accepted, 2026-12-24. Revisits [ADR-0130](ADR-0130-ui-state-is-a-signal-provided-where-it-lives.md)
 ruling 3, whose condition for it ("state that survives a reload and must not
@@ -6,10 +6,10 @@ be shared, such as a draft") is this case.
 
 ## The problem
 
-The runtime reads a page again by itself in three cases: a change it cannot
-apply (ADR-0145), a `reload` recovery the server sends, and a press of an
-element whose handler it refused, as after a deployment. The reader asked for
-none of them. Measured in Chromium, Firefox and WebKit on 2026-12-24:
+The runtime reads a page again by itself where it cannot go on: a change it
+cannot apply (ADR-0145), and a `reload` the server sends (ADR-0444 says when).
+The reader asked for neither. Measured in Chromium, Firefox and WebKit on
+2026-12-24:
 
 - `/cart`: `HALF` typed in the promo code's field is gone after it.
 - `/StorePage.html`: a page scrolled to 150 is at 0 after it.
@@ -20,111 +20,100 @@ asked before anything is discarded". Nothing preserved it.
 
 ## Decision
 
-1. **A recovery's reload keeps the text typed in the page's fields, the
-   reader's place in the one they were typing in, and the page's scroll.**
-   Only those three reloads. The reader's own reload, and a load that follows
-   a navigation, keep what they kept before.
-2. **It is carried in the page's own history entry**, written just before the
-   reload, and again as the reader types on while the next document is on its
-   way. That document removes it, whether or not it uses it (10, below). Not
-   session storage: an entry belongs to one place in one tab, and nothing has
-   to be found and expired later.
-3. **It is shown to the same reader alone.** Each document names its reader by
-   an opaque mark: the keyed derivation resource entries use, over the
-   reader's private partition, which moves at a sign-in and a sign-out. It
-   names no build, so it holds across a deployment. Text kept under another
-   mark is dropped, and a document that carries none keeps no text. This is
-   how the label ruling 3 was concerned about follows the value.
-4. **A field is the same field** where everything that says which it is agrees:
-   its `id`, its `name`, its element and type, the rows and uses of a view it is
-   in, each by the token its key gives it, and its address in the template where
-   the new document has that address. One element alone may match, and one with
-   neither `id` nor `name` is known by its address only. A `name` or an `id` by
-   itself is not enough: each row of a list has a field of the same `name`, and
-   what was written to one person would be shown beside another. A field whose
-   first value the server changed since is left with the newer one.
-5. **What is never written down:**
-   - anything on a page that can show a password field, whoever decides it: a
-     signal, a query, a view it uses. A shown password is a text field, and
-     nothing in the document says otherwise, so the server, which holds the
-     whole template, names no reader on such a page. A field with a computed
-     `type` counts. The browser also looks for one that something else put in
-     the page;
-   - a field whose `autocomplete`, or its form's, is `off`, `one-time-code`,
-     `current-password`, `new-password` or any `cc-` token. This is how a page
-     says it of a field that is not a password;
-   - any control that is not typed in: hidden, file, checkbox, radio, select.
-6. **Typed text is what came by an `input` event and is still what the field
-   holds**, or what the field's own handler made of it. A value that a button,
-   a signal or the server put there was not typed, and is not kept, even over
-   text that was.
-7. **A field and the signals that follow it change together, or neither does.**
-   A field no handler of typing hears is shown at once. For any other, the code
-   of each of its own handlers that had run for that text (`input`; `change` and
-   `blur` where the field had been left, in that order) is asked for as the page
-   starts, all of them at once. Each then runs once against a context that
-   records what it sets, one field after another in the order they were typed
-   in; and the text and those signals are set in one step. Until then the field
-   is as the server rendered it, and stays so where a handler:
-   - sends a command or navigates;
-   - would change a value the device keeps (ADR-0366);
-   - is on an element around the field, which hears other fields too;
-   - is a `change` yet to run, since no `change` comes for text no one typed in
-     this document;
-   - has code that does not come.
-
-   No event is dispatched. A reload still never replays a press.
-8. **A press sends what the page showed as it was made.** Text is shown only
-   once every press made before it has finished, and no press waits for it.
-9. **The reader's hands win.** A field typed in since the document loaded is not
-   written over, and a page already scrolled is not moved: one at its top, or
-   where its address's fragment put it, was not. Focus is taken only where the
-   reader has put it nowhere: on the page, or in the field the page's own
-   `autofocus` chose, with nothing typed there.
-10. **It is used once, and by a reload alone.** It leaves the history entry as
-    the next document has started, not before, so one that could not start leaves
-    it for the one after. Where that document was come back to and not read
-    again, a stopped reload left it, and it is dropped.
+1. **All of it, or none but the scroll.** After such a reload the page is as
+   its reader left it: each signal, what is typed or chosen in each control,
+   the reader's place in the one they were in, and the scroll. Where any of the
+   first three cannot be so, none of them is, and the page is as the server
+   renders it. Text without what says who it is for could be sent to someone
+   else: a note marked private would come back public.
+2. **It is put back, not done again.** Values are set, before any handler is
+   bound. No handler is loaded or run, no event dispatched, no command sent.
+3. **Only for the same page.** The next document is to have
+   - the same reader: each names its own by an opaque mark, the keyed
+     derivation resource entries use, over the reader's private partition,
+     which moves at a sign-in and a sign-out;
+   - the same template, by its schema: the same markup, the same choices of
+     what to show, and the same code of each handler. After a deployment that
+     changed the page, only the scroll is kept;
+   - the same first value of each signal that is kept, and of each control. The
+     server's newer value wins, and with it the rest is as rendered.
+4. **A control is the same control** where everything that says which it is
+   agrees: its address in the template, its `id`, `name`, element and type, and
+   the rows and uses of a view it is in, each by the token its key gives it. One
+   alone may match. Each row of a list has a field of the same `name`, and what
+   was written to one person would be shown beside another.
+5. **Where it cannot be made the same once begun, the page is read once more**,
+   without it: a control is gone, does not take what it held, or a signal does
+   not stay. Meanwhile it takes no press.
+6. **What the device keeps is the device's** (ADR-0366). Such a signal is not
+   written down. It is read from the device first, with what another tab has
+   put there since. One the device had no room for is the page's.
+7. **It is carried in the page's own history entry**, for the next document
+   alone, which takes it out before it does anything else with it. One come
+   back to, or at another address, drops it. Not session storage: an entry
+   belongs to one place in one tab, and nothing has to be found and expired.
+8. **The page is the reader's until it is replaced.** What they type as the
+   next document comes goes with it. What they press then is answered, and the
+   page is written down again after it; where a browser gives the next document
+   the entry of before the press, none of it is used, since what was sent would
+   be shown as not sent.
+9. **The reader's hands win in the next page too.** One already typed in, or
+   scrolled, is left as it is, and so is a focus the reader has moved. The
+   page's own `autofocus` is not the reader's.
+10. **Nothing is written down**
+    - of a page that names no reader: one rendered for every reader
+      (ADR-0409), or one whose template can show a password field, whoever
+      decides it. A shown password is a text field, and nothing in the document
+      says otherwise, so the server decides that, by the whole template. A
+      field with a computed `type` counts. The browser looks for one that
+      something else put in the page;
+    - once something is typed where it is not to be kept: a field whose
+      `autocomplete`, or its form's, is `off`, `one-time-code`,
+      `current-password`, `new-password` or any `cc-` token, a file, or a
+      `contenteditable`. A signal may hold what was typed there;
+    - where a control that is changed has nothing to tell it from another;
+    - where a field being typed in has a `change` handler, which has yet to
+      hear the text. It would never hear it: no `change` comes for text no one
+      typed in that document.
 11. **None of it can stop a recovery.** What cannot be written down, or read by
-    another build, is dropped, and the page reloads and starts as before.
+    another build, is dropped.
 
 ## Why not
 
+- **Keep the text, and run its handlers again for the signals they set.** It
+  was this decision's first three forms. Three independent reviews found new
+  ways for each to be wrong (below), and each answer was another rule. The
+  signals are plain values and none may hold a secret (ADR-0130, rulings 7 and
+  8), so they are kept themselves.
+- **Keep the text alone, or what can be kept of a page.** The third review's
+  first finding: the text came back and the choice of whom it was for did not.
 - **Ask before every such reload.** It stops the reader for something they did
   not cause, on a page that can no longer be trusted, to save what can be
   saved without asking.
-- **Dispatch an `input` event.** It runs a program's own handler for typing,
-  which may send a command. A search that saves each key would save again.
-- **Have the compiler mark a field `bind:value` wrote.** It would leave out
-  `on:input={|e| { draft = e.value }}`, which is the same thing written by
-  hand. A handler reaches nothing but its context, so what it does can be seen.
 - **A `persist session` for signals.** A program would have to ask for it, and
   this loss is the platform's own doing.
-
-- **Show the text at once, and let its signals follow.** The second form of
-  this did. The field and the signal it is bound to disagreed until the code
-  came, a press then sent the old value under the new text, and presses waited
-  for each field in turn.
+- **Keep it for the press of a refused handler too**, the third reload the
+  runtime makes. A handler is refused where the deployment changed it, so the
+  next document's template is another.
 
 ## Found in review
 
-Two independent reviews, each before it landed.
+Three independent reviews, each of a form that kept the text and ran its
+handlers again.
 
-The first form focused the field before its text was back, so the next key
-replaced it; ran the fields' handlers at once, so two that set one signal lost
-one; ran `change` and `blur` for a field still being typed in; missed a handler
-on an element around the field; and looked for password fields in the browser,
-which cannot see one a query decides.
+1. The field was focused before its text was back, so the next key replaced it;
+   two handlers that set one signal lost one; `change` ran for a field still
+   being typed in; a password field that a query decides was not seen.
+2. A reply typed to one person was shown in another's box and sent there, by a
+   `name` alone; a press sent the old value under the new text; presses waited
+   for each field in turn; a field's text was lost where the next document could
+   not start.
+3. What a text was for went back to its first value while the text came back; a
+   draft the device keeps was written over; a message just sent was shown as
+   not sent; putting the focus back ran another field's handler of `blur`,
+   which sent a command; and text was shown on another page of the same layout.
 
-The second form showed the reply typed to one person in another's box, and sent
-it there, since a `name` alone made a field the same one; took a value a signal
-had set for typing; and sent the old value for a press made while a field was
-being followed. It also set the signals of a field that had been replaced, held
-each press for as long as each field's code took, ran handlers in the order
-they are written, never asked again for code that had failed to come, left a
-page at its fragment, took `autofocus` for the reader's, and lost the text for
-good where the next document could not start. Rules 4 and 6 to 10 are the
-answer, and each finding has a test.
+Each finding has a test, or a rule under which it cannot arise.
 
 ## Acceptance
 
@@ -135,26 +124,26 @@ answer, and each finding has a test.
   page rendered for every reader or able to show a password.
 - `scripts/recovery_keeps_mutations.py`, recorded by `just e14-recovery-keeps`.
 
-## Not claimed
+## Limits
 
-- **Signals no field follows are not kept**: an open tab or a disclosure is as
-  the server renders it, and a field inside a block that is not shown at first
-  is not put back.
-- **A field in a list's row is found only in the same build, and only where
-  the server rendered the row.** Its token is made of the build and the key; a
-  row the browser made has one of the browser's own. Elsewhere it is left empty.
-- **A field that another field's handler had set** before the reader typed over
-  it: it is found holding what that handler sets again, and left with it.
-- **A field in a stream's part** that has not arrived when the page starts, or
-  the scroll of a page still too short then.
-- **In Firefox, what is typed after the reload began.** It gives the next
-  document the entry as it was then; Chromium and WebKit give it the latest
-  (measured, 2026-12-24).
-- **Handlers' work beyond the text.** A handler that counted keys counts one.
-- **A control chosen rather than typed in** (a select, a checkbox), and
-  `contenteditable`.
+- **After a deployment that changed the page**, nothing but the scroll is kept,
+  and a draft typed in it is lost, as it was.
+- **A row's token is made of the build and its key.** Text in a row's field is
+  kept in the same build only, and where the server rendered the row.
+- **A page is as rendered where the server's own value has moved** under a
+  signal or a control the reader had changed, all of it.
+- **A draft in a field, where the device holds an older one and had no room for
+  this**: the next page starts with the older one in it, so it is as rendered.
+  The reader was told there was no room.
+- **In Firefox, what is typed after the reload began** is not kept. It gives
+  the next document the entry as it was then; Chromium and WebKit give it the
+  latest (measured, 2026-12-24).
+- **A field in a stream's part** that has not arrived when the page starts is a
+  control that is gone, so the page is as rendered.
+- **What a program holds outside its signals and controls**, such as an open
+  `<details>` or a scrolled box within the page.
 - **A payment field the page does not mark.** Nothing else says what it is.
-- **A page rendered once for every reader** (ADR-0409) names none, so keeps no
-  text.
+- **A page that waits for WebKit's `autofocus`** takes its first press a frame
+  later, where it has one.
 - **A `require-user-confirmation` recovery** still says that what was typed is
   not kept, and is as it was. No document presents a construct that asks it.

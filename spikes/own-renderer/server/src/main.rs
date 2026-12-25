@@ -1516,7 +1516,7 @@ fn menu_identity(store: &str) -> EntryIdentity {
 }
 
 /// **The mark a document names its reader by** (ADR-0443): what the browser
-/// compares before it shows text a page kept across its own reload. An
+/// compares before a page is as the one before its own reload was left. An
 /// address like an entry's, derived over the reader's partition, so it moves
 /// at a sign-in and a sign-out and says neither the session nor the account.
 /// It names no build: a deployment is what most of those reloads follow.
@@ -14541,7 +14541,7 @@ fn with_instance_templates(
 }
 
 /// The document's reader (ADR-0443), where it is one reader's, and what is
-/// typed in it may be kept: a document every reader is given names none, and
+/// in it may be kept: a document every reader is given names none, and
 /// neither does a page that can show a password.
 fn with_reader_mark(
     manifest: &mut serde_json::Value,

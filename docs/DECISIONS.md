@@ -3503,19 +3503,18 @@ Protected feed and store data use the declared-table gate, accepted in part, the
 
 [ADR-0443](DECISIONS/ADR-0443-a-recovery-keeps-what-was-typed.md):
 A page the runtime reads again by itself (a change it cannot apply, a `reload`
-the server asks for, a press of a refused handler) keeps the text typed in its
-fields, the reader's place in it and the scroll.
-- It is held in the page's own history entry until the next document has
-  started, and shown only where that document's mark names the same reader: a
-  keyed derivation over the reader's private partition, moved by a sign-in and
-  a sign-out, of no build.
-- It goes to the one field on which everything that says which it is agrees,
-  its rows' keys among it, and which is not touched since. The field and the
-  signals its own handlers set change in one step; one whose handler would do
-  more is left as rendered. A press sends what the page showed as it was made.
+the server asks for) is as its reader left it after: each signal, what is typed
+or chosen in each control, their place in it and the scroll. Or it is as it is
+rendered, but for the scroll: text without what says who it is for could be
+sent to someone else.
+- Values are put back before anything can be pressed. No handler is run.
+- It is held in the page's own history entry, for the next document alone, and
+  used only for the same reader, by a keyed mark a sign-in and a sign-out move;
+  the same template; and where the server has no newer value.
 - Nothing is written down on a page whose template can show a password, nor
-  from a field its page marks `autocomplete` off, a one-time code, a
-  password's or a card's (ADR-0130's ruling 3 revisited, ADR-0145 amended).
+  once something is typed where it is not to be kept: a field marked
+  `autocomplete` off, a one-time code, a password's or a card's (ADR-0130's
+  ruling 3 revisited, ADR-0145 amended).
 
 **2026-12-24 — a page read again in vain.**
 
