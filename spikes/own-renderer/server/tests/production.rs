@@ -189,10 +189,10 @@ fn a_deployment_is_refused_a_setting_that_is_no_text() {
     use std::os::unix::ffi::OsStrExt;
     let (_dir, build) = built(true);
     let mut command = command(&build, free_port(), &WHOLE);
-    command.env("PW_SESSION_IDLE", std::ffi::OsStr::from_bytes(b"\xff"));
+    command.env("PW_PAYMENTS", std::ffi::OsStr::from_bytes(b"\xff"));
     let said = refused_as(command);
     assert!(
-        matches!(&said[..], [why] if why.contains("PW_SESSION_IDLE is no text")),
+        matches!(&said[..], [why] if why.contains("PW_PAYMENTS is no text")),
         "{said:?}"
     );
 }
