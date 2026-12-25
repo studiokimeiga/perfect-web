@@ -6064,9 +6064,11 @@ function applyFrame(frame) {
                 : applyList(key, target.part, op);
         if (!applied) {
           // The document is not what the server derived the change from, and
-          // every later change would be derived from it too. Never "try
-          // anyway": the version is not held, and a fresh document comes with
-          // a fresh queue, as a `reload` recovery does.
+          // every later change would be derived from it too. The rest of
+          // this one is not tried and its version is not held: a fresh
+          // document comes with a fresh queue, as a `reload` recovery does.
+          // Where that waits (ADR-0444), the page is this one until then,
+          // what was applied of the change with it.
           REPORT: window.__pw.refused = (window.__pw.refused ?? 0) + 1;
           REPORT: log.push(`refused ${op.op} on ${key}: the document disagrees; reloading`);
           recover();
@@ -6107,8 +6109,7 @@ function applyFrame(frame) {
       // A reload is the one recovery the page performs by itself. The server
       // sends it when it can no longer say what this document missed: the
       // subscriber fell too far behind, or was forgotten while idle (E10 gate
-      // item 3). Applying later frames to this document would be exactly
-      // "try anyway"; a fresh document comes with a fresh queue. Once, so a
+      // item 3). A fresh document comes with a fresh queue. Once, so a
       // second reload frame in the same batch does not queue a second one.
       if (frame.recovery?.recovery === "reload") {
         toldToReload = true;
@@ -6281,7 +6282,12 @@ function askToHoldLong() {
     .catch(() => {});
 }
 
+/** Which subscription is this page's: one it asked for since, as it was shown
+ * again, ends the one before, which may be in a pause. */
+let subscription = 0;
+
 async function subscribe() {
+  const mine = ++subscription;
   askToHoldLong();
   let transport = chosenTransport();
   const pinned = new URLSearchParams(location.search).has("transport");
@@ -6311,7 +6317,7 @@ async function subscribe() {
       REPORT: window.__pw.reconnects = (window.__pw.reconnects ?? 0) + 1;
       REPORT: log.push(`subscription failed; asking again in ${pause} ms`);
       await new Promise((resolve) => setTimeout(resolve, pause));
-      if (leaving || life.signal.aborted) return;
+      if (leaving || life.signal.aborted || mine !== subscription) return;
     }
   }
 }

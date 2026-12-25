@@ -1094,9 +1094,9 @@ awaited in order. What remains:
     field that is not marked so is kept, in the tab's history, until the next
     document starts: mark it.
 - **A page that waits to be read again does not say so** (ADR-0444). Where a
-  reload did not help, the next waits, up to a minute. Until then the page
-  looks as it did, without the change it could not apply, and without any more
-  from a host that has forgotten it.
+  reload did not help, the next waits, up to a minute. Until then a change the
+  page could not apply may be shown in part, and nothing more comes from a host
+  that has forgotten it.
 - **A member read is computed for a page in two places only** (ADR-0169):
   text at the top of a page, from a query's value (ADR-0125), and a row of a
   loop over a query's list, from its item. Anywhere else it is a build

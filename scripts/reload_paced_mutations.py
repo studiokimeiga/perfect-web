@@ -86,6 +86,24 @@ MUTANTS = [
         "    return;\n",
     ),
     (
+        "a host told of once is asked slowly for good",
+        RUNTIME,
+        "      toldToReload = false;\n",
+        "",
+    ),
+    (
+        "a page shown again has two subscriptions",
+        RUNTIME,
+        "      if (leaving || life.signal.aborted || mine !== subscription) return;\n",
+        "      if (leaving || life.signal.aborted) return;\n",
+    ),
+    (
+        "a press made since is cut off",
+        RUNTIME,
+        "  while (pressing.size > 0) await Promise.allSettled([...pressing]);\n",
+        "  if (pressing.size > 0) await Promise.allSettled([...pressing]);\n",
+    ),
+    (
         "a press under way is cut off",
         RUNTIME,
         "  while (pressing.size > 0) await Promise.allSettled([...pressing]);\n",
