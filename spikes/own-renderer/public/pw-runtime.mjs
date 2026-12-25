@@ -349,8 +349,9 @@ function moveNodes(parent, nodes, anchor) {
     return "atomic";
   }
   const active = document.activeElement;
+  // A box that is ticked has none.
   const caret =
-    active && "selectionStart" in active
+    active?.selectionStart != null
       ? [active.selectionStart, active.selectionEnd]
       : null;
   const scroll = active?.scrollTop;
@@ -783,6 +784,10 @@ async function command(component, args, interaction, retry) {
  * the order sent, as a promise of its answer (ADR-0305). */
 const unanswered = new Map();
 
+/** How many commands this page has sent: a document asked for before one may
+ * be from before it (ADR-0443). */
+let commandsSent = 0;
+
 /**
  * A command, as a compiled handler calls one: the command's component id and
  * the arguments the handler computed.
@@ -818,6 +823,7 @@ const unanswered = new Map();
  * end, its press pending, and every press the page's order put behind it.
  */
 async function send(component, args, interaction, retry, after, before) {
+  commandsSent += 1;
   const sent = JSON.stringify(args);
   const bytes = new Blob([sent]).size;
   for (let attempt = 0; ; attempt += 1) {
@@ -4625,12 +4631,11 @@ const keyedReads = new Map(
     { signals: k.signals, policy: k.on_key_change, seq: 0, current: null, inflight: null },
   ]),
 );
-/** Each at the key the document shows its answer to. */
 for (const read of keyedReads.values()) read.current = keyOf(read);
 
 /** A binding's key: each of its signals' values. */
-function keyOf(read, values = signals) {
-  return JSON.stringify(Object.fromEntries(read.signals.map((s) => [s, values.get(s)])));
+function keyOf(read) {
+  return JSON.stringify(Object.fromEntries(read.signals.map((s) => [s, signals.get(s)])));
 }
 
 /** The bindings whose keys `changed` changed, each asked for again. */
@@ -4648,7 +4653,7 @@ function readAgain(changed) {
 }
 
 /** One read of `binding` for `key`, numbered. */
-function ask(binding, read, key) {
+function ask(binding, read, key, times = 0) {
   const seq = ++read.seq;
   const controller = new AbortController();
   read.inflight = controller;
@@ -4661,15 +4666,26 @@ function ask(binding, read, key) {
     .then((r) => r.json())
     .then((answer) => {
       REPORT: log.push(`read ${binding} #${seq}: ${JSON.stringify(answer)}`);
+      return true;
     })
     .catch((e) => {
       REPORT: log.push(`read ${binding} #${seq} ${e?.name === "AbortError" ? "aborted" : "failed"}`);
+      return controller.signal.aborted;
     })
-    .finally(() => {
+    .then((isOver) => {
       if (read.inflight !== controller) return;
-      read.inflight = null;
-      busy(binding, false);
+      if (isOver) {
+        read.inflight = null;
+        busy(binding, false);
+      } else setTimeout(askAgain, Math.min(1000 * 2 ** times, 30_000), controller, binding, read, key, times + 1);
     });
+}
+
+/** A read that no answer came for, its host starting or the reader's network
+ * gone, asked for again, while it is the one the page waits for: what is shown
+ * is another key's until then. */
+function askAgain(controller, binding, read, key, times) {
+  if (read.inflight === controller && !controller.signal.aborted) ask(binding, read, key, times);
 }
 
 /** Mark what `binding` shows as waiting for a new key's answer. */
@@ -4900,13 +4916,23 @@ async function recoverNow(times) {
     setTimeout(recoverNow, 1000, times);
     return;
   }
-  const next = await documentNow();
+  const sent = commandsSent;
+  recoverFrom(await documentNow(times).catch(() => null), sent, times);
+}
+
+/** This page read again from `next`, asked for when it had sent `sent`
+ * commands. One sent since may have changed what the document shows: it is
+ * asked for again. */
+function recoverFrom(next, sent, times) {
   if (life.signal.aborted) return;
-  // A press made meanwhile may have changed what the document shows.
-  if (pressing.size > 0 || navigating || window.__pwUnloading) recoverNow(times);
+  if (isPast(sent)) recoverNow(times);
   else if (next === NOT_THERE) recoverLater(times + 1);
   else recoverWith(next, times);
 }
+
+/** Whether a command was sent since `sent` were, a press is under way, or one
+ * has the page leave. */
+const isPast = (sent) => commandsSent !== sent || pressing.size > 0 || navigating || window.__pwUnloading;
 
 /** This page made what `next` shows, or loaded whole; and that it was, kept
  * for the next time. */
@@ -4934,31 +4960,53 @@ function recoverWith(next, times) {
 // same reader and runs the same code. What differs then is only what the host
 // decides, and the two are read side by side.
 
-/** What `documentNow` answers where no host was there to answer it. */
+/** What `documentNow` answers where there is none yet, and may be soon. */
 const NOT_THERE = Symbol("not there");
 
-/** This page's document, as its host renders it now: `null` where it is not
- * this page's, for this reader and of this code. */
-async function documentNow() {
+/** This page's document as its host renders it now, at the keys this page is
+ * at, and what it says of itself: `null` where it is not this page's, for this
+ * reader and of this code. */
+async function documentNow(times) {
   if (!parts.mark) return null;
-  let response, text;
+  const keys = Object.fromEntries([...keyedReads].map(([binding, read]) => [binding, JSON.parse(read.current)]));
+  const text = await documentText(keys, times);
+  if (typeof text !== "string") return text;
+  const doc = new DOMParser().parseFromString(text, "text/html");
+  const its = JSON.parse(doc.getElementById("pw-parts").textContent);
+  return its.mark === parts.mark ? { doc, its, keys } : null;
+}
+
+async function documentText(keys, times) {
   // As a command's send has its deadline.
   const unheard = new AbortController();
   setTimeout(() => unheard.abort(), 30_000);
+  // Not in the address: a key may be what the reader typed.
+  const headers = { accept: "text/html", "pw-keys": encodeURIComponent(JSON.stringify(keys)) };
   try {
-    response = await fetch(location.href, { headers: { accept: "text/html" }, cache: "no-store", signal: unheard.signal });
-    text = await response.text();
+    const response = await fetch(location.href, { headers, cache: "no-store", signal: unheard.signal });
+    const text = await response.text();
+    if (isToAskAgain(response, times)) return NOT_THERE;
+    return isAnswered(response) ? whole(text) : null;
   } catch {
     return NOT_THERE;
   }
-  // A proxy whose host is not there: starting again, as a rule.
-  if ([502, 503, 504].includes(response.status)) return NOT_THERE;
-  const next = new DOMParser().parseFromString(text, "text/html");
-  return !response.redirected && statedBy(next)?.mark === parts.mark ? next : null;
 }
 
-/** What a document says of itself, as this one's `parts`. */
-const statedBy = (doc) => JSON.parse(doc.getElementById("pw-parts")?.textContent ?? "null");
+const isAnswered = (response) => response.ok && !response.redirected;
+
+/** A streamed document has no length, and a host that ends as it sends one
+ * leaves what may look like one. */
+const whole = (text) => (text.trimEnd().endsWith("</html>") ? text : NOT_THERE);
+
+/** Whether a page that was not answered may be soon: where a proxy says so,
+ * its host is starting, as a rule. The host itself says whose page it could
+ * not read: where it is this one's, it may be busy. A few times, and then it
+ * is loaded, and says why: its reader may have to see that they may not. */
+function isToAskAgain(response, times) {
+  if (![502, 503, 504].includes(response.status)) return false;
+  const mark = response.headers.get("pw-mark");
+  return mark === null || (mark === parts.mark && times < 4);
+}
 
 const isComment = (n, data) => n.nodeType === Node.COMMENT_NODE && n.data === data;
 
@@ -4975,33 +5023,45 @@ function endOf(start) {
   return n;
 }
 
-/** The nodes from `first` to before `last`, as what the template has there:
- * each a node, or a range by its number and its key. What this runtime told
- * beside a control is not the document's. */
+/** What the template has at `n`: a node, or a range by its number and its
+ * key. */
+function itemAt(n) {
+  const id = n.nodeType === Node.COMMENT_NODE && /^pw:s(\d.*)$/.exec(n.data)?.[1];
+  return id ? { id, start: n, end: endOf(n) } : { node: n, end: n };
+}
+
+/** The nodes from `first` to before `last`, as what the template has there.
+ * What this runtime told beside a control is not the document's. */
 function itemsOf(first, last = null) {
   const items = [];
   for (let n = first; n !== last; n = n.nextSibling) {
-    const id = n.nodeType === Node.COMMENT_NODE && /^pw:s(\d.*)$/.exec(n.data)?.[1];
-    if (id) {
-      items.push({ id, start: n, end: endOf(n) });
-      n = items.at(-1).end;
-    } else if (n.className !== "pw-refusal") items.push({ node: n });
+    const item = itemAt(n);
+    n = item.end;
+    if (n.className !== "pw-refusal") items.push(item);
   }
   return items;
 }
 
 const inside = (range) => itemsOf(range.start.nextSibling, range.end);
-const childrenOf = (item) => (item.node.nodeType === Node.ELEMENT_NODE ? itemsOf(item.node.firstChild) : []);
+
+/** A `noscript`'s are none: they are its text where scripts run, and elements
+ * in a document that was only parsed. */
+const childrenOf = ({ node }) =>
+  node.nodeType === Node.ELEMENT_NODE && node.nodeName !== "NOSCRIPT" ? itemsOf(node.firstChild) : [];
 
 /** Attributes the browser or this runtime sets for the reader. */
 const SET_HERE = new Set(["open", "tabindex", "aria-busy", "data-pw-handler-error"]);
+
+/** Whether attribute `name` of `el` is one, or the size its reader gave a
+ * text's box, which the browser writes as its style. */
+const isSetHere = (el, name) => SET_HERE.has(name) || (name === "style" && el.nodeName === "TEXTAREA");
 
 /** An element as its template has it: by its number, which no other of the
  * template has, or by its tag and what is written on it. */
 function writtenAs(el) {
   const number = el.getAttribute("data-pw");
   if (number !== null) return `${el.nodeName} ${number}`;
-  const written = [...el.attributes].filter((a) => !SET_HERE.has(a.name)).map((a) => [a.name, a.value]);
+  const written = [...el.attributes].filter((a) => !isSetHere(el, a.name)).map((a) => [a.name, a.value]);
   return `${el.nodeName} ${JSON.stringify(written.sort())}`;
 }
 
@@ -5016,7 +5076,8 @@ const alike = (olds, freshes) =>
 /** What this page's signals decide, which is not taken: each part, and each
  * attribute, by its element. None is inside a range the host decides, nor the
  * other way round (ADR-0137, PW6601). */
-const decidedHere = new Set((parts.live ?? []).flatMap((l) => [String(l.part), `${entries.get(PAGE)?.get(l.part)?.owner} ${l.attribute}`]));
+const decidedHere = () =>
+  new Set((parts.live ?? []).flatMap((l) => [String(l.part), `${entries.get(PAGE)?.get(l.part)?.owner} ${l.attribute}`]));
 
 /** `item` made what `fresh` shows, and what is in it. */
 function takeItem(item, fresh) {
@@ -5029,17 +5090,22 @@ function takeItem(item, fresh) {
 
 const takeItems = (olds, freshes) => olds.forEach((old, i) => takeItem(old, freshes[i]));
 
-function takeAttributes(el, fresh, ours) {
+function takeAttributes(el, fresh, ours = new Set()) {
   const number = el.getAttribute("data-pw");
   if (number === null) return;
-  // Its last press was told there, and is until the next.
-  const toldOf = el.dataset.pwHandlerError && "aria-describedby";
   for (const name of new Set([...el.getAttributeNames(), ...fresh.getAttributeNames()])) {
-    if (SET_HERE.has(name) || name === toldOf || ours?.has(`${number} ${name}`)) continue;
-    // Set only where it changed: a box its reader has pressed is as they left it.
-    if (el.getAttribute(name) !== fresh.getAttribute(name)) setAttribute(el, name, fresh.getAttribute(name));
+    if (!ours.has(`${number} ${name}`)) takeAttribute(el, name, fresh.getAttribute(name));
   }
 }
+
+/** Set only where it changed: a box its reader has pressed is as they left
+ * it. */
+function takeAttribute(el, name, value) {
+  if (el.getAttribute(name) !== value && !isToldBy(el, name) && !isSetHere(el, name)) setAttribute(el, name, value);
+}
+
+/** What an element's last press was told is told there until the next. */
+const isToldBy = (el, name) => name === "aria-describedby" && Boolean(el.dataset.pwHandlerError);
 
 function takeRange(old, fresh) {
   const [olds, freshes] = [inside(old), inside(fresh)];
@@ -5056,28 +5122,37 @@ function takeRange(old, fresh) {
 function takeRows(list, olds, freshes) {
   const kept = new Map(olds.map((row) => [row.id, row]));
   const keys = new Set(freshes.map((row) => row.id));
-  for (const row of olds) if (!keys.has(row.id)) takeAway(between(row.start, row.end));
+  for (const row of olds.filter(({ id }) => !keys.has(id))) takeAway(between(row.start, row.end));
   let at = list.start.nextSibling;
-  for (const row of freshes) {
-    const old = kept.get(row.id);
-    if (!old) at.before(...between(row.start, row.end));
-    else {
-      if (old.start === at) at = old.end.nextSibling;
-      else moveNodes(at.parentNode, between(old.start, old.end), at);
-      takeRange(old, row);
-    }
+  for (const row of freshes) at = takeRow(kept.get(row.id), row, at);
+}
+
+/** `row` before `at`, or there already: where the next one goes. */
+function takeRow(old, row, at) {
+  if (!old) {
+    at.before(...between(row.start, row.end));
+    return at;
   }
+  const next = old.start === at ? old.end.nextSibling : at;
+  if (next === at) moveNodes(at.parentNode, between(old.start, old.end), at);
+  takeRange(old, row);
+  return next;
 }
 
 /** Each range in `node` that is in no other, and each element outside them
  * that has a part. */
 function placesIn(node, places = new Map()) {
   for (const item of itemsOf(node.firstChild)) {
-    const number = item.id ?? item.node.getAttribute?.("data-pw");
-    if (number != null) places.set(item.id ?? `e${number}`, item);
-    if (!item.id) placesIn(item.node, places);
+    if (item.id) places.set(item.id, item);
+    else placesAt(item, places);
   }
   return places;
+}
+
+function placesAt(item, places) {
+  const number = item.node.getAttribute?.("data-pw");
+  if (number != null) places.set(`e${number}`, item);
+  placesIn(item.node, places);
 }
 
 /** What a document's response filled after its body (ADR-0148), in its place. */
@@ -5093,14 +5168,12 @@ function fillStreams(doc, places) {
  * was. */
 function goesOnAs(next) {
   try {
-    const fresh = placesIn(next.body);
-    fillStreams(next, fresh);
-    for (const [at, place] of placesIn(document.body)) {
-      if (place.node) takeAttributes(place.node, fresh.get(at).node, decidedHere);
-      else if (!decidedHere.has(at)) takeRange(place, fresh.get(at));
-    }
-    document.title = next.title;
-    heldAs(statedBy(next));
+    const fresh = placesIn(next.doc.body);
+    fillStreams(next.doc, fresh);
+    const ours = decidedHere();
+    for (const [at, place] of placesIn(document.body)) takePlace(at, place, fresh, ours);
+    document.title = next.doc.title;
+    heldAs(next);
   } catch (e) {
     reportError(e);
     return false;
@@ -5108,10 +5181,17 @@ function goesOnAs(next) {
   return true;
 }
 
-/** This page goes on as the document that said `its`: what it holds, what is
- * pressed in it, and what it is told from here. */
-function heldAs(its) {
-  documentCursor = cursor = its.cursor ?? 0;
+function takePlace(at, place, fresh, ours) {
+  if (place.node) takeAttributes(place.node, fresh.get(at).node, ours);
+  // A view's own is shown under a name of this page's once it is shown again.
+  else if (!ours.has(at.split("@")[0])) takeRange(place, fresh.get(at));
+}
+
+/** This page goes on as the document that said `its`, at `keys`: what it
+ * holds, what is pressed in it, and what it is told from here. */
+function heldAs({ its, keys }) {
+  documentCursor = cursor = its.cursor;
+  parts.holds = its.holds;
   holdEntries(its.entries);
   held.clear();
   known.clear();
@@ -5121,14 +5201,18 @@ function heldAs(its) {
   shownBlocks.clear();
   buildIndex();
   bindEvents();
-  // Its answers are to the first keys.
-  for (const [binding, read] of keyedReads) {
-    read.inflight?.abort();
-    if (read.current !== keyOf(read, firstValues)) ask(binding, read, read.current);
-  }
+  for (const [binding, read] of keyedReads) goesOnAt(JSON.stringify(keys[binding]), binding, read);
   REPORT: window.__pw.takenAt = cursor;
   REPORT: log.push(`read again where it stands, as document ${cursor}`);
   if (parts.listens !== false) subscribe();
+}
+
+/** A read of `binding`, answered at `key` by the document this page is now:
+ * asked for again where its reader has gone on since. */
+function goesOnAt(key, binding, read) {
+  read.inflight?.abort();
+  busy(binding, false);
+  if (read.current !== key) ask(binding, read, read.current);
 }
 
 /** Each press made, and each made meanwhile, has its answer, which its reader
@@ -5947,7 +6031,7 @@ function setAttributeAt(address, op) {
 function setAttribute(el, name, value) {
   if (value === null) el.removeAttribute(name);
   else if (el.getAttribute(name) !== value) el.setAttribute(name, value);
-  if (name === "checked" && "checked" in el) el.checked = value !== null;
+  if (name === "checked") el.checked = value !== null;
 }
 
 const isAttributeOp = (op) => op.op === "set_attribute" || op.op === "remove_attribute";

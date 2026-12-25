@@ -213,3 +213,107 @@ fn a_page_rendered_for_every_reader_has_none() {
     // Control: the same host's other pages do.
     assert!(mark(&s, "a", "/bound").is_some());
 }
+
+/// `Echoes`, whose signal keys a query; and `Fails`, whose query a database
+/// answers.
+const ECHOES: &str = "module t\n\n\
+import context.{ current_session }\nimport capability.{ Session, SessionId }\n\n\
+session query Echo(session: Session<SessionId>, word: String, times: Int) -> String\n    \
+freshness 0.seconds\n    consistency read_your_writes\n    cache private\n    \
+key session, word, times\n    concurrency one_per_key\n    on_key_change cancel\n    \
+timeout 2.seconds\n{\n    \"{word}, {times} times\"\n}\n\n\
+session page Echoes() {\n    route \"/echoes\"\n    placement origin\n    cache private\n\n    \
+signal word: String = \"nothing\"\n    signal times: Int = 1\n    \
+let echo = query Echo(current_session(), word, times)\n\n    \
+view {\n        <title>Echoes</title>\n        <p>{echo}</p>\n        \
+<input type=\"text\" aria-label=\"A word\" bind:value={word} />\n        \
+<button type=\"button\" on:press={() => times = times + 1}>More</button>\n    }\n}\n";
+
+/// `/echoes` as a page that is read again asks for it, at `keys`.
+fn echoes_at(s: &Server, keys: &str) -> String {
+    let answer = sent(
+        s,
+        &format!(
+            "GET /echoes HTTP/1.1\r\nHost: t\r\nCookie: pw-session=a\r\nPW-Keys: {keys}\r\n\r\n"
+        ),
+    );
+    assert!(answer.starts_with("HTTP/1.1 200"), "{keys}: {answer}");
+    answer
+}
+
+/// `{"echo":{"word":"héllo","times":3}}`, as a browser sends it.
+const AT_HELLO: &str = "%7B%22echo%22%3A%7B%22word%22%3A%22h%C3%A9llo%22%2C%22times%22%3A3%7D%7D";
+
+#[test]
+fn a_page_is_read_again_at_its_keys() {
+    let s = served(ECHOES);
+    assert!(get_as(&s, "a", "/echoes").contains("nothing, 1 times"));
+    let again = echoes_at(&s, AT_HELLO);
+    assert!(again.contains("h\u{e9}llo, 3 times"), "{again}");
+    assert!(!again.contains("nothing, 1 times"), "{again}");
+    // What changes from here is read for the key the document shows.
+    let document = manifest_of(&again)["cursor"].as_u64().expect("a cursor");
+    let keyed = s.keyed.lock().expect("keyed");
+    let read = keyed[&("a".to_string(), document)].reads.get("echo");
+    let shown = read.map(|read| &read.shown);
+    assert_eq!(
+        serde_json::json!(shown),
+        serde_json::json!({ "word": "h\u{e9}llo", "times": 3 })
+    );
+}
+
+#[test]
+fn keys_that_are_none_of_a_pages_are_not_read_at() {
+    let s = served(ECHOES);
+    let coded = |keys: &str| -> String { keys.bytes().map(|b| format!("%{b:02X}")).collect() };
+    for keys in [
+        "not json",
+        "[]",
+        r#"{"echo":7}"#,
+        // Another binding's; not each signal's; one more; and no value a key
+        // holds.
+        r#"{"other":{"word":"hello","times":3}}"#,
+        r#"{"echo":{"word":"hello"}}"#,
+        r#"{"echo":{"word":"hello","times":3,"more":1}}"#,
+        r#"{"echo":{"word":"hello","times":[3]}}"#,
+    ] {
+        let again = echoes_at(&s, &coded(keys));
+        assert!(again.contains("nothing, 1 times"), "{keys}: {again}");
+        // Nor kept with its document: whoever asks names them.
+        let document = manifest_of(&again)["cursor"].as_u64().expect("a cursor");
+        let keyed = s.keyed.lock().expect("keyed");
+        let kept = &keyed[&("a".to_string(), document)].reads;
+        assert!(kept.is_empty(), "{keys}: {:?}", kept.keys());
+    }
+    assert!(echoes_at(&s, "%zz").contains("nothing, 1 times"));
+    // Control: written so, the page's own are.
+    let own = r#"{"echo":{"word":"hello","times":3}}"#;
+    assert!(echoes_at(&s, &coded(own)).contains("hello, 3 times"));
+}
+
+const STORE: &str = "/StorePage.html";
+
+/// A page may ask again for what its host could not read: its reader's, and
+/// no other's.
+#[test]
+fn a_page_that_could_not_be_read_says_whose_it_is() {
+    let s = served_from_patches(|app| app.to_string(), &[]);
+    let marked = mark(&s, "a", STORE).expect("a mark");
+    let another = mark(&s, "b", STORE).expect("a mark");
+    let documents = s.keyed.lock().expect("keyed").len();
+    for (session, said, not) in [("a", &marked, &another), ("b", &another, &marked)] {
+        let faults = s.store.faults();
+        let mut faults = faults.cart_faults.lock().expect("faults");
+        faults.entry(session.into()).or_default().fail_read = true;
+        drop(faults);
+        let failed = get_as(&s, session, STORE);
+        assert!(failed.starts_with("HTTP/1.1 503"), "{failed}");
+        let head = failed.split_once("\r\n\r\n").expect("a head").0;
+        assert!(head.contains(&format!("\r\npw-mark: {said}")), "{head}");
+        assert!(!head.contains(not.as_str()), "{head}");
+        // As any answer to a reader is.
+        assert!(head.contains("cache-control: private"), "{head}");
+    }
+    // No document was sent, so none is kept.
+    assert_eq!(s.keyed.lock().expect("keyed").len(), documents);
+}

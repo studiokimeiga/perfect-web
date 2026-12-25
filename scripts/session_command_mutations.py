@@ -123,11 +123,13 @@ CONTROLS.extend([
 CONTROLS.extend([
     ("page-admission-reader", "memory", "bound page replaces its admitted reader with the later mutable cache", [
         (MAIN, '''    query: &str,
+    headers: &str,
     reader_identity: &identity::ReaderIdentity,
 ) {
     let principals = server.identity.principals();
     principals.with_reader(session, reader_identity, || {
 ''', '''    query: &str,
+    headers: &str,
     reader_identity: &identity::ReaderIdentity,
 ) {
     let _admitted = reader_identity;

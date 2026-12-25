@@ -172,7 +172,7 @@ test("a row before the others is put before them", async ({ page }) => {
   await page.route("**/demo/again", async (route) => {
     const response = await route.fetch();
     const body = await response.text();
-    const rows = body.match(/<!--pw:s(\d+)@([\w-]+)-->.*?<!--pw:e\1@\2-->/gs);
+    const rows = body.match(/<!--pw:s(\d+)@([\w-]+)-->.*?<!--pw:e\1@\2-->/gs).filter((one) => one.includes('class="gift"'));
     expect(rows).toHaveLength(3);
     const [head, after] = [body.slice(0, body.indexOf(rows[0])), body.slice(body.indexOf(rows[2]) + rows[2].length)];
     const before = head.replace("<title>Your cart, again<", "<title>Your cart, turned<");
@@ -233,11 +233,114 @@ test("a query keyed by what its reader typed answers that", async ({ page }) => 
   await expect(page.locator("#said")).not.toHaveAttribute("aria-busy");
 });
 
+/** The page told by its host to be read again, as it hears it. */
+const told = (page) =>
+  page.evaluate(() => window.__pwTestApply({ frame: "recovery", protocol: 1, recovery: { recovery: "reload" } }));
+
+/** The demo, hearing its host. */
+async function listening(page, ...items) {
+  if (items.length > 0) await add(page, ...items);
+  await page.goto("/demo/again");
+  await ready(page);
+  await page.evaluate(() => (window.__t = "this document"));
+}
+
+const about = (page, n) => page.locator("#finds .about").nth(n);
+
+test("what a query answers for what its reader typed is as they left it", async ({ page }) => {
+  await listening(page);
+  // Not in a header as it is.
+  await page.locator("#word").fill("héllo");
+  await expect(page.locator("#said")).toHaveText("You said héllo.");
+  await expect(page.locator("#finds > li").nth(1)).toContainText("héllo, twice");
+  await about(page, 0).fill("mine");
+  await about(page, 1).click();
+  await page.keyboard.type("hal");
+  let asked = 0;
+  await page.route("**/pw-read?**", (route) => {
+    asked += 1;
+    return route.fallback();
+  });
+  await told(page);
+  await tookIt(page);
+  await page.keyboard.type("f");
+  await expect(about(page, 1)).toHaveValue("half");
+  await expect(about(page, 0)).toHaveValue("mine");
+  await expect(page.locator("#said")).toHaveText("You said héllo.");
+  expect(asked, "its document had answered it").toBe(0);
+  await page.locator("#word").fill("goodbye");
+  await expect(page.locator("#said")).toHaveText("You said goodbye.");
+  await expect(page.locator("#finds > li")).toHaveText(["goodbye, once", "goodbye, twice"]);
+});
+
+test("what its reader types as the page is read is asked for", async ({ page }) => {
+  await listening(page);
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  const asked = await answered(page, async (route) => {
+    const response = await route.fetch();
+    await held;
+    await route.fulfill({ response });
+  });
+  await told(page);
+  await expect.poll(() => asked.times).toBe(1);
+  await page.locator("#word").fill("later");
+  // Answered to the document it was, so nothing is under way as it goes on.
+  await expect(page.locator("#said")).toHaveText("You said later.");
+  release();
+  await tookIt(page);
+  await expect(page.locator("#said")).toHaveText("You said later.");
+});
+
+test("a query that got no answer is asked again, until its reader goes on", async ({ page }) => {
+  await listening(page);
+  const asked = [];
+  let isThere = false;
+  await page.route("**/pw-read?**", (route) => {
+    const { word } = JSON.parse(new URL(route.request().url()).searchParams.get("key"));
+    asked.push(word);
+    return isThere ? route.fallback() : route.fulfill({ status: 502, contentType: "text/html", body: "<h1>Bad gateway</h1>" });
+  });
+  await page.locator("#word").fill("first");
+  await expect.poll(() => asked.length).toBeGreaterThan(0);
+  await page.waitForTimeout(200);
+  await expect(page.locator("#said"), "it is waited for").toHaveAttribute("aria-busy", "true");
+  await page.locator("#word").fill("second");
+  await expect.poll(() => asked.filter((word) => word === "second").length).toBeGreaterThan(0);
+  const before = asked.filter((word) => word === "first").length;
+  isThere = true;
+  await expect(page.locator("#said")).toHaveText("You said second.");
+  await expect(page.locator("#said")).not.toHaveAttribute("aria-busy");
+  await page.waitForTimeout(2500);
+  expect(asked.filter((word) => word === "first")).toHaveLength(before);
+});
+
+test("a query that got no answer is the document's to answer", async ({ page }) => {
+  await listening(page);
+  let asked = 0;
+  await page.route("**/pw-read?**", (route) => {
+    asked += 1;
+    return route.fulfill({ status: 502, contentType: "text/html", body: "<h1>Bad gateway</h1>" });
+  });
+  await page.locator("#word").fill("hello");
+  await expect.poll(() => asked).toBe(2);
+  // Between two times it is asked for.
+  await page.waitForTimeout(200);
+  await told(page);
+  await tookIt(page);
+  await expect(page.locator("#said")).toHaveText("You said hello.");
+  await expect(page.locator("#said")).not.toHaveAttribute("aria-busy");
+  await page.waitForTimeout(1500);
+  expect(asked).toBe(2);
+});
+
 test("a query asked again for what the document answers is answered", async ({ page }) => {
   const back = await demo(page);
   // Asked for by the document the page was, which no one answers now.
   let asked = 0;
-  await page.route("**/pw-read?**", () => void (asked += 1));
+  await page.route("**/pw-read?**", (route) => {
+    if (new URL(route.request().url()).searchParams.get("binding") === "said") asked += 1;
+  });
   await page.locator("#word").fill("hello");
   await expect.poll(() => asked).toBe(1);
   await page.locator("#word").fill("nothing");
@@ -391,6 +494,94 @@ test("a page that cannot be shown is loaded, and says why", async ({ page }) => 
   expect(await page.evaluate(() => window.__t)).toBeUndefined();
 });
 
+/** As its host would answer: the reader's next read of their cart fails. */
+const failNext = (page) => page.context().request.post("/bench/fail?next=read");
+
+test("a page its host could not read is asked for again", async ({ page }) => {
+  await listening(page, 0);
+  await page.locator("#draft").fill("half");
+  const asked = await answered(page, async (route, times) => {
+    if (times === 1) await failNext(page);
+    await route.fallback();
+  });
+  await told(page);
+  await tookIt(page);
+  expect(asked.times).toBe(2);
+  await expect(page.locator("#draft")).toHaveValue("half");
+});
+
+test("a page its host cannot read is loaded, and says so", async ({ page }) => {
+  await listening(page, 0);
+  const asked = await answered(page, async (route) => {
+    await failNext(page);
+    await route.fallback();
+  });
+  const loaded = page.waitForEvent("load");
+  await told(page);
+  await loaded;
+  expect(await page.evaluate(() => window.__t)).toBeUndefined();
+  expect(asked.times).toBe(5);
+});
+
+test("a page its host cannot read for another reader is not left up", async ({ page }) => {
+  await listening(page, 0);
+  await page.locator("#draft").fill("private");
+  const asked = [];
+  page.on("response", (r) => {
+    if (r.url().endsWith("/demo/again")) asked.push(r.status());
+  });
+  // Another, whose cart cannot be read either.
+  await page.context().clearCookies();
+  await add(page, 1);
+  await failNext(page);
+  const loaded = page.waitForEvent("load");
+  await told(page);
+  await loaded;
+  await ready(page);
+  expect(asked, "asked for once, and then loaded").toEqual([503, 200]);
+  await expect(page.locator("#draft")).toHaveValue("");
+});
+
+test("a document cut short is asked for again", async ({ page }) => {
+  await listening(page, 0);
+  await page.locator("#draft").fill("half");
+  const asked = await answered(page, async (route, times) => {
+    const response = await route.fetch();
+    const body = await response.text();
+    // In what it says of itself; and in what it shows, that said whole.
+    const cut = [body.indexOf('id="pw-parts"') + 40, body.lastIndexOf("</body>")][times - 1];
+    await route.fulfill({ response, body: body.slice(0, cut) });
+  });
+  await told(page);
+  await tookIt(page);
+  expect(asked.times).toBe(3);
+  await expect(page.locator("#draft")).toHaveValue("half");
+});
+
+test("what a page asked of its reader is as its document has it", async ({ page }) => {
+  await listening(page, 0);
+  await answered(page, async (route) => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace(/(id="pw-parts">)\{/, '$1{"holds":{"SignedIn~holds":true},');
+    await route.fulfill({ response, body });
+  });
+  await told(page);
+  await tookIt(page);
+  expect(await page.evaluate(() => window.__pw.parts.holds)).toEqual({ "SignedIn~holds": true });
+});
+
+test("a document that cannot be read is loaded", async ({ page }) => {
+  await listening(page, 0);
+  await answered(page, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace(/(id="pw-parts">)\{/, "$1") });
+  });
+  const loaded = page.waitForEvent("load");
+  await told(page);
+  await loaded;
+  expect(await page.evaluate(() => window.__t)).toBeUndefined();
+});
+
 test("a page sent on to another address is loaded there", async ({ page }) => {
   const back = await demo(page, 0);
   // As a page that asks its reader to sign in first is.
@@ -473,6 +664,71 @@ test("a press made as the page is read is answered first, and the page read agai
   await expect(page.locator("#count")).toHaveText("2");
   await tookIt(page);
   expect(asked.times).toBe(2);
+});
+
+test("a press made and answered as the page is read has it read again", async ({ page }) => {
+  await listening(page, 0);
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  const asked = await answered(page, async (route, times) => {
+    if (times > 1) return route.fallback();
+    const response = await route.fetch();
+    await held;
+    await route.fulfill({ response });
+  });
+  await told(page);
+  await expect.poll(() => asked.times).toBe(1);
+  await row(page, 0).locator(".more").click();
+  await page.waitForFunction(() => window.__pw.pressing() === 0);
+  await page.getByLabel("Why so many").fill("for the party");
+  release();
+  await tookIt(page);
+  expect(asked.times).toBe(2);
+  await expect(page.locator("#count")).toHaveText("2");
+  await expect(page.getByLabel("Why so many")).toHaveValue("for the party");
+});
+
+test("a text's box is the size its reader gave it", async ({ page }) => {
+  await listening(page, 0);
+  await page.locator("#message").fill("half a message");
+  await page.locator("#sent-to").fill("Ada");
+  // As the browser writes it when its corner is dragged.
+  await page.locator("#message").evaluate((el) => (el.style.width = "300px"));
+  await told(page);
+  await tookIt(page);
+  await expect(page.locator("#message")).toHaveValue("half a message");
+  await expect(page.locator("#message")).toHaveAttribute("style", /300px/);
+  await expect(page.locator("#sent-to")).toHaveValue("Ada");
+});
+
+test("a row that moves takes the focus on its box with it", async ({ page }) => {
+  // As in a browser that cannot move a node where it stands.
+  await page.addInitScript(() => delete Element.prototype.moveBefore);
+  await listening(page, 0, 1);
+  await answered(page, async (route) => {
+    const response = await route.fetch();
+    const body = await response.text();
+    const rows = body.match(/<!--pw:s(\d+)@([\w-]+)-->.*?<!--pw:e\1@\2-->/gs).filter((one) => one.includes('class="gift"'));
+    await route.fulfill({ response, body: body.replace(rows.join(""), rows.toReversed().join("")) });
+  });
+  const name = await row(page, 1).locator(".name").textContent();
+  await row(page, 1).locator(".gift").focus();
+  await told(page);
+  await tookIt(page);
+  await expect(row(page, 0).locator(".name")).toHaveText(name);
+  await expect(row(page, 0).locator(".gift")).toBeFocused();
+});
+
+test("a view a signal decides is as the signal has it", async ({ page }) => {
+  await page.goto("/page/demo.thread.ThreadPage~ui");
+  await ready(page);
+  await page.evaluate(() => (window.__t = "this document"));
+  await page.getByRole("button", { name: "Add a heading" }).click();
+  await page.waitForFunction(() => window.__pw.pressing() === 0);
+  const shown = await page.locator("#outline").innerText();
+  await told(page);
+  await tookIt(page);
+  expect(await page.locator("#outline").innerText()).toBe(shown);
 });
 
 test("what a press was told stays beside it", async ({ page }) => {

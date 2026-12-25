@@ -16,8 +16,8 @@ import capability.{ User, UserId }
 import context.{ current_user }
 import store.page.{ Cart, clear_cart, increase_in_cart, remove_from_cart }
 
-// Keyed by what the reader types, so the page's document answers its first
-// value alone.
+// Keyed by what the reader types, so a page's document answers its first value
+// alone, but where the page says which it is at.
 user query Said(reader: User<UserId>, word: String) -> String
     freshness     0.seconds
     consistency   read_your_writes
@@ -28,6 +28,20 @@ user query Said(reader: User<UserId>, word: String) -> String
     timeout       2.seconds
 {
     "You said {word}."
+}
+
+type Found = Found { id: String, says: String }
+
+user query Finds(reader: User<UserId>, word: String) -> List<Found>
+    freshness     0.seconds
+    consistency   read_your_writes
+    cache         private
+    key           reader, word
+    concurrency   one_per_key
+    on_key_change supersede
+    timeout       2.seconds
+{
+    [Found { id: "{word}-1", says: "{word}, once" }, Found { id: "{word}-2", says: "{word}, twice" }]
 }
 
 view Tally() !{} {
@@ -44,6 +58,7 @@ user page AgainPage() {
 
     signal word: String = "nothing"
     let said = query Said(current_user(), word)
+    let finds = query Finds(current_user(), word)
 
     signal draft: String = ""
     signal asking: Bool = false
@@ -56,6 +71,11 @@ user page AgainPage() {
             <p id="count" title="{cart.line_count} in it">{cart.line_count}</p>
             <input id="word" type="text" aria-label="A word" bind:value={word} />
             <p id="said">{said}</p>
+            <ul id="finds">
+                {#each finds as found (found.id)}
+                    <li>{found.says} <input class="about" type="text" aria-label="About {found.says}" /></li>
+                {/each}
+            </ul>
             <input id="agreed" type="checkbox" aria-label="Agreed" checked={cart.lines} />
             <textarea id="draft" aria-label="Draft" bind:value={draft}></textarea>
             <p id="echo" title={draft}>{draft}</p>
@@ -96,6 +116,8 @@ user page AgainPage() {
             {#if cart.lines}
                 <details id="more"><summary>More</summary><p id="within">{cart.line_count} to send</p></details>
                 <input id="sent-to" type="text" aria-label="Sent to" />
+                <textarea id="message" aria-label="A message"></textarea>
+                <noscript><p>This page needs its scripts.</p></noscript>
                 <button id="clear" type="button" on:press={resumable() => match clear_cart() {
                     Ok(_) => (),
                     Err(_) => (),

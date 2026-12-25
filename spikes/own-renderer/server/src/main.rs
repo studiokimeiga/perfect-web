@@ -372,6 +372,19 @@ struct Keyed {
     reads: BTreeMap<String, KeyRead>,
 }
 
+impl Keyed {
+    fn at(keys: AtKeys) -> Keyed {
+        let read = |shown| KeyRead {
+            shown,
+            ..KeyRead::default()
+        };
+        let reads = keys.into_iter().map(|(binding, key)| (binding, read(key)));
+        Keyed {
+            reads: reads.collect(),
+        }
+    }
+}
+
 /// **A `keep` read's turn on its binding** (ADR-0152), once the read before
 /// it lets go. In a test's build a read that finds the turn held tells the
 /// test first, if the test asked (`tell_when_a_turn_waits`), and then waits:
@@ -413,11 +426,13 @@ struct KeyRead {
     turn: Arc<Mutex<()>>,
 }
 
+/// Each binding a signal keys, at a key: its signals' values.
+type AtKeys = BTreeMap<String, BTreeMap<String, serde_json::Value>>;
+
 /// **Which key a binding a signal keys is read for** (ADR-0152).
 enum Keys<'a> {
-    /// A new document's: each signal's first value.
-    First,
-    /// What the session's page shows: the key last applied for each binding.
+    /// What the document shows: the key last applied for each binding, or the
+    /// one it was asked for at (ADR-0443), or else each signal's first value.
     Shown,
     /// A read the browser asked for: this binding's new key, the others as
     /// shown.
@@ -6768,7 +6783,6 @@ impl Server {
                             binding: asked,
                             key,
                         } if *asked == binding => key.get(signal).cloned(),
-                        Keys::First => None,
                         Keys::Shown | Keys::Asked { .. } => document.and_then(|d| {
                             self.keyed
                                 .lock()
@@ -7824,12 +7838,26 @@ impl Server {
     /// with what its streams' queries settled to before it was written
     /// (ADR-0148), and the environment it was rendered in, which renders
     /// each streamed region's arm when its query settles.
+    #[cfg(test)]
     fn serve_document_settled(
         &self,
         session: &str,
         page: &str,
         params: &Params,
         settled: &[(u32, Settled)],
+    ) -> Result<(String, u64, serde_json::Value, Env), Unread> {
+        self.serve_document_at(session, page, params, settled, AtKeys::new())
+    }
+
+    /// The same, each binding a signal keys read at its key among `keys`, or
+    /// at its first (ADR-0443).
+    fn serve_document_at(
+        &self,
+        session: &str,
+        page: &str,
+        params: &Params,
+        settled: &[(u32, Settled)],
+        keys: AtKeys,
     ) -> Result<(String, u64, serde_json::Value, Env), Unread> {
         let reader = self.identity.principals().bound_reader(session);
         let principals = self.identity.principals();
@@ -7870,6 +7898,10 @@ impl Server {
                 .lock()
                 .expect("pages")
                 .insert(doc.clone(), page.to_string());
+            self.keyed
+                .lock()
+                .expect("keyed")
+                .insert(doc.clone(), Keyed::at(keys));
             // One binding for the whole render, including retries and the last
             // serialized attempt. Regeneration must never rebind an old document.
             let served = (|| {
@@ -7900,6 +7932,7 @@ impl Server {
                 self.pending.lock().expect("pending").remove(&doc);
                 self.params.lock().expect("params").remove(&doc);
                 self.pages.lock().expect("pages").remove(&doc);
+                self.keyed.lock().expect("keyed").remove(&doc);
             }
             served
         })
@@ -8017,11 +8050,12 @@ impl Server {
             .lock()
             .expect("shown")
             .insert(doc.clone(), Arc::new(shown));
-        // Its keyed reads start with it (ADR-0152).
+        // Its keyed reads start with it (ADR-0152), at the keys it was read at.
         self.keyed
             .lock()
             .expect("keyed")
-            .insert(doc.clone(), Keyed::default());
+            .entry(doc.clone())
+            .or_default();
         // Its cursor is its number, never zero.
         Some((html, doc.1, entries, env))
     }
@@ -8819,9 +8853,10 @@ impl Server {
         // component, and each part reads the binding's value by the steps the
         // compiler planned. The store's menu's items are the `Menu` query's.
         // A new document's keys are its signals' first values, as the
-        // browser holds them when it loads (ADR-0152).
+        // browser holds them when it loads (ADR-0152), or those a page that
+        // is read again is at (ADR-0443).
         let bindings = self
-            .bindings_where(session, Some(doc.1), |_| true, &Keys::First)
+            .bindings_where(session, Some(doc.1), |_| true, &Keys::Shown)
             .map_err(|e| e.of(&format!("`{}`'s queries", template.name)))?;
         let shown = self
             .showing(&page, session, &params, &bindings)
@@ -8880,24 +8915,10 @@ impl Server {
             .flatten()
             .find(|b| b["binding"] == binding)
             .ok_or_else(|| format!("no binding `{binding}`"))?;
-        let signals: std::collections::BTreeSet<String> = b["signals"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|s| s.as_str().map(str::to_string))
-            .collect();
-        if signals.is_empty() {
-            return Err(format!("`{binding}` is keyed by no signal"));
-        }
-        if key
-            .keys()
-            .cloned()
-            .collect::<std::collections::BTreeSet<_>>()
-            != signals
-            || key.values().any(|v| key_val(v).is_none())
-        {
+        if !is_a_key_of(b, key) {
             return Err(format!(
-                "`{binding}`'s key is its signals' values: {signals:?}"
+                "`{binding}`'s key is its signals' values: {}",
+                b["signals"]
             ));
         }
         let doc: Doc = (session.to_string(), document);
@@ -10210,6 +10231,30 @@ fn key_val(v: &serde_json::Value) -> Option<Val> {
         serde_json::Value::Number(n) => n.as_i64().map(Val::S64),
         _ => None,
     }
+}
+
+/// Whether `key` is one of the binding `b`: each of its signals', and it has
+/// some, with a value a key may hold.
+fn is_a_key_of(b: &serde_json::Value, key: &BTreeMap<String, serde_json::Value>) -> bool {
+    let signals = b["signals"].as_array().into_iter().flatten();
+    let signals: std::collections::BTreeSet<&str> = signals.filter_map(|s| s.as_str()).collect();
+    !signals.is_empty()
+        && key.keys().map(String::as_str).eq(signals)
+        && key.values().all(|v| key_val(v).is_some())
+}
+
+/// **The keys a page that is read again is at** (ADR-0443), as its request
+/// says them: those that are a binding's of its plan.
+fn keys_asked(plan: &serde_json::Value, headers: &str) -> AtKeys {
+    let said = payments::header_value(headers, "pw-keys").and_then(percent_decoded);
+    let mut keys: AtKeys = said
+        .and_then(|said| serde_json::from_str(&said).ok())
+        .unwrap_or_default();
+    keys.retain(|binding, key| {
+        let mut bindings = plan["bindings"].as_array().into_iter().flatten();
+        bindings.any(|b| b["binding"] == *binding && is_a_key_of(b, key))
+    });
+    keys
 }
 
 /// **A keyed binding's entry, for one session** (ADR-0152): its version is
@@ -13069,6 +13114,7 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
                     path,
                     params,
                     query,
+                    &headers,
                     request_reader.as_ref().expect("page admission"),
                 ),
                 Ok(params) => serve_page(
@@ -13190,6 +13236,7 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
                 &page,
                 store_params(STORE_ID),
                 query,
+                &headers,
                 request_reader.as_ref().expect("page admission"),
             );
         }
@@ -13227,6 +13274,7 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
                 &page,
                 params,
                 query,
+                &headers,
                 request_reader.as_ref().expect("page admission"),
             )
         }
@@ -13652,6 +13700,7 @@ fn serve_bound(
     page: &str,
     params: Params,
     query: &str,
+    headers: &str,
     reader_identity: &identity::ReaderIdentity,
 ) {
     let principals = server.identity.principals();
@@ -13700,14 +13749,19 @@ fn serve_bound(
                         .as_bytes(),
                     );
                 }
-                Unread::Failed(why) => respond(
-                    stream,
-                    503,
-                    "text/plain; charset=utf-8",
-                    session,
-                    fresh,
-                    format!("`{}` cannot be shown: {why}", template.name).as_bytes(),
-                ),
+                // It says whose, by the mark their page has (ADR-0443): that
+                // page may ask again, as it may not where a proxy says so.
+                Unread::Failed(why) => {
+                    let cookie = fresh.then(|| stream.session_cookie(session));
+                    let mark = server.mark_of(page, session, reader_identity);
+                    write_response(
+                        stream,
+                        503,
+                        "text/plain; charset=utf-8",
+                        &format!("{PRIVATE}{}pw-mark: {mark}\r\n", cookie.unwrap_or_default()),
+                        format!("`{}` cannot be shown: {why}", template.name).as_bytes(),
+                    );
+                }
             }
         };
         // Each stream's query, started before the document is rendered
@@ -13727,11 +13781,16 @@ fn serve_bound(
             // after this moment has an address in it. A registration
             // deferred to the first poll would silently drop every change
             // that raced it.
-            let (rendered, cursor, entries, env) =
-                match server.serve_document_settled(session, page, &params, &settled) {
-                    Ok(served) => served,
-                    Err(why) => return unavailable(stream, why),
-                };
+            let (rendered, cursor, entries, env) = match server.serve_document_at(
+                session,
+                page,
+                &params,
+                &settled,
+                keys_asked(server.plan_of(page), headers),
+            ) {
+                Ok(served) => served,
+                Err(why) => return unavailable(stream, why),
+            };
             // Its page's speculation, by its own manifest (ADR-0191).
             let speculation = server.speculations.get(page).and_then(|m| {
                 let module = m["module"].as_str()?;
