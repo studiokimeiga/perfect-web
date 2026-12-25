@@ -17,13 +17,14 @@
 //! TLS is its proxy's, on the same machine: this server listens on the
 //! loopback alone.
 
+use std::ffi::OsString;
 use std::path::Path;
 use std::sync::OnceLock;
 
 use pw_host::ComponentContract;
 
 use crate::Server;
-use crate::identity::{Deployment, Identity, SessionKeys, SessionLifetimes};
+use crate::identity::{Deployment, Identity, NO_SIGN_IN, SessionKeys, SessionLifetimes};
 
 /// What a deployment's environment says by a name: none where it is unset or
 /// empty.
@@ -52,7 +53,7 @@ const SCHEDULES: &str = "pw:host/schedules";
 /// **What a build says its program needs**, read before anything is opened.
 pub(crate) struct Program {
     contracts: Vec<ComponentContract>,
-    takes_uploads: bool,
+    uploads: Vec<crate::uploads::Declared>,
     is_packaged: bool,
 }
 
@@ -65,7 +66,7 @@ impl Program {
         Ok(Program {
             contracts: ComponentContract::from_json(&text)
                 .map_err(|e| format!("contracts.json: {e}"))?,
-            takes_uploads: crate::tables::declared_uploads(build)?.is_some(),
+            uploads: crate::uploads::declared_by(build)?,
             is_packaged: crate::delivery_says(dist, "versioned"),
         })
     }
@@ -91,6 +92,18 @@ impl Program {
             None
         }
     }
+}
+
+/// **The settings among `stated` that are no text**, which every reader of one
+/// takes for one that is not there: refused, so that none is passed over.
+pub(crate) fn not_text(stated: impl Iterator<Item = (OsString, OsString)>) -> Vec<String> {
+    let is_a_setting = |name: &str| name.starts_with("PW_") || name.starts_with("KIOKUN_");
+    stated
+        .filter(|(_, value)| value.to_str().is_none())
+        .filter_map(|(name, _)| name.into_string().ok())
+        .filter(|name| is_a_setting(name))
+        .map(|name| format!("{name} is no text"))
+        .collect()
 }
 
 /// **What a production deployment of the build in `build` is refused for**,
@@ -180,9 +193,10 @@ fn is_on_this_machine(url: &str) -> bool {
         #[cfg(unix)]
         Host::Unix(_) => true,
     };
-    !config.get_hosts().is_empty()
-        && config.get_hosts().iter().all(is_here)
-        && config.get_hostaddrs().iter().all(|a| a.is_loopback())
+    let (names, addresses) = (config.get_hosts(), config.get_hostaddrs());
+    (!names.is_empty() || !addresses.is_empty())
+        && names.iter().all(is_here)
+        && addresses.iter().all(|address| address.is_loopback())
 }
 
 /// Why a program that keeps something is refused without its place.
@@ -198,7 +212,7 @@ fn refused_of(program: &Program, said: Said<'_>) -> Vec<String> {
     // Each a directory that is there: one made where a disk was not mounted
     // would be lost with it.
     let places = [
-        (program.takes_uploads, "PW_BLOB_DIR", LOST),
+        (!program.uploads.is_empty(), "PW_BLOB_DIR", LOST),
         (
             is_kiokun,
             "KIOKUN_DATA",
@@ -223,6 +237,14 @@ fn refused_of(program: &Program, said: Said<'_>) -> Vec<String> {
             }
             Some(_) => {}
         }
+    }
+    refused.extend(crate::uploads::lowered_as_said(program.uploads.clone(), said).err());
+    if !program.uploads.is_empty() && said("PW_IDENTITY").as_deref() == Some(NO_SIGN_IN) {
+        refused.push(
+            "it takes uploads, which only a reader who is signed in may send, and PW_IDENTITY is \
+             `none`"
+                .to_string(),
+        );
     }
     if is_kiokun && program.database().is_none() && program.imports(SCHEDULES) {
         refused.push("it schedules runs, and the dictionary's data keeps none".to_string());
@@ -359,12 +381,16 @@ pub(crate) fn say(line: &str) {
     eprintln!("pw dev server: {line}");
 }
 
-/// How the database failed, where `why` is a failure of it as `feed_pg::pg`
-/// writes one: by the class of its SQLSTATE, or that it did not answer.
+/// How the database failed, where `why` is a failure of it: by the class of
+/// its SQLSTATE, or that it did not answer. A reader may write what one looks
+/// like, so it is one only where a database has failed so
+/// ([`pw_table_postgres::failed_lately`]).
 fn the_databases(why: &str) -> Option<&'static str> {
-    let (_, said) = why.split_once("PostgreSQL")?;
-    let class = said.strip_prefix(' ').and_then(|code| code.get(..2));
-    Some(match class {
+    let code = why.split("PostgreSQL").skip(1).find_map(|said| {
+        let code = said.split(':').next()?.trim_start();
+        pw_table_postgres::failed_lately(code).then_some(code)
+    })?;
+    Some(match code.get(..2) {
         None => "the database was not reached",
         Some("08") => "the database's connection was lost",
         Some("22" | "23") => "the database refused a value",

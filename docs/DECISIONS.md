@@ -3531,7 +3531,9 @@ the development server's: a page at `/{slug}` is not at `/metrics`.
 - What failed is logged, and the words of why are not: they may be a reader's.
 - It names what it sends with a key made from the one that signs its sessions.
 - `PW_IDENTITY=none` is a deployment with no sign-in, and no session its database
-  still keeps is anyone's.
+  still keeps is anyone's. It takes no uploads.
+- A development server is refused at a public origin, whoever may sign in: that
+  is what a forgotten `PW_DEPLOYMENT` would have started.
 - PW7001 refuses a page or an upload at a route the server answers itself.
 - It will run on one small server with PostgreSQL on it and Cloudflare in front,
   first at a preview address. Nothing is rented or moved without the owner's

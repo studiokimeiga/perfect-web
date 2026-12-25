@@ -1017,6 +1017,8 @@ fn a_deployment_states_how_long_its_sessions_live() {
         (Some("an hour"), None, "PW_SESSION_IDLE"),
         (None, Some("0"), "PW_SESSION_LIFETIME"),
         (None, Some("-1"), "PW_SESSION_LIFETIME"),
+        (None, Some("3153600001"), "PW_SESSION_LIFETIME"),
+        (Some("18446744073709551615"), None, "PW_SESSION_IDLE"),
     ] {
         let refused = SessionLifetimes::stated(idle, lifetime).expect_err("refused");
         assert!(refused.contains(named), "{refused}");
