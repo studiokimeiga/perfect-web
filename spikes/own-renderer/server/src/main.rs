@@ -10697,8 +10697,13 @@ fn main() {
     // deployment's (the integrator's ruling 4 of 2026-10-20), honored only
     // for a development deployment on this machine and refused at start for
     // any other; the connection's own search path otherwise, as before.
+    // What it signs its sessions with is asked for first of all, before any
+    // database is opened.
     let feed_schema = identity::Deployment::from_env(port)
-        .and_then(|d| hosts::test_schema(std::env::var("PW_FEED_SCHEMA").ok().as_deref(), &d))
+        .and_then(|d| {
+            d.cookies()?;
+            hosts::test_schema(std::env::var("PW_FEED_SCHEMA").ok().as_deref(), &d)
+        })
         .unwrap_or_else(|e| {
             eprintln!("pw dev server: {e}");
             std::process::exit(1);
@@ -11488,6 +11493,11 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
     };
     let cookies = server.identity.cookies();
     let (session, fresh) = session_of(&headers, cookies);
+    // A page names its session where it is new, and where another key than
+    // the deployment's now signed it. A page alone: its head is written at
+    // once, where an answer held long could put this cookie back over the
+    // one a sign-in has given since.
+    let named_again = || fresh || identity::signs_again(&headers, cookies);
     stream.answering_with(cookies);
     stream.answering_for(&session);
     // Kept for the next request where HTTP/1.1 keeps it, the request did not
@@ -13000,7 +13010,7 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
                 server,
                 &mut stream,
                 &session,
-                fresh,
+                named_again(),
                 &page,
                 store_params(STORE_ID),
                 query,
@@ -13037,7 +13047,7 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
                 server,
                 &mut stream,
                 &session,
-                fresh,
+                named_again(),
                 &page,
                 params,
                 query,
@@ -13050,7 +13060,7 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
                 server,
                 &mut stream,
                 &session,
-                fresh,
+                named_again(),
                 &page,
                 params,
                 request_reader.as_ref().expect("page admission"),
@@ -23956,6 +23966,7 @@ public query Store(",
         let at = |development: bool| identity::Deployment {
             development,
             origin: "https://store.example".to_string(),
+            session_keys: None,
         };
         assert_eq!(
             canonical_origin(&s, &at(false), true).as_deref(),

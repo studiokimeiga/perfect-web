@@ -764,11 +764,15 @@ awaited in order. What remains:
   that is not a key (a record, a list) checks, and is refused when the
   command runs. `invalidates Cart(_)` is every entry (ADR-0256); `_` in
   a `depends_on` key is a name, and resolves to nothing.
-- **Accounts are a development provider's, and sessions are in memory**
+- **Accounts are a development provider's, and so are lost with its process**
   (ADR-0258). No production provider adapter: no OIDC discovery, no JWKS, no
   ID token signature verification; `identity::Provider` is the seam. One
   issuer; no account linking, email, recovery or sign-in rate limits.
-  Sessions do not outlive the process, expire, or get listed and revoked. A
+  Hosts sharing a database must be given the same `PW_SESSION_KEYS`: with
+  different ones each refuses the other's sessions, and nothing says so.
+  Signed-in sessions are kept, and end, only where a layer is on PostgreSQL
+  (ADR-0369), in memory otherwise; nowhere are they listed for their reader
+  to end. A
   stale tab's command refused with 403 shows the runtime's generic failure.
   The program reads who its reader is through a data layer op: since
   ADR-0263 `context.current_user()` is the host's operation,
@@ -1075,6 +1079,10 @@ awaited in order. What remains:
   removed nodes and its version held. A change to the list itself, which
   reads the document, is refused and the page read again. (A patch alone that
   addresses nothing was ignored until 2026-12-24.)
+- **A page that waits to be read again does not say so** (ADR-0444). Where a
+  reload did not help, the next waits, up to a minute. Until then a change the
+  page could not apply may be shown in part, and nothing more comes from a host
+  that has forgotten it.
 - **A member read is computed for a page in two places only** (ADR-0169):
   text at the top of a page, from a query's value (ADR-0125), and a row of a
   loop over a query's list, from its item. Anywhere else it is a build

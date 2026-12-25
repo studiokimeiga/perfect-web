@@ -67,7 +67,8 @@ build` on copies of the feed.
 
 1. **A user's id is the platform's `capability.UserId`**, throughout the
    feed (the integrator's answer to Q1). One issuer and one `sub` per
-   deployment (ADR-0258) is one id type, and the label of a handle over it
+   deployment (ADR-0258; an account's id is made of both since 2026-12-24) is
+   one id type, and the label of a handle over it
    is the one `private` already gives.
 2. **A program may construct a `UserId`.** An id names someone and grants
    nothing; a handle grants. `UserId("you")` stays, now of the platform's

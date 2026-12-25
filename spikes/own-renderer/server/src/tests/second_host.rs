@@ -551,7 +551,10 @@ fn a_sign_in_begun_on_one_host_completes_on_another_and_holds_on_both() {
         assert!(answer.contains("\"committed\":true"), "{answer}");
     }
     assert_eq!(
-        db.count("SELECT count(*) FROM posts WHERE author = 'ada'"),
+        db.count(&format!(
+            "SELECT count(*) FROM posts WHERE author = '{}'",
+            super::sign_in::id_at_provider("ada")
+        )),
         2,
         "both ada's"
     );
@@ -1132,7 +1135,10 @@ fn signing_in_rotates_the_session_on_every_host() {
     }
     assert!(posts(&b, &grace, "i-6", "Grace on B"));
     assert_eq!(
-        db.count("SELECT count(*) FROM posts WHERE author = 'grace'"),
+        db.count(&format!(
+            "SELECT count(*) FROM posts WHERE author = '{}'",
+            super::sign_in::id_at_provider("grace")
+        )),
         1,
         "grace's post"
     );
@@ -1156,10 +1162,12 @@ fn the_feeds_schema_is_a_tests_setting() {
         Deployment {
             development: false,
             origin: "http://127.0.0.1:3143".to_string(),
+            session_keys: None,
         },
         Deployment {
             development: true,
             origin: "https://feed.example.com".to_string(),
+            session_keys: None,
         },
     ] {
         let refused = crate::hosts::test_schema(Some("pw_e2e"), &deployment).expect_err("refused");

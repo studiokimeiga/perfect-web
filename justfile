@@ -3834,6 +3834,23 @@ e14-patch-set:
      } > docs/evidence/E14/patch-set.txt
     @grep -E "^test result|passed|mutants killed|^---- |panicked at" docs/evidence/E14/patch-set.txt
 
+# ADR-0444: a page read again to recover, and told to again at once, waits.
+# The browser's spec in three engines, and the mutation controls, against one
+# staged build.
+e14-reload-paced:
+    @BUILD_ONLY=1 bash spikes/own-renderer/run.sh > /dev/null
+    @cargo build --quiet --locked -p pw-dev-server
+    @{ echo "ADR-0444 - a page read again to recover, and told to again at once, waits"; echo; \
+       echo "produced by: just e14-reload-paced"; \
+       echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' ':(exclude)spikes/own-renderer/store-ir.json' || echo ' + uncommitted changes')"; \
+       echo "playwright: $(cd spikes/own-renderer && pnpm exec playwright --version)"; echo; \
+       echo "== the browser (e2e/reload-paced.spec.mjs), three engines"; echo; \
+       bash scripts/run_suite.sh -- pnpm exec playwright test e2e/reload-paced.spec.mjs --reporter=line; \
+       echo; echo "== mutation controls (scripts/reload_paced_mutations.py)"; echo; \
+       python3 scripts/reload_paced_mutations.py; \
+     } > docs/evidence/E14/reload-paced.txt
+    @grep -E "passed|mutants killed" docs/evidence/E14/reload-paced.txt
+
 # ADR-0144: a view's own signals, and a signal a page provides. The
 # compiler's tests, the browser's spec in three engines, and the mutation
 # controls, compiler and browser, against one staged build.

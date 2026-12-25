@@ -35,6 +35,12 @@ type Forgery = (fn(&mut Claims), &'static str);
 
 const ISSUER: &str = "https://id.example.test";
 const CLIENT: &str = "feed-client";
+
+/// The id the host gives whoever is `sub` at this provider.
+pub(super) fn id_at_provider(sub: &str) -> String {
+    crate::identity::provider_user(ISSUER, sub)
+}
+
 pub(super) const REDIRECT: &str = "http://127.0.0.1/sign-in/callback";
 
 impl TestProvider {
@@ -282,7 +288,7 @@ fn a_sign_in_rotates_the_session_and_the_old_one_is_no_one() {
             principal.name.as_str(),
             principal.issuer.as_str()
         ),
-        ("ada", "Ada Lovelace", ISSUER)
+        (id_at_provider("ada").as_str(), "Ada Lovelace", ISSUER)
     );
     // The callback is single use: the same answer again completes nothing.
     let again = get(
@@ -379,7 +385,9 @@ fn host_cookie(line: &str) {
 fn a_secure_deployment_signs_in_through_host_cookies_alone() {
     let provider = Arc::new(TestProvider::default());
     let s = feed_with(provider.clone());
-    s.identity.use_cookies(crate::identity::Cookies::of(true));
+    s.identity.use_cookies(crate::identity::Cookies::signed(
+        crate::identity::SessionKeys::made(),
+    ));
     let first = exchanged(&s, "GET / HTTP/1.1\r\nHost: t\r\n\r\n");
     let (came_with, line) = set_cookie(&first, "__Host-pw-session").expect("a fresh session");
     host_cookie(&line);
@@ -418,6 +426,127 @@ fn a_secure_deployment_signs_in_through_host_cookies_alone() {
     );
     let (_, line) = set_cookie(&out, "__Host-pw-session").expect("a new session at sign-out");
     host_cookie(&line);
+}
+
+/// **An account is no guest, whatever its provider calls it** (ADR-0258,
+/// amended 2026-12-24): a provider whose subject is written as a guest's id,
+/// or as a user the program made up, signs in as neither.
+#[test]
+fn an_account_is_no_guest_whatever_its_provider_calls_it() {
+    let guest = crate::identity::guest_user("s-victim");
+    for sub in [guest.as_str(), "u-ada"] {
+        let provider = Arc::new(TestProvider::default());
+        let s = feed_with(provider.clone());
+        let session = signed_in(&s, &provider, "s-came", sub);
+        let principal = s.identity.principals().of(&session).expect("signed in");
+        assert_ne!(principal.user, sub);
+        // Control: the same account is the same user in another session.
+        let again = signed_in(&s, &provider, "s-again", sub);
+        let same = s.identity.principals().of(&again).expect("signed in");
+        assert_eq!(principal.user, same.user);
+    }
+}
+
+/// **What a provider calls an account is not shown to other readers**: one
+/// it gives no name is shown by its id here.
+#[test]
+fn an_account_with_no_name_is_not_shown_by_its_providers_sub() {
+    let user = id_at_provider("104532");
+    let shown = &user[2..12];
+    for (none, forge) in [
+        (
+            "no name",
+            (|claims| {
+                claims.preferred_username = None;
+                claims.name = None;
+            }) as fn(&mut Claims),
+        ),
+        ("a blank one", |claims| {
+            claims.preferred_username = Some(String::new());
+            claims.name = Some(" ".into());
+        }),
+    ] {
+        let provider = Arc::new(TestProvider::default());
+        *provider.forge.lock().expect("forge") = Some(forge);
+        let s = feed_with(provider.clone());
+        let session = signed_in(&s, &provider, "s-came", "104532");
+        let principal = s.identity.principals().of(&session).expect("signed in");
+        assert_eq!(principal.handle, format!("@{shown}"), "{none}");
+        assert_eq!(principal.name, shown, "{none}");
+    }
+    // And the feed shows one whose names it was never given the same, as no
+    // guest; a guest as one.
+    let feeds = |id: &str| match crate::feed::user_record(id, None) {
+        Val::Record(fields) => fields.into_iter().map(|(_, v)| v).collect::<Vec<_>>(),
+        other => panic!("a user is a record: {other:?}"),
+    };
+    let text = |s: &str| Val::String(s.into());
+    assert_eq!(
+        feeds(&user),
+        [text(&user), text(&format!("@{shown}")), text(shown)]
+    );
+    let guest = crate::identity::guest_user("s-guest");
+    assert_eq!(feeds(&guest)[2], text(&format!("Guest {}", &guest[2..12])));
+}
+
+/// **A session id someone else chose is no one's** (ADR-0258, amended
+/// 2026-12-24): where cookies are `Secure`, a request naming an id this
+/// deployment did not sign is a first visit, given a session of its own. A
+/// guest who arrived with a chosen one would otherwise read and write rows
+/// that whoever chose it could open.
+#[test]
+fn a_session_the_deployment_did_not_sign_is_a_first_visit() {
+    let provider = Arc::new(TestProvider::default());
+    let s = feed_with(provider.clone());
+    s.identity.use_cookies(crate::identity::Cookies::signed(
+        crate::identity::SessionKeys::made(),
+    ));
+    // An id alone, one as this host makes them, and one with a signature
+    // of the right length that is no one's.
+    let forged = format!("s-chosen.{}", "A".repeat(43));
+    for chosen in ["s-chosen", "s-00000000000000000000000000000000", &forged] {
+        let answer = get(&s, "/", &format!("__Host-pw-session={chosen}"));
+        let (given, line) = set_cookie(&answer, "__Host-pw-session").expect("a session of its own");
+        host_cookie(&line);
+        let id = chosen.split('.').next().expect("an id");
+        assert!(!given.contains(id), "{given}");
+        // Control: the one it was given is kept, and not given again.
+        let again = get(&s, "/", &format!("__Host-pw-session={given}"));
+        assert!(set_cookie(&again, "__Host-pw-session").is_none(), "{again}");
+    }
+}
+
+/// **A guest is the same guest after the key is changed** (ADR-0258, amended
+/// 2026-12-24): the page they open next signs their session with the new one,
+/// so that the old one can be let go. Nothing else does: an answer that is
+/// held long would put a cookie back over a newer one.
+#[test]
+fn a_key_is_changed_without_a_guest_becoming_another() {
+    use crate::identity::{Cookies, SessionKeys, token};
+    const COOKIE: &str = "__Host-pw-session";
+    let (old, new) = (token(), token());
+    let keys = |keys: &str| Cookies::signed(SessionKeys::read(keys).expect("keys"));
+    let s = feed_with(Arc::new(TestProvider::default()));
+    s.identity.use_cookies(keys(&old));
+    let (guest, _) = set_cookie(&get(&s, "/", ""), COOKIE).expect("a first visit's");
+    let asked = |path: &str, cookie: &str| {
+        set_cookie(&get(&s, path, &format!("{COOKIE}={cookie}")), COOKIE)
+    };
+    assert_eq!(asked("/", &guest), None, "signed with the key already");
+
+    s.identity.use_cookies(keys(&format!("{new},{old}")));
+    assert_eq!(asked("/bench/clock", &guest), None, "no page");
+    let (again, line) = asked("/", &guest).expect("signed again");
+    host_cookie(&line);
+    let id = |cookie: &str| cookie.split('.').next().map(str::to_string);
+    assert_ne!(again, guest);
+    assert_eq!(id(&again), id(&guest), "the same session");
+    assert_eq!(asked("/", &again), None, "once");
+
+    s.identity.use_cookies(keys(&new));
+    assert_eq!(asked("/", &again), None, "the same guest still");
+    let (stranger, _) = asked("/", &guest).expect("the old key is let go");
+    assert_ne!(id(&stranger), id(&guest));
 }
 
 /// **An ID token is held to what was sent** (Core §3.1.3.7): its issuer
@@ -1265,7 +1394,7 @@ mod on_postgres {
             "SELECT p.author, u.handle, u.name FROM posts p JOIN users u ON u.id = p.author \
              WHERE p.text = 'On the database'",
         );
-        assert_eq!(row, ["ada", "@ada", "Name of ada"]);
+        assert_eq!(row, [id_at_provider("ada").as_str(), "@ada", "Name of ada"]);
         let theirs = home(&s, "s-reader");
         let row = theirs
             .split("<li")
@@ -1398,6 +1527,7 @@ fn the_development_provider_signs_up_and_in_through_the_flow() {
         .dev_accounts(&crate::identity::Deployment {
             development: true,
             origin: "http://127.0.0.1".to_string(),
+            session_keys: None,
         })
         .expect("started");
     // Through the provider and back, from `came_with`, with the form's

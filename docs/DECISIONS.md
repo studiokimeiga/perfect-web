@@ -2165,6 +2165,11 @@ deployment's (track `identity`, W1; merged by the integrator).
   cookie of the session's name, nothing else of the request's (a `Referer`
   had chosen it); and where cookies are `Secure`, the session's and the
   sign-in's cookies are `__Host-` cookies at `Path=/`.
+- Amended 2026-12-24: where cookies are `Secure`, a session id is one the
+  deployment signed (`PW_SESSION_KEYS`), any other is a first visit, and a
+  deployment others can reach does not start without a key.
+- Amended 2026-12-24: an account's user id is a digest of its provider's
+  issuer and its `sub`, never a guest's and never the `sub` itself.
 [ADR-0259](DECISIONS/ADR-0259-a-map-or-set-from-outside-is-sorted-on-arrival.md):
 a map or set from outside is sorted on arrival (ruling 0057-c).
 - A query's map or set, or a host's answer, given out of order is sorted
@@ -3501,3 +3506,13 @@ Protected feed and store data use the declared-table gate, accepted in part, the
 - Proposed amendment 2026-12-22 (L7 G2) applies initial rows once per
   database. Startup commits a trusted insert fixture and its completion
   record together under the memory writer turn or a PostgreSQL row lock.
+
+**2026-12-24 — a page read again in vain.**
+
+[ADR-0444](DECISIONS/ADR-0444-a-page-read-again-in-vain-waits.md):
+A page read again to recover, and told to again within ten seconds, waits:
+about a second, then twice the last, to a minute, half of it by chance. The
+first is still made at once. A host that answered every document with `reload`
+had been asked for 438 in three seconds by one page.
+- How many have been is in the page's history entry. A page that waits hears
+  its host still, lets a press be answered first, and can be left.

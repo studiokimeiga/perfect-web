@@ -4859,6 +4859,58 @@ function refusedPress(part, el, verdict, e) {
   reloading = true;
   location.reload();
 }
+
+/**
+ * **This page read again, as it cannot go on** (ADR-0444): at once, unless
+ * the document before it was read again the same way less than ten seconds
+ * ago. A reload has then not helped, and each after it waits twice as long as
+ * the last, to a minute: half of it always, and half by chance, so that the
+ * pages of a host that fails do not all come back together.
+ */
+function recover() {
+  if (reloading) return;
+  reloading = true;
+  const times = timesInVain();
+  if (times === 0) recoverNow(times);
+  else setTimeout(recoverNow, (Math.min(60_000, 500 * 2 ** times) * (1 + Math.random())) / 2, times);
+}
+
+/** How many reloads before this page's did not help, one after another: the
+ * history entry's to hold, as the reload is of its page. */
+function timesInVain() {
+  const [at, before] = history.state?.again ?? [0, 0];
+  // An hour from now is as long as an hour ago: a clock was set back.
+  return Math.abs(Date.now() - at) < 10_000 ? before + 1 : 0;
+}
+
+/** This page read again now, and that it was, kept for the next. */
+async function recoverNow(times) {
+  const leaves = await pressesEnded();
+  if (life.signal.aborted) return;
+  if (leaves) {
+    setTimeout(recoverNow, 1000, times);
+    return;
+  }
+  try {
+    history.replaceState({ ...history.state, again: [Date.now(), times] }, "");
+  } catch {
+    // It is read again all the same, and counts from none.
+  }
+  location.reload();
+}
+
+/** Each press made, and each made meanwhile, has its answer, which its reader
+ * waits for. Whether the next page is on its way then, which ends this one,
+ * or is stopped. */
+async function pressesEnded() {
+  while (pressing.size > 0) await Promise.allSettled([...pressing]);
+  return navigating || window.__pwUnloading;
+}
+
+/** Whether the host said, in what it last answered, to read this page again:
+ * it has nothing more for this document. */
+let toldToReload = false;
+
 /** When the latest press's handler started (ADR-0152): the next press's
  * starts after it, so presses run in the order they were made. */
 let lastPressStarted = Promise.resolve();
@@ -5710,15 +5762,14 @@ function applyFrame(frame) {
                 : applyList(key, target.part, op);
         if (!applied) {
           // The document is not what the server derived the change from, and
-          // every later change would be derived from it too. Never "try
-          // anyway": the version is not held, and a fresh document comes with
-          // a fresh queue, as a `reload` recovery does.
+          // every later change would be derived from it too. The rest of
+          // this one is not tried and its version is not held: a fresh
+          // document comes with a fresh queue, as a `reload` recovery does.
+          // Where that waits (ADR-0444), the page is this one until then,
+          // what was applied of the change with it.
           REPORT: window.__pw.refused = (window.__pw.refused ?? 0) + 1;
           REPORT: log.push(`refused ${op.op} on ${key}: the document disagrees; reloading`);
-          if (!reloading) {
-            reloading = true;
-            showAgain();
-          }
+          recover();
           return;
         }
         // A block a speculation renders too (ADR-0172): what the server
@@ -5756,12 +5807,11 @@ function applyFrame(frame) {
       // A reload is the one recovery the page performs by itself. The server
       // sends it when it can no longer say what this document missed: the
       // subscriber fell too far behind, or was forgotten while idle (E10 gate
-      // item 3). Applying later frames to this document would be exactly
-      // "try anyway"; a fresh document comes with a fresh queue. Once, so a
+      // item 3). A fresh document comes with a fresh queue. Once, so a
       // second reload frame in the same batch does not queue a second one.
-      if (frame.recovery?.recovery === "reload" && !reloading) {
-        reloading = true;
-        showAgain();
+      if (frame.recovery?.recovery === "reload") {
+        toldToReload = true;
+        recover();
       }
       return;
 
@@ -5930,7 +5980,12 @@ function askToHoldLong() {
     .catch(() => {});
 }
 
+/** Which subscription is this page's: one it asked for since, as it was shown
+ * again, ends the one before, which may be in a pause. */
+let subscription = 0;
+
 async function subscribe() {
+  const mine = ++subscription;
   askToHoldLong();
   let transport = chosenTransport();
   const pinned = new URLSearchParams(location.search).has("transport");
@@ -5938,8 +5993,12 @@ async function subscribe() {
   let failures = 0;
   for (;;) {
     try {
+      toldToReload = false;
       if (transport === "stream") await streamOnce();
       else await pollOnce();
+      // The page is here until it is read again (ADR-0444), and asks a host
+      // that has nothing for it as it does one that fails: less and less.
+      if (toldToReload) throw new Error("told to read the page again");
       failures = 0;
     } catch {
       if (leaving || life.signal.aborted) return;
@@ -5956,7 +6015,7 @@ async function subscribe() {
       REPORT: window.__pw.reconnects = (window.__pw.reconnects ?? 0) + 1;
       REPORT: log.push(`subscription failed; asking again in ${pause} ms`);
       await new Promise((resolve) => setTimeout(resolve, pause));
-      if (leaving || life.signal.aborted) return;
+      if (leaving || life.signal.aborted || mine !== subscription) return;
     }
   }
 }

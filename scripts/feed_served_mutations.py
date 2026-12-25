@@ -108,8 +108,8 @@ MUTANTS = [
     (
         "a guest is You to every reader",
         FEED,
-        '        (format!("@{session}"), format!("Guest {session}"))\n',
-        '        let _ = session;\n        ("@you".to_string(), "You".to_string())\n',
+        "        (format!(\"@{shown}\"), name)\n",
+        "        let _ = name;\n        (format!(\"@{shown}\"), \"You\".to_string())\n",
     ),
 ]
 

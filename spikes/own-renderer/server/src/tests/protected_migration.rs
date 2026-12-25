@@ -465,6 +465,11 @@ fn built_join(join: &str) -> (tempfile::TempDir, std::path::PathBuf) {
     )
 }
 
+/// The user the provider's `target` signs in as.
+fn target() -> String {
+    super::sign_in::id_at_provider("target")
+}
+
 fn quantity(server: &Server, session: &str, user: &str) -> i64 {
     let principals = server.identity.principals();
     let reader = principals.admit(session).asserted("query reader admitted");
@@ -498,19 +503,19 @@ fn keep_quantity(server: &Server, session: &str, quantity: i64) {
 fn identity_join_contract(server: &Server, provider: &super::sign_in::TestProvider) -> String {
     server
         .identity
-        .signed_in_for_test("target-seed", "target", "Target");
+        .signed_in_for_test("target-seed", &target(), "Target");
     server.identity.signed_in_for_test("bob-seed", "bob", "Bob");
     keep_quantity(server, "target-seed", 4);
     keep_quantity(server, "bob-seed", 11);
     keep_quantity(server, "joining-guest", 3);
     let session = super::sign_in::signed_in(server, provider, "joining-guest", "target");
     assert_eq!(
-        quantity(server, &session, "target"),
+        quantity(server, &session, &target()),
         7,
         "compiled lifecycle merged guest and target"
     );
     assert_eq!(
-        quantity(server, "target-seed", "target"),
+        quantity(server, "target-seed", &target()),
         7,
         "shared target account"
     );
@@ -560,13 +565,13 @@ fn a_verified_identity_transition_merges_owned_rows_on_postgresql() {
         .identity
         .use_provider(provider.clone(), super::sign_in::REDIRECT);
     identity_join_contract(&server, &provider);
-    assert_eq!(schema.texts("SELECT convert_from(owner,'UTF8') || ':' || quantity::text FROM \"JoinCarts\" ORDER BY owner"), ["bob:11", "target:7"]);
+    assert_eq!(schema.texts("SELECT convert_from(owner,'UTF8') || ':' || quantity::text FROM \"JoinCarts\" ORDER BY owner"), [format!("{}:7", target()), "bob:11".to_string()]);
     assert_eq!(
         schema.count("pw_interactions"),
         "1",
         "the lifecycle's record"
     );
-    let xmins = schema.texts("SELECT xmin::text FROM \"JoinCarts\" WHERE convert_from(owner,'UTF8')='target' UNION ALL SELECT xmin::text FROM pw_interactions UNION ALL SELECT xmin::text FROM (SELECT xmin FROM pw_outbox ORDER BY id DESC LIMIT 1) last");
+    let xmins = schema.texts(&format!("SELECT xmin::text FROM \"JoinCarts\" WHERE convert_from(owner,'UTF8')='{}' UNION ALL SELECT xmin::text FROM pw_interactions UNION ALL SELECT xmin::text FROM (SELECT xmin FROM pw_outbox ORDER BY id DESC LIMIT 1) last", target()));
     assert_eq!(xmins.len(), 3, "{xmins:?}");
     assert!(
         xmins.iter().all(|xmin| xmin == &xmins[0]),
@@ -577,7 +582,7 @@ fn a_verified_identity_transition_merges_owned_rows_on_postgresql() {
     reopened
         .identity
         .use_provider(provider, super::sign_in::REDIRECT);
-    assert_eq!(quantity(&reopened, "target-seed", "target"), 7);
+    assert_eq!(quantity(&reopened, "target-seed", &target()), 7);
     assert_eq!(
         quantity(
             &reopened,
@@ -621,7 +626,7 @@ impl identity::Provider for ExchangeProvider {
 fn seed_join(server: &Server) {
     server
         .identity
-        .signed_in_for_test("target-seed", "target", "Target");
+        .signed_in_for_test("target-seed", &target(), "Target");
     keep_quantity(server, "target-seed", 4);
     keep_quantity(server, "joining-guest", 3);
 }
@@ -667,7 +672,7 @@ fn exchange_race(server: Arc<Server>, initial_account: bool) {
         "the session's identity changed during the exchange"
     );
     assert_eq!(
-        quantity(&server, &session, "target"),
+        quantity(&server, &session, &target()),
         if initial_account { 4 } else { 7 },
         "eligibility is frozen before exchange"
     );
@@ -728,7 +733,7 @@ fn a_failed_join_keeps_both_partitions(
 ) -> String {
     let session = super::sign_in::signed_in(server, provider, "joining-guest", "target");
     assert_eq!(
-        quantity(server, &session, "target"),
+        quantity(server, &session, &target()),
         4,
         "target unchanged on failed lifecycle"
     );
@@ -881,7 +886,7 @@ fn a_lifecycle_that_met_the_accounts_own_write_runs_again_on_postgresql() {
         "the account's own write committed inside the lifecycle's transaction"
     );
     assert_eq!(
-        quantity(&server, &session, "target"),
+        quantity(&server, &session, &target()),
         13,
         "the guest's 3 joined the account's 10, its own last write"
     );
@@ -1092,10 +1097,10 @@ fn an_identity_lifecycle_keeps_the_exact_new_session_epoch_fence() {
         // Replace only the callback's newly opened target generation; the
         // already open target-seed session remains a valid neighbor.
         let seed = identity::hex(&identity::kept_hash("target-seed"));
-        changing.sql(&format!("UPDATE pw_sessions SET epoch=decode(repeat('ab',16),'hex') WHERE user_id='target' AND hash <> decode('{seed}','hex')")).asserted("new epoch replaced");
+        changing.sql(&format!("UPDATE pw_sessions SET epoch=decode(repeat('ab',16),'hex') WHERE user_id='{}' AND hash <> decode('{seed}','hex')", target())).asserted("new epoch replaced");
     }));
     let session = super::sign_in::signed_in(&server, &provider, "joining-guest", "target");
-    assert_eq!(quantity(&server, "target-seed", "target"), 4);
+    assert_eq!(quantity(&server, "target-seed", &target()), 4);
     assert_eq!(
         quantity(
             &server,
@@ -1161,7 +1166,7 @@ fn active_receipt_replay_contract(server: &Server) {
             let query = server.answer(
                 "protected.join.HasPrevious",
                 session,
-                &[Val::String("target".into())],
+                &[Val::String(target())],
             );
             let same = server.identity_answer(component, session);
             server.identity.signed_out_for_test(session);
@@ -1196,7 +1201,7 @@ fn active_receipt_replay_contract(server: &Server) {
     );
     assert!(no_rows, "receipt replay ran no row operations: {detail}");
     assert_eq!(
-        quantity(server, "target-seed", "target"),
+        quantity(server, "target-seed", &target()),
         7,
         "one merge only"
     );
@@ -1272,7 +1277,7 @@ fn a_compiled_join_reaches_only_the_targets_private_page_on_another_generic_host
         .use_provider(provider.clone(), super::sign_in::REDIRECT);
     seed_join(&a);
     a.identity
-        .signed_in_for_test("target-other", "target", "Target");
+        .signed_in_for_test("target-other", &target(), "Target");
     a.identity.signed_in_for_test("bob-other", "bob", "Bob");
     keep_quantity(&a, "bob-other", 11);
     for session in ["target-other", "bob-other"] {
@@ -1373,7 +1378,7 @@ fn revoked_after_lifecycle_commit(server: &Server) -> String {
         receipt,
         "the successful transaction remains committed: {detail}"
     );
-    assert_eq!(quantity(server, "target-seed", "target"), 7);
+    assert_eq!(quantity(server, "target-seed", &target()), 7);
     assert_eq!(
         quantity(
             server,
@@ -1409,9 +1414,10 @@ fn lifecycle_postcommit_revocation_preserves_committed_postgresql_merge_and_rece
     revoked_after_lifecycle_commit(&server);
     assert_eq!(schema.count("pw_interactions"), "1");
     assert_eq!(
-        schema.texts(
-            "SELECT quantity::text FROM \"JoinCarts\" WHERE convert_from(owner,'UTF8')='target'"
-        ),
+        schema.texts(&format!(
+            "SELECT quantity::text FROM \"JoinCarts\" WHERE convert_from(owner,'UTF8')='{}'",
+            target()
+        )),
         ["7"]
     );
     assert_eq!(schema.count("\"JoinCarts\""), "1");

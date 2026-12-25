@@ -82,6 +82,8 @@ rulings"). Date: 2026-10-07. Milestone: E14, the owner's Twitter list, item
 - **The principal is the provider's `sub`**, the program's `UserId`, with
   the handle and name the provider gave (`preferred_username`, `name`).
   One issuer per deployment: two would need `(iss, sub)` (Not claimed).
+  (Amended 2026-12-24, below: the `UserId` is made of the issuer and the
+  `sub`.)
 - **The principal is resolved in the host, from the session**: no compiler
   change (the integrator's ruling, Q3). A data layer is handed the
   identity's principals once (`DataLayer::identified_by`, defaulted, the
@@ -265,8 +267,9 @@ made two of the identity suite's locators the author's `.author`.
 - **Sessions that outlive the process**, expire, or are listed and revoked;
   the principals are in memory. A session's server-side documents are not
   purged at sign-out (its id is no one after it).
-- **More than one issuer** (`(iss, sub)` as the key), account linking,
-  email, recovery, or rate limits on sign-in.
+- **More than one issuer** at once (an account's id has named its issuer
+  since 2026-12-24, below), account linking, email, recovery, or rate limits
+  on sign-in.
 - **Browsers without `Sec-Fetch-Site` and `Origin`** on a cross-site POST:
   none of the three engines is one.
 - **The feed's default flipped to accounts**, and the store on accounts.
@@ -463,3 +466,146 @@ cookie `xpw-session` holding it, reads Ada's page; none, a new session),
 and twelve mutants in `scripts/identity_mutations.py`, each one reading of
 the old host or one rule above undone: the old `split` put back is killed
 by the HTTP test alone, which is how the host read a session before.
+
+## Amended 2026-12-24: where cookies are `Secure`, a session id is one the deployment signed
+
+Under the owner's delegation of 2026-10-02. This is the first of the two
+parts the 2026-11-16 amendment left owed before a deployment keeps
+guest-owned rows. The second is the next amendment.
+
+**Found.** A `__Host-` cookie keeps other origins from setting the session,
+but the host still took any id the cookie held. A secure server sent
+`__Host-pw-session=s-chosen` ran the request as `s-chosen` and issued nothing
+(`tests::sign_in::a_session_the_deployment_did_not_sign_is_a_first_visit`,
+red before the change). An id was whatever a request said it was: one made
+up, short enough to guess, or another deployment's.
+
+**Decided.**
+
+1. **Where cookies are `Secure`, the session's cookie carries its id signed**:
+   `<id>.<tag>`, the tag the HMAC-SHA256 of the id under the deployment's key,
+   after a prefix that says what it is. An id without this deployment's tag
+   names no session: the request is a first visit, and is given one.
+2. **Only the cookie changes.** The host strips the tag as it reads the cookie
+   and adds it as it writes one, each at one place. What it keeps, and what
+   every host sharing a database reads (ADR-0369), is the id as before.
+3. **`PW_SESSION_KEYS` is the key**, 32 random bytes in base64url without
+   padding, or two with a comma between. The first signs; either is read.
+   Hosts that share a database are given the same keys. A key is changed in
+   three steps, each on every host before the next: `old,new`, so that each
+   host reads what the others are about to sign; `new,old`; then `new`.
+   **A page signs its session again** where the second key signed it, so a
+   guest keeps their rows if they open a page between the last two steps.
+   Only a page does: its head is written at once, where an answer held long
+   could put an old cookie back over the one a sign-in has given since.
+4. **No key, no start.** A deployment others can reach (`Secure` cookies, and
+   not a development one on this machine) is refused at start without one.
+   There is no way in the code to make `Secure` cookies without keys. A
+   development server on this machine over HTTPS makes a key for its own
+   process. It is asked for before any database is opened.
+5. **Plain HTTP on this machine signs nothing**, as it has no `Secure` cookies.
+   Only development runs there: a production deployment that does not say its
+   public origin is refused, where it would have been given plain cookies.
+6. **A key is told to no one.** A refused `PW_SESSION_KEYS` is not quoted, and
+   a key's `Debug` does not hold it. One with fewer than 16 different bytes
+   among its 32 is a placeholder, and refused.
+
+**Not chosen.**
+
+- *Ids the hosts keep, any other refused.* It writes a row for each first
+  visit, a crawler's included, and reads one for each request. A signature
+  needs neither, and cannot be forged by a reader of the database.
+- *A key made at start where none is given.* Each restart would sign everyone
+  out and strand their guest rows, and two hosts would each refuse the
+  other's sessions.
+- *Signing on plain HTTP too.* It protects nothing there, and changes every
+  test that names a session by a literal.
+
+**Found in review** (an independent one of `c18ca9a2`; none got past the
+signature). A guest whose session the old key signed was never given another
+cookie, so letting that key go made them a stranger to their rows: a page now
+signs it again. The one documented way to change a key signed readers out
+while hosts restarted one by one: the order above. Production with no
+`PW_ORIGIN` would have had plain cookies. No test read `PW_SESSION_KEYS`
+itself, or fixed what is signed. The text above claimed that signing stops
+someone who can write a browser's cookies; it does not, as the first limit
+says.
+
+**Limits.**
+
+- **It does not stop a session being fixed by someone who can write the
+  browser's cookies.** A signature says the deployment made the id, not for
+  whom: they open one page, and leave the cookie it gave them. `__Host-`
+  keeps other origins from doing it; someone with the browser in their hands
+  can. Signing in is given a new session, so what they could open is a
+  guest's rows.
+- A guest who opens no page between the second and the third step of a key's
+  change is a new guest. The host cannot know of them: it keeps no guest's
+  session.
+- Hosts given different keys refuse each other's sessions, and nothing says so.
+- An id does not carry its age. How long a session lives is ADR-0369's.
+
+**Held by** `identity::tests::a_session_is_one_this_deployment_signed`,
+`session_keys_are_read_whole_or_refused`,
+`a_deployment_is_what_the_environment_states`,
+`a_deployment_others_reach_signs_its_sessions_or_does_not_start`, the HTTP
+test above and `tests::sign_in::a_key_is_changed_without_a_guest_becoming_another`,
+and eighteen mutants in `scripts/identity_mutations.py`.
+
+## Amended 2026-12-24: an account's user id is made of its issuer and its `sub`
+
+Under the owner's delegation of 2026-10-02. This is the second part the
+2026-11-16 amendment left owed.
+
+**Found.** The provider's `sub` was the program's `UserId`, in the namespace
+the host's own guest ids are in. An account whose `sub` was written as a
+guest's id (`u-` and 32 hex digits) was that guest: it read the guest's rows,
+and wrote as them
+(`tests::sign_in::an_account_is_no_guest_whatever_its_provider_calls_it`, red
+before the change). OpenID Connect promises that a `sub` is unique "within the
+Issuer" (Core §2) and says nothing of its form, so the platform cannot count
+on no provider doing it, and two providers may give one `sub` to two people.
+
+**Decided.**
+
+1. **An account's user id is `a-` and 32 hex digits**: the first 128 bits of
+   SHA-256 over `pw-account-v1:`, the issuer's length, a colon, the issuer and
+   the `sub`. The length keeps any other pair from being written alike.
+   A guest's stays `u-` and 32 hex digits, so neither is ever the other.
+2. **It is made in one place**, as a sign-in is answered, from the claims that
+   passed `check_claims`. Everything after it holds the id alone: rows,
+   sessions, partitions, `requires`.
+3. **An account its provider gives no name, or a blank one, is shown by its id
+   here**, its first ten digits, where its raw `sub` had been shown to every
+   reader. So is one whose names the feed was never given.
+4. **No migration.** On PostgreSQL a session, and the rows its reader wrote,
+   outlive the host, so one kept from before still names its reader by the
+   `sub`, and the same account signing in again is another user. The one
+   provider is the development one, whose accounts end with its process, and
+   nothing is deployed, so no reader is waiting on those rows.
+
+**Not chosen.**
+
+- *The pair kept as it is* (`issuer|sub`). It puts what the provider calls a
+  person in every row, log and document that names them, and any separator
+  can be in either part.
+- *A random id, and a table from the pair to it.* It would let an account
+  change its provider, which is account linking and is not built; it needs a
+  write at a first sign-in, and a store every host reads. A digest is the same
+  on each host with nothing kept. Linking can add the table then, with this id
+  as the first one's.
+- *Refusing a `sub` written as a guest's id.* It leaves two providers' equal
+  `sub`s one person.
+
+**Limits.**
+
+- The id is a digest, not a secret: who knows the issuer and the `sub` can
+  compute it. Nothing is granted by knowing one.
+- A provider that changes its issuer's address makes new accounts of all its
+  old ones.
+- The feed is given an account's names as it posts. Until then its likes and
+  follows show it by its id.
+
+**Held by** `identity::tests::an_accounts_id_is_its_issuers_and_its_subs`, the
+test above, `tests::sign_in::an_account_with_no_name_is_not_shown_by_its_providers_sub`,
+and seven mutants in `scripts/identity_mutations.py`.
