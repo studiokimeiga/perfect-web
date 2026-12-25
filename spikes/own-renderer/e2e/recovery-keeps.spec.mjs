@@ -1,11 +1,11 @@
-// ADR-0443 — a page read again to recover keeps what its reader typed.
+// ADR-0443 — a page read again to recover is as its reader left it.
 //
 // A page the runtime reads again by itself was emptied of half-typed text
-// and put back at its top: the reader asked for neither. Typed text is
-// `pw-resume`'s `UnsavedInput`, "preserved separately when its own schema
-// still matches". Each control below is a way that could go wrong: text
-// shown to another reader, over the server's newer value, kept where a page
-// says not to, or a handler run again by it.
+// and put back at its top: the reader asked for neither. What they typed and
+// chose goes back with every signal, or none of it does: text without what
+// says who it is for could be sent to someone else. Each control below is a
+// way that could go wrong: shown to another reader, over the server's newer
+// value, in part, kept where a page says not to, or a handler run by it.
 
 import { test, expect } from "@playwright/test";
 
@@ -64,6 +64,8 @@ const refusedPatch = (page) =>
 async function recover(page, cause = refusedPatch, meanwhile = async () => {}) {
   await page.evaluate(() => {
     window.__t = "this document";
+    // Each of a test's is made at once (ADR-0444).
+    history.replaceState({ ...history.state, again: undefined }, "");
     // What this document writes down, for `written`.
     const write = history.replaceState;
     history.replaceState = function (state, ...rest) {
@@ -88,6 +90,24 @@ async function type(page, selector, text) {
   await expect(page.locator(selector)).toHaveValue(text);
 }
 
+const signal = (page, name) => page.evaluate((name) => window.__pw.signals[name], name);
+
+/** Everything the page asks its host for, but the page itself. */
+function asked(page) {
+  const all = [];
+  page.on("request", (r) => {
+    if (/\/(command|handler)\//.test(r.url())) all.push(new URL(r.url()).pathname);
+  });
+  return all;
+}
+
+/** The demo's fields, each bound to a signal, one of them in a block that a
+ * signal shows. */
+async function demo(page) {
+  await page.goto("/page/demo.bind.BindPage~ui");
+  await ready(page);
+}
+
 test("half-typed text is there after the page reads itself again, and its signal with it", async ({
   page,
 }) => {
@@ -98,6 +118,77 @@ test("half-typed text is there after the page reads itself again, and its signal
   // The field and the signal it is bound to agree, as after typing: a press
   // reads the signal.
   await expect.poll(() => page.evaluate(() => window.__pw.signals.code)).toBe("HALF");
+});
+
+test("what says who a text is for goes back with it", async ({ page }) => {
+  await demo(page);
+  // A signal a button sets, what it decides, and a block it shows.
+  await page.locator("#grace").click();
+  await page.locator("#edit").click();
+  await type(page, "#note", "for Grace alone");
+  await recover(page);
+  await expect(page.locator("#hello")).toHaveText("Hello, Grace");
+  await expect(page.locator("#name")).toHaveValue("Grace");
+  await expect(page.locator("#note")).toHaveValue("for Grace alone");
+  await expect(page.locator("#note-echo")).toHaveText("for Grace alone");
+  await expect(page.locator("#note")).toBeFocused();
+  await page.keyboard.type("!");
+  await expect(page.locator("#note-echo")).toHaveText("for Grace alone!");
+});
+
+test("what is chosen goes back with what is typed", async ({ page }) => {
+  const chosen =
+    '<select name="to"><option>everyone</option><option>alice</option></select>' +
+    '<select name="cc" multiple><option>bob</option><option>carol</option><option>dan</option></select>' +
+    '<input type="checkbox" name="internal"><input type="checkbox" name="sign" checked>' +
+    '<input type="radio" name="how" value="now" checked><input type="radio" id="later" name="how" value="later">' +
+    '<textarea name="reply"></textarea>';
+  await endingWith(page, chosen, chosen);
+  await page.locator('[name="to"]').selectOption("alice");
+  await page.locator('[name="cc"]').selectOption(["bob", "dan"]);
+  await page.locator('[name="internal"]').check();
+  await page.locator('[name="sign"]').uncheck();
+  await page.locator("#later").check();
+  await type(page, '[name="reply"]', "between us");
+  await recover(page);
+  await expect(page.locator('[name="reply"]')).toHaveValue("between us");
+  await expect(page.locator('[name="to"]')).toHaveValue("alice");
+  await expect(page.locator('[name="cc"]')).toHaveValues(["bob", "dan"]);
+  await expect(page.locator('[name="internal"]')).toBeChecked();
+  await expect(page.locator('[name="sign"]')).not.toBeChecked();
+  await expect(page.locator("#later")).toBeChecked();
+});
+
+test("a signal that starts again as its block is shown is as it was", async ({ page }) => {
+  // The note ends with the block that shows it (ADR-0144).
+  await manifestChanged(page, "page/demo.bind.BindPage~ui", (parts) => {
+    parts.live.find((l) => l.kind === "conditional").owns = ["note"];
+  });
+  await demo(page);
+  await page.locator("#edit").click();
+  await type(page, "#note", "HALF");
+  await recover(page);
+  await expect(page.locator("#note")).toHaveValue("HALF");
+  await expect.poll(() => signal(page, "note")).toBe("HALF");
+});
+
+test("nothing is run, sent or gone to by it", async ({ page }) => {
+  // Every handler sends, whatever it hears, the field's focus gone among it.
+  await manifestChanged(page, "cart", (parts) => {
+    const at = parts.parts.find((p) => p.kind === "event" && p.event === "input");
+    for (const event of ["blur", "change"]) parts.parts.push({ ...at, id: event === "blur" ? 901 : 902, event });
+  });
+  await cart(page);
+  await type(page, "#promo-code", "HALF");
+  await type(page, "#tip-amount", "4.5");
+  await page.locator("#apply-promo").focus();
+  await page.locator("#tip-amount").focus();
+  const all = asked(page);
+  await recover(page);
+  await expect(page.locator("#promo-code")).toHaveValue("HALF");
+  await expect(page.locator("#tip-amount")).toHaveValue("4.5");
+  await expect(page.locator("#tip-amount")).toBeFocused();
+  expect(all).toEqual([]);
 });
 
 test("the reader goes on typing where they were", async ({ page }) => {
@@ -143,22 +234,45 @@ test("another reader is shown none of it", async ({ page, context }) => {
   expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain("HALF");
 });
 
-test("a value the server changed since is the server's", async ({ page }) => {
-  await cart(page);
-  await type(page, "#promo-code", "HALF");
-  await page.route("**/cart", async (route) => {
+/** The cart's document, its parts manifest as `change` leaves it, or that of
+ * the page at `path`. */
+async function manifestChanged(page, path, change) {
+  await page.route(`**/${path}`, async (route) => {
     const response = await route.fetch();
-    const body = await response.text();
-    const field = '<input data-pw="4" id="promo-code" type="text" value="">';
-    expect(body).toContain(field);
-    await route.fulfill({
-      response,
-      body: body.replace(field, field.replace('value=""', 'value="NEWER"')),
-    });
+    const text = await response.text();
+    const body = text.replace(
+      /(<script type="application\/json" id="pw-parts">)(.*?)(<\/script>)/s,
+      (_, open, json, close) => {
+        const parts = JSON.parse(json);
+        change(parts, text);
+        return open + JSON.stringify(parts).replaceAll("<", "\\u003c") + close;
+      },
+    );
+    await route.fulfill({ response, body });
   });
-  await recover(page);
-  await expect(page.locator("#promo-code")).toHaveValue("NEWER");
-});
+}
+
+for (const [what, change] of [
+  ["is of another template, as after a deployment", (parts) => (parts.schema = "0000000000000000")],
+  ["starts at a newer value of the server's", (parts) => (parts.signals.code = "NEWER")],
+  ["names no reader", (parts) => delete parts.reader],
+]) {
+  test(`a next page that ${what} is as it is rendered, and where it was`, async ({ page }) => {
+    await page.setViewportSize({ width: 900, height: 300 });
+    let next = false;
+    await manifestChanged(page, "cart", (parts) => next && change(parts));
+    await cart(page);
+    await type(page, "#promo-code", "HALF");
+    await type(page, "#tip-amount", "4.5");
+    await page.evaluate(() => scrollTo(0, 40));
+    next = true;
+    await recover(page);
+    await expect(page.locator("#promo-code")).toHaveValue("");
+    await expect(page.locator("#tip-amount")).toHaveValue("");
+    expect(await signal(page, "tip_typed")).toBe("");
+    expect(await page.evaluate(() => scrollY)).toBe(40);
+  });
+}
 
 test("what the reader does first in the new page is not undone", async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 300 });
@@ -202,61 +316,6 @@ test("it is kept where the server asks for the page to be read again", async ({ 
   await expect(page.locator("#promo-code")).toHaveValue("HALF");
 });
 
-/** The cart's document, its parts manifest as `change` leaves it. */
-async function manifestChanged(page, change) {
-  await page.route("**/cart", async (route) => {
-    const response = await route.fetch();
-    const text = await response.text();
-    const body = text.replace(
-      /(<script type="application\/json" id="pw-parts">)(.*?)(<\/script>)/s,
-      (_, open, json, close) => {
-        const parts = JSON.parse(json);
-        change(parts, text);
-        return open + JSON.stringify(parts).replaceAll("<", "\\u003c") + close;
-      },
-    );
-    await route.fulfill({ response, body });
-  });
-}
-
-test("it is kept where a press finds its handler refused, as after a deployment", async ({
-  page,
-}) => {
-  // The first document names a handler this build does not have.
-  let stale = true;
-  let pressed;
-  await manifestChanged(page, (parts, text) => {
-    if (!stale) return;
-    const press = parts.parts.find(
-      (p) => p.kind === "event" && ["", "press"].includes(p.event ?? "") && text.includes(`data-pw="${p.owner}"`),
-    );
-    parts.resume.handlers[press.value].handler = "0000000000000000";
-    pressed = `[data-pw="${press.owner}"]`;
-  });
-  await cart(page);
-  stale = false;
-  await type(page, "#promo-code", "HALF");
-  await recover(page, (page) => page.evaluate((el) => document.querySelector(el).click(), pressed));
-  await expect(page.locator("#promo-code")).toHaveValue("HALF");
-});
-
-for (const event of ["change", "blur"]) {
-  test(`a signal set as its field is left (${event}) follows the text too`, async ({ page }) => {
-    await manifestChanged(page, (parts) => {
-      const code = parts.live.find((l) => l.signal === "code" && l.attribute === "value");
-      const { owner } = parts.parts.find((p) => p.id === code.part);
-      parts.parts.find((p) => p.owner === owner && p.event === "input").event = event;
-    });
-    await cart(page);
-    await type(page, "#promo-code", "HALF");
-    await page.locator("#tip-amount").focus();
-    await expect.poll(() => page.evaluate(() => window.__pw.signals.code)).toBe("HALF");
-    await recover(page);
-    await expect(page.locator("#promo-code")).toHaveValue("HALF");
-    await expect.poll(() => page.evaluate(() => window.__pw.signals.code)).toBe("HALF");
-  });
-}
-
 test("a signal that is a view's own is the one that follows", async ({ page }) => {
   // The field as a use of a view holds it: its `code` is that use's.
   const field = '<input data-pw="4" id="promo-code" type="text" value="">';
@@ -275,312 +334,93 @@ test("a signal that is a view's own is the one that follows", async ({ page }) =
   expect(await page.evaluate(() => window.__pw.signals.code)).toBe("");
 });
 
-/** Fields put in the page by the test, each typed in. */
-async function fields(page, all) {
-  await page.evaluate((all) => {
-    const made = (tag, how) => {
-      const el = document.createElement(tag);
-      for (const [k, v] of Object.entries(how)) el.setAttribute(k, v);
-      return el;
-    };
-    for (const [id, how, form] of all) {
+/** A field put in the page by the test, in a form, and typed in. */
+async function field(page, id, how = {}, form = {}) {
+  await page.evaluate(
+    ([id, how, form]) => {
+      const made = (tag, how) => {
+        const el = document.createElement(tag);
+        for (const [k, v] of Object.entries(how)) el.setAttribute(k, v);
+        return el;
+      };
       const el = made("input", { id, ...how });
-      const around = made("form", form ?? {});
+      const around = made("form", form);
       document.body.append(around);
       around.append(el);
       el.value = `text of ${id}`;
-      // As typing says so, of any control.
       el.dispatchEvent(new Event("input", { bubbles: true }));
-    }
-  }, all);
+    },
+    [id, how, form],
+  );
 }
 
-const textWritten = async (page) => (await written(page)).match(/text of [\w-]+/g) ?? [];
-
-test("a field a page says not to keep is never written down", async ({ page }) => {
+test("a page with a field it says not to keep typed in writes nothing down", async ({ page }) => {
   await cart(page);
-  await fields(page, [
-    ["plain", {}],
+  // The control: an ordinary field is written down.
+  await type(page, "#promo-code", "HALF");
+  await recover(page);
+  expect(await written(page)).toContain("HALF");
+  for (const [id, how, form] of [
     ["a-current-one", { autocomplete: "current-password" }],
     ["a-new-one", { autocomplete: "new-password" }],
     ["a-code", { autocomplete: "one-time-code" }],
     ["a-card", { autocomplete: "section-a billing cc-number" }],
     ["not-kept", { autocomplete: "OFF" }],
     ["in-an-off-form", {}, { autocomplete: "off" }],
-    ["hidden-one", { type: "hidden" }],
-    ["checked", { type: "checkbox" }],
-  ]);
-  // What a file field holds is a name on the reader's device.
-  await page.evaluate(() => {
-    const el = document.createElement("input");
-    el.type = "file";
-    el.id = "a-file";
-    // Firefox calls any control in a block that is edited one to write in.
-    const edited = document.createElement("div");
-    edited.contentEditable = "true";
-    edited.append(el);
-    document.body.append(edited);
-  });
-  await page
-    .locator("#a-file")
-    .setInputFiles({ name: "a-private-name.txt", mimeType: "text/plain", buffer: Buffer.from("x") });
-  await recover(page);
-  expect(await written(page)).not.toContain("a-private-name");
-  // The control is the first: an ordinary field beside them is.
-  expect(await textWritten(page)).toEqual(["text of plain"]);
+    // Which pages can show one, the server says of the whole template
+    // (`tests/reader_mark.rs`). This is one that something else put here.
+    ["a-secret", { type: "password" }],
+  ]) {
+    await cart(page);
+    await type(page, "#promo-code", "HALF");
+    await field(page, id, how, form);
+    // Gone since, and a signal may have it still.
+    if (how.type !== "password") await page.evaluate((id) => document.getElementById(id).remove(), id);
+    await recover(page);
+    expect(await written(page), id).toContain("scroll");
+    expect(await written(page), id).not.toMatch(/text of|HALF/);
+  }
 });
 
-// Which pages can show one, the server says of the whole template
-// (`tests/reader_mark.rs`). This is one that something else put in the page.
-test("a page with a password field in it keeps nothing typed", async ({ page }) => {
-  await cart(page);
-  await fields(page, [["plain", {}], ["a-secret", { type: "password" }]]);
-  await recover(page);
-  // Its entry was written, with no text in it.
-  expect(await written(page)).toContain("scroll");
-  expect(await textWritten(page)).toEqual([]);
+test("what is typed where no field is, or a file, is not kept, nor anything with it", async ({ page }) => {
+  for (const does of [
+    async () => {
+      await page.evaluate(() => {
+        const edited = document.body.appendChild(document.createElement("div"));
+        edited.contentEditable = "true";
+        edited.id = "edited";
+      });
+      await page.locator("#edited").click();
+      await page.keyboard.type("a letter");
+    },
+    async () => {
+      await page.evaluate(() => {
+        const el = document.body.appendChild(document.createElement("input"));
+        el.type = "file";
+        el.id = "a-file";
+      });
+      // What a file field holds is a name on the reader's device.
+      const file = { name: "a-private-name.txt", mimeType: "text/plain", buffer: Buffer.from("x") };
+      await page.locator("#a-file").setInputFiles(file);
+    },
+  ]) {
+    await cart(page);
+    await type(page, "#promo-code", "HALF");
+    await does();
+    await recover(page);
+    expect(await written(page)).toContain("scroll");
+    expect(await written(page)).not.toMatch(/letter|private|HALF/);
+    await expect(page.locator("#promo-code")).toHaveValue("");
+  }
 });
 
-test("a document that names no reader keeps no text, and shows none", async ({ page }) => {
-  let unnamed = true;
-  await manifestChanged(page, (parts) => {
-    if (unnamed) delete parts.reader;
-  });
+test("a document that names no reader writes nothing down", async ({ page }) => {
+  await manifestChanged(page, "cart", (parts) => delete parts.reader);
   await cart(page);
   await type(page, "#promo-code", "HALF");
   await recover(page);
   expect(await written(page)).toContain("scroll");
   expect(await written(page)).not.toContain("HALF");
-  // Nor shows what another document of its address wrote for no one. (Emptied
-  // first: Firefox puts back by itself what a test's own response held.)
-  await page.locator("#promo-code").fill("");
-  await page.evaluate(() => {
-    const names = [{ css: 'input[id="promo-code"]' }];
-    const field = { names, type: "text", from: "", text: "no one's", caret: null };
-    history.replaceState({ typed: { scroll: 0, fields: [field] } }, "");
-  });
-  await readAgain(page);
-  await ready(page);
-  await expect(page.locator("#promo-code")).toHaveValue("");
-});
-
-test("a field of another type is another field", async ({ page }) => {
-  const field = '<input data-pw="4" id="promo-code" type="text" value="">';
-  let next = field;
-  await page.route("**/cart", async (route) => {
-    const response = await route.fetch();
-    const body = await response.text();
-    expect(body).toContain(field);
-    await route.fulfill({ response, body: body.replace(field, next) });
-  });
-  await cart(page);
-  await type(page, "#promo-code", "HALF");
-  next = field.replace('type="text"', 'type="search"');
-  await recover(page);
-  await expect(page.locator("#promo-code")).toHaveValue("");
-});
-
-test("a field is found by its name where another build's template has no such address", async ({
-  page,
-}) => {
-  // The promo code's field with no `id`, and in the next document at another
-  // place in another template.
-  const field = '<input data-pw="4" id="promo-code" type="text" value="">';
-  let next = '<input data-pw="4" name="promo" type="text" value="">';
-  await page.route("**/cart", async (route) => {
-    const response = await route.fetch();
-    const body = await response.text();
-    expect(body).toContain(field);
-    await route.fulfill({ response, body: body.replace(field, next) });
-  });
-  await cart(page);
-  await type(page, '[name="promo"]', "HALF");
-  next = '<input name="promo" type="text" value="">';
-  await recover(page);
-  await expect(page.locator('[name="promo"]')).toHaveValue("HALF");
-});
-
-/** The code of `selector`'s own handler of typing, replaced; what it asks the
- * server for, in the array this answers with. It comes after `until`. */
-async function handledBy(page, selector, body, until = () => {}, event = "input") {
-  const handler = await page.evaluate(
-    ([selector, event]) => {
-      const owner = Number(document.querySelector(selector).dataset.pw);
-      return window.__pw.parts.parts.find((p) => p.owner === owner && (p.event || "press") === event).value;
-    },
-    [selector, event],
-  );
-  await page.route(`**/handler/${handler}.mjs*`, async (route) => {
-    await until();
-    if (body === null) return route.continue();
-    return route.fulfill({
-      contentType: "text/javascript",
-      body: `export async function run(context) { ${body} }`,
-    });
-  });
-  const sent = [];
-  page.on("request", (r) => {
-    if (r.url().includes("/command/")) sent.push(r.postData());
-  });
-  return sent;
-}
-
-for (const [does, more] of [
-  ["sends a command", 'await context.command("store.page.apply_promo", [context.event.value]);'],
-  ["goes to another page", 'await context.navigate("/", []);'],
-]) {
-  test(`a handler that ${does} is not run by it, and its field is left`, async ({ page }) => {
-    await cart(page);
-    await type(page, "#promo-code", "HALF");
-    await type(page, "#tip-amount", "4.5");
-    // One that catches what it is told, and then says it is done.
-    const sent = await handledBy(
-      page,
-      "#promo-code",
-      `try { ${more} } catch {} context.set("notice", "saved");`,
-    );
-    await recover(page);
-    await expect(page.locator("#promo-code")).toHaveValue("");
-    // The field beside it, whose handler only sets its signal, is the
-    // control, and comes after it.
-    await expect.poll(() => page.evaluate(() => window.__pw.signals.tip_typed)).toBe("4.5");
-    await expect(page.locator("#tip-amount")).toHaveValue("4.5");
-    expect(await page.evaluate(() => window.__pw.signals.notice)).toBe("");
-    expect(page.url()).toContain("/cart");
-    expect(sent).toEqual([]);
-  });
-}
-
-const after = (ms) => () => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** Shut until a test opens it: what waits for it comes no sooner, however
- * slow the machine is. */
-function gate() {
-  let open;
-  const opened = new Promise((resolve) => (open = resolve));
-  return { open, until: () => opened };
-}
-
-/** Every value `selector`'s field has held in the documents after this one. */
-async function heldBy(page, selector) {
-  await page.addInitScript((selector) => {
-    const held = (window.__held = new Set());
-    const look = () => {
-      const el = document.querySelector(selector);
-      if (el) held.add(el.value);
-      requestAnimationFrame(look);
-    };
-    look();
-  }, selector);
-  return () => page.evaluate(() => [...window.__held]);
-}
-
-test("a field and its signal are shown together, once its code is here", async ({ page }) => {
-  await cart(page);
-  await type(page, "#promo-code", "HAL");
-  const code = gate();
-  await handledBy(page, "#promo-code", null, code.until);
-  await page.addInitScript(() => {
-    let apart = 0;
-    window.__most = 0;
-    const look = () => {
-      const shown = document.getElementById("promo-code")?.value;
-      const { code = shown } = window.__pw?.signals ?? {};
-      // A signal is told a frame's work after it is set, and no later.
-      apart = (apart + 1) * Number(shown !== code);
-      window.__most = Math.max(window.__most, apart);
-      requestAnimationFrame(look);
-    };
-    look();
-  });
-  await recover(page);
-  await expect(page.locator("#promo-code")).toHaveValue("");
-  // Not in the empty field, where it would be taken for a new text.
-  await page.keyboard.type("x");
-  code.open();
-  await expect(page.locator("#promo-code")).toHaveValue("HAL");
-  await expect(page.locator("#promo-code")).toBeFocused();
-  await page.keyboard.type("F");
-  await expect(page.locator("#promo-code")).toHaveValue("HALF");
-  await expect.poll(() => page.evaluate(() => window.__pw.signals.code)).toBe("HALF");
-  expect(await page.evaluate(() => window.__most)).toBeLessThan(5);
-});
-
-test("what the reader types first in the new page is theirs", async ({ page }) => {
-  await cart(page);
-  await type(page, "#promo-code", "HALF");
-  const code = gate();
-  await handledBy(page, "#promo-code", null, code.until);
-  await recover(page);
-  await type(page, "#promo-code", "NEW");
-  code.open();
-  await expect.poll(() => page.evaluate(() => window.__pw.signals.code)).toBe("NEW");
-  await expect(page.locator("#promo-code")).toHaveValue("NEW");
-});
-
-test("a press sends what the page showed as it was made", async ({ page }) => {
-  await cart(page);
-  await type(page, "#promo-code", "HALF");
-  const code = gate();
-  const sent = await handledBy(page, "#promo-code", null, code.until);
-  await recover(page);
-  await expect(page.locator("#promo-code")).toHaveValue("");
-  await page.locator("#apply-promo").click();
-  await expect.poll(() => sent.length).toBe(1);
-  expect(sent[0]).not.toContain("HALF");
-  code.open();
-  await expect(page.locator("#promo-code")).toHaveValue("HALF");
-  await page.locator("#apply-promo").click();
-  await expect.poll(() => sent.length).toBe(2);
-  expect(sent[1]).toContain("HALF");
-});
-
-test("a press waits for no field's code", async ({ page }) => {
-  await cart(page);
-  await type(page, "#promo-code", "HALF");
-  await type(page, "#tip-amount", "4.5");
-  const { until } = gate();
-  const sent = await handledBy(page, "#promo-code", null, until);
-  await handledBy(page, "#tip-amount", null, until);
-  await recover(page);
-  await page.locator("#apply-promo").click();
-  await expect.poll(() => sent.length).toBe(1);
-});
-
-test("text its handler would send is never shown", async ({ page }) => {
-  await cart(page);
-  await type(page, "#promo-code", "HALF");
-  await type(page, "#tip-amount", "4.5");
-  const held = await heldBy(page, "#promo-code");
-  await handledBy(
-    page,
-    "#promo-code",
-    'await context.command("store.page.apply_promo", [context.event.value]);',
-    after(300),
-  );
-  await recover(page);
-  // The control comes after it, so it has been seen to.
-  await expect(page.locator("#tip-amount")).toHaveValue("4.5");
-  expect(await held()).toEqual([""]);
-});
-
-test("a value a button put in a field was not typed", async ({ page }) => {
-  await cart(page);
-  await handledBy(page, "#tip-other", 'context.set("code", "FROM A BUTTON");', undefined, "press");
-  await type(page, "#tip-amount", "4.5");
-  await page.locator("#tip-other").click();
-  await expect(page.locator("#promo-code")).toHaveValue("FROM A BUTTON");
-  await recover(page);
-  await expect(page.locator("#tip-amount")).toHaveValue("4.5");
-  await expect(page.locator("#promo-code")).toHaveValue("");
-  expect(await page.evaluate(() => window.__pw.signals.code)).toBe("");
-  // Nor is what was typed there before it, which the reader last saw gone.
-  await type(page, "#promo-code", "HALF");
-  await page.locator("#tip-other").click();
-  await expect(page.locator("#promo-code")).toHaveValue("FROM A BUTTON");
-  await page.evaluate(() => sessionStorage.removeItem("pw-recovered:/cart"));
-  await recover(page);
-  await expect(page.locator("#promo-code")).toHaveValue("");
 });
 
 /** The cart with `before` at the end of it, and `after` in the documents that
@@ -600,125 +440,51 @@ async function endingWith(page, before, after) {
 const row = (token, field) => `<!--pw:s900@${token}--><p>${field}</p><!--pw:e900@${token}-->`;
 const ALICE = "AAAAAAAAAAAAAAAA";
 const BOB = "BBBBBBBBBBBBBBBB";
+const REPLY = '<textarea name="reply"></textarea>';
 for (const [what, before, after, there] of [
-  [
-    "is there where its row is, wherever that is now",
-    row(ALICE, '<textarea name="reply"></textarea>'),
-    row(BOB, "no field") + row(ALICE, '<textarea name="reply"></textarea>'),
-    "about your diagnosis",
-  ],
-  [
-    "is not another row's, whose field has its name",
-    row(ALICE, '<textarea name="reply"></textarea>'),
-    row(BOB, '<textarea name="reply"></textarea>'),
-    "",
-  ],
+  ["is there where its row is, wherever that is now", row(ALICE, REPLY), row(BOB, "no field") + row(ALICE, REPLY), true],
+  ["is not another row's, whose field has its name", row(ALICE, REPLY), row(BOB, REPLY)],
   [
     "is not another row's, whose field has its id",
     row(ALICE, '<textarea id="reply-0" name="reply"></textarea>'),
     row(BOB, '<textarea id="reply-0" name="reply"></textarea>'),
-    "",
   ],
   [
     "is not a field's with another id, whatever its name",
     '<textarea id="reply-1" name="reply"></textarea>',
     '<textarea id="reply-2" name="reply"></textarea>',
-    "",
   ],
-  [
-    "is not one of two's that nothing tells apart",
-    '<textarea name="reply"></textarea>',
-    '<textarea name="reply"></textarea><textarea name="reply"></textarea>',
-    "",
-  ],
-  ["is not one's that no longer takes any", '<textarea name="reply"></textarea>', '<textarea name="reply" readonly></textarea>', ""],
+  ["is not one of two's that nothing tells apart", REPLY, REPLY + REPLY],
+  ["is not a field's of another type", '<input name="reply">', '<input name="reply" type="search">'],
+  ["is not a field's the page can change, where its own is not one", REPLY, '<textarea data-pw="4" name="reply"></textarea>'],
+  ["is not over a newer value of the server's", REPLY, '<textarea name="reply">newer</textarea>'],
 ]) {
   test(`what was typed for one ${what}`, async ({ page }) => {
     await endingWith(page, before, after);
     await type(page, '[name="reply"]', "about your diagnosis");
     await type(page, "#tip-amount", "4.5");
-    await recover(page);
-    await expect(page.locator("#tip-amount")).toHaveValue("4.5");
-    await expect(page.locator('[name="reply"]').first()).toHaveValue(there);
+    // Where it is not, nothing else is either, and the page is as rendered:
+    // read once more, and no more than that.
+    const documents = there ? 1 : 2;
+    let read = 0;
+    page.on("load", () => read++);
+    await refusedPatch(page);
+    await expect.poll(() => read).toBe(documents);
+    await ready(page);
+    const reply = page.locator('[name="reply"]').first();
+    await expect(reply).toHaveValue(there ? "about your diagnosis" : after.includes("newer") ? "newer" : "");
+    await expect(page.locator("#tip-amount")).toHaveValue(there ? "4.5" : "");
+    await expect.poll(() => signal(page, "tip_typed")).toBe(there ? "4.5" : "");
+    await page.waitForTimeout(300);
+    expect(read).toBe(documents);
   });
 }
 
-test("a field gone before its turn sets nothing", async ({ page }) => {
-  await cart(page);
-  await type(page, "#promo-code", "HALF");
-  await type(page, "#tip-amount", "4.5");
-  const code = gate();
-  await handledBy(page, "#tip-amount", null, code.until);
+test("two fields that nothing tells apart are not written down", async ({ page }) => {
+  await endingWith(page, REPLY + REPLY, REPLY);
+  await page.locator('[name="reply"]').first().fill("about your diagnosis");
   await recover(page);
-  await page.evaluate(() => {
-    const el = document.getElementById("tip-amount");
-    el.replaceWith(el.cloneNode());
-  });
-  await expect(page.locator("#promo-code")).toHaveValue("HALF");
-  code.open();
-  await page.waitForTimeout(500);
-  await expect(page.locator("#tip-amount")).toHaveValue("");
-  expect(await page.evaluate(() => window.__pw.signals.tip_typed)).toBe("");
-});
-
-test("a field gone while its handler runs sets nothing", async ({ page }) => {
-  await cart(page);
-  await type(page, "#promo-code", "HALF");
-  await handledBy(
-    page,
-    "#promo-code",
-    `await new Promise((go) => (window.__go = go));
-     context.set("code", context.event.value);
-     window.__ran = true;`,
-  );
-  await recover(page);
-  await page.waitForFunction(() => window.__go);
-  await page.evaluate(() => {
-    const el = document.getElementById("promo-code");
-    el.replaceWith(el.cloneNode());
-    window.__go();
-  });
-  await page.waitForFunction(() => window.__ran);
-  await expect.poll(() => page.evaluate(() => window.__pw.signals.code)).toBe("");
-  await expect(page.locator("#promo-code")).toHaveValue("");
-});
-
-test("what a field's own handler made of the text is what was typed", async ({ page }) => {
-  await manifestChanged(page, handledOn("change"));
-  await cart(page);
-  await handledBy(
-    page,
-    "#promo-code",
-    'context.set("code", context.event.value.toUpperCase());',
-    undefined,
-    "change",
-  );
-  await type(page, "#promo-code", "half");
-  await page.locator("#tip-amount").focus();
-  await expect(page.locator("#promo-code")).toHaveValue("HALF");
-  await recover(page);
-  await expect(page.locator("#promo-code")).toHaveValue("HALF");
-  await expect.poll(() => page.evaluate(() => window.__pw.signals.code)).toBe("HALF");
-});
-
-test("a field's handlers run in the order of its events", async ({ page }) => {
-  // A second handler, for the field being left, before the one for its typing.
-  await manifestChanged(page, (parts) => {
-    const at = (signal) => {
-      const live = parts.live.find((l) => l.signal === signal && l.attribute === "value");
-      const { owner } = parts.parts.find((p) => p.id === live.part);
-      return parts.parts.find((p) => p.owner === owner && p.event === "input");
-    };
-    parts.parts.unshift({ ...at("tip_typed"), id: 901, owner: at("code").owner, event: "blur" });
-  });
-  await cart(page);
-  await handledBy(page, "#tip-amount", 'context.set("notice", "left with " + context.get("code"));');
-  await type(page, "#promo-code", "HALF");
-  await page.locator("#apply-promo").focus();
-  await expect.poll(() => page.evaluate(() => window.__pw.signals.notice)).toBe("left with HALF");
-  await recover(page);
-  await expect(page.locator("#promo-code")).toHaveValue("HALF");
-  await expect.poll(() => page.evaluate(() => window.__pw.signals.notice)).toBe("left with HALF");
+  expect(await written(page)).not.toContain("diagnosis");
 });
 
 for (const focused of ["promo-code", "tip-amount"]) {
@@ -741,16 +507,25 @@ for (const focused of ["promo-code", "tip-amount"]) {
   });
 }
 
-test("a handler whose code did not come is asked for again by the next key", async ({ page }) => {
-  await cart(page);
-  await type(page, "#promo-code", "HALF");
-  let refused = 0;
-  await page.route("**/handler/*.mjs*", (route) => (refused++ === 0 ? route.abort() : route.continue()));
+test("a field with autofocus in a block that is shown again does not take the reader's place", async ({ page }) => {
+  await page.route("**/page/demo.bind.BindPage~ui", async (route) => {
+    const response = await route.fetch();
+    const body = await response.text();
+    expect(body).toMatch(/id=\\?"note\\?"/);
+    await route.fulfill({ response, body: body.replace(/id=(\\?)"note\\?"/g, '$& autofocus=$1"$1"') });
+  });
+  await demo(page);
+  await page.locator("#edit").click();
+  await expect(page.locator("#note")).toBeFocused();
+  // WebKit focuses it once more as it next draws this page.
+  await page.waitForTimeout(200);
+  await page.locator("#name").fill("Grace");
   await recover(page);
-  await expect.poll(() => refused).toBeGreaterThan(0);
-  await expect(page.locator("#promo-code")).toHaveValue("");
-  await type(page, "#promo-code", "Z");
-  await expect.poll(() => page.evaluate(() => window.__pw.signals.code)).toBe("Z");
+  await expect(page.locator("#note")).toBeVisible();
+  await expect(page.locator("#name")).toBeFocused();
+  await page.waitForTimeout(100);
+  await page.keyboard.type("!");
+  await expect(page.locator("#name")).toHaveValue("Grace!");
 });
 
 test("the page is where it was, not where its address's fragment is", async ({ page }) => {
@@ -759,7 +534,12 @@ test("the page is where it was, not where its address's fragment is", async ({ p
   await ready(page);
   const its = await page.evaluate(() => scrollY);
   expect(its, "the browser goes to it").toBeGreaterThan(40);
-  await page.evaluate(() => scrollTo(0, 30));
+  // Firefox may go to it once more, a moment after the page has loaded.
+  await expect(async () => {
+    await page.evaluate(() => scrollTo(0, 30));
+    await page.waitForTimeout(100);
+    expect(await page.evaluate(() => scrollY)).toBe(30);
+  }).toPass();
   await recover(page);
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(30);
 });
@@ -803,6 +583,26 @@ test("what a reload that was stopped left is not shown on coming back", async ({
   expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain("HALF");
 });
 
+test("what was written for one address is not shown at another's, nor on coming back in place", async ({ page }) => {
+  const state = await anEntry(page);
+  await enter(page, state.replace("/cart", "/stores/47"));
+  await page.locator("#promo-code").fill("");
+  await readAgain(page);
+  await ready(page);
+  await expect(page.locator("#promo-code")).toHaveValue("");
+  // In place, in a document that a reload loaded.
+  const place = { ...JSON.parse(state), pw: true };
+  await enter(page, JSON.stringify(place));
+  await page.locator('a[href="/stores/47"], a[href="/"]').first().click();
+  await expect.poll(() => new URL(page.url()).pathname).not.toBe("/cart");
+  await ready(page);
+  await page.goBack();
+  await expect.poll(() => new URL(page.url()).pathname).toBe("/cart");
+  await ready(page);
+  await expect(page.locator("#promo-code")).toHaveValue("");
+  expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain("HALF");
+});
+
 test("a page that could not start leaves it for the next", async ({ page }) => {
   await cart(page);
   await type(page, "#promo-code", "HALF");
@@ -818,135 +618,231 @@ test("a page that could not start leaves it for the next", async ({ page }) => {
   await expect(page.locator("#promo-code")).toHaveValue("HALF");
 });
 
-test("two fields that set one signal are both followed", async ({ page }) => {
-  await cart(page);
-  await type(page, "#promo-code", "one");
-  await type(page, "#tip-amount", "2");
-  const adds = 'context.set("notice", context.get("notice") + "[" + context.event.value + "]");';
-  await handledBy(page, "#promo-code", adds, after(200));
-  await handledBy(page, "#tip-amount", adds);
-  await recover(page);
-  await expect.poll(() => page.evaluate(() => window.__pw.signals.notice)).toBe("[one][2]");
-});
+/** Shut until a test opens it: what waits for it comes no sooner, however
+ * slow the machine is. */
+function gate() {
+  let open;
+  const opened = new Promise((resolve) => (open = resolve));
+  return { open, until: () => opened };
+}
 
-test("what is typed while the next document is on its way is kept too", async ({
-  page,
-  browserName,
-}) => {
-  // Firefox gives the next document the entry as the reload began.
-  test.skip(browserName === "firefox", "the entry's state is taken as a reload begins");
-  await cart(page);
-  await type(page, "#promo-code", "HA");
-  await page.route("**/cart", async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 1200));
-    await route.continue();
-  });
-  await recover(page, refusedPatch, () => page.keyboard.type("LF"));
-  await expect(page.locator("#promo-code")).toHaveValue("HALF");
-});
-
-/** Makes the promo code's handler of typing one of another event, and where
- * asked, one of an element around the field. */
-const handledOn = (event, owner) => (parts) => {
-  const code = parts.live.find((l) => l.signal === "code" && l.attribute === "value");
-  const field = parts.parts.find((p) => p.id === code.part).owner;
-  const part = parts.parts.find((p) => p.owner === field && p.event === "input");
-  part.event = event;
-  if (owner !== undefined) part.owner = owner;
-};
-
-test("a field being typed in whose handler runs as it is left is left as rendered", async ({
-  page,
-}) => {
-  await manifestChanged(page, handledOn("change"));
-  await cart(page);
-  await type(page, "#tip-amount", "4.5");
-  await type(page, "#promo-code", "HALF");
-  await recover(page);
-  await expect(page.locator("#promo-code")).toHaveValue("");
-  await expect(page.locator("#tip-amount")).toHaveValue("4.5");
-});
-
-test("a field being typed in runs what leaving it runs as it is left, not before", async ({
-  page,
-}) => {
-  await manifestChanged(page, handledOn("blur"));
-  await cart(page);
-  await type(page, "#tip-amount", "4.5");
-  await type(page, "#promo-code", "HALF");
-  await recover(page);
-  await expect(page.locator("#promo-code")).toHaveValue("HALF");
-  await expect.poll(() => page.evaluate(() => window.__pw.signals.tip_typed)).toBe("4.5");
-  expect(await page.evaluate(() => window.__pw.signals.code)).toBe("");
-  await page.locator("#tip-amount").focus();
-  await expect.poll(() => page.evaluate(() => window.__pw.signals.code)).toBe("HALF");
-});
-
-test("a field whose typing is handled around it is left as rendered", async ({ page }) => {
-  const field = '<input data-pw="4" id="promo-code" type="text" value="">';
-  const change = handledOn("input", 900);
-  await page.route("**/cart", async (route) => {
-    const response = await route.fetch();
-    const body = (await response.text())
-      .replace(field, `<span data-pw="900">${field}</span>`)
-      .replace(/(id="pw-parts">)(.*?)(<\/script>)/s, (_, open, json, close) => {
-        const parts = JSON.parse(json);
-        change(parts);
-        return open + JSON.stringify(parts).replaceAll("<", "\\u003c") + close;
-      });
-    await route.fulfill({ response, body });
-  });
-  await cart(page);
-  await type(page, "#promo-code", "HALF");
-  // The control: it is what sets the signal.
-  await expect.poll(() => page.evaluate(() => window.__pw.signals.code)).toBe("HALF");
-  await recover(page);
-  await expect(page.locator("#promo-code")).toHaveValue("");
-  expect(await page.evaluate(() => window.__pw.signals.code)).toBe("");
-});
-
-test("a value the device keeps is not written by it", async ({ page }) => {
-  await manifestChanged(page, (parts) => {
-    parts.device = [{ signal: "notice", name: "notice", version: 1, schemas: ["String"] }];
-  });
-  await cart(page);
-  await type(page, "#promo-code", "one");
-  await handledBy(page, "#promo-code", 'context.set("notice", context.event.value + "!");');
-  await recover(page);
-  await expect(page.locator("#promo-code")).toHaveValue("");
-  expect(await page.evaluate(() => window.__pw.signals.notice)).toBe("");
-  expect(await page.evaluate(() => localStorage.getItem("notice"))).toBeNull();
-});
-
-test("what a handler makes of the text is shown, as when it was typed", async ({ page }) => {
-  await manifestChanged(page, handledOn("change"));
-  await cart(page);
-  await type(page, "#promo-code", " half ");
-  await page.locator("#tip-amount").focus();
-  const handler = await page.evaluate(() => {
-    const field = Number(document.getElementById("promo-code").dataset.pw);
-    return window.__pw.parts.parts.find((p) => p.owner === field && p.event === "change").value;
-  });
+/** The code of `selector`'s own handler of `event`, replaced. */
+async function handledBy(page, selector, body, event = "press") {
+  const handler = await page.evaluate(
+    ([selector, event]) => {
+      const owner = Number(document.querySelector(selector).dataset.pw);
+      return window.__pw.parts.parts.find((p) => p.owner === owner && (p.event || "press") === event).value;
+    },
+    [selector, event],
+  );
   await page.route(`**/handler/${handler}.mjs*`, (route) =>
     route.fulfill({
       contentType: "text/javascript",
-      body: 'export async function run(context) { context.set("code", context.event.value.trim()); }',
+      body: `export async function run(context) { ${body} }`,
     }),
   );
-  await recover(page);
-  await expect(page.locator("#promo-code")).toHaveValue("half");
-  await expect.poll(() => page.evaluate(() => window.__pw.signals.code)).toBe("half");
+}
+
+test("what was sent is not shown again as unsent", async ({ page }) => {
+  await cart(page);
+  await handledBy(page, "#apply-promo", 'await context.command("store.page.apply_promo", ["HALF"]); context.set("code", "");');
+  await type(page, "#promo-code", "HALF");
+  const { until, open } = gate();
+  let sent = 0;
+  await page.route("**/command/**", async (route) => {
+    sent++;
+    await until();
+    await route.fulfill({ json: { committed: true, result: { $case: "ok", $value: null } } });
+  });
+  await page.locator("#apply-promo").click();
+  await expect.poll(() => sent).toBe(1);
+  await recover(page, refusedPatch, async () => open());
+  await expect(page.locator("#promo-code")).toHaveValue("");
+  expect(await signal(page, "code")).toBe("");
 });
 
-test("an entry this build cannot read does not stop the page", async ({ page }) => {
-  await cart(page);
-  await page.evaluate(() => {
-    const { reader } = window.__pw.parts;
-    history.replaceState({ typed: { reader, fields: 7, scroll: 0 } }, "");
+/** The next document held until `during` ends, on a page that answers no test
+ * while it is being read again. */
+async function whileReadAgain(page, during) {
+  const { until, open } = gate();
+  const reading = page.waitForRequest("**/cart");
+  await page.route("**/cart", async (route) => {
+    await until();
+    await route.fallback();
   });
-  await readAgain(page);
-  await ready(page);
+  await recover(page, refusedPatch, async () => {
+    await reading;
+    await during();
+    // Its handlers', and the entry written again.
+    await page.waitForTimeout(500);
+    open();
+  });
+}
+
+for (const field of ["#promo-code", '[name="reply"]']) {
+  test(`what is typed while the next document is on its way is kept too (${field})`, async ({ page, browserName }) => {
+    await endingWith(page, REPLY, REPLY);
+    await type(page, field, "HA");
+    await whileReadAgain(page, () => page.keyboard.type("LF"));
+    // Firefox gives the next document the entry as the reload began.
+    await expect(page.locator(field)).toHaveValue(browserName === "firefox" ? "HA" : "HALF");
+  });
+}
+
+test("what is sent while the next document is on its way is not shown again as unsent", async ({ page, browserName }) => {
+  await cart(page);
+  await handledBy(page, "#apply-promo", 'context.set("code", "");');
+  // Its code is here: WebKit loads none for a page that is being read again.
+  await type(page, "#promo-code", "x");
+  await page.locator("#apply-promo").click();
+  await expect(page.locator("#promo-code")).toHaveValue("");
+  await type(page, "#tip-amount", "4.5");
   await type(page, "#promo-code", "HALF");
-  await expect.poll(() => page.evaluate(() => window.__pw.signals.code)).toBe("HALF");
-  expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain("typed");
+  await page.evaluate(() => {
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") document.getElementById("apply-promo").click();
+    });
+  });
+  await whileReadAgain(page, () => page.keyboard.press("Escape"));
+  await expect(page.locator("#promo-code")).toHaveValue("");
+  expect(await signal(page, "code")).toBe("");
+  // The rest is as it was after the press, where the browser says so.
+  await expect(page.locator("#tip-amount")).toHaveValue(browserName === "firefox" ? "" : "4.5");
 });
+
+test("a page that cannot be made the same takes no press until it is read once more", async ({ page }) => {
+  await endingWith(page, REPLY, "");
+  await type(page, "#promo-code", "HALF");
+  await type(page, '[name="reply"]', "for one");
+  const sent = [];
+  page.on("request", (r) => r.url().includes("/command/") && sent.push(r.url()));
+  // The page after it, which is as rendered, waits for the press.
+  let read = 0;
+  await page.route("**/cart", async (route) => {
+    if (++read === 2) await new Promise((resolve) => setTimeout(resolve, 1000));
+    await route.fallback();
+  });
+  await page.addInitScript(() => {
+    const press = () => {
+      const ready = document.documentElement?.dataset.pwReady === "1";
+      if (!ready) return void setTimeout(press, 5);
+      window.__pressed = document.getElementById("promo-code").value;
+      if (window.__pressed) document.getElementById("apply-promo").click();
+    };
+    press();
+  });
+  await refusedPatch(page);
+  await expect.poll(() => read).toBe(2);
+  await expect.poll(() => page.evaluate(() => window.__pressed).catch(() => null), { timeout: 10_000 }).toBe("");
+  await expect(page.locator("#promo-code")).toHaveValue("");
+  expect(sent).toEqual([]);
+});
+
+test("a choice there is no more leaves the page as rendered", async ({ page }) => {
+  const to = (who) => `<select name="to"><option>everyone</option>${who}</select>`;
+  await endingWith(page, to("<option>alice</option>"), to("<option>bob</option>"));
+  await page.locator('[name="to"]').selectOption("alice");
+  await type(page, "#tip-amount", "4.5");
+  let read = 0;
+  page.on("load", () => read++);
+  await refusedPatch(page);
+  await expect.poll(() => read).toBe(2);
+  await ready(page);
+  await expect(page.locator('[name="to"]')).toHaveValue("everyone");
+  await expect(page.locator("#tip-amount")).toHaveValue("");
+});
+
+/** Makes the promo code's handler of typing one of another event. */
+const handledOn = (event) => (parts) => {
+  const code = parts.live.find((l) => l.signal === "code" && l.attribute === "value");
+  const field = parts.parts.find((p) => p.id === code.part).owner;
+  parts.parts.find((p) => p.owner === field && p.event === "input").event = event;
+};
+
+test("a page with a field whose handler has yet to hear its text is as rendered", async ({ page }) => {
+  await manifestChanged(page, "cart", handledOn("change"));
+  await cart(page);
+  await type(page, "#tip-amount", "4.5");
+  await type(page, "#promo-code", "HALF");
+  await recover(page);
+  expect(await written(page)).not.toMatch(/HALF|4\.5/);
+  await expect(page.locator("#promo-code")).toHaveValue("");
+  await expect(page.locator("#tip-amount")).toHaveValue("");
+  // The control: once it is left, its handler has heard it.
+  await type(page, "#promo-code", "HALF");
+  await page.locator("#tip-amount").focus();
+  await expect.poll(() => signal(page, "code")).toBe("HALF");
+  await recover(page);
+  await expect(page.locator("#promo-code")).toHaveValue("HALF");
+  await expect.poll(() => signal(page, "code")).toBe("HALF");
+});
+
+test("a field being typed in runs what leaving it runs as it is left, not before", async ({ page }) => {
+  await manifestChanged(page, "cart", handledOn("blur"));
+  await cart(page);
+  await type(page, "#promo-code", "HALF");
+  await recover(page);
+  await expect(page.locator("#promo-code")).toHaveValue("HALF");
+  expect(await signal(page, "code")).toBe("");
+  await page.locator("#tip-amount").focus();
+  await expect.poll(() => signal(page, "code")).toBe("HALF");
+});
+
+/** `signal` as one the device keeps. */
+const onDevice = (signal) => (parts) => {
+  parts.device = [{ signal, name: "draft", version: 1, schemas: [{ t: "string" }] }];
+};
+const draft = (page) => page.evaluate(() => localStorage.getItem("draft"));
+
+test("a draft the device keeps is the device's, and stays there", async ({ page }) => {
+  await manifestChanged(page, "cart", onDevice("code"));
+  await cart(page);
+  await type(page, "#tip-amount", "4.5");
+  await type(page, "#promo-code", "HAL");
+  await expect.poll(() => draft(page)).toBe('"HAL"');
+  await recover(page);
+  await expect(page.locator("#promo-code")).toHaveValue("HAL");
+  await expect(page.locator("#tip-amount")).toHaveValue("4.5");
+  expect(await draft(page)).toBe('"HAL"');
+  await page.keyboard.type("F");
+  await expect.poll(() => draft(page)).toBe('"HALF"');
+});
+
+for (const [held, code] of [["code", "NEWER"], ["notice", "HALF"]]) {
+  test(`what another tab has since kept on the device is shown (${held})`, async ({ page }) => {
+    await manifestChanged(page, "cart", onDevice(held));
+    await cart(page);
+    await handledBy(page, "#tip-other", 'context.set("notice", "older");');
+    await page.locator("#tip-other").click();
+    await type(page, "#promo-code", "HALF");
+    await expect.poll(() => draft(page)).toBe(held === "code" ? '"HALF"' : '"older"');
+    await page.addInitScript(() => localStorage.setItem("draft", '"NEWER"'));
+    await recover(page);
+    await expect.poll(() => signal(page, held)).toBe("NEWER");
+    // The field says what its signal does.
+    await expect(page.locator("#promo-code")).toHaveValue(code);
+    expect(await signal(page, "code")).toBe(code);
+    expect(await draft(page)).toBe('"NEWER"');
+  });
+}
+
+for (const [what, bad] of [
+  ["another build wrote", (page) => ({ reader: page.reader, schema: page.schema, signals: 7 })],
+  ["says two things of one signal", (page) => ({ ...page, signals: [["code", "", "a"], ["code", "", "b"]] })],
+  ["is no page", () => 7],
+]) {
+  test(`an entry that ${what} does not stop the page`, async ({ page }) => {
+    const { kept, ...rest } = JSON.parse(await anEntry(page));
+    await enter(page, JSON.stringify({ ...rest, kept: { ...kept, page: bad(kept.page) } }));
+    await page.locator("#promo-code").fill("");
+    await readAgain(page);
+    await expect.poll(() => page.evaluate(() => JSON.stringify(history.state)).catch(() => "kept")).not.toContain("kept");
+    await ready(page);
+    await expect(async () => {
+      await ready(page);
+      await page.locator("#promo-code").fill("");
+      await type(page, "#promo-code", "HALF");
+      expect(await signal(page, "code")).toBe("HALF");
+    }).toPass({ timeout: 10_000 });
+  });
+}

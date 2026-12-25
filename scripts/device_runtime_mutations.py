@@ -262,8 +262,8 @@ MUTANTS = [
     ("a row the plan takes over is not taken over", "rows", RUNTIME,
      '    if (found) plan.kinds.forEach((kind, h) => kind === "event" && capturesHeld(nodes[2][h], nodes));\n', ""),
     ("a press reads no captures a plan holds", "rows", RUNTIME,
-     '  return JSON.parse(el.dataset.pwCaptures ?? (PW_PLANS ? heldCaptures(el) : undefined) ?? "{}");\n',
-     '  return JSON.parse(el.dataset.pwCaptures ?? "{}");\n'),
+     '      captures: JSON.parse(el.dataset.pwCaptures ?? (PW_PLANS ? heldCaptures(el) : undefined) ?? "{}"),\n',
+     '      captures: JSON.parse(el.dataset.pwCaptures ?? "{}"),\n'),
     # A planned row's holes, found by their siblings and computed alone
     # (ADR-0427).
     ("a hole is found among the wrong siblings", "rows", RUNTIME,
@@ -381,7 +381,7 @@ MUTANTS = [
     ("the subscription starts", "packaging", RUNTIME,
      "  if (PW_SERVER && parts.listens !== false) subscribe();\n", "  if (parts.listens !== false) subscribe();\n"),
     ("a stream is watched", "packaging", RUNTIME,
-     "  if (PW_SERVER) {\n    watchStreams();\n", "  watchStreams();\n  if (PW_SERVER) {\n"),
+     "  if (PW_SERVER) watchStreams();\n", "  watchStreams();\n"),
     ("a command can be sent", "packaging", RUNTIME,
      "      command: !PW_SERVER ? null : async (component, args, how = {}) => {\n",
      "      command: async (component, args, how = {}) => {\n"),

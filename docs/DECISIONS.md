@@ -3513,3 +3513,13 @@ fields, the reader's place in it and the scroll.
 - Nothing is written down on a page whose template can show a password, nor
   from a field its page marks `autocomplete` off, a one-time code, a
   password's or a card's (ADR-0130's ruling 3 revisited, ADR-0145 amended).
+
+**2026-12-24 — a page read again in vain.**
+
+[ADR-0444](DECISIONS/ADR-0444-a-page-read-again-in-vain-waits.md):
+A page read again to recover, and told to again within ten seconds, waits:
+about a second, then twice the last, to a minute, half of it by chance. The
+first is still made at once. A host that answered every document with `reload`
+had been asked for 438 in three seconds by one page.
+- How many have been is in the page's history entry. A page that waits hears
+  its host still, lets a press be answered first, and can be left.

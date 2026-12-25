@@ -1,23 +1,26 @@
 #!/usr/bin/env python3
-"""Mutation controls for ADR-0443: a page read again to recover keeps what its
-reader typed.
+"""Mutation controls for ADR-0443: a page read again to recover is as its
+reader left it, or as it is rendered.
 
 Each mutant undoes one part:
-- what is kept: at each of the three reloads, the text, the reader's place in
-  it, the scroll; out of the entry once the page has started;
-- whose it is: the browser's comparison, and the server's mark over the
-  session, the reader and nothing of the build's;
+- what is kept: each signal, what is typed or chosen in each control, the
+  reader's place in it, and the scroll;
 - what is never written down: a field its page says not to keep, anything on
-  a page that can show a password;
-- where it goes: the one field on which everything that says which it is
-  agrees, still holding what the server gave it;
-- what follows it: each handler that had run for the text, in the order of its
-  events, set in one step with the field, and nothing where a handler does
-  more; a press sends what the page showed as it was made.
+  a page that shows a password, names no reader, or has a control that nothing
+  tells from another, or whose handler has yet to hear its text;
+- whose it is: the same reader's, by the server's mark over the session and
+  the reader; the same template's; its own address's; read again, not come
+  back to; and used once;
+- whole or not at all: a signal that starts at another value, a control that
+  is gone, has a newer value or does not take what it held, each leave the
+  page as it is rendered;
+- what the reader does meanwhile: what they type as the next document comes
+  goes with it, and what they send is not shown again as unsent;
+- before anything can be pressed, and after what the device keeps is read.
 
 A server mutant must fail the server's `reader_mark` tests, and a browser
-mutant `e2e/recovery-keeps.spec.mjs` in Chromium, or in Firefox where only
-that engine shows it, against the staged build: run
+mutant `e2e/recovery-keeps.spec.mjs` in the engine it names, Chromium but
+where another alone shows it, against the staged build: run
 `BUILD_ONLY=1 bash spikes/own-renderer/run.sh` first.
 
 Run from the repository root; `just e14-recovery-keeps` records the output.
@@ -39,326 +42,390 @@ STAGED = SPIKE / "dist/pw-runtime.mjs"
 # (what, which tests, file, anchor, replacement)
 MUTANTS = [
     (
-        "a refused change's reload keeps nothing",
+        "a page read again keeps nothing",
         "chromium",
         RUNTIME,
-        "          if (!reloading) {\n            reloading = true;\n            showAgain(true);\n",
-        "          if (!reloading) {\n            reloading = true;\n            showAgain();\n",
+        "  keepPage();\n"
+        "  location.reload();\n",
+        "  location.reload();\n",
     ),
     (
-        "a reload the server asks for keeps nothing",
+        "no signal is kept",
         "chromium",
         RUNTIME,
-        '=== "reload" && !reloading) {\n        reloading = true;\n        showAgain(true);\n',
-        '=== "reload" && !reloading) {\n        reloading = true;\n        showAgain();\n',
+        "    signals: set.map(([name, v]) => [name, firstValues.get(name), v]),\n",
+        "    signals: [],\n",
     ),
     (
-        "a refused press's reload keeps nothing",
+        "what is typed or chosen is not kept but by its signal",
         "chromium",
         RUNTIME,
-        "  keepTyped(!asks);\n",
-        "",
+        "    controls: changed.map((el) => [whichControl(el), renderedState(el), stateOf(el)]),\n",
+        "    controls: [],\n",
     ),
     (
-        "what is typed after the reload began is not kept",
+        "which control the reader is in is not kept",
         "chromium",
         RUNTIME,
-        '  document.addEventListener("input", write, { capture: true, signal: life.signal });\n',
-        "",
+        "    focus: focusNow(document.activeElement),\n",
+        "    focus: null,\n",
     ),
     (
-        "a field its page says not to keep is kept",
+        "their place in its text is not kept",
         "chromium",
         RUNTIME,
-        "!saysNotTo(el) && !saysNotTo(el.form)",
-        "!saysNotTo(el.form)",
+        "[whichControl(el), el.selectionStart, el.selectionEnd]",
+        "[whichControl(el)]",
     ),
     (
-        "a field of a form that says not to keep it is kept",
+        "where the page is scrolled is not kept",
         "chromium",
         RUNTIME,
-        "!saysNotTo(el) && !saysNotTo(el.form)",
-        "!saysNotTo(el)",
+        "kept: { at, writing, scroll: scrollY, page: pageNow() }",
+        "kept: { at, writing, scroll: 0, page: pageNow() }",
     ),
     (
-        "a control no one types in is kept",
-        "firefox",
-        RUNTIME,
-        "TYPED_IN.test(el.type) && ",
-        "",
-    ),
-    (
-        "a field that takes no text is given it",
+        "what is ticked is kept as its value",
         "chromium",
         RUNTIME,
-        'el.matches(":read-write") && ',
-        "",
+        "  return isTicked(el) ? el.checked : el.value;\n",
+        "  return el.value;\n",
     ),
     (
-        "a page with a password field in it keeps what is typed",
+        "one option is kept of those chosen",
         "chromium",
         RUNTIME,
-        '  if (!parts.reader || document.querySelector("[type=password]")) return [];\n',
-        "  if (!parts.reader) return [];\n",
+        "[...el.options].filter((o) => o.selected).map((o) => o.value);",
+        "[...el.options].filter((o) => o.selected).slice(0, 1).map((o) => o.value);",
     ),
     (
-        "a document that names no reader keeps text",
+        "a page that cannot be written down is not read again",
         "chromium",
         RUNTIME,
-        '  if (!parts.reader || document.querySelector("[type=password]")) return [];\n',
-        '  if (document.querySelector("[type=password]")) return [];\n',
-    ),
-    (
-        "any reader is shown it",
-        "chromium",
-        RUNTIME,
-        "  return typed.reader === parts.reader ? typed : { ...typed, fields: [] };\n",
-        "  return typed;\n",
-    ),
-    (
-        "what a button put in a field is taken for typed",
-        "chromium",
-        RUNTIME,
-        "  if (el.value !== text || (text === from && !caret)) return null;\n",
-        "  if (el.value === from && !caret) return null;\n",
-    ),
-    (
-        "what a field's own handler made of the typing is not",
-        "chromium",
-        RUNTIME,
-        "  if (typed && source?.el === el) typed.text = el.value;\n",
-        "",
-    ),
-    (
-        "what anything set is taken for the typing's",
-        "chromium",
-        RUNTIME,
-        "  if (typed && source?.el === el) typed.text = el.value;\n",
-        "  if (typed) typed.text = el.value;\n",
+        "    REPORT: log.push(`the page is not kept: ${e.message ?? e}`);\n",
+        "    throw e;\n",
     ),
     (
         "what was kept stays in the entry",
         "chromium",
         RUNTIME,
-        '  if (!typed) return null;\n  history.replaceState(rest, "");\n',
-        "  if (!typed) return null;\n",
+        '  history.replaceState(rest, "");\n'
+        "  try {\n"
+        "    if (!isReadAgain(kept)) return;\n",
+        "  try {\n"
+        "    if (!isReadAgain(kept)) return;\n",
     ),
     (
-        "what a stopped reload left is shown on coming back",
+        "another reader is shown it",
         "chromium",
         RUNTIME,
-        '  if (performance.getEntriesByType("navigation")[0]?.type !== "reload") return null;\n',
+        "  if (page?.reader !== parts.reader || page?.schema !== parts.schema) return false;\n",
+        "  if (page?.schema !== parts.schema) return false;\n",
+    ),
+    (
+        "a page of another template is given it",
+        "chromium",
+        RUNTIME,
+        "  if (page?.reader !== parts.reader || page?.schema !== parts.schema) return false;\n",
+        "  if (page?.reader !== parts.reader) return false;\n",
+    ),
+    (
+        "the server's newer first value of a signal is written over",
+        "chromium",
+        RUNTIME,
+        "  const starts = page.signals.every(([name, first]) => renderer.same(firstValues.get(name), first));\n",
+        "  const starts = true;\n",
+    ),
+    (
+        "what the reader did first in the new page is undone",
+        "chromium",
+        RUNTIME,
+        "  return starts && changedControls().every(",
+        "  return starts || changedControls().every(",
+    ),
+    (
+        "a document that names no reader writes the page down",
+        "chromium",
+        RUNTIME,
+        "  if (!parts.reader || withheld ||",
+        "  if (withheld ||",
+    ),
+    (
+        "what is typed where it is not to be kept is forgotten by the time it matters",
+        "chromium",
+        RUNTIME,
+        "  if (!parts.reader || withheld || document",
+        "  if (!parts.reader || document",
+    ),
+    (
+        "a page that shows a password is written down",
+        "chromium",
+        RUNTIME,
+        ' || document.querySelector("[type=password]")) return false;\n',
+        ") return false;\n",
+    ),
+    (
+        "a field that says not to keep its text is kept",
+        "chromium",
+        RUNTIME,
+        " && !saysNotTo(el) && !saysNotTo(el.form);",
+        " && !saysNotTo(el.form);",
+    ),
+    (
+        "a form that says so is not asked",
+        "chromium",
+        RUNTIME,
+        " && !saysNotTo(el) && !saysNotTo(el.form);",
+        " && !saysNotTo(el);",
+    ),
+    (
+        "a one-time code is kept",
+        "chromium",
+        RUNTIME,
+        "(off|one-time-code|(current|new)-password|cc-\\S+)",
+        "(off|(current|new)-password|cc-\\S+)",
+    ),
+    (
+        "a password by its `autocomplete` is kept",
+        "chromium",
+        RUNTIME,
+        "(off|one-time-code|(current|new)-password|cc-\\S+)",
+        "(off|one-time-code|cc-\\S+)",
+    ),
+    (
+        "a card's number is kept",
+        "chromium",
+        RUNTIME,
+        "(off|one-time-code|(current|new)-password|cc-\\S+)",
+        "(off|one-time-code|(current|new)-password)",
+    ),
+    (
+        "a file's name is kept",
+        "chromium",
+        RUNTIME,
+        "!/^(password|file)$/.test(el.type)",
+        "!/^(password)$/.test(el.type)",
+    ),
+    (
+        "text its `change` handler has not heard is kept without it",
+        "chromium",
+        RUNTIME,
+        '  if (unfinished && isHeard(unfinished, "change")) return false;\n',
         "",
     ),
     (
-        "an entry it cannot read stops the page",
+        "every handler of `change` is taken for the field's",
         "chromium",
         RUNTIME,
-        'evenSo("what was typed is not shown", putBackTyped);',
-        "putBackTyped();",
+        '  if (unfinished && isHeard(unfinished, "change")) return false;\n',
+        "  if (unfinished) return false;\n",
     ),
     (
-        "a field is the one whose address it has, whatever its name",
+        "a field left is still to be heard",
         "chromium",
         RUNTIME,
-        "  return SAYS.every((says) => el[says] === kept[says]) && rowsAround(el) === kept.rows;\n",
-        "  return Boolean(there) || (SAYS.every((says) => el[says] === kept[says]) && rowsAround(el) === kept.rows);\n",
+        '  addEventListener("change", () => (unfinished = null), heard);\n',
+        "",
     ),
     (
-        "one row's text is shown in another's",
+        "a control in another's row is taken for it",
         "chromium",
         RUNTIME,
-        " && rowsAround(el) === kept.rows;\n",
-        ";\n",
+        " && rowsAround(el) === kept.rows && ",
+        " && ",
     ),
     (
-        "the first of two that nothing tells apart is it",
+        "a control says nothing of which it is",
+        "chromium",
+        RUNTIME,
+        "SAYS.every((says) => el[says] === kept[says]) && rowsAround",
+        "rowsAround",
+    ),
+    (
+        "one of two controls nothing tells apart is taken",
         "chromium",
         RUNTIME,
         "  return found.length === 1 ? found[0] : undefined;\n",
         "  return found[0];\n",
     ),
     (
-        "a field with no name at another address is it",
+        "what the device keeps is kept twice",
         "chromium",
         RUNTIME,
-        "  if (there ? there !== el : !(kept.id || kept.name)) return false;\n",
+        "filter(([name, v]) => !isOnDevice(name) && !renderer",
+        "filter(([name, v]) => !renderer",
+    ),
+    (
+        "what the device could not keep is lost",
+        "chromium",
+        RUNTIME,
+        "const isOnDevice = (name) => /^(read|migrated)$/.test(deviceState[name]);",
+        "const isOnDevice = (name) => name in deviceState;",
+    ),
+    (
+        "a signal its block starts again is left so",
+        "chromium",
+        RUNTIME,
+        "  for (let turns = 0; set.some(isOff); turns++) {",
+        "  for (let turns = 0; turns === 0 && set.some(isOff); turns++) {",
+    ),
+    (
+        "a control that is gone is passed over",
+        "chromium",
+        RUNTIME,
+        '  if (!el) throw new Error("a control is gone");\n',
+        "  if (!el) return;\n",
+    ),
+    (
+        "the server's newer value of a control is written over",
+        "chromium",
+        RUNTIME,
+        '  if (![renderedState(el), stateOf(el)].every((is) => renderer.same(is, from))) throw new Error("a control has another value");\n',
         "",
     ),
     (
-        "what the reader typed in the new page is written over",
+        "another tab's newer value of a control is written over",
         "chromium",
         RUNTIME,
-        "  return el && keepable(el) && [kept.from, kept.text].includes(el.value) ? el : undefined;\n",
-        "  return el && keepable(el) ? el : undefined;\n",
+        "  if (![renderedState(el), stateOf(el)].every(",
+        "  if (![renderedState(el)].every(",
     ),
     (
-        "text the browser put back is taken for the reader's",
+        "a choice there is no more is passed over",
         "chromium",
         RUNTIME,
-        "[kept.from, kept.text].includes(el.value)",
-        "el.value === kept.from",
-    ),
-    (
-        "the scroll is not kept",
-        "chromium",
-        RUNTIME,
-        "  putBackScroll(typed.scroll);\n",
+        '  if (!renderer.same(stateOf(el), state)) throw new Error("a control does not take what it held");\n',
         "",
     ),
     (
-        "a page its reader has scrolled is moved",
+        "a page that is in part as it was is shown",
         "chromium",
         RUNTIME,
-        "its.includes(was) ? top : was",
-        "true ? top : was",
+        "    navigating = true;\n"
+        "    showAgain();\n",
+        "",
     ),
     (
-        "a page is left where its address's fragment is",
+        "a page that is in part as it was takes a press",
+        "chromium",
+        RUNTIME,
+        "    navigating = true;\n"
+        "    showAgain();\n",
+        "    showAgain();\n",
+    ),
+    (
+        "the focus is taken from where the reader has put it",
+        "chromium",
+        RUNTIME,
+        "  if (!isFree(document.activeElement)) return;\n",
+        "",
+    ),
+    (
+        "a page's own `autofocus` is taken for the reader's",
+        "chromium",
+        RUNTIME,
+        "const isFree = (focused) => focused === document.body || focused.autofocus;",
+        "const isFree = (focused) => focused === document.body;",
+    ),
+    (
+        "a block's `autofocus` takes the reader's place",
+        "webkit",
+        RUNTIME,
+        '  if (!document.hidden && document.querySelector("[autofocus]")) {\n',
+        "  if (false) {\n",
+    ),
+    (
+        "the page moves from where the reader has moved it",
+        "chromium",
+        RUNTIME,
+        "  scrollTo({ top: its.includes(was) ? top : was, behavior",
+        "  scrollTo({ top, behavior",
+    ),
+    (
+        "the page goes to its address's fragment",
         "chromium",
         RUNTIME,
         "    its.push(scrollY);\n",
         "",
     ),
     (
-        "the field typed in does not have focus again",
+        "what was written for one address is shown at another's",
         "chromium",
         RUNTIME,
-        "  el.focus({ preventScroll: true });\n  // `email`",
-        "  // `email`",
+        "  return at === location.href && !window",
+        "  return !window",
     ),
     (
-        "focus is taken from where the reader put it",
+        "it is shown on coming back in place",
         "chromium",
         RUNTIME,
-        "  const here = caret && isFree(document.activeElement);\n",
-        "  const here = caret;\n",
+        "  return at === location.href && !window.__pwSoftNavigations && ",
+        "  return at === location.href && ",
     ),
     (
-        "a page's autofocus is taken for the reader's",
+        "it is shown on coming back to a page whose reload was stopped",
         "chromium",
         RUNTIME,
-        "  return focused === document.body || (focused.autofocus && ",
-        "  return focused === document.body || (false && ",
+        ' && performance.getEntriesByType("navigation")[0]?.type === "reload";\n',
+        ";\n",
     ),
     (
-        "the reader's place in the text is lost",
+        "what is typed as the next document comes is lost",
         "chromium",
         RUNTIME,
-        "  if (caret[0] !== null) el.setSelectionRange(...caret);\n",
+        "      writeAgain?.();\n",
         "",
     ),
     (
-        "a field is shown before the signals that follow it",
+        "the page after a press is not written down",
         "chromium",
         RUNTIME,
-        "  // Not before what follows it, whoever put it there.\n  el.value = el.defaultValue;\n",
-        "  show(el, kept);\n",
+        "  }\n"
+        "  writeAgain();\n"
+        "}\n",
+        "  }\n"
+        "}\n",
     ),
     (
-        "a press made before the text is shown sends it",
-        "chromium",
+        "what a press sent is shown as unsent, where the entry is of before it",
+        "firefox",
         RUNTIME,
-        "      await Promise.all(pressing);\n      el = untouched(kept);\n",
-        "      el = untouched(kept);\n",
-    ),
-    (
-        "a field gone meanwhile sets its signals",
-        "chromium",
-        RUNTIME,
-        "    if (!sets || untouched(kept) !== el || life.signal.aborted) return;\n",
-        "    if (!sets) return;\n",
-    ),
-    (
-        "no signal follows the text",
-        "chromium",
-        RUNTIME,
-        "    for (const [name, { value, event }] of sets) setSignal(name, value, { el, event });\n",
+        '      sessionStorage.setItem("pw-pressed-since", writing);\n',
         "",
     ),
     (
-        "what a handler makes of the text is not shown",
-        "chromium",
+        "a press since is not asked after",
+        "firefox",
         RUNTIME,
-        "setSignal(name, value, { el, event });\n  } catch",
-        'setSignal(name, value, { el, event: "input" });\n  } catch',
+        "    if (!wasPressedSince(kept.writing) && isAsKept(kept.page))",
+        "    if (isAsKept(kept.page))",
     ),
     (
-        "a handler run as its field is left does not run",
-        "chromium",
+        "a field left as the page goes is taken for a press",
+        "firefox",
         RUNTIME,
-        'const TYPING = ["input", "change", "blur"];\n',
-        'const TYPING = ["input", "change"];\n',
+        "  if (!/^(input|change|blur)$/.test(event)) {",
+        "  if (!/^(input|change)$/.test(event)) {",
     ),
     (
-        "handlers run in the order they are written",
+        "it is put back once handlers listen",
         "chromium",
         RUNTIME,
-        "  return heard.sort((a, b) => TYPING.indexOf(a.event) - TYPING.indexOf(b.event));\n",
-        "  return heard;\n",
+        "  if (PW_SERVER) await putBackPage();\n"
+        "\n"
+        "  bindEvents();\n",
+        "\n"
+        "  bindEvents();\n"
+        "  if (PW_SERVER) await putBackPage();\n",
     ),
     (
-        "what leaving a field runs is run before it is left",
+        "it is put back before what the device keeps is read",
         "chromium",
         RUNTIME,
-        'event !== "blur" || (at === el && !typing)',
-        'event !== "blur" || at === el',
-    ),
-    (
-        "a change yet to come is run",
-        "chromium",
-        RUNTIME,
-        '    if (event === "change" && typing) throw',
-        "    if (false) throw",
-    ),
-    (
-        "a handler around the field is not seen",
-        "chromium",
-        RUNTIME,
-        "  for (let at = el; at; at = at.parentElement) {\n    if (at.dataset.pw === undefined) continue;\n    const template = [",
-        "  for (let at = el; at; at = null) {\n    if (at.dataset.pw === undefined) continue;\n    const template = [",
-    ),
-    (
-        "a value the device keeps is written by it",
-        "chromium",
-        RUNTIME,
-        "      if (PW_KEPT && deviceHeld.has(to) && !renderer.same(get(to), value)) refuse();\n",
-        "",
-    ),
-    (
-        "a signal is set by the name its handler has for it",
-        "chromium",
-        RUNTIME,
-        "      const to = instance(name);\n      // The device",
-        "      const to = name;\n      // The device",
-    ),
-    (
-        "a handler that caught its refusal is believed",
-        "chromium",
-        RUNTIME,
-        "  // It may have caught that.\n  if (refused) refuse();\n",
-        "",
-    ),
-    (
-        "a handler that sends a command is let",
-        "chromium",
-        RUNTIME,
-        "    command: refuse,\n    navigate: refuse,\n",
-        "    command: async () => ({}),\n    navigate: refuse,\n",
-    ),
-    (
-        "a handler that navigates is let",
-        "chromium",
-        RUNTIME,
-        "    command: refuse,\n    navigate: refuse,\n",
-        "    command: refuse,\n    navigate: async () => {},\n",
-    ),
-    (
-        "a failed load is asked for no more",
-        "chromium",
-        RUNTIME,
-        "    if (loaded.get(identity) === loading) {\n",
-        "    if (false) {\n",
+        "  if (PW_KEPT) await readDevice();\n"
+        "  if (PW_SERVER) await putBackPage();\n",
+        "  if (PW_SERVER) await putBackPage();\n"
+        "  if (PW_KEPT) await readDevice();\n",
     ),
     (
         "every session has one mark",
@@ -455,7 +522,7 @@ def run_browser(engine):
     return True, int(passed.group(1)) if passed else 0, int(failed.group(1)) if failed else 0
 
 
-RUNS = {"server": run_server, "chromium": run_browser, "firefox": run_browser}
+RUNS = {"server": run_server, "chromium": run_browser, "firefox": run_browser, "webkit": run_browser}
 
 
 def main():
