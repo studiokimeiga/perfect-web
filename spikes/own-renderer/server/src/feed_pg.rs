@@ -1125,7 +1125,7 @@ impl crate::data::Staged for Staging<'_> {
         }
         self.authorization_attempted = true;
         self.authorization_failed = true;
-        if matches!(actor.reader, crate::identity::ReaderIdentity::Guest) {
+        if actor.has_no_session() {
             actor.ensure_local_current()?;
             self.actor = Some(actor.clone());
             self.authorization_failed = false;

@@ -3519,3 +3519,20 @@ first is still made at once. A host that answered every document with `reload`
 had been asked for 438 in three seconds by one page.
 - How many have been is in the page's history entry. A page that waits hears
   its host still, lets a press be answered first, and can be left.
+
+**2026-12-25 — a production host.**
+
+[ADR-0396](DECISIONS/ADR-0396-a-production-host.md):
+`PW_DEPLOYMENT=production` is refused at start, before it opens anything and with
+every reason at once, where it would lose what readers write, reach its database
+across a network in the clear, or serve a development build. It serves its
+program's routes, its build's files and the platform's own routes, and nothing of
+the development server's: a page at `/{slug}` is not at `/metrics`.
+- What failed is logged, and the words of why are not: they may be a reader's.
+- It names what it sends with a key made from the one that signs its sessions.
+- `PW_IDENTITY=none` is a deployment with no sign-in, and no session its database
+  still keeps is anyone's.
+- PW7001 refuses a page or an upload at a route the server answers itself.
+- It will run on one small server with PostgreSQL on it and Cloudflare in front,
+  first at a preview address. Nothing is rented or moved without the owner's
+  word.

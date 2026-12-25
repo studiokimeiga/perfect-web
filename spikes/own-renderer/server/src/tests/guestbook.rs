@@ -14,7 +14,7 @@ const REMOVE: &str = "guestbook.book.remove";
 const LATEST: &str = "guestbook.book.Latest";
 
 /// The guestbook, built as `guestbook.sh` builds it, and served.
-fn served_guestbook() -> Served {
+pub(super) fn served_guestbook() -> Served {
     let (dir, out) = super::tables::built(&["examples/guestbook"], &[]);
     Served {
         server: Server::from_build(out.clone(), out).asserted("served"),

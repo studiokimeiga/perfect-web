@@ -1,0 +1,32 @@
+# The production host's recipes (ADR-0396). The root justfile imports this file,
+# and its settings and variables (`set shell`, `PATH`) apply here as there. An
+# evidence recipe is `e14-<name>:`, writes `docs/evidence/E14/<name>.txt`, and is
+# planned by the verification run like any other (scripts/ci_plan.py reads this
+# file too).
+
+# What a production deployment refuses, and what it serves: the routes no
+# program may declare (the compiler's tests); each refusal and each route (the
+# server's), with a command where no one signs in on each database layer; the
+# binary as a process, given a deployment's environment; and the mutation
+# controls. Refused without a throwaway database, where each test uses a schema
+# of its own and drops it.
+e14-production-host:
+    @if [ -z "${PW_TABLES_DATABASE_URL:-${PW_STORE_DATABASE_URL:-${PW_FEED_DATABASE_URL:-}}}" ]; then \
+       echo "e14-production-host: refused, it needs PW_TABLES_DATABASE_URL (or PW_STORE_DATABASE_URL), a throwaway PostgreSQL database"; \
+       exit 1; \
+     fi
+    @mkdir -p docs/evidence/E14
+    @{ echo "ADR-0396 - what a production deployment refuses, and what it serves"; echo; \
+       echo "produced by: just e14-production-host"; \
+       echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' ':(exclude)spikes/own-renderer/store-ir.json' || echo ' + uncommitted changes')"; \
+       echo "rust: $(rustc --version)"; echo; \
+       echo "== routes no program may declare (compiler/pw-core/tests/reserved_routes.rs)"; echo; \
+       cargo test --locked -p pw-core --test reserved_routes 2>&1 | grep -E '^(test |test result)|panicked at'; \
+       echo; echo "== what it refuses and serves (tests::production_host::)"; echo; \
+       cargo test --locked -p pw-dev-server --bin pw-dev-server -- tests::production_host:: 2>&1 | grep -E '^(test |test result)|panicked at'; \
+       echo; echo "== the binary as a process (spikes/own-renderer/server/tests/production.rs)"; echo; \
+       cargo test --locked -p pw-dev-server --test production 2>&1 | grep -E '^(test |test result)|panicked at'; \
+       echo; echo "== mutation controls (scripts/production_host_mutations.py)"; echo; \
+       CARGO_INCREMENTAL=0 python3 scripts/production_host_mutations.py; \
+     } > docs/evidence/E14/production-host.txt
+    @grep -E "^test result|mutants killed|panicked at" docs/evidence/E14/production-host.txt

@@ -581,6 +581,88 @@ fn a_token_not_this_sign_ins_is_refused() {
     }
 }
 
+/// **What a provider or a database said is logged, and not told**: a code it
+/// did not exchange, and a session that was not kept or not forgotten.
+#[test]
+fn what_a_provider_or_a_database_said_is_logged() {
+    /// A database that answers nothing it is asked to write or take.
+    struct Down(&'static str);
+    impl crate::identity::Kept for Down {
+        fn session(
+            &self,
+            _: &[u8],
+            _: &crate::identity::SessionLifetimes,
+        ) -> Result<Option<crate::identity::SessionIdentity>, String> {
+            Ok(None)
+        }
+        fn inspect(
+            &self,
+            _: &[u8],
+            _: &crate::identity::SessionLifetimes,
+        ) -> Result<Option<crate::identity::SessionIdentity>, String> {
+            Ok(None)
+        }
+        fn open(&self, _: &[u8], _: &Principal, _: &[u8; 16]) -> Result<(), String> {
+            Err(self.0.to_string())
+        }
+        fn close(&self, _: &[u8]) -> Result<(), String> {
+            Err(self.0.to_string())
+        }
+        fn begin_sign_in(&self, _: &[u8], _: &str, _: &str) -> Result<(), String> {
+            Err(self.0.to_string())
+        }
+        fn take_sign_in(
+            &self,
+            _: &[u8],
+        ) -> Result<Option<(String, String, std::time::Duration)>, String> {
+            Err(self.0.to_string())
+        }
+    }
+    let is_logged_alone = |answer: &str, code: &str, what: &str, why: &str| {
+        assert!(
+            answer.starts_with(&format!("HTTP/1.1 {code} ")),
+            "{what}: {answer}"
+        );
+        assert!(!answer.contains(why), "{what}: {answer}");
+        let logged = production::LOGGED.lock().expect("logged");
+        assert!(logged.iter().any(|line| line.starts_with(what)), "{what}");
+        assert!(
+            !logged.iter().any(|line| line.contains(why)),
+            "{what}: {why}"
+        );
+    };
+
+    let provider = Arc::new(TestProvider::default());
+    let s = feed_with(provider.clone());
+    let started = get(&s, "/sign-in", "pw-session=s-a");
+    let (state, _) = set_cookie(&started, "pw-sign-in").expect("state");
+    let answer = get(
+        &s,
+        &format!("/sign-in/callback?code=none&state={state}"),
+        &format!("pw-session=s-a; pw-sign-in={state}"),
+    );
+    let what = "a sign-in's code was not exchanged";
+    is_logged_alone(&answer, "400", what, "invalid_grant: unknown code");
+
+    let why = "PostgreSQL P0001: a trigger of its own";
+    let s = feed_with(provider);
+    s.identity.principals().keep_in(Arc::new(Down(why)));
+    let answer = get(&s, "/sign-in", "pw-session=s-a");
+    is_logged_alone(&answer, "503", "a sign-in was not started", why);
+    let answer = get(
+        &s,
+        "/sign-in/callback?code=a&state=b",
+        "pw-session=s-a; pw-sign-in=b",
+    );
+    is_logged_alone(&answer, "400", "a sign-in was not taken", why);
+    let answer = exchanged(
+        &s,
+        "POST /sign-out HTTP/1.1\r\nHost: t\r\nCookie: pw-session=s-a\r\n\
+         Sec-Fetch-Site: same-origin\r\ncontent-length: 0\r\n\r\n",
+    );
+    is_logged_alone(&answer, "503", "a sign-out was not kept", why);
+}
+
 /// **Signing out forgets the principal and rotates the session**: the old
 /// id, replayed, is no one, and the browser is given a new one.
 #[test]

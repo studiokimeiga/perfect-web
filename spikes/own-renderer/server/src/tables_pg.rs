@@ -575,7 +575,7 @@ impl PgStaging<'_> {
                 "a command's session authority is acquired before its transaction begins".into(),
             );
         }
-        if matches!(actor.reader, ReaderIdentity::Guest) {
+        if actor.has_no_session() {
             actor.ensure_local_current()?;
             self.actor = Some(actor.clone());
             return Ok(());
@@ -706,7 +706,7 @@ impl Staged for PgStaging<'_> {
             return Err("command session authority was not acquired".into());
         }
         match &self.actor {
-            Some(actor) if matches!(actor.reader, ReaderIdentity::Guest) => {
+            Some(actor) if actor.has_no_session() => {
                 actor.ensure_local_current().map_err(String::from)
             }
             Some(_) => self
@@ -876,7 +876,7 @@ impl Staged for PgStaging<'_> {
             return self.refused_by(&e, format!("the runs were not scheduled: {e:?}"));
         }
         if let Some(actor) = &self.actor
-            && matches!(actor.reader, ReaderIdentity::Guest)
+            && actor.has_no_session()
             && let Err(e) = actor.ensure_local_current()
         {
             return self.refuse(e.into());
