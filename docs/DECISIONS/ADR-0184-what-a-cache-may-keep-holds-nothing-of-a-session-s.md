@@ -105,7 +105,8 @@ Recorded by `just e14-shared-output` in `docs/evidence/E14/shared-output.txt`:
     another tab shows the cart as it is now, and a press works.
 - **`scripts/shared_output_mutations.py`: 6 mutants.** They cover each
   header, a build file's cookie, a private query kept for every reader, and
-  a cart materialized in the public partition.
+  a session's entry made in the public partition (it held the cart until
+  ADR-0220's amendment of 2026-12-24, and holds no value since).
 
 ## Not claimed
 

@@ -23829,6 +23829,14 @@ public query Store(",
             "the query runtime keeps the store's values"
         );
         assert!(!fragments.is_empty(), "the materializer keeps the menu");
+        // Nor that a session has been: its entry is in its own partition,
+        // though it holds no value (ADR-0220, amended 2026-12-24).
+        assert!(
+            !fragments
+                .iter()
+                .any(|kept| kept.contains("store.page.Cart")),
+            "a session's entry is kept for every reader: {fragments:?}"
+        );
         assert_eq!(kept(false), (values.clone(), fragments.clone()));
         let deployment_key = pw_resource::entry::DEVELOPMENT_KEY;
         for kept in values.iter().chain(&fragments) {

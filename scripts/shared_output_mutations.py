@@ -6,7 +6,7 @@ Each mutant undoes one piece:
 - the wire: a session's response, whole or streamed, kept by any cache; a
   file of the build naming a session;
 - the server's shared caches: a private query's value kept for every
-  reader; a session's cart materialized in the public partition.
+  reader; a session's entry made in the public partition.
 
 A server mutant must fail the development server's tests; a browser
 mutant, `e2e/shared-output.spec.mjs` in Chromium, against a build of the
@@ -63,7 +63,7 @@ MUTANTS = [
         "        m = m.private();\n",
     ),
     (
-        "a session's cart is materialized in the public partition",
+        "a session's entry is in the public partition",
         "server",
         SERVER,
         "    EntryIdentity::new(\"store.page.Cart\", &[owner], session_partition(session)).generation(BUILD)\n",

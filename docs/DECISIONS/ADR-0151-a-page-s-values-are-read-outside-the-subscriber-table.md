@@ -57,7 +57,8 @@ The server's tests:
 Also:
 - `scripts/document_reads_mutations.py`: each of four pieces undone fails a
   test (`just e14-document-reads`). At `f68f723` all four are killed, among
-  58 server tests.
+  58 server tests. Three since 2026-12-25: no command reads the
+  cart's count any more (ADR-0220, amended 2026-12-24).
 - T02's controls on all three stacks, and every other task's, all holding at
   `f68f723`.
 - The browser suite: 457 of 457 in each of three runs, in Chromium, Firefox
