@@ -38,6 +38,9 @@ use super::*;
 use crate::data::{Commit, DataLayer, Ops, Snapshot, Staged};
 use pw_table_memory::{Command, MemoryTables, Prepared};
 
+#[cfg(test)]
+pub(crate) mod subtree;
+
 /// **A program's tables in memory**, as its build declares them, and what a
 /// node is granted of them: each table's read and write.
 pub(crate) struct TablesLayer {
@@ -53,6 +56,19 @@ pub(crate) struct TablesLayer {
 struct MemoryUploads {
     storage: crate::blob::MemoryBlobs,
     namespace: pw_host::assets::Namespace,
+}
+
+impl MemoryUploads {
+    fn fresh() -> Result<Self, String> {
+        use pw_host::assets::Storage;
+        let storage = crate::blob::MemoryBlobs::default();
+        let namespace =
+            pw_host::assets::Namespace::from_bytes(crate::identity::random_bytes::<16>());
+        storage
+            .enroll(&namespace, true)
+            .map_err(|e| format!("the program's upload storage: {e}"))?;
+        Ok(Self { storage, namespace })
+    }
 }
 
 /// The canonical bytes a command published, by the generation the adapter
@@ -262,19 +278,7 @@ impl TablesLayer {
             None => MemoryTables::from_json(&text),
         }
         .map_err(|e| format!("tables.json: {e:?}"))?;
-        let uploads = match declared {
-            Some(_) => {
-                use pw_host::assets::Storage;
-                let storage = crate::blob::MemoryBlobs::default();
-                let namespace =
-                    pw_host::assets::Namespace::from_bytes(crate::identity::random_bytes::<16>());
-                storage
-                    .enroll(&namespace, true)
-                    .map_err(|e| format!("the program's upload storage: {e}"))?;
-                Some(MemoryUploads { storage, namespace })
-            }
-            None => None,
-        };
+        let uploads = declared.map(|_| MemoryUploads::fresh()).transpose()?;
         let grants = tables
             .host_tables()
             .names()

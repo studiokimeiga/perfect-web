@@ -40,10 +40,12 @@ use pw_core::tables::{Primitive, Schema, Stored, TableJson, TablesJson};
 use serde_json::{Map, Value};
 
 mod assets;
+mod subtree;
 pub use assets::AssetPublisher;
 /// **What a command works on** (L7's G10): the host's, as
 /// `pw_host::tables::Manifest::work` answers it for a command.
 pub use pw_host::tables::Work;
+pub use subtree::SubtreeFailure;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Error {
@@ -121,7 +123,7 @@ struct IndexShape {
 /// `refers <field> to <Table>`: the field holds a key of the table at
 /// `target`, or nothing where it is an `Option`.
 struct ReferenceShape {
-    field: String,
+    fields: Vec<String>,
     target: usize,
 }
 
@@ -283,9 +285,17 @@ fn references(shape: &TableShape, row: &Row) -> Result<Vec<Option<Key>>, Error> 
     shape
         .references
         .iter()
-        .map(|reference| match row.get(&reference.field) {
-            None | Some(Value::Null) => Ok(None),
-            Some(value) => Ok(Some(vec![Atom::parse(value)?])),
+        .map(|reference| {
+            // A root post has no entry in the reverse index. A partial
+            // pair is invalid and must still go through key validation.
+            if reference
+                .fields
+                .iter()
+                .all(|f| row.get(f).is_some_and(Value::is_null))
+            {
+                return Ok(None);
+            }
+            row_key(row, &reference.fields).map(Some)
         })
         .collect()
 }
@@ -332,6 +342,7 @@ struct Working {
 struct Open {
     /// Publish the completion flag only if this command publishes its rows.
     seeding: bool,
+    lifetime_ids: Option<pw_host::tables::cascade::LifetimeIds>,
     asset_draft: Option<pw_host::assets::RegistryDraft>,
     asset_patch: Option<pw_host::assets::RegistryPatch>,
     id: u64,
@@ -357,10 +368,22 @@ pub struct MemoryTables {
 
 impl MemoryTables {
     pub fn new(manifest: TablesJson) -> Result<Self, Error> {
-        Self::make(manifest, None)
+        Self::make(manifest, None, false)
     }
 
-    fn make(manifest: TablesJson, uploads: Option<&str>) -> Result<Self, Error> {
+    /// Trusted ADR-0441 tables. Only the trusted subtree paths can remove a tree.
+    pub fn new_for_lifetime_tables(
+        manifest: TablesJson,
+        uploads: Option<&str>,
+    ) -> Result<Self, Error> {
+        Self::make(manifest, uploads, true)
+    }
+
+    fn make(
+        manifest: TablesJson,
+        uploads: Option<&str>,
+        lifetime_tables: bool,
+    ) -> Result<Self, Error> {
         let schema = Schema::of(manifest.tables.iter().map(|t| t.schema.clone()).collect());
         if manifest.hash != schema.hash || manifest.migration.to != schema.hash {
             return Err(Error::Schema(
@@ -379,7 +402,12 @@ impl MemoryTables {
         // and what the engine admits are one manifest, held whole.
         let text = serde_json::to_string(&manifest)
             .map_err(|error| Error::Schema(format!("tables.json: {error}")))?;
-        let mut host = pw_host::tables::Manifest::from_json(&text).map_err(Error::Schema)?;
+        let mut host = if lifetime_tables {
+            pw_host::tables::Manifest::for_lifetime_tables(&text)
+        } else {
+            pw_host::tables::Manifest::from_json(&text)
+        }
+        .map_err(Error::Schema)?;
         if let Some(uploads) = uploads {
             host = host.with_uploads(uploads).map_err(Error::Schema)?;
         }
@@ -602,6 +630,7 @@ impl MemoryTables {
         let asset_draft = self.inner.host.uploads().map(|_| working.registry.begin());
         working.open = Some(Open {
             seeding: false,
+            lifetime_ids: self.inner.host.lifetime_ids(),
             asset_draft,
             asset_patch: None,
             id,
@@ -647,7 +676,11 @@ impl MemoryTables {
             if working.seeded {
                 return Ok(false);
             }
-            working.open.as_mut().ok_or(Error::Ended)?.seeding = true;
+            let open = working.open.as_mut().ok_or(Error::Ended)?;
+            open.seeding = true;
+            if let Some(ids) = &mut open.lifetime_ids {
+                ids.begin_seed();
+            }
         }
         for (import, row) in rows {
             command.write(import, std::slice::from_ref(row))?;
@@ -1212,6 +1245,9 @@ impl Inner {
             return Err(error);
         };
         *last_id = id;
+        if let Some(ids) = &mut open.lifetime_ids {
+            ids.issued(id);
+        }
         Ok(id)
     }
 
@@ -1241,6 +1277,16 @@ impl Inner {
             ));
             open.refused.get_or_insert_with(|| refused.clone());
             return Err(refused);
+        }
+        if let Some(ids) = &mut open.lifetime_ids {
+            let (at, function) = self.shape.function(import)?;
+            if function.primitive == Primitive::Insert
+                && let Err(why) = ids.claim(&self.host, &self.shape.tables[at].name, args)
+            {
+                let error = Error::Input(why);
+                open.refused = Some(error.clone());
+                return Err(error);
+            }
         }
         write(&self.shape, tables, &mut open.touched, import, args)
     }
@@ -1306,6 +1352,12 @@ impl Inner {
     /// Both remove every touched key first and then set each row it holds
     /// after, so that no unique value is held twice between the two.
     fn end(&self, id: u64, publish: bool) -> Result<(), Error> {
+        drop(self.end_locked(id, publish)?);
+        self.turn.notify_one();
+        Ok(())
+    }
+
+    fn end_locked(&self, id: u64, publish: bool) -> Result<WorkingLease<'_>, Error> {
         let mut working = self.lock_working()?;
         let Working {
             tables,
@@ -1354,9 +1406,7 @@ impl Inner {
             replay(&self.shape, tables, &rows);
         }
         drop(published);
-        drop(working);
-        self.turn.notify_one();
-        Ok(())
+        Ok(working)
     }
 }
 
@@ -1535,8 +1585,20 @@ fn shape_of(manifest: &TablesJson, assets_bound: bool) -> Result<Shape, Error> {
                 )));
             }
             references.push(ReferenceShape {
-                field: reference.field.clone(),
+                fields: vec![reference.field.clone()],
                 target,
+            });
+        }
+        if let Some(parent) = table
+            .schema
+            .lifetime
+            .as_ref()
+            .and_then(|l| l.parent.as_ref())
+        {
+            references.push(ReferenceShape {
+                fields: parent.fields.clone(),
+                target: place(&parent.table)
+                    .ok_or_else(|| Error::Schema("missing lifetime parent".into()))?,
             });
         }
         for function in &table.functions {

@@ -10,7 +10,7 @@ use super::tables::Asserted;
 use super::uploads::{attach, exchange, get, split};
 use super::*;
 
-const IMAGE: &str = r#"module PostImage
+pub(super) const IMAGE: &str = r#"module PostImage
 upload PostImage
     route "/uploads/post-image"
     serves "/images"

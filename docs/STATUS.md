@@ -2,6 +2,276 @@
 
 <!-- Charter §3.4 requires exactly these sections. Keep them. -->
 
+**L7 G3, 2026-12-24. Nested public replies.**
+A post can now name another post on the same public table as its
+lifetime parent. [The tests](../spikes/own-renderer/server/src/tests/tables_pg/subtree/posts.rs)
+compare all six posts before and after a deletion on each adapter.
+Grace can remove her reply and the replies beneath it. Her ancestor,
+a sibling and a separate thread survive. Tests cover partial parent
+keys, missing parents, cycles, child-first insertion and new replies
+to a seeded post. The order of ID reservations prevents cycles.
+The table bound still applies to the entire table.
+
+A deferred trigger on the initial rows marker could make the first
+post its own parent. PostgreSQL now checks the stored ID order and
+compares the final parent fields with the ones inserted. The tests
+also change the link to a different valid parent or clear it. All
+three changes must roll back the rows and the marker together.
+
+Review also found that a deferred rewrite could add an approval
+during a catalog refresh on an unbound schema. The adapter now checks
+the absence of a release too. A second test exercises a command from
+a different approved build on an already open adapter.
+
+```sh
+cargo test --locked -p pw-table-memory --test asset_rows compiled_cascade
+test -n "$PW_TABLES_DATABASE_URL" && cargo test --locked -p pw-dev-server --bin pw-dev-server tests::tables_pg::subtree
+```
+
+**L7 G3, 2026-12-24. Shared images and PostgreSQL peers.**
+The trusted memory host used to refuse every upload declaration.
+[Tests](../spikes/own-renderer/server/src/tests/tables_pg/subtree.rs)
+now read an image over HTTP on memory and a PostgreSQL peer. Two
+replies share the bytes. Deleting the first post preserves them.
+Deleting the last stops even conditional reads. Memory cleanup can
+retry after identical bytes have been published again. An unknown
+commit closes reads and preserves the bytes.
+
+A second approved build could start on the same schema despite a
+different set of readers. [Migration 0009](../runtime/pw-table-postgres/src/migrate.rs)
+records the approved release on new trusted schemas. The tests cover
+competing starts, a restart, unbound adapters and a deferred change
+to the record. Existing unbound schemas stay unbound. This requires
+the new host code on every peer and a new schema for another release.
+The ordinary loader stays closed. G3 and the feed migration remain open.
+
+Reproduce with a disposable PostgreSQL database.
+
+```sh
+test -n "$PW_TABLES_DATABASE_URL" && cargo test --locked -p pw-dev-server --bin pw-dev-server tests::tables_pg::subtree
+test -n "$PW_TABLES_DATABASE_URL" && cargo test --locked -p pw-table-postgres --test migrations
+```
+
+**L7 G3, 2026-12-24. Live documents on the trusted test hosts.**
+The [approved deployment](../runtime/pw-table-postgres/src/subtree/deployment.rs)
+now includes templates and named page plans. Before the delivery change,
+a committed deletion refreshed the reply caption but the open page's
+poll returned no frames. [Server tests](../spikes/own-renderer/server/src/tests/tables_pg/subtree.rs)
+check the actual subscription response on memory and two PostgreSQL
+hosts. The writer and a peer receive the changed text. Revocation on the
+other host before refresh or after queueing yields only a reload.
+A reader also reloads after a log gap, a failed rebuild or an unknown
+memory commit. Tests check the reader is still authorized before
+polling for recovery. The page reads public reply presence. The
+ordinary loader and browser command route stay closed. No gate is claimed.
+
+Review reproduced two races. A first render could install deleted
+text when a refresh failed before installation. A render holding an
+older snapshot could also start a producer after eviction and fill
+the shared cache. A first render now retries, and the producer checks
+the reader's [last deletion](../spikes/own-renderer/server/src/tables/subtree.rs)
+after registering. Affected settled stream regions require a reload.
+Stream queries that ran before subscription must still be current
+on each installation attempt. The trusted hosts refuse affected
+stream regions without a live subscription. If a query or fragment
+cannot be read, recovery replaces any unacknowledged batch.
+Preflight caught two mutation sites that still referred to the old
+epoch comparison and one that moved the old render call inside a
+lock. Keep the existing resource comparison and its mutation tests.
+The lock check now targets the guarded render call. A declared error
+can invalidate a stream's cache entry. The host checks only deletions
+so the store can still render its failed recommendations region.
+
+Reproduce against a disposable PostgreSQL database.
+
+```sh
+test -n "$PW_TABLES_DATABASE_URL" && cargo test --locked -p pw-dev-server --bin pw-dev-server tests::tables_pg::subtree
+```
+
+**L7 G3, 2026-12-24. Memory publication and fragment refresh.**
+The [memory adapter](../runtime/pw-table-memory/src/subtree.rs) holds the
+writer and generation cleanup through the materializer's COMMIT. A
+refused event or a changed account leaves the rows and image uses
+intact. A COMMIT failure after publication closes the adapter and
+reports an unknown outcome. [Tests](../runtime/pw-table-memory/tests/asset_rows.rs)
+exercise a queued writer, a deferred constraint and suppressed,
+modified or duplicated outbox writes.
+
+The [trusted test hosts](../spikes/own-renderer/server/src/tests/tables_pg/subtree.rs)
+run compiled query and fragment bodies. The reply summary refreshes
+before its badge on memory and two PostgreSQL hosts. A failed refresh
+or a gap in the log discards the affected entries. The memory host has
+no pages, upload storage or durable retry path. Its adapter tests cover
+shared images. Live document delivery and the ordinary loader remain
+open work. No gate is claimed.
+
+[Verify 51527378548](https://github.com/studiokimeiga/perfect-web/actions/runs/51527378548)
+reported two failed recipes. The forged-constructor mutation omitted
+the new inference reference. The PostgreSQL baseline failed at adapter
+open. A local regression reproduced a lock timeout there when independent
+fixtures used the same upload namespace. Scope the namespace to the
+scratch schema while preserving exclusion between hosts of one schema.
+
+```sh
+cargo test --locked -p pw-table-memory --test asset_rows lifetime_subtree
+test -n "$PW_TABLES_DATABASE_URL" && cargo test --locked -p pw-table-postgres --test asset_rows -- --test-threads=12
+test -n "$PW_TABLES_DATABASE_URL" && cargo test --locked -p pw-dev-server --bin pw-dev-server tests::tables_pg::subtree
+python3 scripts/check_is_build_mutations.py
+```
+
+**L7 G3, 2026-12-24. Mutation test failures.**
+[Verify 51495323983](https://github.com/studiokimeiga/perfect-web/actions/runs/51495323983)
+reported eight invalid mutation results across five recipes. The
+[assertion check](../scripts/cargo_assertion_results.py) requires each
+failure to start at an assertion's own line and column. Use the shared
+result assertions for removal and sign-out, and put the rollback check
+on its own line. Reproduce with the disposable database below.
+
+```sh
+python3 scripts/d2_writes_mutations.py "a write's capability is its table's read" "a command not committed is published" "a command not committed is not undone"
+python3 scripts/row_ownership_mutations.py "upload rows omits final touched field uses" "upload rows publishes rows without their registry patch" "the deployment is asked the program's predicate"
+test -n "$PW_TABLES_DATABASE_URL" && python3 scripts/d3_postgres_mutations.py "a command writes outside a transaction"
+test -n "$PW_TABLES_DATABASE_URL" && python3 scripts/durable_tables_mutations.py "a fenced command's session lock is never given back"
+```
+
+**L7 G3, 2026-12-24. Invalidation after deletion.**
+The [compiler](../compiler/pw-core/src/tables/lifetime.rs) records
+readers of every table in the deletion plan. It rejects a missing or
+keyed listener even when a helper reads a grandchild with positive
+freshness. The [deployment](../runtime/pw-table-postgres/src/subtree/deployment.rs)
+pins the graph and checks it against the plan, contracts and executable
+imports before opening the trusted host.
+
+[Two-host tests](../spikes/own-renderer/server/src/tests/tables_pg/subtree.rs)
+use PostgreSQL and the resource cache. Both hosts use the same approval. They discard the post
+and reply entries on receipt of the committed event. An unrelated
+query stays cached. A gap in the log cancels a stale fetch. The
+materializer's graph also reaches both levels of derived fragments.
+This tests reachability, leaving rendering and document delivery open.
+The ordinary loader remains closed. Memory publication is next.
+
+```sh
+cargo test --locked -p pw-table-memory --test asset_rows compiled_cascade
+test -n "$PW_TABLES_DATABASE_URL" && cargo test --locked -p pw-dev-server --bin pw-dev-server tests::tables_pg::subtree
+```
+
+**L7 G3, 2026-12-23. Trusted server invocation and a durable deletion event.**
+The [PostgreSQL deployment](../runtime/pw-table-postgres/src/subtree/deployment.rs)
+checks the approved release bytes and uses the node's current grants
+for the compiled command and predicate. A deletion and its one compiled
+event commit with the receipt. Migration 0008 indexes the outbox by
+transaction. Before commit the adapter checks that no deferred hook
+replaced the event or inserted another one under an older ID.
+
+The [test host](../spikes/own-renderer/server/src/tables_pg/subtree.rs)
+uses the server's account session and verifies the actor at delivery.
+[Two-host tests](../spikes/own-renderer/server/src/tests/tables_pg/subtree.rs)
+drop the connection before and after the database receives the commit.
+Only an exact receipt confirms a lost response. Both cursors read one
+event even after a retry. Signing out after commit withholds the answer.
+
+Only the test host can install this deployment. The ordinary loader
+and feed remain unchanged. Memory refuses event-bearing deletions.
+Proving invalidation for every affected reader is next. G3 is open.
+
+**L7 G3, 2026-12-23. PostgreSQL session checks and retry recovery.**
+The [trusted PostgreSQL adapter](../runtime/pw-table-postgres/src/subtree/receipt.rs)
+requires a live account for deletion and replay. A retry with the same
+session, approved build, interaction and root can recover the answer
+after the root is gone. A caller that lost the commit response can
+confirm its specific attempt only if the entire stored receipt matches.
+Missing evidence leaves the outcome unknown.
+
+[Tests](../runtime/pw-table-postgres/tests/asset_rows.rs) exercise logout,
+expiry during a prepared deletion, a new account generation, a lost
+commit response and an abandoned attempt. The commit rechecks every
+deleted key and the receipt after deferred triggers run. A restored
+parent or altered receipt rolls back the entire deletion.
+
+**L7 G3, 2026-12-23. One authorized tree on the trusted adapters.**
+The [host](../runtime/pw-host/src/engine/subtree.rs) checks the approved
+plan against the open adapter before taking a writer turn. It runs the
+predicate on staged rows and requires exactly one request for the selected
+ID. The command must return that ID before any traversal. The
+[memory](../runtime/pw-table-memory/src/subtree.rs) and
+[PostgreSQL](../runtime/pw-table-postgres/src/subtree.rs) adapters
+prepare child-first deletes through the existing transaction logs.
+
+The [shared tests](../runtime/pw-table-memory/tests/support/lifetime.rs)
+cover denial, missing roots, a second request, a changed ID, a wrong
+return value, rollback, sibling trees and indirect image references.
+[PostgreSQL tests](../runtime/pw-table-postgres/tests/asset_rows.rs)
+also race a reply against deletion, suppress the final delete and drop a
+real commit response. A durable receipt and a pending cleanup job survive
+the lost response.
+
+Use a disposable PostgreSQL database. Tests that need it can return early
+without a URL.
+
+```sh
+just preflight
+just audit
+test -n "$PW_TABLES_DATABASE_URL" && cargo test --locked -p pw-dev-server --bin pw-dev-server -- tests::tables_pg:: tests::owned_clock:: tests::protected_migration:: identity::transition_tests:: tests::session_commands:: tests::session_receipt_recovery:: --test-threads=4
+test -n "$PW_TABLES_DATABASE_URL" && cargo test --locked -p pw-dev-server --test durable_tables
+test -n "$PW_TABLES_DATABASE_URL" && python3 scripts/d3_postgres_mutations.py 'deferred receipt hooks finish' 'ordinary commands asset rows'
+test -n "$PW_TABLES_DATABASE_URL" && cargo test --locked -p pw-table-memory -p pw-table-postgres --test asset_rows lifetime_subtree
+test -n "$PW_TABLES_DATABASE_URL" && cargo test --locked -p pw-table-memory -p pw-table-postgres -p pw-host --features pw-host/engine
+```
+
+**L7 G3, 2026-12-23. Trusted inserts for bounded lifetime tables.**
+The [memory](../runtime/pw-table-memory/src/lib.rs) and
+[PostgreSQL](../runtime/pw-table-postgres/src/lib.rs) adapters have
+explicit constructors for inserts under [ADR-0441](DECISIONS/ADR-0441-cross-owner-deletion.md).
+Each independent row consumes a fresh ID from its command or a distinct
+negative ID from the one-time seed. A one-to-one extension can share its
+parent's full identity. Both adapters check the complete parent key at
+prepare, so a command can insert the child first.
+
+The [shared test](../runtime/pw-table-memory/tests/support/lifetime.rs)
+runs compiled commands and checks rollback, seed retries, wrong owners
+and table bounds. A [two-host test](../runtime/pw-table-postgres/tests/asset_rows.rs)
+checks that only one PostgreSQL writer can commit into the last slot.
+The ordinary constructors and server loader still refuse lifetime
+programs. Production subtree deletion remains disabled.
+
+**L7 G3, 2026-12-23. Compile and check the deletion plan.**
+The [compiler](../compiler/pw-core/src/tables/lifetime.rs) checks both
+ends of mandatory lifetime links between bounded public owned tables,
+emits a separate root operation and records the reachable writes in a
+versioned artifact. The [host preview](../runtime/pw-host/src/tables/plan.rs)
+checks an independently supplied approval, the loaded imports, the
+command's authorization requirements and grants. It predicts upload work
+even when the only asset is two edges away and no rows exist.
+
+One imported operation can be called more than once. The trusted
+invocation above enforces the limit at execution. The earlier recursive
+fixture below remains separate.
+
+```sh
+just preflight
+cargo test --locked -p pw-table-memory --test asset_rows compiled_cascade
+cargo test --locked -p pw-core --lib --test platform_contracts --test tables --test table_owners -p pw-syntax
+```
+
+**L7 G3, 2026-12-23. First subtree fixture, no new production permissions.**
+The [host traversal](../runtime/pw-host/src/tables/cascade.rs) orders
+bounded subtrees child first. The [fixture](../runtime/pw-table-memory/tests/support/cascade.rs)
+uses a compiled ownership predicate and root delete on memory and
+PostgreSQL. Only the test driver supplies the relationships, plans the
+indirect writes and stages the child deletes. The compiler and deployed
+host still need to enforce [ADR-0441](DECISIONS/ADR-0441-cross-owner-deletion.md).
+The feed has not switched over.
+
+To reproduce, set `PW_TABLES_DATABASE_URL` to a disposable PostgreSQL
+database. Without a configured test database, the PostgreSQL test returns
+before opening a schema.
+
+```sh
+: "${PW_TABLES_DATABASE_URL:?set the scratch database URL}"
+cargo test --locked -p pw-host --lib tables::cascade
+cargo test --locked -p pw-table-memory -p pw-table-postgres --test asset_rows compiled_subtree
+```
+
 **L7's G4, 2026-11-17: an asset on an owned public table**
 (`wip/l7-owned-assets`, on G10 and G5). The feed's post keeps its image in
 its own row, a `public table` owned by its author, written by them alone

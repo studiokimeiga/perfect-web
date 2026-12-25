@@ -1436,6 +1436,7 @@ version = "0.0.0"
 dependencies = [
  "pw-core",
  "pw-host",
+ "pw-materialize",
  "pw-syntax",
  "serde_json",
 ]

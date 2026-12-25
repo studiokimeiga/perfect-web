@@ -107,7 +107,7 @@ pub(crate) struct IndexShape {
 /// `target`, or nothing where it is an `Option`.
 #[derive(Debug, Clone)]
 pub(crate) struct ReferenceShape {
-    pub field: usize,
+    pub fields: Vec<usize>,
     pub target: usize,
 }
 
@@ -412,11 +412,33 @@ pub(crate) fn shape_of_with_assets(
                 )));
             }
             references.push(ReferenceShape {
-                field: at_field(&reference.field)?,
+                fields: vec![at_field(&reference.field)?],
                 target,
             });
         }
-        let shaped_table = TableShape {
+        // The host validates the typed, bilateral declaration on open.
+        // Recorded schemas also pass through here to reconstruct their DDL.
+        if let Some(parent) = table
+            .schema
+            .lifetime
+            .as_ref()
+            .and_then(|l| l.parent.as_ref())
+        {
+            let target = place(&parent.table)
+                .ok_or_else(|| Error::Schema("missing lifetime parent".into()))?;
+            if parent.fields.len() != 2 || manifest.tables[target].schema.key.len() != 2 {
+                return Err(Error::Schema("invalid lifetime key".into()));
+            }
+            references.push(ReferenceShape {
+                fields: parent
+                    .fields
+                    .iter()
+                    .map(|f| at_field(f))
+                    .collect::<Result<_, _>>()?,
+                target,
+            });
+        }
+        let mut shaped_table = TableShape {
             assets: table.schema.assets.clone(),
             name: name.clone(),
             key: table
@@ -446,6 +468,17 @@ pub(crate) fn shape_of_with_assets(
             bounded: table.bounded,
             columns,
         };
+        // Optional parent fields are not public selectors. Index them
+        // only for the adapter's reverse walk, as memory does.
+        for reference in &shaped_table.references {
+            if reference.target == at && reference.fields.len() == 2 {
+                shaped_table.indexes.push(IndexShape {
+                    name: "lifetime__children".into(),
+                    fields: reference.fields.clone(),
+                    unique: false,
+                });
+            }
+        }
         for function in &table.functions {
             if function.primitive == Primitive::All && table.bounded.is_none() {
                 return Err(Error::Schema(format!("{name} grants an unbounded all()")));

@@ -6,7 +6,7 @@ impl MemoryTables {
     /// Explicit trusted host binding. Ordinary construction and server startup
     /// retain their guards until storage/claims/durable lifetimes are proven.
     pub fn new_with_uploads(manifest: TablesJson, uploads: &str) -> Result<Self, Error> {
-        Self::make(manifest, Some(uploads))
+        Self::make(manifest, Some(uploads), false)
     }
     /// Resolve committed same-declaration liveness. Never reads open proposals
     /// or staged rows; health failure refuses this path just as row reads do.

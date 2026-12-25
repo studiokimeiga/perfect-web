@@ -39,6 +39,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 mod assets;
+pub mod lifetime;
 mod relations;
 
 use crate::codes;
@@ -216,6 +217,7 @@ pub struct Generated {
 pub enum Wrote {
     /// A reservation is separate from the table's row primitives.
     AllocateId,
+    DeleteSubtree,
     /// A read or a write, bound to `primitive`, by `by`: the key's fields, a
     /// prefix's, an index's; none for `all`, `insert` and `put`.
     Function {
@@ -224,13 +226,22 @@ pub enum Wrote {
     },
     /// The record a set form's list holds for a tuple of `fields`: a key, a
     /// prefix or an index of more than one field.
-    Tuple { fields: Vec<String> },
+    Tuple {
+        fields: Vec<String>,
+    },
     /// A set aggregate's selector and count, never a stored row.
-    Counted { fields: Vec<String> },
+    Counted {
+        fields: Vec<String>,
+    },
     /// Selector fields plus a distinct typed order mark, never a stored row.
-    Range { fields: Vec<String>, mark: String },
+    Range {
+        fields: Vec<String>,
+        mark: String,
+    },
     /// Counts keyed by the complete selector and order mark.
-    RangeCounted { fields: Vec<String> },
+    RangeCounted {
+        fields: Vec<String>,
+    },
     /// A full source selector and bounded public target rows.
     RelatedGroup {
         fields: Vec<String>,
@@ -240,7 +251,9 @@ pub enum Wrote {
     /// reader the table shares with is answered, its row's `fields` without
     /// the private ones, so a value only its owner reads has no field to
     /// reach another reader through.
-    Seen { fields: Vec<String> },
+    Seen {
+        fields: Vec<String>,
+    },
 }
 
 // --- the declaration, as written ---------------------------------------------
@@ -362,6 +375,8 @@ pub struct Table {
     pub written: Option<Clause<()>>,
     /// Opt in to observing this deployment's shared sequence.
     pub sequence: Option<Span>,
+    pub parent: Option<Clause<lifetime::Parent>>,
+    pub dependents: Option<Clause<Vec<String>>>,
     /// Each clause whose value is not one its grammar reads, and why.
     pub unread: Vec<(Span, String)>,
 }
@@ -587,6 +602,8 @@ fn read(id: DeclId, d: &Decl) -> Table {
         word: d.visibility.clone().filter(|v| v != "public"),
         written: None,
         sequence: None,
+        parent: None,
+        dependents: None,
         unread: Vec::new(),
     };
     for p in &d.policies {
@@ -597,6 +614,22 @@ fn read(id: DeclId, d: &Decl) -> Table {
             span: span.clone(),
         };
         let fault = match p.name.as_str() {
+            "lifetime" => lifetime::parent(v)
+                .map(|value| {
+                    t.parent = Some(Clause {
+                        value,
+                        span: span.clone(),
+                    });
+                })
+                .err(),
+            "dependents" => names(v)
+                .map(|value| {
+                    t.dependents = Some(Clause {
+                        value,
+                        span: span.clone(),
+                    });
+                })
+                .err(),
             "sequence" if v == "shared" => {
                 t.sequence = Some(span.clone());
                 None
@@ -1486,6 +1519,33 @@ pub fn generate(hir: &mut Hir) {
         wrote.push((s, span, Wrote::Seen { fields }));
     }
     for p in &functions {
+        // A lifetime participant cannot replace a row or detach dependents.
+        // A self-linked post can also be the root of a deletion.
+        if t.participates() && p.primitive.writes() && p.primitive != Primitive::Insert {
+            if p.primitive == Primitive::Delete
+                && t.parent.as_ref().is_none_or(|p| p.value.table == t.name)
+            {
+                let mut decl = host_function(
+                    &t.name,
+                    "delete_subtree",
+                    &p.params,
+                    &p.ret,
+                    &p.span,
+                    "database.write",
+                );
+                decl.declared_effects
+                    .as_mut()
+                    .expect("table effects")
+                    .push(EffectRef {
+                        path: "database.cascade".into(),
+                        written: format!("database.cascade<{}>", t.name),
+                        args: vec![t.name.clone()],
+                        span: p.span.clone(),
+                    });
+                wrote.push((decl, p.span.clone(), Wrote::DeleteSubtree));
+            }
+            continue;
+        }
         wrote.push((
             {
                 let mut decl = function(&t.name, p);
@@ -1844,6 +1904,9 @@ pub fn check(hirs: &[&Hir], unit: usize, ws: &Workspace, sigs: &Signatures) -> V
         found.extend(unambiguous_sources(hirs, unit, ws, t));
         found.extend(relations::check(hirs, unit, ws, sigs, t));
         found.extend(assets::check(hirs, unit, ws, sigs, t));
+        if let Some(error) = lifetime::check(hirs, unit, ws, sigs, t) {
+            found.push(error);
+        }
         found.extend(distinct_imports(hirs, unit, t));
         if found.is_empty() {
             found.extend(across_sources(hirs, unit, ws, t));
@@ -2934,7 +2997,7 @@ fn bindings(hirs: &[&Hir], unit: usize, ws: &Workspace) -> Vec<Diagnostic> {
         for e in d.declared_effects.iter().flatten() {
             if !matches!(
                 e.path.as_str(),
-                "database.read" | "database.write" | "database.allocate"
+                "database.read" | "database.write" | "database.allocate" | "database.cascade"
             ) {
                 continue;
             }
@@ -3068,7 +3131,10 @@ pub fn undeclared(
                 .iter()
                 .filter(|(_, g)| {
                     g.table == t.decl
-                        && matches!(g.what, Wrote::Function { .. } | Wrote::AllocateId)
+                        && matches!(
+                            g.what,
+                            Wrote::Function { .. } | Wrote::AllocateId | Wrote::DeleteSubtree
+                        )
                 })
                 .map(|(id, _)| format!("`{}`", hir.decl(*id).name))
                 .collect()
@@ -3361,6 +3427,7 @@ pub fn functions_of(hir: &Hir, table: DeclId) -> Vec<(DeclId, Primitive, Vec<Str
         .filter_map(|(id, g)| match &g.what {
             Wrote::Function { primitive, by } => Some((*id, *primitive, by.clone())),
             Wrote::AllocateId
+            | Wrote::DeleteSubtree
             | Wrote::Tuple { .. }
             | Wrote::Counted { .. }
             | Wrote::Range { .. }
@@ -3634,6 +3701,8 @@ pub struct TableSchema {
     pub references: Vec<ReferenceSchema>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub assets: Vec<AssetClause>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lifetime: Option<lifetime::Lifetime>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -3673,6 +3742,7 @@ pub struct Schema {
 
 /// The format `schema.lock` is written in.
 pub const LOCK_FORMAT: u32 = 1;
+pub const LIFETIME_FORMAT: u32 = 2;
 
 impl Schema {
     /// **The schema of `tables`**, sorted by name, with its hash.
@@ -3680,9 +3750,17 @@ impl Schema {
         tables.sort_by(|a, b| a.name.cmp(&b.name));
         let hash = Schema::hash_of(&tables);
         Schema {
-            schema: LOCK_FORMAT,
+            schema: Self::format(&tables),
             hash,
             tables,
+        }
+    }
+
+    fn format(tables: &[TableSchema]) -> u32 {
+        if tables.iter().any(|t| t.lifetime.is_some()) {
+            LIFETIME_FORMAT
+        } else {
+            LOCK_FORMAT
         }
     }
 
@@ -3698,9 +3776,10 @@ impl Schema {
     pub fn read(text: &str) -> Result<Schema, String> {
         let lock: Schema =
             serde_json::from_str(text).map_err(|e| format!("not a schema lock: {e}"))?;
-        if lock.schema != LOCK_FORMAT {
+        let format = Self::format(&lock.tables);
+        if lock.schema != format {
             return Err(format!(
-                "a schema lock of format {}, and this compiler reads format {LOCK_FORMAT}",
+                "a schema lock of format {}, and this compiler reads format {format}",
                 lock.schema
             ));
         }
@@ -3756,6 +3835,7 @@ pub fn schemas(
             })
             .collect();
         let schema = TableSchema {
+            lifetime: t.lifetime(),
             assets: t.assets.iter().map(|a| a.value.clone()).collect(),
             name: t.name.clone(),
             source: source_of(hirs, &t.name),
@@ -3948,6 +4028,20 @@ pub fn held_to(
             continue;
         };
         let table = schema.name.clone();
+        if (old.lifetime.is_some() || schema.lifetime.is_some()) && old != schema {
+            refused.push((
+                *unit,
+                refuse(
+                    "migration_refused",
+                    format!(
+                        "changing lifetime table `{table}` requires validation of existing rows"
+                    ),
+                    t.span.clone(),
+                    "preserve the released schema until lifetime migrations are supported".into(),
+                ),
+            ));
+            continue;
+        }
         if old.source != schema.source {
             refused.push((
                 *unit,

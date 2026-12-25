@@ -296,6 +296,8 @@ pub fn blob_root(dist: &std::path::Path) -> std::path::PathBuf {
 #[derive(Default)]
 pub struct Uploads {
     shared: Option<Leases>,
+    #[cfg(test)]
+    committed_only: bool,
 }
 
 impl Uploads {
@@ -347,6 +349,8 @@ impl Uploads {
         lease_for: Duration,
     ) -> Uploads {
         Uploads {
+            #[cfg(test)]
+            committed_only: false,
             shared: Some(Arc::new(Shared {
                 declared,
                 staged,
@@ -407,6 +411,40 @@ impl Uploads {
         }
     }
 
+    /// Serve the same live generations on an ordinary server and a trusted
+    /// test host. Do not keep a layer alive through its own leases.
+    pub(crate) fn generations_from(
+        &self,
+        data: &Arc<dyn crate::data::DataLayer>,
+    ) -> Result<(), String> {
+        let layer = Arc::downgrade(data);
+        self.generations_by(Box::new(move |declaration, key, kind| {
+            layer
+                .upgrade()
+                .ok_or("the data layer is gone")?
+                .read_asset(declaration, key, kind)
+        }))
+    }
+
+    /// Read only the reviewed declarations. The test host serves committed
+    /// generations without offering an upload form or a lease route.
+    #[cfg(test)]
+    pub(crate) fn committed_images(
+        metadata: &str,
+        data: &Arc<dyn crate::data::DataLayer>,
+    ) -> Result<Self, String> {
+        let declared = serde_json::from_str(metadata).map_err(|e| format!("uploads.json: {e}"))?;
+        let mut uploads = Self::with(
+            declared,
+            Box::new(MemoryBlobs::default()),
+            Box::new(MemoryBlobs::default()),
+            LEASE,
+        );
+        uploads.committed_only = true;
+        uploads.generations_from(data)?;
+        Ok(uploads)
+    }
+
     /// Supply the bound adapter's authoritative public-asset reader once,
     /// before serving any request. Every response, including 304, uses it.
     pub(crate) fn generations_by(&self, read: Generations) -> Result<(), String> {
@@ -419,6 +457,10 @@ impl Uploads {
     }
 
     pub(crate) fn leases(&self) -> Option<Leases> {
+        #[cfg(test)]
+        if self.committed_only {
+            return None;
+        }
         self.shared.clone()
     }
 
@@ -430,6 +472,14 @@ impl Uploads {
         let Some(shared) = &self.shared else {
             return false;
         };
+        #[cfg(test)]
+        if self.committed_only {
+            return matches!(method, "GET" | "HEAD")
+                && shared
+                    .declared
+                    .iter()
+                    .any(|d| under(route, &d.serves).is_some());
+        }
         shared.declared.iter().any(|d| match method {
             "POST" => route == d.route,
             "GET" | "HEAD" => under(route, &d.serves).is_some() || under(route, &d.route).is_some(),

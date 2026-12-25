@@ -58,7 +58,14 @@ impl PgTables {
         options: Options,
         uploads: Uploads,
     ) -> Result<Self, Error> {
-        Self::make(url, schema, manifest, options, Some(uploads))
+        Self::make(
+            url,
+            schema,
+            manifest,
+            options,
+            Some(uploads),
+            crate::Admission::Ordinary,
+        )
     }
     pub fn upload_namespace(&self) -> Option<&Namespace> {
         self.inner.uploads.as_ref().map(|b| &b.namespace)

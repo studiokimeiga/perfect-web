@@ -373,6 +373,8 @@ SOURCES = [
     ADAPTER / "tests/support/assert_result.rs",
     ADAPTER / "tests/common/mod.rs",
     SERVER / "src/tests/tables_pg.rs",
+    SERVER / "src/tests/tables_pg/subtree.rs",
+    SERVER / "src/tests/tables_pg/subtree/posts.rs",
     SERVER / "src/tests/owned_clock.rs",
     SERVER / "src/tests/protected_migration.rs",
     # The flow's helper the protected migration's tests sign in through: its

@@ -79,6 +79,7 @@ use crate::signatures::Signatures;
 /// }
 /// ```
 pub struct Checked<'a> {
+    pub(crate) inference: &'a crate::effects::Inference<'a>,
     cx: Context<'a>,
     units: &'a [crate::check::Unit],
     pages: std::cell::OnceCell<crate::page_values::Analysis>,
@@ -89,7 +90,7 @@ impl<'a> Checked<'a> {
     pub(crate) fn diagnose_inferred(
         units: &'a [crate::check::Unit],
         cx: Context<'a>,
-        inference: &crate::effects::Inference<'_>,
+        inference: &'a crate::effects::Inference<'a>,
     ) -> Result<(Checked<'a>, crate::program::Diagnostics), crate::program::Diagnostics> {
         assert!(
             units.len() == cx.hirs.len()
@@ -125,6 +126,7 @@ impl<'a> Checked<'a> {
         } else {
             Ok((
                 Checked {
+                    inference,
                     cx,
                     units,
                     pages: std::cell::OnceCell::new(),
@@ -139,6 +141,7 @@ impl<'a> Checked<'a> {
     }
     pub(crate) fn with_contracts<'b>(&'b self, contracts: &'b [ComponentContract]) -> Checked<'b> {
         Checked {
+            inference: self.inference,
             cx: Context {
                 hirs: self.cx.hirs,
                 ws: self.cx.ws,

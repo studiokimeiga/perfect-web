@@ -14,8 +14,8 @@ pub(crate) struct Transaction {
     pub plans: Vec<GenerationPlan>,
     pub receipt_required: bool,
 }
-/// Upload claim settlement relies on this exact durable proof, not an INSERT
-/// acknowledgement which an immediate or deferred database hook can undo.
+/// Upload claims and subtree attempts rely on the exact durable record.
+/// An immediate or deferred database hook can undo an acknowledged INSERT.
 pub(crate) fn verify_receipt(
     inner: &Inner,
     conn: &mut Conn,
@@ -42,7 +42,7 @@ pub(crate) fn verify_receipt(
         || rows[0].get::<_, i64>(2) != at
     {
         return Err(Error::Refused(
-            "the exact upload interaction record was not kept".into(),
+            "the exact interaction record was not kept".into(),
         ));
     }
     Ok(())
@@ -849,33 +849,49 @@ impl PgTables {
     }
 }
 
-/// Re-read only key/asset columns at touched keys, in one indexed VALUES batch
-/// per asset table. This detects actual SQL rewrites without fetching unrelated
-/// rows or any row's non-asset payload. Input refs cannot stand in for stored refs.
+/// A lifetime link is the only composite reference. Its fields that
+/// also belong to the primary key are already checked by the join.
+fn checked_fields(table: &crate::shape::TableShape) -> impl Iterator<Item = &str> {
+    table.assets.iter().map(|a| a.field.as_str()).chain(
+        table
+            .references
+            .iter()
+            .filter(|r| r.fields.len() == 2)
+            .flat_map(|r| &r.fields)
+            .filter(|i| !table.key.contains(i))
+            .map(|&i| table.columns[i].name.as_str()),
+    )
+}
+
+fn projected_fields(
+    table: &crate::shape::TableShape,
+    row: &serde_json::Map<String, Value>,
+) -> Result<serde_json::Map<String, Value>, Error> {
+    checked_fields(table)
+        .map(|field| {
+            row.get(field)
+                .cloned()
+                .map(|value| (field.to_owned(), value))
+                .ok_or_else(|| Error::Drift("row lacks a checked field".into()))
+        })
+        .collect()
+}
+
+/// Re-read keys, lifetime links and asset fields in indexed VALUES
+/// batches. A hook can restore a deleted key or reparent an insert.
 fn verify_rows(inner: &Inner, open: &mut Open) -> Result<(), Error> {
     use crate::shape::{Kind, TableShape};
     use crate::{bind_atom, decode, ident, row_key};
-    type AssetRow = (crate::shape::Key, Option<serde_json::Map<String, Value>>);
-    let mut by_table: BTreeMap<usize, Vec<AssetRow>> = BTreeMap::new();
+    type CheckedRow = (crate::shape::Key, Option<serde_json::Map<String, Value>>);
+    let mut by_table: BTreeMap<usize, Vec<CheckedRow>> = BTreeMap::new();
     for ((table, key), (_, after)) in &open.touched {
         let shape = &inner.shape.tables[*table];
-        if shape.assets.is_empty() {
+        if checked_fields(shape).next().is_none() && !open.subtree {
             continue;
         }
         let fields = after
             .as_ref()
-            .map(|row| {
-                shape
-                    .assets
-                    .iter()
-                    .map(|a| {
-                        row.get(&a.field)
-                            .cloned()
-                            .map(|v| (a.field.clone(), v))
-                            .ok_or_else(|| Error::Input("touched row has no asset field".into()))
-                    })
-                    .collect::<Result<serde_json::Map<String, Value>, Error>>()
-            })
+            .map(|row| projected_fields(shape, row))
             .transpose()?;
         by_table
             .entry(*table)
@@ -889,13 +905,13 @@ fn verify_rows(inner: &Inner, open: &mut Open) -> Result<(), Error> {
             .iter()
             .map(|&f| table.columns[f].clone())
             .collect::<Vec<_>>();
-        for asset in &table.assets {
+        for field in checked_fields(table) {
             columns.push(
                 table
                     .columns
                     .iter()
-                    .find(|f| f.name == asset.field)
-                    .ok_or_else(|| Error::Schema("asset column missing".into()))?
+                    .find(|f| f.name == field)
+                    .ok_or_else(|| Error::Schema("checked column missing".into()))?
                     .clone(),
             );
         }
@@ -967,23 +983,33 @@ fn verify_rows(inner: &Inner, open: &mut Open) -> Result<(), Error> {
             {
                 let row = decode(&projection, &raw, 0)?;
                 let key = row_key(&row, &projection.columns, &projection.key)?;
-                let fields = table
-                    .assets
-                    .iter()
-                    .map(|a| {
-                        row.get(&a.field)
-                            .cloned()
-                            .map(|v| (a.field.clone(), v))
-                            .ok_or_else(|| Error::Drift("actual row has no asset field".into()))
-                    })
-                    .collect::<Result<serde_json::Map<String, Value>, Error>>()?;
+                let fields = projected_fields(table, &row)?;
                 if actual.insert(key, fields).is_some() {
                     return Err(Error::Drift("duplicate stored asset key".into()));
                 }
             }
         }
         for (key, expected) in touched {
-            if actual.remove(&key) != expected {
+            let stored = actual.remove(&key);
+            if stored != expected {
+                if open.subtree {
+                    return Err(Error::Refused("a deleted subtree key was restored".into()));
+                }
+                if table
+                    .references
+                    .iter()
+                    .filter(|r| r.fields.len() == 2)
+                    .flat_map(|r| &r.fields)
+                    .any(|&i| {
+                        let field = &table.columns[i].name;
+                        stored.as_ref().and_then(|row| row.get(field))
+                            != expected.as_ref().and_then(|row| row.get(field))
+                    })
+                {
+                    return Err(Error::Refused(
+                        "actual lifetime link differs from staged writes".into(),
+                    ));
+                }
                 return Err(Error::Refused(
                     "actual row asset fields differ from staged writes".into(),
                 ));
@@ -1045,11 +1071,19 @@ pub(crate) fn verify_before_commit(
     open: &mut Open,
     assets: &Transaction,
 ) -> Result<(), Error> {
-    // A command that holds no namespace kept no asset row (its writes and
-    // publications were refused it, L7's G10): it costs what a program
-    // declaring no upload's does.
-    if inner.uploads.is_none() || open.lifetime.is_none() {
-        return Ok(());
+    // A table-only writer can still introduce a lifetime link. The
+    // deferred completion of a seed can change even an asset-free row.
+    if !open.subtree && (inner.uploads.is_none() || open.lifetime.is_none()) {
+        let writes_links = open.lifetime_ids.is_some()
+            && open.touched.keys().any(|(at, _)| {
+                inner.shape.tables[*at]
+                    .references
+                    .iter()
+                    .any(|r| r.fields.len() == 2)
+            });
+        if !writes_links {
+            return Ok(());
+        }
     }
     let conn = inner.command_conn(open)?;
     conn.batch(&inner.counters, "SET CONSTRAINTS ALL IMMEDIATE")

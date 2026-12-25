@@ -44,6 +44,11 @@
 //!   sign-ins and outbox history beyond its shared retention age, each in
 //!   bounded batches ([`DataLayer::housekeeping`]).
 
+// Only the explicit test deployment can install lifetime tables.
+// The ordinary HTTP server has no path to this authority.
+#[cfg(test)]
+pub(crate) mod subtree;
+
 use super::*;
 use crate::data::{Commit, DataLayer, Ops, Provided, Snapshot, Staged};
 use crate::identity::{CommandActor, ReaderIdentity};
@@ -190,7 +195,14 @@ impl TablesPg {
             None => PgTables::open_json(&database.url, database.schema.as_deref(), &text, options)
                 .map_err(|e| format!("PW_TABLES_DATABASE_URL: the program's tables: {e:?}"))?,
         };
-        let tables = Arc::new(tables);
+        Self::from_opened(database, Arc::new(tables), &host)
+    }
+
+    fn from_opened(
+        database: &Database,
+        tables: Arc<PgTables>,
+        consumer: &str,
+    ) -> Result<TablesPg, String> {
         let outbox = hosts::Outbox::for_tables(
             tables.schema(),
             tables.outbox_channel(),
@@ -205,7 +217,7 @@ impl TablesPg {
         .map_err(feed_pg::pg)?;
         let instance = hosts::instance_in(&mut c, &outbox)?;
         let highest = hosts::highest_in(&mut c, &outbox)?;
-        let tail = hosts::Tail::at(&database.url, outbox, &host, highest);
+        let tail = hosts::Tail::at(&database.url, outbox, consumer, highest);
         let grants = tables
             .host_tables()
             .names()
@@ -580,14 +592,7 @@ impl PgStaging<'_> {
             self.actor = Some(actor.clone());
             return Ok(());
         }
-        if actor.is_local() || !actor.belongs_to(&self.layer.kept) {
-            return Err("command session belongs to another authority adapter".into());
-        }
-        let fence = pw_table_postgres::Fence {
-            hash: actor.hash(),
-            lifetimes: lifetimes_of(&actor.lifetimes()),
-            expected: admitted_as(actor),
-        };
+        let fence = session_fence(actor, &self.layer.kept)?;
         let command = self
             .layer
             .tables
@@ -597,6 +602,20 @@ impl PgStaging<'_> {
         self.actor = Some(actor.clone());
         Ok(())
     }
+}
+
+fn session_fence(
+    actor: &CommandActor,
+    kept: &Arc<dyn identity::Kept>,
+) -> Result<pw_table_postgres::Fence, String> {
+    if actor.is_local() || !actor.belongs_to(kept) {
+        return Err("command session belongs to another authority adapter".into());
+    }
+    Ok(pw_table_postgres::Fence {
+        hash: actor.hash(),
+        lifetimes: lifetimes_of(&actor.lifetimes()),
+        expected: admitted_as(actor),
+    })
 }
 
 /// The session `actor` was admitted as, as the adapter keeps one: none

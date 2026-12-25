@@ -37,6 +37,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 
+pub mod cascade;
+mod plan;
 mod relations;
 
 use crate::{ComponentContract, Granted, ImportKind};
@@ -45,6 +47,8 @@ use crate::{ComponentContract, Granted, ImportKind};
 /// [`Manifest::from_json`] checked it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Manifest {
+    #[serde(default)]
+    hash: Option<String>,
     tables: Vec<Table>,
     #[serde(skip)]
     uploads: Option<crate::assets::Manifest>,
@@ -83,6 +87,8 @@ struct Table {
     public: bool,
     #[serde(default)]
     shared_sequence: bool,
+    #[serde(default)]
+    lifetime: Option<plan::Lifetime>,
     /// Each `refers <field> to <Table>`: a foreign key its database holds
     /// across every row of both tables, whoever owns them.
     #[serde(default)]
@@ -1057,6 +1063,9 @@ impl Manifest {
     pub fn from_json(text: &str) -> Result<Manifest, String> {
         let manifest: Manifest =
             serde_json::from_str(text).map_err(|error| format!("tables.json: {error}"))?;
+        if manifest.tables.iter().any(|t| t.lifetime.is_some()) {
+            return Err("lifetime writes are not enabled".into());
+        }
         manifest.whole()?;
         Ok(manifest)
     }

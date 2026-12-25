@@ -104,7 +104,7 @@ fn param(n: usize, kind: Kind) -> String {
 
 /// `(t."a", t."b") = ($1::bytea, $2::bigint)`, the parameters numbered from
 /// `first`, or one per field at `places`.
-fn equal(alias: &str, table: &TableShape, fields: &[usize], params: &[usize]) -> String {
+pub(crate) fn equal(alias: &str, table: &TableShape, fields: &[usize], params: &[usize]) -> String {
     let columns: Vec<String> = fields
         .iter()
         .map(|&f| format!("{alias}.{}", ident(&table.columns[f].name)))
@@ -720,6 +720,21 @@ pub(crate) fn index_columns(table: &TableShape, fields: &[usize], unique: bool) 
     out
 }
 
+/// Keep a single constraint identity across DDL, catalog collision checks
+/// and attribution of deferred failures during preparation.
+pub(crate) fn reference_name(
+    table: &TableShape,
+    reference: &crate::shape::ReferenceShape,
+) -> String {
+    match reference.fields.as_slice() {
+        [field] => object_name(
+            &table.name,
+            &format!("{}__fkey", table.columns[*field].name),
+        ),
+        _ => object_name(&table.name, "lifetime__parent"),
+    }
+}
+
 /// **Every object of `tables`**, by name: each field's check, each index,
 /// each reference's foreign key, deferred to the commit (a command's writes
 /// held to their references at its end, as the memory adapter holds them
@@ -766,19 +781,48 @@ pub(crate) fn objects(names: &Names, tables: &[TableShape]) -> BTreeMap<String, 
         }
         for reference in &table.references {
             let target = &tables[reference.target];
-            let field = &table.columns[reference.field].name;
-            let name = object_name(&table.name, &format!("{field}__fkey"));
+            let name = reference_name(table, reference);
+            let matching = if reference.fields.len() == 2 && target.name == table.name {
+                // Match LifetimeIds::claim even when a hook updates another
+                // post. A seed is earlier than any positive reservation.
+                let rank = object_name(&table.name, "lifetime__order");
+                let id = ident(&table.columns[table.key[1]].name);
+                let parent = ident(&table.columns[reference.fields[1]].name);
+                out.insert(
+                    rank.clone(),
+                    Object {
+                        kind: ObjectKind::Check,
+                        create: format!(
+                            "ALTER TABLE {t} ADD CONSTRAINT {} CHECK ({parent} IS NULL OR \
+                        ({id} > 0 AND {parent} <> 0 AND {parent} < {id}) OR \
+                        ({id} < 0 AND {parent} < 0 AND {parent} > {id}))",
+                            ident(&rank)
+                        ),
+                        drop: format!("ALTER TABLE {t} DROP CONSTRAINT {}", ident(&rank)),
+                    },
+                );
+                " MATCH FULL"
+            } else {
+                ""
+            };
+            let columns = |t: &TableShape, fields: &[usize]| {
+                fields
+                    .iter()
+                    .map(|&i| ident(&t.columns[i].name))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
             out.insert(
                 name.clone(),
                 Object {
                     kind: ObjectKind::Foreign,
                     create: format!(
-                        "ALTER TABLE {t} ADD CONSTRAINT {} FOREIGN KEY ({}) REFERENCES {} ({}) \
+                        "ALTER TABLE {t} ADD CONSTRAINT {} FOREIGN KEY ({}) REFERENCES {} ({}){matching} \
                          DEFERRABLE INITIALLY DEFERRED",
                         ident(&name),
-                        ident(field),
+                        columns(table, &reference.fields),
                         names.qualified(&target.name),
-                        ident(&target.columns[target.key[0]].name)
+                        columns(target, &target.key)
                     ),
                     drop: format!("ALTER TABLE {t} DROP CONSTRAINT {}", ident(&name)),
                 },
@@ -804,6 +848,7 @@ const PLATFORM_RELATIONS: &[&str] = &[
     "pw_outbox_pkey",
     "pw_outbox_id_seq",
     "pw_outbox_created",
+    "pw_outbox_by_commit",
     "pw_interactions",
     "pw_interactions_pkey",
     "pw_interactions_at",
@@ -875,10 +920,15 @@ pub(crate) fn names_held(tables: &[TableShape]) -> Result<(), Error> {
             )?;
         }
         for reference in &table.references {
-            let field = &table.columns[reference.field].name;
+            if reference.fields.len() == 2 && tables[reference.target].name == table.name {
+                take(
+                    object_name(t, "lifetime__order"),
+                    format!("`{t}`'s lifetime order"),
+                )?;
+            }
             take(
-                object_name(t, &format!("{field}__fkey")),
-                format!("`{t}.{field}`'s reference"),
+                reference_name(table, reference),
+                format!("`{t}`'s reference"),
             )?;
         }
     }

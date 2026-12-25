@@ -69,9 +69,23 @@ fn a_database_holding_nothing_is_made_from_tables_json_and_recorded() {
             "0004_outbox_removals_marked",
             "0005_upload_generations",
             "0006_issued_ids",
-            "0007_initial_rows"
+            "0007_initial_rows",
+            "0008_outbox_by_commit",
+            "0009_subtree_release"
         ]
     );
+    // Keep indexdef out of WHERE. PostgreSQL can otherwise look up the
+    // definition of an index being dropped in another test's schema.
+    let outbox = scratch.texts(
+        "SELECT indexname::text || ':' || indexdef FROM pg_indexes \
+         WHERE schemaname = current_schema() AND tablename = 'pw_outbox'",
+    );
+    let by_commit: Vec<_> = outbox
+        .iter()
+        .filter_map(|line| line.split_once(':'))
+        .filter_map(|(name, definition)| definition.ends_with("(committed_in)").then_some(name))
+        .collect();
+    assert_eq!(by_commit, ["pw_outbox_by_commit"], "{outbox:?}");
     // The tables, their keys, checks, indexes and references, as the
     // catalog holds them.
     let made = scratch.texts(
@@ -143,7 +157,7 @@ fn a_schema_is_applied_once_whoever_opens_it_and_whenever() {
     let again = open(&scratch, manifest).assert_ok("opened again");
     drop(again);
     assert_eq!(scratch.texts("SELECT hash FROM pw_schema").len(), 1);
-    assert_eq!(scratch.texts("SELECT version FROM pw_platform").len(), 7);
+    assert_eq!(scratch.texts("SELECT version FROM pw_platform").len(), 9);
 }
 
 /// **An additive change is made**, from any schema: a table, an `Option`
@@ -740,6 +754,7 @@ fn shared_outbox_names_are_reserved_before_connecting() {
         manifest
     };
     for name in [
+        "pw_outbox_by_commit",
         "pw_outbox_trimmed",
         "pw_outbox_trimmed_pkey",
         "pw_host_instances",
@@ -756,6 +771,7 @@ fn shared_outbox_names_are_reserved_before_connecting() {
     }
     let Some(url) = database() else { return };
     for name in [
+        "pw_outbox_by_commit_app",
         "pw_outbox_trimmed_app",
         "pw_host_instances_app",
         "pw_issued_ids_app",

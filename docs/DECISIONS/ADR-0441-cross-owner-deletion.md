@@ -232,3 +232,348 @@ and compare committed rows and reference counts with an independent
 recount. Force lock waits and delivery loss explicitly. A model can
 supply schedules. It cannot establish that a compiled command followed
 them. The feed port still needs browser, multi-host and workload evidence.
+
+## First compiled plans (2026-12-23)
+
+Start with a bounded chain of public, owned tables in one explicitly
+serializable source. The parent lists its direct children with
+`dependents Replies`. A child states `lifetime parent, post in Roots`.
+Those fields must match the entire primary key in order and resolved
+type, and have an exact reverse index or be the child's key. Check both
+ends in the source so modules need no circular imports. Each participant
+has one positive table bound. The sum of those bounds limits the rows
+reachable from a root. The graph must be acyclic in this first subset.
+Optional self-links, private children and bounds per public tree still
+need their own checks before the feed can use them.
+
+Only the top table gets `delete_subtree`. It takes the same owner handle
+and key as a single delete. The command requires both `database.write`
+and `database.cascade` on the root. Its plan lists every possible write
+without granting ordinary writes to descendants. Suppress put, delete
+and prefix delete throughout the chain. Reserve schema format 2 and a
+distinct tables artifact for these programs. Refuse migration of a
+participating table until an adapter can validate the existing data.
+
+For now the host can check the plan and predict the lock before opening
+a transaction. This returns no execution permission. Keep the ordinary
+loader and ordinary adapter constructors closed to these declarations.
+Keep format 1 unchanged for programs without lifetimes.
+
+## Trusted adapter inserts (2026-12-23)
+
+Start the writer checks behind an explicit adapter constructor. Keep the
+server loader closed to format 2 and leave `delete_subtree` unbound. The
+first writable subset uses public tables with a two-part key, the owner
+and an integer ID. It accepts inserts only. The parent link cannot change
+through put, prefix delete or ordinary delete, even in a forged manifest.
+
+An independent row consumes one fresh G1 reservation from the same
+command. The reservation belongs to that transaction until first use and
+expires on every exit, including rollback. The counter survives rollback.
+G2's one trusted seed uses distinct negative IDs, disjoint from G1. Zero
+is invalid. No legacy import or high-water mark is inferred from rows.
+A dependent whose whole primary key is the parent link shares its
+parent's identity. It cannot be created without that exact parent or
+removed separately. This permits a one-to-one extension without another
+ID. Reject a link that shares only the ID at adapter open. That would
+require the same number to be both fresh and already spent by the
+parent. Sharing only the owner with a separate parent ID is valid.
+Retain these constraints when implementing deletion.
+
+Validate the whole parent key at preparation. Both adapters accept
+child-first insertion within a transaction. PostgreSQL requires
+serializable writers and uses [deferred composite foreign keys](https://www.postgresql.org/docs/18/sql-createtable.html)
+with no database cascades. Keep the existing table bounds. Refuse
+changes to a recorded lifetime table until migration can validate them.
+
+## Trusted single-root command (2026-12-23)
+
+Keep the server loader closed. Give the two trusted adapters an explicit
+entry point for one invocation with one integer argument. Before taking
+a turn, match the approved artifact, loaded imports, grant, key shape,
+bound uploads and actual adapter schema. Take the required work class
+once. The deployment loads the command,
+predicates and grants together from the approved build. Comparing the
+plan checks bindings but cannot authenticate the executable bytes. The
+trusted caller supplies its current user and signed-in state.
+Do not admit a guest, a transition or an invocation needing a receipt key.
+
+Run the compiled predicate on the command's own transaction. Give the
+body only its principal and a private, owner-checked request for the
+selected key. The request records no writes. Require exactly one call
+for the authorized ID and a successful return of that same ID before
+any discovery.
+This excludes additional effects and leaves the ordinary table gate
+closed to the subtree operation. Check root existence even if the
+predicate is permissive. A missing or foreign key reveals no children.
+
+Traverse only declared lifetime links through the staged indexes.
+The sum of table bounds caps the rows. A path cannot be longer than
+the acyclic table graph. On PostgreSQL, lock the keys in stable order
+with [FOR UPDATE](https://www.postgresql.org/docs/18/explicit-locking.html)
+and recheck membership before the first delete. Check each
+[DELETE RETURNING](https://www.postgresql.org/docs/18/sql-delete.html)
+for the expected key. Record each removal
+in the existing transaction log for reference checks, asset use,
+rollback and publication. Return only a prepared transaction and the
+selected ID to the trusted caller. The caller can publish or discard
+the transaction and cannot add writes. An error drops it. Server
+session fencing and recovery of command receipts remain separate work.
+
+## PostgreSQL session and acknowledgement (2026-12-23)
+
+Require a live account fence for every PostgreSQL subtree operation.
+A guest cannot act for a user, even with a populated session record.
+Use the same session lock, namespace, writer turn and final session check
+as ordinary commands. Match the selected owner to the account before
+acquiring the turn. The trusted host supplies the session hash, lifetime
+policy, interaction, retention window and immutable deployment identity.
+
+Keep a distinct interaction key for this operation, scoped to the session,
+component and logical interaction. Bind the canonical request to the
+deployment, approved artifact, upload declarations, immutable account
+including its epoch, and selected ID. Use domain-separated digests so the
+record contains neither cookies nor profile data. Admit the build and
+session again before delivering an unexpired answer. Never ask whether
+the deleted row still exists on this path.
+
+Generate a fresh [random UUID](https://www.postgresql.org/docs/18/functions-uuid.html)
+on the command connection for each new physical attempt, including
+deletes with no assets. Keep the selected ID and attempt together in
+the durable answer. The trusted caller can publish only with that exact
+receipt. Flush deferred constraints before checking that every removed
+key is still absent and the exact receipt survived. A receipt hook that
+restores a spent ID must roll back the whole transaction, including its
+asset changes.
+
+For an unknown commit, inspect the original raw record under
+fresh exclusion and check its timestamp and attempt as well as the
+logical request. This inspection cannot issue a new delete. Absence
+or a mismatch cannot confirm the old attempt. Leave cleanup to the
+durable generation machinery. Keep the ordinary server loader closed.
+
+## Trusted server invocation and the deletion event (2026-12-23)
+
+Keep the ordinary loader and the browser route closed. Exercise a
+server invocation on the existing PostgreSQL session adapter before
+enabling either. Use the session's captured account, the authority
+adapter that owns it, the server clock and the existing interaction
+retention policy. Inspect the same actor again at delivery. A changed
+reader gets no answer, including after a successful commit.
+
+An operator approves one command and its event in an independent
+snapshot. Bind that approval to the build name, plans, contracts,
+uploads, command and predicate bytes. Compare before compiling, then
+use those same immutable bytes. A matching filename, build name or
+import list cannot substitute for approval. Admit each component
+against the origin's own grants on every invocation.
+
+Allow one additional import for a compiled event (ADR-0208). Require
+the approved event, outbox authority and exactly one call carrying
+the selected integer ID. The callback stages no public effect. Reject
+any other payload or a second call. The PostgreSQL transaction must
+retain exactly that event beside the receipt after deferred hooks.
+The memory path stays closed to commands requiring durable events.
+
+On loss of a commit response, inspect the exact attempt once with a
+fresh clock reading and the same account fence. Only a confirmed
+attempt answers success. A failed inspection or missing record leaves
+the outcome unknown. Neither inspection nor logical replay emits
+another event. Consuming the log and proving invalidation coverage for
+every indirect reader are separate gates before enabling traffic.
+
+**Outbox cardinality.** A hook can insert into a gap below the newest
+outbox IDs. Check all events tagged with this transaction's
+`committed_in`, stopping at a second row. Verify the persisted ID,
+kind, name, argument and publishing host. Index the existing transaction
+column in platform migration 0008 so checking a single deletion does
+not require scanning the retained log. As for the host cursor, this
+assumes the database maintains the transaction marker.
+
+The trusted test host has no eager event delivery. Give its log
+consumer a separate identity from its writer. It must see its own
+commits even after an acknowledgement is lost. Verify the same event
+on a second host and advance each cursor only after reading it.
+The ordinary server retains its existing eager local delivery.
+
+## Invalidation for a deleted tree (2026-12-24)
+
+A post ID cannot identify every cached reply or image. For this first
+operation require a wildcard listener on the command's single event
+for each query, resource or subscription that can read a table in the
+plan, even through a helper or predicate, and even with positive
+freshness. A materialization can also receive that broad event through
+its declared reads (ADR-0102). Check the whole write set at build time,
+including empty tables. A command without an event can only be used
+when there are no such readers.
+
+Include the resource graph in the independently approved release.
+Recheck coverage before opening the trusted host. Derive the affected
+resources locally, without putting their names or keys in the event.
+On each host invalidate every partition and in-flight read of those
+resources before acknowledging the committed event. If the cursor
+missed trimmed history, invalidate all covered resources. The trusted
+test host has a query cache only. Rendering, materialization refresh
+and live document delivery remain behind the ordinary loader gate.
+
+Peers in this test use the same approved command and release. Validate
+the root and all reachable writes on each peer before it subscribes,
+even when it never executes a command. Only a wildcard listener can
+start propagation. A fragment can read a resource or another fragment.
+A read of the event itself cannot replace a subscription. Mixed releases
+need a delivery policy before they can serve the same database.
+
+## Memory publication (2026-12-24)
+
+Use the approved command, predicate and single event on a trusted
+memory host. This is a local event in the host's materializer. It
+cannot satisfy a durable receipt or serve a browser retry. Keep the
+ordinary loader closed. The existing prepare-only entry point still
+refuses a required event.
+
+Keep the preparation private. Insert the event with only the selected
+ID into the materializer's transaction. This operation has no other
+SQLite writes. Refuse a suppressed insert or extra writes before
+publication. Recheck the account under its session gate, then publish
+rows and the asset patch as the last step before COMMIT. Keep the
+working lock through COMMIT so neither the next writer nor generation
+cleanup can act on an unconfirmed publication.
+
+Before publication, an error drops the whole preparation and rolls
+back the event. After publication, a failed COMMIT closes the adapter
+before releasing the lock. Return an unknown outcome and do not retry,
+deliver or collect. A row reader may have observed the published state.
+After a confirmed commit, invalidate affected readers before attempting
+delivery. A later session change withholds the answer.
+
+## Refreshing stored fragments (2026-12-24)
+
+Run the approved query and materialization bodies on the server's
+existing table layers. Drop affected query entries before regenerating
+the fragments in dependency order. Do this also when the actor that
+issued the command can no longer receive the answer. A failed refresh
+must not keep a deleted value as a fallback, even through a second
+fragment. Discard the affected entries and let the next read rebuild
+them. Do the same when a gap in the log leaves no event to replay.
+The test hosts have no pages. Live document delivery is still open.
+
+**In-flight fragments.** Dropping a cached body cannot stop a producer
+that read a reply before deletion from restoring it. Give each active
+producer its own token. Evict the affected entries and revoke their
+tokens together, including first reads that have no entry yet. Under
+the same lock, accept a completed body only if its token remains active.
+A revoked producer cannot remove a later producer's token. Keep no token
+after completion. For a known event rebuild from the committed rows,
+comparing against the removed bodies to report only changed values.
+
+## Live documents in the trusted hosts (2026-12-24)
+
+Include the templates and named page plans in the approved snapshot.
+Render from those same bytes. Keep the ordinary loader closed.
+
+After invalidation and refresh, use the existing document renderer
+and subscription transport on the writer and each peer. Include the
+issuing session. Visit each affected document once per batch, even
+if it reads both a query and a fragment. Skip other pages and
+unchanged fragment keys. A failed rebuild must reach the reader too,
+so the document can recover instead of showing the deleted value.
+On a gap in the log, require a reload of affected documents. Neither
+a gap nor a lost memory commit permits replay from a cached page.
+
+Keep each document bound to its original reader. Check current
+authority when rendering and again on the fixed outgoing batch
+(ADR-0389). A revoked reader can receive only recovery. Hold no
+subscriber lock across a database read.
+
+**Rendering across a commit.** A subscriber exists before its first
+render is installed. If deletion reaches it in that interval, advance
+its push count even if a new render fails. The install must retry.
+A settled stream region has no live patch (ADR-0148), so an affected
+region needs a reload. Replace any queued frames when requiring one.
+
+A render can start its first fragment producer after eviction while
+still holding an older database snapshot. Check the fragment's own
+invalidation time against the render's snapshot after registering
+the producer. Refuse publication from an older snapshot. An eviction
+after the check revokes the active producer's token as before.
+
+Capture the epoch before starting a live page's stream queries.
+On each install attempt, after subscribing, refuse to reuse results
+that predate a stream invalidation. A page with only a stream has
+no live subscription. Refuse affected pages of this kind in the
+trusted host. When rendering fails, a reload replaces the queue
+for a direct query as well as a stored fragment.
+
+Keep the last deletion epoch per approved reader on the trusted host.
+Use the existing query clock for ordering, but advance this record
+only for a committed deletion or a gap. An ordinary cache eviction
+can come from the query's own declared failure. It must not turn
+the region's failed arm into a failure of the entire page.
+
+## Shared images on the trusted hosts (2026-12-24)
+
+Use the upload declarations in the approved snapshot. Give each
+memory deployment its own storage namespace, just as for an ordinary
+upload table. Bind public image reads to the adapter's live registry.
+The trusted test server needs no upload form, lease or new command
+grant to serve those images.
+
+Two replies on different posts can name the same generation. Deleting
+one post leaves the image available. When the last reference commits
+its removal, even a conditional request must see the image as absent.
+Let bounded housekeeping retry collection of the captured generation.
+A later post can use identical bytes under a new generation before
+that retry. Keep the new bytes. If memory closes after an uncertain
+commit, refuse image reads and leave the bytes alone.
+
+## One approved release per trusted PostgreSQL schema (2026-12-24)
+
+An approval checks one host's files. Two separately approved releases
+can still use the same tables and disagree about the deletion event
+or the readers to invalidate. A peer could then retain a deleted reply.
+
+For the trusted test hosts, require the same approved snapshot on every
+open, including readers and restarts. Store its fingerprint in the
+schema record during the existing serialized migration. Check it
+before enrolling uploads. A fresh schema can choose its first release.
+A recorded schema with no fingerprint stays unbound. Refuse transitions
+in either direction, including through an adapter opened without a
+deployment. Recheck the recorded identity after deferred migration
+work and refuse a different deployment at command and receipt lookup.
+
+This rules out rolling updates on these test schemas. Test a new
+release on a new schema. There is no automatic adoption of existing
+rows or transfer of a release while an older reader might still be
+connected. A production cutover still needs a separate decision.
+
+## Optional parent on a public post (2026-12-24)
+
+Use the same bilateral declaration for replies on one public table.
+The table lists itself in `dependents` and names itself as the
+`lifetime` parent. Require both parent fields to be optional, with
+the same underlying types and order as the full key. A post without
+a parent has two absent fields. Reject a partial pair. Keep mandatory
+links between distinct tables unchanged.
+
+Index this self-link inside the adapters. Memory already indexes every
+reference. PostgreSQL must create a reverse index and a deferred
+[full match foreign key](https://www.postgresql.org/docs/18/sql-createtable.html).
+This index grants no new query. The self-link adds no second copy of
+the table to the write set or the row budget. A chain can be deeper
+than the number of tables. Its depth stays below the total row bound.
+
+Keep the graph acyclic at insertion. A positive post may refer to a
+negative seed or a smaller positive reservation. Among seeds, assign
+the parent a negative number closer to zero. Never negate an ID.
+This order applies to reservations, independent of insertion or
+commit order. Check the complete parent key on preparation, so a
+child can still be staged first. A self-linked table admits an
+owner-authorized deletion at any post. Visit its descendants only.
+The feed still needs a limit per tree and rules for private children.
+
+A PostgreSQL hook can change a parent after the adapter admits the
+write. Enforce the same reservation order on the stored self-link
+and compare each touched row's final lifetime fields to the staged
+values after deferred work. A valid but different parent must also
+abort the publication. Apply this to the first seed as well as to
+ordinary inserts, with or without images.

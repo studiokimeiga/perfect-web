@@ -76,17 +76,38 @@ in order:
      owner's row keeps its image after the author's delete, which is no
      erasure (H9's); G3's cascades into a table keeping an asset go
      through the adapters' write path, and work on the uploads.
-   - **G1**, an id sequence never reused after a delete, a rollback, a
-     restart or on a second host (the feed's post ids); **G2**, seed rows,
-     applied once per database under a lock.
-   - **G3**, a delete that takes other owners' rows (a post's replies,
-     likes and notifications, and their images): `refers` is one field,
-     refuse-only and within one owner (PW6924). The largest; an ADR first.
-     A cascade into a table keeping an asset works on the uploads (G4's
-     ruling), so G3 extends `Manifest::work` to the tables a command's
-     cascades reach: it reads a command's own imports alone, and would
-     refuse such a cascade's asset write as `Work::Tables` (G4's review,
-     L6).
+   - **G1** merged in #150. Issued numbers stay spent. Before the feed
+     accepts bare post IDs, bind each to one full key for its lifetime,
+     including legacy IDs and IDs supplied through inserts, puts or seeds.
+   - **G2** merged in #158. Trusted startup can install initial rows once
+     per database. The feed still needs its migration.
+   - **G3** follows [ADR-0441](DECISIONS/ADR-0441-cross-owner-deletion.md)
+     (#159). The [trusted adapter path](../runtime/pw-host/src/engine/subtree.rs)
+     checks the plan before taking a turn and admits one authorized
+     root per command. Both adapters walk public lifetime
+     links from staged indexes, prepare all deletes and account for
+     shared images. [Tests](../runtime/pw-table-postgres/tests/asset_rows.rs)
+     cover a racing reply and the loss of a commit response.
+     [PostgreSQL](../runtime/pw-table-postgres/src/subtree/receipt.rs)
+     now checks the live account and distinguishes a logical retry
+     from proof that a specific attempt committed.
+     The [trusted test host](../spikes/own-renderer/server/src/tests/tables_pg/subtree.rs)
+     binds the approved executables and caller, handles lost commits
+     and invalidates affected query caches on both hosts. The
+     [compiler](../compiler/pw-core/src/tables/lifetime.rs) checks
+     broad delivery for the full write set. The
+     [memory adapter](../runtime/pw-table-memory/src/subtree.rs)
+     now closes on a failed COMMIT after publication. Both trusted
+     hosts refresh compiled fragments in dependency order and update
+     live pages. Subscription tests cover revocation on a peer and a
+     gap in the log. Both hosts check shared images through HTTP.
+     Memory retries collection by generation. PostgreSQL now requires
+     the same approved release on each trusted peer, including restarts.
+     [Nested replies](../spikes/own-renderer/server/src/tests/tables_pg/subtree/posts.rs)
+     now use optional self-links. Next, model the public tree limit
+     and reserve space for private dependents without exposing who
+     liked a post. Check the notification and mark cases in ADR-0441.
+     Keep the ordinary loader closed.
    - **G6**, `Account`'s handle, and a Payments-invoked command writing its
      payer's owned rows; ~~**G7**, guest session ids the host alone issues,
      and the provider's issuer kept beside `sub`~~, done 2026-12-24

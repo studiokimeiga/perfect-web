@@ -95,7 +95,7 @@ MUTANTS = [
     ("a changed schema lock is accepted", TABLES,
      "        if hash != lock.hash {\n", "        if false && hash != lock.hash {\n"),
     ("an unknown lock format is accepted", TABLES,
-     "        if lock.schema != LOCK_FORMAT {\n", "        if false && lock.schema != LOCK_FORMAT {\n"),
+     "        if lock.schema != format {\n", "        if false && lock.schema != format {\n"),
     ("destructive field changes are planned silently", TABLES,
      "        for f in &old.fields {\n", "        for f in old.fields.iter().take(0) {\n"),
     ("renames are not applied", TABLES,

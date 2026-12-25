@@ -14,6 +14,7 @@ pw-core = { path = "../../compiler/pw-core" }
 # host functions (`read_host_fns`), so this adapter links Wasmtime, as the
 # development server that will route tables to it already does.
 pw-host = { path = "../pw-host", features = ["engine"] }
+pw-materialize = { path = "../pw-materialize" }
 serde_json.workspace = true
 
 [dev-dependencies]

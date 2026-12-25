@@ -50,6 +50,7 @@ fn function(name: &str, primitive: Primitive, by: &[&str], sort: &[&str]) -> Fun
 
 fn manifest() -> TablesJson {
     let schema = TableSchema {
+        lifetime: None,
         assets: Vec::new(),
         name: "Likes".into(),
         source: None,
@@ -318,6 +319,7 @@ fn transactions_serialize_concurrent_writers() {
 fn foreign_keys_are_validated_at_commit() {
     let mut m = manifest();
     let users = TableSchema {
+        lifetime: None,
         assets: Vec::new(),
         name: "Users".into(),
         source: None,

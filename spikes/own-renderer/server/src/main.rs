@@ -588,6 +588,19 @@ fn forget_idle(
 }
 
 impl Subscriber {
+    /// Supersede unacknowledged patches, even for a held subscription.
+    /// As with an overflow, only a new render can resume delivery.
+    fn require_reload(&mut self) {
+        self.frames.clear();
+        self.behind = false;
+        self.stale = false;
+        self.push(StreamFrame::Recovery {
+            protocol: CURRENT,
+            recovery: Recovery::Reload,
+        });
+        self.behind = true;
+    }
+
     fn push(&mut self, frame: StreamFrame) {
         self.pushed += 1;
         if self.behind {
@@ -1242,6 +1255,9 @@ struct Server {
     /// cached token and reading its value, and the reader found it gone
     /// (`concurrent_commands_on_one_session_all_commit`, 1 run in 3).
     queries: pw_resource::Resources<Arc<Val>>,
+    // Only approved subtree readers. Ordinary cache invalidation, such as
+    // a stream declining a request, must still render its failed arm.
+    last_deletion: BTreeMap<String, std::sync::atomic::AtomicU64>,
     query_clock: (
         pw_resource::Clock,
         std::time::Instant,
@@ -2079,14 +2095,7 @@ impl Server {
         if let Some(leases) = uploads.leases() {
             data.uploaded_by(leases);
             if data.tables().and_then(|tables| tables.uploads()).is_some() {
-                let layer = Arc::downgrade(&data);
-                uploads.generations_by(Box::new(move |declaration, key, kind| {
-                    layer.upgrade().ok_or("the data layer is gone")?.read_asset(
-                        declaration,
-                        key,
-                        kind,
-                    )
-                }))?;
+                uploads.generations_from(&data)?;
             }
 
             // And it says which blobs its committed rows name (ADR-0261):
@@ -2439,6 +2448,7 @@ impl Server {
             plan,
             plans,
             queries: pw_resource::Resources::caching(query_clock.clone()),
+            last_deletion: BTreeMap::new(),
             query_clock: (
                 query_clock,
                 std::time::Instant::now(),
@@ -5754,6 +5764,12 @@ impl Server {
         self.read_checked(|| self.materialized_open(path, args))
     }
 
+    fn deleted_since(&self, path: &str, as_of: u64) -> bool {
+        self.last_deletion
+            .get(path)
+            .is_some_and(|epoch| epoch.load(std::sync::atomic::Ordering::SeqCst) > as_of)
+    }
+
     fn materialized_open(&self, path: &str, args: &[Val]) -> Result<Val, String> {
         let key = Self::kept_key(path, args);
         if let pw_materialize::Read::Fresh(body) = self.materializer.read(&key) {
@@ -5787,6 +5803,14 @@ impl Server {
             .insert((path.to_string(), texts), args.to_vec());
         self.clock.advance(1);
         self.materializer.regenerate(&key, because, || {
+            // A render can hold an old snapshot but start its first producer
+            // after eviction. Check once the producer has its token so that
+            // a later eviction also prevents publication (ADR-0441).
+            if let Some(render) = render_merge::reading(&*self.data)
+                && self.deleted_since(path, render.as_of())
+            {
+                return Err("the render predates the fragment invalidation".into());
+            }
             // A test's fault for the materialization (ADR-0277), by its path,
             // which holds until it is taken away: each making of it fails.
             if self
@@ -7652,16 +7676,34 @@ impl Server {
             .map(|(html, cursor, _, _)| (html, cursor))
     }
 
-    /// The document as [`Server::serve_document_with_entries`] serves it,
-    /// with what its streams' queries settled to before it was written
-    /// (ADR-0148), and the environment it was rendered in, which renders
-    /// each streamed region's arm when its query settles.
+    /// Test pages with no precomputed stream results.
+    #[cfg(test)]
     fn serve_document_settled(
         &self,
         session: &str,
         page: &str,
         params: &Params,
         settled: &[(u32, Settled)],
+    ) -> Result<(String, u64, serde_json::Value, Env), Unread> {
+        if !settled.is_empty() {
+            return Err(Unread::Failed(
+                "stream results require their original epoch".into(),
+            ));
+        }
+        self.serve_document_as_of(session, page, params, settled, self.queries.epoch())
+    }
+
+    /// The document as [`Server::serve_document_with_entries`] serves it,
+    /// with what its streams' queries settled to before it was written
+    /// (ADR-0148), and the environment it was rendered in, which renders
+    /// each streamed region's arm when its query settles.
+    fn serve_document_as_of(
+        &self,
+        session: &str,
+        page: &str,
+        params: &Params,
+        settled: &[(u32, Settled)],
+        as_of: u64,
     ) -> Result<(String, u64, serde_json::Value, Env), Unread> {
         let reader = self.identity.principals().bound_reader(session);
         let principals = self.identity.principals();
@@ -7704,10 +7746,27 @@ impl Server {
                 .insert(doc.clone(), page.to_string());
             // One binding for the whole render, including retries and the last
             // serialized attempt. Regeneration must never rebind an old document.
+            // Stream queries start before registration. Check their epoch
+            // after subscribing, including on retries that reuse their values.
+            let render = || {
+                if self.plan_of(page)["streams"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|stream| {
+                        stream["resource"]
+                            .as_str()
+                            .is_some_and(|path| self.deleted_since(path, as_of))
+                    })
+                {
+                    return Err(Unread::Failed("a stream changed during rendering".into()));
+                }
+                self.render_document(&doc, settled)
+            };
             let served = (|| {
                 for _ in 1..DOCUMENT_ATTEMPTS {
                     let pushed = self.subscribed_for(&doc, &reader);
-                    let read = self.render_document(&doc, settled)?;
+                    let read = render()?;
                     let mut queue = self.pending.lock().expect("pending");
                     if let Some(served) =
                         self.installed(&mut queue, &doc, read, Some(pushed), &reader)
@@ -7720,7 +7779,7 @@ impl Server {
                 // the install, so a page is always served.
                 let mut queue = self.pending.lock().expect("pending");
                 let _held = self.held("a document's last attempt, read in the table");
-                let read = self.render_document(&doc, settled)?;
+                let read = render()?;
                 self.installed(&mut queue, &doc, read, None, &reader)
                     .ok_or_else(|| {
                         Unread::Failed("the document reader changed while it rendered".into())
@@ -8976,10 +9035,7 @@ impl Server {
         if self.shown.lock().expect("shown").remove(doc).is_some()
             && let Some(waiting) = queue.get_mut(doc)
         {
-            waiting.push(StreamFrame::Recovery {
-                protocol: CURRENT,
-                recovery: Recovery::Reload,
-            });
+            waiting.require_reload();
             self.pending.wake();
         }
     }
@@ -13524,6 +13580,7 @@ fn serve_bound(
             Err(why) => return unavailable(stream, Unread::Failed(why)),
         };
         std::thread::scope(|scope| {
+            let as_of = server.queries.epoch();
             let mut settling = Settling::start(scope, server, session, runs);
             let settled = settling.for_document();
             // Registering the subscriber HERE, when the document is
@@ -13533,7 +13590,7 @@ fn serve_bound(
             // deferred to the first poll would silently drop every change
             // that raced it.
             let (rendered, cursor, entries, env) =
-                match server.serve_document_settled(session, page, &params, &settled) {
+                match server.serve_document_as_of(session, page, &params, &settled, as_of) {
                     Ok(served) => served,
                     Err(why) => return unavailable(stream, why),
                 };
@@ -15983,6 +16040,32 @@ public query Store(",
             "    freshness     5.minutes\n    consistency   eventual",
             1,
         )
+    }
+
+    #[test]
+    fn a_declined_stream_does_not_invalidate_the_whole_document() {
+        let s = served_from(with_kept_recommendations, None);
+        recommend(&s, 0, Some("declared"));
+        let page = s.store_page();
+        let params = store_params(STORE_ID);
+        let runs = stream_runs(s.plan_of(page), "a", "", &params).expect("streams");
+        let run = runs
+            .iter()
+            .find(|r| {
+                r.stream["resource"]
+                    .as_str()
+                    .is_some_and(|p| p.ends_with(".Recommendations"))
+            })
+            .expect("recommendations");
+        let as_of = s.queries.epoch();
+        // Force the declared failure to settle before the first render.
+        let outcome = settled_of(s.fetch_answer("a", &run.stream, &run.args));
+        assert!(matches!(outcome, Settled::Failed(Some(_))));
+        assert!(s.queries.epoch() > as_of);
+        let (html, _, _, _) = s
+            .serve_document_as_of("a", page, &params, &[(run.part, outcome)], as_of)
+            .expect("page with failed region");
+        assert!(visible(&html).contains("Declined"));
     }
 
     #[test]

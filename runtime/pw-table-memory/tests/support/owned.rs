@@ -167,13 +167,20 @@ fn built(edited: &[(&str, &str)]) -> Program {
 }
 
 fn from_units(units: Vec<Unit>) -> Program {
+    from_units_with(units, pw_host::tables::Manifest::from_json)
+}
+
+fn from_units_with(
+    units: Vec<Unit>,
+    read: fn(&str) -> Result<pw_host::tables::Manifest, String>,
+) -> Program {
     let build = pw_core::build::build(&units).assert_ok("the owned program builds");
     assert!(build.refusals().is_empty(), "{:?}", build.refusals());
     let contracts = pw_host::ComponentContract::from_json(
         &serde_json::to_string(&build.contracts).expect("serialize compiled contracts"),
     )
     .assert_ok("the host reads the compiler's contracts");
-    let manifest = pw_host::tables::Manifest::from_json(
+    let manifest = read(
         &serde_json::to_string(&build.tables).expect("serialize tables.json"),
     )
     .assert_ok("the host reads the compiler's tables.json");
