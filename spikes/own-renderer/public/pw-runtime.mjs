@@ -4947,13 +4947,17 @@ const isPast = (sent) => commandsSent !== sent || pressing.size > 0 || navigatin
 /** This page made what `next` shows, or loaded whole; and that it was, kept
  * for the next time. */
 function recoverWith(next, times) {
+  keepTimes(times);
+  if (next?.doc && goesOnAs(next)) reloading = false;
+  else location.reload();
+}
+
+function keepTimes(times) {
   try {
     history.replaceState({ ...history.state, again: [Date.now(), times] }, "");
   } catch {
     // It is read again all the same, and counts from none.
   }
-  if (next?.doc && goesOnAs(next)) reloading = false;
-  else location.reload();
 }
 
 // --- a page read again where it stands (ADR-0443) --------------------------
