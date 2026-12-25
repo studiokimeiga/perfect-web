@@ -5,7 +5,8 @@ Each mutant undoes one piece: the listener rule as ADR-0270 amends ADR-0091
 (a handle binds an event's id, in a listener alone, for `User` alone, over
 the event's own type); the host answering the reader's user; a like, a reply
 or a follow writing a notification, and one's own act writing none; a
-deleted post taking its notifications; a user reading their own alone, kept
+deleted post taking its notifications; a liker's and a follower's names
+kept, so that a notification's link has a page; a user reading their own alone, kept
 in their session's partition and in no cache every reader shares; an event
 naming a user dropping that user's entries and no other's; and reading them
 reaching each of the reader's sessions. The tests in
@@ -111,6 +112,34 @@ MUTANTS = [
         "                            staged.push(Change::Like(id.clone()));\n",
     ),
     (
+        "a liker's names are not kept",
+        SERVER,
+        FEED,
+        "                            let liker = author(&p, session, &mut staged);\n",
+        "                            let liker = p.user_of(session);\n",
+    ),
+    (
+        "who a notification says acted is not known",
+        SERVER,
+        FEED,
+        "        || state.notes.iter().any(|n| n.actor == id)\n",
+        "",
+    ),
+    (
+        "a run by the clock leaves its user no names",
+        SERVER,
+        FEED,
+        "    let given = !principal.is_guest() && !principal.handle.is_empty();\n",
+        "    let given = !principal.is_guest();\n",
+    ),
+    (
+        "a follower's names are not kept",
+        SERVER,
+        FEED,
+        "                    let follower = author(&p, session, &mut staged);\n",
+        "                    let follower = p.user_of(session);\n",
+    ),
+    (
         "following again notifies again",
         SERVER,
         FEED,
@@ -194,6 +223,50 @@ MUTANTS = [
         PG,
         "                    crate::notifications::pg::liked(c, id, &liker).map_err(pg)?;\n",
         "                    let _ = &liker;\n",
+    ),
+    (
+        "on PostgreSQL, a liker's names are not kept",
+        POSTGRES,
+        PG,
+        "                    let liker = author(c, &p, session)?;\n",
+        "                    let liker = p.user_of(session);\n",
+    ),
+    (
+        "on PostgreSQL, a follower's names are not kept",
+        POSTGRES,
+        PG,
+        "                    let follower = author(c, &p, session)?;\n",
+        "                    let follower = p.user_of(session);\n",
+    ),
+    (
+        "on PostgreSQL, names the feed has are written again",
+        POSTGRES,
+        PG,
+        "             WHERE NOT EXISTS (SELECT 1 FROM users WHERE (id, handle, name) = ($1, $2, $3)) \\\n",
+        "             WHERE true \\\n",
+    ),
+    (
+        "on PostgreSQL, a name changed is not written",
+        POSTGRES,
+        PG,
+        "             WHERE NOT EXISTS (SELECT 1 FROM users WHERE (id, handle, name) = ($1, $2, $3)) \\\n",
+        "             WHERE NOT EXISTS (SELECT 1 FROM users WHERE id = $1) \\\n",
+    ),
+    (
+        "on PostgreSQL, names the feed has are waited for",
+        POSTGRES,
+        PG,
+        "             WHERE NOT EXISTS (SELECT 1 FROM users WHERE (id, handle, name) = ($1, $2, $3)) \\\n"
+        "             ON CONFLICT (id) DO UPDATE SET handle = EXCLUDED.handle, name = EXCLUDED.name\",\n",
+        "             ON CONFLICT (id) DO UPDATE SET handle = EXCLUDED.handle, name = EXCLUDED.name \\\n"
+        "             WHERE (users.handle, users.name) IS DISTINCT FROM (EXCLUDED.handle, EXCLUDED.name)\",\n",
+    ),
+    (
+        "on PostgreSQL, who a notification says acted is not known",
+        POSTGRES,
+        PG,
+        "     OR EXISTS (SELECT 1 FROM notifications WHERE actor = $1)\";\n",
+        "     OR false\";\n",
     ),
     (
         "on PostgreSQL, a deleted post's notifications are kept, unlinked",

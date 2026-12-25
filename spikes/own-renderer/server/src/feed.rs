@@ -165,10 +165,12 @@ pub(crate) fn viewer_val(principal: Option<Principal>) -> Val {
 }
 
 /// **A signed-in author, as the feed shows them**: the handle and name their
-/// provider vouched for, written with their post. A guest has none, and is
-/// named for their session.
+/// provider vouched for, written with what they write. A guest has none, and
+/// is named for their session; nor has who a run by the clock or a payment
+/// acts for (`Principals::on_behalf`), whose names stay as the feed has them.
 pub(crate) fn profile_of(principal: &Principal) -> Option<(String, String)> {
-    (!principal.is_guest()).then(|| (principal.handle.clone(), principal.name.clone()))
+    let given = !principal.is_guest() && !principal.handle.is_empty();
+    given.then(|| (principal.handle.clone(), principal.name.clone()))
 }
 
 fn user_val(state: &State, id: &str) -> Val {
@@ -178,9 +180,9 @@ fn user_val(state: &State, id: &str) -> Val {
 /// **A user as the program's `User` is**: its handle and name where it has
 /// them. A session's own user, which signed up as no one, is a guest named
 /// for its id, the same to every reader. Until ADR-0220 it was "You" to
-/// every reader. An account whose names the feed was never given, as it has
-/// only liked or followed, is shown by its id, and is no guest (ADR-0258,
-/// amended 2026-12-24).
+/// every reader. An account whose names the feed was never given, as it last
+/// acted before a like and a follow gave them, is shown by its id, and is no
+/// guest (ADR-0258, amended 2026-12-24).
 pub(crate) fn user_record(id: &str, known: Option<(String, String)>) -> Val {
     let (handle, name) = known.unwrap_or_else(|| {
         // An id is a digest (track `data-path`), long since it is random:
@@ -243,10 +245,12 @@ fn item_val(state: &State, row: &Row, reader: &str) -> Val {
 }
 
 /// **Whether the feed knows `id`** (ADR-0257): a user with a row, or one
-/// who wrote a post, follows or is followed. A session's guest is known once
-/// it has done one.
+/// who wrote a post, follows or is followed, or whom a notification says
+/// acted, as it links to them (ADR-0274). A session's guest is known once it
+/// has done one.
 fn known(state: &State, id: &str) -> bool {
     state.users.contains_key(id)
+        || state.notes.iter().any(|n| n.actor == id)
         || state.posts.iter().any(|r| r.author == id)
         || state.follows.iter().any(|(a, b)| a == id || b == id)
 }
@@ -612,9 +616,10 @@ impl FeedData {
     }
 }
 
-/// **The author `session` posts as, staged with their post**: the
+/// **The author `session` writes as, staged with what they write**: the
 /// principal's user, and, for a signed-in one, the handle and name the feed
-/// shows for them.
+/// shows for them. Of a post, a message, a like and a follow: whoever is
+/// told of one is told by whom, with a link to their page.
 fn author(principals: &Principals, session: &str, staged: &mut Vec<Change>) -> String {
     match principals.of(session) {
         Some(p) => {
@@ -825,11 +830,12 @@ impl crate::data::DataLayer for FeedData {
             "feed:data/users#follow".to_string(),
             Arc::new(move |args: &[Val]| match args {
                 [Val::String(handle), Val::String(user)] => {
-                    let follower = p.user_of(r.session("users#follow", handle)?);
-                    if follower == *user || !known(&s, user) {
+                    let session = r.session("users#follow", handle)?;
+                    if p.user_of(session) == *user || !known(&s, user) {
                         return Ok(vec![not_found()]);
                     }
                     let mut staged = into.lock().expect("staged");
+                    let follower = author(&p, session, &mut staged);
                     // Track `notifications`: the one followed is told, once:
                     // following again is no change, and tells no one.
                     let new = !s.follows.contains(&(follower.clone(), user.clone()));
@@ -978,11 +984,12 @@ impl crate::data::DataLayer for FeedData {
                             let mut liked = row.clone();
                             liked.likes += 1;
                             let mut staged = into.lock().expect("staged");
+                            let liker = author(&p, session, &mut staged);
                             // Track `notifications`: the post's author is told,
                             // in the like's transaction, unless it is theirs.
                             if let Some(note) = crate::notifications::noted(
                                 &row.author,
-                                &p.user_of(session),
+                                &liker,
                                 crate::notifications::Act::Liked,
                                 Some(id),
                             ) {

@@ -55,14 +55,14 @@ MUTANTS = [
     (
         "a reader may follow itself",
         FEED,
-        "                    if follower == *user || !known(&s, user) {\n",
+        "                    if p.user_of(session) == *user || !known(&s, user) {\n",
         "                    if !known(&s, user) {\n",
     ),
     (
         "one the feed does not know may be followed",
         FEED,
-        "                    if follower == *user || !known(&s, user) {\n",
-        "                    if follower == *user {\n",
+        "                    if p.user_of(session) == *user || !known(&s, user) {\n",
+        "                    if p.user_of(session) == *user {\n",
     ),
     (
         "a page counts no follower",
