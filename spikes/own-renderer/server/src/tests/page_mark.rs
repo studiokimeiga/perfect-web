@@ -256,6 +256,7 @@ fn a_page_is_read_again_at_its_keys() {
     let keyed = s.keyed.lock().expect("keyed");
     let read = keyed[&("a".to_string(), document)].reads.get("echo");
     let shown = read.map(|read| &read.shown);
+    assert_eq!(manifest_of(&again)["at"], serde_json::json!(["echo"]));
     assert_eq!(
         serde_json::json!(shown),
         serde_json::json!({ "word": "h\u{e9}llo", "times": 3 })
@@ -284,6 +285,7 @@ fn keys_that_are_none_of_a_pages_are_not_read_at() {
         let keyed = s.keyed.lock().expect("keyed");
         let kept = &keyed[&("a".to_string(), document)].reads;
         assert!(kept.is_empty(), "{keys}: {:?}", kept.keys());
+        assert!(manifest_of(&again)["at"].is_null(), "{keys}");
     }
     assert!(echoes_at(&s, "%zz").contains("nothing, 1 times"));
     // Control: written so, the page's own are.

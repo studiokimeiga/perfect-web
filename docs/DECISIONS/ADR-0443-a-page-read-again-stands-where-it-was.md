@@ -47,17 +47,20 @@ by that. ADR-0444's pacing stands.
    address, one that cannot be shown, which then says why, and any error as it
    is taken, which is reported.
 6. **A host that is not there is asked again, and the page stays.** A load
-   would have replaced it by the browser's error page. A document cut short,
-   which a streamed one's length cannot say, is a host that went as it sent
-   it. The wait is ADR-0444's, and grows as it does. So does its
-   subscription's: one that is refused has failed. It had counted as one that
+   would have replaced it by the browser's error page. So is one whose document
+   takes longer than 30 seconds. The wait is ADR-0444's, and grows as it does. So
+   does its subscription's: one that is refused has failed. It had counted as one that
    ended, and was asked again at once, by every open page, for as long as a
    proxy answered for a host that was starting.
 7. **A host that is there and could not read the page says whose it is**, by
-   the mark, beside its 503. This reader's is asked for a few times more, since
-   what failed may be a moment's, and then loaded, which says so. Another's is
-   loaded at once: a page is not left on the screen of someone it is no longer
-   for. A 503 with no mark is a proxy's.
+   the mark, beside its 503. This reader's is asked for four times more, however
+   long the host was away before, since what failed may be a moment's, and then
+   loaded, which says so. A document cut short is counted with them: a streamed
+   one's length cannot say that its host went as it sent it. What a proxy put
+   after a document's end is none of it. Another reader's is loaded at once: a
+   page is not left on the screen of someone it is no longer for. A 502, 503 or
+   504 with no mark is a proxy's, or the host's own that could not say who asks,
+   and is waited for as a host that is not there.
 8. **A press under way is answered first**, and a command sent while the
    document is on its way has it asked for again, answered since or not: that
    document may be from before it.
@@ -65,11 +68,13 @@ by that. ADR-0444's pacing stands.
    not in the address, since a key may be what its reader typed. The host
    answers each query a signal keys for that key, in the document, so nothing
    goes back to its first key's answer to be read again, and what was typed in
-   a row of one stays. A key that is not one of the page's is not read at. One
-   its reader went on to meanwhile is asked for.
+   a row of one stays. A key that is not one of the page's is not read at. The
+   document says which it was read at: one it was not, as where a proxy left the
+   header out, is asked for, and so is one its reader went on to meanwhile.
 10. **A keyed read that got no answer is asked again**, less and less often,
-    while it is the one the page waits for. It had been given up, and what the
-    page showed was another key's until its reader typed again.
+    while it is the one the page waits for. None is one that did not come, and a
+    5xx, whatever it holds. It had been given up, and what the page showed was
+    another key's until its reader typed again.
 11. **From there the page is the new document**: it listens as that one, its
     presses name it, and a change is heard once.
 
@@ -105,7 +110,14 @@ by that. ADR-0444's pacing stands.
   given a `style` the host decides, which is where a browser writes the size
   its reader dragged it to.
 - **An attribute a browser extension wrote** on an element that has a part is
-  taken away, as the host's document does not have it.
+  taken away, as the host's document does not have it. On one that has none, it
+  makes the block around it another, which is replaced, and what was typed in it
+  is lost.
+- **A key whose query fails has the whole page not shown**, where a read of it
+  alone would have left the page as it was: it is loaded, after a few times.
+- **Text typed in a row of a key its reader went on to while the document was on
+  its way** is lost: the document's rows, the key's before it, are shown until
+  that one is asked for again.
 - **A row taken away takes the focus in it**, as when a change does it.
 - An entry in the page's history is not added, and scroll stays, so what was
   put in above the reader moves what they read, unless the browser anchors it.
@@ -119,7 +131,8 @@ by that. ADR-0444's pacing stands.
   change that cannot be applied, another reader, another build, a page that
   cannot be shown or is sent elsewhere, a host that is not there, that could
   not read the page, for its reader or for another, or that ended as it sent
-  it, a press made and answered meanwhile, what a press was told, and what a
+  it, a proxy between them that adds to a document or leaves out what it was
+  asked with, a press made and answered meanwhile, what a press was told, and what a
   query answers for what was typed.
 - **`e2e/recovery.spec.mjs`, `e2e/resource-path.spec.mjs` and
   `e2e/keyed-list.spec.mjs`**, whose recoveries had asked for a load, ask that
@@ -129,6 +142,6 @@ by that. ADR-0444's pacing stands.
 - **`src/tests/page_mark.rs`**: whose a mark is, and of what code; a page read
   at its keys, and at none that are not its; and a page that could not be read
   saying whose it is.
-- **`scripts/read_again_mutations.py`**, 60 mutants, each killed.
+- **`scripts/read_again_mutations.py`**, 66 mutants, each killed.
 
 `just e14-read-again` records them.

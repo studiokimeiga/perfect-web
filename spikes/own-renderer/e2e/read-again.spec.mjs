@@ -292,6 +292,21 @@ test("what its reader types as the page is read is asked for", async ({ page }) 
   await expect(page.locator("#said")).toHaveText("You said later.");
 });
 
+test("a query answered at other keys than its page's is asked for", async ({ page }) => {
+  await listening(page);
+  await page.locator("#word").fill("hello");
+  await expect(page.locator("#said")).toHaveText("You said hello.");
+  // By a proxy that sends on the headers it knows.
+  await answered(page, async (route) => {
+    const { "pw-keys": _, ...headers } = route.request().headers();
+    await route.continue({ headers });
+  });
+  await told(page);
+  await tookIt(page);
+  await expect(page.locator("#said")).toHaveText("You said hello.");
+  await expect(page.locator("#finds > li").nth(1)).toContainText("hello, twice");
+});
+
 test("a query that got no answer is asked again, until its reader goes on", async ({ page }) => {
   await listening(page);
   const asked = [];
@@ -299,11 +314,14 @@ test("a query that got no answer is asked again, until its reader goes on", asyn
   await page.route("**/pw-read?**", (route) => {
     const { word } = JSON.parse(new URL(route.request().url()).searchParams.get("key"));
     asked.push(word);
-    return isThere ? route.fallback() : route.fulfill({ status: 502, contentType: "text/html", body: "<h1>Bad gateway</h1>" });
+    if (isThere) return route.fallback();
+    // As one proxy says so, and as another.
+    return asked.length === 1
+      ? route.fulfill({ status: 502, contentType: "text/html", body: "<h1>Bad gateway</h1>" })
+      : route.fulfill({ status: 503, contentType: "application/json", body: '{"message":"no healthy upstream"}' });
   });
   await page.locator("#word").fill("first");
-  await expect.poll(() => asked.length).toBeGreaterThan(0);
-  await page.waitForTimeout(200);
+  await expect.poll(() => asked.filter((word) => word === "first").length, { timeout: 15_000 }).toBeGreaterThan(4);
   await expect(page.locator("#said"), "it is waited for").toHaveAttribute("aria-busy", "true");
   await page.locator("#word").fill("second");
   await expect.poll(() => asked.filter((word) => word === "second").length).toBeGreaterThan(0);
@@ -510,6 +528,20 @@ test("a page its host could not read is asked for again", async ({ page }) => {
   await expect(page.locator("#draft")).toHaveValue("half");
 });
 
+test("a host that is long away, and then cannot read the page once, keeps it", async ({ page }) => {
+  await listening(page, 0);
+  await page.locator("#draft").fill("half");
+  const asked = await answered(page, async (route, times) => {
+    if (times <= 4) return route.fulfill({ status: 502, contentType: "text/html", body: "<h1>Bad gateway</h1>" });
+    if (times === 5) await failNext(page);
+    return route.fallback();
+  });
+  await told(page);
+  await expect.poll(() => asked.times, { timeout: 30_000 }).toBe(6);
+  await tookIt(page);
+  await expect(page.locator("#draft")).toHaveValue("half");
+});
+
 test("a page its host cannot read is loaded, and says so", async ({ page }) => {
   await listening(page, 0);
   const asked = await answered(page, async (route) => {
@@ -555,6 +587,32 @@ test("a document cut short is asked for again", async ({ page }) => {
   await told(page);
   await tookIt(page);
   expect(asked.times).toBe(3);
+  await expect(page.locator("#draft")).toHaveValue("half");
+});
+
+test("a document that is never whole is loaded", async ({ page }) => {
+  await listening(page, 0);
+  const asked = await answered(page, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace("</html>", "") });
+  });
+  const loaded = page.waitForEvent("load");
+  await told(page);
+  await loaded;
+  expect(await page.evaluate(() => window.__t)).toBeUndefined();
+  expect(asked.times).toBe(5);
+});
+
+test("a document with a proxy's own words after it is whole", async ({ page }) => {
+  await listening(page, 0);
+  await page.locator("#draft").fill("half");
+  const asked = await answered(page, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: `${await response.text()}<!-- kept by a cache -->\n` });
+  });
+  await told(page);
+  await tookIt(page);
+  expect(asked.times).toBe(1);
   await expect(page.locator("#draft")).toHaveValue("half");
 });
 

@@ -13781,16 +13781,13 @@ fn serve_bound(
             // after this moment has an address in it. A registration
             // deferred to the first poll would silently drop every change
             // that raced it.
-            let (rendered, cursor, entries, env) = match server.serve_document_at(
-                session,
-                page,
-                &params,
-                &settled,
-                keys_asked(server.plan_of(page), headers),
-            ) {
-                Ok(served) => served,
-                Err(why) => return unavailable(stream, why),
-            };
+            let keys = keys_asked(server.plan_of(page), headers);
+            let at: Vec<String> = keys.keys().cloned().collect();
+            let (rendered, cursor, entries, env) =
+                match server.serve_document_at(session, page, &params, &settled, keys) {
+                    Ok(served) => served,
+                    Err(why) => return unavailable(stream, why),
+                };
             // Its page's speculation, by its own manifest (ADR-0191).
             let speculation = server.speculations.get(page).and_then(|m| {
                 let module = m["module"].as_str()?;
@@ -13871,7 +13868,7 @@ fn serve_bound(
                 speculation,
                 &holds,
                 &server.build_id,
-                Some(&server.mark_of(page, session, reader_identity)),
+                Some((&server.mark_of(page, session, reader_identity), &at)),
             ));
             server.respond_streaming(
                 stream,
@@ -14625,7 +14622,7 @@ fn signal_document(
         "listens": false,
     });
     let mut manifest = manifest;
-    with_mark(&mut manifest, mark);
+    with_mark(&mut manifest, mark.map(|mark| (mark, &[][..])));
     // The signal it binds to its address's fragment (track `todomvc`).
     with_fragment(&mut manifest, plan);
     // TRACK SEAM (device-store): what the device keeps that it holds.
@@ -14764,10 +14761,14 @@ fn with_instance_templates(
 }
 
 /// The document's mark (ADR-0443), where it is one reader's: a document every
-/// reader is given has none.
-fn with_mark(manifest: &mut serde_json::Value, mark: Option<&str>) {
-    if let Some(mark) = mark {
+/// reader is given has none. And, where it was read at keys its page asked
+/// for, which bindings' they were.
+fn with_mark(manifest: &mut serde_json::Value, mark: Option<(&str, &[String])>) {
+    if let Some((mark, at)) = mark {
         manifest["mark"] = serde_json::json!(mark);
+        if !at.is_empty() {
+            manifest["at"] = serde_json::json!(at);
+        }
     }
 }
 
@@ -14787,7 +14788,7 @@ fn document(
     speculation: Option<(String, serde_json::Value, Vec<u32>, Params)>,
     holds: &BTreeMap<String, bool>,
     build: &str,
-    mark: Option<&str>,
+    mark: Option<(&str, &[String])>,
 ) -> String {
     let manifest = serde_json::json!({
         "template": template.path,

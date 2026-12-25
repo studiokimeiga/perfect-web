@@ -4663,7 +4663,8 @@ function ask(binding, read, key, times = 0) {
     `/pw-read?binding=${encodeURIComponent(binding)}&seq=${seq}` +
     `&doc=${documentCursor}&key=${encodeURIComponent(key)}`;
   fetch(url, { signal: controller.signal })
-    .then((r) => r.json())
+    // What a gateway says of a host that is not there may be JSON as well.
+    .then((r) => (r.status < 500 ? r.json() : Promise.reject(new Error(r.status))))
     .then((answer) => {
       REPORT: log.push(`read ${binding} #${seq}: ${JSON.stringify(answer)}`);
       return true;
@@ -4890,13 +4891,13 @@ function refusedPress(part, el, verdict, e) {
 function recover() {
   if (reloading) return;
   reloading = true;
-  const times = timesInVain();
-  if (times === 0) recoverNow(times);
-  else recoverLater(times);
+  const count = { times: timesInVain(), refused: 0 };
+  if (count.times === 0) recoverNow(count);
+  else recoverLater(count);
 }
 
-function recoverLater(times) {
-  setTimeout(recoverNow, (Math.min(60_000, 500 * 2 ** times) * (1 + Math.random())) / 2, times);
+function recoverLater(count) {
+  setTimeout(recoverNow, (Math.min(60_000, 500 * 2 ** count.times) * (1 + Math.random())) / 2, count);
 }
 
 /** How many times this page was read again and it did not help, one after
@@ -4909,25 +4910,34 @@ function timesInVain() {
 
 /** This page read again now: where it stands, if it can be (ADR-0443), or
  * loaded whole. */
-async function recoverNow(times) {
+async function recoverNow(count) {
   const leaves = await pressesEnded();
   if (life.signal.aborted) return;
   if (leaves) {
-    setTimeout(recoverNow, 1000, times);
+    setTimeout(recoverNow, 1000, count);
     return;
   }
   const sent = commandsSent;
-  recoverFrom(await documentNow(times).catch(() => null), sent, times);
+  recoverFrom(await documentNow().catch(() => null), sent, count);
 }
 
 /** This page read again from `next`, asked for when it had sent `sent`
  * commands. One sent since may have changed what the document shows: it is
  * asked for again. */
-function recoverFrom(next, sent, times) {
+function recoverFrom(next, sent, count) {
   if (life.signal.aborted) return;
-  if (isPast(sent)) recoverNow(times);
-  else if (next === NOT_THERE) recoverLater(times + 1);
-  else recoverWith(next, times);
+  const more = oneMore(next, count);
+  if (isPast(sent)) recoverNow(count);
+  else if (more) recoverLater(more);
+  else recoverWith(next, count.times);
+}
+
+/** `count` with the time that `next` was none, or nothing where it is not
+ * asked for again: a host that is not there may be away for long, and one that
+ * is, and could not give this page, may do so again a few times. */
+function oneMore(next, { times, refused }) {
+  if (next === NOT_THERE) return { times: times + 1, refused };
+  return next === REFUSED && refused < 4 ? { times: times + 1, refused: refused + 1 } : null;
 }
 
 /** Whether a command was sent since `sent` were, a press is under way, or one
@@ -4942,7 +4952,7 @@ function recoverWith(next, times) {
   } catch {
     // It is read again all the same, and counts from none.
   }
-  if (next && goesOnAs(next)) reloading = false;
+  if (next?.doc && goesOnAs(next)) reloading = false;
   else location.reload();
 }
 
@@ -4960,23 +4970,25 @@ function recoverWith(next, times) {
 // same reader and runs the same code. What differs then is only what the host
 // decides, and the two are read side by side.
 
-/** What `documentNow` answers where there is none yet, and may be soon. */
+/** What `documentNow` answers where there is none yet, and may be soon: no
+ * host answered, or this page's did and gave none that is whole. */
 const NOT_THERE = Symbol("not there");
+const REFUSED = Symbol("refused");
 
 /** This page's document as its host renders it now, at the keys this page is
  * at, and what it says of itself: `null` where it is not this page's, for this
  * reader and of this code. */
-async function documentNow(times) {
+async function documentNow() {
   if (!parts.mark) return null;
   const keys = Object.fromEntries([...keyedReads].map(([binding, read]) => [binding, JSON.parse(read.current)]));
-  const text = await documentText(keys, times);
+  const text = await documentText(keys);
   if (typeof text !== "string") return text;
   const doc = new DOMParser().parseFromString(text, "text/html");
   const its = JSON.parse(doc.getElementById("pw-parts").textContent);
   return its.mark === parts.mark ? { doc, its, keys } : null;
 }
 
-async function documentText(keys, times) {
+async function documentText(keys) {
   // As a command's send has its deadline.
   const unheard = new AbortController();
   setTimeout(() => unheard.abort(), 30_000);
@@ -4985,8 +4997,7 @@ async function documentText(keys, times) {
   try {
     const response = await fetch(location.href, { headers, cache: "no-store", signal: unheard.signal });
     const text = await response.text();
-    if (isToAskAgain(response, times)) return NOT_THERE;
-    return isAnswered(response) ? whole(text) : null;
+    return isAnswered(response) ? whole(text) : whyNone(response);
   } catch {
     return NOT_THERE;
   }
@@ -4995,17 +5006,19 @@ async function documentText(keys, times) {
 const isAnswered = (response) => response.ok && !response.redirected;
 
 /** A streamed document has no length, and a host that ends as it sends one
- * leaves what may look like one. */
-const whole = (text) => (text.trimEnd().endsWith("</html>") ? text : NOT_THERE);
+ * leaves what may look like one. What a proxy put after its end is none of
+ * it. */
+const whole = (text) => (text.includes("</html>") ? text : REFUSED);
 
-/** Whether a page that was not answered may be soon: where a proxy says so,
- * its host is starting, as a rule. The host itself says whose page it could
- * not read: where it is this one's, it may be busy. A few times, and then it
- * is loaded, and says why: its reader may have to see that they may not. */
-function isToAskAgain(response, times) {
-  if (![502, 503, 504].includes(response.status)) return false;
+/** Why a page was not answered. Where a proxy says so, its host is starting,
+ * as a rule. The host itself says whose page it could not read: where it is
+ * this one's, it may be busy, and where it is not, or for any other reason,
+ * the page is loaded, and says why. */
+function whyNone(response) {
+  if (![502, 503, 504].includes(response.status)) return null;
   const mark = response.headers.get("pw-mark");
-  return mark === null || (mark === parts.mark && times < 4);
+  if (mark === null) return NOT_THERE;
+  return mark === parts.mark ? REFUSED : null;
 }
 
 const isComment = (n, data) => n.nodeType === Node.COMMENT_NODE && n.data === data;
@@ -5201,14 +5214,15 @@ function heldAs({ its, keys }) {
   shownBlocks.clear();
   buildIndex();
   bindEvents();
-  for (const [binding, read] of keyedReads) goesOnAt(JSON.stringify(keys[binding]), binding, read);
+  // Its first keys, where it does not say that it was read at these.
+  for (const [binding, read] of keyedReads) goesOnAt(its.at?.includes(binding) && JSON.stringify(keys[binding]), binding, read);
   REPORT: window.__pw.takenAt = cursor;
   REPORT: log.push(`read again where it stands, as document ${cursor}`);
   if (parts.listens !== false) subscribe();
 }
 
 /** A read of `binding`, answered at `key` by the document this page is now:
- * asked for again where its reader has gone on since. */
+ * asked for again where its reader has gone on since, or it was another. */
 function goesOnAt(key, binding, read) {
   read.inflight?.abort();
   busy(binding, false);
