@@ -50,7 +50,7 @@ MUTANTS = [
     (
         "a program that reads no cart has a cart's entry",
         SERVER,
-        "        self.cart_by_reader.is_some() && self.data.session_entry()\n",
+        "        self.cart_by_whom_alone && self.data.session_entry()\n",
         "        self.data.session_entry()\n",
     ),
     (
@@ -72,12 +72,31 @@ MUTANTS = [
     (
         "a cart read by more than its owner has the session's entry",
         SERVER,
-        "            whose => notifications::is_current_user(whose).then_some(true),\n"
-        "        },\n"
-        "        _ => None,\n",
-        "            whose => notifications::is_current_user(whose).then_some(true),\n"
-        "        },\n"
-        "        _ => Some(false),\n",
+        "        let cart_by_whom_alone = carts.iter().any(|args| by_whom_alone(args));\n",
+        "        let cart_by_whom_alone = !carts.is_empty();\n",
+    ),
+    (
+        "a cart read by its reader and more is no reader's",
+        SERVER,
+        "        let cart_by_reader = carts\n"
+        "            .first()\n",
+        "        let cart_by_reader = carts\n"
+        "            .iter()\n"
+        "            .find(|args| by_whom_alone(args))\n",
+    ),
+    (
+        "a change to the cart is told as of a version its pages have",
+        SERVER,
+        "            let version = self.version(session);\n"
+        "            self.send_documents(",
+        "            let version = Version(self.version(session).0 - 1);\n"
+        "            self.send_documents(",
+    ),
+    (
+        "a change to the cart is told as another entry's",
+        SERVER,
+        "            self.send_documents(session, &self.cart_entry(session), version, true);\n",
+        "            self.send_documents(session, &session_documents(session), version, true);\n",
     ),
     (
         "a change to the cart is told to no page",
@@ -120,6 +139,7 @@ TESTS = [
         "a_page_carries_its_data_layers_style_and_no_other",
         "a_guests_post_names_the_guest_to_every_reader",
         "tests::no_data::",
+        "a_cart_read_by_its_reader_and_more_is_joined_at_their_sign_in",
         "a_command_drops_the_entry_it_invalidates_and_no_other",
     ],
 ]

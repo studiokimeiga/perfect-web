@@ -1124,8 +1124,11 @@ struct Server {
     /// **Whom the program's cart and order are** (track `store-accounts`):
     /// `Some(true)` where it reads them by the reader's handle
     /// (`Cart(current_user())`), `Some(false)` by the session (the benchmark's
-    /// copy of the store), and `None` where it reads no cart by either alone.
+    /// copy of the store), and `None` where it reads no cart.
     cart_by_reader: Option<bool>,
+    /// **Whether it reads a cart by whom it is alone**, and so by a key an
+    /// event of the cart names ([`by_whom_alone`]).
+    cart_by_whom_alone: bool,
     /// The materializer's clock, advanced once per regeneration.
     ///
     /// A version is `Entry.generated_at`, which is a clock reading — so a clock
@@ -1493,18 +1496,12 @@ fn session_partition(session: &str) -> Partition {
     }
 }
 
-/// **Whose cart a binding with `args` reads** (track `store-accounts`): its
-/// reader's user's (`true`), or the session's (`false`), where that alone is
-/// the key. One keyed by more is a query as any other: which of its values
+/// **Whether `args` are whom a cart is alone**: its reader's user, or the
+/// session. One keyed by more is a query as any other: which of its values
 /// an event of the cart reaches, the host does not know.
-fn whose_cart(args: &serde_json::Value) -> Option<bool> {
-    match args.as_array()?.as_slice() {
-        [whose] => match whose.as_str()? {
-            "current_session()" => Some(false),
-            whose => notifications::is_current_user(whose).then_some(true),
-        },
-        _ => None,
-    }
+fn by_whom_alone(args: &serde_json::Value) -> bool {
+    let whom = |a: &str| a == "current_session()" || notifications::is_current_user(a);
+    matches!(args.as_array().map(Vec::as_slice), Some([a]) if a.as_str().is_some_and(whom))
 }
 
 /// The semantic identity of one session's cart.
@@ -2341,11 +2338,16 @@ impl Server {
         }
         // TRACK SEAM (store-accounts): whom the program's cart is, by the
         // key its pages read it with.
-        let cart_by_reader = std::iter::once(&plan)
+        let carts: Vec<_> = std::iter::once(&plan)
             .chain(plans.values())
             .flat_map(|plan| plan["bindings"].as_array().into_iter().flatten())
             .filter(|b| b["resource"] == "store.page.Cart")
-            .find_map(|b| whose_cart(&b["args"]));
+            .map(|b| &b["args"])
+            .collect();
+        let cart_by_reader = carts
+            .first()
+            .map(|args| args[0].as_str().is_some_and(notifications::is_current_user));
+        let cart_by_whom_alone = carts.iter().any(|args| by_whom_alone(args));
         // TRACK SEAM (device-store): a page that holds a value the device
         // keeps hides what it decides until it is read, by a style its
         // policy allows by its hash (ADR-0366).
@@ -2364,6 +2366,7 @@ impl Server {
         let delivery = Delivery::of(&dist, &artifacts, &build_id);
         Server {
             cart_by_reader,
+            cart_by_whom_alone,
             delivery,
             build_id,
             needs,
@@ -2637,11 +2640,12 @@ impl Server {
 
     /// **Whether a session's documents are versioned by its cart's entry**
     /// (ADR-0220, amended 2026-12-24): the layer keeps one, and the program
-    /// reads the cart by whom it is alone. The store's layer serves any program that imports
-    /// `store:`, and one that reads no cart was told, as each document
-    /// opened its stream, that its cart cannot be shown: to reload, for ever.
+    /// reads the cart by whom it is alone. The store's layer serves any
+    /// program that imports `store:`, and one that reads no cart was told, as
+    /// each document opened its stream, that its cart cannot be shown: to
+    /// reload, for ever.
     fn session_entry(&self) -> bool {
-        self.cart_by_reader.is_some() && self.data.session_entry()
+        self.cart_by_whom_alone && self.data.session_entry()
     }
 
     /// **The operations a staging has for this program** (ADR-0220, amended

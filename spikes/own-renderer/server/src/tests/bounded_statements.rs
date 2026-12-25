@@ -651,8 +651,8 @@ fn a_commands_commit_is_counted_with_it() {
 // placed at once (ADR-0332).
 //
 // NEXT 4c's render merge (track `render-merge`): the queries read again
-// after `place_order`'s commit are one render, the drain's read of the cart
-// and the session's six documents, so an operation called with the same
+// after `place_order`'s commit are one render, the session's six documents
+// (and until 2026-12-24 the cart, for its entry), so an operation called with the same
 // arguments by several of them is called once there: `user-carts#current`,
 // which every page's layout reads, once where seven times (its row below),
 // `hours#for-cart` (6 statements) once where twice, and `checkout#chosen`

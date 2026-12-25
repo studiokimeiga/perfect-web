@@ -934,12 +934,11 @@ fn a_document_that_could_not_be_read_is_said_so_after_its_render() {
     assert!(told_to_reload(&s, &("a".to_string(), doc)));
 }
 
-/// **A session whose count could not be read is said so after the drain's
-/// render ends**: the reader's command commits, and its drain's read of the
-/// cart fails; the reader's page is told to read itself again, the table
-/// taken once the render ended.
+/// **So is one that a drain could not read**: the reader's command commits,
+/// and the read of the cart for their page fails; the page is told to read
+/// itself again, the table taken once the drain's render ended.
 #[test]
-fn a_session_whose_count_could_not_be_read_is_said_so_after_its_render() {
+fn a_document_that_a_drain_could_not_read_is_said_so_after_its_render() {
     let s = store();
     let doc = cart_page(&s);
     the_next_cart_read_fails(&s);

@@ -6,7 +6,7 @@ Each mutant undoes one piece:
 - the fault: not consumed, so it fails every time; another session's
   taken; a write's taken by a read; the cart's delay not waited, or
   waited by every session; the store's delay not waited;
-- the drain: a document's drain reads the cart when nothing changed, so a
+- the drain: a session's drain reads its documents when nothing changed, so a
   one-shot read error meets a read nobody sees;
 - the controls: `/bench/fail?next=write` arms nothing; `/bench/cart` sets
   another session's delay; `/bench/store` leaves the kept store in place.
@@ -104,7 +104,7 @@ MUTANTS = [
         "                let delay = store_delay.load(Ordering::SeqCst) * 0;\n",
     ),
     (
-        "a drain reads the cart when nothing changed",
+        "a drain reads its documents when nothing changed",
         "server",
         SERVER,
         # Re-anchored by ADR-0176: a stale entry is read, to be tried again.

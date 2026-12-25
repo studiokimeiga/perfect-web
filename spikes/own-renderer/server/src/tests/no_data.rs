@@ -113,6 +113,12 @@ fn a_store_that_shows_no_count_is_not_told_to_reload_and_hears_its_cart() {
         told.contains("Espresso") && !told.contains("reload"),
         "{told}"
     );
+    // As of the entry's version now, which the browser asks for more than.
+    let basis = serde_json::json!({
+        "entry": s.cart_entry("a").to_string(),
+        "version": s.version("a").0,
+    });
+    assert!(told.contains(&basis.to_string()), "{basis}: {told}");
 }
 
 /// The store's stores, on a page beside one that reads a cart: `query`'s.
