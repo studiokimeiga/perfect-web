@@ -266,12 +266,16 @@ test("what this page is told while it leaves is applied to nothing", async ({ pa
   });
   await page.locator("#header-cart").click();
   await requested;
-  await page.evaluate(() =>
+  const had = await page.evaluate(() => {
     window.__pwTestBatch({
       frames: [{ frame: "recovery", protocol: 1, recovery: { recovery: "reload" } }],
-      cursor: 0,
-    }),
-  );
+      cursor: 99,
+    });
+    return window.__pw.cursor;
+  });
+  // Nor does it tell the server that it has it. (Reading itself again would
+  // wait for the navigation in any case, ADR-0444.)
+  expect(had).not.toBe(99);
   release();
   // Not read again: the navigation went on, and kept the layout.
   await expect(page).toHaveURL(/\/cart$/);
