@@ -65,9 +65,9 @@ MUTANTS = [
         # (for a few hours) again before its wait, which let either look be
         # removed with nothing failing.
         "            // the wait below is never missed (the first press's review).\n"
-        "            if server.cut_off(session, opened) {\n",
+        "            if server.cut_off(session, opened) || server.connections.is_stopping() {\n",
         "            // the wait below is never missed (the first press's review).\n"
-        "            if false && server.cut_off(session, opened) {\n",
+        "            if server.connections.is_stopping() {\n",
     ),
     (
         "an open long poll is not ended",

@@ -4,7 +4,7 @@
 mod session_authority_tests {
     use super::*;
     use crate::identity::{Identity, Principals, ReaderIdentity};
-    use std::net::{Shutdown, TcpListener};
+    use std::net::{Shutdown, TcpListener, TcpStream};
     use std::sync::mpsc;
 
     const COOKIE: &str = "private-upload-authority";

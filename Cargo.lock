@@ -1290,6 +1290,7 @@ dependencies = [
  "base64",
  "brotli",
  "getrandom 0.4.3",
+ "libc",
  "miniz_oxide",
  "postgres",
  "pw-core",

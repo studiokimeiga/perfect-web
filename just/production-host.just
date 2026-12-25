@@ -30,3 +30,23 @@ e14-production-host:
        CARGO_INCREMENTAL=0 python3 scripts/production_host_mutations.py; \
      } > docs/evidence/E14/production-host.txt
     @grep -E "^test result|mutants killed|panicked at" docs/evidence/E14/production-host.txt
+
+# A host takes what it can hold, and ends when it is told (ADR-0446): how many
+# connections, what each kind leaves to the others, a reader who takes nothing;
+# the binary as a process, full, told to stop with a page, a poll and a press
+# open, and told twice; what its log says of a request; and the mutation
+# controls.
+e14-host-stays-up:
+    @mkdir -p docs/evidence/E14
+    @{ echo "ADR-0446 - a host takes what it can hold, and ends when it is told"; echo; \
+       echo "produced by: just e14-host-stays-up"; \
+       echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' ':(exclude)spikes/own-renderer/store-ir.json' || echo ' + uncommitted changes')"; \
+       echo "rust: $(rustc --version)"; echo; \
+       echo "== what it counts and waits for (tests::host_stays_up::)"; echo; \
+       cargo test --locked -p pw-dev-server --bin pw-dev-server -- tests::host_stays_up:: 2>&1 | grep -E '^(test |test result)|panicked at'; \
+       echo; echo "== the binary as a process (spikes/own-renderer/server/tests/production.rs)"; echo; \
+       cargo test --locked -p pw-dev-server --test production 2>&1 | grep -E '^(test |test result)|panicked at'; \
+       echo; echo "== mutation controls (scripts/host_stays_up_mutations.py)"; echo; \
+       CARGO_INCREMENTAL=0 python3 scripts/host_stays_up_mutations.py; \
+     } > docs/evidence/E14/host-stays-up.txt
+    @grep -E "^test result|mutants killed|panicked at" docs/evidence/E14/host-stays-up.txt

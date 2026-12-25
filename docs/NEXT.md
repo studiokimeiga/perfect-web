@@ -267,8 +267,9 @@ lifecycle and owned Clock actions. What stays open, in order:
    its CI records only (1,370 receipts).
 6. **L5, declared uploads** (its fourth): finish `018fad14`, then merge.
 7. **L6, the deploy rewritten** on master (ADR-0396). Its first part is what
-   production refuses and serves (2026-12-25); to come are staying up (a bound
-   on connections, a clean end, a log of requests) and the packaging. From the
+   production refuses and serves (2026-12-25), its second staying up (ADR-0446: a
+   bound on connections, a clean end, a log of requests); to come is the
+   packaging. From the
    retained outbox's protocol: since platform 0004 an older generic-table worker
    beside a newer one is safe, only slower to be heard (it sends no
    NOTIFY), and a deploy still replaces every worker at once.

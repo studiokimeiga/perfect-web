@@ -28,6 +28,7 @@ fn connected<T>(
     std::thread::scope(|scope| {
         scope.spawn(|| {
             let (stream, _) = listener.accept().expect("accept");
+            let _entered = s.connections.enter().expect("a place");
             handle(s, stream);
         });
         let mut client = TcpStream::connect(at).expect("connect");
@@ -309,9 +310,8 @@ fn an_answer_before_its_body_is_read_closes_the_connection() {
 fn past_the_cap_an_answer_closes_its_connection() {
     let s = kept_feed();
     let at = |others: usize| {
-        s.server
-            .open
-            .store(others, std::sync::atomic::Ordering::SeqCst);
+        let enter = |_| s.connections.enter().expect("a place");
+        let _others: Vec<_> = (0..others).map(enter).collect();
         connected(&s, |client, answers| {
             client
                 .write_all(get("/pw-handlers", "").as_bytes())

@@ -942,6 +942,7 @@ impl Default for Estimator {
 
 // TRACK SEAM (uploads, ADR-0253): a deployment's blob storage.
 mod blob;
+mod connections;
 mod data;
 mod feed;
 mod feed_pg;
@@ -1186,9 +1187,13 @@ struct Server {
     /// request's first read, [`REQUEST_READ_AT_MOST`] in every host; a test
     /// of it sets it.
     request_read: std::time::Duration,
-    /// **The connections open now** (ADR-0401): past
-    /// [`KEPT_AT_MOST`], an answer closes its connection.
-    open: Arc<std::sync::atomic::AtomicUsize>,
+    /// **How long one write of an answer waits for its reader** (ADR-0446),
+    /// [`connections::WRITE_AT_MOST`] in every host; a test of it sets it.
+    write_at_most: std::time::Duration,
+    /// **The connections open now** (ADR-0401, ADR-0446): past
+    /// [`KEPT_AT_MOST`], an answer closes its connection; past what the host
+    /// takes, one is turned away.
+    connections: Arc<connections::Connections>,
     /// **The kept connections waiting for their next request** (the
     /// keep-alive ADR), by their peer's address, each with the session its
     /// last answer was for: arming a session's dropped command
@@ -2395,7 +2400,8 @@ impl Server {
                 KEEP_ALIVE_IDLE
             },
             request_read: REQUEST_READ_AT_MOST,
-            open: Arc::default(),
+            write_at_most: connections::WRITE_AT_MOST,
+            connections: Arc::new(connections::Connections::new(connections::AT_MOST)),
             idle: Mutex::new(BTreeMap::new()),
             wake_at_least: WAKE_AT_LEAST,
             stream_hold: STREAM_HOLD,
@@ -4741,6 +4747,23 @@ impl Server {
             .and_then(|f| f.hold_command.take())
     }
 
+    /// **This host ends** (ADR-0446): it takes no more, and lets go of what
+    /// waits, a kept connection for its next request and a page for what is
+    /// told it. What is being answered goes on, and `main` waits for it.
+    fn stop(&self, port: u16) {
+        production::say("told to stop: finishing what it is answering");
+        self.connections.stop();
+        for (_, conn) in self.idle.lock().expect("idle").values() {
+            // To read alone: a request that has come already is answered.
+            let _ = conn.shutdown(std::net::Shutdown::Read);
+        }
+        // Under the table, as a cut-off's: a subscription looks whether the
+        // host is stopping and waits in one step.
+        drop(self.pending.lock().expect("pending"));
+        self.pending.wake();
+        connections::wake(port);
+    }
+
     /// **Is a subscription of the session's, opened at `opened`, cut off
     /// now?** (ADR-0175): cut since it opened, or inside a window in which
     /// every new one is closed.
@@ -5091,7 +5114,10 @@ impl Server {
     /// scheduled-commands track), for as long as the host runs: woken when a
     /// commit schedules one or the clock is moved, and each second at least.
     fn run_when_due(&self) {
-        self.drive_scheduled(|| true, |wait| self.timers.wait(wait));
+        self.drive_scheduled(
+            || !self.connections.is_stopping(),
+            |wait| self.timers.wait(wait),
+        );
     }
 
     fn drive_scheduled(&self, keep_running: impl Fn() -> bool, wait: impl Fn(u64)) {
@@ -8479,14 +8505,14 @@ impl Server {
         self.delivery.sent.contains(path) || (!self.production && !name.contains('/') && is_there())
     }
 
-    /// Whether a page of the program's is at `path`, whatever its parameters
-    /// hold: a path that is no text is no page's.
-    fn has_a_page_at(&self, path: &str) -> bool {
+    /// The route of the program's page at `path`, as it is declared, whatever
+    /// its parameters hold: a path that is no text is no page's.
+    fn page_route_at(&self, path: &str) -> Option<&str> {
         let routes = self.plans.values().filter_map(|p| p["route"].as_str());
-        !production::is_the_hosts(path)
-            && routes
-                .into_iter()
-                .any(|route| route_params(route_path(route), path).is_some())
+        let mut routes = routes
+            .map(route_path)
+            .filter(|_| !production::is_the_hosts(path));
+        routes.find(|route| route_params(route, path).is_some())
     }
 
     /// **Whether a page this build serves states its canonical address**
@@ -10815,7 +10841,9 @@ fn main() {
         eprintln!("pw dev server: {e}");
         std::process::exit(1);
     });
+    let connections = connections::at_most(production::environment("PW_CONNECTIONS"));
     if !deployment.development {
+        production::hide_panics();
         let places = (std::path::Path::new(&dist), std::path::Path::new(&build));
         let mut refused = production::not_text(std::env::vars_os());
         refused.extend(production::refused(
@@ -10823,8 +10851,17 @@ fn main() {
             places,
             &production::environment,
         ));
+        let at_most = connections.as_ref().copied().unwrap_or(0);
+        refused.extend(connections::allow_files_for(at_most).err());
         production::refuse(&refused);
     }
+    // How many it takes at once (ADR-0446): a development server has as many,
+    // and what files its shell allows it.
+    let connections = connections.unwrap_or_else(|e| {
+        eprintln!("pw dev server: {e}");
+        std::process::exit(1);
+    });
+    let _ = connections::allow_files_for(connections);
     if let Some(keys) = &deployment.session_keys {
         production::keyed_by(keys);
     }
@@ -10937,6 +10974,7 @@ fn main() {
         match Server::from_build_served(dist.into(), build.into(), feed, store, tables_layer) {
             Ok(mut s) => {
                 s.production = !deployment.development;
+                s.connections = Arc::new(connections::Connections::new(connections));
                 Arc::new(s)
             }
             Err(e) => {
@@ -11073,19 +11111,59 @@ fn main() {
         }
         None => println!("pw dev server hosts: one; its data layer shares no database"),
     }
+    // **It ends what it is answering before it ends** (ADR-0446): a
+    // production one. Whoever stops a development server is waiting for it.
+    if server.production {
+        let told = server.clone();
+        connections::when_told_to_stop(move || told.stop(port)).unwrap_or_else(|e| {
+            eprintln!("pw dev server: it cannot be told to stop: {e}");
+            std::process::exit(1);
+        });
+    }
 
     let mut failures = 0u32;
     for stream in listener.incoming() {
+        if server.connections.is_stopping() {
+            break;
+        }
         let Ok(stream) = stream else {
             std::thread::sleep(accept_backoff(failures));
             failures = failures.saturating_add(1);
             continue;
         };
         failures = 0;
+        take(&server, stream);
+    }
+    // No more are taken from here on: a process that starts now has the port.
+    drop(listener);
+    match server.connections.closed_within(connections::STOP_WITHIN) {
+        0 => production::say("stopped"),
+        left => production::say(&format!("stopped, with {left} connections cut off")),
+    }
+}
+
+/// **One connection more, answered on a thread of its own**: a subscription
+/// blocks, and a single-threaded loop would make the first subscriber the
+/// last. Where as many are open as the host takes, or no thread is left, it
+/// is turned away (ADR-0446).
+fn take(server: &Arc<Server>, stream: TcpStream) {
+    if let Some(entered) = server.connections.enter() {
         let server = server.clone();
-        // A thread per connection. The subscription blocks, and a
-        // single-threaded loop would make the first subscriber the last.
-        std::thread::spawn(move || handle(&server, stream));
+        let answered = std::thread::Builder::new().spawn(move || {
+            handle(&server, stream);
+            drop(entered);
+        });
+        if answered.is_ok() {
+            return;
+        }
+        production::say("a connection was closed: there is no thread left to answer it");
+    } else {
+        connections::turn_away(stream);
+        if let Some(some) = server.connections.turned_away() {
+            production::say(&format!(
+                "as many connections are open as it takes (PW_CONNECTIONS): {some} turned away"
+            ));
+        }
     }
 }
 
@@ -11174,6 +11252,8 @@ struct Conn {
 struct Keeping {
     keep: std::sync::atomic::AtomicBool,
     answered: std::sync::atomic::AtomicBool,
+    /// The status its answer began with, for the log (ADR-0446); 0 before.
+    status: std::sync::atomic::AtomicU16,
     /// The request is a HEAD: its answer is written without its body.
     head_only: std::sync::atomic::AtomicBool,
     /// The session the request is answered for, its cookie's or the one made
@@ -11206,6 +11286,9 @@ impl Conn {
     fn begin(&self) {
         self.keep(false);
         self.answered(false);
+        self.keeping
+            .status
+            .store(0, std::sync::atomic::Ordering::SeqCst);
         self.head_only(false);
         self.answering_for("");
     }
@@ -11307,19 +11390,22 @@ impl std::ops::DerefMut for Conn {
     }
 }
 
-/// **A connection counted while it is open** (ADR-0401).
-struct Open<'a>(&'a std::sync::atomic::AtomicUsize);
-
-impl<'a> Open<'a> {
-    fn counted(open: &'a std::sync::atomic::AtomicUsize) -> Open<'a> {
-        open.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        Open(open)
+/// **An answer, whoever writes it, is written here**, which hears its status
+/// from its first line.
+impl Write for Conn {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let status = &self.keeping.status;
+        if status.load(std::sync::atomic::Ordering::SeqCst) == 0
+            && let Some(said) = bytes.strip_prefix(b"HTTP/1.1 ").and_then(|b| b.get(..3))
+            && let Some(said) = std::str::from_utf8(said).ok().and_then(|s| s.parse().ok())
+        {
+            status.store(said, std::sync::atomic::Ordering::SeqCst);
+        }
+        self.stream.write(bytes)
     }
-}
 
-impl Drop for Open<'_> {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.stream.flush()
     }
 }
 
@@ -11332,7 +11418,6 @@ impl Drop for Open<'_> {
 /// answered in its turn. A connection not kept is closed before the telling,
 /// as one that held one request was, so a stream ends at once.
 fn handle(server: &Server, stream: TcpStream) {
-    let _open = Open::counted(&server.open);
     // **Each answer leaves at once** (ADR-0401). Nagle's algorithm holds a
     // small write back until what was sent before it is acknowledged, and a
     // client acknowledges late (Linux's delayed ACK, up to 40 ms). An answer
@@ -11342,6 +11427,7 @@ fn handle(server: &Server, stream: TcpStream) {
     // keep-alive (train-15). Every HTTP server that keeps connections sets
     // `TCP_NODELAY` (nginx's `tcp_nodelay`, Node's default).
     let _ = stream.set_nodelay(true);
+    let _ = stream.set_write_timeout(Some(server.write_at_most));
     let Ok(read) = stream.try_clone() else {
         return;
     };
@@ -11376,6 +11462,12 @@ fn handle(server: &Server, stream: TcpStream) {
             // before it. It is armed before it closes them, so one listed
             // since finds it armed here, and closes as they did.
             if server.dropping_a_command_for(&session) {
+                let _ = conn.shutdown(std::net::Shutdown::Both);
+                return;
+            }
+            // Told to stop between this answer and its listing, as an armed
+            // drop above: the stop let go of those listed before it.
+            if server.connections.is_stopping() {
                 let _ = conn.shutdown(std::net::Shutdown::Both);
                 return;
             }
@@ -11617,6 +11709,7 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
         // there is no one to answer.
         Head::Gone => return,
         Head::Refused(code, why) => {
+            let _said = production::answering(server, &stream, None);
             respond_no_one(&mut stream, code, why.as_bytes());
             return;
         }
@@ -11624,6 +11717,9 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
     let mut parts = request.split_whitespace();
     let (method, path) = (parts.next().unwrap_or(""), parts.next().unwrap_or("/"));
     let version = parts.next().unwrap_or("");
+    // Said in the log when it has been answered (ADR-0446).
+    let route = path.split('?').next().unwrap_or("/");
+    let _said = production::answering(server, &stream, Some((method, route)));
     // A HEAD is answered as its GET, with no body, and its connection closed
     // after it, so that nothing a streamed answer writes can follow it on a
     // kept connection (train-14's review).
@@ -11640,7 +11736,6 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
     };
     // What a production deployment does not serve it answers for no session
     // (ADR-0396), and says that it serves to whoever watches it.
-    let route = path.split('?').next().unwrap_or("/");
     if server.production && !production::serves(server, method, route) {
         respond_no_one(&mut stream, 404, b"not found");
         return;
@@ -11664,7 +11759,8 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
     let persists = version == "HTTP/1.1"
         && !head_only
         && !asks_to_close(&headers)
-        && server.open.load(std::sync::atomic::Ordering::SeqCst) <= KEPT_AT_MOST
+        && server.connections.may_keep(KEPT_AT_MOST)
+        && !server.connections.is_stopping()
         && !server.dropping_a_command_for(&session);
     stream.keep(persists && length == 0);
     // TRACK SEAM (second-host): the session as the hosts keep it, read once
@@ -13358,7 +13454,7 @@ fn stream_held(
             // bytes. Looked for once a pass, before anything is written,
             // under the table a cut's wake takes, so that a cut made before
             // the wait below is never missed (the first press's review).
-            if server.cut_off(session, opened) {
+            if server.cut_off(session, opened) || server.connections.is_stopping() {
                 drop(queue);
                 ended(format_args!("stream cut off at pass {pass}"));
                 return;
@@ -13501,6 +13597,13 @@ fn gone(stream: &TcpStream) -> bool {
 }
 
 fn stream_frames(server: &Server, stream: &mut Conn, session: &str, fresh: bool, _query: &str) {
+    // Held while it is answered (ADR-0446): where subscriptions hold as many
+    // connections as they may, the page is told to ask again.
+    let Some(_held) = server.connections.hold() else {
+        let headers = format!("{PRIVATE}retry-after: 1\r\n");
+        write_response(stream, 503, "text/plain; charset=utf-8", &headers, b"busy");
+        return;
+    };
     // A bounded hold, deliberately short. Each waiting subscriber occupies a
     // connection and a thread, and three engine families times six workers is
     // eighteen pages each holding one — a longer hold made the suite flaky
@@ -13573,6 +13676,11 @@ fn stream_frames(server: &Server, stream: &mut Conn, session: &str, fresh: bool,
         server.try_again_within(session, &mut tried);
         let batch = {
             let mut queue = server.pending.lock().expect("pending");
+            // The host is stopping: told that nothing came, the page asks
+            // again.
+            if server.connections.is_stopping() {
+                break;
+            }
             // As a held stream's: cut off, it is closed with no answer,
             // looked for once a pass under the table a cut's wake takes.
             if server.cut_off(session, opened) {
@@ -19787,6 +19895,7 @@ public query Store(",
     #[cfg(feature = "session-postgres-tests")]
     mod session_commands_pg;
     // ADR-0401: a connection kept for its next request.
+    mod host_stays_up;
     mod keep_alive;
     // ADR-0409: a page no reader decides is one document.
     mod prerender;
