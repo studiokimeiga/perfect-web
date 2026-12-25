@@ -1087,6 +1087,10 @@ awaited in order. What remains:
   same** (ADR-0443). A deployment that changed the page, a sign-in or sign-out
   elsewhere, and a page that is every reader's load it whole. So does a page
   that shows another arm of a block: what was typed in the first goes.
+- **What a press draws keeps what is typed in it only where the page can tell
+  that it is the same** (ADR-0448). Lost is what was typed in a row whose press
+  gives it another key than the server does, in a list inside a row that is
+  drawn again, and in a block that then shows its other arm.
 - **A member read is computed for a page in two places only** (ADR-0169):
   text at the top of a page, from a query's value (ADR-0125), and a row of a
   loop over a query's list, from its item. Anywhere else it is a build

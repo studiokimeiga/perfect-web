@@ -3533,3 +3533,8 @@ loaded again. Text not yet sent, an open dialog, focus and every signal stay.
 - The page says which keys it is at, so what a query answered for what was
   typed is answered in the document. A keyed read no answer came for is asked
   again.
+
+[ADR-0448](DECISIONS/ADR-0448-what-the-browser-drew-is-the-servers-after.md):
+What a press shows before it is answered keeps what is typed in it. A block or a
+row drawn again is read beside what the page has, not replaced, and a row that a
+press added becomes the one the server inserted for the same key.

@@ -1,0 +1,72 @@
+// @corpus: fixture
+// @id: DEMO-redrawn
+// @category: composition — what the browser draws after a press, and its
+//            reader types in before the answer
+// @charter: §8.2
+// @milestone: E14
+//
+// ADR-0448: a press is shown before it is answered, by rows and blocks the
+// browser draws itself (ADR-0172). A field in each keeps what is typed in it
+// when the next press draws it again, and when the server's own comes: in a
+// row the press added, in one it changed, in a block, and in a block's list.
+
+module demo.redrawn
+
+import capability.{ User, UserId }
+import context.{ current_user }
+import domain.{ PositiveInt, StoreId }
+import store.page.{ Cart, Menu, add_to_cart, increase_in_cart, remove_from_cart }
+
+user page RedrawnPage(id: StoreId) {
+    route "/demo/redrawn/{id}"
+    cache private
+
+    let menu = query Menu(id)
+    let cart = query Cart(current_user())
+
+    view {
+        <title>Your cart, redrawn</title>
+        <main>
+            <h1 id="cart" tabindex="-1">Cart</h1>
+            <p id="count">{cart.line_count}</p>
+            <ul id="lines" aria-labelledby="cart">
+                {#each cart.lines as line (line.item_id)}
+                    <li>
+                        <span class="name">{line.name}</span>
+                        <input class="note" type="text" aria-label="Note for {line.name}" />
+                        <button class="more" type="button" on:press={resumable(captures = { line }) => match increase_in_cart(line.item_id) {
+                            Ok(_) => (),
+                            Err(_) => (),
+                        }}>{line.quantity.count}</button>
+                        <button class="gone" type="button" aria-label="Remove {line.name}" on:press={resumable(captures = { line }) => match remove_from_cart(line.item_id) {
+                            Ok(_) => (),
+                            Err(_) => (),
+                        }}>Remove</button>
+                        {#if line.quantity.count > 1}
+                            <p class="many">More than one</p>
+                        {/if}
+                    </li>
+                {/each}
+            </ul>
+            {#if cart.lines}
+                <p id="within">{cart.line_count} to send</p>
+                <input id="sent-to" type="text" aria-label="Sent to" />
+                <ul id="packing">
+                    {#each cart.lines as line (line.item_id)}
+                        <li>{line.name} <input class="box" type="text" aria-label="Box for {line.name}" /></li>
+                    {/each}
+                </ul>
+            {:else}
+                <input id="wish" type="text" aria-label="A wish" />
+            {/if}
+            {#each menu as section (section.category.id)}
+                {#each section.items as item (item.id)}
+                    <button class="add" type="button" on:press|refusable={resumable(captures = { item }) => match add_to_cart(item, PositiveInt(1)) {
+                        Ok(_) => (),
+                        Err(_) => (),
+                    }}>Add {item.name}</button>
+                {/each}
+            {/each}
+        </main>
+    }
+}

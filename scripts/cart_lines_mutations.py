@@ -344,8 +344,8 @@ MUTANTS = [
         "lists are not shown as held before a batch",
         "browser",
         RUNTIME,
-        "    revertLists();\n    for (const frame of frames) applyFrame(frame);\n",
-        "    for (const frame of frames) applyFrame(frame);\n",
+        "    const focused = focusedRow();\n    revertLists();\n",
+        "    const focused = focusedRow();\n",
     ),
     (
         "focus is not passed on from a row that goes",

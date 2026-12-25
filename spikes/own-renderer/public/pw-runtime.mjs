@@ -399,14 +399,16 @@ function applyList(key, scope, op) {
         parent = at.start.parentNode;
         anchor = op.op === "insert_before" ? at.start : at.end.nextSibling;
       }
-      for (const node of parseInstance(op.html)) parent.insertBefore(node, anchor);
+      const nodes = parseInstance(op.html);
+      if (op.again) takeRow(itemAt(instanceRange(scope, op.again).start), itemAt(nodes[0]), anchor);
+      else for (const node of nodes) parent.insertBefore(node, anchor);
       return true;
     }
 
     case "remove_instance": {
       const at = instanceRange(scope, op.instance);
       if (!at) return false;
-      for (const node of instanceNodes(at)) node.remove();
+      if (!op.again) for (const node of instanceNodes(at)) node.remove();
       return true;
     }
 
@@ -2483,22 +2485,40 @@ function instanceTokens(part) {
  */
 const shownLists = new Map();
 
+/** loop part → the rows a speculation added that the document still has as a
+ * batch's patches apply: no patch names one. */
+const addedRows = new Map();
+
 function listRows(region, held) {
   let state = shownLists.get(region.part);
   if (!state) {
+    const added = (addedRows.get(region.part) ?? []).filter((row) => rowNodes(region.part, row.token).length > 0);
+    addedRows.delete(region.part);
+    // The server's come first: `revertLists` left them so, and a change puts
+    // a row beside one of them, or before them all.
     const tokens = instanceTokens(region.part);
-    state = {
-      rows: listAt(held, region.collection).map((item, i) => ({
-        key: rowKey(item, region.key),
-        token: tokens[i],
-        shown: item,
-        own: true,
-        detached: null,
-      })),
-    };
+    const rows = listAt(held, region.collection).map((item, i) => ({
+      key: rowKey(item, region.key),
+      token: tokens[i],
+      shown: item,
+      own: true,
+      detached: null,
+    }));
+    const isStill = (row) => !rows.some((theirs) => theirs.key === row.key && becomes(region.part, row.token, theirs.token));
+    state = { rows: [...rows, ...added.filter(isStill)] };
     shownLists.set(region.part, state);
   }
   return state;
+}
+
+/** **The row the browser added is the one the server inserted** (ADR-0448):
+ * at its address, as it shows it, and with what its reader has typed in it. */
+function becomes(part, token, theirs) {
+  const [ours, fresh] = [token, theirs].map((name) => itemAt(instanceRange(part, name).start));
+  takeRange(ours, fresh);
+  [ours.start.data, ours.end.data] = [fresh.start.data, fresh.end.data];
+  takeAway(between(fresh.start, fresh.end));
+  return true;
 }
 
 /** A row's nodes, its anchors included. */
@@ -2546,11 +2566,7 @@ function setRow(region, row, item, values) {
   const changes = renderer.changes(template, rowOf(region, row.shown), rowOf(region, item), values, TEMPLATES);
   if (changes === null) {
     const html = renderer.instance(template, rowOf(region, item), values, TEMPLATES);
-    const fresh = /^<!--pw:s\d+@([A-Za-z0-9_-]+)-->/.exec(html)?.[1];
-    const nodes = rowNodes(region.part, row.token);
-    const replaced = parseInstance(fresh ? html.replaceAll(`@${fresh}-->`, `@${row.token}-->`) : html);
-    nodes[0].before(...replaced);
-    for (const n of nodes) n.remove();
+    takeRange(itemAt(instanceRange(region.part, row.token).start), itemAt(parseInstance(html)[0]));
     buildIndex();
     return;
   }
@@ -2569,6 +2585,10 @@ function setRow(region, row, item, values) {
   }
 }
 
+/** Whether `row` stays as the list becomes that of `keys`: also one a press
+ * added, while a batch's patches are applied (ADR-0448). */
+const isKept = (row, keys, passing) => keys.has(row.key) || (!passing && !row.own);
+
 /** **A loop's rows, as `items` makes them** (ADR-0172): each row the
  * document keeps set where it is, each it does not taken away, and each new
  * one rendered by the browser, in the items' order. Focus in a row taken
@@ -2581,7 +2601,7 @@ function showList(region, items, values, held, passing = true) {
   const wanted = items.map((item) => ({ key: rowKey(item, region.key), item }));
   const keys = new Set(wanted.map((w) => w.key));
   for (const row of state.rows) {
-    if (keys.has(row.key) || row.detached) continue;
+    if (row.detached || isKept(row, keys, passing)) continue;
     const nodes = rowNodes(region.part, row.token);
     if (passing) passFocus(nodes, region.part);
     for (const n of nodes) n.remove();
@@ -2627,8 +2647,63 @@ function showList(region, items, values, held, passing = true) {
 }
 
 /** The last rendering of each block a speculation renders, so one rendered
- * as it is is not replaced, and its nodes kept. */
+ * as it is is not read again. */
 const shownBlocks = new Map();
+
+/** block part → the server's address of each row in it, by the browser's
+ * (ADR-0448): one row has two, and is found by either. */
+const blockRows = new Map();
+const ROW_NAMES = /(?<=<!--pw:[se])\d+@[\w-]+(?=-->)/g;
+
+const rowNames = (html) => html.match(ROW_NAMES) ?? [];
+
+/** The server's address of each row of block `part`, by the browser's: row by
+ * row, what each renders of one value is the same but for them. Of another
+ * value none is known, or what was typed for one would be shown under another.
+ * With no word of the server's since, the block is the document's, and so is
+ * the value its page holds. */
+function learnRows(part) {
+  const html = shownBlocks.get(part);
+  const ours = blockHeld(part);
+  const isSame = html === undefined || html.replace(ROW_NAMES, "") === ours.replace(ROW_NAMES, "");
+  const theirs = html === undefined ? rowMarks(part).map((mark) => mark.data.slice(4)) : rowNames(html);
+  blockRows.set(part, new Map(isSame ? rowNames(ours).map((name, i) => [name, theirs[i]]) : []));
+}
+
+const asTheirs = (part, html) => html.replace(ROW_NAMES, (name) => blockRows.get(part)?.get(name) ?? name);
+
+/** The rows of block `part` in the document, as comments of their addresses. */
+function rowMarks(part) {
+  const { start, end } = index.get(addressOf([], part));
+  const marks = [];
+  const all = document.createTreeWalker(start.parentNode, NodeFilter.SHOW_COMMENT);
+  all.currentNode = start;
+  while (all.nextNode() && all.currentNode !== end) if (/^pw:[se]\d+@/.test(all.currentNode.data)) marks.push(all.currentNode);
+  return marks;
+}
+
+/** **Block `part` made what the server says it is** (ADR-0448): a row the
+ * browser added to it is the server's, by what its page holds from here. */
+function blockIs(part, html) {
+  shownBlocks.set(part, html);
+  // Before the page's first press, there is nothing to render it with.
+  if (!speculationLoaded) return;
+  learnRows(part);
+  for (const mark of rowMarks(part)) {
+    const [side, name] = [mark.data.slice(0, 4), mark.data.slice(4)];
+    mark.data = side + (blockRows.get(part).get(name) ?? name);
+  }
+}
+
+const valueHeld = (name) => current(speculationLoaded, speculationLoaded.aliases?.[name] ?? name)?.value;
+
+/** Block `part` as the browser renders it, from what its page holds. */
+function blockHeld(part) {
+  const regions = speculationLoaded.regions ?? {};
+  const isIt = (region) => region.kind === "block" && region.part === part;
+  const name = Object.keys(regions).find((n) => regions[n].some(isIt) && valueHeld(n) !== undefined);
+  return name ? renderer.part(parts.regions[part], regionValues(speculationLoaded, name, valueHeld(name)), TEMPLATES) : "";
+}
 
 /** **Every region that reads `binding`, at `value`** (ADR-0172). */
 function showRegions(module, binding, value, held) {
@@ -2640,10 +2715,11 @@ function showRegions(module, binding, value, held) {
     if (region.kind === "list") {
       showList(region, listAt(value, region.collection), values, held);
     } else if (region.kind === "block") {
-      const html = renderer.part(template, values, TEMPLATES);
+      if (!blockRows.has(region.part)) learnRows(region.part);
+      const html = asTheirs(region.part, renderer.part(template, values, TEMPLATES));
       if (shownBlocks.get(region.part) !== html) {
         shownBlocks.set(region.part, html);
-        replaceBlock(region.part, html);
+        redraw(addressOf([], region.part), html);
         buildIndex();
         bindEvents();
       }
@@ -2721,6 +2797,8 @@ function revertLists() {
       const values = regionValues(speculationLoaded, name, state.value);
       for (const region of speculationLoaded.regions?.[name] ?? []) {
         if (region.kind === "list" && shownLists.has(region.part)) {
+          const { rows } = shownLists.get(region.part);
+          addedRows.set(region.part, rows.filter((row) => !row.own));
           showList(region, listAt(state.value, region.collection), values, state.value, false);
         }
       }
@@ -2998,12 +3076,6 @@ function watchStreams() {
     },
     { once: true, signal: life.signal },
   );
-}
-
-/** Replace a block's range, its anchors included, with what was rendered,
- * and say what was put in its place. */
-function replaceBlock(id, html) {
-  return replaceRangeAt(addressOf([], id), html) ?? [];
 }
 
 // --- a block rendered again keeps its nodes (track `device-store`, ADR-0366) --
@@ -4035,17 +4107,20 @@ function takeAway(nodes) {
   for (const n of nodes) n.remove();
 }
 
-/** The range at `key` replaced by `html`, or `null` where the document has
- * no such range (ADR-0146). */
-function replaceRangeAt(key, html) {
-  const r = index.get(key);
-  if (!r?.start) return null;
-  const parent = r.start.parentNode;
-  const after = r.end.nextSibling;
-  takeAway(between(r.start, r.end));
-  const inserted = parseInstance(html);
-  for (const node of inserted) parent.insertBefore(node, after);
-  return inserted;
+/** The range at `key` made what `html` shows, and what is the same in it as it
+ * was (ADR-0448), or replaced where that is another's: whether the document
+ * has such a range (ADR-0146). */
+function redraw(key, html) {
+  const { start } = index.get(key) ?? {};
+  if (!start) return false;
+  const nodes = parseInstance(html);
+  const [old, fresh] = [start, nodes[0]].map(itemAt);
+  if (old.id === fresh.id) takeRange(old, fresh);
+  else {
+    old.end.after(...nodes);
+    takeAway(between(start, old.end));
+  }
+  return true;
 }
 
 /**
@@ -5216,6 +5291,7 @@ function heldAs({ its, keys }) {
   // Nothing is speculated: what the document shows is what the page holds.
   shownLists.clear();
   shownBlocks.clear();
+  blockRows.clear();
   buildIndex();
   bindEvents();
   // Its first keys, where it does not say that it was read at these.
@@ -6052,6 +6128,22 @@ function setAttribute(el, name, value) {
   if (name === "checked") el.checked = value !== null;
 }
 
+const ROW_START = /^<!--pw:s\d+@([\w-]+)-->/;
+
+/** **A row that a change takes away and puts in again is one row** (ADR-0448):
+ * so it tells one whose markup has another shape. It stays where it is, and
+ * what is put in is read beside it. */
+function asOneRow(patches) {
+  const removals = patches.filter(({ operation }) => operation.op === "remove_instance");
+  const gone = new Map(removals.map(({ target, operation }) => [`${addressKey(target)} ${operation.instance}`, operation]));
+  for (const { target, operation: op } of patches) {
+    const again = ROW_START.exec(op.html)?.[1];
+    const removal = gone.get(`${addressKey(target)} ${again}`);
+    if (removal) removal.again = op.again = again;
+  }
+  return patches;
+}
+
 const isAttributeOp = (op) => op.op === "set_attribute" || op.op === "remove_attribute";
 
 function applyFrame(frame) {
@@ -6089,13 +6181,16 @@ function applyFrame(frame) {
         return;
       }
       const at = frame.basis.resources.map((r) => r.version).join(",");
-      for (const { target, operation: op } of frame.patches ?? [frame]) {
+      for (const { target, operation: op } of asOneRow(frame.patches ?? [frame])) {
         const key = addressKey(target);
+        // A block a speculation renders too (ADR-0172): what the server
+        // rendered is what it shows now.
+        if (op.op === "replace_range" && !target.instances?.length && index.has(key)) blockIs(target.part, op.html);
         const applied =
           op.op === "replace_text"
             ? setRange(key, op.text)
             : op.op === "replace_range"
-              ? replaceRangeAt(key, op.html) !== null
+              ? redraw(key, op.html)
               : isAttributeOp(op)
                 ? setAttributeAt(target, op)
                 : applyList(key, target.part, op);
@@ -6110,11 +6205,6 @@ function applyFrame(frame) {
           REPORT: log.push(`refused ${op.op} on ${key}: the document disagrees; reloading`);
           recover();
           return;
-        }
-        // A block a speculation renders too (ADR-0172): what the server
-        // rendered is what it shows now.
-        if (op.op === "replace_range" && !target.instances?.length) {
-          shownBlocks.set(target.part, op.html);
         }
         if (op.op === "replace_text") {
           REPORT: window.__pw.updated.push(key);
@@ -6193,7 +6283,9 @@ function applyBatch(batch) {
     // in a row stays with its row through them.
     const focused = focusedRow();
     revertLists();
-    for (const frame of frames) applyFrame(frame);
+    // What the page holds first: what a change rendered is of that (ADR-0448).
+    const isHeld = (frame) => frame.frame === "entry_value";
+    for (const frame of [...frames.filter(isHeld), ...frames.filter((f) => !isHeld(f))]) applyFrame(frame);
     reapplySpeculations().then(() => refocus(focused));
   }
   // Advanced only AFTER applying. Advancing on receipt would acknowledge
