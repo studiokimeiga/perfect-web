@@ -624,7 +624,7 @@ fn what_a_provider_or_a_database_said_is_logged() {
             "{what}: {answer}"
         );
         assert!(!answer.contains(why), "{what}: {answer}");
-        let logged = production::LOGGED.lock().expect("logged");
+        let logged = production::logged();
         assert!(logged.iter().any(|line| line.starts_with(what)), "{what}");
         assert!(
             !logged.iter().any(|line| line.contains(why)),

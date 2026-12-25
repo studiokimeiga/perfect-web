@@ -377,7 +377,7 @@ pub(crate) fn say(line: &str) {
     // Nor may a name end the line: what followed would be a line of its own.
     let line = line.replace(char::is_control, " ");
     #[cfg(test)]
-    LOGGED.lock().expect("logged").push(line.clone());
+    logged().push(line.clone());
     eprintln!("pw dev server: {line}");
 }
 
@@ -406,7 +406,16 @@ fn the_databases(why: &str) -> Option<&'static str> {
 
 /// What a test's servers logged, all of them.
 #[cfg(test)]
-pub(crate) static LOGGED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+static LOGGED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// The lines logged so far, by any test: one that failed as it read them has
+/// not made another's unreadable.
+#[cfg(test)]
+pub(crate) fn logged() -> std::sync::MutexGuard<'static, Vec<String>> {
+    LOGGED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 // ---------------------------------------------------------------------------
 // What it keys its addresses with

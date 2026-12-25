@@ -390,7 +390,7 @@ page Waits() {\n    route \"/\"\n\n    view {\n        <title>Waits</title>\n   
 #[test]
 fn what_failed_is_in_the_log_whoever_was_told() {
     let logged = |what: &str| {
-        let logged = production::LOGGED.lock().expect("logged");
+        let logged = production::logged();
         logged.iter().any(|line| line.starts_with(what))
     };
     let mut s = served(STREAMED);
@@ -415,7 +415,7 @@ fn what_failed_is_in_the_log_whoever_was_told() {
         logged("an open page cannot be kept current: the database has no room"),
         "a page not kept current"
     );
-    let logged = production::LOGGED.lock().expect("logged");
+    let logged = production::logged();
     assert!(
         !logged.iter().any(|line| line.contains("canary-1")),
         "{logged:?}"
@@ -433,7 +433,7 @@ fn the_log_says_how_a_database_failed_and_none_of_its_words() {
     }
     let line = |what: &str, why: &str| {
         production::log(what, why);
-        let logged = production::LOGGED.lock().expect("logged");
+        let logged = production::logged();
         let line = logged
             .iter()
             .rev()
