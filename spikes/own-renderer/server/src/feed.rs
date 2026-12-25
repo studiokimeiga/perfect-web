@@ -186,7 +186,7 @@ pub(crate) fn user_record(id: &str, known: Option<(String, String)>) -> Val {
         // An id is a digest (track `data-path`), long since it is random:
         // its first ten digits, as `identity` names who it knows no name of.
         let shown = crate::identity::shown(id);
-        let name = match id.starts_with(crate::identity::ACCOUNT) {
+        let name = match id.starts_with(crate::identity::BY_PROVIDER) {
             true => shown.clone(),
             false => format!("Guest {shown}"),
         };

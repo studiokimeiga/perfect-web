@@ -458,7 +458,7 @@ pub(crate) fn now_secs() -> u64 {
 // ---------------------------------------------------------------------------
 
 /// **Who a session is** (ADR-0258): the user a provider vouched for. Its
-/// `user` is the program's `UserId`: an account's ([`account_user`]) or a
+/// `user` is the program's `UserId`: an account's ([`provider_user`]) or a
 /// guest's ([`guest_user`]), which are never one another's.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Principal {
@@ -585,7 +585,7 @@ impl std::fmt::Debug for Held {
 /// private cache's partition, a state row's key, a log's name for a session,
 /// and the handle a program holds its session by.
 pub(crate) const GUEST_DOMAIN: &str = "pw-guest-v1:";
-pub(crate) const ACCOUNT_DOMAIN: &str = "pw-account-v1:";
+pub(crate) const PROVIDER_DOMAIN: &str = "pw-account-v1:";
 pub(crate) const KEPT_DOMAIN: &str = "pw-kept-v1:";
 pub(crate) const INTERACTION_DOMAIN: &str = "pw-interaction-v1:";
 pub(crate) const PARTITION_DOMAIN: &str = "pw-partition-v1:";
@@ -649,20 +649,20 @@ pub fn guest_user(session: &str) -> String {
 }
 
 /// What an account's user id begins with, which no guest's does.
-pub(crate) const ACCOUNT: &str = "a-";
+pub(crate) const BY_PROVIDER: &str = "a-";
 
 /// **An account's user id** (ADR-0258, amended 2026-12-24): `a-` and 128
-/// bits, in hex, of SHA-256 over [`ACCOUNT_DOMAIN`], its provider's issuer
+/// bits, in hex, of SHA-256 over [`PROVIDER_DOMAIN`], its provider's issuer
 /// and its `sub`. A `sub` is a "locally unique and never reassigned
 /// identifier within the Issuer" (OpenID Connect Core §2): it says nothing
 /// across two, and nothing of the ids this host makes. Until then the `sub`
 /// was the user id itself, so one written as a guest's id was that guest,
 /// and held its rows. The issuer's length comes first, so that no other
 /// issuer and `sub` are written alike.
-pub fn account_user(issuer: &str, sub: &str) -> String {
+pub fn provider_user(issuer: &str, sub: &str) -> String {
     let named = format!("{}:{issuer}{sub}", issuer.len());
-    let digest = session_digest(ACCOUNT_DOMAIN, &named);
-    format!("{ACCOUNT}{}", hex(&digest[..16]))
+    let digest = session_digest(PROVIDER_DOMAIN, &named);
+    format!("{BY_PROVIDER}{}", hex(&digest[..16]))
 }
 
 /// **What a user no provider names is shown as**: the first ten digits of
@@ -670,7 +670,7 @@ pub fn account_user(issuer: &str, sub: &str) -> String {
 /// (`feed::user_record`).
 pub(crate) fn shown(user: &str) -> String {
     user.strip_prefix("u-")
-        .or_else(|| user.strip_prefix(ACCOUNT))
+        .or_else(|| user.strip_prefix(BY_PROVIDER))
         .unwrap_or(user)
         .chars()
         .take(10)
@@ -2104,7 +2104,7 @@ impl Identity {
         if let Err(why) = check_claims(&claims, &*accounts.provider, &pending.nonce) {
             return Some(refused(&why));
         }
-        let user = account_user(&claims.iss, &claims.sub);
+        let user = provider_user(&claims.iss, &claims.sub);
         // One its provider gives no name is shown by its id here: every
         // reader sees it, and what the provider calls the account is not
         // theirs to know.
@@ -3220,7 +3220,7 @@ pub(crate) mod tests {
     /// never a guest's.
     #[test]
     fn an_accounts_id_is_its_issuers_and_its_subs() {
-        let one = account_user("https://id.example", "104532");
+        let one = provider_user("https://id.example", "104532");
         // As anyone computes it, so that a build cannot move its accounts.
         assert_eq!(one, "a-f4a2b8027375a3d8056a51d669c7125c");
         for (issuer, sub) in [
@@ -3229,7 +3229,7 @@ pub(crate) mod tests {
             ("https://id.example1", "04532"),
             ("https://id.exampl", "e104532"),
         ] {
-            assert_ne!(account_user(issuer, sub), one, "{issuer} {sub}");
+            assert_ne!(provider_user(issuer, sub), one, "{issuer} {sub}");
         }
         assert!(guest_user("104532").starts_with("u-"));
     }

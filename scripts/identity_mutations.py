@@ -321,25 +321,25 @@ MUTANTS = [
     (
         "an account's id is its provider's sub",
         IDENTITY,
-        "        let user = account_user(&claims.iss, &claims.sub);\n",
+        "        let user = provider_user(&claims.iss, &claims.sub);\n",
         "        let user = claims.sub.clone();\n",
     ),
     (
         "one sub at two providers is one user",
         IDENTITY,
-        '    let named = format!("{}:{issuer}{sub}", issuer.len());\n    let digest = session_digest(ACCOUNT_DOMAIN',
-        '    let named = format!("{}:{sub}", issuer.len().min(0));\n    let digest = session_digest(ACCOUNT_DOMAIN',
+        '    let named = format!("{}:{issuer}{sub}", issuer.len());\n    let digest = session_digest(PROVIDER_DOMAIN',
+        '    let named = format!("{}:{sub}", issuer.len().min(0));\n    let digest = session_digest(PROVIDER_DOMAIN',
     ),
     (
         "an issuer runs into its sub",
         IDENTITY,
-        '    let named = format!("{}:{issuer}{sub}", issuer.len());\n    let digest = session_digest(ACCOUNT_DOMAIN',
-        '    let named = format!("{issuer}{sub}");\n    let digest = session_digest(ACCOUNT_DOMAIN',
+        '    let named = format!("{}:{issuer}{sub}", issuer.len());\n    let digest = session_digest(PROVIDER_DOMAIN',
+        '    let named = format!("{issuer}{sub}");\n    let digest = session_digest(PROVIDER_DOMAIN',
     ),
     (
         "an account is digested as a guest is",
         IDENTITY,
-        "    let digest = session_digest(ACCOUNT_DOMAIN, &named);\n    format!(\"{ACCOUNT}{}\", hex(&digest[..16]))\n",
+        "    let digest = session_digest(PROVIDER_DOMAIN, &named);\n    format!(\"{BY_PROVIDER}{}\", hex(&digest[..16]))\n",
         "    let digest = session_digest(GUEST_DOMAIN, &named);\n    format!(\"u-{}\", hex(&digest[..16]))\n",
     ),
     (
@@ -357,7 +357,7 @@ MUTANTS = [
     (
         "an account the feed knows no name of is a guest",
         FEED,
-        "        let name = match id.starts_with(crate::identity::ACCOUNT) {\n",
+        "        let name = match id.starts_with(crate::identity::BY_PROVIDER) {\n",
         "        let name = match false {\n",
     ),
     (

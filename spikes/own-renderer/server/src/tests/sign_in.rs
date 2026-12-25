@@ -38,7 +38,7 @@ const CLIENT: &str = "feed-client";
 
 /// The id the host gives whoever is `sub` at this provider.
 pub(super) fn id_at_provider(sub: &str) -> String {
-    crate::identity::account_user(ISSUER, sub)
+    crate::identity::provider_user(ISSUER, sub)
 }
 
 pub(super) const REDIRECT: &str = "http://127.0.0.1/sign-in/callback";
