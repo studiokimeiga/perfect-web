@@ -4751,7 +4751,6 @@ impl Server {
     /// waits, a kept connection for its next request and a page for what is
     /// told it. What is being answered goes on, and `main` waits for it.
     fn stop(&self, port: u16) {
-        production::say("told to stop: finishing what it is answering");
         self.connections.stop();
         for (_, conn) in self.idle.lock().expect("idle").values() {
             // To read alone: a request that has come already is answered.
@@ -4762,6 +4761,8 @@ impl Server {
         drop(self.pending.lock().expect("pending"));
         self.pending.wake();
         connections::wake(port);
+        // Last: a log that no one reads may hold up whoever writes to it.
+        production::say("told to stop: finishing what it is answering");
     }
 
     /// **Is a subscription of the session's, opened at `opened`, cut off
@@ -10851,8 +10852,10 @@ fn main() {
             places,
             &production::environment,
         ));
-        let at_most = connections.as_ref().copied().unwrap_or(0);
-        refused.extend(connections::allow_files_for(at_most).err());
+        refused.extend(match &connections {
+            Ok(at_most) => connections::allow_files_for(*at_most).err(),
+            Err(why) => Some(why.clone()),
+        });
         production::refuse(&refused);
     }
     // How many it takes at once (ADR-0446): a development server has as many,

@@ -245,6 +245,7 @@ fn a_deployment_that_must_not_start_says_every_reason_and_ends() {
     let production = [
         ("PW_DEPLOYMENT", "production"),
         ("PW_FEED_TRANSACTIONS", "connection"),
+        ("PW_CONNECTIONS", "3"),
     ];
     let said = refused(&unpackaged, &production);
     let each = [
@@ -252,6 +253,7 @@ fn a_deployment_that_must_not_start_says_every_reason_and_ends() {
         "PW_FEED_TRANSACTIONS",
         "guest identity",
         "optimize-assets.mjs",
+        "PW_CONNECTIONS",
     ];
     let has = said.iter().zip(each).all(|(line, why)| line.contains(why));
     assert!(has && said.len() == each.len(), "{said:?}");
@@ -553,6 +555,21 @@ fn a_deployment_says_what_it_answered_and_not_to_whom() {
         !said.iter().any(|l| l.to_lowercase().contains("canary")),
         "{said:?}"
     );
+}
+
+/// Whoever read its log is gone, as where a disk is full: it says nothing, and
+/// answers as before.
+#[test]
+fn a_deployment_whose_log_nothing_takes_goes_on() {
+    let (_dir, build) = built(true);
+    let mut deployed = Deployed::start(&build, &WHOLE);
+    drop(deployed.child.stderr.take());
+    rest(&mut deployed.asked("GET / HTTP/1.1\r\nConnection: close\r\n\r\n"));
+    std::thread::sleep(Duration::from_millis(500));
+    let ended = deployed.child.try_wait().expect("asked");
+    assert!(ended.is_none(), "it goes on: {ended:?}");
+    let (head, _) = deployed.get("/one/two");
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
 }
 
 /// Told to stop, it takes no more, lets go of what only waits, answers whoever

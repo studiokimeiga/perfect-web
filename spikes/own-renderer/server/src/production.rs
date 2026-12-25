@@ -372,13 +372,19 @@ pub(crate) fn log(what: &str, why: &str) {
 }
 
 /// **One line of the log**, which is all a server writes once it serves: of
-/// words of its own, and names its program declares.
+/// words of its own, and names its program declares. Written in one step, and
+/// a line that nothing takes, as on a disk that is full, ends nothing.
 pub(crate) fn say(line: &str) {
     // Nor may a name end the line: what followed would be a line of its own.
     let line = line.replace(char::is_control, " ");
     #[cfg(test)]
     logged().push(line.clone());
-    eprintln!("pw dev server: {line}");
+    let line = format!("pw dev server: {line}\n");
+    // A test's is with what else the test says, which only the macro is.
+    #[cfg(test)]
+    eprint!("{line}");
+    #[cfg(not(test))]
+    let _ = std::io::Write::write_all(&mut std::io::stderr(), line.as_bytes());
 }
 
 /// How the database failed, where `why` is a failure of it: by the class of

@@ -2,7 +2,7 @@
 
 Status: accepted under the owner's delegation of 2026-10-02. Date: 2026-12-25.
 Milestone: E14, L6, the second part of three. Builds on ADR-0396 (a production
-host), ADR-0401 (kept connections), ADR-0444 (a page that is refused its
+host), ADR-0401 (kept connections), ADR-0443 (a page that is refused its
 subscription waits) and ADR-0389 (a session's admission).
 
 ## Context
@@ -25,10 +25,10 @@ subscription waits) and ADR-0389 (a session's admission).
    that accepts, which starts none for it. The place is asked for and counted in
    one step, so the last is given once.
 2. **Subscriptions take three quarters of them at most.** One more is refused, 503,
-   and its page asks again later and later, as for any refused subscription. A
-   connection is kept for its next request (ADR-0401) while no more than half of
-   what the host takes are open, and 256 at most, as before. So readers who only
-   have a page open never keep another's press out.
+   and its page asks again later and later (ADR-0443, before which it asked again
+   at once). A connection is kept for its next request (ADR-0401) while no more than
+   an eighth of what the host takes are open, and 256 at most, as before. So readers
+   who only have a page open never keep another's press out.
 3. **The files those connections need are asked for at start**, three each and 256
    more, and a deployment whose service manager allows it fewer is refused.
 4. **A write waits 30 seconds for its reader, and no longer.** It ends as soon as
@@ -44,7 +44,8 @@ subscription waits) and ADR-0389 (a session's admission).
    parameter, session or cookie: `/user/{id}`, never whose. An address the
    program does not have is said as one, and not as it was asked for.
 7. **A thread that panics says where, and not what**: a panic's words may be a
-   reader's. The request it was answering is lost, and no other.
+   reader's. The request it was answering is lost, and no other. Nor is one where
+   the log cannot be written: the line is lost.
 
 ## Why not
 
@@ -69,6 +70,14 @@ subscription waits) and ADR-0389 (a session's admission).
 - A connection that has said only half of what it asks has a place for as long
   as a request may take to arrive (ADR-0401), and holds up a stop for the 8
   seconds.
+- **A reader who takes an answer slowly keeps its place** for as long as it takes
+  some of it, so the proxy in front is to buffer answers.
+- **A host that is full says so of its health too**: whoever watches it is not to
+  start it again for one 503.
+- **A scheduled run under way at a stop is not waited for.** It is one transaction,
+  and the next process runs it.
+- **A log that is open and that no one reads** holds up whoever writes to it, once
+  what is between them is full. A service manager's is read.
 - A panic while a lock is held leaves what the lock guards refused until the
   process is started again. No panic is known that does.
 - The log is the process's standard output and error, for its service manager to
@@ -82,9 +91,9 @@ subscription waits) and ADR-0389 (a session's admission).
   begun; what a panic says.
 - `tests/production.rs`, the binary as a process: full, and then not; allowed
   fewer files than it needs; what it logs of each request, two on one connection
-  among them; told to stop with a connection kept, a stream, a long poll, a press
+  among them; a log that nothing takes; told to stop with a connection kept, a stream, a long poll, a press
   under way and one who asks after; told to stop with a request that never ends;
   told twice.
-- `scripts/host_stays_up_mutations.py`, 40 mutants.
+- `scripts/host_stays_up_mutations.py`, 43 mutants.
 
 `just e14-host-stays-up` records them.

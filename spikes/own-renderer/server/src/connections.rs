@@ -7,6 +7,7 @@
 //!   answered 503 by the thread that accepts, which starts none for it
 //!   ([`turn_away`]);
 //! - subscriptions take three quarters of them at most ([`Connections::hold`]),
+//!   and those kept for a next request an eighth ([`Connections::may_keep`]),
 //!   so that readers who only have a page open never keep another's press out;
 //! - told to stop, a host takes no more, lets go of those that wait for
 //!   something, and finishes those that are being answered
@@ -85,10 +86,10 @@ impl Connections {
     }
 
     /// **Whether one more may be kept for its next request**: `at_most` of
-    /// them, and no more than half of what the host takes, so that those who
-    /// ask nothing never have every place.
+    /// them, and no more than an eighth of what the host takes, so that with
+    /// the subscriptions, those who ask nothing never have every place.
     pub(crate) fn may_keep(&self, at_most: usize) -> bool {
-        self.open() <= at_most.min(self.at_most / 2)
+        self.open() <= at_most.min(self.at_most / 8)
     }
 
     /// **One of them held for a page's subscription, until what is answered
@@ -186,8 +187,8 @@ pub(crate) fn at_most(said: Option<String>) -> Result<usize, String> {
 }
 
 /// **The files `at_most` connections need**: three each (its socket, its
-/// reader's and its request's), and 256 for the databases, the build and what
-/// its data keeps.
+/// reader's and its request's), and 256 for the databases, the build, what its
+/// data keeps, and the one more that a read of a page's key has for a moment.
 fn files_for(at_most: usize) -> u64 {
     at_most as u64 * 3 + 256
 }
