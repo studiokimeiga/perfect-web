@@ -461,3 +461,45 @@ fn a_long_hold_left_alone_looks_once_a_second() {
         "{passes:?} passes: {trail}"
     );
 }
+
+/// **A stream's last write is followed by a line of nothing**, once: WebKit on
+/// Linux may keep a chunk from its page until the next comes. A burst has one,
+/// after it, and a stream with nothing written has none.
+#[test]
+fn a_streams_last_write_is_followed_by_an_empty_line() {
+    let mut s = rendering_server();
+    s.long_hold = Duration::from_millis(1500);
+    let (document, mut page, mut held) = subscribed(&s, "followed");
+    let doc: Doc = ("followed".to_string(), document);
+    let query = format!("mode=stream&doc={document}&since={document}&hold=long");
+    let push = || {
+        s.pending
+            .lock()
+            .expect("pending")
+            .get_mut(&doc)
+            .expect("subscribed")
+            .push(StreamFrame::Recovery {
+                protocol: CURRENT,
+                recovery: pw_protocol::Recovery::Reload,
+            });
+        s.pending.wake();
+    };
+    let mut said = String::new();
+    std::thread::scope(|scope| {
+        let s = &s;
+        scope.spawn(move || {
+            stream_frames(s, &mut held, "followed", false, &query);
+            drop(held);
+        });
+        std::thread::sleep(Duration::from_millis(300));
+        push();
+        std::thread::sleep(Duration::from_millis(20));
+        push();
+        std::io::Read::read_to_string(&mut page, &mut said).expect("all it was sent");
+    });
+    let body = said.split_once("\r\n\r\n").map_or("", |(_, body)| body);
+    let lines: Vec<bool> = body.lines().map(str::is_empty).collect();
+    assert_eq!(lines.last(), Some(&true), "followed: {body:?}");
+    assert_eq!(lines.iter().filter(|empty| **empty).count(), 1, "{body:?}");
+    assert!(!lines[0], "nothing follows nothing: {body:?}");
+}
