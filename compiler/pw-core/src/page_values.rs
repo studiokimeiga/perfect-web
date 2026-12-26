@@ -2573,6 +2573,18 @@ fn plan(
         }
         _ => None,
     });
+    // **What a host computes from a predicate's answer asks it too**
+    // (ADR-0307): the template reads the computed value there, so an
+    // attribute alone (`hidden={!SignedIn}`) names the predicate in no
+    // chunk. Until 2026-12-25 the plan of such a page asked nothing, and a
+    // host had no answer to compute it from.
+    asked.extend(
+        parts
+            .iter()
+            .chain(&derived_values)
+            .filter_map(|p| p.binding.strip_suffix("~holds"))
+            .map(str::to_string),
+    );
     // Each region that shows a query's state (ADR-0148), and a view's
     // signal held inside one, which nothing would render again.
     let streams = planned_streams(hirs, &template.chunks, &params, &signals)?;
