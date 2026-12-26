@@ -867,7 +867,7 @@ stays open, in order:
    refuses any record that counts one again.
 
 9. **The head-to-head's 31 losses** (`docs/evidence/E14/head-to-head.txt`
-   at `58b0b2ca`, every row on pleris.dev's `/measured`), the largest first:
+   at `58b0b2ca`, every row on pleris.dev's `/measured/every-row`), the largest first:
    - **The store's server code is Rust**: 2,422 lines with the app,
      against Next.js's 151 and SvelteKit's 134. Its tables declared in
      Pleris (ADR-0393's declared tables) would leave the app's lines.

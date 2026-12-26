@@ -32,7 +32,7 @@ LAYOUTS = ROOT / "compiler/pw-core/src/layouts.rs"
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
 PREDICATES = ROOT / "compiler/pw-core/src/predicates.rs"
 ROUTES = ROOT / "compiler/pw-core/src/routes.rs"
-CLI = ROOT / "compiler/pw-cli/src/main.rs"
+REPORT = ROOT / "compiler/pw-core/src/report.rs"
 
 # (what, suite, file, anchor, replacement)
 MUTANTS = [
@@ -90,21 +90,21 @@ MUTANTS = [
     (
         "`pw check` annotates a span outside its file",
         "cli",
-        CLI,
+        REPORT,
         "    span.start <= span.end\n        && span.end <= source.len()\n",
         "    true || span.start <= span.end\n        && span.end <= source.len()\n",
     ),
     (
         "`pw check` reads a note in another file in the diagnostic's own",
         "cli",
-        CLI,
+        REPORT,
         "                None if readable(source, &r.span) => {\n",
         "                _ if readable(source, &r.span) => {\n",
     ),
     (
         "`pw check` does not show a note in another file",
         "cli",
-        CLI,
+        REPORT,
         "        for other in elsewhere {\n            group = group.element(other);\n        }\n",
         "        for other in elsewhere {\n            let _ = other;\n        }\n",
     ),

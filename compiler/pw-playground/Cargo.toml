@@ -1,0 +1,25 @@
+[package]
+name = "pw-playground"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+# The compiler the site's lessons run in a browser: a `cdylib` for
+# `wasm32-unknown-unknown`, and a library its own tests call.
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pw-core = { path = "../pw-core" }
+pw-syntax = { path = "../pw-syntax" }
+pw-render = { path = "../../runtime/pw-render" }
+serde.workspace = true
+serde_json.workspace = true
+# What a page works out: its types, as `pw-core` parses them, and its module,
+# written again so that it ends (`src/meter.rs`). `pw-core`'s versions, and
+# the feature `wit-component` turns on.
+wasm-encoder = { version = "0.257.1", features = ["wasmparser"] }
+wasmparser = "0.257.1"
+wit-parser = "0.257.1"

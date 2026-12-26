@@ -17,6 +17,10 @@
     "benchmarks/baselines/sveltekit/vendor/deepmerge/consumer-test.cjs",
     "site/build.mjs",
     "site/build.test.mjs",
+    "site/serve.mjs",
+    "site/client/editor.mjs",
+    "site/client/worker.mjs",
+    "site/style.css",
     "site/www/worker.mjs"
   ],
   "workspaces": {
@@ -25,6 +29,9 @@
       "benchmarks/*"
     ]
   },
+  "ignoreUnresolvedImports": [
+    "./pleris.wasm"
+  ],
   "ignoreFindings": [
     "spikes/pw-to-marko/src/routes/**",
     "benchmarks/headtohead/todomvc/react/**",

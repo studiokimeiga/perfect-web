@@ -10,10 +10,7 @@
 // order: a reader answers with its HTML and where it ends, or with nothing,
 // and the next is tried.
 
-/** Text as HTML: safe in an element's content and in a quoted attribute. */
-export function escapeHtml(s) {
-  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-}
+import { escapeHtml } from "./client/highlight.mjs";
 
 /** A heading's text without its inline markup: a link's label, code's text. */
 function plainText(md) {
@@ -32,11 +29,16 @@ function plainText(md) {
 function slugger() {
   const seen = new Map();
   return (text) => {
-    const base = text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}_\- ]/gu, "").replace(/ /g, "-");
+    const base = slugOf(text);
     const n = seen.get(base) ?? 0;
     seen.set(base, n + 1);
     return n === 0 ? base : `${base}-${n}`;
   };
+}
+
+/** A heading's id where no earlier heading of its page has its text. */
+export function slugOf(text) {
+  return text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}_\- ]/gu, "").replace(/ /g, "-");
 }
 
 const FENCE = /^( {0,3})(`{3,}|~{3,})(.*)$/;
@@ -462,43 +464,4 @@ function closingParen(s) {
     if (parens < 0) return e;
   }
   return -1;
-}
-
-// --- Pleris ------------------------------------------------------------------
-
-const KEYWORDS = new Set(
-  (
-    "module import type opaque fn view page route query command signal source event predicate layout " +
-    "let match if else for in as each return host requires says holds reads emits changes publish " +
-    "cache key freshness consistency concurrency timeout on_key_change invalidates_on idempotent_by " +
-    "optimistic placement transactions schedule invoked_by not_found_on session user public private " +
-    "shared read_your_writes one_per_key cancel true false"
-  ).split(" "),
-);
-
-/** The class of each of `highlightPw`'s groups, in order: a comment, a
- * string, a block's keyword, a tag, a number, a type. A word, the seventh,
- * is a keyword or nothing. */
-const KINDS = [null, "c", "s", "k", "tag", "n", "t"];
-
-/** **Pleris source, coloured**: comments, strings, numbers, keywords, types
- * and constructors, and the tags of a view's markup. Only `<span>`s are
- * added: the text the reader copies is the program as written. */
-export function highlightPw(src) {
-  const re =
-    /(\/\/[^\n]*)|("(?:[^"\\\n]|\\.)*")|(\{[#:/][a-z]+)|(<\/?[a-z][\w-]*)|(\b\d[\d_]*(?:\.\d+)?\b)|(\b[A-Z][A-Za-z0-9_]*\b)|(\b[a-z_][A-Za-z0-9_]*\b)/g;
-  let out = "";
-  let last = 0;
-  for (const m of src.matchAll(re)) {
-    out += escapeHtml(src.slice(last, m.index));
-    const kind = kindOf(m);
-    out += kind ? `<span class="${kind}">${escapeHtml(m[0])}</span>` : escapeHtml(m[0]);
-    last = m.index + m[0].length;
-  }
-  return out + escapeHtml(src.slice(last));
-}
-
-function kindOf(m) {
-  const group = m.findIndex((g, n) => n > 0 && g);
-  return KINDS[group] ?? (KEYWORDS.has(m[0]) ? "k" : null);
 }

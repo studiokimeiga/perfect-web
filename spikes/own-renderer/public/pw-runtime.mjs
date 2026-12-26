@@ -2450,8 +2450,11 @@ function rowKey(item, path) {
 }
 
 /** A row as the renderer reads it: its item, and what the row reads of it
- * through a member, set whole by its path (ADR-0170). */
+ * through a member, set whole by its path (ADR-0170). An item that is no
+ * record (a `List<String>`'s text) is its own value: spread, it was a record
+ * of its letters, which no key names. */
 function rowOf(region, item) {
+  if (item === null || typeof item !== "object") return item;
   const row = { ...item };
   for (const [path, read] of Object.entries(region.rows ?? {})) row[path] = read(item);
   return row;
