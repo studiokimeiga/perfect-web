@@ -1,7 +1,7 @@
 pleris.dev - its measured rows are the head-to-head's record, and its lessons the compiler's own answers
 
 produced by: just e14-site
-commit: d51bc4edde9b27a53f9dc31b0c34922744708461
+commit: d3786528b118d5cb7a23a22e0f042857a82bcb15
 node: v22.21.1
 
 == the compiler a browser runs (compiler/pw-playground)
@@ -12,9 +12,9 @@ test a_program_that_does_not_parse_says_where ... ok
 test a_finding_is_placed_as_a_browser_counts_a_string ... ok
 test a_program_that_holds_has_nothing_said_of_it ... ok
 test a_page_is_rendered_with_what_it_is_shown ... ok
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.38s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
 test each_recorded_refusal_is_printed_as_the_terminal_prints_it ... ok
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.87s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.63s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
 == the site's tests (site/build.test.mjs)
@@ -26,7 +26,7 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 == the lessons in three engines (spikes/own-renderer/e2e-site)
 
 pleris.dev: 298 pages (234 codes)
-  42 passed (19.4s)
+  42 passed (19.0s)
 
 == mutation controls (scripts/site_mutations.py)
 
