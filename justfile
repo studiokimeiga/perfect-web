@@ -97,6 +97,7 @@ import 'just/production-host.just'
 import 'just/sign-in-oidc.just'
 import 'just/payer-rows.just'
 import 'just/guests-work.just'
+import 'just/operator.just'
 
 default:
     @just --list

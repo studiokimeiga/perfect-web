@@ -16,6 +16,8 @@ on:
       - "spikes/own-renderer/server/src/connections.rs"
       - "spikes/own-renderer/server/src/kiokun.rs"
       - "spikes/own-renderer/server/src/kiokun/search.rs"
+      - "spikes/own-renderer/server/src/operator.rs"
+      - "spikes/own-renderer/server/src/bin/pleris-operate.rs"
       - "spikes/own-renderer/server/src/production.rs"
       - "Cargo.lock"
       - "rust-toolchain.toml"

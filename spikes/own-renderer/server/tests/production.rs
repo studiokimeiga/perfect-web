@@ -7,7 +7,8 @@
 //!
 //! And ADR-0446: it takes as many connections as it says, says in its log what
 //! it answered, and ends as it should when it is told to. And ADR-0447: what
-//! its data works out is worked out before it listens.
+//! its data works out is worked out before it listens. And ADR-0454: an
+//! operator asks it for a command with `pleris-operate`.
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -17,6 +18,7 @@ use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::{Duration, Instant};
 
 const SERVER: &str = env!("CARGO_BIN_EXE_pw-dev-server");
+const OPERATE: &str = env!("CARGO_BIN_EXE_pleris-operate");
 
 /// A page the build marks, whose rows are named, and one a query fills.
 const APP: &str = "module t\n\n\
@@ -725,4 +727,108 @@ fn a_dictionary_is_ready_before_it_listens() {
     assert!(!cut_off.exists(), "what was left half made is gone");
     assert!(older.exists(), "what was whole is not");
     assert_eq!(indexes, 2, "made by the time it answers its first request");
+}
+
+// ---------------------------------------------------------------------------
+// ADR-0454: what an operator asks of it
+// ---------------------------------------------------------------------------
+
+/// A directory for a socket, `mode` who may enter. A socket's path may be no
+/// longer than a hundred bytes, so not where a test's other files are.
+fn a_directory(mode: u32) -> (tempfile::TempDir, String) {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::TempDir::with_prefix_in("pw-op-", "/tmp").expect("a directory");
+    let mode = std::fs::Permissions::from_mode(mode);
+    std::fs::set_permissions(dir.path(), mode).expect("its mode");
+    let at = dir.path().join("operator.sock");
+    (dir, at.to_str().expect("a path").to_string())
+}
+
+/// What `pleris-operate` ends with, prints and says, asked `of` the host at
+/// `socket`.
+fn operate(socket: &str, of: &[&str]) -> (Option<i32>, String, String) {
+    let mut command = Command::new(OPERATE);
+    command.args(of).env("PW_OPERATOR_SOCKET", socket);
+    let ended = command.output().expect("it runs");
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_string();
+    (
+        ended.status.code(),
+        text(&ended.stdout),
+        text(&ended.stderr),
+    )
+}
+
+/// The program of `deploy/try`, which has a command of its operator's.
+const NOTES: [&str; 1] = ["deploy/try"];
+
+/// Its operator takes a note down, from another process.
+#[test]
+fn an_operator_asks_a_host_for_a_command() {
+    let (_built, build) = built_of(&NOTES, Vec::new(), false);
+    let (_dir, socket) = a_directory(0o700);
+    let mut serves = Deployed::start(&build, &[("PW_OPERATOR_SOCKET", &socket)]);
+    let left = |id: &str| {
+        let note = format!("[{{\"id\":\"{id}\",\"text\":\"{id}\"}}]");
+        let mut stream = serves.asked(&format!(
+            "POST /command/notes.app.leave HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\
+             Sec-Fetch-Site: same-origin\r\nContent-Type: application/json\r\n\
+             Pw-Interaction: leaves-{id}\r\nContent-Length: {}\r\n\r\n{note}",
+            note.len()
+        ));
+        let said = rest(&mut stream);
+        assert!(said.starts_with("HTTP/1.1 202"), "{said}");
+    };
+    left("kept");
+    left("wrong");
+    let shown = |id: &str| serves.get("/").1.contains(id);
+    assert!(shown("kept") && shown("wrong"));
+
+    let strike = |name: &str, id: &str| operate(&socket, &["--name", name, "notes.app.strike", id]);
+    let ok = (Some(0), "{\"$case\":\"ok\"}".to_string(), String::new());
+    assert_eq!(strike("n-1", "\"wrong\""), ok);
+    assert!(shown("kept") && !shown("wrong"));
+    assert_eq!(
+        strike("n-1", "\"wrong\""),
+        ok,
+        "asked again, it is answered"
+    );
+    let (status, answer, _) = strike("n-2", "\"wrong\"");
+    assert_eq!(status, Some(1), "{answer}");
+    assert!(answer.contains("there is no such note"), "{answer}");
+    let (status, _, why) = strike("n-1", "\"kept\"");
+    assert_eq!(status, Some(1), "{why}");
+    assert!(why.contains("other arguments") && shown("kept"), "{why}");
+    let (status, _, why) = strike("n-3", "kept");
+    assert_eq!(
+        status,
+        Some(2),
+        "it is asked nothing that is no JSON: {why}"
+    );
+
+    // It is told to stop, and nothing is there to ask.
+    serves.told("TERM");
+    serves.ended(Duration::from_secs(20));
+    let (status, _, why) = strike("n-4", "\"kept\"");
+    assert_eq!(status, Some(2), "{why}");
+}
+
+/// A deployment takes none where it names no socket, and does not start where
+/// another user could come to the one it names.
+#[test]
+fn a_deployment_listens_for_its_operator_where_it_says() {
+    let (_built, build) = built(true);
+    let (_open, open) = a_directory(0o755);
+    let said = but("PW_OPERATOR_SOCKET", &open);
+    let why = refused(&build, &said);
+    assert!(
+        matches!(&why[..], [why] if why.contains("PW_OPERATOR_SOCKET")),
+        "{why:?}"
+    );
+
+    let (_own, own) = a_directory(0o700);
+    let said = but("PW_OPERATOR_SOCKET", &own);
+    let _deployed = Deployed::start(&build, &said);
+    let (status, _, why) = operate(&own, &["t.no_such"]);
+    assert_eq!(status, Some(1), "{why}");
+    assert!(why.contains("the program has none"), "{why}");
 }
