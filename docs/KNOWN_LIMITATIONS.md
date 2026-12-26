@@ -6,6 +6,8 @@
   then pays has paid, and their order is not told so: the payment is settled as
   the guest, whose order is their account's by then. Their account cannot cancel
   it either. A program can ask for the sign-in before it begins one.
+- **So does a command they scheduled.** The clock runs it as the guest, whose
+  rows are their account's by then.
 
 ## A production deployment, 2026-12-25 (ADR-0396)
 
