@@ -17,3 +17,5 @@ pw-syntax = { path = "../pw-syntax" }
 pw-render = { path = "../../runtime/pw-render" }
 serde.workspace = true
 serde_json.workspace = true
+# The types of what a page works out, as `pw-core` parses them: its version.
+wit-parser = "0.257.1"

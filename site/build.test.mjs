@@ -228,6 +228,69 @@ test("the whole site: every page and code, a script where it teaches and nowhere
 // themselves: a page that shows a row otherwise than the instrument judged
 // it fails them. None builds the whole site.
 
+/** A lesson's program, with each `[what, by]` of `edits` made in it. */
+function lessonWith(slug, ...edits) {
+  const md = readFileSync(new URL("../docs/guide/learn.md", import.meta.url), "utf8");
+  const { program } = lessonsOf(md).lessons.find((l) => l.slug === slug);
+  return edits.reduce((p, [what, by]) => {
+    assert.equal(p.split(what).length, 2, what);
+    return p.replace(what, by);
+  }, program);
+}
+
+test("a program that is changed is drawn as it then is: its first values, and what its page works out of them", async () => {
+  const check = await compiler();
+  const [first, count] = ['draft: String = ""', "{String.length(draft)}"];
+  const milk = [first, 'draft: String = "Buy milk"'];
+  const notes = [{ text: "Buy milk" }, { text: "Ring the plumber" }];
+  const cases = [
+    ["something-that-changes", [], {}, 'value=""></label> <p>0 of 80'],
+    ["something-that-changes", [milk], {}, 'value="Buy milk"></label> <p>8 of 80'],
+    // The expression is the reader's, and so is what it answers.
+    ["something-that-changes", [milk, [count, "{String.length(draft) + 1}"]], {}, "<p>9 of 80"],
+    ["something-that-changes", [milk, [count, "{String.length(draft) - 9007199254741001}"]], {}, "<p>-9007199254740993 of 80"],
+    ["something-that-changes", [milk, [count, "{String.to_upper(draft)}"]], {}, "<p>BUY MILK of 80"],
+    ["something-that-changes", [[first, 'draft: String = "Été 😀"']], {}, 'value="Été 😀"></label> <p>5 of 80'],
+    ["something-that-changes", [["<button ", "<button disabled={String.length(draft) == 0} "]], {}, '<button data-pw="1" disabled type'],
+    // What only a server has is given, and nothing the program decides is.
+    ["something-that-changes", [], { draft: "Buy milk", "#Notes.Home~ui~2": 8 }, 'value=""></label> <p>0 of 80'],
+    ["something-that-stays", [["module Notes", "module Notes\n\nimport String"], ["{note.text}", "{String.length(note.text)}"]], { notes }, "<li>8</li> <li>16</li>"],
+    ["who-may-add", [], { notes, "SignedIn~holds": true }, '<form data-pw="0">'],
+    ["who-may-add", [], { notes, "SignedIn~holds": false }, '<form data-pw="0" hidden>'],
+  ];
+  for (const [slug, edits, given, drawn] of cases) {
+    const said = check(lessonWith(slug, ...edits), given);
+    assert.equal(said.printed, "");
+    assert.ok(said.page?.html.replace(/\s+/g, " ").includes(drawn), `${drawn}\n${said.page?.html}`);
+  }
+});
+
+test("a page that needs what no one gives, or whose function stops part way, is not drawn, and the next one is", async () => {
+  const check = await compiler();
+  const count = "{String.length(draft)}";
+  const endless = ["page Home", "fn deeper(n: Int) -> Int {\n    deeper(n + 1) + 1\n}\n\npage Home"];
+  for (const [program, given] of [
+    [lessonWith("something-that-stays"), {}],
+    [lessonWith("who-may-add"), { notes: [] }],
+    [lessonWith("something-that-changes", endless, [count, "{deeper(String.length(draft))}"]), {}],
+  ]) {
+    const said = check(program, given);
+    assert.equal(said.ok, true, said.printed);
+    assert.equal(said.page, undefined);
+  }
+  assert.ok(check(lessonWith("something-that-changes"), {}).page);
+});
+
+test("a drawn page's caption says all that the page was given", () => {
+  const caption = (given) => /<figcaption>(.*)<\/figcaption>/.exec(pageFrame("", 100, "A page", given))[1];
+  assert.equal(caption({}), "The page it makes, as the server first sends it.");
+  assert.equal(
+    caption({ notes: [{ text: "Milk & eggs" }, { text: "Tea" }], "SignedIn~holds": true }),
+    "The page it makes, as the server first sends it, where <code>notes</code> is “Milk &amp; eggs” and “Tea”, and <code>SignedIn</code> holds.",
+  );
+  assert.equal(caption({ notes: ["Tea"] }), "The page it makes, as the server first sends it, where <code>notes</code> is “Tea”.");
+});
+
 test("a drawn page loads nothing but its one style: no address a program names is asked", () => {
   const [, doc] = /srcdoc="([^"]*)"/.exec(pageFrame('<img src="/dear-diary">', 100, "A page"));
   const [, policy] = /^<!doctype html><html lang="en"><meta http-equiv="Content-Security-Policy" content="([^"]*)"><style>/.exec(textOf(doc));

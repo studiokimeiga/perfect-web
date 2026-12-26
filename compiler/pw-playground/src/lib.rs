@@ -8,11 +8,17 @@
 //! printed by [`pw_core::report`], which prints `pw check`'s, and a test
 //! holds the two to the same bytes.
 //!
-//! It reads nothing but its arguments and reaches nothing: a pure function
-//! of a program's text.
+//! It reads nothing but its arguments: an answer is a function of a
+//! program's text. It asks one thing of what runs it, which is to run what
+//! the program's page works out ([`page`]), since a WebAssembly module
+//! cannot run another.
+
+mod page;
 
 use serde::Serialize;
 use serde_json::Value as Json;
+
+pub use page::{Call, Kind, Page, Run};
 
 include!(concat!(env!("OUT_DIR"), "/packages.rs"));
 
@@ -24,8 +30,8 @@ pub struct Answer {
     /// The findings, as `pw check --plain` prints them, less its count.
     pub printed: String,
     pub findings: Vec<Finding>,
-    /// The first page's document, where the program holds and what the page
-    /// shows was given.
+    /// The first page's document, where the program holds and it could be
+    /// drawn.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<Page>,
 }
@@ -52,14 +58,6 @@ pub struct Place {
     pub label: String,
 }
 
-/// A page as a server first sends it: its title and its markup, without the
-/// comments that mark its parts.
-#[derive(Debug, Serialize)]
-pub struct Page {
-    pub path: String,
-    pub html: String,
-}
-
 /// `offset`, a byte of `source`, in UTF-16 units. One past the end, or
 /// inside a character, is the nearest place before it.
 fn units(source: &str, offset: usize) -> usize {
@@ -84,8 +82,9 @@ pub fn file_name(source: &str) -> String {
 }
 
 /// **Check `source`**, one whole program, with the standard packages. With
-/// `shown`, the values its first page shows by name, that page is rendered.
-pub fn check(source: &str, shown: Option<&Json>) -> Answer {
+/// `given`, what only a server has of its first page, by name, that page is
+/// drawn, and what it works out is run by `run`.
+pub fn check(source: &str, given: Option<&Json>, run: Run) -> Answer {
     let name = file_name(source);
     let parsed = pw_syntax::parse_tree(source);
     if !parsed.errors.is_empty() {
@@ -146,9 +145,9 @@ pub fn check(source: &str, shown: Option<&Json>) -> Answer {
         .collect();
     let printed = pw_core::report::render_findings(source, &name, &found, &files, false);
     let ok = !findings.iter().any(|f| f.error);
-    let page = shown
+    let page = given
         .filter(|_| ok)
-        .and_then(|shown| first_page(validation.into_build().ok()?, shown));
+        .and_then(|given| page::first_page(&validation.into_build().ok()?, given, run));
     Answer {
         ok,
         printed,
@@ -157,62 +156,43 @@ pub fn check(source: &str, shown: Option<&Json>) -> Answer {
     }
 }
 
-/// The page `shown` names by `"page"`, or the program's first, rendered with
-/// its signals' first values and the values `shown` gives. None where it
-/// reads a value neither gives, which only a server has.
-fn first_page(build: pw_core::build::Build, shown: &Json) -> Option<Page> {
-    let named = shown.get("page").and_then(Json::as_str);
-    let planned = build.pages.iter().find(|p| match named {
-        Some(name) => p.page.ends_with(&format!(".{name}~ui")),
-        None => true,
-    })?;
-    let plan = planned.plan.as_ref().ok()?;
-    let templates: Vec<pw_render::Template> = build
-        .templates
-        .iter()
-        .map(|t| serde_json::from_value(serde_json::to_value(t).ok()?).ok())
-        .collect::<Option<_>>()?;
-    let page = templates.iter().find(|t| t.path == planned.page)?;
-    let mut env = pw_render::Env::new();
-    for s in &plan.signals {
-        env = env.set(&s.name, pw_render::Value::from_wire(&s.initial).ok()?);
-    }
-    for (name, value) in shown.as_object()? {
-        env = env.set(name, pw_render::Value::from_wire(value).ok()?);
-    }
-    let html = pw_render::render(page, &env, &templates).ok()?;
-    Some(Page {
-        path: planned.page.clone(),
-        html: without_comments(&html),
-    })
-}
-
-/// `html` without its comments, which mark where a page's parts begin and
-/// end for the runtime, and which a renderer writes nowhere else.
-fn without_comments(html: &str) -> String {
-    let mut out = String::with_capacity(html.len());
-    let mut rest = html;
-    while let Some(at) = rest.find("<!--") {
-        out.push_str(&rest[..at]);
-        rest = match rest[at..].find("-->") {
-            Some(end) => &rest[at + end + 3..],
-            None => "",
-        };
-    }
-    out.push_str(rest);
-    out
-}
-
 /// What the module exports: `pw_alloc` gives room for the arguments,
-/// `pw_check` reads the program and the values its page shows (each UTF-8,
-/// the second empty for none), and answers the address and length of an
-/// [`Answer`] in JSON, which `pw_free` takes back.
+/// `pw_check` reads the program and what its page is given (each UTF-8, the
+/// second empty for none), and answers the address and length of an
+/// [`Answer`] in JSON, which `pw_free` takes back. And what it imports:
+/// `run`, given a [`Call`]'s module and the rest of it in JSON, which answers
+/// the address and length of a value in JSON, in room `pw_alloc` gave, or 0.
 #[cfg(target_family = "wasm")]
 mod abi {
+    use super::{Call, Json};
+
+    #[link(wasm_import_module = "host")]
+    unsafe extern "C" {
+        fn run(module: *const u8, module_len: usize, call: *const u8, call_len: usize) -> u64;
+    }
+
     fn taken(at: *mut u8, len: usize) -> String {
         // SAFETY: `at` is what `pw_alloc(len)` returned, given back once.
         let bytes = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(at, len)) };
         String::from_utf8_lossy(&bytes).into_owned()
+    }
+
+    fn run_by_host(call: &Call) -> Option<Json> {
+        let said = serde_json::to_vec(call).ok()?;
+        // SAFETY: the host reads both ranges and keeps neither.
+        let answer = unsafe {
+            run(
+                call.module.as_ptr(),
+                call.module.len(),
+                said.as_ptr(),
+                said.len(),
+            )
+        };
+        if answer == 0 {
+            return None;
+        }
+        let (at, len) = ((answer >> 32) as usize, answer as u32 as usize);
+        serde_json::from_str(&taken(at as *mut u8, len)).ok()
     }
 
     #[unsafe(no_mangle)]
@@ -229,12 +209,12 @@ mod abi {
     pub extern "C" fn pw_check(
         source: *mut u8,
         source_len: usize,
-        shown: *mut u8,
-        shown_len: usize,
+        given: *mut u8,
+        given_len: usize,
     ) -> u64 {
         let source = taken(source, source_len);
-        let shown = serde_json::from_str(&taken(shown, shown_len)).ok();
-        let answer = serde_json::to_vec(&super::check(&source, shown.as_ref()))
+        let given = serde_json::from_str(&taken(given, given_len)).ok();
+        let answer = serde_json::to_vec(&super::check(&source, given.as_ref(), &run_by_host))
             .unwrap_or_default()
             .into_boxed_slice();
         let len = answer.len() as u64;

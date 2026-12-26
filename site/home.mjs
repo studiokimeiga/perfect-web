@@ -148,7 +148,8 @@ function report(r) {
 }
 
 export function home({ check, rec, standing, app, repo }) {
-  const drawn = check(app, { notes: ["Buy milk", "Ring the plumber"], "SignedIn~holds": true, "#Notes.Home~ui~0": true, "#Notes.Home~ui~1": false });
+  const given = { notes: ["Buy milk", "Ring the plumber"], "SignedIn~holds": true };
+  const drawn = check(app, given);
   if (!drawn.page) throw new Error("examples/notes does not draw its page on the home page");
   const body = `<section class="hero">
 <h1>Your code never says whose data it is.</h1>
@@ -180,7 +181,7 @@ ${REPORTS.map(report).join("\n")}
 <section class="section">
 <h2>The rest is left out, because it follows</h2>
 <div class="pair app">
-${pageFrame(drawn.page.html, 230, "A page of notes, with a Remove button beside each")}
+${pageFrame(drawn.page.html, 230, "A page of notes, with a Remove button beside each", given)}
 <div>
 <p>This app is one file of ${app.trimEnd().split("\n").length} lines. It signs you in and keeps your notes to yourself. It shows a note before the server answers and takes it back if the answer is no. Open it in two tabs, and each follows the other.</p>
 <p>It has no API route, no fetch, no refetch, no second copy of the list and no socket. You said whose notes they are, who may add one and what that makes out of date. The compiler refuses a cache, a read or a form that goes against that, and the rest is worked out from it.</p>

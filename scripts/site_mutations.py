@@ -48,7 +48,10 @@ PAINTED = "a program painted a line at a time is the program, its marks on the f
 ADDED = "a lesson's new lines are those the earlier program most like it does not have"
 MUSEUM = "the home page says of the museum's bugs what the record says: each shown in one framework, and none in Pleris"
 DRAWN = "a drawn page loads nothing but its one style: no address a program names is asked"
-NAMED = {STANDING, TABLES, EVERY, CHECKED, WIN, EDIT, REFUSED, PAINTED, ADDED, MUSEUM, DRAWN}
+WORKED = "a program that is changed is drawn as it then is: its first values, and what its page works out of them"
+STOPPED = "a page that needs what no one gives, or whose function stops part way, is not drawn, and the next one is"
+CAPTION = "a drawn page's caption says all that the page was given"
+NAMED = {STANDING, TABLES, EVERY, CHECKED, WIN, EDIT, REFUSED, PAINTED, ADDED, MUSEUM, DRAWN, WORKED, STOPPED, CAPTION}
 
 # (what is undone, file, anchor, replacement); each one's witness test is in
 # WITNESSES.
@@ -118,8 +121,26 @@ MUTANTS = [
     (
         "the compiler is given its program without its last character",
         COMPILER,
-        "new TextEncoder().encode(text)",
-        "new TextEncoder().encode(text.slice(0, -1))",
+        "new TextEncoder().encode(value)",
+        "new TextEncoder().encode(value.slice(0, -1))",
+    ),
+    (
+        "what a page works out is the lesson's, whatever its reader writes",
+        COMPILER,
+        "  Int: String,\n",
+        '  Int: () => "8",\n',
+    ),
+    (
+        "a function that stops part way answers something",
+        COMPILER,
+        "      return 0n;\n",
+        '      const [at, length] = put(own, own.pw_alloc, \'"0"\');\n      return (BigInt(at) << 32n) | BigInt(length);\n',
+    ),
+    (
+        "a drawn page does not say what it was given",
+        LEARN,
+        "as the server first sends it${whereOf(given)}.",
+        "as the server first sends it.",
     ),
     (
         "a mark runs past its first line",
@@ -156,6 +177,9 @@ WITNESSES = {
     "an edit is made at the first of two places": EDIT,
     "an edit keeps the lines it takes out": EDIT,
     "the compiler is given its program without its last character": REFUSED,
+    "what a page works out is the lesson's, whatever its reader writes": WORKED,
+    "a function that stops part way answers something": STOPPED,
+    "a drawn page does not say what it was given": CAPTION,
     "a mark runs past its first line": PAINTED,
     "a line that is new is not marked": PAINTED,
     "a lesson's lines are new beside the earlier program least like it": ADDED,

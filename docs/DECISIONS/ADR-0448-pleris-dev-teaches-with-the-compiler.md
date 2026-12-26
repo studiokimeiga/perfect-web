@@ -49,6 +49,14 @@ from, and an unrelated snippet for each.
    the checker as WebAssembly, printing through the same report `pw check`
    prints through (`compiler/pw-core/src/report.rs`). The site's build asks it
    too, so a page's words and the browser's answers have one source.
+   A page is drawn from the program as the reader has it: each signal's first
+   value, and what the page works out, by running the function the compiler
+   makes of each expression (ADR-0226), as a server does. Only what a server
+   alone has is given, which is what the page's queries answer and which
+   predicates hold for its reader, and the caption says each. A page that
+   needs any other value is not drawn, and says so. A function that has not
+   ended after two seconds is stopped with its thread, and its program is
+   checked again without its page.
 5. **It costs nothing until it is used.** The module is 5.6 MB, 1.6 MB
    compressed. A worker fetches it at the reader's first change to a program.
    Before that, and with no script at all, the page already holds its program,
@@ -102,10 +110,12 @@ from, and an unrelated snippet for each.
   site's own headers: the repair and putting it back by keyboard, the note
   level with its line, a reader's own edit, undo, an address typed into a
   program and asked of no one, a page that cannot be drawn and says so, a
-  compiler that did not load and is asked for again, what is said of the home
+  compiler that did not load and is asked for again, a count worked out of the
+  reader's own expression, a page that would never be worked out, what is said
+  of the home
   page's repair said of no other program, a page that stays where its reader
   has it, a lesson with no script, and no page wider than a phone;
-- sixteen mutants (`scripts/site_mutations.py`), each killed by the test it
+- nineteen mutants (`scripts/site_mutations.py`), each killed by the test it
   names.
 
 `just e14-guide` holds the lessons' edits and drives `examples/notes`.
@@ -121,6 +131,14 @@ saying that the compiler holds a command to what its page hides, which it does
 not: it holds the page to the command. Each is repaired, and what can be tested
 is.
 
+An automated review of `78d57c35` found that a drawn page could show what an
+earlier program worked out: the count beside a field was given to the page by
+its place in it, so `String.length(draft) + 1` still showed 8. The first values
+of signals were given in the same way, over the program's own. No test had
+changed an expression and read the page. Neither is given now, both are read
+from the program, and tests hold it in the module, in the site's build and in
+each engine.
+
 ## Not claimed
 
 - That undo steps are the same everywhere. Chromium and Firefox take back a
@@ -130,6 +148,9 @@ is.
 - That it teaches better. No reader has been timed or asked. The survey gives
   reasons to expect it, and nothing here measures it.
 - That the drawn page is the app: it is the first page the server would send,
-  with the lesson's sample values.
+  where its queries answer what the caption says. The queries and predicates
+  themselves are not run, so a change to one's body does not change the page.
+- That every page can be drawn here. One that works something out of a list
+  (`List.length(notes)`), or through a type's member, compiles and is not drawn.
 - That a phone's first check is quick. The module's size is measured; the time
   to fetch and start it on a slow network is not.

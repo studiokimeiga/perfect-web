@@ -12,21 +12,23 @@ const NOTES = ["Buy milk", "Ring the plumber"];
 const ROWS = NOTES.map((text) => ({ text }));
 const SIGNED_IN = { "SignedIn~holds": true };
 
-/** What the site adds to each lesson: a line for the list of them, and what
- * its page shows when it is drawn, which is the values a server would have
- * read and the ones the page works out from them. A value the page needs and
- * is not given stops the build. */
-const SHOWN = new Map([
-  ["a-page", { about: "Two pages, and a link between them that cannot break.", height: 150, values: {} }],
-  ["something-that-changes", { about: "A field, and a count that follows it.", height: 230, values: { draft: "Buy milk", "#Notes.Home~ui~0": 8, "#Notes.Home~ui~1": 8, "#Notes.Home~ui~2": 8 } }],
-  ["something-that-stays", { about: "A list the server keeps.", height: 160, values: { notes: ROWS } }],
-  ["something-you-can-add-to", { about: "A form that saves, and the three questions every write has to answer.", height: 235, values: { notes: ROWS } }],
-  ["when-the-answer-is-no", { about: "Something to say when it fails.", height: 290, values: { notes: ROWS, draft: "Buy milk", said: "You already have that one." } }],
-  ["who-may-add", { about: "One rule for who may write, asked by the server and by the page.", height: 235, values: { notes: ROWS, ...SIGNED_IN, "#Notes.Home~ui~0": false } }],
-  ["whose-notes-they-are", { about: "Each reader’s own notes, and no way to show them to anyone else.", height: 235, values: { notes: ROWS, ...SIGNED_IN, "#Notes.Home~ui~0": false } }],
-  ["at-once", { about: "A note on the page before the server has answered.", height: 265, values: { notes: [...NOTES, "Post the letter"], ...SIGNED_IN, "#Notes.Home~ui~0": false } }],
-  ["a-question-that-changes", { about: "A search that cannot show an old answer.", height: 180, values: { term: "milk", found: [ROWS[0]] } }],
-  ["the-whole-app", { about: "All of it, in one file.", height: 260, values: { notes: NOTES, ...SIGNED_IN, "#Notes.Home~ui~0": true, "#Notes.Home~ui~1": false } }],
+/** What the site adds to each lesson: a line for the list of them, how high
+ * its page is drawn, and what that page is given, which is what only a server
+ * has: its queries' answers, and the predicates that hold for the reader.
+ * The caption says each. The program decides the rest, so a program a reader
+ * changes is drawn as it then is. A value the page needs and nothing gives
+ * stops the build. */
+const ADDED = new Map([
+  ["a-page", { about: "Two pages, and a link between them that cannot break.", height: 150, given: {} }],
+  ["something-that-changes", { about: "A field, and a count that follows it.", height: 230, given: {} }],
+  ["something-that-stays", { about: "A list the server keeps.", height: 160, given: { notes: ROWS } }],
+  ["something-you-can-add-to", { about: "A form that saves, and the three questions every write has to answer.", height: 235, given: { notes: ROWS } }],
+  ["when-the-answer-is-no", { about: "Something to say when it fails.", height: 260, given: { notes: ROWS } }],
+  ["who-may-add", { about: "One rule for who may write, asked by the server and by the page.", height: 260, given: { notes: ROWS, ...SIGNED_IN } }],
+  ["whose-notes-they-are", { about: "Each reader’s own notes, and no way to show them to anyone else.", height: 260, given: { notes: ROWS, ...SIGNED_IN } }],
+  ["at-once", { about: "A note on the page before the server has answered.", height: 260, given: { notes: NOTES, ...SIGNED_IN } }],
+  ["a-question-that-changes", { about: "A search that cannot show an old answer.", height: 210, given: { found: ROWS } }],
+  ["the-whole-app", { about: "All of it, in one file.", height: 270, given: { notes: NOTES, ...SIGNED_IN } }],
 ]);
 
 /** The lines of `md`, a `### ` a step up, and the title of each that is a
@@ -110,11 +112,19 @@ export const hashOf = (css) => `sha256-${createHash("sha256").update(css).digest
  * can name an address (`<img src>`), and what a reader types stays here. */
 export const PAGE_POLICY = `default-src 'none'; style-src '${hashOf(PAGE_CSS)}'`;
 
+/** What a drawn page was `given`, said: `where <code>notes</code> is …`. */
+function whereOf(given) {
+  const said = Object.entries(given).map(([name, value]) =>
+    name.endsWith("~holds") ? `<code>${name.replace("~holds", "")}</code> holds` : `<code>${name}</code> is ${value.map((v) => `“${escapeHtml(v.text ?? v)}”`).join(" and ")}`,
+  );
+  return said.length ? `, where ${said.join(", and ")}` : "";
+}
+
 /** A program's page, drawn: what a server first sends, in a frame that runs
- * nothing, loads nothing and takes no press. */
-export function pageFrame(html, height, label) {
+ * nothing, loads nothing and takes no press; and what it was given. */
+export function pageFrame(html, height, label, given = {}) {
   const doc = `<!doctype html><html lang="en"><meta http-equiv="Content-Security-Policy" content="${PAGE_POLICY}"><style>${PAGE_CSS}</style>${html}`;
-  return `<figure class="page"><iframe title="${escapeHtml(label)}" srcdoc="${escapeHtml(doc)}" height="${height}" sandbox inert></iframe><figcaption>The page it makes, as the server first sends it.</figcaption></figure>`;
+  return `<figure class="page"><iframe title="${escapeHtml(label)}" srcdoc="${escapeHtml(doc)}" height="${height}" sandbox inert></iframe><figcaption>The page it makes, as the server first sends it${whereOf(given)}.</figcaption></figure>`;
 }
 
 /** A finding, as the note beside its line. */
@@ -125,9 +135,9 @@ export function noteOf(f) {
 
 /** **A program, open to change** (`client/editor.mjs`): the sheet it is on,
  * whether it compiles, and the note in its margin. */
-export function programFigure({ id, program, lines, marks, note, state, shown, holds, legend = "", label, page = "", attributes = "" }) {
+export function programFigure({ id, program, lines, marks, note, state, given, holds, legend = "", label, page = "", attributes = "" }) {
   const [verdict, says] = state.ok ? ["good", "Compiles"] : ["bad", "Does not compile"];
-  return `<div class="program"${attributes} id="${id}" data-program="${escapeHtml(label)}"${holds ? ` data-holds="${escapeHtml(holds)}"` : ""}${shown ? ` data-shown="${escapeHtml(JSON.stringify(shown))}"` : ""}>
+  return `<div class="program"${attributes} id="${id}" data-program="${escapeHtml(label)}"${holds ? ` data-holds="${escapeHtml(holds)}"` : ""}${given ? ` data-given="${escapeHtml(JSON.stringify(given))}"` : ""}>
 <div class="sheet">
 <div class="bar"><span class="file">Notes.pw</span>${legend}<button type="button" class="quiet" data-back hidden>Put it back</button><span class="state ${verdict}" data-state role="status">${says}</span></div>
 <div class="scroll"><div class="stack"><pre tabindex="0"><code data-code>${paint(program, { lines, marks })}</code></pre></div></div>
@@ -188,19 +198,19 @@ export function learnPages({ md, link, check, rec, keep }) {
   return [indexPage(intro, lessons, link), ...pages];
 }
 
-/** A lesson's program, asked of the compiler: what its page shows, and that
+/** A lesson's program, asked of the compiler: what its page is given, and that
  * page, drawn. One that does not compile, or cannot be drawn, stops the build. */
 function drawnLesson(lesson, check) {
-  const shown = SHOWN.get(lesson.slug);
-  if (!shown) throw new Error(`learn.md's "${lesson.title}": say what its page shows (site/learn.mjs, SHOWN)`);
-  const said = check(lesson.program, shown.values);
+  const added = ADDED.get(lesson.slug);
+  if (!added) throw new Error(`learn.md's "${lesson.title}": say what its page is given (site/learn.mjs, ADDED)`);
+  const said = check(lesson.program, added.given);
   if (!said.ok) throw new Error(`learn.md's "${lesson.title}" does not compile:\n${said.printed}`);
-  if (!said.page) throw new Error(`learn.md's "${lesson.title}": its page needs a value SHOWN does not give`);
-  return { shown, page: said.page };
+  if (!said.page) throw new Error(`learn.md's "${lesson.title}": its page needs a value ADDED does not give`);
+  return { ...added, page: said.page };
 }
 
 function lessonProgram(lesson, i, { lessons, check }) {
-  const { shown, page } = drawnLesson(lesson, check);
+  const { given, height, page } = drawnLesson(lesson, check);
   const lines = newLines(lesson.program, lessons.slice(0, i).map((l) => l.program));
   return programFigure({
     id: "program",
@@ -210,8 +220,8 @@ function lessonProgram(lesson, i, { lessons, check }) {
     state: { ok: true },
     note: { kind: "note", html: `<p data-live hidden>Change anything. The compiler runs in this page and answers here.</p>` },
     legend: lines.size ? `<span class="legend">New in this step</span>` : "",
-    shown: shown.values,
-    page: pageFrame(page.html, shown.height, `The page this program makes: ${lesson.title}`),
+    given,
+    page: pageFrame(page.html, height, `The page this program makes: ${lesson.title}`, given),
   });
 }
 
@@ -279,7 +289,7 @@ function indexPage(intro, lessons, link) {
     body: `<article class="prose lesson-list">
 ${html}
 <ol class="ladder">
-${lessons.map((l) => `<li><a href="${pathOf(l)}">${escapeHtml(l.title)}</a><p>${SHOWN.get(l.slug).about}</p></li>`).join("\n")}
+${lessons.map((l) => `<li><a href="${pathOf(l)}">${escapeHtml(l.title)}</a><p>${ADDED.get(l.slug).about}</p></li>`).join("\n")}
 </ol>
 <p><a class="button primary" href="${pathOf(lessons[0])}">Start with ${escapeHtml(lessons[0].title.toLowerCase())}</a></p>
 </article>`,

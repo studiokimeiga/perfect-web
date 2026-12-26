@@ -56,7 +56,7 @@ fn each_recorded_refusal_is_printed_as_the_terminal_prints_it() {
     let recorded = recorded();
     assert!(recorded.len() >= 3, "the guide records its refusals");
     for (page, program, output) in recorded {
-        let answer = check(&program, None);
+        let answer = check(&program, None, &|_| None);
         assert!(!answer.ok, "{page}: {program}");
         assert_eq!(answer.printed.trim_end(), output.trim_end(), "{page}");
         for f in &answer.findings {

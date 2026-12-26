@@ -1375,6 +1375,7 @@ dependencies = [
  "pw-syntax",
  "serde",
  "serde_json",
+ "wit-parser 0.257.1",
 ]
 
 [[package]]

@@ -122,13 +122,51 @@ test("a reader's own edit is checked, and draws the page again", async ({ page }
   await expect.poll(() => program(page).locator("[data-code]").evaluate((el) => el.textContent)).toBe(await field(page).inputValue());
 });
 
+/** Puts `by` for `what`, which the program holds once, as typing it does. */
+async function edit(page, what, by) {
+  const source = await field(page).inputValue();
+  expect(source.split(what).length, what).toBe(2);
+  await field(page).fill(source.replace(what, by));
+}
+
+test("what a page works out is worked out of the reader's own program", async ({ page }) => {
+  const { refused } = watch(page);
+  await page.goto("/learn/something-that-changes");
+  const count = drawn(page).getByRole("paragraph");
+  const caption = program(page).locator("figcaption");
+  await expect(count).toHaveText("0 of 80 characters");
+  await edit(page, 'draft: String = ""', 'draft: String = "Buy milk"');
+  await expect(count).toHaveText("8 of 80 characters");
+  await expect(drawn(page).getByRole("textbox")).toHaveValue("Buy milk");
+  await edit(page, "{String.length(draft)}", "{80 - String.length(draft)}");
+  await expect(count).toHaveText("72 of 80 characters");
+  await expect(caption).toHaveText("The page it makes, as the server first sends it.");
+  // The policy lets the compiler's module run, and what it makes.
+  expect(refused).toEqual([]);
+});
+
+test("a page that would never be worked out is given up, and the next change is answered", async ({ page }) => {
+  await page.goto("/learn/something-that-changes");
+  const caption = program(page).locator("figcaption");
+  const source = await field(page).inputValue();
+  const twice = "fn twice(n: Int) -> Int {\n    if n < 2 { n } else { twice(n - 1) + twice(n - 2) }\n}\n\npage Home";
+  await field(page).fill(source.replace("page Home", twice).replace("{String.length(draft)}", "{twice(String.length(draft) + 90)}"));
+  await expect(state(page)).toHaveText("Checking");
+  await expect(state(page)).toHaveText("Compiles", { timeout: 15_000 });
+  await expect(note(page)).toHaveText("It compiles.");
+  await expect(caption).toHaveText("The page before your change. The new one compiles, but cannot be drawn here.");
+  await field(page).fill(source.replace('draft: String = ""', 'draft: String = "Tea"'));
+  await expect(drawn(page).getByRole("paragraph")).toHaveText("3 of 80 characters");
+  await expect(caption).toHaveText("The page it makes, as the server first sends it.");
+});
+
 test("with no script, a lesson still has its program, its page and what the compiler says", async ({ browser, browserName }) => {
   const context = await browser.newContext({ javaScriptEnabled: false });
   const page = await settled(await context.newPage(), browserName);
   await page.goto("/learn/whose-notes-they-are");
   await expect(program(page).locator("pre")).toContainText("owned by author");
   await expect(page.getByText("MyNotes is User<UserId> and declares a shared cache").first()).toBeVisible();
-  await expect(page.getByText("The page it makes, as the server first sends it.")).toBeVisible();
+  await expect(program(page).locator("figcaption")).toHaveText("The page it makes, as the server first sends it, where notes is “Buy milk” and “Ring the plumber”, and SignedIn holds.");
   // No button that would do nothing.
   await expect(page.getByRole("button")).toHaveCount(0);
   await page.goto("/");
@@ -223,13 +261,14 @@ test("an address typed into a program is asked of no one", async ({ page }) => {
 test("a page that cannot be drawn here is not passed off as the program's", async ({ page }) => {
   await page.goto("/learn/something-that-stays");
   const caption = program(page).locator("figcaption");
-  await expect(caption).toHaveText("The page it makes, as the server first sends it.");
+  const given = "The page it makes, as the server first sends it, where notes is “Buy milk” and “Ring the plumber”.";
+  await expect(caption).toHaveText(given);
   const source = await field(page).inputValue();
   await field(page).fill(source.replaceAll("notes", "items"));
   await expect(state(page)).toHaveText("Compiles");
   await expect(caption).toHaveText("The page before your change. The new one compiles, but cannot be drawn here.");
   await page.getByRole("button", { name: "Put it back" }).click();
-  await expect(caption).toHaveText("The page it makes, as the server first sends it.");
+  await expect(caption).toHaveText(given);
 });
 
 test("a compiler that did not load is asked for again at the next change", async ({ page, context }) => {
