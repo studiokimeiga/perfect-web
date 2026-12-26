@@ -144,7 +144,7 @@ fn a_schema_is_applied_once_whoever_opens_it_and_whenever() {
     let again = open(&scratch, manifest).assert_ok("opened again");
     drop(again);
     assert_eq!(scratch.texts("SELECT hash FROM pw_schema").len(), 1);
-    assert_eq!(scratch.texts("SELECT version FROM pw_platform").len(), 7);
+    assert_eq!(scratch.texts("SELECT version FROM pw_platform").len(), 8);
 }
 
 /// **An additive change is made**, from any schema: a table, an `Option`

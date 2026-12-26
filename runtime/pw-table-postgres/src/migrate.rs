@@ -1209,7 +1209,7 @@ source UpgradeData
                 .query_one("SELECT count(*) FROM pw_platform", &[])
                 .unwrap()
                 .get::<_, i64>(0),
-            7
+            8
         );
         assert_eq!(
             client
