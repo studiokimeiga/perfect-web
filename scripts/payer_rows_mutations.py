@@ -69,7 +69,9 @@ MUTANTS = [
      '    let begins = |effect: &str| effect.trim() == "payments.begin";\n',
      '    let begins = |effect: &str| effect.trim() == "payments.begun";\n'),
     ("a payment no command begins is a reader's", "rule", TABLES,
-     "        .any(|e| begins(e))\n    {\n", "        .any(|e| begins(e) || true)\n    {\n"),
+     "    if inference\n        .effective_effects(unit, hir, id)\n        .iter()\n"
+     "        .any(|e| begins(e))\n    {\n",
+     "    {\n"),
     ("one begun by what the clock runs is no one's", "rule", TABLES,
      "                        on_its_behalf(hirs, ws, inference, &settling, def.unit, turn)\n",
      "                        on_its_behalf(hirs, ws, inference, &[], def.unit, turn)\n"),

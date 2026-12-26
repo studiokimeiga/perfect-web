@@ -3588,3 +3588,11 @@ one before back where it does not serve. A database is copied each night.
   the owner's hand.
 - A production host has its search index before it listens. The first reader of a new
   dictionary had an error page.
+
+**2026-12-26 — what a payment settles is its payer's.**
+
+[ADR-0451](DECISIONS/ADR-0451-what-a-payment-settles-is-its-payers.md):
+The command that answers a payment runs as the reader who began it, as one that the
+clock runs does. So a table it writes says who may write its rows (PW6920).
+- An `Account` has a `handle`, `@ada`, beside its id and its name. A handle may change
+  hands: a program keeps the id, and shows the handle.

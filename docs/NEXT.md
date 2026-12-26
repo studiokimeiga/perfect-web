@@ -87,8 +87,8 @@ in order:
      cascades reach: it reads a command's own imports alone, and would
      refuse such a cascade's asset write as `Work::Tables` (G4's review,
      L6).
-   - **G6**, `Account`'s handle, and a Payments-invoked command writing its
-     payer's owned rows; ~~**G7**, guest session ids the host alone issues,
+   - ~~**G6**, `Account`'s handle, and a Payments-invoked command writing its
+     payer's owned rows~~, done 2026-12-26 (ADR-0451); ~~**G7**, guest session ids the host alone issues,
      and the provider's issuer kept beside `sub`~~, done 2026-12-24
      (ADR-0258, amended twice); **G8**, an operator's
      invoker for the store's operator writes (an ADR first); **G9**, the
