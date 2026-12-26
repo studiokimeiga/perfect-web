@@ -82,14 +82,14 @@ MUTANTS = [
     (
         "focus goes on to another row from one drawn anew at its key",
         RUNTIME,
-        "  const isAgain = (row) => wanted.has(row.key) || ",
-        "  const isAgain = (row) => ",
+        "  const isAgain = (row) => !row.own || wanted.has(row.key);\n",
+        "  const isAgain = (row) => !row.own;\n",
     ),
     (
-        "focus goes on to another row from one drawn anew at another key",
+        "focus goes on to another row from one that a press added",
         RUNTIME,
-        "wanted.has(row.key) || steps.slice(1).some(({ by }) => by === row.by);\n",
-        "wanted.has(row.key);\n",
+        "  const isAgain = (row) => !row.own || wanted.has(row.key);\n",
+        "  const isAgain = (row) => wanted.has(row.key);\n",
     ),
     (
         "focus goes from a field to another row's",

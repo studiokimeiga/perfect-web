@@ -73,8 +73,14 @@ MUTANTS = [
     (
         "a page told late is not told of a cart that is as it was",
         SERVER,
-        "            // left it as it was: a press waits to hear of one (ADR-0448).\n            true,\n",
-        "            // left it as it was: a press waits to hear of one (ADR-0448).\n            false,\n",
+        "            Owed::Each,\n",
+        "            Owed::Nothing,\n",
+    ),
+    (
+        "a page told late is told of its cart alone, of what is as it was",
+        SERVER,
+        "            Owed::Each,\n",
+        "            Owed::Cart,\n",
     ),
     (
         "a page starts at the version its cart has after it is rendered",
@@ -92,6 +98,7 @@ TESTS = [
     "a_list_a_page_shows_twice_is_patched_in_both_places",
     "a_page_starts_with_the_cart_it_was_rendered_from",
     "a_page_told_late_is_sent_a_cart_that_is_as_it_was",
+    "a_page_told_late_is_sent_a_timeline_that_is_as_it_was",
     "a_keyed_read_is_sent_with_the_cart_it_finds",
 ]
 

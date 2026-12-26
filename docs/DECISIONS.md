@@ -3540,4 +3540,5 @@ row drawn again is read beside what the page has, not replaced, and a row that a
 press added becomes the one the server inserted for the same key. Such a row is
 its press's, whoever has its key next. The host sends the cart with each change
 that finds it changed, so the page knows which row is which, and a list's change
-to every place that shows the list.
+to every place that shows the list. A page told late is sent each value it
+speculates on.

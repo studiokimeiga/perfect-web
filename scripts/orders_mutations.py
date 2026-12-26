@@ -84,24 +84,24 @@ MUTANTS = [
     (
         "the store's change is sent against the cart's entry",
         SERVER,
-        "        self.send_documents(session, entry, version, false);\n",
-        "        self.send_documents(session, &self.cart_entry(session), version, false);\n",
+        "        self.send_documents(session, entry, version, Owed::Nothing);\n",
+        "        self.send_documents(session, &self.cart_entry(session), version, Owed::Nothing);\n",
     ),
     (
         "the store's change is sent at a version that does not advance",
         SERVER,
         "        self.clock.advance(1);\n"
         "        let version = Version(self.clock.now());\n"
-        "        self.send_documents(session, entry, version, false);\n",
+        "        self.send_documents(session, entry, version, Owed::Nothing);\n",
         "        let version = Version(self.clock.now());\n"
-        "        self.send_documents(session, entry, version, false);\n",
+        "        self.send_documents(session, entry, version, Owed::Nothing);\n",
     ),
     (
         "the cart's value is sent with the store's change",
         SERVER,
         # Re-anchored by ADR-0448: or with a change that finds it changed.
-        "        (is_owed || is_news).then(|| StreamFrame::EntryValue {\n",
-        "        (is_owed || is_news || true).then(|| StreamFrame::EntryValue {\n",
+        "        (owed != Owed::Nothing || is_news).then(|| StreamFrame::EntryValue {\n",
+        "        (owed != Owed::Nothing || is_news || true).then(|| StreamFrame::EntryValue {\n",
     ),
 ]
 

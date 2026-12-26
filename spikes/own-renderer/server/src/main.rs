@@ -308,6 +308,19 @@ struct Answered {
     refused: Option<String>,
 }
 
+/// **Which values a document is sent though it was sent them as they are**
+/// (ADR-0448): a press of its page waits to hear of one.
+#[derive(Clone, Copy, PartialEq)]
+enum Owed {
+    /// None: only what changed.
+    Nothing,
+    /// The store's cart, which a command of the session's was on.
+    Cart,
+    /// Each that its page speculates on: the document was passed by, and what
+    /// it was passed by may have left any as it was.
+    Each,
+}
+
 impl Answered {
     /// The answer as an interaction keeps it, so a retried request is given
     /// the first one's (ADR-0121). `result` is written only when there is
@@ -3941,7 +3954,12 @@ impl Server {
                 self.clock.advance(1);
                 if completing.is_none() {
                     let version = Version(self.clock.now());
-                    self.send_documents(session, &session_documents(session), version, false);
+                    self.send_documents(
+                        session,
+                        &session_documents(session),
+                        version,
+                        Owed::Nothing,
+                    );
                 }
             }
             // Delivered: every event the commit staged is consumed, the
@@ -3988,7 +4006,7 @@ impl Server {
                 session,
                 &session_documents(session),
                 Version(self.clock.now()),
-                false,
+                Owed::Nothing,
             );
         }
         if !reached.is_empty() {
@@ -4866,7 +4884,7 @@ impl Server {
         );
         self.clock.advance(1);
         let version = Version(self.clock.now());
-        self.send_documents(session, entry, version, false);
+        self.send_documents(session, entry, version, Owed::Nothing);
     }
 
     /// Current authority for a frozen delivery batch. Never refreshes/touches
@@ -5520,7 +5538,7 @@ impl Server {
             |d| d == doc,
             &session_documents(session),
             version,
-            false,
+            Owed::Nothing,
         );
     }
 
@@ -6193,7 +6211,7 @@ impl Server {
                 |doc| documents.contains(&doc.1),
                 &session_documents(&session),
                 version,
-                false,
+                Owed::Nothing,
             );
         }
     }
@@ -6299,7 +6317,7 @@ impl Server {
                 let _one = lock.lock().expect("one change of a session at a time");
                 self.clock.advance(1);
                 let version = Version(self.clock.now());
-                self.send_documents(other, &session_documents(other), version, false);
+                self.send_documents(other, &session_documents(other), version, Owed::Nothing);
             }
             // Taken out of its hold first: a hook that panics must not leave
             // it poisoned for the next telling.
@@ -7108,7 +7126,7 @@ impl Server {
         // treats as the newest it has seen.
         if existing {
             let version = self.version(session);
-            self.send_documents(session, &self.cart_entry(session), version, true);
+            self.send_documents(session, &self.cart_entry(session), version, Owed::Cart);
         }
     }
 
@@ -7116,16 +7134,9 @@ impl Server {
     /// (ADR-0145, ADR-0161), against `entry` at `version`: the cart's, after
     /// a command (`drain_held`), or another resource's, after the store
     /// changed it (ADR-0193). The cart's value goes with it to a page that
-    /// speculates on it, when the change is the cart's (`speculated`) or has
-    /// changed it (ADR-0448).
-    fn send_documents(
-        &self,
-        session: &str,
-        entry: &ResourceEntryId,
-        version: Version,
-        speculated: bool,
-    ) {
-        self.send_documents_where(session, |_| true, entry, version, speculated);
+    /// speculates on it, when it is `owed` or has changed (ADR-0448).
+    fn send_documents(&self, session: &str, entry: &ResourceEntryId, version: Version, owed: Owed) {
+        self.send_documents_where(session, |_| true, entry, version, owed);
     }
 
     /// [`Server::send_documents`], of the session's documents `which` takes
@@ -7136,13 +7147,13 @@ impl Server {
         which: impl Fn(&Doc) -> bool,
         entry: &ResourceEntryId,
         version: Version,
-        speculated: bool,
+        owed: Owed,
     ) {
         // TRACK SEAM (render-merge): the documents told, taken first; then
         // read in one render, which ends before they are told (NEXT 4c).
         let told = self.to_tell(session, which);
         let render = render_merge::begin(&*self.data, self.queries.epoch());
-        self.tell_in(session, told, render, entry, version, speculated);
+        self.tell_in(session, told, render, entry, version, owed);
     }
 
     /// **The documents a change is told to** (ADR-0297): of the session's,
@@ -7196,7 +7207,7 @@ impl Server {
         render: render_merge::Rendering,
         entry: &ResourceEntryId,
         version: Version,
-        speculated: bool,
+        owed: Owed,
     ) {
         let Told {
             applied,
@@ -7323,10 +7334,10 @@ impl Server {
                         .map(|was| self.derive(&page, session, &params, &bindings, was, &now)),
                 };
                 let cart =
-                    self.cart_frame(session, current.as_deref(), &now, version, &applied, speculated);
+                    self.cart_frame(session, current.as_deref(), &now, version, &applied, owed);
                 let (patches, speculated) = match (derived, &current) {
                     (Some(Ok(patches)), Some(was)) => {
-                        let speculated = self.speculated_frames(&doc, &page, was, &now, &applied);
+                        let speculated = self.speculated_frames(&doc, &page, was, &now, &applied, owed);
                         shown.insert(doc.clone(), now.clone());
                         (patches, speculated)
                     }
@@ -7978,9 +7989,7 @@ impl Server {
             |d| d == doc,
             &session_documents(session),
             version,
-            // The changes it was passed by may have been the cart's, and have
-            // left it as it was: a press waits to hear of one (ADR-0448).
-            true,
+            Owed::Each,
         );
     }
 
@@ -8096,7 +8105,8 @@ impl Server {
     }
 
     /// **The frames that tell a document what changed of the values its page
-    /// speculates on** (ADR-0222), from `was` to `now`: each at a version
+    /// speculates on** (ADR-0222), from `was` to `now`, and each that it is
+    /// `owed` (ADR-0448): each at a version
     /// read from the clock in the caller's hold of the subscriber table, so
     /// a document is sent its values in the order its versions say. Each
     /// one sent is recorded, for a commit's answer to name.
@@ -8107,11 +8117,12 @@ impl Server {
         was: &Shown,
         now: &Shown,
         applied: &[String],
+        owed: Owed,
     ) -> Vec<StreamFrame> {
         let mut frames = Vec::new();
         let params = self.params_of(doc);
         for (binding, value) in &now.speculated {
-            if was.speculated.get(binding) == Some(value) {
+            if owed != Owed::Each && was.speculated.get(binding) == Some(value) {
                 continue;
             }
             self.clock.advance(1);
@@ -8145,7 +8156,7 @@ impl Server {
     }
 
     /// **The frame that tells a document the store's cart** (ADR-0448), at a
-    /// version from before it was read: where it `is_owed` one, and with
+    /// version from before it was read: where it is `owed` one, and with
     /// any change that finds it another than the document showed, `was`.
     /// Until then a page told late, or of a price, was told its rows and not
     /// the value they show, and the next press was shown over the old.
@@ -8156,11 +8167,11 @@ impl Server {
         now: &Shown,
         version: Version,
         applied: &[String],
-        is_owed: bool,
+        owed: Owed,
     ) -> Option<StreamFrame> {
         let value = now.cart.clone()?;
         let is_news = was.is_some_and(|was| was.cart.as_ref() != Some(&value));
-        (is_owed || is_news).then(|| StreamFrame::EntryValue {
+        (owed != Owed::Nothing || is_news).then(|| StreamFrame::EntryValue {
             protocol: CURRENT,
             entry: self.cart_entry(session),
             version,
@@ -9119,8 +9130,9 @@ impl Server {
                 }
                 None => self.derive(&page, session, &params, &bindings, &was, &now)?,
             };
-            let speculated = self.speculated_frames(&doc, &page, &was, &now, &applied);
-            let cart = self.cart_frame(session, Some(&was), &now, version, &applied, false);
+            let owed = Owed::Nothing;
+            let speculated = self.speculated_frames(&doc, &page, &was, &now, &applied, owed);
+            let cart = self.cart_frame(session, Some(&was), &now, version, &applied, owed);
             shown.insert(doc.clone(), now.clone());
             break (queue, keyed, patches, speculated, cart);
         };
@@ -21470,6 +21482,52 @@ public query Store(",
             serde_json::json!([{ "entry": entry, "version": version }]),
             "the answer names the version that includes it"
         );
+    }
+
+    /// **A page told late is told each value it speculates on, though one is
+    /// as it was** (ADR-0448): a post its reader sent while it was cut off, and
+    /// took back in another tab. Told the store's cart alone, it showed the
+    /// post until the timeline next changed.
+    #[test]
+    fn a_page_told_late_is_sent_a_timeline_that_is_as_it_was() {
+        let s = served_feed();
+        s.serve_document_settled("a", "feed.app.Home~ui", &Params::new(), &[])
+            .expect("served");
+        let doc = latest(&s.pending.lock().expect("pending"), "a");
+        unheard(&s, &doc);
+        s.command_answered(
+            "feed.app.post",
+            "a",
+            &[Val::String("Taken back".into())],
+            Some("i-1"),
+        )
+        .expect("runs");
+        // As another tab of the reader's shows it, by its link.
+        let (home, ..) = s
+            .serve_document_settled("a", "feed.app.Home~ui", &Params::new(), &[])
+            .expect("served");
+        let id = home
+            .split("href=\"/post/")
+            .nth(1)
+            .and_then(|r| r.split('"').next());
+        s.command_answered(
+            "feed.app.delete",
+            "a",
+            &[Val::String(id.expect("the post's link").into())],
+            Some("i-2"),
+        )
+        .expect("runs");
+        assert_eq!(entry_values(&s, &doc).len(), 0, "passed by");
+        s.told_as_it_asks(&doc);
+        let told = entry_values(&s, &doc);
+        let [(_, value, _, applied)] = told.as_slice() else {
+            panic!("told once: {told:?}");
+        };
+        assert!(!value.to_string().contains("Taken back"), "{value}");
+        assert_eq!(applied, &["i-1", "i-2"]);
+        // Asked again, with nothing since, it is told nothing more.
+        s.told_as_it_asks(&doc);
+        assert_eq!(entry_values(&s, &doc).len(), 1);
     }
 
     /// **A value a page speculates on is sent when it changes, and only

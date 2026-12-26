@@ -2543,9 +2543,9 @@ function rowNodes(part, token) {
 /**
  * **Where focus goes when a row that has it goes** (ADR-0172): to the same
  * control in the row after it, else in the row before it, else to what
- * labels the region the list is in (WCAG 2.4.3). From a field, or a row only
- * drawn anew (`isAgain`), it goes to that label: what is typed next is for no
- * other row (ADR-0448).
+ * labels the region the list is in (WCAG 2.4.3). From a field, or a row drawn
+ * anew or a press's (`isAgain`), it goes to that label: what is typed next is
+ * for no other row (ADR-0448).
  */
 function passFocus(nodes, part, isAgain) {
   const active = document.activeElement;
@@ -2668,7 +2668,7 @@ function showList(region, values, steps, passing = true) {
   const wanted = new Map(keyed(steps.at(-1).value));
   const byOf = (key) => shownBy(steps, (value) => keyed(value).some(([k]) => k === key));
   const isWanted = (row) => wanted.has(row.key) && (row.own || isTheSame(row, wanted.get(row.key), byOf(row.key)));
-  const isAgain = (row) => wanted.has(row.key) || steps.slice(1).some(({ by }) => by === row.by);
+  const isAgain = (row) => !row.own || wanted.has(row.key);
   const passOn = (row) => passing && passFocus(row.detached, region.part, isAgain(row));
   // One a press added stays while a batch's patches are applied.
   dropRows(region, state, (row) => (!passing && !row.own) || isWanted(row), passOn);

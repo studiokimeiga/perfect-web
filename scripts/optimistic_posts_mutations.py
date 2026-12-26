@@ -87,8 +87,8 @@ MUTANTS = [
     (
         "a value that did not change is sent again",
         SERVER,
-        "            if was.speculated.get(binding) == Some(value) {\n",
-        "            if false && was.speculated.get(binding) == Some(value) {\n",
+        "            if owed != Owed::Each && was.speculated.get(binding) == Some(value) {\n",
+        "            if false && owed != Owed::Each && was.speculated.get(binding) == Some(value) {\n",
     ),
     (
         "a commit's answer names no value it changed",

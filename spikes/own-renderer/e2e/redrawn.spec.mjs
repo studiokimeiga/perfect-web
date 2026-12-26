@@ -638,6 +638,26 @@ test("what is typed in a row keyed by how many there are is for no other, as its
   await expect(page.locator("#cart")).toBeFocused();
 });
 
+for (const [does, control] of [["removes", ".gone"], ["adds one to", ".more"]]) {
+  test(`a key pressed as its row's press is answered ${does} no other row`, async ({ page }) => {
+    // The server's row has another key than the press gave it, so the row its
+    // reader is on goes, and another comes.
+    await keyedByCount(page);
+    await redrawn(page, 0);
+    const answer = await eachHeld(page);
+    await page.locator(".add").nth(1).click();
+    await page.locator(".add").nth(2).click();
+    await row(page, 0).locator(control).focus();
+    await answer("by the server");
+    await reconciled(page, 1);
+    await expect.poll(() => names(page)).toEqual(["Cortado", "Cold Brew"]);
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#cart")).toBeFocused();
+    expect(await names(page)).toEqual(["Cortado", "Cold Brew"]);
+    await expect(page.locator("#lines .more")).toHaveText(["1", "1"]);
+  });
+}
+
 test("what is typed in a list that nothing labels is for no other row of it", async ({ page }) => {
   await keyedByCount(page);
   await redrawn(page, 0);

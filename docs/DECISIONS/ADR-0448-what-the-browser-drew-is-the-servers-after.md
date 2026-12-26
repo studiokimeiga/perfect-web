@@ -80,14 +80,18 @@ They did not always:
    item. Else it is drawn anew. In a block, its address says all three.
 8. **What is typed next is for no other row.** Focus in a field stays in that
    field, or goes to what labels the list, and never to the next row's field.
-   So does focus in a row that is only drawn anew. From a button of a row that is
-   gone it goes to the next row's, as ADR-0172 has it.
+   So does focus in a row that is only drawn anew, and in any row a press added:
+   its press may be answered or refused as its reader is about to press a button
+   in it. Where nothing labels the list, no control has focus. From a button of
+   a row of the server's that is gone it goes to the next row's, as ADR-0172 has
+   it.
 9. **The host sends the cart with each change that finds it changed**, whatever
-   the change was, in the same hold, a keyed read among them; and to a page told
-   late, whether it changed or not, since a press may wait to hear of a cart that
-   another tab has put back as it was. A page starts with the cart its markup was
-   rendered from, at the version from before it was read. A page's other values
-   were sent so already (ADR-0222).
+   the change was, in the same hold, a keyed read among them. A page's other
+   values were sent so already (ADR-0222). **A page told late is sent each value
+   it speculates on**, the cart or another, whether it changed or not, since a
+   press may wait to hear of one that another tab has put back as it was. A page
+   starts with the cart its markup was rendered from, at the version from before
+   it was read.
 10. **A list's change is sent to every loop over it** at the top of the page, a
    view's among them. One inside a block is sent with the block.
 
@@ -116,8 +120,15 @@ They did not always:
   refused, and drawn anew: what was typed in it is lost.
 - **A store's page that lists its menu twice** is read again at a change to the
   menu, whose rows are sent by one loop's part. No page here does.
-- **A row a press added to a block** is drawn anew when another change to that
-  block comes before its answer. What was typed in it is lost, as before.
+- **A row a press added to a block** is drawn anew when the page is sent the
+  block's value again before its answer, changed or not, or when a press before
+  it is refused. What was typed in it is lost, as before.
+- **A feed's or a guestbook's page that is cut off** takes its post away once the
+  post is answered, and shows the server's when it hears again. The answer names
+  the version the page was last sent, which it holds. A store's page does not:
+  its cart has a version of its own.
+- **What is typed in a `contenteditable`** is not kept as its row or block is
+  drawn again. No page here has one.
 - **A list inside a row** that is drawn again whole has its rows replaced: their
   addresses are not paired.
 - **Text typed in a block that then shows its other arm** is lost, as ADR-0443
@@ -142,9 +153,13 @@ They did not always:
   A spec whose page is read again without being meant to fails: it would show
   what it should, and not by this.
 - **The host's tests**, `a_page_told_as_it_asks_is_sent_its_carts_value`,
+  `a_page_told_late_is_sent_a_cart_that_is_as_it_was`, and a timeline,
+  `a_keyed_read_is_sent_with_the_cart_it_finds`,
   `a_page_starts_with_the_cart_it_was_rendered_from` and
   `a_list_a_page_shows_twice_is_patched_in_both_places`, and their mutants in
   `scripts/page_speculation_mutations.py`.
+- **`e2e/feed.spec.mjs`**: a post taken back in another tab, as its page hears
+  nothing, is shown no more.
 - **`e2e/resource-path.spec.mjs`**: a range that is another's is replaced.
 - **`e2e/cart.spec.mjs`**, ADR-0172's own, as it was.
 - **`scripts/redrawn_mutations.py`**, 33 mutants, each killed.
