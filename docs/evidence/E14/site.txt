@@ -1,7 +1,7 @@
 pleris.dev - its measured rows are the head-to-head's record, and its lessons the compiler's own answers
 
 produced by: just e14-site
-commit: 02a2612774150e91b07568ade2cd2e5b67400e94
+commit: 106b29798f60311059ee44f387b2caf89607e22c
 node: v22.21.1
 
 == the compiler a browser runs (compiler/pw-playground)
@@ -16,9 +16,9 @@ test a_page_is_drawn_with_the_programs_first_values ... ok
 test a_function_that_stops_or_answers_another_type_draws_no_page ... ok
 test a_page_says_what_it_was_given_and_one_not_drawn_what_it_needs ... ok
 test a_querys_answer_is_given_only_while_it_is_the_lessons_own ... ok
-test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.36s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.75s
 test each_recorded_refusal_is_printed_as_the_terminal_prints_it ... ok
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.88s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.73s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
 == the site's tests (site/build.test.mjs)
@@ -30,7 +30,7 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 == the lessons in three engines (spikes/own-renderer/e2e-site)
 
 pleris.dev: 298 pages (234 codes)
-  57 passed (58.4s)
+  57 passed (32.2s)
 
 == mutation controls (scripts/site_mutations.py)
 
