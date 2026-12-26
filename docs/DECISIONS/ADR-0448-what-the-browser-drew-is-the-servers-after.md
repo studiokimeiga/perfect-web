@@ -135,6 +135,6 @@ They did not always:
   `scripts/page_speculation_mutations.py`.
 - **`e2e/resource-path.spec.mjs`**: a range that is another's is replaced.
 - **`e2e/cart.spec.mjs`**, ADR-0172's own, as it was.
-- **`scripts/redrawn_mutations.py`**, 29 mutants, each killed.
+- **`scripts/redrawn_mutations.py`**, 28 mutants, each killed.
 
 `just e14-redrawn` records them.
