@@ -564,3 +564,34 @@ test("a view that is given the value keeps each row's own", async ({ page }) => 
   await isAsTyped(mark(2), "the red one");
   await isTypedIn(mark(2));
 });
+
+test("a block that is a view's use of itself keeps each row's own", async ({ page }) => {
+  await redrawn(page, 2);
+  // The page with its block as such a use (ADR-0203): an instance, whose own
+  // address is the first in what it shows. No cart holds a cart, so no page
+  // here has one.
+  await page.route("**/demo/redrawn/47", async (route) => {
+    const response = await route.fetch();
+    const asInstance = (_, open, json, close) => {
+      const parts = JSON.parse(json);
+      const chunks = parts.regions["9"].then.filter((c) => c.value?.id !== 10);
+      const inner = parts.parts.filter((p) => p.id > 9 && p.id < 14);
+      parts.regions["9"] = { part: "instance", id: 9, path: "m.Packing~ui", args: [["cart", "cart"]], elements: 0, deepest: 3 };
+      parts.templates = { ...parts.templates, "m.Packing~ui": { template: { path: "m.Packing~ui", params: ["cart"], chunks }, parts: inner } };
+      Object.assign(parts.parts.find((p) => p.id === 9), { kind: "instance", value: "m.Packing~ui" });
+      return open + JSON.stringify(parts).replaceAll("<", "\\u003c") + close;
+    };
+    const body = (await response.text())
+      .replace(/<!--pw:([se])9-->/g, "<!--pw:$19@theirs-->")
+      .replace(/(<p id="within">)<!--pw:s10-->.*?<!--pw:e10-->/s, "$1")
+      .replace(/(<script[^>]*id="pw-parts"[^>]*>)(.*?)(<\/script>)/s, asInstance);
+    await route.fulfill({ response, body });
+  });
+  await page.goto("/demo/redrawn/47");
+  await page.waitForFunction(() => document.documentElement.dataset.pwReady === "1");
+  await typeEach(page, "#packing");
+  await page.evaluate(() => document.querySelectorAll(".add")[2].click());
+  await expect(page.locator("#packing > li")).toHaveCount(3);
+  expect(await mixedUp(page, "#packing")).toEqual([]);
+  for (const at of [0, 1]) await expect(page.locator("#packing .box").nth(at)).toHaveValue(/^for /);
+});
