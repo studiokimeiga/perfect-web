@@ -126,6 +126,33 @@ test("two presses before the first answers are two steps, and focus stays on the
   expect(await refused(page)).toBe(0);
 });
 
+test("a press sets what changed in a line, and makes no line again", async ({ page }) => {
+  await ready(page);
+  await page.getByRole("button", { name: "Add Espresso" }).click();
+  await page.getByRole("button", { name: "Add Cortado" }).click();
+  await expect(page.locator("#cart-count")).toHaveText("2");
+  await page.waitForFunction(() => window.__pw.pressing() === 0);
+  const answer = await holding(page, "increase_in_cart");
+  // Everything the page makes of text goes through a template of its own.
+  await page.evaluate(() => {
+    const { set } = Object.getOwnPropertyDescriptor(Element.prototype, "innerHTML");
+    window.__made = [];
+    Object.defineProperty(HTMLTemplateElement.prototype, "innerHTML", {
+      set(html) {
+        window.__made.push(html);
+        set.call(this, html);
+      },
+    });
+  });
+  await press(page.getByRole("button", { name: "Increase quantity of Cortado" }));
+  await expect(lines(page).nth(1)).toContainText("$8.50");
+  await expect(page.locator("#cart-count")).toHaveText("3");
+  const made = await page.evaluate(() => window.__made);
+  expect(made.filter((html) => html.includes("<li"))).toEqual([]);
+  await answer();
+  expect(await refused(page)).toBe(0);
+});
+
 test("one fewer at one takes the line away, and focus goes to the next line's control", async ({
   page,
 }) => {

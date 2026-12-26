@@ -23,8 +23,7 @@ Each mutant undoes one piece:
   not recorded; a command, or a drain, not waiting for its session's change
   in progress; the interactions a value includes not recorded;
 - the browser runtime: lists not shown as held before a batch; focus not
-  passed on from a row that goes, or not given back after a batch; a kept
-  row rendered again; a speculation the value includes shown again; an
+  passed on from a row that goes; a kept row rendered again; a speculation the value includes shown again; an
   attribute or a block not rendered again; a new row not inserted; the
   document's regions not served.
 
@@ -344,22 +343,15 @@ MUTANTS = [
         "lists are not shown as held before a batch",
         "browser",
         RUNTIME,
-        "    revertLists();\n    for (const frame of frames) applyFrame(frame);\n",
-        "    for (const frame of frames) applyFrame(frame);\n",
+        "    const focused = focusedRow();\n    revertLists();\n",
+        "    const focused = focusedRow();\n",
     ),
     (
         "focus is not passed on from a row that goes",
         "browser",
         RUNTIME,
-        "    if (passing) passFocus(nodes, region.part);\n",
-        "    if (false) passFocus(nodes, region.part);\n",
-    ),
-    (
-        "focus is not given back after a batch",
-        "browser",
-        RUNTIME,
-        "  reapplySpeculations().then(() => refocus(focused));\n",
-        "  reapplySpeculations();\n",
+        "  const passOn = (row) => passing && passFocus(",
+        "  const passOn = (row) => false && passFocus(",
     ),
     (
         "a kept row is rendered again",
@@ -393,7 +385,7 @@ MUTANTS = [
         "a new row is not inserted",
         "browser",
         RUNTIME,
-        "      after.after(...nodes);\n",
+        "  after.after(...nodes);\n",
         "",
     ),
     (

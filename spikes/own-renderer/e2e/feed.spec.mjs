@@ -31,7 +31,9 @@
 //     `like` speculates on the timeline too, which the page does not show
 //     (ADR-0238);
 //   - a post shown before the server answers waits: nothing on it links or
-//     acts until the server's row stands in its place (ADR-0275).
+//     acts until the server's row stands in its place (ADR-0275);
+//   - one taken back in another tab, as its page hears nothing, is shown no
+//     more once it hears (ADR-0448).
 import { test } from "@playwright/test";
 import { expect } from "../assertion-expect.mjs";
 import { FEED_PORTS } from "../host-metadata.mjs";
@@ -411,6 +413,32 @@ test("a like shows before the server answers, and one that fails is taken back",
   fail();
   await expect(count).toHaveText(counted(before + 1, "like", "likes"));
   expect(await unreloaded(page)).toBe(true);
+});
+
+// The timeline is then as it was before the post, and the page is told of it
+// though it is (ADR-0448): it showed the post until the timeline next changed.
+test("a post taken back in another tab, as its page hears nothing, is shown no more", async ({ page }, testInfo) => {
+  let hear;
+  const until = new Promise((resolve) => (hear = resolve));
+  await page.route("**/stream**", async (route) => {
+    await until;
+    await route.fallback();
+  });
+  await home(page);
+  // Longer than a host tells a page that does not ask (ADR-0297).
+  await page.waitForTimeout(3500);
+  const other = await page.context().newPage();
+  await home(other);
+  const text = `Taken back ${testInfo.project.name} ${Date.now()}`;
+  await page.getByLabel("What's happening?").fill(text);
+  await expect(page.getByRole("button", { name: "Post", exact: true })).toBeEnabled();
+  await page.getByRole("button", { name: "Post", exact: true }).click();
+  await expect(post(page, text)).toHaveCount(1);
+  await post(other, text).getByRole("button", { name: "Delete" }).click();
+  await expect(post(other, text)).toHaveCount(0);
+  hear();
+  await expect(post(page, text)).toHaveCount(0);
+  expect(await page.evaluate(() => window.__unreloaded)).toBe(true);
 });
 
 test("a post whose request fails is taken back", async ({ page }, testInfo) => {

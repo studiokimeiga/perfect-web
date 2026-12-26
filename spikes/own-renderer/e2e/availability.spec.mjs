@@ -79,8 +79,23 @@ test("a page open when an item sells out is told, and only its row changes (§15
   request,
 }) => {
   await ready(page);
-  // Each row's node marked, to see which are kept.
-  await page.locator("#menu li").evaluateAll((lis) => lis.forEach((li, i) => (li.__mark = i)));
+  // Each row's node marked, to see that it is kept, and what changes inside
+  // one written down.
+  await page.locator("#menu li").evaluateAll((lis) => {
+    lis.forEach((li, i) => (li.__mark = i));
+    window.__changed = new Set();
+    new MutationObserver((records) => {
+      for (const { target } of records) {
+        const row = (target.closest ? target : target.parentElement)?.closest("li");
+        if (row) window.__changed.add(row.__mark);
+      }
+    }).observe(document.querySelector("#menu"), {
+      attributes: true,
+      characterData: true,
+      childList: true,
+      subtree: true,
+    });
+  });
   const espresso = page.getByRole("button", { name: "Add Espresso" });
   await espresso.focus();
   await stock(request, "cortado", false, true);
@@ -88,7 +103,10 @@ test("a page open when an item sells out is told, and only its row changes (§15
     await expect(page.locator("#menu li").nth(1)).toContainText("Sold out");
     await expect(page.getByRole("button", { name: "Add Cortado" })).toHaveCount(0);
     const marks = await page.locator("#menu li").evaluateAll((lis) => lis.map((li) => li.__mark ?? null));
-    expect(marks, "only the sold-out item's row is rendered again").toEqual([0, null, 2]);
+    // Its shape is another, and it is the same row (ADR-0448).
+    expect(marks, "each row is the one it was").toEqual([0, 1, 2]);
+    const changed = await page.evaluate(() => [...window.__changed]);
+    expect(changed, "only the sold-out item's row changes").toEqual([1]);
     // Focus is where it was (test 15), and the others still add.
     await expect(espresso).toBeFocused();
     await espresso.click();
