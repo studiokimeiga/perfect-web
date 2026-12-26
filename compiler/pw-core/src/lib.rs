@@ -65,6 +65,7 @@ pub mod privacy;
 pub mod program;
 pub mod provenance;
 pub mod recursion;
+pub mod report;
 pub mod resolve;
 pub mod resolved;
 pub mod resume;

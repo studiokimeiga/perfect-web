@@ -4,6 +4,7 @@ members = [
     "compiler/pw-core",
     "compiler/pw-cli",
     "compiler/pw-conformance",
+    "compiler/pw-playground",
     "compiler/pw-syntax",
     "runtime/pw-document",
     "runtime/pw-host",
