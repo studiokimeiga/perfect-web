@@ -7,6 +7,7 @@ given step, a terminal that goes away, a copy that fails three nights.
 """
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import tarfile
@@ -29,10 +30,13 @@ STUBS = {
         case "$1" in
           restart) cat "$TRIED/opt/current/kind" > "$TRIED/runs" ;;
           stop) echo none > "$TRIED/runs" ;;
-          show) [ "$(cat "$TRIED/runs")" != ends ] || echo again >> "$TRIED/ended"
+          show) if [ "$4" = ActiveState ]; then
+                  case "$(cat "$TRIED/runs")" in none) echo inactive ;; ends) echo activating ;; *) echo active ;; esac
+                  exit
+                fi
+                [ "$(cat "$TRIED/runs")" != ends ] || echo again >> "$TRIED/ended"
                 cat "$TRIED/ended" 2> /dev/null | wc -l ;;
           is-failed) exit 1 ;;
-          is-active) [ "$(cat "$TRIED/runs")" != none ] ;;
         esac""",
     "curl": '[ "$(cat "$TRIED/runs")" = good ]',
     "journalctl": "echo 'why it ended'",
@@ -60,7 +64,8 @@ STUBS = {
     "dropdb": 'rm -f "$TRIED/restored"',
     "psql": """
         case "$*" in
-          *RENAME*) [ -z "${IN_USE:-}" ] || exit 1; rm "$TRIED/restored"; echo renamed >> "$TRIED/asked" ;;
+          *RENAME*) [ -z "${IN_USE:-}" ] || exit 1; rm "$TRIED/restored"; echo renamed >> "$TRIED/asked"
+                    sleep "${SLOW:-0}" ;;
           *) echo 1000 ;;
         esac""",
 }
@@ -93,7 +98,7 @@ class Machine(unittest.TestCase):
         for name in ("switch.sh", "backup.sh"):
             script = (MACHINE / name).read_text()
             for there, here in (("/opt/pleris", self.opt), ("/run/pleris-switch.lock", self.at / "lock"),
-                                ("/var/backups/pleris", self.copies)):
+                                ("/var/backups/pleris", self.copies), ("SECONDS + 120", "SECONDS + 3")):
                 script = script.replace(there, str(here))
             (self.at / name).write_text(script)
 
@@ -110,13 +115,19 @@ class Machine(unittest.TestCase):
     def release(self, commit, kind="good"):
         """The release of `commit`, packed, whose host does as `kind` says."""
         folder = self.at / f"made-{commit[0]}-{kind}"
-        folder.mkdir()
+        folder.mkdir(exist_ok=True)
         (folder / "commit").write_text(commit + "\n")
         (folder / "kind").write_text(kind + "\n")
         packed = folder.with_suffix(".tar.gz")
         with tarfile.open(packed, "w:gz") as archive:
             archive.add(folder, ".")
         return str(packed)
+
+    def comes_to(self, holds):
+        until = time.monotonic() + 30
+        while not holds():
+            self.assertLess(time.monotonic(), until, "it came to nothing")
+            time.sleep(0.05)
 
     def switched(self, commit, kind="good", **said):
         return self.run_script("switch.sh", self.release(commit, kind), **said)
@@ -220,11 +231,44 @@ class Switch(Machine):
         self.assertEqual(code, 1, said)
         self.assertIn("another is under way", said)
 
-    def comes_to(self, holds):
-        until = time.monotonic() + 30
-        while not holds():
-            self.assertLess(time.monotonic(), until, "it came to nothing")
-            time.sleep(0.05)
+    def test_one_that_never_says_it_serves_is_not_waited_for_for_ever(self):
+        self.switched(A)
+        code, said = self.switched(B, "mute")
+        self.assertEqual((code, self.current(), self.kept()), (1, A, ["a"]), said)
+
+    def test_what_runs_and_serves_is_a_way_back_though_that_was_not_written(self):
+        gone = "f" * 40
+        # The machine went off as the first was tried; or the record is lost,
+        # has a line that is empty, or names one that is gone.
+        for record in ("", None, "\n", f"{A}\n\n", f"{gone}\n", f"{A}\n{gone}\n"):
+            with self.subTest(record):
+                self.switched(A)
+                served = self.opt / "served"
+                served.unlink() if record is None else served.write_text(record)
+                code, said = self.switched(B, "ends")
+                self.assertEqual((code, self.current(), self.kept()), (1, A, ["a"]), said)
+                self.assertIn(f"{A} is back", said)
+                self.assertEqual((self.at / "runs").read_text(), "good\n")
+
+    def test_the_way_back_is_the_last_that_is_still_here(self):
+        for commit in (A, B):
+            self.switched(commit)
+        # Neither runs, and the later of the two is gone.
+        (self.at / "runs").write_text("none\n")
+        shutil.rmtree(self.opt / "releases" / B)
+        code, said = self.switched(C, "ends")
+        self.assertEqual((code, self.current()), (1, A), said)
+
+    def test_one_that_was_never_tried_is_not_kept(self):
+        self.switched(A)
+        for commit in (B, C):
+            self.assertEqual(self.switched(commit, NO_ROOM="yes")[0], 1)
+        self.assertEqual((self.kept(), self.left_over()), (["a"], []))
+
+    def test_it_says_first_that_a_machine_is_set_up_otherwise(self):
+        code, said = self.switched(A, "ends")
+        self.assertEqual(code, 1, said)
+        self.assertLess(said.index("run its machine/setup.sh"), said.index("does not serve"))
 
 
 class Backup(Machine):
@@ -288,10 +332,32 @@ class Backup(Machine):
         copy.write_text("a copy")
         code, said = self.run_script("backup.sh", "--restore", str(copy), BUSY="yes")
         self.assertEqual(code, 1, said)
-        (self.at / "runs").write_text("good\n")
-        code, said = self.run_script("backup.sh", "--restore", str(copy))
-        self.assertEqual(code, 1, said)
+        # The second of them ends each time it is started, and is started again.
+        for runs in ("good", "ends"):
+            (self.at / "runs").write_text(f"{runs}\n")
+            code, said = self.run_script("backup.sh", "--restore", str(copy))
+            self.assertEqual(code, 1, said)
+            self.assertIn("systemctl stop pleris", said)
         self.assertNotIn("renamed", (self.at / "asked").read_text())
+
+    def test_none_is_put_back_where_there_is_no_room_for_it(self):
+        copy = self.copies / "a.dump"
+        copy.write_text("a copy")
+        code, said = self.run_script("backup.sh", "--restore", str(copy), FREE=str(1 << 30))
+        self.assertEqual(code, 1, said)
+        self.assertIn("nothing has changed", said)
+        self.assertNotIn("pg_restore", (self.at / "asked").read_text())
+
+    def test_one_that_is_stopped_as_it_is_put_in_place_says_that_it_is(self):
+        copy = self.copies / "a.dump"
+        copy.write_text("a copy")
+        child = self.start("backup.sh", "--restore", str(copy), SLOW="1")
+        self.comes_to(lambda: "renamed" in (self.at / "asked").read_text())
+        child.send_signal(signal.SIGTERM)
+        said, _ = child.communicate(timeout=60)
+        self.assertEqual(child.returncode, 0, said)
+        self.assertNotIn("nothing has changed", said)
+        self.assertIn("put back; what was there is the database pleris_until_", said)
 
 
 if __name__ == "__main__":

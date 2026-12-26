@@ -56,10 +56,12 @@ It says that the release serves, or why it does not, and then the last that
 served is back. To go back later, name its commit: `cat /opt/pleris/served` holds
 the three that are kept, the one that runs last. Then `pleris-switch COMMIT`.
 
-Where it says that the release sets a machine up otherwise, run
-`/opt/pleris/releases/COMMIT/machine/setup.sh` with the domain, and then
-`pleris-switch COMMIT` again. `setup.sh` with another domain moves the program to
-that name: put its certificate in place first.
+Where it says that the release sets a machine up otherwise, unpack it as in step 4,
+run its `machine/setup.sh` with the domain, and then `pleris-switch` with the file
+again. A release that needs this may not serve before.
+
+`/opt/pleris/machine/setup.sh` with another domain moves the program to that name:
+put its certificate in place first. Where it stops midway, run it again.
 
 ## When something is wrong
 
@@ -70,8 +72,8 @@ that name: put its certificate in place first.
 | A copy of the database now | `systemctl start pleris-backup` |
 | Whether the nightly copies are made | `systemctl status pleris-backup`, `ls -l /var/backups/pleris` |
 | One put back | `systemctl stop pleris`, `pleris-backup --restore FILE`, `systemctl start pleris` |
-| What was refused by the proxy | `/var/log/nginx/pleris.log`, `systemctl status nginx` |
-| The machine went off during a switch | `pleris-switch COMMIT`, of the last in `/opt/pleris/served` |
+| What the proxy got no answer to | `/var/log/nginx/pleris.log`, `systemctl status nginx` |
+| The machine went off during a switch | whether it serves; where not, `pleris-switch COMMIT`, of the last in `/opt/pleris/served` |
 
 The copies are in `/var/backups/pleris`, on the same machine. Keep some elsewhere.
 Fourteen are kept, whoever asked for them, and nothing says so where one fails: look

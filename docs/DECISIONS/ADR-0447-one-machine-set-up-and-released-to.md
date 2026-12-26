@@ -24,26 +24,29 @@ from `wip/deploy` (2026-11-02) what still held, and drops the rest.
    kernel waits for a restart, which is the owner's.
 2. **A release is one file, made of one commit** (`deploy/package.sh`): the host,
    the program built for production, and the scripts that set a machine up for
-   them. The same commit packs to the same file, in the same folder of the same kind
-   of machine.
+   them. One build packs to the same file each time. That two builds of a commit are
+   the same is not tried.
 3. **`setup.sh` makes a machine ready**, and run again changes only what differs. It
    makes the key that signs sessions there, where root alone reads it. The program
    reaches its database by its socket, as its own user, so there is no password.
-   Given another domain, it moves the program there.
+   Given another domain, it moves the program there, and where it is stopped midway,
+   the next run does what is left.
 4. **`pleris-switch` puts a release in place** and restarts the service. If the
    release ends, or does not say that it serves within two minutes, the last that
    served is put back, and what the new one said is shown. So it is where the switch
    is stopped midway. All that needs room on the disk is written before anything
    changes. The last three that served stay, and any of them is put back by its
-   commit; one that never served is not kept.
+   commit; one that never served is not kept. The one that runs and says that it
+   serves counts as the last that did, whatever was written.
 5. **Only Cloudflare is answered**, on port 443, and only for the program's own
    name: it shows a certificate, and whoever has none is refused. Another name never
    reaches the program: a connection that opens with it is answered nothing, and a
    request that names it after is answered 421, misdirected. Neither the host's port
    nor the database's is open to the network.
 6. **The proxy keeps no log of what was asked.** The host logs each request by its
-   route (ADR-0446), and nginx's own lines would hold the address. It logs the time
-   and the status of what failed, and nothing else of it. It packs nothing either,
+   route (ADR-0446), and nginx's own lines would hold the address. Of what failed
+   (5xx) it logs when, its status and the host's, and how long it took, and nothing
+   else. It packs nothing either,
    and asks nothing twice: what was not answered may have been a press.
    It takes an answer whole, however slow its reader is, but for one that the host
    says as it comes, which says so (`x-accel-buffering: no`). And it takes more
@@ -56,8 +59,9 @@ from `wip/deploy` (2026-11-02) what still held, and drops the rest.
 8. **A copy of the database is made each night**, read back whole before it counts
    as one, and fourteen are kept. One that fails leaves nothing behind, and none is
    begun where it would leave the database less than 1 GiB. Putting one back needs
-   the program stopped, keeps what was there under another name, and where it cannot
-   be done changes nothing.
+   the program stopped, and as much room as what is there takes. It keeps that under
+   another name, and where it cannot be done changes nothing. The step that puts it
+   in place is not stopped midway, so what is said after it is so.
 9. **A production host works out what its data needs before it listens**: the
    dictionary has its search index before its first reader. Where there is nothing
    to make it of, the host does not start. What one that was ended midway left is
@@ -67,9 +71,10 @@ from `wip/deploy` (2026-11-02) what still held, and drops the rest.
     keeps something. It then releases again, releases one that does not start and one
     that never says it serves, goes back, ends the host, and puts a copy back.
     kiokun.com's program is started with what a machine of 2 GiB and one processor
-    would give it, on as much data as kiokun.com has. What cannot be brought about
-    there, as a full disk at a given step, `scripts/tests/test_machine_scripts.py`
-    tries with the machine's programs played.
+    would give it, on as many rows to search as kiokun.com has, and 28 entries. What
+    cannot be brought about there, as a full disk at a given step, or takes long, as
+    the two minutes, `scripts/tests/test_machine_scripts.py` tries with the
+    machine's programs played.
 11. **Nothing here reaches a machine by itself.** The workflow makes a release only
     when it is asked for by hand, and the owner puts it on the machine
     (`deploy/README.md`).
@@ -99,7 +104,12 @@ from `wip/deploy` (2026-11-02) what still held, and drops the rest.
 - **Data that is not there stops every release alike.** It is not in a release, so the
   one before does not start without it either.
 - **A machine that goes off during a switch comes back with the release that was being
-  tried.** The next switch goes back from it to the last that served.
+  tried.** Where it does not serve, the next switch goes back from it to the last
+  that did.
+- **A release that needs its machine set up otherwise may not serve before that.**
+  `pleris-switch` says so first, and its owner runs the release's `setup.sh`.
+- **A copy larger than the database that is there may not have the room that was
+  looked for.** Putting it back then fails, and changes nothing.
 - **Any site behind Cloudflare shows the same certificate.** It proves that Cloudflare
   asks, and not for whom: some of its customers may name another's site. A
   certificate of the owner's own, for its zone, closes this (`deploy/README.md`).
@@ -114,8 +124,11 @@ from `wip/deploy` (2026-11-02) what still held, and drops the rest.
 
 - `deploy/try-machine.sh`, on Ubuntu 26.04 by `.github/workflows/machine.yml`: 1 to 8
   above, but for the night, the kernel, and Cloudflare itself, which is played.
-- `scripts/tests/test_machine_scripts.py`, 17 tests: a full disk, a switch that is
-  stopped or killed, releases that fail in a row, copies that fail.
+- `scripts/tests/test_machine_scripts.py`, 24 tests: a full disk, a switch that is
+  stopped or killed, releases that fail in a row, a record that is lost, copies that
+  fail, one that is stopped as it is put in place.
+- Not tried: the pauses before a host that ends is started again, and a machine whose
+  power goes.
 - `tests/production.rs`: a dictionary with no search data does not start, and one with
   it has its index before it listens, and what was left half made is gone.
 - `scripts/host_packaging_mutations.py`: 7 planted faults in the host.
