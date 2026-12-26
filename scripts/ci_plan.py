@@ -209,6 +209,8 @@ NEEDS_DATABASE = {
     # ADR-0453: a guest's payments and runs, on each layer; refused without a
     # database.
     "e14-guests-work",
+    # ADR-0451: a payer's rows, on each layer.
+    "e14-payer-rows",
     # Track `data-path`: its feed-on-PostgreSQL test holds that no row,
     # record or page keeps the session's cookie; with no database named it
     # would pass by saying so (the integrator, 2026-11-02).
