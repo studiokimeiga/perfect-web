@@ -568,8 +568,11 @@ error: [PW5048] this control sends `add`, which `requires SignedIn`, and is show
 ```
 
 The rule lives in two places in most apps, the server and the page, and one
-day they stop agreeing. Here a page that offers what the server would refuse
-does not compile, unless it says that the press may be refused.
+day they stop agreeing. Here a form whose command requires `SignedIn` does
+not compile where the page does not ask it, unless it says that the press may
+be refused. That holds for a predicate the server answers. One you write a
+body for cannot be asked by a page yet, so its form is not checked
+([what Pleris does not do yet](why.md#what-it-does-not-do-yet)).
 
 It does not work the other way round. `requires` is the guard, and hiding a
 form is not one: a command that says `requires Anyone` lets anyone in,
@@ -994,8 +997,8 @@ of the list to roll back, a socket. Each is code that somebody writes, and
 then keeps in step with everything else by remembering to.
 
 What is in it is mostly what only you could know: whose data it is, who may
-change it, and what to say when the answer is no. The rest was worked out
-from that. Where your program goes against what it says, you have seen what
+change it, and what to say when the answer is no. What is not in it was
+worked out from that. Where your program goes against what it says, you have seen what
 happens: one reader's notes in everybody's cache, a form the server would
 refuse and a list left out of date did not compile.
 

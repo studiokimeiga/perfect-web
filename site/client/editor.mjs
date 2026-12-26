@@ -200,7 +200,6 @@ class Program {
   }
 
   lost(why) {
-    this.scroll = false;
     this.say("Not checked", "state");
     if (this.frame) {
       this.frame.classList.add("old");

@@ -1,8 +1,30 @@
 // pleris.dev's programs, in a reader's browser (ADR-0448): the compiler runs
 // in the page, under the site's own policy, and says there what it says at a
 // terminal. Without it, or before it, the page already says it all.
-import { test } from "@playwright/test";
+import { test as base } from "@playwright/test";
 import { expect } from "../assertion-expect.mjs";
+
+/** **A new tab, in the process the site will have.** Firefox gives a tab's
+ * first page a new process, and Playwright 1.58.0 listens there only from
+ * some time after it starts. A page as small as a lesson can be read by then:
+ * its frame is one the driver never heard of (`childFrames` of undefined), or
+ * its load is never told. So a tab opens a page with no frame first, again if
+ * that load is not told, and each test opens its own page once. */
+async function settled(page, browserName) {
+  for (let left = 3; browserName === "firefox"; left--) {
+    try {
+      await page.goto("/e/PW5106", { timeout: 4000 });
+      return page;
+    } catch (error) {
+      if (!left) throw error;
+    }
+  }
+  return page;
+}
+
+const test = base.extend({
+  page: async ({ page, browserName }, use) => use(await settled(page, browserName)),
+});
 
 const program = (page) => page.locator("[data-program]");
 const field = (page) => program(page).locator("textarea");
@@ -100,9 +122,9 @@ test("a reader's own edit is checked, and draws the page again", async ({ page }
   await expect.poll(() => program(page).locator("[data-code]").evaluate((el) => el.textContent)).toBe(await field(page).inputValue());
 });
 
-test("with no script, a lesson still has its program, its page and what the compiler says", async ({ browser }) => {
+test("with no script, a lesson still has its program, its page and what the compiler says", async ({ browser, browserName }) => {
   const context = await browser.newContext({ javaScriptEnabled: false });
-  const page = await context.newPage();
+  const page = await settled(await context.newPage(), browserName);
   await page.goto("/learn/whose-notes-they-are");
   await expect(program(page).locator("pre")).toContainText("owned by author");
   await expect(page.getByText("MyNotes is User<UserId> and declares a shared cache").first()).toBeVisible();

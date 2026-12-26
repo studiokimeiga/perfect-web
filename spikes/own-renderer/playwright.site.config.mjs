@@ -13,10 +13,6 @@ export default defineConfig({
   testDir: "./e2e-site",
   forbidOnly: true,
   fullyParallel: true,
-  // With seven at once, Playwright 1.58.0 itself failed to open a page in
-  // Firefox 5 times in 112 (`childFrames` of undefined, in its driver). With
-  // three it did not in 84.
-  workers: 3,
   reporter: [["list"]],
   use: { baseURL: `http://127.0.0.1:${PORT}`, trace: process.env.CI ? "retain-on-failure" : "off" },
   projects: ENGINES.map((name) => ({ name, use: { ...devices[device[name]] } })),
