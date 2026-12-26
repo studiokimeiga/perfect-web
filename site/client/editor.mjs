@@ -51,6 +51,42 @@ function words(text) {
 
 const lineOf = (source, at) => source.slice(0, at).split("\n").length - 1;
 
+/** How many lines `a` and `b` begin with alike. */
+function alike(a, b) {
+  let n = 0;
+  while (n < a.length && a[n] === b[n]) n++;
+  return n;
+}
+
+/** Enter alone, and not as part of a word being composed. */
+const newLine = (e) => e.key === "Enter" && !(e.isComposing || e.metaKey || e.ctrlKey);
+
+/** Where a finding is, and what it points to. */
+const marksOf = (f) => [
+  { start: f.start, end: Math.max(f.end, f.start + 1), kind: f.error ? "bad" : "warn" },
+  ...f.related.map((r) => ({ start: r.start, end: r.end, kind: "see" })),
+];
+
+/** The field a program is changed in, over the text that shows it. */
+function fieldOf(root, note) {
+  return make("textarea", {
+    "aria-label": root.dataset.program,
+    "aria-describedby": note.id,
+    autocapitalize: "off",
+    autocomplete: "off",
+    autocorrect: "off",
+    spellcheck: "false",
+    wrap: "off",
+    rows: "1",
+  });
+}
+
+/** The page's own repair of its program, where it offers one. */
+function repairOf(root, source) {
+  const fix = root.querySelector("[data-fix]");
+  return fix && edited(source, fix.dataset.edit);
+}
+
 class Program {
   constructor(root) {
     this.root = root;
@@ -59,26 +95,13 @@ class Program {
     this.state = root.querySelector("[data-state]");
     this.back = root.querySelector("[data-back]");
     this.frame = root.querySelector("iframe");
-    this.first = { source: this.code.textContent, html: this.code.innerHTML, note: [...this.note.childNodes], noteClass: this.note.className };
-    this.first.state = [this.state.textContent, this.state.className];
-    this.first.page = this.frame?.srcdoc;
-    this.caption = this.frame?.parentElement.querySelector("figcaption");
-    this.first.caption = this.caption?.textContent;
-    this.shown = root.dataset.shown ? JSON.parse(root.dataset.shown) : null;
-    // The page's own repair, and what it says of that program and no other.
-    const fix = root.querySelector("[data-fix]");
-    this.repaired = fix && edited(this.first.source, fix.dataset.edit);
+    this.caption = root.querySelector("figcaption");
+    this.first = this.given();
+    // What the page says of its repair, it says of no other program.
+    this.repaired = repairOf(root, this.first.source);
+    this.shown = JSON.parse(root.dataset.shown ?? "null");
     this.turn = 0;
-    this.field = make("textarea", {
-      "aria-label": root.dataset.program,
-      "aria-describedby": this.note.id,
-      autocapitalize: "off",
-      autocomplete: "off",
-      autocorrect: "off",
-      spellcheck: "false",
-      wrap: "off",
-      rows: "1",
-    });
+    this.field = fieldOf(root, this.note);
     this.field.value = this.first.source;
     this.code.parentElement.after(this.field);
     this.code.parentElement.setAttribute("aria-hidden", "true");
@@ -91,13 +114,24 @@ class Program {
     this.field.addEventListener("keydown", (e) => this.indent(e));
     this.back.addEventListener("click", () => this.restore());
     root.classList.add("live");
-    // What only a page that can answer says, in the program's note or beside it.
-    for (const el of document.querySelectorAll("[data-live]")) el.hidden = false;
+  }
+
+  /** The program and all that is said of it, as the page gave them. */
+  given() {
+    return {
+      source: this.code.textContent,
+      html: this.code.innerHTML,
+      note: [...this.note.childNodes],
+      noteClass: this.note.className,
+      state: [this.state.textContent, this.state.className],
+      page: this.frame?.srcdoc,
+      caption: this.caption?.textContent,
+    };
   }
 
   /** A new line begins where the one before it did. */
   indent(event) {
-    if (event.key !== "Enter" || event.isComposing || event.metaKey || event.ctrlKey) return;
+    if (!newLine(event)) return;
     const before = this.field.value.slice(0, this.field.selectionStart);
     const lead = /[^\n]*$/.exec(before)[0].match(/^ */)[0];
     if (!lead) return;
@@ -187,10 +221,9 @@ class Program {
   /** The lines the reader has changed or put in. */
   touched(source) {
     const [now, first] = [source.split("\n"), this.first.source.split("\n")];
-    let top = 0;
-    while (top < now.length && now[top] === first[top]) top++;
-    let end = 0;
-    while (end < now.length - top && end < first.length - top && now.at(-1 - end) === first.at(-1 - end)) end++;
+    const top = alike(now, first);
+    // Counted in what the beginnings leave, so that no line is in both.
+    const end = alike(now.slice(top).reverse(), first.slice(top).reverse());
     return new Map(now.slice(top, now.length - end).map((_, i) => [top + i, "new"]));
   }
 
@@ -211,30 +244,31 @@ class Program {
   }
 
   answered(source, answer) {
-    const found = answer.findings;
-    const marks = found.flatMap((f) => [
-      { start: f.start, end: Math.max(f.end, f.start + 1), kind: f.error ? "bad" : "warn" },
-      ...f.related.map((r) => ({ start: r.start, end: r.end, kind: "see" })),
-    ]);
+    const { findings, ok } = answer;
     const touched = this.touched(source);
-    this.code.innerHTML = paint(source, { marks, lines: touched });
-    this.say(answer.ok ? "Compiles" : "Does not compile", answer.ok ? "state good" : "state bad");
-    const [first, ...rest] = found;
-    if (!first) {
-      this.note.className = "note good";
-      this.note.replaceChildren(make("p", { class: "says" }, ...words(source === this.repaired ? this.root.dataset.holds : "It compiles.")));
-      const [line] = touched.keys();
-      if (line === undefined) this.note.style.marginTop = "";
-      else this.level(line);
-    } else {
-      this.note.className = first.error ? "note bad" : "note";
-      this.note.replaceChildren(...this.finding(first), ...(rest.length ? [this.more(source, rest)] : []));
-      this.level(lineOf(source, first.start));
-    }
+    this.code.innerHTML = paint(source, { marks: findings.flatMap(marksOf), lines: touched });
+    this.say(...(ok ? ["Compiles", "state good"] : ["Does not compile", "state bad"]));
+    if (findings.length) this.found(source, findings);
+    else this.holds(source, [...touched.keys()]);
     this.draw(answer);
-    offerFixes(this, answer.ok);
+    offerFixes(this, ok);
     if (this.scroll) this.root.scrollIntoView({ block: "start" });
     this.scroll = false;
+  }
+
+  /** The note of a program nothing is said against, beside its first change. */
+  holds(source, [line]) {
+    this.note.className = "note good";
+    this.note.replaceChildren(make("p", { class: "says" }, ...words(source === this.repaired ? this.root.dataset.holds : "It compiles.")));
+    if (line === undefined) this.note.style.marginTop = "";
+    else this.level(line);
+  }
+
+  /** The note of the first finding, beside its line, and the others under it. */
+  found(source, [first, ...rest]) {
+    this.note.className = first.error ? "note bad" : "note";
+    this.note.replaceChildren(...this.finding(first), ...(rest.length ? [this.more(source, rest)] : []));
+    this.level(lineOf(source, first.start));
   }
 
   finding(f) {
@@ -257,12 +291,17 @@ class Program {
   /** The page, drawn again from the program as it is now. */
   draw(answer) {
     if (!this.frame) return;
-    const old = !answer.page;
-    this.frame.classList.toggle("old", old);
-    this.caption.textContent = !old ? this.first.caption : answer.ok ? "The page before your change. The new one compiles, but cannot be drawn here." : "The page before your change.";
-    if (old) return;
+    this.frame.classList.toggle("old", !answer.page);
+    this.caption.textContent = this.captionOf(answer);
+    if (!answer.page) return;
     const head = /^[\s\S]*?<\/style>/.exec(this.first.page)[0];
     this.frame.srcdoc = head + answer.page.html;
+  }
+
+  /** Whose page is shown: this program's, or the last that could be drawn. */
+  captionOf({ page, ok }) {
+    if (page) return this.first.caption;
+    return ok ? "The page before your change. The new one compiles, but cannot be drawn here." : "The page before your change.";
   }
 }
 
@@ -272,6 +311,9 @@ function offerFixes(program, ok = false) {
 }
 
 const programs = [...document.querySelectorAll("[data-program]")].map((root) => new Program(root));
+
+// What only a page that can answer says, in a program's note or beside it.
+for (const el of document.querySelectorAll("[data-live]")) el.hidden = false;
 
 for (const button of document.querySelectorAll("[data-edit]")) {
   const program = programs[0];

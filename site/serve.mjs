@@ -34,15 +34,20 @@ function fileAt(path) {
   return file ?? null;
 }
 
+/** The page that says an address has none. */
+const missing = (path) => join(DIST, path.startsWith("/e/") ? "e/404.html" : "404.html");
+
+const typeOf = (file) => TYPES[extname(file)] ?? "text/plain; charset=utf-8";
+
 /** Answers one request. */
 function answer(request, response) {
   const { pathname } = new URL(request.url, "http://localhost");
   const found = fileAt(pathname);
-  const file = found ?? join(DIST, pathname.startsWith("/e/") ? "e/404.html" : "404.html");
+  const file = found ?? missing(pathname);
   // HSTS would hold the reader's browser to https on this host.
   const { "Strict-Transport-Security": _, ...headers } = everywhere();
   const body = readFileSync(file);
-  response.writeHead(found ? 200 : 404, { ...headers, "Content-Type": TYPES[extname(file)] ?? "text/plain; charset=utf-8", "Cache-Control": "no-store" });
+  response.writeHead(found ? 200 : 404, { ...headers, "Content-Type": typeOf(file), "Cache-Control": "no-store" });
   response.end(body);
 }
 

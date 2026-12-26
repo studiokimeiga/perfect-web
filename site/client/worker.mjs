@@ -20,18 +20,25 @@ async function ready() {
   }
 }
 
-self.onmessage = async ({ data: { id, source, shown } }) => {
+/** What the compiler says of a program, or why it says nothing. */
+async function answerTo(source, shown) {
   try {
     if (!check) await ready();
   } catch {
-    self.postMessage({ id, failed: "load" });
-    return;
+    return { failed: "load" };
   }
   try {
-    self.postMessage({ id, answer: check(source, shown) });
+    return { answer: check(source, shown) };
   } catch {
     // An instance that stopped part way is not asked again.
     check = null;
-    self.postMessage({ id, failed: "stopped" });
+    return { failed: "stopped" };
   }
+}
+
+self.onmessage = async ({ origin, data: { id, source, shown } }) => {
+  // Only the page that started this thread can write to it, and a browser
+  // gives what it writes no origin, or the page's own.
+  if (origin && origin !== self.location.origin) return;
+  self.postMessage({ id, ...(await answerTo(source, shown)) });
 };

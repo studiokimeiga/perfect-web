@@ -64,11 +64,14 @@ const ABSOLUTE = /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i;
 function guideLink(url) {
   if (ABSOLUTE.test(url)) return url;
   const [path, hash] = url.split("#");
-  const anchor = hash ? `#${hash}` : "";
   const page = guidePageAt(path);
-  if (page?.name === "learn") return learnLink(LEARN, hash);
-  return page ? page.path + anchor : repositoryLink(path, anchor);
+  return page ? placeOn(page, hash) : repositoryLink(path, anchorOf(hash));
 }
+
+const anchorOf = (hash) => (hash ? `#${hash}` : "");
+
+/** A place on a page of the guide. A lesson has a page of its own. */
+const placeOn = (page, hash) => (page.name === "learn" ? learnLink(LEARN, hash) : page.path + anchorOf(hash));
 
 /** The page of the guide a relative link names, if it names one. */
 function guidePageAt(path) {

@@ -167,6 +167,7 @@ test("the whole site: every page and code, a script where it teaches and nowhere
   const { written, catalog } = await build(out);
   assertEveryPage(written, catalog);
   for (const [path, html] of written) assertPage(path, html, written, out);
+  for (const file of ["client/editor.mjs", "client/pleris.wasm"]) assert.ok(existsSync(join(out, file)), file);
   const headers = readFileSync(join(out, "_headers"), "utf8");
   // The whole policy: a script or a style from anywhere else, or written into
   // a page, is refused.
@@ -319,20 +320,28 @@ function assertEveryPage(written, catalog) {
 /** The pages a reader can change a program on. No other has a script. */
 const teaches = (path) => path === "/" || /^\/learn\/./.test(path);
 
-/** A page: the one script where it teaches, and none elsewhere; no style
- * attribute; the one hashed style, and in a lesson's drawn page the other;
- * a title; and no link to nowhere. */
-function assertPage(path, html, written, out) {
+/** The one script where a page teaches, and none elsewhere. */
+function assertScripts(path, html) {
   const scripts = html.match(/<script[^>]*>[^<]*/gi) ?? [];
   assert.deepEqual(scripts, teaches(path) ? ['<script type="module" src="/client/editor.mjs">'] : [], path);
-  if (scripts.length) assert.ok(existsSync(join(out, "client/editor.mjs")) && existsSync(join(out, "client/pleris.wasm")));
   assert.doesNotMatch(html, /\son[a-z]+="/i, `${path}: a handler the policy refuses`);
+}
+
+/** A page a program makes: its one hashed style, and a policy of its own. */
+function assertDrawn(path, html) {
   for (const [, drawn] of html.matchAll(/&lt;style&gt;([\s\S]*?)&lt;\/style&gt;/g)) {
     assert.equal(`sha256-${createHash("sha256").update(textOf(drawn)).digest("base64")}`, PAGE_STYLE_HASH, path);
   }
   for (const [, doc] of html.matchAll(/srcdoc="([^"]*)"/g)) {
     assert.ok(textOf(doc).startsWith(`<!doctype html><html lang="en"><meta http-equiv="Content-Security-Policy" content="${PAGE_POLICY}"><style>`), path);
   }
+}
+
+/** A page: its script, if it teaches; the page it draws, if it does; no style
+ * attribute, and the one hashed style; a title; and no link to nowhere. */
+function assertPage(path, html, written, out) {
+  assertScripts(path, html);
+  assertDrawn(path, html);
   assert.doesNotMatch(html, /\sstyle="/i, `${path}: a style attribute the policy refuses`);
   assert.match(html, /^<!doctype html>\n<html lang="en">/, path);
   assert.match(html, /<title>[^<]+<\/title>/, path);

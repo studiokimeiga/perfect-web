@@ -29,37 +29,40 @@ const SHOWN = new Map([
   ["the-whole-app", { about: "All of it, in one file.", height: 260, values: { notes: NOTES, ...SIGNED_IN, "#Notes.Home~ui~0": true, "#Notes.Home~ui~1": false } }],
 ]);
 
-const FENCE = /^```(.*)$/;
-
-/** `learn.md`, read: what comes before its first `##`, and each lesson, with
- * its programs, its edits and the output each is given. */
-export function lessonsOf(md) {
-  const parts = [{ lines: [] }];
+/** The lines of `md`, a `### ` a step up, and the title of each that is a
+ * `## ` heading. A line inside a fence is neither. */
+function headed(md) {
   let fenced = false;
-  for (const line of md.split("\n")) {
-    if (FENCE.test(line)) fenced = !fenced;
-    const heading = fenced ? null : /^## (.+)$/.exec(line);
-    if (heading) parts.push({ title: heading[1], slug: slugOf(heading[1]), lines: [] });
-    else parts.at(-1).lines.push(fenced ? line : line.replace(/^### /, "## "));
-  }
-  const [intro, ...lessons] = parts;
-  for (const l of lessons) Object.assign(l, { source: l.lines.join("\n"), blocks: blocksOf(l.lines) });
-  for (const l of lessons) l.program = l.blocks.find((b) => b.info.startsWith("pw")).text;
-  return { intro: intro.lines.join("\n"), lessons };
+  return md.split("\n").map((line) => {
+    if (line.startsWith("```")) fenced = !fenced;
+    return fenced ? { line } : { title: /^## (.+)$/.exec(line)?.[1], line: line.replace(/^### /, "## ") };
+  });
 }
 
-function blocksOf(lines) {
-  const blocks = [];
-  let open = null;
-  for (const line of lines) {
-    const fence = FENCE.exec(line);
-    if (open && fence) {
-      blocks.push({ info: open.info, text: open.lines.join("\n") });
-      open = null;
-    } else if (fence) open = { info: fence[1], lines: [] };
-    else open?.lines.push(line);
+/** `md` in parts, each after the first under its `## ` heading. */
+function partsOf(md) {
+  const parts = [{ lines: [] }];
+  for (const { title, line } of headed(md)) {
+    if (title) parts.push({ title, slug: slugOf(title), lines: [] });
+    else parts.at(-1).lines.push(line);
   }
-  return blocks;
+  return parts.map(({ lines, ...part }) => ({ ...part, source: lines.join("\n") }));
+}
+
+/** `learn.md`, read: what comes before its first `##`, and each lesson, with
+ * its program, and its blocks: programs, edits and the output each is given. */
+export function lessonsOf(md) {
+  const [intro, ...lessons] = partsOf(md);
+  for (const l of lessons) {
+    l.blocks = blocksOf(l.source);
+    l.program = l.blocks.find((b) => b.info.startsWith("pw")).text;
+  }
+  return { intro: intro.source, lessons };
+}
+
+/** The fenced blocks of `source`: each one's info string, and its text. */
+function blocksOf(source) {
+  return [...source.matchAll(/^```(.*)\n([\s\S]*?)\n```.*$/gm)].map(([, info, text]) => ({ info, text }));
 }
 
 /** The lines of `program` that are in neither order nor place in the earlier
@@ -71,19 +74,26 @@ export function newLines(program, earlier) {
   return new Map(lines.flatMap((l, i) => (kept.has(i) || !l.trim() ? [] : [[i, "new"]])));
 }
 
+/** How many lines `a` from its `i`th and `b` from its `j`th share, in order. */
+function shared(a, b) {
+  const most = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) most[i][j] = a[i] === b[j] ? most[i + 1][j + 1] + 1 : Math.max(most[i + 1][j], most[i][j + 1]);
+  }
+  return most;
+}
+
 /** The places in `b` of a longest run of lines `a` and `b` share, in order. */
 function common(a, b) {
-  const best = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
-  for (let i = a.length - 1; i >= 0; i--) {
-    for (let j = b.length - 1; j >= 0; j--) best[i][j] = a[i] === b[j] ? best[i + 1][j + 1] + 1 : Math.max(best[i + 1][j], best[i][j + 1]);
-  }
+  const most = shared(a, b);
   const kept = new Set();
-  for (let i = 0, j = 0; i < a.length && j < b.length; ) {
+  let [i, j] = [0, 0];
+  while (most[i][j] > 0) {
     if (a[i] === b[j]) {
       kept.add(j);
       i++;
       j++;
-    } else if (best[i + 1][j] >= best[i][j + 1]) i++;
+    } else if (most[i + 1][j] >= most[i][j + 1]) i++;
     else j++;
   }
   return kept;
@@ -116,9 +126,10 @@ export function noteOf(f) {
 /** **A program, open to change** (`client/editor.mjs`): the sheet it is on,
  * whether it compiles, and the note in its margin. */
 export function programFigure({ id, program, lines, marks, note, state, shown, holds, legend = "", label, page = "", attributes = "" }) {
+  const [verdict, says] = state.ok ? ["good", "Compiles"] : ["bad", "Does not compile"];
   return `<div class="program"${attributes} id="${id}" data-program="${escapeHtml(label)}"${holds ? ` data-holds="${escapeHtml(holds)}"` : ""}${shown ? ` data-shown="${escapeHtml(JSON.stringify(shown))}"` : ""}>
 <div class="sheet">
-<div class="bar"><span class="file">Notes.pw</span>${legend}<button type="button" class="quiet" data-back hidden>Put it back</button><span class="${state.ok ? "state good" : "state bad"}" data-state role="status">${state.ok ? "Compiles" : "Does not compile"}</span></div>
+<div class="bar"><span class="file">Notes.pw</span>${legend}<button type="button" class="quiet" data-back hidden>Put it back</button><span class="state ${verdict}" data-state role="status">${says}</span></div>
 <div class="scroll"><div class="stack"><pre tabindex="0"><code data-code>${paint(program, { lines, marks })}</code></pre></div></div>
 </div>
 <div class="margin">
@@ -177,14 +188,19 @@ export function learnPages({ md, link, check, rec, keep }) {
   return [indexPage(intro, lessons, link), ...pages];
 }
 
-/** Whether a page's program compiles, and its page drawn: both or neither
- * is written. */
-function lessonProgram(lesson, i, { lessons, check }) {
+/** A lesson's program, asked of the compiler: what its page shows, and that
+ * page, drawn. One that does not compile, or cannot be drawn, stops the build. */
+function drawnLesson(lesson, check) {
   const shown = SHOWN.get(lesson.slug);
   if (!shown) throw new Error(`learn.md's "${lesson.title}": say what its page shows (site/learn.mjs, SHOWN)`);
   const said = check(lesson.program, shown.values);
   if (!said.ok) throw new Error(`learn.md's "${lesson.title}" does not compile:\n${said.printed}`);
   if (!said.page) throw new Error(`learn.md's "${lesson.title}": its page needs a value SHOWN does not give`);
+  return { shown, page: said.page };
+}
+
+function lessonProgram(lesson, i, { lessons, check }) {
+  const { shown, page } = drawnLesson(lesson, check);
   const lines = newLines(lesson.program, lessons.slice(0, i).map((l) => l.program));
   return programFigure({
     id: "program",
@@ -195,7 +211,7 @@ function lessonProgram(lesson, i, { lessons, check }) {
     note: { kind: "note", html: `<p data-live hidden>Change anything. The compiler runs in this page and answers here.</p>` },
     legend: lines.size ? `<span class="legend">New in this step</span>` : "",
     shown: shown.values,
-    page: pageFrame(said.page.html, shown.height, `The page this program makes: ${lesson.title}`),
+    page: pageFrame(page.html, shown.height, `The page this program makes: ${lesson.title}`),
   });
 }
 
