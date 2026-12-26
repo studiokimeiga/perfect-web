@@ -1,8 +1,11 @@
 // The site's build, held: the Markdown the guide writes, read as GitHub reads
-// it; Pleris coloured without a change to its text; and the whole site, with
-// no script, no style the policy did not hash, and no link to nowhere.
+// it; Pleris coloured without a change to its text; each mistake of the
+// lessons, refused in a browser's compiler as `pw check` refuses it; and the
+// whole site, with a script on the pages that teach and no other, no style
+// the policy did not hash, and no link to nowhere. What a reader's browser
+// does with the lessons is held by `spikes/own-renderer/e2e-site`.
 //
-//   node --test site/build.test.mjs
+//   just site-compiler && node --test site/build.test.mjs
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -10,8 +13,13 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { SPEED, STYLE_HASH, build, checked, measured, speed, standing, summaryOf } from "./build.mjs";
-import { escapeHtml, highlightPw, inline, renderMarkdown } from "./markdown.mjs";
+import { PAGE_STYLE_HASH, SPEED, STYLE_HASH, build, checked, compiler, measured, speed, standing, summaryOf } from "./build.mjs";
+import { captionOf, keptCaption } from "./client/caption.mjs";
+import { edited } from "./client/edit.mjs";
+import { escapeHtml, highlightPw, paint } from "./client/highlight.mjs";
+import { HERO, museum, winAndLoss } from "./home.mjs";
+import { PAGE_POLICY, learnLink, lessonsOf, newLines, pageFrame } from "./learn.mjs";
+import { inline, renderMarkdown } from "./markdown.mjs";
 
 /** The head-to-head's record, as the site reads it. The tests of what the
  * pages show from it take it as the build does (`checked`), with links of
@@ -80,18 +88,87 @@ test("a fenced block is given its text, its info and the heading it falls under"
 test("Pleris is coloured with spans alone: the text is the program", () => {
   const src = 'module a\n\nfn f(x: Int) -> String !{} {\n    // c\n    "s" <p>{x}</p> {#each xs as x (x)}\n}';
   const html = highlightPw(src);
-  const text = html
+  assert.equal(textOf(html), src);
+  assert.match(html, /<span class="k">module<\/span>/);
+  assert.match(html, /<span class="t">Int<\/span>/);
+  assert.match(html, /<span class="c">\/\/ c<\/span>/);
+  assert.match(html, /<span class="tag">&lt;p<\/span>/);
+});
+
+/** The text of a program, coloured. */
+function textOf(html) {
+  return html
     .replace(/<\/?span[^>]*>/g, "")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
     .replace(/&amp;/g, "&");
-  assert.equal(text, src);
-  assert.match(html, /<span class="k">module<\/span>/);
-  assert.match(html, /<span class="t">Int<\/span>/);
-  assert.match(html, /<span class="c">\/\/ c<\/span>/);
-  assert.match(html, /<span class="tag">&lt;p<\/span>/);
+}
+
+test("a word of the language is no such word as an attribute's name, or in a tag's text", () => {
+  assert.equal(highlightPw('<button type="submit">'), '<span class="tag">&lt;button</span> type=<span class="s">&quot;submit&quot;</span>&gt;');
+  assert.doesNotMatch(highlightPw("<p>A place to keep notes.</p>"), /class="k"/);
+  assert.match(highlightPw("fn f(a: List<Int>) -> Int { match a"), /<span class="k">match<\/span>/);
+});
+
+test("a program painted a line at a time is the program, its marks on the first of their lines", () => {
+  const src = "table Notes\n    row Note\n\n    key text\n";
+  const at = src.indexOf("Note\n");
+  const html = paint(src, { marks: [{ start: at, end: src.length, kind: "bad" }], lines: new Map([[3, "new"]]) });
+  assert.equal(textOf(html), src);
+  // Its last line, which is empty, has a place too: the caret can be there.
+  assert.equal(html.match(/<span class="ln/g).length, 5);
+  assert.match(html, /<span class="ln">    <span class="k">row<\/span> <span class="t bad">Note<\/span>\n<\/span>/);
+  assert.match(html, /<span class="ln new">    <span class="k">key<\/span> text\n<\/span>/);
+});
+
+test("an edit is made where its lines are, once, and refused where they are twice or not at all", () => {
+  assert.equal(edited("a\nb\nc\nb", " a\n-b\n+B\n c"), "a\nB\nc\nb");
+  assert.throws(() => edited("a\nb\nc\nb", "-b"), /in the program 2 times/);
+  assert.throws(() => edited("a\nb", "-d"), /in the program 0 times/);
+});
+
+test("a link to the lessons lands on the lesson, or on its heading, and to none stops the build", () => {
+  const md = "# Learn\n\n## A page\n\n### Break it\n\n```pw\nmodule A\n```\n\n## The next\n\n```pw\n### module B\n```\n\n```text\n```\n";
+  assert.equal(learnLink(md), "/learn/");
+  assert.equal(learnLink(md, "the-next"), "/learn/the-next");
+  assert.equal(learnLink(md, "break-it"), "/learn/a-page#break-it");
+  assert.throws(() => learnLink(md, "module-b"), /has no heading #module-b/);
+  // What is read of each: a line in a fence is no heading, and a fence may be empty.
+  assert.deepEqual(
+    lessonsOf(md).lessons.map((l) => [l.slug, l.blocks]),
+    [
+      ["a-page", [{ info: "pw", text: "module A" }]],
+      ["the-next", [{ info: "pw", text: "### module B" }, { info: "text", text: "" }]],
+    ],
+  );
+});
+
+test("a lesson's new lines are those the earlier program most like it does not have", () => {
+  const marked = (program, earlier) => [...newLines(program, earlier).keys()];
+  assert.deepEqual(marked("a\nb", []), []);
+  assert.deepEqual(marked("a\nx\n\nb\ny", ["a\nb", "z"]), [1, 4]);
+  assert.deepEqual(marked("p\nq\nr", ["p\nq", "a\nb\nc"]), [2]);
+});
+
+test("each of the lessons' mistakes is refused here as `pw check` refuses it: the same code, the same words", async () => {
+  const check = await compiler();
+  const { lessons } = lessonsOf(readFileSync(new URL("../docs/guide/learn.md", import.meta.url), "utf8"));
+  assert.equal(lessons.length, 10);
+  let mistakes = 0;
+  for (const lesson of lessons) {
+    assert.deepEqual(check(lesson.program), { ok: true, printed: "", findings: [] }, lesson.title);
+    lesson.blocks.forEach((block, i) => {
+      if (!block.info.startsWith("diff ")) return;
+      const said = check(edited(lesson.program, block.text));
+      assert.equal(said.findings.map((f) => f.code).join(","), block.info.replace("diff fails=", ""), lesson.title);
+      assert.equal(lesson.blocks[i + 1].info, "text pw-check", lesson.title);
+      assert.equal(said.printed.trimEnd(), lesson.blocks[i + 1].text, lesson.title);
+      mistakes += 1;
+    });
+  }
+  assert.ok(mistakes >= 12, `${mistakes} mistakes`);
 });
 
 test("a page's description is its first paragraph's text, each entity read once", () => {
@@ -101,26 +178,47 @@ test("a page's description is its first paragraph's text, each entity read once"
   assert.equal(summaryOf("<h1>T</h1>", "the title"), "the title");
 });
 
-test("the whole site: every page and code, no script, one hashed style, no link to nowhere", (t) => {
+test("the whole site: every page and code, a script where it teaches and nowhere else, hashed styles, no link to nowhere", async (t) => {
   const out = mkdtempSync(join(tmpdir(), "pleris-site-"));
   t.after(() => rmSync(out, { recursive: true, force: true }));
-  const { written, catalog } = build(out);
+  const { written, catalog } = await build(out);
   assertEveryPage(written, catalog);
   for (const [path, html] of written) assertPage(path, html, written, out);
+  for (const file of ["client/editor.mjs", "client/pleris.wasm"]) assert.ok(existsSync(join(out, file)), file);
   const headers = readFileSync(join(out, "_headers"), "utf8");
-  assert.ok(headers.includes(`style-src '${STYLE_HASH}'`), headers);
+  // The whole policy: a script or a style from anywhere else, or written into
+  // a page, is refused.
+  assert.ok(
+    headers.includes(
+      `Content-Security-Policy: default-src 'none'; style-src '${STYLE_HASH}' '${PAGE_STYLE_HASH}'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\n`,
+    ),
+    headers,
+  );
   assertForAgents(out);
-  // The home page shows each mistake as the compiler refuses it, in the
-  // words the guide's test holds it to, with the help that repairs it.
+  // The home page opens on a program the compiler refuses, says so in the
+  // compiler's words, and offers the edit that repairs it.
   const homePage = written.get("/");
-  for (const code of ["PW5001", "PW5003", "PW5309"]) {
-    assert.match(homePage, new RegExp(`error: \\[${code}\\]`), code);
-  }
-  assert.equal((homePage.match(/= help: /g) ?? []).length, 3, "one help line a refusal");
-  // The hero states where Pleris stands over the whole record, and the
-  // record's every row is on /measured (the tests below hold both to it).
+  assert.match(homePage, /Does not compile<\/span>/);
+  assert.match(homePage, /<code>MyNotes<\/code> is User&lt;UserId&gt; and declares a shared cache/);
+  assert.ok(homePage.includes(`href="/e/${HERO.code}"`));
+  assert.ok(homePage.includes(`data-edit="${escapeHtml(HERO.repair)}"`));
+  // The note stands beside the line it is about: the stylesheet has that
+  // line's place.
+  const [, at] = /class="note bad (at-\d+)"/.exec(homePage);
+  assert.ok(homePage.includes(`.${at} { margin-top:`), `the stylesheet places no note at ${at}`);
+  // It states where Pleris stands over the whole record, and the record's
+  // every row has a page (the tests below hold both to it).
   assert.ok(homePage.includes(standing(shown())), "the home page states no standing, or another");
-  assert.ok(written.get("/measured").includes("<h1>Every row measured</h1>"));
+  assert.ok(written.get("/measured").includes(standing(shown())));
+  assert.ok(written.get("/measured/every-row").includes("<h1>Every row measured</h1>"));
+  // A lesson shows its program, the page it makes, and each mistake in the
+  // compiler's words; and a mistake is on its code's page too.
+  const lesson = written.get("/learn/something-you-can-add-to");
+  assert.equal(lesson.match(/data-edit="/g).length, 3);
+  assert.ok(lesson.includes("does not invalidate <code>AllNotes</code>, which reads it"));
+  assert.ok(lesson.includes("&lt;li&gt;Buy milk&lt;/li&gt;"));
+  assert.match(written.get("/e/PW5106"), /<a href="\/learn\/something-you-can-add-to#forget-what-it-changes">/);
+  assert.match(written.get("/learn/at-once"), /In Pleris it is 1 line added, in one file\./);
   // A code's page shows the guide's example the compiler refuses with it.
   assert.match(written.get("/e/PW5001"), /Refused: <a href="\/e\/PW5001">PW5001<\/a>/);
 });
@@ -131,14 +229,178 @@ test("the whole site: every page and code, no script, one hashed style, no link 
 // themselves: a page that shows a row otherwise than the instrument judged
 // it fails them. None builds the whole site.
 
+/** What the compiler says of a lesson's program with each `[what, by]` of
+ * `edits` made in it, where the lesson's own server has `given`. */
+function changed(check, slug, edits, given) {
+  const md = readFileSync(new URL("../docs/guide/learn.md", import.meta.url), "utf8");
+  const { program } = lessonsOf(md).lessons.find((l) => l.slug === slug);
+  const source = edits.reduce((p, [what, by]) => {
+    assert.equal(p.split(what).length, 2, what);
+    return p.replace(what, () => by);
+  }, program);
+  const said = check(source, { program, given });
+  assert.equal(said.printed, "");
+  return said;
+}
+
+const FIRST = 'draft: String = ""';
+const COUNT = "{String.length(draft)}";
+const ROWS = [{ text: "Buy milk" }, { text: "Ring the plumber" }];
+const SIGNED_IN = { "SignedIn~holds": true };
+
+test("a program that is changed is drawn as it then is: its first values, and what its page works out of them", async () => {
+  const check = await compiler();
+  const milk = [FIRST, 'draft: String = "Buy milk"'];
+  const count = (by, ...more) => ["something-that-changes", [milk, [COUNT, by], ...more], {}];
+  const cases = [
+    ["something-that-changes", [], {}, 'value=""></label> <p>0 of 80'],
+    ["something-that-changes", [milk], {}, 'value="Buy milk"></label> <p>8 of 80'],
+    // The expression is the reader's, and so is what it answers.
+    [...count("{String.length(draft) + 1}"), "<p>9 of 80"],
+    [...count("{String.length(draft) - 9007199254741001}"), "<p>-9007199254740993 of 80"],
+    [...count("{String.to_upper(draft)}"), "<p>BUY MILK of 80"],
+    ["something-that-changes", [[FIRST, 'draft: String = "Été 😀"']], {}, 'value="Été 😀"></label> <p>5 of 80'],
+    ["something-that-changes", [[FIRST, 'draft: String = "\uFEFFa"'], [COUNT, "{String.to_upper(draft)}"]], {}, "<p>\uFEFFA of 80"],
+    ["something-that-changes", [["<button ", "<button disabled={String.length(draft) == 0} "]], {}, '<button data-pw="1" disabled type'],
+    // Of several values, each in its place: a number and a text, and a note's
+    // author and its text.
+    [...count("{most - String.length(draft)}", ["    view {", "    signal most: Int = 80\n\n    view {"]), "<p>72 of 80"],
+    [
+      "whose-notes-they-are",
+      [["module Notes", "module Notes\n\nimport String"], ["{note.text}", "{String.length(note.text)}"]],
+      { notes: ROWS.map((r) => ({ author: "me", ...r })), ...SIGNED_IN },
+      "<li>8</li> <li>16</li>",
+    ],
+    // What only a server has is given, and nothing the program decides is.
+    ["something-that-changes", [], { draft: "Buy milk", "#Notes.Home~ui~2": 8 }, 'value=""></label> <p>0 of 80'],
+    ["who-may-add", [], { notes: ROWS, "SignedIn~holds": true }, '<form data-pw="0">'],
+    ["who-may-add", [], { notes: ROWS, "SignedIn~holds": false }, '<form data-pw="0" hidden>'],
+  ];
+  for (const [slug, edits, given, drawn] of cases) {
+    const { page } = changed(check, slug, edits, given);
+    assert.ok(page?.html.replace(/[ \n]+/g, " ").includes(drawn), `${drawn}\n${page?.html}`);
+  }
+});
+
+test("a function that takes more than its server would allow draws no page, and the next one is drawn", async () => {
+  const check = await compiler();
+  const home = (fn) => ["page Home", `${fn}\n\npage Home`];
+  const uses = (name) => ["module Notes", `module Notes\n\nimport ${name}`];
+  const fib = home("fn fib(n: Int) -> Int {\n    if n < 2 { n } else { fib(n - 1) + fib(n - 2) }\n}");
+  const sum = (n) => [COUNT, `{List.fold(List.range(String.length(draft), ${n}), 0, (a, x) => a + x)}`];
+  const grow = home('fn grow(s: String, n: Int) -> String {\n    if n == 0 { s } else { grow(String.join([s, s], ""), n - 1) }\n}');
+  const cases = [
+    // Fuel: the larger of each ends too, in a second or so, where nothing
+    // counts what it does, so that this fails and does not hang.
+    [[fib, [COUNT, "{fib(String.length(draft) + 15)}"]], "<p>610 of 80"],
+    [[fib, [COUNT, "{fib(String.length(draft) + 34)}"]]],
+    [[uses("List"), sum(1000)], "<p>499500 of 80"],
+    [[uses("List"), sum(1000000)]],
+    // Memory, which twenty-three doublings fill in few steps.
+    [[grow, [COUNT, '{String.length(grow("a", String.length(draft) + 12))}']], "<p>4096 of 80"],
+    [[grow, [COUNT, '{String.length(grow("a", String.length(draft) + 23))}']]],
+    [[home("fn on(n: Int) -> Int {\n    on(n + 1) + 1\n}"), [COUNT, "{on(String.length(draft))}"]]],
+  ];
+  for (const [edits, drawn] of cases) {
+    const said = changed(check, "something-that-changes", edits, {});
+    const by = edits.at(-1)[1];
+    assert.equal(said.ok, true);
+    assert.equal(said.needs, undefined, by);
+    if (drawn) assert.ok(said.page?.html.replace(/[ \n]+/g, " ").includes(drawn), `${by}\n${said.page?.html}`);
+    else assert.equal(said.page, undefined, by);
+  }
+});
+
+test("a query's answer is of the query as the lesson has it: changed, its page needs a server, and says so", async () => {
+  const check = await compiler();
+  const stays = (...edits) => ["something-that-stays", edits, { notes: ROWS }, "notes"];
+  const cases = [
+    // Asked with another word, of a server that has the same two notes.
+    ["a-question-that-changes", [['term: String = ""', 'term: String = "milk"']], { found: ROWS }, "found"],
+    stays(["Notes.all()", "[]"]),
+    stays(["module Notes", "module Notes\n\nimport List"], ["Notes.all()", "List.take(Notes.all(), 1)"]),
+    stays(["bounded 100", "bounded 1"]),
+    stays(["{ text: String }", "{ text: Int }"]),
+    stays(["type Note", "opaque type Short = String\n    where String.length(value) <= 5\n\ntype Note"], ["{ text: String }", "{ text: Short }"], ["module Notes", "module Notes\n\nimport String"]),
+    ["something-that-stays", [], {}, "notes"],
+    // A query the page asks and shows nothing of: a server asks it too, and
+    // sends no page where it fails, as this one does by dividing by nothing.
+    [
+      "something-that-stays",
+      [
+        ["module Notes", "module Notes\n\nimport List"],
+        ["page Home", "query Few() -> Int {\n    10 / List.length(List.take(Notes.all(), 0))\n}\n\npage Home"],
+        ["let notes = query AllNotes()", "let notes = query AllNotes()\n    let few = query Few()"],
+      ],
+      { notes: ROWS },
+      "few",
+    ],
+    ["who-may-add", [], { notes: ROWS }, "SignedIn"],
+  ];
+  for (const [slug, edits, given, needs] of cases) {
+    const said = changed(check, slug, edits, given);
+    assert.equal(said.page, undefined, JSON.stringify(edits));
+    assert.equal(said.needs, needs);
+  }
+  assert.ok(changed(check, "something-that-stays", [["<h1>Notes</h1>", "<h1>Mine</h1>"]], { notes: ROWS }).page);
+});
+
+test("a drawn page's caption says what that page was given, and nothing it was not", async () => {
+  const check = await compiler();
+  const given = { notes: ROWS, ...SIGNED_IN };
+  const caption = (slug, ...edits) => captionOf(given, changed(check, slug, edits, given).page);
+  const whole = "The page it makes, as the server first sends it";
+  assert.equal(caption("something-that-changes"), `${whole}.`);
+  assert.equal(caption("something-that-stays"), `${whole}, where \`notes\` is “Buy milk” and “Ring the plumber”.`);
+  assert.equal(caption("who-may-add"), `${whole}, where \`notes\` is “Buy milk” and “Ring the plumber”, and \`SignedIn\` holds.`);
+  // The list is the program's own now, and nobody is asked who reads.
+  const own = [["let notes = query AllNotes()", 'signal notes: List<String> = ["Feed the cat"]'], ["as note (note.text)", "as note (note)"], ["{note.text}", "{note}"]];
+  assert.equal(caption("something-that-stays", ...own), `${whole}.`);
+  assert.equal(caption("who-may-add", ["requires      SignedIn", "requires      Anyone"], [" hidden={!SignedIn}", ""]), `${whole}, where \`notes\` is “Buy milk” and “Ring the plumber”.`);
+  const frame = pageFrame({ html: "<p>Hi</p>", given: ["notes"] }, 100, "A page", { notes: ["Milk & eggs"] });
+  const kept = "The page before your change.";
+  assert.equal(keptCaption({ ok: false }), kept);
+  assert.equal(keptCaption({ ok: true }), `${kept} The new program compiles, but its page cannot be drawn here.`);
+  assert.equal(keptCaption(changed(check, "something-that-stays", [["Notes.all()", "[]"]], given)), `${kept} The new program compiles, but its page needs \`notes\` from a server.`);
+  assert.ok(frame.includes(`<figcaption>${whole}, where <code>notes</code> is “Milk &amp; eggs”.</figcaption>`), frame);
+});
+
+test("a drawn page loads nothing but its one style: no address a program names is asked", () => {
+  const [, doc] = /srcdoc="([^"]*)"/.exec(pageFrame({ html: '<img src="/dear-diary">', given: [] }, 100, "A page", {}));
+  const [, policy] = /^<!doctype html><html lang="en"><meta http-equiv="Content-Security-Policy" content="([^"]*)"><style>/.exec(textOf(doc));
+  assert.equal(policy, `default-src 'none'; style-src '${PAGE_STYLE_HASH}'`);
+});
+
+test("the home page's win and its loss are the record's, and a row the record judges otherwise stops the build", () => {
+  const rec = shown();
+  const row = (app, start) => rec.rows.find((r) => r.app === app && r.what.startsWith(start));
+  const win = row("todomvc", "interactive, ms, median (chromium, cold, slow-4g)");
+  const loss = row("store", "source the developer writes: app lines plus");
+  const html = winAndLoss(rec);
+  for (const { shown: value } of win.values) assert.ok(html.includes(value), value);
+  for (const { shown: value } of loss.values) assert.ok(html.includes(Number(value).toLocaleString("en-US")), value);
+  win.verdict = "neither";
+  assert.throws(() => winAndLoss(rec), /calls this row a win, and the record a neither/);
+});
+
+test("the home page says of the museum's bugs what the record says: each shown in one framework, and none in Pleris", () => {
+  assert.equal(museum(shown()), "Five are reproduced so far, three in Next.js and two in SvelteKit, and Pleris stops all five.");
+  for (const [stack, value] of [["SvelteKit", ""], ["SvelteKit", "3/5"], ["Pleris", "1/5"]]) {
+    const rec = shown();
+    const row = rec.rows.find((r) => r.what.startsWith("the museum's bug classes"));
+    row.values.find((v) => v.label === stack).shown = value;
+    assert.throws(() => museum(rec), /museum/, `${stack}: ${value}`);
+  }
+});
+
 test("the standing the home page states is the whole record's: rows ahead, and rows behind", () => {
   assert.equal(
     standing(shown()),
-    `Of the ${RECORD.rows.length} rows its head-to-head measures, it is ahead in ${counted("win")} and behind in ${counted("loss")}: those ${counted("loss")} rows are the work.`,
+    `Of the ${RECORD.rows.length} rows Pleris’s head-to-head measures, it is ahead in ${counted("win")} and behind in ${counted("loss")}: those ${counted("loss")} rows are the work.`,
   );
 });
 
-test("the home page's tables are the record's rows, under the page's names, each marked as the instrument judged it", () => {
+test("/measured's tables are the record's rows, under the page's names, each marked as the instrument judged it", () => {
   const tables = tablesOf(speed(shown()));
   assert.equal(tables.length, SPEED.length);
   SPEED.forEach((t, i) => {
@@ -148,7 +410,7 @@ test("the home page's tables are the record's rows, under the page's names, each
   });
 });
 
-test("/measured shows every row of the record, in the instrument's words, each marked as it judged it", () => {
+test("/measured/every-row shows every row of the record, in the instrument's words, each marked as it judged it", () => {
   const tables = tablesOf(measured(shown()).body);
   const apps = SPEED.map((t) => t.app);
   assert.deepEqual([...new Set(RECORD.rows.map((r) => r.app))].sort(), [...apps].sort());
@@ -194,7 +456,11 @@ function assertTable(table, rows) {
 
 /** Each page of the guide, the site's own, and one for every code. */
 function assertEveryPage(written, catalog) {
-  const pages = ["/", "/404", "/measured", "/e/", "/e/404", "/guide/", "/guide/why", "/guide/tour", "/guide/tour-server"];
+  const steps = ["a-page", "something-that-changes", "something-that-stays", "something-you-can-add-to", "when-the-answer-is-no"];
+  for (const s of ["", ...steps, "who-may-add", "whose-notes-they-are", "at-once", "a-question-that-changes", "the-whole-app"]) {
+    assert.ok(written.has(`/learn/${s}`), `no page at /learn/${s}`);
+  }
+  const pages = ["/", "/404", "/measured", "/measured/every-row", "/e/", "/e/404", "/guide/", "/guide/why", "/guide/tour", "/guide/tour-server"];
   for (const p of [...pages, "/guide/tour-pages", "/guide/errors", "/guide/tutorial", "/guide/diagnostics"]) {
     assert.ok(written.has(p), `no page at ${p}`);
   }
@@ -204,10 +470,31 @@ function assertEveryPage(written, catalog) {
   }
 }
 
-/** A page: no script, no style attribute, the one hashed style, a title,
- * and no link to nowhere. */
+/** The pages a reader can change a program on. No other has a script. */
+const teaches = (path) => path === "/" || /^\/learn\/./.test(path);
+
+/** The one script where a page teaches, and none elsewhere. */
+function assertScripts(path, html) {
+  const scripts = html.match(/<script[^>]*>[^<]*/gi) ?? [];
+  assert.deepEqual(scripts, teaches(path) ? ['<script type="module" src="/client/editor.mjs">'] : [], path);
+  assert.doesNotMatch(html, /\son[a-z]+="/i, `${path}: a handler the policy refuses`);
+}
+
+/** A page a program makes: its one hashed style, and a policy of its own. */
+function assertDrawn(path, html) {
+  for (const [, drawn] of html.matchAll(/&lt;style&gt;([\s\S]*?)&lt;\/style&gt;/g)) {
+    assert.equal(`sha256-${createHash("sha256").update(textOf(drawn)).digest("base64")}`, PAGE_STYLE_HASH, path);
+  }
+  for (const [, doc] of html.matchAll(/srcdoc="([^"]*)"/g)) {
+    assert.ok(textOf(doc).startsWith(`<!doctype html><html lang="en"><meta http-equiv="Content-Security-Policy" content="${PAGE_POLICY}"><style>`), path);
+  }
+}
+
+/** A page: its script, if it teaches; the page it draws, if it does; no style
+ * attribute, and the one hashed style; a title; and no link to nowhere. */
 function assertPage(path, html, written, out) {
-  assert.doesNotMatch(html, /<script/i, path);
+  assertScripts(path, html);
+  assertDrawn(path, html);
   assert.doesNotMatch(html, /\sstyle="/i, `${path}: a style attribute the policy refuses`);
   assert.match(html, /^<!doctype html>\n<html lang="en">/, path);
   assert.match(html, /<title>[^<]+<\/title>/, path);

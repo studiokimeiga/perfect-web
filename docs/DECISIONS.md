@@ -3547,3 +3547,15 @@ speculates on.
 A list inside a block that a press renders again has what its rows read of their
 item through a member, as a list at the top of the page has. So has every list of
 the value, however deep: the page's module gives it as the server draws it.
+
+**2026-12-25 — pleris.dev teaches with the compiler.**
+
+[ADR-0452](DECISIONS/ADR-0452-pleris-dev-teaches-with-the-compiler.md):
+The home page is one program the compiler refuses and one word that repairs
+it; ten lessons build one app, each adding an idea and then breaking it. The
+checker runs in the reader's browser as WebAssembly, fetched at their first
+change, and the site's build asks the same module for the words on the page.
+- A lesson's mistake is an edit the guide's test applies to the lesson's own
+  program (amends ADR-0343).
+- `/measured` keeps the standing and the chosen tables; every row is at
+  `/measured/every-row` (amends ADR-0408).

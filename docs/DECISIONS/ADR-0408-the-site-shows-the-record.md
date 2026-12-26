@@ -2,7 +2,9 @@
 
 Status: accepted 2026-11-08, landed with train-15 under the owner's delegation
 of 2026-10-02, on the owner's request of 2026-11-07: "make sure the website
-can prove it". Milestone: E14.
+can prove it". Milestone: E14. Amended by ADR-0452 (2026-12-25): the tables
+are on `/measured`, and every row is at `/measured/every-row`; the home page
+shows one win and one loss.
 
 ## Context
 

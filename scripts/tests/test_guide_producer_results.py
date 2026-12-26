@@ -233,7 +233,7 @@ class GuideProducers(unittest.TestCase):
         module = load_guide()
         source = module.TEST.read_text()
         actual = set(re.findall(r"#\[test\]\s*fn (\w+)\(", source))
-        self.assertEqual(len(actual), 15)
+        self.assertEqual(len(actual), 16)
         self.assertEqual(module.CARGO_NAMES, actual)
 
     def test_browser_refuses_partial_stale_and_duplicate_receipts(self):

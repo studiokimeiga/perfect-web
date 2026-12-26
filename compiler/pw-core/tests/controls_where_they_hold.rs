@@ -263,3 +263,21 @@ fn the_plan_names_what_the_page_asks_and_a_host_computes_from_the_answer() {
     let plan = planned(PLAIN);
     assert!(plan.predicates.is_empty(), "{:?}", plan.predicates);
 }
+
+#[test]
+fn each_way_a_page_asks_names_the_predicate_by_itself() {
+    // Until 2026-12-25 an attribute a host computes from the answer named no
+    // predicate in the plan: the template reads the computed value, not the
+    // answer, and the test above asked all three ways on one page. A host
+    // given a plan that asks nothing had no answer to compute the attribute
+    // from, and the development server closed the connection.
+    for markup in [
+        format!("<form hidden={{!SignedIn}}>{POST}</form>"),
+        "<p class={if SignedIn { \"in\" } else { \"out\" }}>x</p>".to_string(),
+        "<p>{if SignedIn { \"in\" } else { \"out\" }}</p>".to_string(),
+        "<p>{SignedIn}</p>".to_string(),
+        "{#if SignedIn}<p>in</p>{/if}".to_string(),
+    ] {
+        assert_eq!(planned(&markup).predicates, ["SignedIn"], "{markup}");
+    }
+}
