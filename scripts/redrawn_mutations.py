@@ -104,12 +104,6 @@ MUTANTS = [
         "key: row.key, ",
     ),
     (
-        "focus is not put back in the field it was in",
-        RUNTIME,
-        "  if (focused.active.isConnected) return focused.active.focus();\n",
-        "",
-    ),
-    (
         "as many rows as the page does not hold are told apart by their places",
         RUNTIME,
         "    if (tokens.length !== items.length) {\n",

@@ -2812,7 +2812,7 @@ function focusedRow() {
     for (const row of state.rows) {
       if (row.detached) continue;
       if (rowNodes(part, row.token).some((n) => n === active || n.contains?.(active))) {
-        return { part, key: row.own && row.key, owner: active.closest("[data-pw]")?.dataset.pw, active };
+        return { part, key: row.own && row.key, owner: active.closest("[data-pw]")?.dataset.pw };
       }
     }
   }
@@ -2825,7 +2825,6 @@ function refocus(focused) {
   if (!focused) return;
   const active = document.activeElement;
   if (active && active !== document.body && active.isConnected) return;
-  if (focused.active.isConnected) return focused.active.focus();
   const row = shownLists.get(focused.part)?.rows.find((r) => r.key === focused.key && !r.detached);
   if (!row) {
     const loop = index.get(addressOf([], focused.part));

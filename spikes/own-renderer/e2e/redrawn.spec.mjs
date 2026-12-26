@@ -729,3 +729,29 @@ test("a page told late by what it asked for has the cart its rows are of", async
   expect(await names(page)).toEqual(["Cortado", "Cold Brew"]);
   expect(await mixedUp(page)).toEqual([]);
 });
+
+test("what is typed in a row goes on there, as other rows come and go", async ({ page }) => {
+  await redrawn(page, 0);
+  const answer = await eachHeld(page);
+  await page.locator(".add").nth(1).click();
+  await expect(page.locator("#lines > li")).toHaveCount(1);
+  const note = row(page, 0).locator(".note");
+  await note.focus();
+  await page.keyboard.type("no ");
+  await note.evaluate((it) => (window.typedIn = it));
+  const isTypedIn = () => page.evaluate(() => document.activeElement === window.typedIn);
+  const other = await otherTab(page);
+  // One before it and one after it, by the server's order.
+  for (const [at, n] of [[0, 2], [2, 3]]) {
+    await other.locator(".add").nth(at).click();
+    await reconciled(other, n - 1);
+    await expect(page.locator("#lines > li")).toHaveCount(n);
+    expect(await isTypedIn(), `row ${n} came`).toBe(true);
+  }
+  await page.keyboard.type("sugar");
+  await answer("by the server");
+  await reconciled(page, 1);
+  expect(await isTypedIn(), "answered").toBe(true);
+  await page.keyboard.type(", please");
+  await expect(page.locator("#lines > li", { hasText: "Cortado" }).locator(".note")).toHaveValue("no sugar, please");
+});
