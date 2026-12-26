@@ -127,7 +127,7 @@ fmt-check:
 
 # Local pre-publication contract. Slower than CI's rustfmt-only first gate,
 # but catches Clippy and mutation-anchor problems before any PR is opened.
-preflight: fmt-check lint case-check mutation-anchors corpus-categories
+preflight: fmt-check lint case-check mutation-anchors corpus-categories program-census
     @python3 -m compileall -q scripts research/failures/tools
 
 # Each corpus fixture names a category `corpus-check` lists. Two PRs added a
@@ -136,6 +136,11 @@ preflight: fmt-check lint case-check mutation-anchors corpus-categories
 # that checks the corpus. It runs in a second and builds one small binary.
 corpus-categories:
     cargo run --quiet -p corpus-check -- examples
+
+# Each source is in a program that `check-is-build` checks. A demo in a folder
+# of its own was in none (ADR-0443), which its recipe said two hours later.
+program-census:
+    python3 scripts/check_build_programs.py --covered
 
 lint:
     cargo clippy --workspace --all-targets -- -D warnings
