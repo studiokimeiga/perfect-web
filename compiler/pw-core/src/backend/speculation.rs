@@ -791,12 +791,15 @@ fn row_members(
     functions: &mut Vec<Function>,
     given: &mut Given,
 ) -> Result<(), Encoding<Speculation>> {
-    for (part, path, origin, at, inputs) in read_of_a_row(lowered, each) {
+    for (_, path, origin, at, inputs) in read_of_a_row(lowered, each) {
         let Some((_, rest)) = path.split_once('.') else {
             continue;
         };
-        let computed = inputs.is_some()
-            || crate::page_values::calls_a_member(cx.hirs, cx.ws, cx.sigs, typed, origin, at);
+        // One from several values the page's plan refuses, and says so.
+        let computed = match &inputs {
+            Some(inputs) => inputs.len() == 1,
+            None => crate::page_values::calls_a_member(cx.hirs, cx.ws, cx.sigs, typed, origin, at),
+        };
         if !computed || given.computed.iter().any(|(p, _)| p == rest) {
             continue;
         }
@@ -814,21 +817,11 @@ fn row_members(
         let export = format!("{page}#row{}", each.part);
         let element = lower::backend_type(cx, &element, &span);
         let compiled = match (element, inputs.as_deref(), at) {
-            // **A value computed from the row's item** (ADR-0228), whole: the
-            // function the compiler lifted, compiled here, as a host runs it
-            // for each row. From a field of the item, refused by name.
+            // **A value computed from the row's item** (ADR-0228), whole or
+            // a field of it: the function the compiler lifted, compiled here,
+            // as a host runs it for each row.
             (Lowering::Lowered(of), Some([(name, read)]), crate::template_ir::ReadAt::Expr(e)) => {
-                if *read != each.binding {
-                    return Err(Encoding::Unsupported {
-                        construct: "a speculated row's value computed from a field of its item",
-                        reason: format!(
-                            "part {part} of `{page}` computes a value from `{read}`, a field of a \
-                             row the page speculates on, and the browser computes one from the \
-                             row's item whole (ruling 0073-a)"
-                        ),
-                    });
-                }
-                lower::pure_expr(cx, unit, decl, e, &[(name.clone(), of)], &export, span)
+                lower::pure_expr_of(cx, unit, decl, e, (name, read), &of, &export, span)
             }
             (Lowering::Lowered(of), _, _) => {
                 lower::pure_read(cx, unit, decl, rest, &of, &export, span)

@@ -150,15 +150,8 @@ MUTANTS = [
         "cargo",
         SPECULATION,
         # Re-anchored by ADR-0449, whose rows are given one way.
-        "                lower::pure_expr(cx, unit, decl, e, &[(name.clone(), of)], &export, span)\n",
-        "                let _ = (name, of, e, &export, &span);\n                continue;\n",
-    ),
-    (
-        "a speculated row's value from a field of its item is built",
-        "cargo",
-        SPECULATION,
-        "            if *read != each.binding {\n",
-        "            if false && *read != each.binding {\n",
+        "                lower::pure_expr_of(cx, unit, decl, e, (name, read), &of, &export, span)\n",
+        "                let _ = (name, read, of, e, &export, &span);\n                continue;\n",
     ),
     (
         "a part computed from a speculated value is not computed again",

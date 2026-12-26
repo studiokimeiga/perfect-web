@@ -40,10 +40,22 @@ MUTANTS = [
         "        let whole = |r: &Region| r.binding == *name;\n",
     ),
     (
-        "a value computed from the item whole is not given",
+        "a value computed from the item is not given",
         SPECULATION,
-        "                lower::pure_expr(cx, unit, decl, e, &[(name.clone(), of)], &export, span)\n",
-        "                let _ = (name, of, e, &export, &span);\n                continue;\n",
+        "                lower::pure_expr_of(cx, unit, decl, e, (name, read), &of, &export, span)\n",
+        "                let _ = (name, read, of, e, &export, &span);\n                continue;\n",
+    ),
+    (
+        "a value from a field of the item is computed of the item",
+        LOWER,
+        "path.split('.').skip(1), &span)",
+        "path.split('.').skip(usize::MAX), &span)",
+    ),
+    (
+        "a value from several is looked for in the item",
+        SPECULATION,
+        "            Some(inputs) => inputs.len() == 1,\n",
+        "            Some(_) => true,\n",
     ),
     (
         "a member is given once for each read",
@@ -54,8 +66,8 @@ MUTANTS = [
     (
         "a member of what a member computes is the first alone",
         LOWER,
-        "            for name in path.split('.') {\n",
-        "            for name in path.split('.').take(1) {\n",
+        "f.read_along(it[0], path.split('.'), &span)",
+        "f.read_along(it[0], path.split('.').take(1), &span)",
     ),
     (
         "a loop inside a row is not looked at",

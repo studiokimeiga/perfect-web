@@ -917,15 +917,38 @@ pub fn pure_read(
         &input,
         export,
         span.clone(),
-        |f, _, it| {
-            let mut read = it[0];
-            for name in path.split('.') {
-                read = match f.read_of(read, name, span.clone()) {
-                    Lowering::Lowered(v) => v,
-                    other => return other,
-                };
-            }
-            Lowering::Lowered(read)
+        |f, _, it| f.read_along(it[0], path.split('.'), &span),
+    )
+}
+
+/// [`pure_expr`], of one name that is read of a row's item: `path` from the
+/// item's own name, `p.author`, or `p` for the item whole (ADR-0449).
+#[allow(clippy::too_many_arguments)]
+pub fn pure_expr_of(
+    cx: &Context<'_>,
+    unit: usize,
+    decl_id: crate::hir::DeclId,
+    root: ExprId,
+    (name, path): (&str, &str),
+    of: &Type,
+    export: &str,
+    span: Span,
+) -> Lowering<Function> {
+    let input = [(name.to_string(), of.clone())];
+    pure(
+        cx,
+        unit,
+        decl_id,
+        &input,
+        export,
+        span.clone(),
+        |f, body, it| {
+            let read = match f.read_along(it[0], path.split('.').skip(1), &span) {
+                Lowering::Lowered(v) => v,
+                other => return other,
+            };
+            f.locals.insert(name.to_string(), read);
+            f.expr(body, root, None)
         },
     )
 }
@@ -4902,6 +4925,24 @@ impl<'a> Lower<'a> {
             Lowering::Lowered(of) => self.read_of(of, name, span),
             other => other,
         }
+    }
+
+    /// What `names` read of the value `of`, each of what the one before it
+    /// read.
+    fn read_along<'n>(
+        &mut self,
+        of: ValueId,
+        names: impl Iterator<Item = &'n str>,
+        span: &Span,
+    ) -> Lowering<ValueId> {
+        let mut read = of;
+        for name in names {
+            read = match self.read_of(read, name, span.clone()) {
+                Lowering::Lowered(v) => v,
+                other => return other,
+            };
+        }
+        Lowering::Lowered(read)
     }
 
     /// What `.name` reads of the value `of`: a field, or a member function's

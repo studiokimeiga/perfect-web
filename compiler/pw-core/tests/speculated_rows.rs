@@ -97,6 +97,26 @@ fn cry(tag: String) -> String !{{}} {{
     "{{tag}}!"
 }}
 
+fn tagged(post: Post, tag: String) -> String !{{}} {{
+    "{{post.text}} {{tag}}"
+}}
+
+view Loud(t: String) !{{}} {{
+    <b>{{cry(t)}}</b>
+}}
+
+view Card(p: Post) !{{}} {{
+    <p>{{p.shout}}</p>
+}}
+
+view Cards(ps: List<Post>) !{{}} {{
+    <div>{{#each ps as p (p.id)}}<p>{{p.whisper}}</p>{{/each}}</div>
+}}
+
+view Whole(of: Post) !{{}} {{
+    <div>{{#each of.replies as p (p.id)}}<p>{{p.shout}}</p>{{/each}}</div>
+}}
+
 session page P() {{
     route     "/"
     placement origin
@@ -397,4 +417,114 @@ fn a_list_a_member_computes_of_a_row_is_given() {
     let source = module(&program(&top));
     let rows = given(&source, &thread())["rows"].clone();
     assert_eq!(rows[0]["firsts"], json!([post(3, "c", vec![])]), "{source}");
+}
+
+#[test]
+fn a_rows_value_computed_from_a_field_of_it_is_given() {
+    // The view is given the row's text, and computes from that.
+    let computed = |row: &Value| -> Vec<Value> {
+        let fields = row.as_object().into_iter().flatten();
+        fields
+            .filter(|(k, _)| k.starts_with('#'))
+            .map(|(_, v)| v.clone())
+            .collect()
+    };
+    let source = module(&program(&listed("<Loud t={r.text} />")));
+    let rows = given(&source, &thread())["region"]["replies"].clone();
+    assert_eq!(computed(&rows[0]), [json!("b!")], "{source}");
+    assert_eq!(computed(&rows[1]), [json!("d!")], "{source}");
+    // Of what a member computes of the row.
+    let source = module(&program(&listed("<Loud t={r.shout} />")));
+    let rows = given(&source, &thread())["region"]["replies"].clone();
+    assert_eq!(computed(&rows[0]), [json!("b!!")], "{source}");
+    // In a list inside a row, at the top of the page, which built before the
+    // module gave a list inside a row anything (found in review).
+    let nested = "{#each r.replies as x (x.id)}<Loud t={x.text} />{/each}";
+    let top = format!("{{#each post.replies as r (r.id)}}<p>{{r.text}}{nested}</p>{{/each}}");
+    let source = module(&program(&top));
+    let rows = given(&source, &thread())["rows"].clone();
+    assert_eq!(computed(&rows[0]["replies"][0]), [json!("c!")], "{source}");
+}
+
+/// Takes `key` out of each row of the list at `path` in `value`, `*` each item
+/// of a list on the way, and says how many rows had it.
+fn taken(value: &mut Value, path: &[&str], key: &str) -> usize {
+    let mut rows = |rest: &[&str], each: &dyn Fn(&mut Value, &[&str]) -> usize| {
+        let items = value.as_array_mut().into_iter().flatten();
+        items.map(|row| each(row, rest)).sum()
+    };
+    match path {
+        [] => rows(&[], &|row, _| {
+            usize::from(row.as_object_mut().is_some_and(|r| r.remove(key).is_some()))
+        }),
+        ["*", rest @ ..] => rows(rest, &|row, rest| taken(row, rest, key)),
+        [field, rest @ ..] => value.get_mut(*field).map_or(0, |v| taken(v, rest, key)),
+    }
+}
+
+/// **The module sets in the value what the page's plan has a host set**, in
+/// the same rows, by the same names, and nothing else: `rows_at` in the
+/// host's `main.rs` reads the same plan.
+#[test]
+fn the_module_gives_what_the_pages_plan_computes() {
+    let nested = "{#each r.replies as x (x.id)}<b>{x.shout}</b>{/each}";
+    for (markup, rows) in [
+        (listed("{r.shout}{r.aside.brief}"), 4),
+        (listed("{shout(r)}<Loud t={r.text} />"), 4),
+        (listed(nested), 1),
+        (listed(&format!("{{r.whisper}}{nested}")), 3),
+        (listed("<Card p={r} />"), 2),
+        // A block and a list in it, inside another block.
+        (
+            format!(
+                "{{#if post.text}}{}<i>{{post.text}}</i>{{/if}}",
+                listed("{r.shout}")
+            ),
+            2,
+        ),
+        (listed("<Cards ps={r.replies} />"), 1),
+        (
+            "{#if post.replies}<Cards ps={post.replies} />{/if}".into(),
+            2,
+        ),
+        ("{#if post.replies}<Whole of={post} />{/if}".into(), 2),
+        (
+            "{#if post.replies}{#each post.side.notes as n (n.id)}<i>{n.loud}</i>{/each}{/if}"
+                .into(),
+            1,
+        ),
+    ] {
+        let program = program(&markup);
+        let built = pw_core::build::build(&units(&program)).expect("it builds");
+        assert_eq!(built.refusals(), Vec::<String>::new(), "{markup}");
+        let page = built.pages.iter().find(|p| p.page == "m.P~ui");
+        let plan = page.expect("the page").plan.as_ref().expect("its plan");
+        let source = module(&program);
+        let mut value = given(&source, &thread())["region"].clone();
+        let mut set = 0;
+        for read in &plan.rows {
+            let path: Vec<&str> = read.collection.split('.').skip(1).collect();
+            let (_, key) = read.path.split_once('.').expect("of the row");
+            set += taken(&mut value, &path, key);
+        }
+        assert_eq!(value, thread(), "{markup}: {source}");
+        assert_eq!(set, rows, "{markup}: {:?}", plan.rows);
+    }
+}
+
+#[test]
+fn a_rows_value_from_the_row_and_another_is_refused_for_that_alone() {
+    let markup = "{#each post.replies as r (r.id)}<p>{tagged(r, post.text)}</p>{/each}";
+    let built = pw_core::build::build(&units(&program(markup))).expect("it is read");
+    let refusals = built.refusals();
+    assert!(
+        refusals
+            .first()
+            .is_some_and(|r| r.contains("computes a value from `r` and `post`")),
+        "{refusals:#?}"
+    );
+    assert!(
+        !refusals.iter().any(|r| r.contains("the checker should")),
+        "{refusals:#?}"
+    );
 }

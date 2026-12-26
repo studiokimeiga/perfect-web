@@ -36,12 +36,26 @@ empty. Found writing ADR-0448's demo.
    in its rows once. A list that a member computes of a row is that row's.
 3. **A list at the top of the page is drawn row by row**, as it was (ADR-0172), and
    each row is given what the lists inside it have too.
-4. **A page is given this only where it reads something computed.** Where its rows
+4. **A row's value computed from a field of its item is given too** (ADR-0228
+   left it for later): the module reads the field and computes from it, as the
+   host does. `<Loud t={x.text} />` in a list inside a row built before, and a
+   press that added such a row failed.
+5. **A page is given this only where it reads something computed.** Where its rows
    read fields alone, the module is what it was.
 
 What no host computes stays refused when the program is checked (PW6601): a
 member read of a row of a list that a member computes, or of one that an arm
-binds. Neither is new.
+binds. A value from a row and something beside it stays refused by the page's
+plan. None of these is new.
+
+## Limits
+
+- A member is looked up in the module of the view that reads it, each step of
+  the way. Where that module has another function of the same name for the same
+  type, the page is refused, though a host could compute it.
+- Two older faults, seen here and not mended (`docs/KNOWN_LIMITATIONS.md`): a view
+  given a member that nothing else in the row reads, and a list whose items are
+  no records.
 
 ## Why not
 
@@ -56,12 +70,15 @@ binds. Neither is new.
 ## Acceptance
 
 - `compiler/pw-core/tests/speculated_rows.rs` runs the module that is built, under
-  Node, and compares the value it gives with the one the server draws: text, an
+  Node, and compares the value it gives with the one written in the test: text, an
   attribute, a block and a computed value in a row; a member of what a member
   computes; two loops over one list; a list in a record; a value that is a list; a
   list inside a row, in a block and at the top of the page; a row read inside
-  another's loop; a loop named as the one around it; a list a member computes. A
-  row that reads fields is given nothing.
+  another's loop; a loop named as the one around it; a list a member computes; a
+  value from a field of the row. A row that reads fields is given nothing.
+- The same suite, by the page's own plan, which a host computes by: for ten
+  pages, some of whose views are given the value, a list or a row, the module sets
+  what the plan names, in the rows it names, and nothing else.
 - `e2e/redrawn.spec.mjs`, in three engines: a block's list shows what a press
   makes of each row before it is answered, and as the server has it after.
 - `scripts/speculated_rows_mutations.py`.
