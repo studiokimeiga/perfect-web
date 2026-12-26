@@ -98,6 +98,12 @@ MUTANTS = [
         "!isAdded && ",
     ),
     (
+        "focus is not given back after a batch",
+        RUNTIME,
+        "    reapplySpeculations().then(() => refocus(focused));\n",
+        "    reapplySpeculations();\n",
+    ),
+    (
         "focus goes back to a control by the key of a row a press added",
         RUNTIME,
         "key: row.own && row.key, ",

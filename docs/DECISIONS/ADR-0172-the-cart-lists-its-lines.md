@@ -173,7 +173,10 @@ Recorded by `just e14-cart-lines` in `docs/evidence/E14/cart-lines.txt`:
   - a value that includes a press is not shown with it again, before its
     answer comes;
   - focus on a line made before the answer stays on its control after.
-- `scripts/cart_lines_mutations.py`: 41 mutants.
+- `scripts/cart_lines_mutations.py`: 40 mutants. The one that does not give
+  focus back after a batch is in `redrawn_mutations.py` since ADR-0448: the
+  server's row is now read into the one a press added, so focus in that one is
+  never lost.
 
 **Found by its own test before it was committed:** the speculation module
 lowered the page's template without what its handlers capture, so a

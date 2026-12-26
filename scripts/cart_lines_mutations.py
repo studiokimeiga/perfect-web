@@ -23,8 +23,7 @@ Each mutant undoes one piece:
   not recorded; a command, or a drain, not waiting for its session's change
   in progress; the interactions a value includes not recorded;
 - the browser runtime: lists not shown as held before a batch; focus not
-  passed on from a row that goes, or not given back after a batch; a kept
-  row rendered again; a speculation the value includes shown again; an
+  passed on from a row that goes; a kept row rendered again; a speculation the value includes shown again; an
   attribute or a block not rendered again; a new row not inserted; the
   document's regions not served.
 
@@ -353,13 +352,6 @@ MUTANTS = [
         RUNTIME,
         "  const passOn = (row) => passing && passFocus(",
         "  const passOn = (row) => false && passFocus(",
-    ),
-    (
-        "focus is not given back after a batch",
-        "browser",
-        RUNTIME,
-        "  reapplySpeculations().then(() => refocus(focused));\n",
-        "  reapplySpeculations();\n",
     ),
     (
         "a kept row is rendered again",
