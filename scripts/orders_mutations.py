@@ -100,8 +100,8 @@ MUTANTS = [
         "the cart's value is sent with the store's change",
         SERVER,
         # Re-anchored by ADR-0448: or with a change that finds it changed.
-        "                let cart = now.cart.clone().filter(|cart| {\n                    speculated\n",
-        "                let cart = now.cart.clone().filter(|cart| {\n                    true\n",
+        "        (is_owed || is_news).then(|| StreamFrame::EntryValue {\n",
+        "        (is_owed || is_news || true).then(|| StreamFrame::EntryValue {\n",
     ),
 ]
 

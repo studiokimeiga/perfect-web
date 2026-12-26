@@ -49,8 +49,8 @@ MUTANTS = [
     (
         "a speculated value is sent to the store's documents alone",
         SERVER,
-        "                let cart = now.cart.clone().filter(|cart| {\n",
-        "                let cart = now.cart.clone().filter(|_| page == self.store_page()).filter(|cart| {\n",
+        "                if let Some(cart) = cart {\n",
+        "                if let Some(cart) = cart.filter(|_| page == self.store_page()) {\n",
     ),
     (
         "a list a page shows twice is patched in the first place alone",
@@ -59,10 +59,22 @@ MUTANTS = [
         "        out.extend(list_change_patches(schema, &[], each, changes));\n        break;\n",
     ),
     (
-        "a page told late is not sent the cart its rows are of",
+        "a change that finds another cart does not send it",
         SERVER,
-        ".is_some_and(|was| was.cart.as_ref() != Some(cart))\n",
-        ".is_some_and(|_| false)\n",
+        ".is_some_and(|was| was.cart.as_ref() != Some(&value));\n",
+        ".is_some_and(|_| false);\n",
+    ),
+    (
+        "a keyed read does not send the cart it finds",
+        SERVER,
+        "        for frame in speculated.into_iter().chain(cart) {\n",
+        "        let _ = cart;\n        for frame in speculated {\n",
+    ),
+    (
+        "a page told late is not told of a cart that is as it was",
+        SERVER,
+        "            // left it as it was: a press waits to hear of one (ADR-0448).\n            true,\n",
+        "            // left it as it was: a press waits to hear of one (ADR-0448).\n            false,\n",
     ),
     (
         "a page starts at the version its cart has after it is rendered",
@@ -79,6 +91,8 @@ TESTS = [
     "a_page_told_as_it_asks_is_sent_its_carts_value",
     "a_list_a_page_shows_twice_is_patched_in_both_places",
     "a_page_starts_with_the_cart_it_was_rendered_from",
+    "a_page_told_late_is_sent_a_cart_that_is_as_it_was",
+    "a_keyed_read_is_sent_with_the_cart_it_finds",
 ]
 
 # How long one command may run. Past the bound it is killed with everything

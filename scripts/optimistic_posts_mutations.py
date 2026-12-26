@@ -75,11 +75,12 @@ MUTANTS = [
     (
         "a longer read sends no value a page speculates on",
         SERVER,
-        # Re-anchored by ADR-0399: the push wakes the table.
-        "        for frame in speculated {\n            waiting.push(frame);\n        }\n"
+        # Re-anchored by ADR-0399: the push wakes the table. And by ADR-0448:
+        # the store's cart goes with them.
+        "        for frame in speculated.into_iter().chain(cart) {\n            waiting.push(frame);\n        }\n"
         "        // Its subscription, waiting on the table, is woken for them.\n"
         "        self.pending.wake();\n        Ok(KeyOutcome::Applied)\n",
-        "        let _ = speculated;\n"
+        "        let _ = (speculated, cart);\n"
         "        // Its subscription, waiting on the table, is woken for them.\n"
         "        self.pending.wake();\n        Ok(KeyOutcome::Applied)\n",
     ),

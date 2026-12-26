@@ -1074,10 +1074,8 @@ function render(module, binding) {
   }
 }
 
-/** **The press of `steps` that first shows what `has` finds** (ADR-0448), none
- * where the page holds it, and what it is `over`: the version the page holds,
- * and how many presses. A row a press added is that press's: a key may be made
- * of how many rows there are, and is then another's when one goes. */
+/** **The press of `steps` that first shows what `has` finds** (ADR-0448), if
+ * any, and what it is `over`: the version held, and how many presses. */
 const shownBy = (steps, has) => {
   const at = steps.findIndex(({ value }) => has(value));
   return { by: steps[at]?.by, over: `${steps[0].version}-${at}` };
@@ -2545,10 +2543,9 @@ function rowNodes(part, token) {
 /**
  * **Where focus goes when a row that has it goes** (ADR-0172): to the same
  * control in the row after it, else in the row before it, else to what
- * labels the region the list is in (WCAG 2.4.3). Until 2026-10-03 it went to
- * the document's body, and a keyboard user had to find the cart again. From a
- * field, and from a row that is only drawn anew (`isAgain`), it goes to that
- * label (ADR-0448): what is typed next is for no other row.
+ * labels the region the list is in (WCAG 2.4.3). From a field, or a row only
+ * drawn anew (`isAgain`), it goes to that label: what is typed next is for no
+ * other row (ADR-0448).
  */
 function passFocus(nodes, part, isAgain) {
   const active = document.activeElement;
@@ -2602,13 +2599,11 @@ function setRow(region, row, item, values) {
   }
 }
 
-/** Whether a row that a press added is the one that `by` shows as `item`
- * (ADR-0448): the same press's, and the same row of it, which is known where
- * the press is over what it was over or the row says what it said. */
+/** Whether a row that a press added is what `by` shows as `item` (ADR-0448):
+ * a key made of how many rows there are is another's once one goes. */
 const isTheSame = (row, item, { by, over }) => row.by === by && (row.over === over || renderer.same(row.shown, item));
 
-/** Each of a list's rows that `isKept` does not keep, taken away, its focus
- * passed on by `passOn`: the server's to be put back. */
+/** Each of a list's rows not kept, taken away: the server's to be put back. */
 function dropRows(region, state, isKept, passOn) {
   for (const row of state.rows.filter((r) => !r.detached && !isKept(r))) {
     row.detached = rowNodes(region.part, row.token);
@@ -2627,7 +2622,7 @@ function drawRow(region, row, item, values, after) {
   buildIndex();
 }
 
-/** A row taken away, put back after `after`, and showing `item`. */
+/** A row taken away, put back there. */
 function bringRow(region, row, item, values, after) {
   after.after(...row.detached);
   row.detached = null;
@@ -2635,7 +2630,7 @@ function bringRow(region, row, item, values, after) {
   showItem(region, row, item, values);
 }
 
-/** A row that is there after `after`, and showing `item`. */
+/** A row the document has, moved there. */
 function keepRow(region, row, item, values, after) {
   const nodes = rowNodes(region.part, row.token);
   if (nodes[0] && nodes[0] !== after.nextSibling) {
@@ -2651,8 +2646,7 @@ function showItem(region, row, item, values) {
 
 const placing = (row) => (row.token === undefined ? drawRow : row.detached ? bringRow : keepRow);
 
-/** Each of `rows` showing its item, the first after `after` and each after the
- * one before it. */
+/** Each of `rows` showing its item, in their order after `after`. */
 function orderRows(region, rows, after, values) {
   for (const [row, item] of rows) {
     placing(row)(region, row, item, values, after);
@@ -2696,11 +2690,9 @@ const ROW_NAMES = /(?<=<!--pw:[se])\d+@[\w-]+(?=-->)/g;
 
 const rowNames = (html) => html.match(ROW_NAMES) ?? [];
 
-/** The server's address of each row of block `part`, by the browser's: row by
- * row, what each renders of one value is the same but for them. Of another
- * value none is known, or what was typed for one would be shown under another.
- * With no word of the server's since, the block is the document's, and so is
- * the value its page holds. */
+/** The server's address of each row of block `part`, by the browser's: what
+ * each renders of one value is the same but for them. Of another value none is
+ * known. With no word of the server's since, the block is the document's. */
 function learnRows(part) {
   const html = shownBlocks.get(part);
   const ours = blockHeld(part);
@@ -2718,9 +2710,8 @@ function isShown(part, html) {
 }
 
 /** **Block `part` at the last of `steps`**, `made` its rendering of a value:
- * each row at the server's address, and one that a press added at that press's
- * and that of what it is over, so that no other is taken for it. An address the
- * browser makes has no three `_` in it (`tokenOf`). */
+ * each row at the server's address, and one a press added at that press's. An
+ * address the browser makes has no three `_` in it (`tokenOf`). */
 function blockAt(part, steps, made) {
   const shown = steps.map((step) => ({ ...step, value: made(step.value) }));
   const added = (name) => {
@@ -2730,8 +2721,8 @@ function blockAt(part, steps, made) {
   return shown.at(-1).value.replace(ROW_NAMES, (name) => blockRows.get(part).get(name) ?? added(name));
 }
 
-/** The rows of block `part` in the document, as comments of their addresses:
- * its own among them, where it is a view's instance. */
+/** The comments that open and close each row of block `part`, and the block
+ * itself where it is a view's instance. */
 function rowMarks(part) {
   const { start, end } = index.get(addressOf([], part));
   const marks = [];
@@ -2744,8 +2735,8 @@ function rowMarks(part) {
 /** The server's address of the row of block `part` that is at `name`. */
 const nameOfTheirs = (part, name) => blockRows.get(part).get(name.split("___")[0]) ?? name;
 
-/** **Block `part` made what the server says it is** (ADR-0448): a row the
- * browser added to it is the server's, by what its page holds from here. */
+/** **Block `part` made what the server says it is** (ADR-0448), and a row the
+ * browser added to it the server's. */
 function blockIs(part, html) {
   shownBlocks.set(part, html);
   // Before the page's first press, there is nothing to render it with.
@@ -2812,8 +2803,8 @@ function showRegions(module, binding, steps) {
 const FIELDS = "input,textarea,select,[contenteditable]";
 
 /** The row of a speculated list that has focus, and the control in it:
- * what focus goes back to once a batch has been applied (ADR-0172). Of a field,
- * and of a row a press added, that control and no other (ADR-0448). */
+ * what focus goes back to once a batch has been applied (ADR-0172). In a row a
+ * press added, whose key may pass to another, no other will do (ADR-0448). */
 function focusedRow() {
   const active = document.activeElement;
   if (!active || active === document.body) return null;
@@ -2821,7 +2812,7 @@ function focusedRow() {
     for (const row of state.rows) {
       if (row.detached) continue;
       if (rowNodes(part, row.token).some((n) => n === active || n.contains?.(active))) {
-        return { part, key: row.own && !active.matches(FIELDS) && row.key, owner: active.closest("[data-pw]")?.dataset.pw, active };
+        return { part, key: row.own && row.key, owner: active.closest("[data-pw]")?.dataset.pw, active };
       }
     }
   }
@@ -3076,11 +3067,8 @@ function streamPending(id) {
  * template's. Returns the parts it filled.
  *
  * A template is whole once the parser has put a node after it, the comment
- * the server writes after each one, or has read the whole document (ADR-0223).
- * Until 2026-10-05 one was applied as soon as it was seen, and a response that
- * arrived in parts gave the region the part of it parsed so far: the
- * recommendations showed one item of two, and the second was lost with the
- * template. The platform's own streaming applies one at its end tag. */
+ * the server writes after each one, or has read the whole document (ADR-0223):
+ * one that has arrived in part would give the region that part, and no more. */
 function applyStreamPatches() {
   const applied = new Set();
   for (const t of document.querySelectorAll("template[for]")) {
@@ -6197,9 +6185,8 @@ function setAttribute(el, name, value) {
 
 const ROW_START = /^<!--pw:s\d+@([\w-]+)-->/;
 
-/** **A row that a change takes away and puts in again is one row** (ADR-0448):
- * so it tells one whose markup has another shape. It stays where it is, and
- * what is put in is read beside it. */
+/** **A row that a change takes away and puts in again is one row** (ADR-0448),
+ * its markup of another shape: what is put in is read beside it. */
 function asOneRow(patches) {
   const removals = patches.filter(({ operation }) => operation.op === "remove_instance");
   const gone = new Map(removals.map(({ target, operation }) => [`${addressKey(target)} ${operation.instance}`, operation]));
@@ -6388,9 +6375,7 @@ const SUBSCRIPTION_PRIORITY = "low";
 /**
  * **A subscription that is refused has failed**, as one never answered has,
  * and is asked again after a pause. A proxy refuses it while the host behind
- * it starts again, which each deployment is. Until 2026-12-25 a refusal was
- * read as a stream that had ended well, and every open page asked again at
- * once, for as long as it lasted.
+ * it starts again, which each deployment is.
  */
 function heldOrRefused(response) {
   if (!response.ok) throw new Error(`the subscription was answered ${response.status}`);

@@ -517,7 +517,7 @@ test("a row keyed by how many there are is its press's, as the one before is ref
   await page.locator(".add").nth(2).click();
   await expect(page.locator("#lines > li")).toHaveCount(3);
   for (const list of ["#lines", "#packing", "#shelf"]) await typeEach(page, list);
-  await row(page, 2).locator(".note").focus();
+  await row(page, 2).locator(".more").focus();
   await answer("refused");
   await expect(page.locator("#lines > li")).toHaveCount(2);
   await expect(page.locator("#cart")).toBeFocused();

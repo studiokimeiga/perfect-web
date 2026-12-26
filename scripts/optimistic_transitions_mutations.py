@@ -59,8 +59,8 @@ MUTANTS = [
         SERVER,
         # Re-anchored by ADR-0161: a change reaches each document in turn.
         # And by the stream records' branch: each document in a loop of its own.
-        "                if let Some(value) = cart {\n                    waiting.push(StreamFrame::EntryValue {\n",
-        "                if let Some(value) = cart.filter(|_| false) {\n                    waiting.push(StreamFrame::EntryValue {\n",
+        "                if let Some(cart) = cart {\n",
+        "                if let Some(cart) = cart.filter(|_| false) {\n",
     ),
     (
         "a commit reports no newer version",
