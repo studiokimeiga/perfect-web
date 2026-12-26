@@ -33,6 +33,8 @@ LABEL='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SETTINGS=/etc/pleris/settings.env
 SECRETS=/etc/pleris/secrets.env
+# There while the program may still run under the name it had before.
+MOVED=/etc/pleris/.moved
 if [ -f "$SETTINGS" ]; then
   while read -r name; do
     DATABASES+=("$name")
@@ -56,15 +58,15 @@ install -d -m 0700 /etc/pleris/tls
 
 echo "== what it is told"
 ORIGIN="PW_ORIGIN=https://$DOMAIN"
-MOVED=
 if [ ! -s "$SETTINGS" ]; then
   # The port is the proxy's and `pleris-switch`'s too.
   printf '%s\nPW_IDENTITY=none\nPORT=8080\n' "$ORIGIN" > "$SETTINGS"
 elif ! grep -qxF "$ORIGIN" "$SETTINGS"; then
-  # Another name than it had: each address it writes is of the new one.
+  # Another name than it had: each address it writes is of the new one, once it
+  # is started again, whichever run of this comes to that.
+  touch "$MOVED"
   { echo "$ORIGIN"; grep -v '^PW_ORIGIN=' "$SETTINGS" || true; } > "$SETTINGS.new"
   mv "$SETTINGS.new" "$SETTINGS"
-  MOVED=yes
 fi
 if ! grep -Eqs '^PW_SESSION_KEYS=.' "$SECRETS"; then
   # The key that signs its sessions, made here and kept nowhere else. Whole
@@ -124,13 +126,19 @@ systemctl restart nginx
 echo "== its service"
 install -m 0644 "$HERE/pleris.service" /etc/systemd/system/pleris.service
 install -m 0755 "$HERE/switch.sh" /usr/local/sbin/pleris-switch
-# What it was set up from: `pleris-switch` says when a release's is another.
-rm -rf /opt/pleris/machine
-cp -R "$HERE" /opt/pleris/machine
+# What it was set up from: `pleris-switch` says when a release's is another. It
+# is run from there too, to move the program to another name.
+if ! [ "$HERE" -ef /opt/pleris/machine ]; then
+  rm -rf /opt/pleris/machine
+  cp -R "$HERE" /opt/pleris/machine
+fi
 systemctl daemon-reload
 systemctl enable -q pleris
 [ "${#DATABASES[@]}" = 0 ] || systemctl enable -q --now pleris-backup.timer
-[ -z "$MOVED" ] || systemctl try-restart pleris
+if [ -e "$MOVED" ]; then
+  systemctl try-restart pleris
+  rm -f "$MOVED"
+fi
 
 echo "== who may reach it: SSH, and HTTPS"
 ufw allow OpenSSH > /dev/null

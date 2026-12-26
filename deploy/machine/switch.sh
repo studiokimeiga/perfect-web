@@ -25,6 +25,21 @@ if [ -e "$CURRENT" ] && [ ! -L "$CURRENT" ]; then
   exit 1
 fi
 
+answers() { curl -sf --max-time 2 -o /dev/null http://127.0.0.1:8080/_pw/health; }
+
+# Those that served and are still here, the last to serve last. What runs now
+# and says that it serves is the last, though the machine went off before that
+# was written.
+those_that_served() {
+  local runs commit
+  runs="$(readlink "$CURRENT" || true)"
+  answers || runs=
+  runs="${runs##*/}"
+  { grep -vx "${runs:-none}" "$SERVED" || true; echo "$runs"; } | while read -r commit; do
+    [ -z "$commit" ] || [ ! -d "$RELEASES/$commit" ] || echo "$commit"
+  done
+}
+
 # The release whose link is `$1`, in place: it runs, and says that it serves,
 # within two minutes. Each step says itself where it failed: `set -e` does not
 # hold in what an `if` asks.
@@ -36,7 +51,7 @@ serves() {
   ended="$(systemctl show pleris -P NRestarts)"
   while [ "$SECONDS" -lt "$until" ]; do
     # The one asked is the one started: the last had ended before it.
-    curl -sf --max-time 2 -o /dev/null http://127.0.0.1:8080/_pw/health && return 0
+    answers && return 0
     # One that ended is not waited for, though it is started again.
     [ "$(systemctl show pleris -P NRestarts)" = "$ended" ] || return 1
     systemctl is-failed -q pleris && return 1
@@ -55,11 +70,11 @@ put_back() {
   else
     say "$BEFORE, the last that served, does not serve either"
   fi
-  # One that never served is no way back, and takes no place of one that is.
-  grep -qx "$COMMIT" "$SERVED" || rm -rf "${RELEASES:?}/$COMMIT"
 }
 
 NEW=
+# This run put it here, or tries it.
+MINE=
 SWITCHING=
 # However this ends, a machine is left with a release that served.
 finish() {
@@ -68,6 +83,8 @@ finish() {
   trap '' HUP INT TERM PIPE
   set +e
   [ -z "$SWITCHING" ] || put_back
+  # One that never served is no way back, and takes no place of one that is.
+  [ -z "$MINE" ] || grep -qx "$COMMIT" "$SERVED" || rm -rf "${RELEASES:?}/$COMMIT"
   rm -rf ${NEW:+"$NEW"} "$SERVED.new" "$CURRENT.new" "$CURRENT.back"
   exit "$code"
 }
@@ -80,6 +97,8 @@ trap 'exit 143' TERM
 # What one that was cut off left: no other is under way.
 rm -rf "$RELEASES"/.new.*
 touch "$SERVED"
+those_that_served > "$SERVED.new"
+mv "$SERVED.new" "$SERVED"
 
 if [ -f "$GIVEN" ]; then
   NEW="$(mktemp -d "$RELEASES/.new.XXXXXX")"
@@ -91,6 +110,7 @@ if [ -f "$GIVEN" ]; then
     diff -r "$NEW" "$RELEASES/$COMMIT" > /dev/null \
       || { say "another release of $COMMIT is here: \`pleris-switch $COMMIT\` is that one"; exit 1; }
   else
+    MINE=yes
     mv -T "$NEW" "$RELEASES/$COMMIT"
   fi
 else
@@ -106,19 +126,21 @@ BEFORE="$(tail -n 1 "$SERVED")"
 ln -sfn "$RELEASES/$COMMIT" "$CURRENT.new"
 [ -z "$BEFORE" ] || ln -sfn "$RELEASES/$BEFORE" "$CURRENT.back"
 
+if ! diff -r "$RELEASES/$COMMIT/machine" "$HOME_OF/machine" > /dev/null 2>&1; then
+  say "$COMMIT sets a machine up otherwise than this one is: unpack it, and run its machine/setup.sh"
+fi
+
 SINCE="$(date '+%Y-%m-%d %H:%M:%S')"
+MINE=yes
 SWITCHING=yes
 if ! serves "$CURRENT.new"; then
   say "$COMMIT does not serve. It said:"
   journalctl -u pleris --since "$SINCE" --no-pager -o cat | tail -20 >&2 || true
   exit 1
 fi
-SWITCHING=
 mv "$SERVED.new" "$SERVED"
+SWITCHING=
 for at in "$RELEASES"/*; do
   grep -qx "$(basename "$at")" "$SERVED" || rm -rf "$at"
 done
 echo "pleris-switch: $COMMIT serves"
-if ! diff -r "$RELEASES/$COMMIT/machine" "$HOME_OF/machine" > /dev/null 2>&1; then
-  echo "pleris-switch: it sets a machine up otherwise than this one is: run its machine/setup.sh"
-fi

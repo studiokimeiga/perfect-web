@@ -8,8 +8,9 @@
 // ADR-0448: a press is shown before it is answered, by rows and blocks the
 // browser draws itself (ADR-0172). A field in each keeps what is typed in it
 // when the next press draws it again, and when the server's own comes: in a
-// row the press added, in one it changed, in a block, in a block's list, and in
-// a view that is given the value.
+// row the press added, in one it changed, in a block, in a block's list, whose
+// rows read their item through a member (ADR-0449), and in a view that is given
+// the value.
 
 module demo.redrawn
 
@@ -64,7 +65,7 @@ user page RedrawnPage(id: StoreId) {
                 <input id="sent-to" type="text" aria-label="Sent to" />
                 <ul id="packing">
                     {#each cart.lines as line (line.item_id)}
-                        <li>{line.name} <input class="box" type="text" aria-label="Box for {line.name}" /></li>
+                        <li>{line.quantity.count} of {line.name} <input class="box" type="text" aria-label="Box for {line.name}" /></li>
                     {/each}
                 </ul>
             {:else}

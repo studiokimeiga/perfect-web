@@ -92,14 +92,14 @@ sudo cat /etc/pleris/tls/site.pem > site.pem
 sudo systemctl restart nginx
 # Root's to list, as what is in its folder of keys is.
 kept() { sudo sh -c 'sha256sum /etc/pleris/*.env /etc/pleris/tls/*'; }
+# As one that was cut off once left it.
+sudo sed -i 's/^PW_SESSION_KEYS=.*/PW_SESSION_KEYS=/' /etc/pleris/secrets.env
+sudo release/machine/setup.sh "$DOMAIN" > /dev/null
+is "a key that was empty, in characters" 43 "$(sudo sed -n 's/^PW_SESSION_KEYS=//p' /etc/pleris/secrets.env | tr -d '\n' | wc -c)"
 KEPT="$(kept)"
 sudo release/machine/setup.sh "$DOMAIN" > /dev/null
 [ "$(kept)" = "$KEPT" ] || fail "set up again, its keys or its settings are others"
 ok "set up again, its keys and settings are as they were"
-sudo release/machine/setup.sh moved.example > /dev/null 2>&1
-is "its address, under another name" "PW_ORIGIN=https://moved.example" "$(grep '^PW_ORIGIN=' /etc/pleris/settings.env)"
-sudo release/machine/setup.sh "$DOMAIN" > /dev/null
-[ "$(kept)" = "$KEPT" ] || fail "under its own name again, its keys or its settings are others"
 is "who may read its secrets" "root 600" "$(sudo stat -c '%U %a' /etc/pleris/secrets.env)"
 
 step "a first release"
@@ -125,6 +125,22 @@ for path in /bench/clock /metrics /dev-idp/authorize /build/contracts.json; do
   is "$path" 404 "$(status "$path")"
 done
 is "a note left" 202 "$(leave first)"
+is "the notes" "first " "$(notes)"
+
+step "moved to another name, and back"
+runs_as() {
+  sudo cat "/proc/$(systemctl show pleris -P MainPID)/environ" | tr '\0' '\n' | sed -n 's/^PW_ORIGIN=//p'
+}
+# Its proxy does not start at first, as with a certificate that is not whole.
+echo nonsense | sudo tee /etc/nginx/conf.d/zz.conf > /dev/null
+if sudo /opt/pleris/machine/setup.sh moved.example > /dev/null 2>&1; then fail "it is ready, and its proxy is not"; fi
+sudo rm /etc/nginx/conf.d/zz.conf
+sudo /opt/pleris/machine/setup.sh moved.example > /dev/null 2>&1
+is "the name it runs under, once that is put right" https://moved.example "$(runs_as)"
+sudo /opt/pleris/machine/setup.sh "$DOMAIN" > /dev/null
+is "the name it runs under" "https://$DOMAIN" "$(runs_as)"
+[ "$(kept)" = "$KEPT" ] || fail "under its own name again, its keys or its settings are others"
+for _ in $(seq 40); do [ "$(status /)" = 200 ] && break; sleep 0.5; done
 is "the notes" "first " "$(notes)"
 
 step "who may ask"
@@ -191,6 +207,14 @@ sed 's/^/   /' said
 grep -q 'a production deployment is refused' said || fail "it does not say why"
 is "what runs" "/opt/pleris/releases/$NEXT" "$(readlink -f /opt/pleris/current)"
 is "the notes" "first second " "$(notes)"
+
+step "one that serves, though that was not written"
+# As a machine that went off between the two leaves it.
+sudo truncate -s 0 /opt/pleris/served
+if sudo pleris-switch "$BROKEN.tar.gz" 2> said; then fail "it was put in place"; fi
+is "what runs" "/opt/pleris/releases/$NEXT" "$(readlink -f /opt/pleris/current)"
+is "its page" 200 "$(status /)"
+printf '%s\n' "$FIRST" "$NEXT" | sudo tee /opt/pleris/served > /dev/null
 
 step "one that is stopped before it serves"
 MUTE=6666666666666666666666666666666666666666

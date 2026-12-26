@@ -326,19 +326,6 @@ fn what_a_row_does_not_compute_yet_is_refused_by_name() {
             "computes a value from `p` and `posts`, and a host computes one from one value \
              (ruling 0073-a)",
         ),
-        // A speculated row's value from a field of its item: the module
-        // computes one from the row's item whole.
-        (
-            feed(&|s| {
-                s.replacen(
-                    "<span class=\"likes\">{counted(p.likes, \"like\", \"likes\")}</span>",
-                    "<Named author={p.author} />",
-                    1,
-                ) + "\nview Named(author: User) !{} {\n    <span>{String.length(author.name)}</span>\n}\n"
-            }),
-            "computes a value from `p.author`, a field of a row the page speculates on, and the \
-             browser computes one from the row's item whole (ruling 0073-a)",
-        ),
         // An attribute computed from a speculated value.
         (
             feed(&|s| {

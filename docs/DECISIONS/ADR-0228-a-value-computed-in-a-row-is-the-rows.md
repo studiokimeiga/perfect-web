@@ -128,4 +128,5 @@ reference app's likes need (NEXT 24). Date: 2026-10-05. Milestone: E14.
   outside a row, in an instance, or in a block a signal decides; a
   condition, `{#if n > 0}`; one from a page's parameter; a hole in an
   attribute's text.
-- **Speculated, a value from a field of a row's item, and an attribute's.**
+- **Speculated, an attribute's value.** (A value from a field of a row's item
+  too, until ADR-0449.)
