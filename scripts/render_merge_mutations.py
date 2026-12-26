@@ -194,9 +194,9 @@ MUTANTS = [
         "memory",
         MAIN,
         "        let render = render_merge::begin(&*self.data, self.queries.epoch());\n"
-        "        self.tell_in(session, told, render, entry, version, speculated);\n",
+        "        self.tell_in(session, told, render, entry, version, owed);\n",
         "        let _held = render_merge::begin(&*self.data, self.queries.epoch());\n"
-        "        self.tell_in(session, told, render_merge::begin(&*self.data, self.queries.epoch()), entry, version, speculated);\n",
+        "        self.tell_in(session, told, render_merge::begin(&*self.data, self.queries.epoch()), entry, version, owed);\n",
     ),
     (
         "a session's documents' render begins before they are taken",

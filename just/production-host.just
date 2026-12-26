@@ -29,6 +29,8 @@ e14-production-host:
        echo; echo "== mutation controls (scripts/production_host_mutations.py)"; echo; \
        CARGO_INCREMENTAL=0 python3 scripts/production_host_mutations.py; \
      } > docs/evidence/E14/production-host.txt
+    @# A test's words may hold where this checkout is, which is nobody's business.
+    @perl -pi -e 's{\Q$ENV{PWD}\E}{.}g' docs/evidence/E14/production-host.txt
     @grep -E "^test result|mutants killed|panicked at" docs/evidence/E14/production-host.txt
 
 # A host takes what it can hold, and ends when it is told (ADR-0446): how many

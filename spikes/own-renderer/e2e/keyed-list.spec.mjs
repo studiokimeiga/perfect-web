@@ -382,12 +382,11 @@ test("a patch aimed at an instance that does not exist reads the page again", as
   await expect(page.locator("#menu li")).toHaveCount(4);
 
   await page.evaluate(() => (window.__t = "this document"));
-  const reloaded = page.waitForEvent("load");
   await page.request.post("/command/menu_ghost");
-  await reloaded;
-  await page.waitForFunction(() => document.documentElement.dataset.pwReady);
+  // Where it stands (ADR-0443): the page is the one it was.
+  await page.waitForFunction(() => window.__pw.takenAt > 0);
 
-  expect(await page.evaluate(() => window.__t)).toBeUndefined();
+  expect(await page.evaluate(() => window.__t)).toBe("this document");
   await expect(page.locator("#menu li"), "and it shows the server's list").toHaveCount(4);
 });
 

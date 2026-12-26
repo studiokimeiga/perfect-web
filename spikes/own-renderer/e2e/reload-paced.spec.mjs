@@ -7,6 +7,10 @@
 // waits twice as long as the last.
 //
 // The clock is the test's, so a wait is exact, and passed over.
+//
+// A page is read again where it stands since ADR-0443, or loaded whole where
+// its document is not its own. Both wait by the one rule, and a document is
+// one either way.
 
 import { test, expect } from "@playwright/test";
 
@@ -21,7 +25,7 @@ async function toldToReload(page, chance = 0) {
   await page.clock.pauseAt(new Date("2026-12-24T12:00:01Z"));
   await page.addInitScript((chance) => (Math.random = () => chance), chance);
   page.on("request", (r) => {
-    if (r.isNavigationRequest() && r.frame() === page.mainFrame()) {
+    if (r.isNavigationRequest() || r.url() === page.url()) {
       told.documents += 1;
       told.asked = 0;
     }
@@ -70,7 +74,17 @@ async function waits(page, told, ms) {
   await expect.poll(() => told.documents).toBe(documents + 1);
 }
 
-test("a page told to reload is read again at once, and then waits twice as long each time", async ({ page }) => {
+/** Each document of the page's with no mark, as one for every reader has. */
+async function unmarked(page) {
+  await page.route("**/cart", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace(/"mark":"\w+"/, '"mark":null') });
+  });
+}
+
+for (const [how, before] of [["read again", () => {}], ["loaded again", unmarked]]) {
+test(`a page told to reload is ${how} at once, and then waits twice as long each time`, async ({ page }) => {
+  await before(page);
   const told = await toldToReload(page);
   await page.goto("/cart");
   // The first's own reload, with no wait: the clock has not moved.
@@ -80,6 +94,7 @@ test("a page told to reload is read again at once, and then waits twice as long 
     await waits(page, told, ms);
   }
 });
+}
 
 test("a wait is as much as twice as long, by chance", async ({ page }) => {
   const told = await toldToReload(page, 1);

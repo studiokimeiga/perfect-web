@@ -329,7 +329,7 @@ fn what_it_says_of_itself_is_part_of_its_validator() {
 fn it_is_rendered_in_the_public_partition() {
     let s = home();
     let (_, sent) = get(&s, "/", "");
-    let public = s.render_page_in(HOME, &BTreeMap::new(), Partition::Public, &[]);
+    let public = s.render_page_in(HOME, &BTreeMap::new(), Partition::Public, None, &[]);
     assert!(public.is_ok(), "it renders");
     assert_eq!(
         String::from_utf8_lossy(&sent),
