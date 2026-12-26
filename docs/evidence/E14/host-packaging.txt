@@ -1,0 +1,244 @@
+ADR-0447 - a release put on a machine, and taken back
+
+produced by: just e14-host-packaging
+commit: d763f3f0a9909358f897c133716812c9bb9dbb03
+rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
+
+== the machine's scripts (scripts/tests/test_machine_scripts.py)
+
+test_a_disk_with_little_room_is_left_to_the_database (scripts.tests.test_machine_scripts.Backup.test_a_disk_with_little_room_is_left_to_the_database) ... ok
+test_fourteen_are_kept (scripts.tests.test_machine_scripts.Backup.test_fourteen_are_kept) ... ok
+test_none_is_put_back_under_a_program_that_runs_or_is_being_started (scripts.tests.test_machine_scripts.Backup.test_none_is_put_back_under_a_program_that_runs_or_is_being_started) ... ok
+test_one_that_cannot_be_put_back_changes_nothing_and_can_be_tried_again (scripts.tests.test_machine_scripts.Backup.test_one_that_cannot_be_put_back_changes_nothing_and_can_be_tried_again) ... ok
+test_one_that_fails_leaves_nothing_and_takes_nothing (scripts.tests.test_machine_scripts.Backup.test_one_that_fails_leaves_nothing_and_takes_nothing) ... ok
+test_root_is_told_how_one_is_made (scripts.tests.test_machine_scripts.Backup.test_root_is_told_how_one_is_made) ... ok
+test_what_one_that_was_cut_off_left_is_cleared (scripts.tests.test_machine_scripts.Backup.test_what_one_that_was_cut_off_left_is_cleared) ... ok
+test_a_current_that_is_a_folder_is_refused (scripts.tests.test_machine_scripts.Switch.test_a_current_that_is_a_folder_is_refused) ... ok
+test_a_first_release_that_does_not_serve_leaves_none (scripts.tests.test_machine_scripts.Switch.test_a_first_release_that_does_not_serve_leaves_none) ... ok
+test_a_link_that_cannot_be_moved_is_not_a_release_that_serves (scripts.tests.test_machine_scripts.Switch.test_a_link_that_cannot_be_moved_is_not_a_release_that_serves) ... ok
+test_another_release_of_a_commit_is_refused (scripts.tests.test_machine_scripts.Switch.test_another_release_of_a_commit_is_refused) ... ok
+test_one_that_is_stopped_midway_puts_back_what_served (scripts.tests.test_machine_scripts.Switch.test_one_that_is_stopped_midway_puts_back_what_served) ... ok
+test_one_that_was_killed_is_not_taken_for_one_that_served (scripts.tests.test_machine_scripts.Switch.test_one_that_was_killed_is_not_taken_for_one_that_served) ... ok
+test_releases_that_never_served_push_out_none_that_did (scripts.tests.test_machine_scripts.Switch.test_releases_that_never_served_push_out_none_that_did) ... ok
+test_the_last_three_that_served_are_kept (scripts.tests.test_machine_scripts.Switch.test_the_last_three_that_served_are_kept) ... ok
+test_two_at_once_are_refused (scripts.tests.test_machine_scripts.Switch.test_two_at_once_are_refused) ... ok
+test_with_no_room_nothing_changes_and_nothing_is_said_to_serve (scripts.tests.test_machine_scripts.Switch.test_with_no_room_nothing_changes_and_nothing_is_said_to_serve) ... ok
+Ran 17 tests in 8.612s
+OK
+
+== what the host does for it, and the mutation controls (scripts/host_packaging_mutations.py)
+
+
+running 1 test
+test tests::a_streamed_region_follows_its_document_in_the_same_response ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1325 filtered out; finished in 0.37s
+
+
+
+running 2 tests
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... ok
+test a_dictionary_is_ready_before_it_listens ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 24.56s
+
+
+
+running 2 tests
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... ok
+test a_dictionary_is_ready_before_it_listens ... FAILED
+
+failures:
+
+---- a_dictionary_is_ready_before_it_listens stdout ----
+
+thread 'a_dictionary_is_ready_before_it_listens' (15216823) panicked at spikes/own-renderer/server/tests/production.rs:135:5:
+assertion `left == right` failed: 
+  left: None
+ right: Some(1)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_dictionary_is_ready_before_it_listens
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 12 filtered out; finished in 24.29s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+it listens first: KILLED (1 of 2 tests fail)
+
+running 2 tests
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... ok
+test a_dictionary_is_ready_before_it_listens ... FAILED
+
+failures:
+
+---- a_dictionary_is_ready_before_it_listens stdout ----
+
+thread 'a_dictionary_is_ready_before_it_listens' (15217872) panicked at spikes/own-renderer/server/tests/production.rs:135:5:
+assertion `left == right` failed: 
+  left: None
+ right: Some(1)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_dictionary_is_ready_before_it_listens
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 12 filtered out; finished in 24.16s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+the index is not among it: KILLED (1 of 2 tests fail)
+
+running 2 tests
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... ok
+test a_dictionary_is_ready_before_it_listens ... FAILED
+
+failures:
+
+---- a_dictionary_is_ready_before_it_listens stdout ----
+
+thread 'a_dictionary_is_ready_before_it_listens' (15218879) panicked at spikes/own-renderer/server/tests/production.rs:135:5:
+assertion `left == right` failed: 
+  left: None
+ right: Some(1)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_dictionary_is_ready_before_it_listens
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 12 filtered out; finished in 24.19s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+one that cannot be made is passed over: KILLED (1 of 2 tests fail)
+warning: function `clear_abandoned` is never used
+   --> spikes/own-renderer/server/src/kiokun/search.rs:175:15
+    |
+175 | pub(crate) fn clear_abandoned(cache: &Path) {
+    |               ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+
+running 2 tests
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... ok
+test a_dictionary_is_ready_before_it_listens ... FAILED
+
+failures:
+
+---- a_dictionary_is_ready_before_it_listens stdout ----
+
+thread 'a_dictionary_is_ready_before_it_listens' (15220192) panicked at spikes/own-renderer/server/tests/production.rs:725:5:
+what was left half made is gone
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_dictionary_is_ready_before_it_listens
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 12 filtered out; finished in 24.84s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+what was left half made stays: KILLED (1 of 2 tests fail)
+
+running 2 tests
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... ok
+test a_dictionary_is_ready_before_it_listens ... FAILED
+
+failures:
+
+---- a_dictionary_is_ready_before_it_listens stdout ----
+
+thread 'a_dictionary_is_ready_before_it_listens' (15221436) panicked at spikes/own-renderer/server/tests/production.rs:726:5:
+what was whole is not
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_dictionary_is_ready_before_it_listens
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 12 filtered out; finished in 24.86s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+an index that is whole is cleared too: KILLED (1 of 2 tests fail)
+
+running 2 tests
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... FAILED
+test a_dictionary_is_ready_before_it_listens ... ok
+
+failures:
+
+---- a_deployment_told_to_stop_finishes_what_it_is_answering stdout ----
+
+thread 'a_deployment_told_to_stop_finishes_what_it_is_answering' (15222309) panicked at spikes/own-renderer/server/tests/production.rs:599:5:
+HTTP/1.1 200 OK
+content-type: application/x-ndjson
+cache-control: private, no-store
+set-cookie: __Host-pw-session=s-fcd356bc84715b07edfb3ff479c24b7e.M9joDn-GMo0CUU8iysNc5fgoOX6eN0Cb6wErduAubfc; Path=/; HttpOnly; SameSite=Lax; Secure
+connection: close
+
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_deployment_told_to_stop_finishes_what_it_is_answering
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 12 filtered out; finished in 24.15s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+a page's stream does not say that it is one: KILLED (1 of 2 tests fail)
+
+running 1 test
+test tests::a_streamed_region_follows_its_document_in_the_same_response ... FAILED
+
+failures:
+
+---- tests::a_streamed_region_follows_its_document_in_the_same_response stdout ----
+
+thread 'tests::a_streamed_region_follows_its_document_in_the_same_response' (15223728) panicked at spikes/own-renderer/server/src/main.rs:16477:9:
+each part is passed on as it is written: HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+x-content-type-options: nosniff
+cache-control: private, no-store
+set-cookie: pw-session=s-ccc01f9e6d93407ec4bb0e9daa474070; Path=/; HttpOnly; SameSite=Lax
+pw-build: b84d8a853d0e6e0b6
+content-security-policy: default-src 'none'; script-src 'self' 'sha256-v8jCs+poUKnEHV7piaB+l4LlDvig0qQ2jqYEal4D2VY='; style-src 'self' 'sha256-PsoNDNr2FXKmBWScmALXJCtS6SI8vayZA8mDCwXDMYE='; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'
+connection: close
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Store</title>
+<style>#menu > ul > li:nth-child(n+29), #menu > ul:nth-of-type(n+17) > li { content-visibility: auto; contain-intrinsic-size: auto 7.75em; }</style>
+<link rel="modulepreload" href="/pw-runtime.mjs">
+<link rel="preload" href="/pw-handlers" as="fetch" crossorigin>
+</head>
+<body>
+<main> <h1 id="store-name"><!--pw:s0-->Blue Bottle<!--pw:e0--></h1> <section aria-label="Menu"> <ul id="menu"> <!--pw:s1--><!--pw:s1@RbzrDXku-FDKkXbA--> <li> <span><!--pw:s2-->Espresso<!--pw:e2--></span> <button data-pw="0" type="button" data-pw-captures="{&quot;item&quot;:{&quot;id&quot;:&quot;espresso&quot;}}"> Add </button> </li> <!--pw:e1@RbzrDXku-FDKkXbA--><!--pw:s1@Wpn8CKUSboIi_1RZ--> <li> <span><!--pw:s2-->Cortado<!--pw:e2--></span> <button data-pw="0" type="button" data-pw-captures="{&quot;item&quot;:{&quot;id&quot;:&quot;cortado&quot;}}"> Add </button> </li> <!--pw:e1@Wpn8CKUSboIi_1RZ--><!--pw:s1@QzMdsSyNvwk_lyI5--> <li> <span><!--pw:s2-->Cold Brew<!--pw:e2--></span> <button data-pw="0" type="button" data-pw-captures="{&quot;item&quot;:{&quot;id&quot;:&quot;cold-brew&quot;}}"> Add </button> </li> <!--pw:e1@QzMdsSyNvwk_lyI5--><!--pw:e1--> </ul> </section> <section aria-label="Cart"> <p id="cart-count"><!--pw:s4-->0<!--pw:e4--></p> <button data-pw="1" id="clear-cart" type="button"> Clear </button> </section> <section aria-label="Recommendations"> <!--pw:s6--><?start name="pw-6"><p>Finding recommendations</p><?end><!--pw:e6--> </section> </main>
+<div role="status" class="pw-announcer"></div>
+<script type="application/json" id="pw-parts">{"cursor":1,"entries":{"cart":{"entry":"598abe89e258c379526487f678933812","value":{"lines":[]},"version":1}},"mark":"d56a50ad112b23e8c0be330328e7e215","params":{"id":"47"},"parts":[{"anchor":"range","id":0,"kind":"text","value":"store.name"},{"anchor":"range","id":1,"kind":"each","value":"menu"},{"anchor":"range","id":2,"kind":"text","value":"item.name"},{"anchor":"element","event":"press","id":3,"kind":"event","modifiers":["refusable"],"name":"add_to_cart","owner":0,"value":"caf313daa7fe21a1"},{"anchor":"range","id":4,"kind":"text","value":"cart.line_count"},{"anchor":"element","event":"press","id":5,"kind":"event","modifiers":["refusable"],"name":"clear_cart","owner":1,"value":"8795bda1a5a4df1f"},{"anchor":"range","id":6,"kind":"stream","value":"store.page.Recommendations"},{"anchor":"range","id":7,"kind":"each","value":"items"},{"anchor":"range","id":8,"kind":"text","value":"item.name"},{"anchor":"range","id":9,"kind":"match","value":"why"}],"resume":{"abi":"1","build":"b84d8a853d0e6e0b6","capture":"","captures":"","construct":"region","document":"75deb639fff3d553","handler":"","handlers":{"8795bda1a5a4df1f":{"capture":"","captures":"","handler":"8795bda1a5a4df1f"},"caf313daa7fe21a1":{"capture":"item.id","captures":"x","handler":"caf313daa7fe21a1"}},"scheme":"2","scope":"private:"},"schema":"75deb639fff3d553","speculation":"/speculation/store.page.StorePage~ui.mjs","template":"store.page.StorePage~ui"}</script>
+<script>import("/pw-runtime.mjs")</script>
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::a_streamed_region_follows_its_document_in_the_same_response
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1325 filtered out; finished in 0.29s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a document's parts do not say that they follow: KILLED (1 of 1 tests fail)
+7 of 7 mutants killed; valid=True, restored=True
+memory bound: no process was stopped

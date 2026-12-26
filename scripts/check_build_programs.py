@@ -53,6 +53,8 @@ def programs():
         # L4 (ADR-0440's bounded reads): the relation window fixture, the
         # program its tests build from the platform's packages.
         ('relations', std + paths('examples/relations/*.pw')),
+        # What a machine is tried with (ADR-0447): a page of notes, kept.
+        ('machine', std + paths('deploy/try/*.pw')),
         ('rules (the program of rule_fixtures.rs)', base + paths('examples/rules/**/*.pw'))]
     for group in ['counter', 'guestbook', 'hello-static', 'koka', 'render', 'streamed']:
         out.append((group, base + paths(f'examples/{group}/*.pw')))
