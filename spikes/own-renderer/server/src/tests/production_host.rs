@@ -589,6 +589,9 @@ fn every_line_a_server_writes_goes_through_its_log() {
     assert_eq!(
         writes,
         [
+            // No server: what an operator runs, which answers them in their own
+            // terminal (ADR-0454). Nothing of it is in a host.
+            "bin/pleris-operate.rs: main",
             "main.rs: main",
             "main.rs: trace",
             "production.rs: refuse",
