@@ -152,8 +152,8 @@ export function home({ check, rec, standing, app, repo }) {
   const drawn = check(app, { program: app, given });
   if (!drawn.page) throw new Error("examples/notes does not draw its page on the home page");
   const body = `<section class="hero">
-<h1>Your code never says whose data it is.</h1>
-<p class="lead">So nothing can check it. Pleris is a language for web apps in which it does, and the compiler checks every query, cache and page against it.</p>
+<h1>Building the perfect web framework.</h1>
+<p class="lead">Most code never says whose data it is, so nothing can check it. Pleris is a language for web apps in which it does, and the compiler checks every query, cache and page against it.</p>
 </section>
 ${hero(check)}
 <p class="under">One word is wrong in this program: <code>shared</code>. It puts one person’s notes in the cache that answers everybody. <span data-live hidden>This is the compiler itself, running in your browser, so change anything.</span></p>

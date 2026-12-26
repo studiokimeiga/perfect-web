@@ -198,6 +198,8 @@ test("the whole site: every page and code, a script where it teaches and nowhere
   // The home page opens on a program the compiler refuses, says so in the
   // compiler's words, and offers the edit that repairs it.
   const homePage = written.get("/");
+  // The owner's own words (2026-11-06, and again 2026-12-26): theirs to change.
+  assert.ok(homePage.includes("<h1>Building the perfect web framework.</h1>"));
   assert.match(homePage, /Does not compile<\/span>/);
   assert.match(homePage, /<code>MyNotes<\/code> is User&lt;UserId&gt; and declares a shared cache/);
   assert.ok(homePage.includes(`href="/e/${HERO.code}"`));

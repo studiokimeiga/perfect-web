@@ -30,7 +30,10 @@ from, and an unrelated snippet for each.
 
 ## Decision
 
-1. **The home page is one program, refused, and one word that repairs it.** The
+1. **The home page is one program, refused, and one word that repairs it.** Over
+   it stands the owner's headline, "Building the perfect web framework." The
+   rebuild had put a line about the program in its place, unasked and unsaid,
+   and the owner put theirs back (2026-12-26). The
    compiler's note stands beside the line it is about, with the button that
    makes the repair. Then the same mistake in a framework the reader knows,
    seven bug reports each beside the line of Pleris that rules it out, the
