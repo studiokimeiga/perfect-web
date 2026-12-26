@@ -43,6 +43,24 @@ test("the home page's program is refused; its repair compiles, and can be put ba
   expect(refused).toEqual([]);
 });
 
+test("what the home page says of its repair, it says of no other program", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Make it private" }).click();
+  await expect(note(page)).toContainText("kept for one reader at a time");
+  // Compiles too, and keeps everybody's notes in the cache everybody shares.
+  const shared = (await field(page).inputValue())
+    .replace("table Notes", "public table Notes")
+    .replace("owned by author", "owned by author\n    bounded 100")
+    .replace("(me: User<UserId>)", "()")
+    .replace("cache private", "cache shared")
+    .replace("Notes.of_author(me)", "Notes.all()");
+  for (const source of [shared, "module Notes\n"]) {
+    await field(page).fill(source);
+    await expect(state(page)).toHaveText("Compiles");
+    await expect(note(page)).toHaveText("It compiles.");
+  }
+});
+
 test("a lesson's mistake is made in its program, and the compiler answers beside the line", async ({ page }) => {
   const { refused } = watch(page);
   await page.goto("/learn/something-you-can-add-to");
@@ -112,6 +130,20 @@ test("on a phone, a lesson's note stands over its program, and no page is wider 
   expect((await note(page).boundingBox()).y).toBeLessThan(sheet.y);
 });
 
+/** The page, scrolled to `top` by its reader. */
+const scrolled = (page, top) =>
+  page.evaluate((to) => {
+    window.scrollTo({ top: to, behavior: "instant" });
+    return window.scrollY;
+  }, top);
+
+/** The program, changed to `source` where it stands: `fill` scrolls to it. */
+const change = (page, source) =>
+  field(page).evaluate((el, to) => {
+    el.value = to;
+    el.dispatchEvent(new Event("input"));
+  }, source);
+
 /** The end of the first line that holds `text`, as the caret's place. */
 const caretAfter = (page, text) =>
   field(page).evaluate((el, t) => {
@@ -120,7 +152,7 @@ const caretAfter = (page, text) =>
     el.setSelectionRange(at, at);
   }, text);
 
-test("undo takes back what was typed, a new line's indent, and what a button changed", async ({ page }) => {
+test("undo takes back what was typed, a new line's indent, and what a button changed", async ({ page, browserName }) => {
   await page.goto("/learn/a-page");
   const given = await field(page).inputValue();
   await caretAfter(page, "<h1>Notes</h1>");
@@ -129,11 +161,19 @@ test("undo takes back what was typed, a new line's indent, and what a button cha
   await page.keyboard.type("def");
   const mine = given.replace("<h1>Notes</h1>\n", "<h1>Notes</h1>abc\n            def\n");
   await expect(field(page)).toHaveValue(mine);
+  await expect(state(page)).toHaveText("Compiles");
   // The mistake is made in the lesson's program, and the reader's is not lost.
   await page.getByRole("button", { name: "Make this mistake in the program" }).first().click();
   await expect(field(page)).not.toHaveValue(/abc/);
   await field(page).focus();
   await page.keyboard.press("ControlOrMeta+z");
+  // WebKit groups what it undoes by rules of its own: in a `<textarea>` alone
+  // too, typing and then replacing it all is one step on one run and two on
+  // the next. What holds there is that the mistake is taken back.
+  if (browserName === "webkit") {
+    await expect.poll(async () => [mine, given].includes(await field(page).inputValue())).toBe(true);
+    return;
+  }
   await expect(field(page)).toHaveValue(mine);
   for (let i = 0; i < 12 && (await field(page).inputValue()) !== given; i++) await page.keyboard.press("ControlOrMeta+z");
   await expect(field(page)).toHaveValue(given);
@@ -178,25 +218,62 @@ test("a compiler that did not load is asked for again at the next change", async
   await field(page).fill(`${source}\n`);
   await expect(state(page)).toHaveText("Not checked");
   await expect(note(page)).toContainText("The compiler did not load");
+  // The page beside it is not this program's.
+  const caption = program(page).locator("figcaption");
+  await expect(caption).toHaveText("The page before your change.");
+  // A mistake that got no answer does not move the page at a later one.
+  await page.getByRole("button", { name: "Make this mistake in the program" }).last().click();
+  await expect(state(page)).toHaveText("Not checked");
   refuse = false;
-  await field(page).fill(`${source}\n\n`);
+  const there = await scrolled(page, 500);
+  await change(page, `${source}\n\n`);
   await expect(state(page)).toHaveText("Compiles");
+  await expect(caption).toHaveText("The page it makes, as the server first sends it.");
+  expect(await page.evaluate(() => window.scrollY)).toBe(there);
 });
 
 test("a mistake put back before the answer leaves the page where the reader has it", async ({ page }) => {
   await page.goto("/learn/something-you-can-add-to");
   await page.getByRole("button", { name: "Make this mistake in the program" }).last().click();
   await page.getByRole("button", { name: "Put it back" }).click();
-  await caretAfter(page, "<h1>Notes</h1>");
-  await page.evaluate(() => window.scrollTo({ top: 600, behavior: "instant" }));
-  const before = await page.evaluate(() => window.scrollY);
-  await field(page).evaluate((el) => {
-    el.setRangeText("\n", el.selectionStart, el.selectionEnd, "end");
-    el.dispatchEvent(new Event("input"));
-  });
+  const source = await field(page).inputValue();
+  const there = await scrolled(page, 600);
+  await change(page, `${source}\n`);
   await expect(page.getByRole("button", { name: "Put it back" })).toBeVisible();
   await expect(state(page)).toHaveText("Compiles");
-  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+  expect(await page.evaluate(() => window.scrollY)).toBe(there);
+});
+
+test("typing before a mistake's answer comes leaves the page where the reader has it", async ({ page, context }) => {
+  let answer;
+  const held = new Promise((go) => (answer = go));
+  await context.route("**/client/*.wasm", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto("/learn/something-you-can-add-to");
+  const source = await field(page).inputValue();
+  await page.getByRole("button", { name: "Make this mistake in the program" }).last().click();
+  const there = await scrolled(page, 700);
+  await change(page, `${source}\n`);
+  answer();
+  await expect(state(page)).toHaveText("Compiles");
+  expect(await page.evaluate(() => window.scrollY)).toBe(there);
+});
+
+test("putting a program back does not move the page", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  for (const lesson of ["at-once", "whose-notes-they-are"]) {
+    await page.goto(`/learn/${lesson}`);
+    await page.getByRole("button", { name: "Make this mistake in the program" }).first().click();
+    await expect(state(page)).toHaveText("Does not compile");
+    const there = await page.evaluate(() => window.scrollY);
+    await page.getByRole("button", { name: "Put it back" }).click();
+    await expect(state(page)).toHaveText("Compiles");
+    // Two frames: a browser brings a caret into view as it draws the next.
+    await page.evaluate(() => new Promise((go) => requestAnimationFrame(() => requestAnimationFrame(go))));
+    expect(await page.evaluate(() => window.scrollY), lesson).toBe(there);
+  }
 });
 
 test("the text and the caret's field are the same size, a program that ends in empty lines too", async ({ page }) => {

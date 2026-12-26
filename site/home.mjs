@@ -62,7 +62,7 @@ const REPORTS = [
   {
     said: "It let me fill in the whole form, then said I’m not allowed.",
     line: "hidden={!SignedIn}",
-    closed: "The page asks what the server will ask, and the two are checked against each other.",
+    closed: "The page asks what the server will ask. A form offered to somebody the server would refuse does not compile, unless the page marks it as one that may be refused.",
     at: "/learn/who-may-add#show-the-form-to-everyone",
   },
   {
@@ -183,7 +183,7 @@ ${REPORTS.map(report).join("\n")}
 ${pageFrame(drawn.page.html, 230, "A page of notes, with a Remove button beside each")}
 <div>
 <p>This app is one file of ${app.trimEnd().split("\n").length} lines. It signs you in and keeps your notes to yourself. It shows a note before the server answers and takes it back if the answer is no. Open it in two tabs, and each follows the other.</p>
-<p>It has no API route, no fetch, no refetch, no second copy of the list and no socket. You said whose notes they are, who may add one and what that makes out of date. The compiler checks those against each other, and the rest is worked out from them.</p>
+<p>It has no API route, no fetch, no refetch, no second copy of the list and no socket. You said whose notes they are, who may add one and what that makes out of date. The compiler refuses a cache, a read or a form that goes against that, and the rest is worked out from it.</p>
 <p><a class="button primary" href="/learn/">Build it in ten steps</a></p>
 </div>
 </div>
@@ -228,7 +228,7 @@ ${winAndLoss(rec)}
     title: "Pleris, a language for web apps",
     teaches: true,
     description:
-      "In Pleris you say whose data it is, who may change it and what a change makes out of date. The compiler refuses the program wherever that isn’t so. Try it in the page.",
+      "In Pleris you say whose data it is, who may change it and what a change makes out of date, and the compiler checks every query, cache and page against it. Try it in the page.",
     body,
   };
 }

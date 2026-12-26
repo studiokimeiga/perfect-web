@@ -65,6 +65,9 @@ class Program {
     this.caption = this.frame?.parentElement.querySelector("figcaption");
     this.first.caption = this.caption?.textContent;
     this.shown = root.dataset.shown ? JSON.parse(root.dataset.shown) : null;
+    // The page's own repair, and what it says of that program and no other.
+    const fix = root.querySelector("[data-fix]");
+    this.repaired = fix && edited(this.first.source, fix.dataset.edit);
     this.turn = 0;
     this.field = make("textarea", {
       "aria-label": root.dataset.program,
@@ -80,7 +83,11 @@ class Program {
     this.code.parentElement.after(this.field);
     this.code.parentElement.setAttribute("aria-hidden", "true");
     this.code.parentElement.removeAttribute("tabindex");
-    this.field.addEventListener("input", () => this.changed(PAUSE));
+    this.field.addEventListener("input", () => {
+      // Where the page stands is the reader's from here on.
+      this.scroll = false;
+      this.changed(PAUSE);
+    });
     this.field.addEventListener("keydown", (e) => this.indent(e));
     this.back.addEventListener("click", () => this.restore());
     root.classList.add("live");
@@ -112,6 +119,8 @@ class Program {
     this.field.focus({ preventScroll: true });
     this.field.select();
     this.type(source);
+    // Firefox brings the caret into view after this, so it is put at the top.
+    this.field.setSelectionRange(0, 0);
     window.scrollTo({ left, top, behavior: "instant" });
   }
 
@@ -191,7 +200,12 @@ class Program {
   }
 
   lost(why) {
+    this.scroll = false;
     this.say("Not checked", "state");
+    if (this.frame) {
+      this.frame.classList.add("old");
+      this.caption.textContent = "The page before your change.";
+    }
     this.note.className = "note";
     const says = why === "stopped" ? "The compiler stopped part way through this program. That is a fault in the compiler. It starts afresh at your next change." : "The compiler did not load, so this program is not checked. It is asked for again at your next change.";
     this.note.replaceChildren(make("p", { class: "says" }, says));
@@ -209,7 +223,7 @@ class Program {
     const [first, ...rest] = found;
     if (!first) {
       this.note.className = "note good";
-      this.note.replaceChildren(make("p", { class: "says" }, ...words(this.root.dataset.holds ?? "It compiles.")));
+      this.note.replaceChildren(make("p", { class: "says" }, ...words(source === this.repaired ? this.root.dataset.holds : "It compiles.")));
       const [line] = touched.keys();
       if (line === undefined) this.note.style.marginTop = "";
       else this.level(line);

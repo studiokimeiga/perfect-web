@@ -84,8 +84,7 @@ view Menu() !{} {
 
 A page reads data only through a declared `query`, which has a key, a cache
 policy and a timeout (charter §7.4, §7.5). The [tour](tour.md) shows how.
-One gap: the check does not look in an `{#each}` head ([where `pw check`
-stops](tour-pages.md#where-pw-check-stops)).
+The check looks in an `{#each}` head too (ADR-0345).
 
 ### A function that says it is pure and is not
 

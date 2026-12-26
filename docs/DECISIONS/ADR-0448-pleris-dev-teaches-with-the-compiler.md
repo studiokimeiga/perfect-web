@@ -102,8 +102,9 @@ from, and an unrelated snippet for each.
   site's own headers: the repair and putting it back by keyboard, the note
   level with its line, a reader's own edit, undo, an address typed into a
   program and asked of no one, a page that cannot be drawn and says so, a
-  compiler that did not load and is asked for again, a lesson with no script,
-  and no page wider than a phone;
+  compiler that did not load and is asked for again, what is said of the home
+  page's repair said of no other program, a page that stays where its reader
+  has it, a lesson with no script, and no page wider than a phone;
 - sixteen mutants (`scripts/site_mutations.py`), each killed by the test it
   names.
 
@@ -114,10 +115,18 @@ compiler disproves (that no read of another's rows can be written, that each
 report's line is needed for the program to build, that the museum's bugs were
 tried in both frameworks), an address typed into a program being asked of this
 origin, undo lost after a new line, and an invitation to edit that never
-showed. Each is repaired, and what can be tested is.
+showed. Its second reading, of `f11f0465`, found the home page saying of any
+program that compiled that its query is kept for one reader, and the site
+saying that the compiler holds a command to what its page hides, which it does
+not: it holds the page to the command. Each is repaired, and what can be tested
+is.
 
 ## Not claimed
 
+- That undo steps are the same everywhere. Chromium and Firefox take back a
+  button's change and then the reader's own typing. WebKit, as the tests drive
+  it, may take both back as one step, or stop after the first, as it does in a
+  `<textarea>` with no script. Safari itself was not tried.
 - That it teaches better. No reader has been timed or asked. The survey gives
   reasons to expect it, and nothing here measures it.
 - That the drawn page is the app: it is the first page the server would send,

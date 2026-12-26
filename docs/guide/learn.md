@@ -568,7 +568,12 @@ error: [PW5048] this control sends `add`, which `requires SignedIn`, and is show
 ```
 
 The rule lives in two places in most apps, the server and the page, and one
-day they stop agreeing. Here they are checked against each other.
+day they stop agreeing. Here a page that offers what the server would refuse
+does not compile, unless it says that the press may be refused.
+
+It does not work the other way round. `requires` is the guard, and hiding a
+form is not one: a command that says `requires Anyone` lets anyone in,
+whatever the page hides.
 
 ## Whose notes they are
 
@@ -646,8 +651,9 @@ user page Home() {
   says for itself whose its rows are, which is what `owned by` is for.
 - `Notes.of_author(me)` takes that value, not a name anyone could type in. So
   asking for another person's notes is not a check you might forget: this
-  table has no read that gives them. One whose rows everybody may read says
-  so, `public table`.
+  table has no read that gives them. An owned table whose rows everybody may
+  read says so, `public table`. A table with no owner, like the one before
+  this lesson, is everybody's to read.
 - `user query` and `user page` say the same of the data and of the page.
 
 This is the step to stop on. In most stacks, whose data a value is lives in
@@ -987,10 +993,11 @@ Now for what is not in it: an API route, a fetch, a call to refetch, a copy
 of the list to roll back, a socket. Each is code that somebody writes, and
 then keeps in step with everything else by remembering to.
 
-What is in it is what only you could know: whose data it is, who may change
-it, and what a change makes out of date. Some of it is said in more than one
-place, and there the compiler checks each against the others. The rest was
-worked out from that.
+What is in it is mostly what only you could know: whose data it is, who may
+change it, and what to say when the answer is no. The rest was worked out
+from that. Where your program goes against what it says, you have seen what
+happens: one reader's notes in everybody's cache, a form the server would
+refuse and a list left out of date did not compile.
 
 Where to go from here:
 
