@@ -1,7 +1,7 @@
 pleris.dev - its measured rows are the head-to-head's record, and its lessons the compiler's own answers
 
 produced by: just e14-site
-commit: 6a472383fcbb5697858211ebfb2801d0863882a4
+commit: 02a2612774150e91b07568ade2cd2e5b67400e94
 node: v22.21.1
 
 == the compiler a browser runs (compiler/pw-playground)
@@ -11,14 +11,14 @@ test a_program_is_named_by_its_module ... ok
 test a_program_that_does_not_parse_says_where ... ok
 test a_finding_is_placed_as_a_browser_counts_a_string ... ok
 test a_program_that_holds_has_nothing_said_of_it ... ok
-test a_page_is_drawn_with_the_programs_first_values ... ok
 test what_a_page_works_out_is_the_answer_of_its_own_function ... ok
+test a_page_is_drawn_with_the_programs_first_values ... ok
 test a_function_that_stops_or_answers_another_type_draws_no_page ... ok
 test a_page_says_what_it_was_given_and_one_not_drawn_what_it_needs ... ok
 test a_querys_answer_is_given_only_while_it_is_the_lessons_own ... ok
-test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.07s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.36s
 test each_recorded_refusal_is_printed_as_the_terminal_prints_it ... ok
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.63s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.88s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
 == the site's tests (site/build.test.mjs)
@@ -30,7 +30,7 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 == the lessons in three engines (spikes/own-renderer/e2e-site)
 
 pleris.dev: 298 pages (234 codes)
-  51 passed (25.6s)
+  57 passed (58.4s)
 
 == mutation controls (scripts/site_mutations.py)
 
@@ -48,8 +48,9 @@ a drawn page may load what its program names: KILLED (by an assertion of its tes
 an edit is made at the first of two places: KILLED (by an assertion of its test; 2 of 27 tests fail)
 an edit keeps the lines it takes out: KILLED (by an assertion of its test; 3 of 27 tests fail)
 the compiler is given its program without its last character: KILLED (by an assertion of its test; 6 of 27 tests fail)
-what a page works out is the lesson's, whatever its reader writes: KILLED (by an assertion of its test; 2 of 27 tests fail)
+what a page works out is the lesson's, whatever its reader writes: KILLED (by an assertion of its test; 3 of 27 tests fail)
 a function that stops part way answers something: KILLED (by an assertion of its test; 2 of 27 tests fail)
+a text loses the mark it begins with: KILLED (by an assertion of its test; 2 of 27 tests fail)
 a function is given its values in another order: KILLED (by an assertion of its test; 2 of 27 tests fail)
 a function is given no number but 0: KILLED (by an assertion of its test; 2 of 27 tests fail)
 a drawn page does not say what it was given: KILLED (by an assertion of its test; 2 of 27 tests fail)
@@ -57,5 +58,5 @@ a drawn page is said to be given all that its lesson was: KILLED (by an assertio
 a mark runs past its first line: KILLED (by an assertion of its test; 2 of 27 tests fail)
 a line that is new is not marked: KILLED (by an assertion of its test; 2 of 27 tests fail)
 a lesson's lines are new beside the earlier program least like it: KILLED (by an assertion of its test; 2 of 27 tests fail)
-22 of 22 mutants killed; 0 refused; 0 survived
+23 of 23 mutants killed; 0 refused; 0 survived
 memory bound: no process was stopped
