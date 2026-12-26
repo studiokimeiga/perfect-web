@@ -1442,9 +1442,8 @@ fn pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write() {
     ] {
         let app = receipts(begins, settles, "true");
         let got = told_of_receipts(&app, "");
-        let [(refused, notes)] = got.as_slice() else {
-            panic!("{begins}, {settles}: {got:#?}");
-        };
+        assert_eq!(got.len(), 1, "{begins}, {settles}: {got:#?}");
+        let (refused, notes) = &got[0];
         assert!(
             refused.starts_with("PW6920 `Receipts` is written at any reader's request"),
             "{begins}, {settles}: {refused}"
@@ -1481,9 +1480,8 @@ fn pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write() {
     ] {
         let app = receipts("true", PUTS, joins);
         let got = told_of_receipts(&app, "");
-        let [(refused, notes)] = got.as_slice() else {
-            panic!("{joins}: {got:#?}");
-        };
+        assert_eq!(got.len(), 1, "{joins}: {got:#?}");
+        let (refused, notes) = &got[0];
         assert!(refused.starts_with("PW6920 `Receipts` is"), "{refused}");
         assert_eq!(notes, &[(how, at.to_string())], "{joins}");
         let said = told_of_receipts(&app, "    written by anyone\n");
