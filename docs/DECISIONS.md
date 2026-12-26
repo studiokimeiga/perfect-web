@@ -3552,3 +3552,12 @@ the development server's: a page at `/{slug}` is not at `/metrics`.
 - It will run on one small server with PostgreSQL on it and Cloudflare in front,
   first at a preview address. Nothing is rented or moved without the owner's
   word.
+
+[ADR-0448](DECISIONS/ADR-0448-what-the-browser-drew-is-the-servers-after.md):
+What a press shows before it is answered keeps what is typed in it. A block or a
+row drawn again is read beside what the page has, not replaced, and a row that a
+press added becomes the one the server inserted for the same key. Such a row is
+its press's, whoever has its key next. The host sends the cart with each change
+that finds it changed, so the page knows which row is which, and a list's change
+to every place that shows the list. A page told late is sent each value it
+speculates on.

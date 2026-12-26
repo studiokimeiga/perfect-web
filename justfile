@@ -128,7 +128,7 @@ fmt-check:
 
 # Local pre-publication contract. Slower than CI's rustfmt-only first gate,
 # but catches Clippy and mutation-anchor problems before any PR is opened.
-preflight: fmt-check lint case-check mutation-anchors corpus-categories
+preflight: fmt-check lint case-check mutation-anchors corpus-categories program-census
     @python3 -m compileall -q scripts research/failures/tools
 
 # Each corpus fixture names a category `corpus-check` lists. Two PRs added a
@@ -137,6 +137,11 @@ preflight: fmt-check lint case-check mutation-anchors corpus-categories
 # that checks the corpus. It runs in a second and builds one small binary.
 corpus-categories:
     cargo run --quiet -p corpus-check -- examples
+
+# Each source is in a program that `check-is-build` checks. A demo in a folder
+# of its own was in none (ADR-0443), which its recipe said two hours later.
+program-census:
+    python3 scripts/check_build_programs.py --covered
 
 lint:
     cargo clippy --workspace --all-targets -- -D warnings
@@ -3870,6 +3875,23 @@ e14-read-again:
        python3 scripts/read_again_mutations.py; \
      } > docs/evidence/E14/read-again.txt
     @grep -E "^test result|passed|mutants killed|panicked at" docs/evidence/E14/read-again.txt
+
+# ADR-0448: what the browser drew after a press is the server's after. The
+# browser's specs in three engines, and the mutation controls, against one
+# staged build.
+e14-redrawn:
+    @BUILD_ONLY=1 bash spikes/own-renderer/run.sh > /dev/null
+    @cargo build --quiet --locked -p pw-dev-server
+    @{ echo "ADR-0448 - what the browser drew after a press is the server's after"; echo; \
+       echo "produced by: just e14-redrawn"; \
+       echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' ':(exclude)spikes/own-renderer/store-ir.json' || echo ' + uncommitted changes')"; \
+       echo "playwright: $(cd spikes/own-renderer && pnpm exec playwright --version)"; echo; \
+       echo "== the browser (e2e/redrawn.spec.mjs, e2e/cart.spec.mjs, e2e/resource-path.spec.mjs), three engines"; echo; \
+       bash scripts/run_suite.sh -- pnpm exec playwright test e2e/redrawn.spec.mjs e2e/cart.spec.mjs e2e/resource-path.spec.mjs --reporter=line; \
+       echo; echo "== mutation controls (scripts/redrawn_mutations.py)"; echo; \
+       python3 scripts/redrawn_mutations.py; \
+     } > docs/evidence/E14/redrawn.txt
+    @grep -E "passed|mutants killed" docs/evidence/E14/redrawn.txt
 
 # ADR-0144: a view's own signals, and a signal a page provides. The
 # compiler's tests, the browser's spec in three engines, and the mutation

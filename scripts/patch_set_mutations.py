@@ -171,8 +171,8 @@ MUTANTS = [
         "the browser holds a version before it applies the patch",
         "browser",
         RUNTIME,
-        "      for (const { target, operation: op } of frame.patches ?? [frame]) {\n",
-        "      for (const r of frame.basis.resources) held.set(r.entry, r.version);\n      for (const { target, operation: op } of frame.patches ?? [frame]) {\n",
+        "      for (const { target, operation: op } of asOneRow(frame.patches ?? [frame])) {\n",
+        "      for (const r of frame.basis.resources) held.set(r.entry, r.version);\n      for (const { target, operation: op } of asOneRow(frame.patches ?? [frame])) {\n",
     ),
     (
         "the browser binds nothing a change inserted",
