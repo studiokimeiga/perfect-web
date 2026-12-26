@@ -104,11 +104,11 @@ impl Page {
     }
 
     /// **The document, where a sign-in goes to `forms`**: as it was, or saying
-    /// `headers` where that has changed since.
+    /// `headers` of it where that has changed since.
     pub(crate) fn said(
         &self,
         forms: Option<String>,
-        headers: impl FnOnce() -> String,
+        headers: impl FnOnce(&Option<String>) -> String,
     ) -> Arc<Prerendered> {
         {
             let now = self.now.read().expect("a page");
@@ -118,7 +118,8 @@ impl Page {
         }
         let mut now = self.now.write().expect("a page");
         if now.0 != forms {
-            *now = (forms, Arc::new(now.1.saying(headers())));
+            let document = Arc::new(now.1.saying(headers(&forms)));
+            *now = (forms, document);
         }
         now.1.clone()
     }

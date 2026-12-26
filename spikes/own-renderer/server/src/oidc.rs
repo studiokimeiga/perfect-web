@@ -24,7 +24,7 @@
 //! (`csp.rs`) as it was last told, and until it was, the issuer's own origin.
 
 use std::fmt;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
@@ -32,7 +32,7 @@ use pw_outbound::{self as outbound, Answer, Client, Grant, Request, Roots, Secre
 use ring::signature;
 use serde::Deserialize;
 
-use crate::identity::{Claims, Deployment, Provider, encode, now_secs};
+use crate::identity::{Claims, Deployment, Place, Provider, encode, now_secs};
 use crate::production::{Said, say};
 
 /// `PW_IDENTITY`'s name for this one.
@@ -231,9 +231,22 @@ struct Endpoints {
 /// **What is said of a provider without asking it**: as it was last told, and
 /// before it was, what its issuer's name tells.
 struct Known {
+    /// When it was told, and for how long that is kept.
+    told: Option<(Instant, Duration)>,
     authorization: String,
     makes_accounts: bool,
     names_itself: bool,
+}
+
+impl Known {
+    fn untold(issuer: &str) -> Known {
+        Known {
+            told: None,
+            authorization: issuer.to_string(),
+            makes_accounts: false,
+            names_itself: false,
+        }
+    }
 }
 
 /// **A key a provider signs with** (RFC 7517), of the two kinds believed.
@@ -457,27 +470,8 @@ struct Refused {
 /// A provider's keys, each by the name it is given.
 type Keys = Vec<(Option<String>, Key)>;
 
-/// A place among the [`WAITING`] who may wait for the provider, until it is
-/// dropped.
-struct Waits<'a>(&'a AtomicUsize);
-
-impl Waits<'_> {
-    fn among(waiting: &AtomicUsize) -> Result<Waits<'_>, Why> {
-        let before = waiting.fetch_add(1, Ordering::SeqCst);
-        let place = Waits(waiting);
-        if before < WAITING {
-            Ok(place)
-        } else {
-            Err(Why::Is("as many wait for the provider as may"))
-        }
-    }
-}
-
-impl Drop for Waits<'_> {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::SeqCst);
-    }
-}
+/// What a token says by a key that is none of its provider's.
+const UNKNOWN: Why = Why::Is("a token names a key its provider does not publish");
 
 /// **An OpenID provider at its own origin.**
 pub(crate) struct Oidc {
@@ -511,11 +505,7 @@ impl Oidc {
         let grant = granted(is_here, &[&settings.issuer])
             .map_err(|why| format!("PW_OIDC_ISSUER is no provider's address: {why}"))?;
         let at_issuer = Client::new(grant, roots.clone()).map_err(|why| why.to_string())?;
-        let known = Known {
-            authorization: settings.issuer.clone(),
-            makes_accounts: false,
-            names_itself: false,
-        };
+        let known = Known::untold(&settings.issuer);
         Ok(Oidc {
             settings,
             is_here,
@@ -531,7 +521,8 @@ impl Oidc {
     /// **Where the provider is spoken to**, asked where what is kept is too
     /// old. One that does not answer is spoken to where it was: an address
     /// says nothing of who anyone is. One that answers, and with what is not
-    /// taken, is not: that is no longer what it says of itself.
+    /// taken, is not, nor once it says nothing after that: where it was is no
+    /// longer what it says of itself.
     fn endpoints(&self) -> Result<Endpoints, Why> {
         let mut kept = self.endpoints.lock().expect("the provider's endpoints");
         if let Some(read) = kept.read.as_ref().filter(|read| read.is_kept()) {
@@ -551,8 +542,18 @@ impl Oidc {
                 }
                 Ok(old.what.clone())
             }
-            _ => Err(why),
+            _ => {
+                kept.read = None;
+                Err(why)
+            }
         }
+    }
+
+    /// Whether where it is spoken to is known, and no older than it may be:
+    /// told without waiting for whoever asks it.
+    fn is_described(&self) -> bool {
+        let known = self.known.read().expect("what is known");
+        known.told.is_some_and(|(at, keep)| at.elapsed() < keep)
     }
 
     fn described(&self) -> Result<Read<Endpoints>, Why> {
@@ -583,28 +584,35 @@ impl Oidc {
             keys: said.jwks_uri,
             client: Arc::new(client),
         };
+        let read = Read::new(endpoints, &answer);
         *self.known.write().expect("what is known") = Known {
+            told: Some((read.at, read.keep)),
             authorization: said.authorization_endpoint,
             makes_accounts: said.prompt_values_supported.iter().any(|p| p == "create"),
             names_itself: said.authorization_response_iss_parameter_supported,
         };
-        Ok(Read::new(endpoints, &answer))
+        Ok(read)
     }
 
-    /// **The key a token names** (RFC 7515 §4.1.4), among those kept, or read
-    /// again where it is not there: a provider changes its keys. None is
-    /// believed past the time the provider gave it.
-    fn key(&self, at: &Endpoints, head: &Head) -> Result<Key, Why> {
-        const UNKNOWN: Why = Why::Is("a token names a key its provider does not publish");
+    /// **That the key a token names signed it** (RFC 7515 §4.1.4): `by` says
+    /// whether one did. It is among those kept; or among those read again,
+    /// where it is not there or did not sign it: a provider changes its keys,
+    /// and may give the new one the old one's name, or none. None is believed
+    /// past the time the provider gave it.
+    fn signed(&self, at: &Endpoints, head: &Head, by: impl Fn(&Key) -> bool) -> Result<(), Why> {
+        let is_signed = |keys: &Keys| match found(keys, head) {
+            Some(key) if by(key) => Ok(()),
+            Some(_) => Err(Why::Is("a token was not signed by its provider's key")),
+            None => Err(UNKNOWN),
+        };
         let mut kept = self.keys.lock().expect("the provider's keys");
         if let Some(read) = kept.read.as_ref().filter(|read| read.is_kept()) {
-            let found = found(&read.what, head);
-            if found.is_some() || read.is_new() {
-                return found.ok_or(UNKNOWN);
+            let signed = is_signed(&read.what);
+            if signed.is_ok() || read.is_new() {
+                return signed;
             }
         }
-        let keys = kept.read_again(|| published(at))?;
-        found(keys, head).ok_or(UNKNOWN)
+        is_signed(kept.read_again(|| published(at))?)
     }
 
     /// **An ID token's claims, once its signature is the provider's** and it
@@ -619,10 +627,10 @@ impl Oidc {
         if head.crit.is_some() {
             return Err(Why::Is("a token's head asks for what this host lacks"));
         }
-        let key = self.key(at, &head)?;
-        if !key.signed(&head.alg, signed.as_bytes(), &part(by)?) {
-            return Err(Why::Is("a token was not signed by its provider's key"));
-        }
+        let by = part(by)?;
+        self.signed(at, &head, |key| {
+            key.signed(&head.alg, signed.as_bytes(), &by)
+        })?;
         self.read(read_as(&part(claims)?, "a token's claims")?)
     }
 
@@ -712,8 +720,18 @@ impl Provider for Oidc {
     }
 
     fn ready(&self) -> Result<(), String> {
-        let ready = Waits::among(&self.waiting).and_then(|_place| self.endpoints().map(|_| ()));
-        ready.map_err(|why| logged("the sign-in provider is not ready", why))
+        if self.is_described() {
+            return Ok(());
+        }
+        self.place().map(drop)
+    }
+
+    fn place(&self) -> Result<Place<'_>, String> {
+        const FULL: Why = Why::Is("as many wait for the provider as may");
+        let place = Place::among(&self.waiting, WAITING).ok_or(FULL);
+        place
+            .and_then(|place| self.endpoints().map(|_| place))
+            .map_err(|why| logged("the sign-in provider is not ready", why))
     }
 
     fn makes_accounts(&self) -> bool {
@@ -725,8 +743,7 @@ impl Provider for Oidc {
     }
 
     fn exchange(&self, code: &str, verifier: &str, redirect_uri: &str) -> Result<Claims, String> {
-        Waits::among(&self.waiting)
-            .and_then(|_place| self.exchanged(code, verifier, redirect_uri))
+        self.exchanged(code, verifier, redirect_uri)
             .map_err(|why| logged("a sign-in's code was not exchanged", why))
     }
 }
@@ -766,14 +783,14 @@ fn published(at: &Endpoints) -> Result<Read<Keys>, Why> {
 
 /// The key a token's head names among `keys`: of two of one name, the one of
 /// the kind it says (RFC 7517 §4.5). Where it names none, the only one.
-fn found(keys: &[(Option<String>, Key)], head: &Head) -> Option<Key> {
+fn found<'a>(keys: &'a [(Option<String>, Key)], head: &Head) -> Option<&'a Key> {
     let is_named = |name: &Option<String>| match head.kid {
         Some(_) => *name == head.kid,
         None => keys.len() == 1,
     };
     let mut named = keys.iter().filter(|(name, _)| is_named(name));
     let of_its_kind = named.clone().find(|(_, key)| key.is_for(&head.alg));
-    of_its_kind.or(named.next()).map(|(_, key)| key.clone())
+    of_its_kind.or(named.next()).map(|(_, key)| key)
 }
 
 /// Why a code was not exchanged: an error the protocol names, or its status.
@@ -859,16 +876,14 @@ impl Oidc {
         endpoints.failed.iter_mut().for_each(|f| earlier(&mut f.0));
         keys.read.iter_mut().for_each(|r| earlier(&mut r.at));
         keys.failed.iter_mut().for_each(|f| earlier(&mut f.0));
+        let mut known = self.known.write().expect("known");
+        known.told.iter_mut().for_each(|told| earlier(&mut told.0));
     }
 
     /// Nothing kept, as in a process that has just started.
     pub(crate) fn forget(&self) {
         *self.endpoints.lock().expect("endpoints") = Kept::default();
         *self.keys.lock().expect("keys") = Kept::default();
-        *self.known.write().expect("known") = Known {
-            authorization: self.settings.issuer.clone(),
-            makes_accounts: false,
-            names_itself: false,
-        };
+        *self.known.write().expect("known") = Known::untold(&self.settings.issuer);
     }
 }

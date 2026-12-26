@@ -25,7 +25,7 @@
 
 use std::collections::HashMap;
 use std::io::Write;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -1641,6 +1641,28 @@ pub struct Claims {
 
 /// **An OpenID provider, as a deployment supplies it** (ADR-0258): the
 /// authorization code flow with PKCE (OpenID Connect Core §3.1, RFC 7636).
+/// **A place among the few who may wait for a provider**, until it is dropped;
+/// or anyone's, of a provider that no one waits for.
+pub struct Place<'a>(Option<&'a AtomicUsize>);
+
+impl Place<'_> {
+    /// One among `most` who `waiting` counts, where there is one.
+    pub(crate) fn among(waiting: &AtomicUsize, most: usize) -> Option<Place<'_>> {
+        let before = waiting.fetch_add(1, Ordering::SeqCst);
+        // Dropped where it is one too many, which counts it out again.
+        let place = Place(Some(waiting));
+        (before < most).then_some(place)
+    }
+}
+
+impl Drop for Place<'_> {
+    fn drop(&mut self) {
+        if let Some(waiting) = self.0 {
+            waiting.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+}
+
 pub trait Provider: Send + Sync {
     /// The issuer identifier, which an ID token's `iss` must equal exactly.
     fn issuer(&self) -> String;
@@ -1651,9 +1673,15 @@ pub trait Provider: Send + Sync {
     /// at once, by what is known; and it is so once [`Provider::ready`] is.
     fn authorization_endpoint(&self) -> String;
     /// **That a browser may be sent to it**: what it had to be asked for is
-    /// known (ADR-0450). It may wait for the provider.
+    /// known (ADR-0450). It may wait for the provider, where it is not.
     fn ready(&self) -> Result<(), String> {
         Ok(())
+    }
+    /// **That a code may be exchanged**: it is ready, and the place is kept in
+    /// which to wait for its answer. So one who cannot be answered is told
+    /// before the sign-in is taken, which is taken once.
+    fn place(&self) -> Result<Place<'_>, String> {
+        Ok(Place(None))
     }
     /// Whether it takes `prompt=create` (OpenID Connect Prompt Create 1.0
     /// §4): one that does not say so may refuse it.
@@ -1667,7 +1695,8 @@ pub trait Provider: Send + Sync {
     }
     /// **The token request** (Core §3.1.3.1, RFC 7636 §4.5): a code, the
     /// verifier its challenge was made from, and the redirect URI it was
-    /// issued for, exchanged for the ID token's verified claims.
+    /// issued for, exchanged for the ID token's verified claims, by one who
+    /// has a [`Provider::place`].
     fn exchange(&self, code: &str, verifier: &str, redirect_uri: &str) -> Result<Claims, String>;
 
     /// **A request to the provider itself**, where this server serves it
@@ -2289,10 +2318,12 @@ impl Identity {
         }
         // Whether its answers name it, the provider says in its description,
         // which this process may not have read: another host's may have begun
-        // this sign-in, or this one's before it was started again.
-        if accounts.provider.ready().is_err() {
+        // this sign-in, or this one's before it was started again. And one
+        // who may not wait for the exchange is told now: the sign-in is taken
+        // once, and is there as the page is loaded again.
+        let Ok(_place) = accounts.provider.place() else {
             return Some(not_confirmed());
-        }
+        };
         if !is_from(&*accounts.provider, fields.get("iss")) {
             crate::production::say("a sign-in's answer was not its provider's");
             return Some(refused("its answer is not its provider's"));

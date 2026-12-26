@@ -4,7 +4,7 @@
 
 use super::sign_in::{get, location, set_cookie};
 use super::*;
-use crate::identity::parse_form;
+use crate::identity::{Provider, parse_form};
 use crate::oidc::fake::{Fake, REDIRECT, SECRET};
 
 /// The feed, its readers signed in through `fake`.
@@ -176,8 +176,53 @@ fn an_answer_is_read_by_what_its_provider_says() {
     assert!(answer.contains("could not be confirmed"), "{answer}");
     fake.does().is_down = false;
     provider.forget();
+
+    // Nor is it taken where as many wait for the provider as may.
+    let places = every_place(&*provider);
+    let answer = sent_back(&s, &back, &state);
+    assert!(answer.starts_with("HTTP/1.1 503"), "{answer}");
+    drop(places);
     let answer = sent_back(&s, &back, &state);
     assert!(answer.starts_with("HTTP/1.1 303"), "{answer}");
+}
+
+/// Each place there is with a provider, taken: few, or this says so.
+fn every_place(provider: &dyn Provider) -> Vec<identity::Place<'_>> {
+    let places: Vec<_> = std::iter::from_fn(|| provider.place().ok())
+        .take(1000)
+        .collect();
+    assert!(
+        (1..1000).contains(&places.len()),
+        "{} may wait",
+        places.len()
+    );
+    places
+}
+
+/// **One who comes back holds a place until the code is exchanged**: the one
+/// that was there as the sign-in was taken, and no other.
+#[test]
+fn a_code_is_exchanged_in_the_place_it_came_to() {
+    let fake = Fake::start();
+    let provider = fake.provider();
+    let s = served_feed();
+    s.identity.use_provider(provider.clone(), REDIRECT);
+    let (to, state) = started(&s, "/sign-in");
+    let back = fake.authenticates(&to, "ada");
+    let mut places = every_place(&*provider);
+    places.pop();
+    fake.does().hangs = Some(std::time::Duration::from_secs(1));
+    std::thread::scope(|scope| {
+        let answer = scope.spawn(|| sent_back(&s, &back, &state));
+        let is_full = (0..500).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            provider.place().is_err()
+        });
+        let answer = answer.join().expect("an answer");
+        assert!(is_full, "it waits in the last place");
+        assert!(answer.starts_with("HTTP/1.1 400"), "{answer}");
+    });
+    assert!(provider.place().is_ok(), "which it gives up");
 }
 
 /// **What an address says went wrong is the provider's, or is not said**

@@ -8548,7 +8548,7 @@ impl Server {
             };
             let (document, style) = self.delivery.styles_inline(document);
             let forms = self.identity.sign_in_origin();
-            let says = self.prerendered_says(style.clone(), is_alone);
+            let says = self.prerendered_says(&forms, style.clone(), is_alone);
             let document = prerender::Prerendered::of(document, says)
                 .map_err(|why| format!("`{page}` cannot be prerendered: {why}"))?;
             let said = (forms, Arc::new(document));
@@ -8559,12 +8559,19 @@ impl Server {
     }
 
     /// What a page's one document says of itself: what every document does,
-    /// its policy allowing the `style` it holds, and its build's one module
-    /// where it `is_alone`.
-    fn prerendered_says(&self, style: Option<String>, is_alone: bool) -> String {
+    /// its policy allowing a sign-in to go to `forms`, the `style` it holds,
+    /// and its build's one module where it `is_alone`.
+    fn prerendered_says(
+        &self,
+        forms: &Option<String>,
+        style: Option<String>,
+        is_alone: bool,
+    ) -> String {
         let script = is_alone.then(|| self.delivery.alone_script()).flatten();
         let (build, delivery, _) = self.document_says();
-        let policy = self.policy_allowing(style, script);
+        let mut needs = self.needs.clone();
+        needs.styles.extend(style);
+        let policy = self.policy_for_with(&needs, script, forms.clone());
         format!("{build}{delivery}content-security-policy: {policy}\r\n")
     }
 
@@ -8572,7 +8579,9 @@ impl Server {
     /// policy naming where a sign-in goes now.
     fn prerendered(&self, page: &str) -> Option<Arc<prerender::Prerendered>> {
         let page = self.prerendered.get()?.get(page)?;
-        let says = || self.prerendered_says(page.style.clone(), page.is_alone);
+        let says = |forms: &Option<String>| {
+            self.prerendered_says(forms, page.style.clone(), page.is_alone)
+        };
         Some(page.said(self.identity.sign_in_origin(), says))
     }
 
@@ -9321,22 +9330,21 @@ impl Server {
         self.policy_for(&self.needs)
     }
 
-    /// The policy of a document holding `style` as well (the inline styles'
-    /// ADR), and `script`, the one module of a page alone in its build (ADR-0426).
-    fn policy_allowing(&self, style: Option<String>, script: Option<&str>) -> String {
-        let mut needs = self.needs.clone();
-        needs.styles.extend(style);
-        self.policy_for_with(&needs, script)
-    }
-
     fn policy_for(&self, needs: &csp::Needs) -> String {
-        self.policy_for_with(needs, None)
+        self.policy_for_with(needs, None, self.identity.sign_in_origin())
     }
 
-    fn policy_for_with(&self, needs: &csp::Needs, alone: Option<&str>) -> String {
+    /// The policy of a document that needs `needs`, whose sign-in goes to
+    /// `forms`, and that is `alone` in its build with one module (ADR-0426).
+    fn policy_for_with(
+        &self,
+        needs: &csp::Needs,
+        alone: Option<&str>,
+        forms: Option<String>,
+    ) -> String {
         let deployment = csp::Deployment {
             frames: self.payments.get().map(|p| p.provider.clone()),
-            forms: self.identity.sign_in_origin(),
+            forms,
         };
         // The script as this build's delivery writes it (ADR-0399):
         // at its version, a production build's.

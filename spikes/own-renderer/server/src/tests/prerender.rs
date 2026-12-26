@@ -353,6 +353,19 @@ fn its_policy_follows_where_a_sign_in_goes() {
     assert!(head.starts_with("HTTP/1.1 304"), "{head}");
 }
 
+/// The policy it is kept with is of the origin it is kept under, though the
+/// provider says another as that is made.
+#[test]
+fn its_policy_is_of_the_origin_it_is_kept_under() {
+    let s = home();
+    let elsewhere = Some("https://elsewhere.example".to_string());
+    let says = s.prerendered_says(&elsewhere, None, false);
+    assert!(
+        says.contains("form-action 'self' https://elsewhere.example"),
+        "{says}"
+    );
+}
+
 /// Its rows' tokens are the public partition's: it is every reader's.
 #[test]
 fn it_is_rendered_in_the_public_partition() {

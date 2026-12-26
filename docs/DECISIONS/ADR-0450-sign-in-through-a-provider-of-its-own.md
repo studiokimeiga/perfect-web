@@ -45,10 +45,13 @@ host). The owner chose Google, through generic OpenID Connect (`docs/NEXT.md`,
    this client and no other. Then ADR-0258's checks hold it to this sign-in: the
    issuer, the expiry, the nonce, the subject.
 5. **What a provider publishes is kept** as long as it says, less the age it came
-   with, from a minute to a day. A key that is not among those kept has them read
-   again, at most every five seconds. No key is believed past that time. An address
-   is: a provider that says nothing, or is not well, is spoken to where it was, and
-   the log says so. One that answers with what is refused is not spoken to at all.
+   with, from a minute to a day. The keys are read again for a token whose key is not
+   among those kept, or that the one it names did not sign: a provider may give a new
+   key the old one's name, or none. They are read at most every five seconds, so
+   within five of the last reading such a token is refused. No key is believed past
+   its time. An address is: a provider that says nothing, or is not well, is spoken to
+   where it was, and the log says so. One that answers with what is refused is not
+   spoken to at all, nor once it says nothing after that.
 6. **A provider that is down holds up no one but who signs in.** The host starts,
    and serves whoever is signed in. It asks the provider as it starts, in the
    background, and again until it answers, so that one that cannot be reached is in
@@ -56,11 +59,15 @@ host). The owner chose Google, through generic OpenID Connect (`docs/NEXT.md`,
    with a link to try again. One that failed is not asked again for five seconds:
    each asking may take ten. And **64 may wait for a provider at once**: each holds
    one of the host's connections (ADR-0446), and one more is told so without waiting.
+   One that starts a sign-in takes no place where the provider's description is kept.
+   One that comes back takes its place before its sign-in is taken, which is taken
+   once, and keeps it until the code is exchanged. So where there is none, the sign-in
+   is still there as the page is loaded again.
 7. **No page waits for the provider.** Each page's policy names where its sign-in
    form may go (`form-action`): the origin the provider last named, and until it
    has, its issuer's. For Google they are one. A page rendered once for everyone
    (ADR-0409) keeps its bytes when that changes, and says the new policy under a
-   validator of its own.
+   validator of its own. The policy it is kept with is of the origin it is kept under.
 8. **An answer is this browser's and its provider's before anything in it is read**
    (RFC 9207), an error too: one that names another issuer is refused, and one that
    names none where the provider says it always does. Where that is not yet known,
@@ -99,7 +106,7 @@ host). The owner chose Google, through generic OpenID Connect (`docs/NEXT.md`,
 - `e2e/sign-in-oidc.spec.mjs`, in three engines: readers sign in at another site,
   and at another origin than the issuer's, which the page's policy must let the form
   reach; and tokens are signed with RS256.
-- `scripts/sign_in_oidc_mutations.py`: 56 planted faults, each of which a test must
+- `scripts/sign_in_oidc_mutations.py`: 63 planted faults, each of which a test must
   catch. `just e14-sign-in-oidc` records these and the tests in
   `docs/evidence/E14/sign-in-oidc.txt`.
 
@@ -114,10 +121,12 @@ No test reaches Google, and none has an account anywhere.
   verified email is asked for, and no email is asked of the provider at all.
 - **More than one provider**, linking two accounts, or ending a session because the
   provider ended its own.
-- **A limit on how often one reader may start a sign-in.** One who starts many while
-  the provider hangs may take all 64 places.
-- **A page loaded before the provider was first read**, where it has readers sign in
-  at another origin than its issuer's: its policy lets the form go to the issuer's
-  alone, until it is loaded again.
+- **A limit on how often one reader may sign in.** One who starts many while the
+  provider hangs may take all 64 places. So may one who sends back codes that are none
+  of the provider's, some hundreds a second, though it answers each at once: others
+  are told to try again meanwhile, and whoever is signed in is not held up.
+- **A page loaded before the provider was first read, or before it moved where readers
+  sign in to another origin**: its policy lets the form go where it said as it was
+  sent, until it is loaded again. For Google, both are its issuer's.
 - **Other algorithms** (PS256, EdDSA), a client without a secret, or one that proves
   itself with a key.

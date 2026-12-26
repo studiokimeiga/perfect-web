@@ -3,6 +3,7 @@
 
 use super::*;
 use serde_json::{Value, json};
+use std::sync::atomic::Ordering;
 
 use super::fake::{CLIENT, Fake, REDIRECT, SECRET, Signing};
 use crate::identity::parse_form;
@@ -358,10 +359,39 @@ fn what_a_provider_publishes_is_kept_and_a_new_key_is_read() {
     assert!(exchanged(&fake, &provider).is_ok(), "read again");
     assert_eq!((fake.asked(DESCRIPTION), fake.asked("/keys")), (1, 2));
 
+    // A new one may have the old one's name, or none.
+    let same = Signing::made("next");
+    let mut unnamed = same.published();
+    unnamed["kid"] = Value::Null;
+    {
+        let mut does = fake.does();
+        does.keys = json!({ "keys": [same.published()] });
+        does.signing = same;
+    }
+    provider.later(A_MOMENT);
+    assert!(exchanged(&fake, &provider).is_ok(), "of the same name");
+    assert_eq!(fake.asked("/keys"), 3);
+    fake.does().keys = json!({ "keys": [unnamed.clone()] });
+    fake.does().forge = |head, _| head["kid"] = Value::Null;
+    provider.later(A_MOMENT);
+    assert!(exchanged(&fake, &provider).is_ok(), "the only one");
+    fake.does().signing = Signing::made("next");
+    let forged = exchanged(&fake, &provider);
+    let why = Why::Is("a token was not signed by its provider's key");
+    assert_eq!(forged, Err(why), "read again, and none of its keys");
+    assert_eq!(fake.asked("/keys"), 4);
+    let next = Signing::made("next");
+    {
+        let mut does = fake.does();
+        does.keys = json!({ "keys": [next.published()] });
+        does.signing = next;
+        does.forge = |_, _| {};
+    }
+
     // An hour later, as it said, both are too old.
     provider.later(KEPT);
     assert!(exchanged(&fake, &provider).is_ok());
-    assert_eq!((fake.asked(DESCRIPTION), fake.asked("/keys")), (2, 3));
+    assert_eq!((fake.asked(DESCRIPTION), fake.asked("/keys")), (2, 5));
     provider.later(KEPT);
     fake.does().keys = json!([]);
     let why = exchanged(&fake, &provider);
@@ -394,7 +424,8 @@ fn a_provider_that_does_not_answer_is_not_asked_at_once_again() {
 }
 
 /// **What a provider says anew is what it is**: one that answers with what is
-/// not taken is not spoken to where it was, and one that is not well is.
+/// not taken is not spoken to where it was, then or once it says nothing; and
+/// one that is not well is.
 #[test]
 fn a_provider_is_spoken_to_where_it_was_only_while_it_says_nothing() {
     let fake = Fake::start();
@@ -405,7 +436,13 @@ fn a_provider_is_spoken_to_where_it_was_only_while_it_says_nothing() {
         provider.ready().expect("ready");
         provider.later(KEPT);
         change(&mut fake.does().description);
-        provider.ready().is_ok()
+        let is_ready = provider.ready().is_ok();
+        provider.later(KEPT);
+        fake.does().is_down = true;
+        let then = provider.ready().is_ok();
+        fake.does().is_down = false;
+        assert_eq!(then, is_ready, "as it says nothing after that");
+        is_ready
     };
     assert!(ready_again(&|_| {}));
     assert!(!ready_again(&|d| d["issuer"] = json!("https://id.example")));
@@ -426,7 +463,8 @@ fn a_provider_is_spoken_to_where_it_was_only_while_it_says_nothing() {
 }
 
 /// **No more than so many wait for a provider that hangs**, and what is known
-/// of it without asking is known meanwhile, by a page's policy.
+/// of it without asking is known meanwhile: by a page's policy, and by a
+/// sign-in that starts.
 #[test]
 fn few_wait_for_a_provider_that_hangs() {
     let fake = Fake::start();
@@ -444,13 +482,31 @@ fn few_wait_for_a_provider_that_hangs() {
         assert!(all, "each waits");
         let more = provider.ready().err().unwrap_or_default();
         assert!(more.contains("as many wait"), "{more}");
-        let code = provider.exchange("code", "verifier", REDIRECT).err();
-        assert!(code.is_some_and(|why| why.contains("as many wait")));
+        assert!(provider.place().is_err(), "nor may a code be exchanged");
         assert_eq!(provider.authorization_endpoint(), fake.issuer());
         assert!(!provider.names_itself() && !provider.makes_accounts());
         assert_eq!(waiting(), WAITING, "none of these waited");
     });
     assert_eq!(waiting(), 0, "each gives up its place");
+
+    // Once it is described, one that starts a sign-in waits for no one.
+    fake.does().hangs = None;
+    provider.later(A_MOMENT);
+    let places: Vec<_> = (0..WAITING).map(|_| provider.place()).collect();
+    assert!(places.iter().all(Result::is_ok) && provider.place().is_err());
+    assert_eq!(provider.ready(), Ok(()));
+    let asks = provider.endpoints.lock();
+    std::thread::scope(|scope| {
+        let ready = scope.spawn(|| provider.ready());
+        let at_once = (0..500).any(|_| {
+            std::thread::sleep(Duration::from_millis(10));
+            ready.is_finished()
+        });
+        drop(asks);
+        assert!(at_once, "though another asks");
+    });
+    drop(places);
+    assert!(provider.place().is_ok());
 }
 
 /// An issuer's address may end in a slash (Auth0's does), which is of its
