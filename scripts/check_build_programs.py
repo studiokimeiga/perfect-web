@@ -7,6 +7,9 @@ Rust corpus suites use. Historical texts use today's library and are listed
 separately; a refusal there is not current-corpus conformance. No artifact
 is written. PW6601 can only follow a successful semantic prerequisite gate,
 so those findings are the programs newly refused by complete checking.
+
+`--covered` runs none of them: it says only whether each tracked source is in
+one, which `just preflight` asks.
 """
 import hashlib
 import pathlib
@@ -39,6 +42,8 @@ def programs():
         ('rows', std + paths('examples/rows/*.pw')),
         ('kiokun-site', std + paths('examples/kiokun/Shards.pw') + paths('examples/kiokun/dictionary.pw') + paths('examples/kiokun-site/*.pw')),
         ('demo', base + paths('examples/demo/*.pw')),
+        # The demos of the store's own cart, beside the store (ADR-0443).
+        ('store-demo', base + paths('examples/store/*.pw') + paths('examples/store/demo/*.pw')),
         # Track `tables` (ADR-0338): the program tables.rs builds, the
         # platform's packages and its four sources.
         ('tables', std + paths('examples/tables/*.pw')),
@@ -65,7 +70,18 @@ def programs():
     out.append(('historical benchmark baseline', std + paths('benchmarks/baselines/pleris/domain.pw') + paths('benchmarks/baselines/pleris/lib/*.pw') + paths('benchmarks/baselines/pleris/store/*.pw')))
     return out
 
+def tracked_sources():
+    return set(subprocess.check_output(['git','ls-files','*.pw'],cwd=ROOT,text=True).splitlines())
+
+def uncovered(covered):
+    missing = sorted(tracked_sources() - covered)
+    if missing: raise RuntimeError(f'uncovered tracked source files: {missing}')
+
 def main():
+    if sys.argv[1:] == ['--covered']:
+        uncovered({p.relative_to(ROOT).as_posix() for _, source in programs() for p in source})
+        print('program census: each tracked source is in a program')
+        return 0
     binary = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / 'target/debug/pw').resolve()
     print('Complete check program census; no artifacts')
     print('commit:', subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip())
@@ -87,10 +103,9 @@ def main():
         print(f'{name}: {kind}; {len(files)} files; codes={sorted({c for c,_ in errors})}',flush=True)
         for code, message in errors:
             if code == 'PW6601': print(f'  [{code}] {message}',flush=True)
-    tracked = set(subprocess.check_output(['git','ls-files','*.pw'],cwd=ROOT,text=True).splitlines())
-    missing = sorted(tracked - covered)
+    tracked = tracked_sources()
     print('program census:',len(census),'program assemblies;',len(covered & tracked),'of',len(tracked),'tracked source files covered;',totals)
-    if missing: raise RuntimeError(f'uncovered tracked source files: {missing}')
+    uncovered(covered)
     return 0
 
 if __name__ == '__main__':

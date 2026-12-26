@@ -1107,6 +1107,21 @@ awaited in order. What remains:
   reload did not help, the next waits, up to a minute. Until then a change the
   page could not apply may be shown in part, and nothing more comes from a host
   that has forgotten it.
+- **A page read again keeps what its reader typed only where its code is the
+  same** (ADR-0443). A deployment that changed the page, a sign-in or sign-out
+  elsewhere, and a page that is every reader's load it whole. So does a page
+  that shows another arm of a block: what was typed in the first goes.
+- **What a press draws keeps what is typed in it only where the page can tell
+  that it is the same** (ADR-0448). Lost is what was typed in a row whose press
+  gives it another key than the server does, in a list inside a row that is
+  drawn again, in a row a press added to a block when that block's value is sent
+  again first or a press before it is refused, in one that two presses added
+  when the first is refused, in a `contenteditable`, and in a block that then
+  shows its other arm. A press that guesses the key the server gives to someone
+  else's row takes that row for its own.
+- **A feed's page that is cut off loses sight of its own post for a while**
+  (ADR-0448): the post goes once it is answered, and the server's comes when the
+  page hears again. A store's cart does not.
 - **A member read is computed for a page in two places only** (ADR-0169):
   text at the top of a page, from a query's value (ADR-0125), and a row of a
   loop over a query's list, from its item. Anywhere else it is a build

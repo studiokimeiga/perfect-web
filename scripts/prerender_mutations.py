@@ -146,14 +146,14 @@ MUTANTS = [
      '            if plan["prerender"] != true {\n                continue;\n            }\n',
      ''),
     ("it is rendered in a session's partition", MAIN,
-     '                .render_page_in(page, &BTreeMap::new(), Partition::Public, &[])\n',
-     '                .render_page_in(page, &BTreeMap::new(), session_partition("once"), &[])\n'),
+     '                .render_page_in(page, &BTreeMap::new(), Partition::Public, None, &[])\n',
+     '                .render_page_in(page, &BTreeMap::new(), session_partition("once"), None, &[])\n'),
     ("a page that does not render is passed over", MAIN,
      '            let (document, _, _) = self\n'
-     '                .render_page_in(page, &BTreeMap::new(), Partition::Public, &[])\n'
+     '                .render_page_in(page, &BTreeMap::new(), Partition::Public, None, &[])\n'
      '                .map_err(|why| format!("`{page}` cannot be prerendered: {why}"))?;\n',
      '            let Ok((document, _, _)) =\n'
-     '                self.render_page_in(page, &BTreeMap::new(), Partition::Public, &[])\n'
+     '                self.render_page_in(page, &BTreeMap::new(), Partition::Public, None, &[])\n'
      '            else {\n'
      '                continue;\n'
      '            };\n'),

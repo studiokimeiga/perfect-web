@@ -75,19 +75,20 @@ MUTANTS = [
     (
         "a longer read sends no value a page speculates on",
         SERVER,
-        # Re-anchored by ADR-0399: the push wakes the table.
-        "        for frame in speculated {\n            waiting.push(frame);\n        }\n"
+        # Re-anchored by ADR-0399: the push wakes the table. And by ADR-0448:
+        # the store's cart goes with them.
+        "        for frame in speculated.into_iter().chain(cart) {\n            waiting.push(frame);\n        }\n"
         "        // Its subscription, waiting on the table, is woken for them.\n"
         "        self.pending.wake();\n        Ok(KeyOutcome::Applied)\n",
-        "        let _ = speculated;\n"
+        "        let _ = (speculated, cart);\n"
         "        // Its subscription, waiting on the table, is woken for them.\n"
         "        self.pending.wake();\n        Ok(KeyOutcome::Applied)\n",
     ),
     (
         "a value that did not change is sent again",
         SERVER,
-        "            if was.speculated.get(binding) == Some(value) {\n",
-        "            if false && was.speculated.get(binding) == Some(value) {\n",
+        "            if owed != Owed::Each && was.speculated.get(binding) == Some(value) {\n",
+        "            if false && owed != Owed::Each && was.speculated.get(binding) == Some(value) {\n",
     ),
     (
         "a commit's answer names no value it changed",

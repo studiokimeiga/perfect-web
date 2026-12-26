@@ -102,8 +102,8 @@ MUTANTS = [
     (
         "a change to the cart is told as another entry's",
         SERVER,
-        "            self.send_documents(session, &self.cart_entry(session), version, true);\n",
-        "            self.send_documents(session, &session_documents(session), version, true);\n",
+        "            self.send_documents(session, &self.cart_entry(session), version, Owed::Cart);\n",
+        "            self.send_documents(session, &session_documents(session), version, Owed::Cart);\n",
     ),
     (
         "a change to the cart is told to no page",

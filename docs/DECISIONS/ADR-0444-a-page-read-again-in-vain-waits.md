@@ -77,8 +77,8 @@ recovery, which were made at once however often they came.
 - A reload that the host redirects elsewhere begins its count again.
 - A press of a refused handler, or a navigation in place that fails, keeps its
   own rule.
-- What is typed in a page is lost as it is read again, as before. ADR-0443,
-  not yet accepted, is about that.
+- What is typed in a page that is loaded again is lost with it. Most are not
+  since ADR-0443: they take what their document shows, and wait by this rule.
 
 ## Acceptance
 

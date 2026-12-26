@@ -677,6 +677,9 @@ fn a_commands_commit_is_counted_with_it() {
 // `add_to_cart`, `choose_tip` and `choose_time` one less each. What the open
 // pages read after `place_order` and `rate_order` is as it was: the render
 // merge had given them that same read.
+// ADR-0448: a page that speculates on the cart starts with the cart it was
+// rendered from, where it read it once more after: `/stores/47` and `/cart`
+// one less each.
 const PAGES: &[(&str, u64)] = &[
     ("add_to_cart (47)", 10),
     ("add_to_cart (48)", 11),
@@ -686,15 +689,15 @@ const PAGES: &[(&str, u64)] = &[
     // TRACK SEAM (reviews): each list's ratings one read more, the store's
     // page two (its ratings and its reviews), the order page one.
     ("/", 6),
-    ("/stores/47", 18),
-    ("/cart", 16),
+    ("/stores/47", 17),
+    ("/cart", 15),
     ("/search?q=coffee", 9),
     ("/stores/47/address", 2),
     // Track `scheduled-orders`: the page of times, its cart's stores' hours
     // (6), the time chosen (1), and its layout's cart (1); and the windows
     // wait for all stores' estimates in one set read (ADR-0348): the
     // address, store rows and estimate, 3 total regardless of key count.
-    // cart's own (16) asks none: a cart for as soon as possible has no lead.
+    // cart's own (15) asks none: a cart for as soon as possible has no lead.
     ("/cart/when", 11),
     // Track `scheduled-orders`: 33 and 2 more, the time chosen
     // (`checkout#chosen`) and, where the order is settled, its time
