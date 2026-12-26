@@ -17,7 +17,7 @@ import { PAGE_STYLE_HASH, SPEED, STYLE_HASH, build, checked, compiler, measured,
 import { edited } from "./client/edit.mjs";
 import { escapeHtml, highlightPw, paint } from "./client/highlight.mjs";
 import { HERO, museum, winAndLoss } from "./home.mjs";
-import { PAGE_POLICY, lessonsOf, newLines } from "./learn.mjs";
+import { PAGE_POLICY, lessonsOf, newLines, pageFrame } from "./learn.mjs";
 import { inline, renderMarkdown } from "./markdown.mjs";
 
 /** The head-to-head's record, as the site reads it. The tests of what the
@@ -211,6 +211,12 @@ test("the whole site: every page and code, a script where it teaches and nowhere
 // themselves: a page that shows a row otherwise than the instrument judged
 // it fails them. None builds the whole site.
 
+test("a drawn page loads nothing but its one style: no address a program names is asked", () => {
+  const [, doc] = /srcdoc="([^"]*)"/.exec(pageFrame('<img src="/dear-diary">', 100, "A page"));
+  const [, policy] = /^<!doctype html><html lang="en"><meta http-equiv="Content-Security-Policy" content="([^"]*)"><style>/.exec(textOf(doc));
+  assert.equal(policy, `default-src 'none'; style-src '${PAGE_STYLE_HASH}'`);
+});
+
 test("the home page's win and its loss are the record's, and a row the record judges otherwise stops the build", () => {
   const rec = shown();
   const row = (app, start) => rec.rows.find((r) => r.app === app && r.what.startsWith(start));
@@ -324,8 +330,6 @@ function assertPage(path, html, written, out) {
   for (const [, drawn] of html.matchAll(/&lt;style&gt;([\s\S]*?)&lt;\/style&gt;/g)) {
     assert.equal(`sha256-${createHash("sha256").update(textOf(drawn)).digest("base64")}`, PAGE_STYLE_HASH, path);
   }
-  // A drawn page loads nothing: an address typed into a program is not asked.
-  assert.equal(PAGE_POLICY, `default-src 'none'; style-src '${PAGE_STYLE_HASH}'`);
   for (const [, doc] of html.matchAll(/srcdoc="([^"]*)"/g)) {
     assert.ok(textOf(doc).startsWith(`<!doctype html><html lang="en"><meta http-equiv="Content-Security-Policy" content="${PAGE_POLICY}"><style>`), path);
   }
