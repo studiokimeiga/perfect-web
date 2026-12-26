@@ -91,7 +91,7 @@ in order:
      payer's owned rows~~, done 2026-12-26 (ADR-0451); ~~**G7**, guest session ids the host alone issues,
      and the provider's issuer kept beside `sub`~~, done 2026-12-24
      (ADR-0258, amended twice); **G8**, an operator's
-     invoker for the store's operator writes (an ADR first); **G9**, the
+     invoker for the store's operator writes (ADR-0454, proposed); **G9**, the
      generic adapters' fault hooks, or a ruling; **G11**, no square root or
      trigonometry for the store's reach (seed reach rows instead);
      **G12**, search over the bounded catalogue (a ruling against
