@@ -3558,8 +3558,8 @@ never read again to recover.
 - A link's answer is known by its head: what is no page is the browser's to
   fetch, none of it is read, and the page goes on (ADR-0306 amended).
 - The page a handler goes to after its commit is owed, and holds this one until
-  it is shown: an order is made once, and no page is held for good (ADR-0280
-  amended).
+  it is shown, or for two minutes where it was no page: an order is made once,
+  and no page that owes one is held for good (ADR-0280 amended).
 - The later choice is the one shown.
 - A page is read again in place whatever the browser is loading (ADR-0444
   amended).

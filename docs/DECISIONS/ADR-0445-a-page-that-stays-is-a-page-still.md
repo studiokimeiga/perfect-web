@@ -27,10 +27,11 @@ itself for one that is leaving as soon as a load began.
 its reader does something in it.** That a load began says neither.
 
 1. **A link's answer is known by its head.** The runtime asks for a link's page
-   itself (ADR-0306). An answer is no page to show where it is empty (204, 205),
-   where its type is not `text/html`, or where its `content-disposition` says any
-   word but `inline` (RFC 6266). None of it is read. The browser is sent to the
-   link, unless the answer was empty, and the page goes on.
+   itself (ADR-0306). An answer is no page where it is empty (204, 205), or where its
+   `content-disposition` says any word but `inline`: a file to keep (RFC 6266). One of
+   another type than `text/html` may be shown or kept, as the browser likes. None of
+   these is read. The browser is sent to the link, unless the answer was empty, and the
+   page goes on.
 2. **Where the runtime may not read the answer**, as that of another origin that a
    link was sent on to, the browser is sent there and the page goes on too.
 3. **To go on** is to take presses again, and to ask for what the page was told
@@ -39,20 +40,26 @@ its reader does something in it.** That a load began says neither.
    come.
 5. **The page a handler goes to after its commit is owed** (ADR-0280), and holds this
    one until it is shown, or another that its reader chose since. Let go, this one
-   would take the same order twice. Where the browser began to load something else
-   meanwhile, which may be a page, the one owed waits a minute for it and is then
-   loaded; and again, where that ended in no page. So no page is held for good. This
-   is so on a page with no layout too.
+   would take the same order twice. So it is owed too where a link was followed while
+   the command was in flight, which may be to no page. This is so on a page with no
+   layout as well.
+   - Where the browser began to load something else since, which may be a page, the one
+     owed waits a minute for that and is then loaded.
+   - **Its own load is never ended by the page that waits for it.** It has two minutes,
+     longer than a proxy waits for its host (nginx's default is one). If nothing came
+     then, it was no page, and this one goes on. That ends no load either.
+   - Where its answer says that it is nothing, or a file to keep, that is what the
+     handler went to: it is given to the browser once, and the page goes on.
 6. **The later choice is the one shown.** A link followed in a page that another is to
    replace is taken, whatever that is. Where the browser may be loading another, less
    than a minute ago, it is the browser that is given the link, since only a load
-   ends a load.
+   ends a load. One gone back to is a choice too.
 7. **A press says that its reader is still here**, whatever the browser began to load
    before.
 8. **A page is read again in place whatever the browser is loading** (ADR-0444
    amended): that stops no load. How often it was read in vain is written in its
-   history entry only as it is loaded again, since in Firefox to write there stops a
-   load. One that has to be loaded again waits, as the page owed does.
+   history entry only as it is loaded again, for the page it is then. One that has to
+   be loaded again waits, as the page owed does.
 9. **A load that is stopped, and one that a place in the page overtook, are told
    apart** (ADR-0280 amended). Of a page that is loading, Chromium's `navigate` event
    says the same of both: its signal aborts. But a place, or a link with `download`,
@@ -63,8 +70,8 @@ its reader does something in it.** That a load began says neither.
     the press never ended.
 11. **The interactive route's activation is bounded at 76 KiB** (ADR-0188's gate item
     7b, as ADR-0439 amended it). The development host sends the runtime as it is
-    written, its comments in it: 74,686 bytes with Brotli, of which this decision is
-    1,204. Minified and without its reports it went from 28,846 to 29,293 (`esbuild`,
+    written, its comments in it: 75,115 bytes with Brotli, of which this decision is
+    1,633. Minified and without its reports it went from 28,846 to 29,396 (`esbuild`,
     2026-12-26).
 
 ## Not chosen
@@ -81,11 +88,18 @@ its reader does something in it.** That a load began says neither.
 
 - **A page may be held for up to a minute** before it goes to an order's page: where
   its reader had the browser load something else as that page came, and it was no page.
-- **A load that takes longer than a minute** may be ended by the page owed, or by a
-  page read again.
-- **A handler's page may be replaced by one that its reader asked the browser for
-  before the press**, where that was slow: it is shown in place, which ends no load in
-  Chromium and WebKit.
+  And for two, where what its press went to was no page and only the browser knows that:
+  one of another origin, or of a page with no layout.
+- **Something else that the browser loads for longer than a minute** may be ended by the
+  page owed, by one read again, or by a link followed since.
+- **What is shown in place after a press may be replaced**, a handler's page or a link's,
+  by one that its reader asked the browser for before that press, where it was slow. A
+  press says that its reader is still here, and to show a page in place ends no load.
+- **A file not yet begun is lost where its reader follows another link.** So it is of
+  two links to files, one after another, with no runtime at all: a browser has one load
+  under way at a time (measured in the three, 2026-12-26).
+- **A place in the page gone back to while another is on its way** gives this one back in
+  Chromium and WebKit. Firefox has no Navigation API to say so.
 - **Back or forward, and then a file before that page came**, leaves this page at the
   other's address.
 - **A page loaded again to recover that ends in no page** is not loaded once more.
@@ -99,16 +113,18 @@ its reader does something in it.** That a load began says neither.
 
 ## Acceptance
 
-- **`e2e/page-stays.spec.mjs`**, 36 tests, one of them for Chromium alone: a
+- **`e2e/page-stays.spec.mjs`**, 48 tests, one of them for Chromium alone, one for
+  WebKit, and one not for Firefox: a
   file, a page to keep by either word, and nothing, each leaving the page as it was;
   what the browser alone knows to be a file; a text, which is shown; links of the
   browser's own; another origin's file; one that is there but once, and one with no
   end; an order sent once, whatever its page's answer and whatever is followed as it
-  comes; a page that owes an order's and goes there, with a layout or none; one its
+  comes or before it is answered; a page that owes an order's and goes there, with a
+  layout or none, and waits for a slow one; a press that goes to no page; one its
   reader came back to, which does not; the later of two choices; a press that the
   page's leaving cut off; what the page is told on its way out, over both transports;
   and a page read again to recover, in place or whole.
-- **`scripts/page_stays_mutations.py`**, 33 mutants, each killed.
+- **`scripts/page_stays_mutations.py`**, 42 mutants, each killed.
 
 A host of the test's own answers for the links: Chromium and WebKit ask for a file to
 keep past `page.route`.

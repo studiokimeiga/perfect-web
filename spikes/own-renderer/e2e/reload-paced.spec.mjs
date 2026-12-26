@@ -244,7 +244,50 @@ test("a clock set back is no reload just made", async ({ page }) => {
   await page.goto("/cart");
   await document(page, told, 1);
   await page.evaluate(() => history.replaceState({ again: [Date.now() + 3_600_000, 6] }, ""));
+  await page.reload();
+  await document(page, told, 2);
   await reload(page);
+  await document(page, told, 3);
+});
+
+test("a page loaded again keeps what else its history entry holds", async ({ page }) => {
+  const told = await toldToReload(page);
+  told.last = 0;
+  await page.goto("/stores/47");
+  await document(page, told, 1);
+  await unmarked(page);
+  await page.locator("#header-cart").click();
+  await expect(page).toHaveURL(/\/cart$/);
+  await page.waitForFunction(() => document.documentElement.dataset.pwReady === "1");
+  expect(await page.evaluate(() => history.state.pw)).toBe(true);
+  await reload(page);
+  await document(page, told, 2);
+  const { pw, again } = await page.evaluate(() => history.state);
+  expect(pw).toBe(true);
+  expect(again).toHaveLength(2);
+});
+
+test("a page that waits for its next one, which was none, is read again then", async ({ page }) => {
+  const told = await toldToReload(page);
+  told.last = 0;
+  await page.goto("/cart");
+  await document(page, told, 1);
+  let answer;
+  const asked = new Promise((resolve) => {
+    void page.route((url) => url.pathname === "/", (route) => {
+      answer = () => route.fulfill({ status: 204 });
+      resolve();
+    });
+  });
+  await page.locator('header a[href="/"]').click();
+  await asked;
+  await reload(page);
+  for (let i = 0; i < 5; i++) await page.clock.runFor(1000);
+  await answered(page);
+  expect(told.documents).toBe(1);
+  await answer();
+  await page.waitForFunction(() => document.documentElement.dataset.pwReady === "1");
+  for (let i = 0; i < 2; i++) await page.clock.runFor(1000);
   await document(page, told, 2);
 });
 

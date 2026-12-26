@@ -129,8 +129,10 @@ MUTANTS = [
         # Re-anchored by ADR-0306: one rule for both ways a
         # page leaves, which the store's pages, shown in a layout, reach softly.
         "  if (navigating && !chosen) {\n"
+        "    if (!owed) owe(url);\n"
         "    REPORT: log.push(`navigation to ${url} not taken: the page is already leaving`);\n",
         "  if (false) {\n"
+        "    if (!owed) owe(url);\n"
         "    REPORT: log.push(`navigation to ${url} not taken: the page is already leaving`);\n",
     ),
     (
@@ -159,7 +161,7 @@ MUTANTS = [
         "a stopped navigation leaves the page leaving",
         BROWSER,
         RUNTIME,
-        "      owed = null;\n      goOn();\n",
+        "    its.abort();\n    owed = null;\n    goOn();\n",
         "",
     ),
     (

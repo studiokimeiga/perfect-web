@@ -423,6 +423,163 @@ test("a link followed while another page is on its way is the one that is shown"
   await expect(page).toHaveURL(/\/cart$/);
 });
 
+/** `act` done in the page, `after` it is about to be left: `history.back`, or
+ * the element to press. Set up before, as Chromium has a test wait for a
+ * load. */
+const asItIsLeft = (page, act, after = 300) =>
+  page.evaluate(
+    ([act, after]) => {
+      const does = act === "back" ? () => history.back() : () => document.querySelector(act).click();
+      addEventListener("beforeunload", () => setTimeout(does, after), { once: true });
+    },
+    [act, after],
+  );
+
+/** From here the page's own time goes by thirty times as fast, its timers
+ * aside: a minute in two seconds. */
+const sped = (page) =>
+  page.evaluate(() => {
+    const now = performance.now.bind(performance);
+    performance.now = () => now() * 30;
+  });
+
+/** `/export` once the browser may have it, and how often it asked. */
+function slowly(front, answer) {
+  const { until, open } = gate();
+  front.on("/export", async (isPage) => {
+    if (isPage) await until();
+    return answer;
+  });
+  return { open, asked: () => front.asked("/export").filter(({ isPage }) => isPage).length };
+}
+
+test("a link followed while a text is on its way is the one that is shown", async ({ page, front }) => {
+  const { open } = slowly(front, { headers: { "content-type": "text/plain" }, body: "The terms." });
+  await store(page, front);
+  await page.evaluate(link);
+  await asItIsLeft(page, "#header-cart");
+  await pressIn(page, "#export", 0);
+  await expect(page).toHaveURL(/\/cart$/);
+  open();
+  await page.waitForTimeout(500);
+  await ready(page);
+  await expect(page).toHaveURL(/\/cart$/);
+});
+
+test("a page gone back to while another is on its way is the one that is shown", async ({ page, front }) => {
+  const { open } = slowly(front, OTHERS);
+  await store(page, front);
+  await page.locator("#header-cart").click();
+  await expect(page).toHaveURL(/\/cart$/);
+  await ready(page);
+  await page.evaluate(link);
+  await asItIsLeft(page, "back");
+  await pressIn(page, "#export", 0);
+  await expect(page).toHaveURL(/\/stores\/47$/);
+  open();
+  await page.waitForTimeout(500);
+  await ready(page);
+  await expect(page).toHaveURL(/\/stores\/47$/);
+});
+
+test("a place in the page gone back to while another is on its way gives this one back", async ({ page, front, browserName }) => {
+  test.skip(browserName === "firefox", "it has no Navigation API to say so");
+  slowly(front, OTHERS);
+  const sent = await sentTo(page, "**");
+  await store(page, front);
+  await page.evaluate(() => (location.hash = "main"));
+  await page.evaluate(link);
+  const add = page.getByRole("button", { name: "Add Espresso" });
+  await add.evaluate((add) => (add.id = "add"));
+  // Its code is here from now: WebKit loads none for a page it may leave.
+  await add.click();
+  await expect(page.locator("#header-cart-count")).toHaveText("1");
+  await asItIsLeft(page, "back");
+  await asItIsLeft(page, "#add", 900);
+  await pressIn(page, "#export", 0);
+  await expect.poll(() => sent.times).toBe(2);
+});
+
+test("a page its reader came back to goes nowhere of itself", async ({ page, front }) => {
+  const { asked } = slowly(front, OTHERS);
+  await store(page, front);
+  await page.evaluate(link);
+  await page.evaluate(() => {
+    const back = () => {
+      dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+      location.hash = "main";
+    };
+    addEventListener("beforeunload", () => setTimeout(back, 300), { once: true });
+  });
+  await pressIn(page, "#export", 0);
+  await page.waitForTimeout(1000);
+  expect(asked()).toBe(1);
+});
+
+test("a page shown in place of one that took over a minute stays", async ({ page, front, browserName }) => {
+  test.skip(browserName !== "webkit", "the others go on loading that one, and show it");
+  const { asked } = slowly(front, OTHERS);
+  await store(page, front);
+  await sped(page);
+  await page.evaluate(link);
+  await asItIsLeft(page, "#header-cart", 2500);
+  await pressIn(page, "#export", 0);
+  await expect(page).toHaveURL(/\/cart$/);
+  await page.waitForTimeout(500);
+  expect(asked()).toBe(1);
+  await expect(page).toHaveURL(/\/cart$/);
+});
+
+for (const [what, answer] of [
+  ["to a file", () => FILE],
+  ["to nothing", () => NOTHING],
+  ["that another origin answers", theirs],
+]) {
+  test(`an order is sent once, and its page shown, whoever follows a link ${what} before it is answered`, async ({ page, front }) => {
+    front.on("/export", () => answer(front));
+    const slow = gate();
+    front.on("/theirs", async () => {
+      await slow.until();
+      return FILE;
+    });
+    const { until, open: commit } = gate();
+    const { sent, open } = await orderedOverAndOver(page, front, () => OTHERS, async (route) => {
+      await until();
+      return committed(route);
+    });
+    await sped(page);
+    await page.evaluate(link);
+    // The page waits for the order, and then asks what the link is.
+    await page.evaluate(() => {
+      window.__press();
+      setTimeout(() => document.getElementById("export").click(), 200);
+    });
+    await expect.poll(() => sent.times).toBe(1);
+    await page.waitForTimeout(500);
+    commit();
+    await page.waitForTimeout(700);
+    expect(sent.times, "no second order").toBe(1);
+    slow.open();
+    open();
+    await expect(page).toHaveTitle("Another build's");
+    expect(sent.times).toBe(1);
+  });
+}
+
+test("an order's page that is slow is waited for, and asked for once", async ({ page, front }) => {
+  const { sent, open } = await orderedOverAndOver(page, front, () => OTHERS);
+  await sped(page);
+  await page.evaluate(() => setTimeout(window.__press));
+  // A minute and a half of its own.
+  await page.waitForTimeout(3200);
+  const whole = () => front.asked("/order").filter(({ isPage }) => isPage).length;
+  expect(whole(), "its own load is not ended").toBe(1);
+  open();
+  await expect(page).toHaveTitle("Another build's");
+  expect(whole()).toBe(1);
+  expect(sent.times).toBe(1);
+});
+
 test("a press that a page's leaving cut off is given up in time", async ({ page, front }) => {
   // WebKit settles no request it keeps alive past a page it began to leave.
   front.on("/export", FILE);
@@ -491,9 +648,11 @@ async function documentsAfter(page, front, path = "/stores/47") {
   await ready(page);
   await counting(page);
   await page.clock.pauseAt(new Date("2026-12-24T12:01:00Z"));
-  // From here: Firefox may tell late of the blank one a test begins with.
+  // Each as it begins: one that is still being sent has taken the place of the
+  // page before it already.
   const seen = [];
-  page.on("domcontentloaded", () => seen.push(new URL(page.url()).pathname));
+  await page.exposeBinding("__began", (_, path) => void seen.push(path));
+  await page.addInitScript(() => window === top && window.__began(location.pathname));
   return seen;
 }
 
@@ -537,14 +696,14 @@ test("one that can only be loaded again is, once the load it may be left for has
 });
 
 /** A page of the cart whose order is made, and whose order's page is not
- * here: on the test's own clock. */
-async function ordered(page, front, command = committed, before = () => {}) {
+ * here, and then is `order`: on the test's own clock. */
+async function ordered(page, front, command = committed, before = () => {}, order = OTHERS) {
   const { until, open } = gate();
   let asked = 0;
   front.on("/order", async () => {
     asked++;
     await until();
-    return OTHERS;
+    return order;
   });
   const seen = await documentsAfter(page, front, "/cart");
   const place = page.getByRole("button", { name: "Place order" });
@@ -612,13 +771,54 @@ test("an order answered once its reader had the browser ask for a file is gone t
   expect(sent.times).toBe(1);
 });
 
-test("so does a page with no layout, whose reader had the browser ask for a file", async ({ page, front }) => {
+for (const [what, answer, files] of [
+  ["a file", FILE, 1],
+  ["nothing", NOTHING, 0],
+]) {
+  test(`a press that goes to ${what} has gone there, and leaves a page that goes on`, async ({ page, front }) => {
+    let kept = 0;
+    page.on("download", () => kept++);
+    const { seen, sent, place, open } = await ordered(page, front, committed, () => {}, answer);
+    open();
+    await ready(page);
+    await expect.poll(() => kept).toBe(files);
+    await later(page, 130_000);
+    expect(kept, "once").toBe(files);
+    expect(seen).toEqual([]);
+    await place.click({ noWaitAfter: true });
+    await expect.poll(() => sent.times).toBe(2);
+  });
+}
+
+/** From here the cart is a page with no layout, which asks for no page itself. */
+async function withNoLayout(page) {
   const inParts = /(<script[^>]*id="pw-parts"[^>]*>)([^<]*)/;
   await page.route("**/cart", async (route) => {
     const response = await route.fetch();
     const body = (await response.text()).replace(inParts, (_, opens, parts) => opens + JSON.stringify({ ...JSON.parse(parts), layout: null }));
     await route.fulfill({ response, body });
   });
+}
+
+test("a page with no layout, whose press went to nothing, goes on once that had its time", async ({ page, front }) => {
+  await withNoLayout(page);
+  const { seen, sent, place, open, asked } = await ordered(page, front, committed, () => {}, NOTHING);
+  open();
+  await expect.poll(asked).toBe(1);
+  await later(page, 110_000);
+  await place.click({ noWaitAfter: true });
+  await page.waitForTimeout(300);
+  expect(sent.times, "held for its page").toBe(1);
+  await later(page, 13_000);
+  expect(asked(), "once").toBe(1);
+  expect(seen).toEqual([]);
+  await place.click({ noWaitAfter: true });
+  await expect.poll(() => sent.times).toBe(2);
+  await expect.poll(asked, "and that goes there too").toBe(2);
+});
+
+test("a page with no layout goes to its order's, whose reader had the browser ask for a file", async ({ page, front }) => {
+  await withNoLayout(page);
   front.on("/export", FILE);
   let kept;
   const { seen, open, asked } = await ordered(page, front, committed, async () => {
