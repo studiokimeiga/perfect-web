@@ -25,6 +25,7 @@ test("the home page's program is refused; its repair compiles, and can be put ba
   await page.goto("/");
   await expect(state(page)).toHaveText("Does not compile");
   await expect(note(page)).toContainText("MyNotes is User<UserId> and declares a shared cache");
+  await expect(page.getByText("This is the compiler itself, running in your browser, so change anything.")).toBeVisible();
   // The compiler is large, and a reader who touches no program is sent none.
   expect(asked).not.toContain("/client/pleris.wasm");
 
@@ -90,6 +91,10 @@ test("with no script, a lesson still has its program, its page and what the comp
   await expect(page.getByText("The page it makes, as the server first sends it.")).toBeVisible();
   // No button that would do nothing.
   await expect(page.getByRole("button")).toHaveCount(0);
+  await page.goto("/");
+  await expect(note(page)).toContainText("MyNotes is User<UserId> and declares a shared cache");
+  await expect(page.getByText("so change anything")).toBeHidden();
+  await expect(page.getByRole("button")).toHaveCount(0);
   await context.close();
 });
 
@@ -105,4 +110,99 @@ test("on a phone, a lesson's note stands over its program, and no page is wider 
   await expect(note(page)).toBeInViewport();
   const sheet = await program(page).locator(".sheet").boundingBox();
   expect((await note(page).boundingBox()).y).toBeLessThan(sheet.y);
+});
+
+/** The end of the first line that holds `text`, as the caret's place. */
+const caretAfter = (page, text) =>
+  field(page).evaluate((el, t) => {
+    const at = el.value.indexOf("\n", el.value.indexOf(t));
+    el.focus();
+    el.setSelectionRange(at, at);
+  }, text);
+
+test("undo takes back what was typed, a new line's indent, and what a button changed", async ({ page }) => {
+  await page.goto("/learn/a-page");
+  const given = await field(page).inputValue();
+  await caretAfter(page, "<h1>Notes</h1>");
+  await page.keyboard.type("abc");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("def");
+  const mine = given.replace("<h1>Notes</h1>\n", "<h1>Notes</h1>abc\n            def\n");
+  await expect(field(page)).toHaveValue(mine);
+  // The mistake is made in the lesson's program, and the reader's is not lost.
+  await page.getByRole("button", { name: "Make this mistake in the program" }).first().click();
+  await expect(field(page)).not.toHaveValue(/abc/);
+  await field(page).focus();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(field(page)).toHaveValue(mine);
+  for (let i = 0; i < 12 && (await field(page).inputValue()) !== given; i++) await page.keyboard.press("ControlOrMeta+z");
+  await expect(field(page)).toHaveValue(given);
+  // And with it, all that the page said of the program.
+  await expect(state(page)).toHaveText("Compiles");
+  await expect(page.getByRole("button", { name: "Put it back" })).toBeHidden();
+});
+
+test("an address typed into a program is asked of no one", async ({ page }) => {
+  await page.goto("/learn/a-page");
+  // What left the browser. Chromium says of a request that a policy stopped
+  // that it was one, and that it failed by `csp`; the others say nothing.
+  const sent = [];
+  const left = (r) => sent.push(new URL(r.url()).pathname);
+  page.on("requestfinished", left);
+  page.on("requestfailed", (r) => r.failure()?.errorText !== "csp" && left(r));
+  await caretAfter(page, "<h1>Notes</h1>");
+  await page.keyboard.type('<img src="/dear-diary" alt="Mine" />');
+  await expect(state(page)).toHaveText("Compiles");
+  await expect(drawn(page).locator("img")).toHaveAttribute("src", "/dear-diary");
+  await page.waitForTimeout(300);
+  expect(sent.filter((path) => path.startsWith("/d"))).toEqual([]);
+});
+
+test("a page that cannot be drawn here is not passed off as the program's", async ({ page }) => {
+  await page.goto("/learn/something-that-stays");
+  const caption = program(page).locator("figcaption");
+  await expect(caption).toHaveText("The page it makes, as the server first sends it.");
+  const source = await field(page).inputValue();
+  await field(page).fill(source.replaceAll("notes", "items"));
+  await expect(state(page)).toHaveText("Compiles");
+  await expect(caption).toHaveText("The page before your change. The new one compiles, but cannot be drawn here.");
+  await page.getByRole("button", { name: "Put it back" }).click();
+  await expect(caption).toHaveText("The page it makes, as the server first sends it.");
+});
+
+test("a compiler that did not load is asked for again at the next change", async ({ page, context }) => {
+  let refuse = true;
+  await context.route("**/client/*.{wasm,mjs}", (route) => (refuse && /worker|wasm/.test(route.request().url()) ? route.abort() : route.continue()));
+  await page.goto("/learn/a-page");
+  const source = await field(page).inputValue();
+  await field(page).fill(`${source}\n`);
+  await expect(state(page)).toHaveText("Not checked");
+  await expect(note(page)).toContainText("The compiler did not load");
+  refuse = false;
+  await field(page).fill(`${source}\n\n`);
+  await expect(state(page)).toHaveText("Compiles");
+});
+
+test("a mistake put back before the answer leaves the page where the reader has it", async ({ page }) => {
+  await page.goto("/learn/something-you-can-add-to");
+  await page.getByRole("button", { name: "Make this mistake in the program" }).last().click();
+  await page.getByRole("button", { name: "Put it back" }).click();
+  await caretAfter(page, "<h1>Notes</h1>");
+  await page.evaluate(() => window.scrollTo({ top: 600, behavior: "instant" }));
+  const before = await page.evaluate(() => window.scrollY);
+  await field(page).evaluate((el) => {
+    el.setRangeText("\n", el.selectionStart, el.selectionEnd, "end");
+    el.dispatchEvent(new Event("input"));
+  });
+  await expect(page.getByRole("button", { name: "Put it back" })).toBeVisible();
+  await expect(state(page)).toHaveText("Compiles");
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+});
+
+test("the text and the caret's field are the same size, a program that ends in empty lines too", async ({ page }) => {
+  await page.goto("/learn/a-page");
+  await field(page).fill(`${await field(page).inputValue()}\n\n\n`);
+  await expect(state(page)).toHaveText("Compiles");
+  const [text, caret] = await program(page).locator(".stack").evaluate((el) => [el.querySelector("pre").scrollHeight, el.querySelector("textarea").scrollHeight]);
+  expect(Math.abs(text - caret)).toBeLessThanOrEqual(1);
 });

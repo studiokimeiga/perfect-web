@@ -3,6 +3,7 @@
 // mistake, an edit of it, with what the compiler says. The compiler's words,
 // and the page, are the compiler's own, asked while the site is built.
 
+import { createHash } from "node:crypto";
 import { edited } from "./client/edit.mjs";
 import { escapeHtml, highlightPw, paint } from "./client/highlight.mjs";
 import { inline, renderMarkdown, slugOf } from "./markdown.mjs";
@@ -92,10 +93,17 @@ function common(a, b) {
 export const PAGE_CSS =
   ":root{color-scheme:light dark;font:16px/1.5 system-ui,sans-serif}body{margin:1rem 1.25rem}h1{font-size:1.4rem;margin:0 0 .75rem}ul{padding-left:1.2rem;margin:.75rem 0 0}p{margin:.75rem 0 0}li{margin:.25rem 0}input,button{font:inherit}";
 
+/** A style's hash, as a policy names it. */
+export const hashOf = (css) => `sha256-${createHash("sha256").update(css).digest("base64")}`;
+
+/** What a drawn page may load: its own style, and nothing else. A program
+ * can name an address (`<img src>`), and what a reader types stays here. */
+export const PAGE_POLICY = `default-src 'none'; style-src '${hashOf(PAGE_CSS)}'`;
+
 /** A program's page, drawn: what a server first sends, in a frame that runs
- * nothing and takes no press. */
+ * nothing, loads nothing and takes no press. */
 export function pageFrame(html, height, label) {
-  const doc = `<!doctype html><html lang="en"><style>${PAGE_CSS}</style>${html}`;
+  const doc = `<!doctype html><html lang="en"><meta http-equiv="Content-Security-Policy" content="${PAGE_POLICY}"><style>${PAGE_CSS}</style>${html}`;
   return `<figure class="page"><iframe title="${escapeHtml(label)}" srcdoc="${escapeHtml(doc)}" height="${height}" sandbox inert></iframe><figcaption>The page it makes, as the server first sends it.</figcaption></figure>`;
 }
 
@@ -224,7 +232,7 @@ function lessonPage(lesson, i, site) {
     path: pathOf(lesson),
     title: lesson.title,
     teaches: true,
-    description: `Step ${i + 1} of ${lessons.length} in learning Pleris: ${lesson.title.toLowerCase()}. One small app, a step at a time, each step broken on purpose.`,
+    description: `Step ${i + 1} of ${lessons.length} in learning Pleris: ${lesson.title.toLowerCase()}. One small app, a step at a time, and what the compiler says of the mistakes.`,
     body: `<div class="lesson">
 <nav class="steps" aria-label="The steps"><p><a href="/learn/">Learn Pleris</a></p><ol>${steps}</ol></nav>
 <article>
@@ -251,7 +259,7 @@ function indexPage(intro, lessons, link) {
   return {
     path: "/learn/",
     title,
-    description: `Learn Pleris by building one small app in ${lessons.length} steps. Each adds one idea and then breaks it on purpose, and the compiler runs in the page.`,
+    description: `Learn Pleris by building one small app in ${lessons.length} steps. Each adds one idea, nearly all then break it on purpose, and the compiler runs in the page.`,
     body: `<article class="prose lesson-list">
 ${html}
 <ol class="ladder">

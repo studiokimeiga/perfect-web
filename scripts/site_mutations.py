@@ -46,7 +46,9 @@ EDIT = "an edit is made where its lines are, once, and refused where they are tw
 REFUSED = "each of the lessons' mistakes is refused here as `pw check` refuses it: the same code, the same words"
 PAINTED = "a program painted a line at a time is the program, its marks on the first of their lines"
 ADDED = "a lesson's new lines are those the earlier program most like it does not have"
-NAMED = {STANDING, TABLES, EVERY, CHECKED, WIN, EDIT, REFUSED, PAINTED, ADDED}
+MUSEUM = "the home page says of the museum's bugs what the record says: each shown in one framework, and none in Pleris"
+SITE = "the whole site: every page and code, a script where it teaches and nowhere else, hashed styles, no link to nowhere"
+NAMED = {STANDING, TABLES, EVERY, CHECKED, WIN, EDIT, REFUSED, PAINTED, ADDED, MUSEUM, SITE}
 
 # (what is undone, file, anchor, replacement); each one's witness test is in
 # WITNESSES.
@@ -88,6 +90,18 @@ MUTANTS = [
         HOME,
         "  if (found[0].verdict !== verdict) throw",
         "  if (false) throw",
+    ),
+    (
+        "the museum's bugs are counted whatever the record says of them",
+        HOME,
+        "  if (ours !== 0 || next + svelte !== all) throw",
+        "  if (false) throw",
+    ),
+    (
+        "a drawn page may load what its program names",
+        LEARN,
+        "export const PAGE_POLICY = `default-src 'none';",
+        "export const PAGE_POLICY = `default-src 'self';",
     ),
     (
         "an edit is made at the first of two places",
@@ -137,6 +151,8 @@ WITNESSES = {
     "the standing counts the ties as losses": STANDING,
     "/measured/every-row leaves out the ties": EVERY,
     "the home page calls a row a win whatever the record judges": WIN,
+    "the museum's bugs are counted whatever the record says of them": MUSEUM,
+    "a drawn page may load what its program names": SITE,
     "an edit is made at the first of two places": EDIT,
     "an edit keeps the lines it takes out": EDIT,
     "the compiler is given its program without its last character": REFUSED,

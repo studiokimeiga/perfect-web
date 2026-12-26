@@ -44,7 +44,7 @@ const REPORTS = [
   {
     said: "I added it and it isn’t there. I reloaded, and it is.",
     line: "invalidates   AllNotes()",
-    closed: "A write says what it makes out of date. Leave one out and the compiler names it.",
+    closed: "A write says what it makes out of date. Leave one out and the compiler names it, unless the read says how old its answer may be.",
     at: "/learn/something-you-can-add-to#forget-what-it-changes",
   },
   {
@@ -56,7 +56,7 @@ const REPORTS = [
   {
     said: "I press Save and nothing happens.",
     line: 'Err(note) => said = "You already have that one."',
-    closed: "Every way a write can fail needs an answer on the page.",
+    closed: "A failure the page has no answer for does not compile. Saying nothing is still allowed, but somebody has to write it.",
     at: "/learn/when-the-answer-is-no#forget-the-failure",
   },
   {
@@ -68,7 +68,7 @@ const REPORTS = [
   {
     said: "I can see somebody else’s notes.",
     line: "owned by author",
-    closed: "A row belongs to a reader. There is no way to write a read of someone else’s.",
+    closed: "A row belongs to its author, and each reader is given their own. A read of everybody’s does not compile, unless the table says it is public.",
     at: "/learn/whose-notes-they-are#read-everybodys",
   },
   {
@@ -106,12 +106,19 @@ export function winAndLoss(rec) {
 </dl>`;
 }
 
-/** Of the bug museum's classes, how many each stack let ship. */
-function museum(rec) {
+/** The bug museum, by the framework each bug is shown in. */
+export function museum(rec) {
   const v = valuesOf(rec, "store", "the museum's bug classes the stack lets ship (fewer is better)", "win");
-  const [, next, of] = /^(\d+)\/(\d+)/.exec(v["Next.js"]);
-  const count = (shown) => Number.parseInt(shown, 10) || "none";
-  return `Next.js let ${next} of the ${of} ship, SvelteKit ${count(v.SvelteKit)} and Pleris ${count(v.Pleris)}`;
+  const [[ours, all], [next], [svelte]] = ["Pleris", "Next.js", "SvelteKit"].map((stack) => {
+    const read = /^(\d+)\/(\d+)(?: \(shown in it\))?$/.exec(v[stack] ?? "");
+    if (!read) throw new Error(`the record's museum row does not count ${stack}'s: ${v[stack]}`);
+    return read.slice(1).map(Number);
+  });
+  // Each bug is shown in one framework, and nothing is said of the other.
+  if (ours !== 0 || next + svelte !== all) throw new Error("the home page says each of the museum's bugs is shown in one framework and none in Pleris, and the record does not");
+  const word = (n) => ["none", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"][n] ?? n;
+  const said = `${word(all)} are reproduced so far, ${word(next)} in Next.js and ${word(svelte)} in SvelteKit, and Pleris stops all ${word(all)}.`;
+  return said[0].toUpperCase() + said.slice(1);
 }
 
 function hero(check) {
@@ -145,7 +152,7 @@ export function home({ check, rec, standing, app, repo }) {
   if (!drawn.page) throw new Error("examples/notes does not draw its page on the home page");
   const body = `<section class="hero">
 <h1>Your code never says whose data it is.</h1>
-<p class="lead">So nothing can check it. Pleris is a language for web apps in which you say it once, and the compiler refuses the program wherever it isn’t so.</p>
+<p class="lead">So nothing can check it. Pleris is a language for web apps in which it does, and the compiler checks every query, cache and page against it.</p>
 </section>
 ${hero(check)}
 <p class="under">One word is wrong in this program: <code>shared</code>. It puts one person’s notes in the cache that answers everybody. <span data-live hidden>This is the compiler itself, running in your browser, so change anything.</span></p>
@@ -157,14 +164,14 @@ ${hero(check)}
 <div>
 <p>Here the wrong word is <code>public</code>. Every type is right, so TypeScript has nothing to say. The tests pass too, because the tests have one user.</p>
 <p>Nobody was careless. The program had no place to write down that these notes belong to somebody, so the fact stayed in somebody’s head.</p>
-<p>We keep <a href="${repo}/tree/master/benchmarks/museum">a museum of bugs like this one</a>, each reproduced in the framework it came from. Of the ones tried on the same store in each, ${museum(rec)}.</p>
+<p>We keep <a href="${repo}/tree/master/benchmarks/museum">a museum of bugs like this one</a>, each reproduced in the framework it came from. ${museum(rec)}</p>
 </div>
 </div>
 </section>
 
 <section class="section">
 <h2>You have read these bug reports</h2>
-<p class="sub">Each one is a fact the program left out. In Pleris the fact is a line of the program, and without the line it does not build.</p>
+<p class="sub">Each one is a fact the program left out. In Pleris the fact is a line of the program, and the compiler holds the rest of the program to it.</p>
 <ul class="reports">
 ${REPORTS.map(report).join("\n")}
 </ul>
@@ -176,7 +183,7 @@ ${REPORTS.map(report).join("\n")}
 ${pageFrame(drawn.page.html, 230, "A page of notes, with a Remove button beside each")}
 <div>
 <p>This app is one file of ${app.trimEnd().split("\n").length} lines. It signs you in and keeps your notes to yourself. It shows a note before the server answers and takes it back if the answer is no. Open it in two tabs, and each follows the other.</p>
-<p>It has no API route, no fetch, no cache key to match by hand, no refetch, no second copy of the list and no socket. You said whose notes they are, who may add one and what that makes out of date. The compiler and the server work out the rest.</p>
+<p>It has no API route, no fetch, no refetch, no second copy of the list and no socket. You said whose notes they are, who may add one and what that makes out of date. The compiler checks those against each other, and the rest is worked out from them.</p>
 <p><a class="button primary" href="/learn/">Build it in ten steps</a></p>
 </div>
 </div>

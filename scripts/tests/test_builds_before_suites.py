@@ -20,7 +20,8 @@ that logs its call: the build scripts (`spikes/own-renderer/*.sh`), `cargo`,
 
 One suite there serves no `dist`: pleris.dev's (`playwright.site.config.mjs`,
 ADR-0448). What it must be given first is its own: the compiler a browser runs
-(`cargo build -p pw-playground`) and the site (`node site/build.mjs`).
+(`cargo build -p pw-playground`) and the site (`node site/build.mjs`). A recipe
+that runs both kinds is held to both, each before its first of that kind.
 """
 
 from __future__ import annotations
@@ -269,22 +270,26 @@ def problems(recipe: str, source: pathlib.Path = ROOT, failed: list | None = Non
     """What is wrong with `recipe`'s builds before its first suite; each build
     failed in turn is added to `failed`."""
     status, calls, said = run(recipe, source=source)
-    at = next((i for i, c in enumerate(calls) if is_suite(c)), None)
-    if status != 0 or at is None:
+    first = {}
+    for i, call in enumerate(calls):
+        if is_suite(call):
+            first.setdefault(SITE in call[2], i)
+    if status != 0 or not first:
         return [f"{recipe}: its control run reached no suite (exit {status}): {said.strip()[-300:]}"]
-    before = calls[:at]
     out = []
-    if SITE in calls[at][2]:
+    if True in first:
+        before = calls[: first[True]]
         if not any(name == "cargo" and args.startswith("build") and "pw-playground" in args for name, _, args in before):
             out.append(f"{recipe}: runs the site's suite with no `cargo build -p pw-playground` before it")
         if not any(name == "node" and args == "site/build.mjs" for name, _, args in before):
             out.append(f"{recipe}: runs the site's suite with no `node site/build.mjs` before it, on whatever was built before")
-    else:
+    if False in first:
+        before = calls[: first[False]]
         if not any(name == "run.sh" for name, _, _ in before):
             out.append(f"{recipe}: runs a browser suite with no `run.sh` before it, on whatever `dist` was built before")
         if not any(name == "cargo" and args.startswith("build") and "pw-dev-server" in args for name, _, args in before):
             out.append(f"{recipe}: runs a browser suite with no `cargo build -p pw-dev-server` before it")
-    for k, call in enumerate(before, 1):
+    for k, call in enumerate(calls[: max(first.values())], 1):
         if not is_build(call):
             continue
         status, calls, _ = run(recipe, fail_at=k, source=source)
@@ -321,11 +326,16 @@ class BuildsBeforeSuites(unittest.TestCase):
             "    @(cd spikes/own-renderer && pnpm exec playwright test x.spec.mjs) || true\n"
             "site-unbuilt:\n"
             "    @(cd spikes/own-renderer && pnpm exec playwright test --config playwright.site.config.mjs) || true\n"
+            "mixed:\n"
+            "    @cargo build --quiet --locked -p pw-playground\n"
+            "    @node site/build.mjs\n"
+            "    @(cd spikes/own-renderer && pnpm exec playwright test --config playwright.site.config.mjs)\n"
+            "    @(cd spikes/own-renderer && pnpm exec playwright test x.spec.mjs)\n"
         )
         with tempfile.TemporaryDirectory(prefix="pw-builds-control-") as d:
             source = pathlib.Path(d)
             (source / "justfile").write_text(settings + recipes)
-            self.assertEqual(suites(source), ["masked", "site-unbuilt", "stops", "unbuilt"])
+            self.assertEqual(suites(source), ["masked", "mixed", "site-unbuilt", "stops", "unbuilt"])
             self.assertEqual(problems("stops", source), [])
             self.assertEqual(
                 problems("masked", source),
@@ -339,6 +349,13 @@ class BuildsBeforeSuites(unittest.TestCase):
                 [
                     "unbuilt: runs a browser suite with no `run.sh` before it",
                     "unbuilt: runs a browser suite with no `cargo build -p pw-dev-server` before it",
+                ],
+            )
+            self.assertEqual(
+                [p.split(",")[0] for p in problems("mixed", source)],
+                [
+                    "mixed: runs a browser suite with no `run.sh` before it",
+                    "mixed: runs a browser suite with no `cargo build -p pw-dev-server` before it",
                 ],
             )
             self.assertEqual(

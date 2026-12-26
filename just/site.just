@@ -33,7 +33,7 @@ e14-site:
          || echo "FAIL: the site's tests"; \
        grep -E '^(# (tests|pass|fail) |not ok )' "${TMPDIR:-/tmp}/e14-site-tests.txt"; \
        echo; echo "== the lessons in three engines (spikes/own-renderer/e2e-site)"; echo; \
-       node site/build.mjs; \
+       node site/build.mjs | sed 's| in /.*||'; \
        bash scripts/run_suite.sh -- pnpm exec playwright test --config playwright.site.config.mjs --reporter=line; \
        echo; echo "== mutation controls (scripts/site_mutations.py)"; echo; \
        python3 scripts/site_mutations.py || echo "FAIL: the mutation controls"; \

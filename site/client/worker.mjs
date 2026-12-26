@@ -4,12 +4,34 @@
 
 import { checker } from "./compiler.mjs";
 
-const loaded = WebAssembly.instantiateStreaming(fetch(new URL("./pleris.wasm", import.meta.url))).then(({ instance }) => checker(instance.exports));
+let compiled = null;
+let check = null;
+
+/** The compiler, ready: its module is fetched once, and again only where
+ * that failed. */
+async function ready() {
+  compiled ??= WebAssembly.compileStreaming(fetch(new URL("./pleris.wasm", import.meta.url)));
+  try {
+    const instance = await WebAssembly.instantiate(await compiled);
+    check ??= checker(instance.exports);
+  } catch (error) {
+    compiled = null;
+    throw error;
+  }
+}
 
 self.onmessage = async ({ data: { id, source, shown } }) => {
   try {
-    self.postMessage({ id, answer: (await loaded)(source, shown) });
-  } catch (error) {
-    self.postMessage({ id, failed: String(error) });
+    if (!check) await ready();
+  } catch {
+    self.postMessage({ id, failed: "load" });
+    return;
+  }
+  try {
+    self.postMessage({ id, answer: check(source, shown) });
+  } catch {
+    // An instance that stopped part way is not asked again.
+    check = null;
+    self.postMessage({ id, failed: "stopped" });
   }
 };

@@ -300,25 +300,24 @@ Pleris is a research project, and these are true today (2026-12-25):
   read and write through data layers written in Rust
   (`host "feed:data/posts#timeline"`, ADR-0218), until their data is
   declared too.
-- **What a predicate means is the server's.** A command `requires SignedIn`,
-  and the development server knows that one and three of the reference apps'
-  by name (ADR-0302). You cannot write your own yet. Whose a row is needs no
-  predicate: a table says `owned by` ([the lessons](learn.md#whose-notes-they-are)).
+- **A page can ask only the server's predicates.** A predicate you give a
+  body, in Pleris, can be required by a command or a query (ADR-0395), and a
+  page cannot ask it yet (PW6925). One without a body, such as `SignedIn`, is
+  answered by the server, and the development server knows that one and three
+  of the reference apps' by name (ADR-0302).
+- **Whose a value is, is not followed through a table.** A command can copy
+  one reader's row into a table that everybody reads, and the compiler does
+  not object: each table says for itself whose its rows are (ADR-0129).
 - **Sign-in is a development provider** on this machine (ADR-0258). There is
   no adapter for a real OpenID Connect provider yet.
 - **One server.** A second server on the same database reads what the first
   wrote, but a page open on it is not told of the change (ADR-0397).
 - **No project tooling.** There is no `pw new`, no project file and no
   editor support yet: you name the standard packages on the command line.
-- **Gaps in the checks.** `pw check` is not the whole build: `pw build`
-  refuses programs it passes (a `<title>` that reads a signal, a computed
-  list in an `{#each}`), so build
-  before you trust a green check. Effects in an `{#each}` head are now
-  checked, including its list and key (ADR-0345), and an `<img>` without
-  `alt` is refused (PW5053). [The tour's last section](tour-pages.md#where-pw-check-stops)
-  shows what the backends cannot run yet and the repaired effect refusal,
-  in programs the guide's test compiles. The message for `&&` now names Pleris's `&`
-  spelling ([errors](errors.md)).
+- **Some programs that make sense cannot be built.** A `<title>` that reads
+  a signal and a computed list in an `{#each}` are two. The compiler says so
+  (PW6601) and does not guess. [The tour's last section](tour-pages.md#where-pw-check-stops)
+  shows more, in programs the guide's test compiles.
 - **Missing features**: offline and real-time collaboration, i18n,
   background jobs beyond a scheduled command (ADR-0334), and charts.
   `docs/vision/capabilities.md` keeps the full matrix.

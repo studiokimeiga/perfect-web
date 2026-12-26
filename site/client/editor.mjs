@@ -2,7 +2,7 @@
 // the page shows the program, what the compiler says of it and the page it
 // makes, all written by the build. With it, a reader can type in the program,
 // or press a button that makes one of the lesson's mistakes, and the same
-// compiler answers here. Nothing is sent anywhere.
+// compiler answers here. Nothing a reader types is sent anywhere.
 
 import { edited } from "./edit.mjs";
 import { paint } from "./highlight.mjs";
@@ -23,8 +23,10 @@ function ask(source, shown) {
       waiting.delete(data.id);
     };
     worker.onerror = () => {
-      for (const answer of waiting.values()) answer({ failed: "the worker stopped" });
+      for (const answer of waiting.values()) answer({ failed: "load" });
       waiting.clear();
+      // The next question starts another.
+      worker = null;
     };
   }
   const id = ++asked;
@@ -60,6 +62,8 @@ class Program {
     this.first = { source: this.code.textContent, html: this.code.innerHTML, note: [...this.note.childNodes], noteClass: this.note.className };
     this.first.state = [this.state.textContent, this.state.className];
     this.first.page = this.frame?.srcdoc;
+    this.caption = this.frame?.parentElement.querySelector("figcaption");
+    this.first.caption = this.caption?.textContent;
     this.shown = root.dataset.shown ? JSON.parse(root.dataset.shown) : null;
     this.turn = 0;
     this.field = make("textarea", {
@@ -80,7 +84,8 @@ class Program {
     this.field.addEventListener("keydown", (e) => this.indent(e));
     this.back.addEventListener("click", () => this.restore());
     root.classList.add("live");
-    for (const el of root.querySelectorAll("[data-live]")) el.hidden = false;
+    // What only a page that can answer says, in the program's note or beside it.
+    for (const el of document.querySelectorAll("[data-live]")) el.hidden = false;
   }
 
   /** A new line begins where the one before it did. */
@@ -90,35 +95,61 @@ class Program {
     const lead = /[^\n]*$/.exec(before)[0].match(/^ */)[0];
     if (!lead) return;
     event.preventDefault();
-    this.field.setRangeText(`\n${lead}`, this.field.selectionStart, this.field.selectionEnd, "end");
+    this.type(`\n${lead}`);
+  }
+
+  /** Puts `text` where the selection is, as typing does: the browser can
+   * undo it, and the field says it changed. */
+  type(text) {
+    if (document.execCommand("insertText", false, text)) return;
+    this.field.setRangeText(text, this.field.selectionStart, this.field.selectionEnd, "end");
     this.changed(PAUSE);
+  }
+
+  /** The whole program, replaced, without moving the page to its end. */
+  replace(source) {
+    const [left, top] = [window.scrollX, window.scrollY];
+    this.field.focus({ preventScroll: true });
+    this.field.select();
+    this.type(source);
+    window.scrollTo({ left, top, behavior: "instant" });
   }
 
   /** The program as `source`, which `button` asked for. The way back takes
    * the focus: it is what the reader is likely to want next, and it opens no
    * keyboard on a phone. */
   put(source, button) {
-    this.field.value = source;
+    this.replace(source);
     this.changed(0);
     this.pressed = button;
     this.back.focus({ preventScroll: true });
   }
 
   restore() {
+    this.replace(this.first.source);
+    this.asGiven();
+    (this.pressed ?? this.field).focus({ preventScroll: true });
+    this.pressed = null;
+  }
+
+  /** All that is said of the program, as the page gave it. */
+  asGiven() {
     this.turn++;
     clearTimeout(this.timer);
-    this.field.value = this.first.source;
+    this.scroll = false;
     this.code.innerHTML = this.first.html;
     this.note.replaceChildren(...this.first.note);
     this.note.className = this.first.noteClass;
     this.note.style.marginTop = "";
     [this.state.textContent, this.state.className] = this.first.state;
-    if (this.frame) this.frame.srcdoc = this.first.page;
+    if (this.frame) {
+      this.frame.srcdoc = this.first.page;
+      this.frame.classList.remove("old");
+      this.caption.textContent = this.first.caption;
+    }
     this.back.hidden = true;
     this.legend(true);
     offerFixes(this);
-    (this.pressed ?? this.field).focus({ preventScroll: true });
-    this.pressed = null;
   }
 
   /** What the blue lines are: the lesson's own, until the reader changes one. */
@@ -129,16 +160,17 @@ class Program {
 
   changed(pause) {
     const source = this.field.value;
+    if (source === this.first.source) return this.asGiven();
     this.code.innerHTML = paint(source, { lines: this.touched(source) });
     this.legend(false);
-    this.back.hidden = source === this.first.source;
+    this.back.hidden = false;
     this.say("Checking", "state");
     const turn = ++this.turn;
     clearTimeout(this.timer);
     this.timer = setTimeout(async () => {
       const { answer, failed } = await ask(source, this.shown);
       if (turn !== this.turn) return;
-      if (failed) this.lost();
+      if (failed) this.lost(failed);
       else this.answered(source, answer);
     }, pause);
   }
@@ -158,10 +190,11 @@ class Program {
     this.state.className = className;
   }
 
-  lost() {
+  lost(why) {
     this.say("Not checked", "state");
     this.note.className = "note";
-    this.note.replaceChildren(make("p", { class: "says" }, "The compiler did not load, so this program is not checked. Reload the page to try again."));
+    const says = why === "stopped" ? "The compiler stopped part way through this program. That is a fault in the compiler. It starts afresh at your next change." : "The compiler did not load, so this program is not checked. It is asked for again at your next change.";
+    this.note.replaceChildren(make("p", { class: "says" }, says));
   }
 
   answered(source, answer) {
@@ -213,6 +246,7 @@ class Program {
     if (!this.frame) return;
     const old = !answer.page;
     this.frame.classList.toggle("old", old);
+    this.caption.textContent = !old ? this.first.caption : answer.ok ? "The page before your change. The new one compiles, but cannot be drawn here." : "The page before your change.";
     if (old) return;
     const head = /^[\s\S]*?<\/style>/.exec(this.first.page)[0];
     this.frame.srcdoc = head + answer.page.html;

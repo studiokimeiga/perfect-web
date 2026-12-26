@@ -3,8 +3,8 @@
 <!-- guide-program: examples/notes -->
 
 You build one small app here, a page of notes, a step at a time. Each step
-adds one idea and then breaks it on purpose, because what the compiler says
-of a mistake is most of what Pleris is for.
+adds one idea, and all but the last then break it on purpose, because what
+the compiler says of a mistake is most of what Pleris is for.
 
 You need to know HTML, and to have built a web app in something. You do not
 need to know Pleris.
@@ -180,8 +180,10 @@ page Home() {
 ```
 
 - `key text` says what makes two notes the same note.
-- `bounded 100` is the most rows it holds, and `written by anyone` is who
-  may write them. A table says both.
+- `bounded 100` is the most rows it holds. A table that is read whole has to
+  say.
+- `written by anyone` is who may write them. A table has to say that too, as
+  soon as something writes to it, which is the next step.
 - `Notes.all()` comes with the table. There is no API route between the page
   and its data, and nothing to fetch.
 - `(note.text)`, in the `#each`, tells one row from another.
@@ -280,8 +282,8 @@ Its three clauses are three questions every write has to answer:
 - `idempotent_by`: what if it arrives twice?
 - `invalidates`: what is out of date once it has run?
 
-Leave any of them out and the app would still work on your machine, with one
-person using it. So the compiler asks.
+In most stacks nothing asks. You find out later, from the person it happened
+to. Here the compiler asks.
 
 ### Forget what it changes
 
@@ -459,9 +461,9 @@ error: [PW0305] match on `Result<Unit, Notes.Note>` is not exhaustive
    = help: or add `_ =>` if the remaining cases are genuinely interchangeable — this silences future variants too
 ```
 
-This is the form that does nothing when you press the button. Later, when
-`add` can fail in a new way, every place that calls it stops building until
-it has an answer for that too.
+This is the form that does nothing when you press the button. In the last
+step the arm was there and said nothing, `Err(_) => ()`. That is allowed, but
+somebody has to write it, and somebody else can see that they did.
 
 ## Who may add
 
@@ -640,10 +642,12 @@ user page Home() {
 ```
 
 - `User<UserId>` is a value that belongs to one reader. Whatever is made from
-  it belongs to them too, through every call, until something says otherwise.
+  it belongs to them too, through every call. A table is where that stops: it
+  says for itself whose its rows are, which is what `owned by` is for.
 - `Notes.of_author(me)` takes that value, not a name anyone could type in. So
-  asking for another person's notes is not a check you might forget: there is
-  no way to write it.
+  asking for another person's notes is not a check you might forget: this
+  table has no read that gives them. One whose rows everybody may read says
+  so, `public table`.
 - `user query` and `user page` say the same of the data and of the page.
 
 This is the step to stop on. In most stacks, whose data a value is lives in
@@ -803,8 +807,8 @@ the page already has.
 
 ## A question that changes
 
-A search asks a new question at every key. This page has one, and nothing
-else.
+A search asks a new question at every key. This page has one and nothing
+else, so it is beside the app and not in it.
 
 ```pw
 module Notes
@@ -880,7 +884,8 @@ It is a bug you see once a month and cannot repeat.
 
 ## The whole app
 
-Here is all of it, with a way to sign in and a way to take a note away.
+Here is all of it but the search, with a way to sign in and a way to take a
+note away.
 
 ```pw file=Notes.pw
 module Notes
@@ -978,14 +983,14 @@ WebKit. Read down it once more for what it does.
 - Signed out, you are not offered the form, and the server would refuse it
   if you sent it anyway.
 
-Now for what is not in it: an API route, a fetch, a cache key to match by
-hand, a call to refetch, a copy of the list to roll back, a socket, a check
-of the session on the server and another on the page. Each is a place where
-an app goes wrong when somebody forgets, and here there is nothing to
-forget.
+Now for what is not in it: an API route, a fetch, a call to refetch, a copy
+of the list to roll back, a socket. Each is code that somebody writes, and
+then keeps in step with everything else by remembering to.
 
-You said whose data it is, who may change it, and what a change makes out of
-date. The rest was worked out from that.
+What is in it is what only you could know: whose data it is, who may change
+it, and what a change makes out of date. Some of it is said in more than one
+place, and there the compiler checks each against the others. The rest was
+worked out from that.
 
 Where to go from here:
 

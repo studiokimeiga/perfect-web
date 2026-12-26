@@ -64,7 +64,7 @@ export function paint(src, { marks = [], lines = new Map() } = {}) {
     const here = marks.filter((m) => m.start >= at && m.start <= end);
     const cls = lines.get(i);
     const text = pieces(src, at, end, tokens, here) + (i < all.length - 1 ? "\n" : "");
-    if (text) out.push(`<span class="ln${cls ? ` ${cls}` : ""}">${text}</span>`);
+    out.push(`<span class="ln${cls ? ` ${cls}` : ""}">${text}</span>`);
     at = end + 1;
   });
   return out.join("");

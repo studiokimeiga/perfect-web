@@ -11,7 +11,7 @@ site's build asks the same module, so the page and the browser say what `pw
 check` says. Found on the way and repaired: a list of text keyed by itself
 failed at its first change in the browser, and a page asking a predicate in
 an attribute alone did not say so in its plan. `just e14-site` records it in
-three engines with fourteen mutants. Not deployed: that is the owner's.
+three engines with sixteen mutants. Not deployed: that is the owner's.
 
 **L7's G4, 2026-11-17: an asset on an owned public table**
 (`wip/l7-owned-assets`, on G10 and G5). The feed's post keeps its image in

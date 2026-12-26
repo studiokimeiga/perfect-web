@@ -37,9 +37,9 @@ from, and an unrelated snippet for each.
    finished app, one measured win and one loss, and whether to use Pleris yet,
    which is answered "Not yet, for anything people depend on".
 2. **Ten lessons build one app** (`docs/guide/learn.md`, on the site at
-   `/learn/`). Each adds one idea to the program before it, marks the lines it
-   added, and then breaks it on purpose. The last program is
-   `examples/notes/Notes.pw`, byte for byte.
+   `/learn/`). Each adds one idea and marks the lines it added, and all but
+   the last then break it on purpose. The ninth, a search, is a page of its
+   own. The last program is `examples/notes/Notes.pw`, byte for byte.
 3. **A mistake is an edit, not a second program.** A ` ```diff fails=PW… `
    block in the guide is applied to the last program that compiled. It must
    fit there in exactly one place, and what it makes must fail with exactly
@@ -57,7 +57,8 @@ from, and an unrelated snippet for each.
    `'wasm-unsafe-eval'` allows compiling WebAssembly and no other evaluation.
    No script or handler is written into a page. Only the home page and the
    lessons have a script. A lesson's drawn page is a sandboxed frame that runs
-   nothing. The policy is one for every path, since Cloudflare joins the
+   nothing and, by a policy of its own, loads nothing: an `<img src>` typed
+   into a program would otherwise be asked of this origin, a letter at a time. The policy is one for every path, since Cloudflare joins the
    values of two rules that set one header, so that no page's differs.
 7. **The measured rows move off the home page.** `/measured` has the standing
    and the chosen tables, and every row is at `/measured/every-row`. ADR-0408's
@@ -74,8 +75,8 @@ from, and an unrelated snippet for each.
   played back. A reader's own edit could not, and it is the one that convinces.
 - **An editor component** (CodeMirror, Monaco). A dependency, larger than the
   page, for a program of at most 81 lines. A `<textarea>` over the coloured
-  text gives selection, undo, a screen reader's reading and a phone's keyboard
-  as the browser has them.
+  text gives selection, a screen reader's reading and a phone's keyboard as the
+  browser has them, and undo, since what a button changes is put in as typing.
 - **Running the app itself on the page.** The lessons show the page the server
   first sends, which the checker's module can draw. A running app needs a
   server; the tutorial has one.
@@ -99,12 +100,21 @@ from, and an unrelated snippet for each.
   policy, the scripts and where they are, and the measured rows;
 - `spikes/own-renderer/e2e-site`, in Chromium, Firefox and WebKit, under the
   site's own headers: the repair and putting it back by keyboard, the note
-  level with its line, a reader's own edit, a lesson with no script, and no
-  page wider than a phone;
-- fourteen mutants (`scripts/site_mutations.py`), each killed by the test it
+  level with its line, a reader's own edit, undo, an address typed into a
+  program and asked of no one, a page that cannot be drawn and says so, a
+  compiler that did not load and is asked for again, a lesson with no script,
+  and no page wider than a phone;
+- sixteen mutants (`scripts/site_mutations.py`), each killed by the test it
   names.
 
 `just e14-guide` holds the lessons' edits and drives `examples/notes`.
+
+The independent review of `6ee11833` found claims on the site that the
+compiler disproves (that no read of another's rows can be written, that each
+report's line is needed for the program to build, that the museum's bugs were
+tried in both frameworks), an address typed into a program being asked of this
+origin, undo lost after a new line, and an invitation to edit that never
+showed. Each is repaired, and what can be tested is.
 
 ## Not claimed
 

@@ -16,8 +16,8 @@ import test from "node:test";
 import { PAGE_STYLE_HASH, SPEED, STYLE_HASH, build, checked, compiler, measured, speed, standing, summaryOf } from "./build.mjs";
 import { edited } from "./client/edit.mjs";
 import { escapeHtml, highlightPw, paint } from "./client/highlight.mjs";
-import { HERO, winAndLoss } from "./home.mjs";
-import { lessonsOf, newLines } from "./learn.mjs";
+import { HERO, museum, winAndLoss } from "./home.mjs";
+import { PAGE_POLICY, lessonsOf, newLines } from "./learn.mjs";
 import { inline, renderMarkdown } from "./markdown.mjs";
 
 /** The head-to-head's record, as the site reads it. The tests of what the
@@ -116,7 +116,8 @@ test("a program painted a line at a time is the program, its marks on the first 
   const at = src.indexOf("Note\n");
   const html = paint(src, { marks: [{ start: at, end: src.length, kind: "bad" }], lines: new Map([[3, "new"]]) });
   assert.equal(textOf(html), src);
-  assert.equal(html.match(/<span class="ln/g).length, 4);
+  // Its last line, which is empty, has a place too: the caret can be there.
+  assert.equal(html.match(/<span class="ln/g).length, 5);
   assert.match(html, /<span class="ln">    <span class="k">row<\/span> <span class="t bad">Note<\/span>\n<\/span>/);
   assert.match(html, /<span class="ln new">    <span class="k">key<\/span> text\n<\/span>/);
 });
@@ -222,6 +223,16 @@ test("the home page's win and its loss are the record's, and a row the record ju
   assert.throws(() => winAndLoss(rec), /calls this row a win, and the record a neither/);
 });
 
+test("the home page says of the museum's bugs what the record says: each shown in one framework, and none in Pleris", () => {
+  assert.equal(museum(shown()), "Five are reproduced so far, three in Next.js and two in SvelteKit, and Pleris stops all five.");
+  for (const [stack, value] of [["SvelteKit", ""], ["SvelteKit", "3/5"], ["Pleris", "1/5"]]) {
+    const rec = shown();
+    const row = rec.rows.find((r) => r.what.startsWith("the museum's bug classes"));
+    row.values.find((v) => v.label === stack).shown = value;
+    assert.throws(() => museum(rec), /museum/, `${stack}: ${value}`);
+  }
+});
+
 test("the standing the home page states is the whole record's: rows ahead, and rows behind", () => {
   assert.equal(
     standing(shown()),
@@ -312,6 +323,11 @@ function assertPage(path, html, written, out) {
   assert.doesNotMatch(html, /\son[a-z]+="/i, `${path}: a handler the policy refuses`);
   for (const [, drawn] of html.matchAll(/&lt;style&gt;([\s\S]*?)&lt;\/style&gt;/g)) {
     assert.equal(`sha256-${createHash("sha256").update(textOf(drawn)).digest("base64")}`, PAGE_STYLE_HASH, path);
+  }
+  // A drawn page loads nothing: an address typed into a program is not asked.
+  assert.equal(PAGE_POLICY, `default-src 'none'; style-src '${PAGE_STYLE_HASH}'`);
+  for (const [, doc] of html.matchAll(/srcdoc="([^"]*)"/g)) {
+    assert.ok(textOf(doc).startsWith(`<!doctype html><html lang="en"><meta http-equiv="Content-Security-Policy" content="${PAGE_POLICY}"><style>`), path);
   }
   assert.doesNotMatch(html, /\sstyle="/i, `${path}: a style attribute the policy refuses`);
   assert.match(html, /^<!doctype html>\n<html lang="en">/, path);

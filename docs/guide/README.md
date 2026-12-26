@@ -8,7 +8,7 @@ pages to write a Pleris app.
 Read it in this order:
 
 1. [Learn Pleris](learn.md): one small app, a step at a time. Each step adds
-   one idea and then breaks it, to see what the compiler says.
+   one idea, and nearly all then break it, to see what the compiler says.
 2. [Why Pleris](why.md): what the compiler refuses that other frameworks
    let through, and what Pleris does not do yet.
 3. A tour of the language, in three parts:

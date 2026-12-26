@@ -11,14 +11,13 @@
 //   just site-compiler && node site/build.mjs [out]      out: site/dist
 
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { checker } from "./client/compiler.mjs";
 import { escapeHtml, highlightPw } from "./client/highlight.mjs";
 import { home } from "./home.mjs";
-import { PAGE_CSS, learnLink, learnPages } from "./learn.mjs";
+import { PAGE_CSS, hashOf, learnLink, learnPages } from "./learn.mjs";
 import { cellsOf, inline, renderMarkdown } from "./markdown.mjs";
 
 const SITE = dirname(fileURLToPath(import.meta.url));
@@ -31,7 +30,7 @@ const TREE = `${REPO}/tree/master`;
 /** The guide's pages, in its own reading order (docs/guide/README.md). */
 const GUIDE = [
   { name: "README", path: "/guide/", short: "Start here", about: "what the guide covers, and the order to read it in" },
-  { name: "learn", path: "/learn/", short: "Learn Pleris", about: "one small app in ten steps, each broken on purpose, for a reader new to Pleris" },
+  { name: "learn", path: "/learn/", short: "Learn Pleris", about: "one small app in ten steps, with the mistakes the compiler catches, for a reader new to Pleris" },
   { name: "why", path: "/guide/why", short: "Why Pleris", about: "what the compiler refuses that other frameworks let through, and what Pleris does not do yet" },
   { name: "tour", path: "/guide/tour", short: "The language", about: "modules, types, records, sum types, functions, effects, results and money" },
   {
@@ -87,8 +86,6 @@ const CSS = readFileSync(join(SITE, "style.css"), "utf8")
   .replace(/\/\*[\s\S]*?\*\//g, "")
   .replace(/\n\s*/g, "")
   .trim();
-
-const hashOf = (text) => `sha256-${createHash("sha256").update(text).digest("base64")}`;
 
 /** The style's hash, by which the pages' policy allows it and nothing else. */
 export const STYLE_HASH = hashOf(CSS);

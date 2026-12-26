@@ -34,12 +34,24 @@ function fileAt(path) {
   return file ?? null;
 }
 
-createServer((request, response) => {
+/** Answers one request. */
+function answer(request, response) {
   const { pathname } = new URL(request.url, "http://localhost");
   const found = fileAt(pathname);
   const file = found ?? join(DIST, pathname.startsWith("/e/") ? "e/404.html" : "404.html");
   // HSTS would hold the reader's browser to https on this host.
   const { "Strict-Transport-Security": _, ...headers } = everywhere();
+  const body = readFileSync(file);
   response.writeHead(found ? 200 : 404, { ...headers, "Content-Type": TYPES[extname(file)] ?? "text/plain; charset=utf-8", "Cache-Control": "no-store" });
-  response.end(readFileSync(file));
+  response.end(body);
+}
+
+createServer((request, response) => {
+  try {
+    answer(request, response);
+  } catch (error) {
+    // A build writes `dist` afresh, and a request can come as it does.
+    response.writeHead(503, { "Content-Type": "text/plain; charset=utf-8" });
+    response.end(`${error.message}\n`);
+  }
 }).listen(PORT, "127.0.0.1", () => console.log(`http://127.0.0.1:${PORT}/`));
