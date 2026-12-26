@@ -5,7 +5,7 @@
 //! server's; and it names what it sends with its own key. What each refusal reads, and each route, is
 //! `src/tests/production_host.rs`'s.
 
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -98,6 +98,28 @@ fn free_port() -> u16 {
     port.expect("a free port")
 }
 
+/// Waits until `child` says that it listens on `port`, a minute at most.
+///
+/// Its own word, and not that a connection is taken: [`free_port`] listens for
+/// a moment, and a process that another test starts in it holds that listener
+/// too, until it is the program it was started as. Whoever connects then is
+/// taken by no server, and answered nothing.
+fn listens(child: &mut Child, port: u16) {
+    let mut lines = BufReader::new(child.stdout.take().expect("what it says")).lines();
+    let (tell, told) = std::sync::mpsc::channel();
+    // Read to its end: it goes on to say more, and must be able to.
+    std::thread::spawn(move || {
+        while let Some(Ok(line)) = lines.next() {
+            let _ = tell.send(line);
+        }
+    });
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let listening = format!("pw dev server on {port}");
+    let left = || deadline.saturating_duration_since(Instant::now());
+    let serves = std::iter::from_fn(|| told.recv_timeout(left()).ok()).any(|l| l == listening);
+    assert!(serves, "it serves: {:?}", child.try_wait());
+}
+
 /// What a deployment that must not start says as it ends, by line.
 fn refused(build: &Path, said: &[(&str, &str)]) -> Vec<String> {
     refused_as(command(build, free_port(), said))
@@ -127,17 +149,10 @@ struct Deployed {
 impl Deployed {
     fn start(build: &Path, said: &[(&str, &str)]) -> Deployed {
         let port = free_port();
-        let child = command(build, port, said).spawn().expect("it runs");
+        let mut command = command(build, port, said);
+        let child = command.stdout(Stdio::piped()).spawn().expect("it runs");
         let mut deployed = Deployed { child, port };
-        let deadline = Instant::now() + Duration::from_secs(60);
-        while TcpStream::connect(("127.0.0.1", port)).is_err() {
-            let ended = deployed.child.try_wait().expect("asked");
-            assert!(
-                ended.is_none() && Instant::now() < deadline,
-                "it serves: {ended:?}"
-            );
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        listens(&mut deployed.child, port);
         deployed
     }
 
