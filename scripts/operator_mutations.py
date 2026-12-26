@@ -60,7 +60,7 @@ HOST = [
     "tests::operators::an_askings_arguments_are_not_logged",
     "tests::operators::an_open_page_is_told_of_what_an_operator_did",
     "tests::operators::an_operator_is_answered_where_the_host_is_full",
-    "tests::operators::an_operators_command_runs_in_no_readers_session",
+    "tests::operators::an_operators_command_runs_in_no_others_session",
     "tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_in_memory",
 ]
 PROCESS = [
@@ -145,7 +145,7 @@ MUTANTS = [
      "            && first != sent\n", "            && first != sent\n            && false\n"),
     ("one that failed is answered as it was", "host", MAIN,
      " || identity::operating(session) {\n", " {\n"),
-    ("it runs in a reader's session", "host", MAIN,
+    ("it runs in a payment's session", "host", MAIN,
      "                (self.is_operators(component_id) && identity::operating(session))\n",
      "                (self.is_operators(component_id))\n"),
     # 5. what is said of it

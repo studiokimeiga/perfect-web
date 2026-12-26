@@ -344,15 +344,19 @@ fn an_operators_commands_are_asked_at_the_hosts_socket_on_postgresql() {
     );
 }
 
-/// **An operator's command runs in the operator's session alone**: called in a
-/// reader's, whatever let it be, it is given no reader to name and refused.
+/// **An operator's command runs in the operator's session alone**: not in a
+/// reader's, nor in one that the platform runs a payment's command in.
 #[test]
-fn an_operators_command_runs_in_no_readers_session() {
+fn an_operators_command_runs_in_no_others_session() {
     let (_dir, out) = built();
     let server = Server::from_build(out.clone(), out).asserted("served");
-    let of = [Val::String("tea".into()), Val::S64(7)];
-    let ran = server.command_answered("shop.restock", "alice", &of, Some("i-1"));
-    assert!(ran.is_err(), "{ran:?}");
+    let of = [serde_json::json!("tea"), serde_json::json!(7)];
+    let principals = server.identity.principals();
+    let payment = principals.on_payers_behalf("pay-1", "alice");
+    for session in ["alice", payment.session()] {
+        let ran = server.command_platform_answer("shop.restock", session, &of, Some("i-1"));
+        assert!(!ran.as_ref().is_ok_and(|a| a.committed), "{ran:?}");
+    }
     assert_eq!(shows(&server, "/shelf/tea", "alice"), "0");
 }
 
@@ -373,9 +377,15 @@ fn a_socket_is_listened_at_where_its_own_user_alone_may_come() {
         assert!(operator::listen(&at).is_err(), "{mode:o}");
     }
     assert_eq!(open_to(0o700), Ok(()));
-    for elsewhere in ["operator.sock", "/no-such-directory/operator.sock"] {
+    for elsewhere in ["./operator.sock", "/no-such-directory/operator.sock"] {
         assert!(operator::may_listen(std::path::Path::new(elsewhere)).is_err());
     }
+    let here = operator::may_listen(std::path::Path::new("operator.sock"));
+    assert!(
+        here.as_ref()
+            .is_err_and(|why| why.contains("no absolute path")),
+        "{here:?}"
+    );
     std::fs::write(&at, "a file").asserted("a file");
     assert!(operator::listen(&at).is_err(), "it takes no file's place");
     std::fs::remove_file(&at).asserted("gone");
@@ -444,8 +454,9 @@ fn an_open_page_is_told_of_what_an_operator_did() {
     assert!(alices.contains("ready"), "{alices}");
     assert!(!told("bob").contains("ready"), "bob's page shows his own");
 
-    *server.told_rendered.lock().asserted("a hook") =
-        Some(Box::new(|_: &Server| panic!("a page that cannot be told")));
+    *server.told_rendered.lock().asserted("a hook") = Some(Box::new(|_: &Server| {
+        std::panic::resume_unwind(Box::new("a page that cannot be told"))
+    }));
     assert_eq!(
         asked.came_to("shop.move_along", along("gone"), "n-2"),
         committed

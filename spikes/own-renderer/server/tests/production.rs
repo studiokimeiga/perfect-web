@@ -832,12 +832,13 @@ fn an_operator_asks_a_host_for_a_command() {
 fn a_deployment_listens_for_its_operator_where_it_says() {
     let (_built, build) = built(true);
     let (_open, open) = a_directory(0o755);
-    let said = but("PW_OPERATOR_SOCKET", &open);
+    // Among whatever else keeps it from starting, each said at once.
+    let mut said = but("PW_ORIGIN", "http://app.example");
+    said.push(("PW_OPERATOR_SOCKET", &open));
     let why = refused(&build, &said);
-    assert!(
-        matches!(&why[..], [why] if why.contains("PW_OPERATOR_SOCKET")),
-        "{why:?}"
-    );
+    for name in ["PW_ORIGIN", "PW_OPERATOR_SOCKET"] {
+        assert!(why.iter().any(|w| w.contains(name)), "{name}: {why:?}");
+    }
 
     let (_own, own) = a_directory(0o700);
     let said = but("PW_OPERATOR_SOCKET", &own);
@@ -853,21 +854,23 @@ fn a_deployment_listens_for_its_operator_where_it_says() {
 fn an_operator_is_told_what_is_not_known() {
     let (_dir, socket) = a_directory(0o700);
     let host = std::os::unix::net::UnixListener::bind(&socket).expect("a socket");
-    let answers = std::thread::spawn(move || {
-        for answer in ["", "{\"committed\":null,\"answer\":null,\"why\":\"so\"}\n"] {
-            let (mut asked, _) = host.accept().expect("asked");
+    let asked = std::thread::spawn(move || {
+        ["", "{\"committed\":null,\"answer\":null,\"why\":\"so\"}\n"].map(|answer| {
             let mut line = String::new();
-            let read = BufReader::new(&asked).read_line(&mut line);
-            assert!(read.is_ok() && line.contains("n-7"), "{line}");
-            asked.write_all(answer.as_bytes()).expect("answered");
-        }
+            if let Ok((mut stream, _)) = host.accept() {
+                let _ = BufReader::new(&stream).read_line(&mut line);
+                let _ = stream.write_all(answer.as_bytes());
+            }
+            line
+        })
     });
     for _ in 0..2 {
         let (status, _, why) = operate(&socket, &["--name", "n-7", "t.sell"]);
         assert_eq!(status, Some(3), "{why}");
         assert!(why.contains("--name n-7"), "{why}");
     }
-    assert!(answers.join().is_ok(), "both were asked");
+    let asked = asked.join().unwrap_or_default();
+    assert!(asked.iter().all(|a| a.contains("n-7")), "{asked:?}");
     let long = format!("\"{}\"", "a".repeat(64 * 1024));
     let (status, _, why) = operate(&socket, &["t.sell", &long]);
     assert_eq!(status, Some(2), "{why}");
