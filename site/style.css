@@ -103,6 +103,9 @@ main { padding-top: 2rem; padding-bottom: 5rem; }
 .stack { display: grid; min-width: max-content; }
 .stack > * { grid-area: 1 / 1; margin: 0; padding: .75rem 1.1rem; border: 0; font: .875rem/var(--lh) var(--mono); font-variant-ligatures: none; letter-spacing: 0; white-space: pre; overflow: hidden; }
 .stack textarea { width: 100%; height: 100%; resize: none; background: none; color: transparent; caret-color: var(--ink); outline: 0; }
+/* An iPhone's Safari enlarges the page for a field whose text is under 16px,
+   and the reader's place goes off its side. */
+@media (pointer: coarse) { .stack > * { font-size: max(1rem, 16px); } }
 .sheet:has(textarea:focus) { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
 .stack textarea::selection { background: var(--blue); color: var(--on-blue); }
 .live .stack pre { pointer-events: none; }
@@ -130,12 +133,13 @@ main { padding-top: 2rem; padding-bottom: 5rem; }
 
 @media (min-width: 60rem) {
   .program { grid-template-columns: minmax(0, 1fr) var(--note); column-gap: 1.75rem; }
-  .note { margin-top: 0; }
-  .margin > .note:not(.bad):not(.good) { margin-top: .6rem; }
+  /* `--at` is how far down its line is, which only a margin has a use for. */
+  .note { margin-top: var(--at, 0); }
+  .margin > .note:not(.bad):not(.good) { margin-top: var(--at, .6rem); }
   .note.bad, .note.good { position: relative; }
   .note.bad::before, .note.good::before { content: ""; position: absolute; right: 100%; top: .7rem; width: 1.75rem; border-top: 2px solid currentColor; color: var(--red); }
   .note.good::before { color: var(--blue); }
-  .at-12 { margin-top: calc(var(--bar) + 12 * var(--lh)); }
+  .at-12 { --at: calc(var(--bar) + 12 * var(--lh)); }
 }
 
 /* The home page. */
@@ -182,7 +186,7 @@ main { padding-top: 2rem; padding-bottom: 5rem; }
    program is longer than a phone, and the note is what a press is for. */
 @media (max-width: 59.99rem) {
   .lesson .margin { display: contents; }
-  .lesson .margin .note { order: -1; margin: 0 0 1rem !important; }
+  .lesson .margin .note { order: -1; margin: 0 0 1rem; }
 }
 .where { font: 1rem/1.5 var(--sans); color: var(--lead); margin: 0 0 .5rem; }
 .steps { display: none; font: .95rem/1.4 var(--sans); }

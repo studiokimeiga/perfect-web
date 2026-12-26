@@ -204,8 +204,8 @@ test("the whole site: every page and code, a script where it teaches and nowhere
   assert.ok(homePage.includes(`data-edit="${escapeHtml(HERO.repair)}"`));
   // The note stands beside the line it is about: the stylesheet has that
   // line's place.
-  const [, at] = /class="note bad (at-\d+)"/.exec(homePage);
-  assert.ok(homePage.includes(`.${at} { margin-top:`), `the stylesheet places no note at ${at}`);
+  const [, at] = /class="note bad at-(\d+)"/.exec(homePage);
+  assert.ok(homePage.includes(`.at-${at} { --at: calc(var(--bar) + ${at} * var(--lh)); }`), `the stylesheet places no note at line ${at}`);
   // It states where Pleris stands over the whole record, and the record's
   // every row has a page (the tests below hold both to it).
   assert.ok(homePage.includes(standing(shown())), "the home page states no standing, or another");

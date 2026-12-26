@@ -195,7 +195,7 @@ class Program {
     this.code.innerHTML = this.first.html;
     this.note.replaceChildren(...this.first.note);
     this.note.className = this.first.noteClass;
-    this.note.style.marginTop = "";
+    this.note.style.removeProperty("--at");
     [this.state.textContent, this.state.className] = this.first.state;
     if (this.frame) {
       this.frame.srcdoc = this.first.page;
@@ -291,7 +291,7 @@ class Program {
   holds(source, [line]) {
     this.note.className = "note good";
     this.note.replaceChildren(make("p", { class: "says" }, ...words(source === this.repaired ? this.root.dataset.holds : "It compiles.")));
-    if (line === undefined) this.note.style.marginTop = "";
+    if (line === undefined) this.note.style.removeProperty("--at");
     else this.level(line);
   }
 
@@ -316,7 +316,7 @@ class Program {
 
   /** Puts the note beside its line, where there is a margin for it. */
   level(line) {
-    this.note.style.marginTop = `calc(var(--bar) + ${line} * var(--lh))`;
+    this.note.style.setProperty("--at", `calc(var(--bar) + ${line} * var(--lh))`);
   }
 
   /** The page, drawn again from the program as it is now. */
