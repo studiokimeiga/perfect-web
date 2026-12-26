@@ -205,3 +205,73 @@ fn a_payments_command_writes_its_payers_owned_rows_after_sign_out_on_postgresql(
         "three orders placed and two payments settled"
     );
 }
+
+/// The program, and what it does as a reader signs in: the order they placed
+/// as a guest is their account's.
+fn built_joining() -> (tempfile::TempDir, std::path::PathBuf) {
+    let joined = r#"command joined() -> ()
+    invoked_by    Identity
+    idempotent_by InteractionId
+    transaction   serializable
+    emits         OrderChanged(id_of(current_user()))
+{
+    match previous_user() {
+        Some(guest) => match Orders.get(guest, "order-1") {
+            Some(order) => {
+                Orders.put(current_user(), Order { owner: id_of(current_user()), id: order.id, stands: order.stands })
+                Orders.delete(guest, order.id)
+            },
+            None => (),
+        },
+        None => (),
+    }
+}
+user page OrderPage() {"#;
+    let app = APP
+        .replace(
+            "current_user, account_of",
+            "current_user, previous_user, account_of",
+        )
+        .replace("user page OrderPage() {", joined);
+    super::tables::built(&[], &[("Orders.pw", ORDERS), ("shop.pw", &app)])
+}
+
+/// **A limit, held as it is** (ADR-0451, `docs/KNOWN_LIMITATIONS.md`): a
+/// payment stays the one's who began it. One begun by a guest who signs in and
+/// then pays is settled as the guest, whose order their account now holds, so
+/// it is not told that it is paid. One begun once they signed in is.
+#[test]
+fn a_payment_a_guest_began_does_not_follow_them_to_their_account() {
+    let (_dir, out) = built_joining();
+    let server = Server::from_build(out.clone(), out).asserted("the generic memory server");
+    let provider = Arc::new(super::sign_in::TestProvider::default());
+    server
+        .identity
+        .use_provider(provider.clone(), super::sign_in::REDIRECT);
+    paying_at(&server, |_| {
+        let begun = placed(&server, "came-with");
+        let account = super::sign_in::signed_in(&server, &provider, "came-with", "ada");
+        assert!(
+            page(&server, &account).contains(&begun),
+            "the order is hers"
+        );
+        assert!(pay(&begun, "4242424242424242").contains("Paid."));
+        let heard = server
+            .payments
+            .get()
+            .map(|p| p.settled.lock().expect("settled").clone());
+        let owners: Vec<_> = heard
+            .unwrap_or_default()
+            .into_iter()
+            .map(|s| s.owner)
+            .collect();
+        assert_eq!(owners, [identity::guest_user("came-with")]);
+        let after = page(&server, &account);
+        assert!(after.contains(&begun), "still to be paid: {after}");
+        // Control: begun as herself, it is hers when it is paid.
+        let hers = placed(&server, &account);
+        assert!(pay(&hers, "4242424242424242").contains("Paid."));
+        let after = page(&server, &account);
+        assert!(after.contains("@ada"), "{after}");
+    });
+}

@@ -708,8 +708,10 @@ MUTANTS = [
     # 4. L2 (ADR-0395): who may write a table (ruling 5, PW6920), and the
     # public form of an owned table (ruling 4).
     ("PW6920 a reader's command writes no table", TABLES,
-     '            if decl.kind != DeclKind::Command || decl.policy("invoked_by").is_some() {\n',
-     '            if decl.kind != DeclKind::Command || decl.policy("invoked_by").is_some() || true {\n'),
+     "            if decl.kind != DeclKind::Command {\n                continue;\n            }\n"
+     "            let signs_in =",
+     "            if decl.kind != DeclKind::Command || true {\n                continue;\n            }\n"
+     "            let signs_in ="),
     ("PW6920 a write a reader's schedule makes is no reader's", TABLES,
      "    let mut out: Vec<(DefId, Span, OnBehalf)> = scheduled_by(hirs, ws, unit, decl)\n        .into_iter()\n",
      "    let mut out: Vec<(DefId, Span, OnBehalf)> = scheduled_by(hirs, ws, unit, decl)\n        .into_iter()\n        .filter(|_| false)\n"),

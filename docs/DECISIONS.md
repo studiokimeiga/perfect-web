@@ -3605,3 +3605,6 @@ The command that answers a payment runs as the reader who began it, as one that 
 clock runs does. So a table it writes says who may write its rows (PW6920).
 - An `Account` has a `handle`, `@ada`, beside its id and its name. A handle may change
   hands: a program keeps the id, and shows the handle.
+- What runs as a reader signs in is held to the same rule: it reads what they gave as
+  a guest.
+- A payment a guest began stays the guest's when they sign in (G13, not built yet).

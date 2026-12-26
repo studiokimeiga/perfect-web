@@ -345,8 +345,8 @@ MUTANTS = [
     (
         "an account with no name is shown by its sub",
         IDENTITY,
-        "said(claims.preferred_username).unwrap_or_else(|| shown(&user));\n",
-        "said(claims.preferred_username).unwrap_or_else(|| claims.sub.clone());\n",
+        "            .unwrap_or_else(|| shown(&user));\n",
+        "            .unwrap_or_else(|| claims.sub.clone());\n",
     ),
     (
         "an account's blank name is a name",

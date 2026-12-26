@@ -3127,9 +3127,12 @@ pub struct ReaderWrite {
     /// write a command it schedules makes, that `schedule`; for one the
     /// payment it begins makes, that `begin`.
     pub at: Span,
-    /// The command the platform runs on the reader's behalf, which writes,
-    /// where the reader's command does not itself, and how it comes to run.
-    pub behalf: Option<(OnBehalf, String)>,
+    /// Where the reader's command does not write it itself: how the platform
+    /// comes to run another on their behalf, that one, and the one that
+    /// writes, which it or one after it leads to.
+    pub behalf: Option<(OnBehalf, String, String)>,
+    /// Whether it runs as its reader signs in, and no request names it.
+    pub signs_in: bool,
 }
 
 /// The tables `id`'s effects, inferred through every call it makes, write.
@@ -3234,8 +3237,10 @@ fn on_its_behalf(
 /// arguments the reader's request gave, so its writes are the reader's,
 /// through every schedule it makes in turn. And where it begins a payment:
 /// the command `invoked_by Payments` runs as the reader who began it, for the
-/// order their command named (ADR-0332, ADR-0451). A command `invoked_by` the
-/// platform is otherwise no reader's (PW6401), and writes for none.
+/// order their command named (ADR-0332, ADR-0451). One `invoked_by Identity`
+/// is a reader's too: it runs for whoever signs in, over what they wrote as a
+/// guest. One that the clock or a payment invokes, and no reader's command
+/// leads to, writes for none.
 pub fn written_by_readers(
     hirs: &[&Hir],
     ws: &Workspace,
@@ -3255,9 +3260,14 @@ pub fn written_by_readers(
         .collect();
     for (unit, hir) in hirs.iter().enumerate() {
         for (id, decl) in hir.all_decls() {
-            if decl.kind != DeclKind::Command || decl.policy("invoked_by").is_some() {
+            if decl.kind != DeclKind::Command {
                 continue;
             }
+            let signs_in = match decl.policy("invoked_by") {
+                None => false,
+                Some(by) if by.value.trim() == "Identity" => true,
+                Some(_) => continue,
+            };
             let written = tables_written(&tables, inference, unit, hir, id);
             if !written.is_empty() {
                 let sources = decl
@@ -3276,6 +3286,7 @@ pub fn written_by_readers(
                         command: decl.name.clone(),
                         at,
                         behalf: None,
+                        signs_in,
                     });
                 }
             }
@@ -3285,32 +3296,31 @@ pub fn written_by_readers(
             for (first, at, how) in on_its_behalf(hirs, ws, inference, &settling, unit, id) {
                 let mut seen: BTreeSet<DefId> = BTreeSet::new();
                 let mut next = vec![first];
-                let mut written: BTreeSet<String> = BTreeSet::new();
+                let name = |def: DefId| hirs[def.unit].decl(DeclId(def.decl)).name.clone();
+                // Each table with the first command on the way that writes it.
+                let mut written: BTreeMap<String, String> = BTreeMap::new();
                 while let Some(def) = next.pop() {
                     if !seen.insert(def) {
                         continue;
                     }
-                    written.extend(tables_written(
-                        &tables,
-                        inference,
-                        def.unit,
-                        hirs[def.unit],
-                        DeclId(def.decl),
-                    ));
                     let turn = DeclId(def.decl);
+                    for table in tables_written(&tables, inference, def.unit, hirs[def.unit], turn)
+                    {
+                        written.entry(table).or_insert_with(|| name(def));
+                    }
                     next.extend(
                         on_its_behalf(hirs, ws, inference, &settling, def.unit, turn)
                             .into_iter()
                             .map(|(d, ..)| d),
                     );
                 }
-                let named = hirs[first.unit].decl(DeclId(first.decl)).name.clone();
-                for table in written {
+                for (table, writer) in written {
                     out.entry(table).or_default().push(ReaderWrite {
                         unit,
                         command: decl.name.clone(),
                         at: at.clone(),
-                        behalf: Some((how, named.clone())),
+                        behalf: Some((how, name(first), writer)),
+                        signs_in,
                     });
                 }
             }
@@ -3327,8 +3337,32 @@ const WHO_MAY_WRITE_WHY: &str = "A command a reader can run is a request away, a
      and a request writes its own reader's rows and no one else's. `written by anyone` says, \
      on purpose, that any reader's request writes any row, as a counter or a shared list is \
      written. A command the clock runs for a reader's schedule writes for that reader, and so \
-     does the one that answers a payment they began; a table only the platform's other commands \
-     (`invoked_by`) write needs neither.";
+     does the one that answers a payment they began; one invoked as a reader signs in writes what \
+     they gave as a guest. A table that only a command no reader's leads to writes needs neither.";
+
+/// What a table's refusal says of one command that writes it, or leads to one
+/// that does.
+fn how_written(w: &ReaderWrite) -> String {
+    let runs = match w.signs_in {
+        true => "runs for any reader who signs in",
+        false => "runs for any reader's request",
+    };
+    let command = &w.command;
+    let Some((how, first, writer)) = &w.behalf else {
+        return format!("`{command}` writes it, and {runs}");
+    };
+    let leads = match how {
+        OnBehalf::Schedule => format!("`{command}` schedules `{first}`"),
+        OnBehalf::Payment => {
+            format!("`{command}` begins a payment, whose outcome `{first}` answers")
+        }
+    };
+    let writes = match first == writer {
+        true => "which writes it".to_string(),
+        false => format!("which leads to `{writer}`, which writes it"),
+    };
+    format!("{leads}, {writes} on its reader's behalf, and {runs}")
+}
 
 /// **A table a reader's command writes says who may write its rows** (L2,
 /// ADR-0395's ruling 5, PW6920): refused at the table's name, beside each
@@ -3373,36 +3407,14 @@ pub fn who_may_write(
             "writers_unstated",
             Severity::Error,
             format!(
-                "`{}` is written by a command any reader's request runs, and says nothing of \
-                 who may write its rows",
+                "`{}` is written at any reader's request, and says nothing of who may write its \
+                 rows",
                 t.name
             ),
             t.span.clone(),
             writers
                 .iter()
-                .map(|w| {
-                    Related::in_unit(
-                        w.unit,
-                        w.at.clone(),
-                        match &w.behalf {
-                            None => format!(
-                                "`{}` writes it, and runs for any reader's request",
-                                w.command
-                            ),
-                            Some((OnBehalf::Schedule, scheduled)) => format!(
-                                "`{}` schedules `{scheduled}`, which writes it on its reader's \
-                                 behalf, and runs for any reader's request",
-                                w.command
-                            ),
-                            Some((OnBehalf::Payment, settles)) => format!(
-                                "`{}` begins a payment, whose outcome `{settles}` answers and \
-                                 writes it on its reader's behalf, and runs for any reader's \
-                                 request",
-                                w.command
-                            ),
-                        },
-                    )
-                })
+                .map(|w| Related::in_unit(w.unit, w.at.clone(), how_written(w)))
                 .collect(),
             WHO_MAY_WRITE_WHY,
             "declare `owned by <field>`, the field holding each row's owner's \

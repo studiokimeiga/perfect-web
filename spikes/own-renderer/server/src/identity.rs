@@ -702,6 +702,13 @@ pub fn provider_user(issuer: &str, sub: &str) -> String {
     format!("{BY_PROVIDER}{}", hex(&digest[..16]))
 }
 
+/// Whether what a provider gives as a username is an address or a telephone
+/// number of its reader's: some do (Microsoft Entra's may be any of the three),
+/// and a handle is what other readers are shown.
+fn is_an_address(name: &str) -> bool {
+    name.contains('@') || !name.chars().any(char::is_alphabetic)
+}
+
 /// **What a user no provider names is shown as**: the first ten digits of
 /// its id, as the feed shows an author it knows no profile of
 /// (`feed::user_record`).
@@ -2385,7 +2392,9 @@ impl Identity {
         // reader sees it, and what the provider calls the account is not
         // theirs to know.
         let said = |name: Option<String>| name.filter(|name| !name.trim().is_empty());
-        let handle = said(claims.preferred_username).unwrap_or_else(|| shown(&user));
+        let handle = said(claims.preferred_username)
+            .filter(|name| !is_an_address(name))
+            .unwrap_or_else(|| shown(&user));
         let principal = Principal {
             name: said(claims.name).unwrap_or_else(|| handle.clone()),
             handle: format!("@{handle}"),

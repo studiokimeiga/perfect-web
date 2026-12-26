@@ -75,7 +75,7 @@ L2's and are recorded here, with the defaults L2 applied besides.
    reads only `anyone` (PW0361), and `written when <Predicate>` is H3's, not
    built. A table only the platform's other commands (`invoked_by`) write
    needs neither, but for the one that answers a payment a reader's command
-   begins (ADR-0451). Migrated: the guestbook (`Books` `written by anyone`,
+   begins, and one that runs as a reader signs in (ADR-0451). Migrated: the guestbook (`Books` `written by anyone`,
    `Entries` owned), `examples/tables` (`Lists`, `Items`), A-050 (`Chores`,
    now R-118's control), the guide's tour (`Notes`), and the test programs
    that write tables. The analysis is #91's `written_by_readers`, carried.

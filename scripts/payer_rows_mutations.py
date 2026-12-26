@@ -43,11 +43,13 @@ def native(package, target, names):
 RULE = [
     "pw6920_a_table_a_command_the_clock_runs_for_a_reader_writes_says_who_may_write",
     "pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write",
+    "pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write",
 ]
 HOST = [
     "notifications::tests::a_stand_in_answers_its_readers_account_and_never_one_of_its_own",
     "notifications::tests::the_account_operation_answers_the_readers_account_for_their_handle_alone",
     "tests::owned_payer::a_payments_command_writes_its_payers_owned_rows_after_sign_out_in_memory",
+    "tests::sign_in::an_account_with_no_name_is_not_shown_by_its_providers_sub",
 ]
 SUITES = {
     "rule": {
@@ -59,7 +61,7 @@ SUITES = {
         "command": native("pw-dev-server", ["--bin", "pw-dev-server"], HOST),
         "names": HOST,
         "sources": [SERVER / "src/tests/owned_payer.rs", SERVER / "src/tests/store_payments.rs",
-                    SERVER / "src/tests/tables.rs", NOTES],
+                    SERVER / "src/tests/tables.rs", SERVER / "src/tests/sign_in.rs", NOTES],
     },
 }
 
@@ -80,6 +82,22 @@ MUTANTS = [
      "                .map(|def| (*def, at.clone(), OnBehalf::Schedule)),\n"),
     ("another invoker's command answers a payment", "rule", TABLES,
      '        .remove("Payments")\n', '        .remove("Clock")\n'),
+    ("a payment is told at the command's name", "rule", TABLES,
+     "            .find(|s| begins(&s.effect))\n", "            .find(|_| false)\n"),
+    ("what a payment's command schedules is no one's", "rule", TABLES,
+     "    let mut out: Vec<(DefId, Span, OnBehalf)> = scheduled_by(hirs, ws, unit, decl)\n"
+     "        .into_iter()\n",
+     "    let mut out: Vec<(DefId, Span, OnBehalf)> = scheduled_by(hirs, ws, unit, decl)\n"
+     "        .into_iter()\n"
+     '        .filter(|_| decl.policy("invoked_by").is_none_or(|by| by.value.trim() != "Payments"))\n'),
+    ("the first on the way is told as the one that writes", "rule", TABLES,
+     "                        behalf: Some((how, name(first), writer)),\n",
+     "                        behalf: Some((how, name(first), name(first))),\n"),
+    ("what runs as a reader signs in is no reader's", "rule", TABLES,
+     '                Some(by) if by.value.trim() == "Identity" => true,\n', ""),
+    ("one who signs in is told as one who asks", "rule", TABLES,
+     '        true => "runs for any reader who signs in",\n',
+     '        true => "runs for any reader\'s request",\n'),
     # 2. whom the host runs it as
     ("a payment is settled as no one", "host", MAIN,
      '            &format!("payment-{}", settled.intent),\n            &settled.owner,\n',
@@ -97,6 +115,11 @@ MUTANTS = [
      "            .insert(principal.user.clone(), principal.clone());\n",
      "            .insert(principal.user.clone(), Principal { handle: String::new(), "
      "..principal.clone() });\n"),
+    ("an address is a handle", "host", IDENTITY,
+     "            .filter(|name| !is_an_address(name))\n", ""),
+    ("a telephone number is a handle", "host", IDENTITY,
+     "    name.contains('@') || !name.chars().any(char::is_alphabetic)\n",
+     "    name.contains('@')\n"),
     ("a reader's behalf is answered no account", "host", NOTES,
      "        return recorded;\n", "        return None;\n"),
 ]
