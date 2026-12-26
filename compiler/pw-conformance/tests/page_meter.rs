@@ -2,7 +2,6 @@
 //! (ADR-0452): `pw_playground::meter` writes a function's module again to
 //! count what it does, and the count is held here to the engine's own fuel.
 
-use pw_core::backend::component::Built;
 use pw_playground::meter::{FUEL, PAGES, metered};
 use wasmtime::{Config, Engine, Instance, Module, Store, Val};
 
@@ -12,34 +11,11 @@ fn module(fns: &str, works: &str) -> Vec<u8> {
     let source = format!(
         "module Notes\n\nimport List\nimport String\n\n{fns}\n\npage Home() {{\n    route \"/\"\n\n    \
          signal n: Int = 1\n\n    view {{\n        <title>Notes</title>\n        <main><p>{{{works}}}</p>\n        \
-         <button on:click={{() => {{ n = 2 }}}}>More</button></main>\n    }}\n}}\n"
+         <button on:press={{() => {{ n = 2 }}}}>More</button></main>\n    }}\n}}\n"
     );
-    let files: Vec<(String, String)> = ["List", "String"]
-        .iter()
-        .map(|name| {
-            let path = format!("../../packages/pw-std/{name}.pw");
-            (
-                format!("{name}.pw"),
-                std::fs::read_to_string(path).expect("a package"),
-            )
-        })
-        .chain([("Notes.pw".to_string(), source)])
-        .collect();
-    let validation = pw_core::program::validate_sources(&files);
-    let build = match validation.into_build() {
-        Ok(build) => build,
-        Err(findings) => panic!("{findings:#?}"),
-    };
-    let mut found = build
-        .components
-        .iter()
-        .filter_map(|(id, built)| match built {
-            Built::Component { compiled, .. } if id.contains(".derived") => {
-                Some(&compiled.component.core)
-            }
-            _ => None,
-        });
-    found.next().expect("what the page works out").clone()
+    let units = pw_conformance::units(&[("Notes.pw", &source)]);
+    let compiled = pw_conformance::compile(&units, "Notes.Home~ui.derived_0");
+    compiled.component.core
 }
 
 /// A run of a module: what it answers, the fuel it took to begin and then to
@@ -101,6 +77,8 @@ fn a_function_is_charged_at_least_the_fuel_it_takes_and_answers_alike() {
             300,
         ),
         (GROW, "String.length(grow(\"ab\", n))", 10),
+        // Copying, and next to nothing else: no letter is looked at.
+        (GROW, "match grow(\"ab\", n) { \"ab\" => 1, _ => 0 }", 16),
         ("", "n + 1", 1),
     ] {
         let module = module(fns, works);
