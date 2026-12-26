@@ -10,7 +10,7 @@ import { paint } from "./highlight.mjs";
 
 /** How long after a key the compiler is asked. */
 const PAUSE = 180;
-/** How long what is said of a page may stand once its program is another. */
+/** How long what is said of a program may stand once it is another. */
 const STANDS = 500;
 
 let worker = null;
@@ -86,7 +86,7 @@ function fieldOf(root, note) {
 
 /** What names a style, or a file to load, of which a drawn page's frame takes
  * neither. */
-const STYLES_OR_LOADS = "style, link, image, use, [style], [src], [srcset], [poster], [data], [background]";
+const STYLES_OR_LOADS = "style, link, image, feImage, use, [style], [src], [srcset], [poster], [data], [background]";
 
 /** Whether a page has one. Read in a document that runs and loads nothing. */
 const leftOut = (html) => new DOMParser().parseFromString(html, "text/html").querySelector(STYLES_OR_LOADS) !== null;
@@ -220,7 +220,7 @@ class Program {
     this.legend(false);
     this.back.hidden = false;
     this.say("Checking", "state");
-    this.late ??= setTimeout(() => this.keep({}), STANDS);
+    this.late ??= setTimeout(() => this.waits(), STANDS);
     const turn = ++this.turn;
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.check(source, turn), pause);
@@ -237,6 +237,13 @@ class Program {
     this.settled();
     if (failed) this.lost(failed);
     else this.answered(source, answer);
+  }
+
+  /** An answer is slow to come, so nothing is said of the program yet. */
+  waits() {
+    this.keep({});
+    this.note.className = "note";
+    this.note.replaceChildren(make("p", { class: "says" }, "Checking the program as it is now."));
   }
 
   /** What is said is of the program as it is. */

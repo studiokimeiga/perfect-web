@@ -73,8 +73,9 @@ from, and an unrelated snippet for each.
    No script or handler is written into a page. Only the home page and the
    lessons have a script. A lesson's drawn page is a sandboxed frame that runs
    nothing and, by a policy of its own, loads nothing: an `<img src>` typed
-   into a program would otherwise be asked of this origin, a letter at a time. The policy is one for every path, since Cloudflare joins the
-   values of two rules that set one header, so that no page's differs.
+   into a program would otherwise be asked of this origin, a letter at a time.
+   The policy is one for every path, since Cloudflare joins the values of two
+   rules that set one header, so that no page's differs.
 7. **The measured rows move off the home page.** `/measured` has the standing
    and the chosen tables, and every row is at `/measured/every-row`. ADR-0408's
    rules hold for each: the record's values, its verdicts, and no copy. The
@@ -119,10 +120,11 @@ from, and an unrelated snippet for each.
   program and asked of no one, a page that cannot be drawn and says so, a
   compiler that did not load and is asked for again, a count worked out of the
   reader's own expression, a page that would never be worked out, a caption
-  that follows the program and that says, while a program is checked, whose
-  page it is, a slow program that no other but the last waits for, what is
-  said of the home page's repair said of no other program, a page that stays where its reader
-  has it, a lesson with no script, and no page wider than a phone;
+  that follows the program and that says, once a check has taken half a
+  second, whose page it is, a slow program that no other but the last waits
+  for, what is said of the home page's repair said of no other program, a page
+  that stays where its reader has it, a lesson with no script, and no page
+  wider than a phone;
 - twenty-three mutants (`scripts/site_mutations.py`), each killed by the test it
   names.
 
@@ -169,7 +171,11 @@ count that replaced it was first of instructions alone, and the test against
 the engine showed what it left out: the bytes of each copy, and the memory a
 module begins with. The reading also found the old caption standing while a
 program was checked, and programs a reader had typed past waiting in a line.
-Each is repaired as decision 4 now says, and has a test.
+Each is repaired and has a test.
+
+Its last reading, of `02a26127`, could make no page false past the half second
+a check is given. It found the note beside a program standing through a slow
+check, as the caption had. The note now says that the program is being checked.
 
 ## Not claimed
 
@@ -182,8 +188,9 @@ Each is repaired as decision 4 now says, and has a test.
 - That the drawn page is the app: it is the first page the server would send,
   where its queries answer what the caption says. The queries themselves are
   not run, so a page that asks a changed one is not drawn.
-- That every page a server sends is drawn here. A function near a server's
-  limits may be refused here alone. So may one that calls itself more than
+- That every page a server sends is drawn here. A function well short of a
+  server's limits may be refused here alone, as upper-casing a text of about
+  half the length the server allows is. So may one that calls itself more than
   some thousand times deep, for which a browser's stack is smaller than the
   server's: by the review's measure 1,696 deep in WebKit and 3,944 in
   Chromium, where the server ran 10,600.

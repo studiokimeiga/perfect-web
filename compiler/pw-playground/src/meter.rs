@@ -7,15 +7,15 @@
 //! count what it does, and it traps where it has done too much.
 //!
 //! What is counted is never less than the fuel a server would take: each
-//! function as it is entered, and each loop at each turn, is charged for all
-//! the instructions it holds, those of a branch not taken too, and a copy for
-//! its bytes besides. The memory and the table that a module begins with are
-//! charged for whole, since an engine fills as much of them as its machine's
-//! pages make it. So a page is
-//! not drawn here that `pw-dev-server`, which the tutorial runs, would refuse
-//! for its fuel or its memory. One near those limits may be refused here
-//! alone; and so may one that calls deeper than the browser's own stack, which
-//! is less than a server's and not the same in each engine.
+//! function as it is entered, and each loop at each turn, is charged for
+//! all the instructions it holds, those of a branch not taken too, and a
+//! copy for its bytes besides. The memory and the table that a module
+//! begins with are charged for whole, since an engine fills as much of them
+//! as its machine's pages make it. So a page is not drawn here that
+//! `pw-dev-server`, which the tutorial runs, would refuse for its fuel or
+//! its memory. A page well short of those limits may be refused here alone;
+//! and so may one that calls deeper than the browser's own stack, which is
+//! less than a server's and not the same in each engine.
 
 use std::convert::Infallible;
 

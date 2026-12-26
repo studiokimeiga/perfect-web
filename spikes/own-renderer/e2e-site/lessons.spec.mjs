@@ -197,7 +197,7 @@ test("a page says what it holds true of, as the program changes", async ({ page 
   }
 });
 
-test("while a program is checked, the page beside it is said to be the one before it", async ({ page, context }) => {
+test("while a check is slow, nothing is said of the program, and its page is said to be the one before it", async ({ page, context }) => {
   let answer;
   const held = new Promise((go) => (answer = go));
   await context.route("**/client/*.wasm", async (route) => {
@@ -209,7 +209,9 @@ test("while a program is checked, the page beside it is said to be the one befor
   await edit(page, "Notes.all()", "[]");
   await expect(caption).toHaveText("The page before your change.");
   await expect(state(page)).toHaveText("Checking");
+  await expect(note(page)).toHaveText("Checking the program as it is now.");
   answer();
+  await expect(note(page)).toHaveText("It compiles.");
   await expect(caption).toHaveText("The page before your change. The new program compiles, but its page needs notes from a server.");
 });
 
