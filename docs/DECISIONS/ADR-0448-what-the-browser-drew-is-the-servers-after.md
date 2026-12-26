@@ -76,14 +76,19 @@ They did not always:
    may be made of how many rows there are (`pending-3`, as the feed's and the
    guestbook's are), and is the next press's once one before it is refused or
    another tab adds a row. The row stays while the same press shows that key,
-   over the value the page held or as the same item. Else it is drawn anew. In a
-   block, its address says the press and the version under it. Focus in a row
-   drawn anew goes to what labels the list, and to no other row's field.
-8. **The host sends the cart with each change that finds it changed**, whatever
-   the change was, in the same hold; and a page starts with the cart its markup
-   was rendered from, at the version from before it was read. A page's other
-   values were sent so already (ADR-0222).
-9. **A list's change is sent to every loop over it** at the top of the page, a
+   over the version it was over with as many presses under it, or as the same
+   item. Else it is drawn anew. In a block, its address says all three.
+8. **What is typed next is for no other row.** Focus in a field stays in that
+   field, or goes to what labels the list, and never to the next row's field.
+   So does focus in a row that is only drawn anew. From a button of a row that is
+   gone it goes to the next row's, as ADR-0172 has it.
+9. **The host sends the cart with each change that finds it changed**, whatever
+   the change was, in the same hold, a keyed read among them; and to a page told
+   late, whether it changed or not, since a press may wait to hear of a cart that
+   another tab has put back as it was. A page starts with the cart its markup was
+   rendered from, at the version from before it was read. A page's other values
+   were sent so already (ADR-0222).
+10. **A list's change is sent to every loop over it** at the top of the page, a
    view's among them. One inside a block is sent with the block.
 
 ## Why not
@@ -107,6 +112,10 @@ They did not always:
 - **A press that guesses a key the server makes** is taken at its word: where a
   program shows its new row as number 5 and the server gives 5 to another tab's,
   the two are one row.
+- **The same item added by two presses** is the second's once the first is
+  refused, and drawn anew: what was typed in it is lost.
+- **A store's page that lists its menu twice** is read again at a change to the
+  menu, whose rows are sent by one loop's part. No page here does.
 - **A row a press added to a block** is drawn anew when another change to that
   block comes before its answer. What was typed in it is lost, as before.
 - **A list inside a row** that is drawn again whole has its rows replaced: their
@@ -126,7 +135,10 @@ They did not always:
   another value than the page's, what is typed for one row is not shown under
   another: nor where a page is told late as two presses wait, nor in rows keyed by
   how many there are, as another tab adds one, as the press before is refused, or
-  as the page's value changes under two rows of one press.
+  as the page's value changes under two rows of one press. What is typed as a
+  press is refused or answered goes in no other row, in a list with a label and
+  in one without. A page told late shows no press that another tab undid, and
+  has the cart its rows are of where a keyed read changed them first.
   A spec whose page is read again without being meant to fails: it would show
   what it should, and not by this.
 - **The host's tests**, `a_page_told_as_it_asks_is_sent_its_carts_value`,
@@ -135,6 +147,6 @@ They did not always:
   `scripts/page_speculation_mutations.py`.
 - **`e2e/resource-path.spec.mjs`**: a range that is another's is replaced.
 - **`e2e/cart.spec.mjs`**, ADR-0172's own, as it was.
-- **`scripts/redrawn_mutations.py`**, 28 mutants, each killed.
+- **`scripts/redrawn_mutations.py`**, 34 mutants, each killed.
 
 `just e14-redrawn` records them.
