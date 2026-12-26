@@ -1,0 +1,81 @@
+module Notes
+
+import List
+import capability.{ User, UserId, id_of }
+import context.{ current_user }
+
+type Note = Note { author: UserId, text: String }
+
+table Notes
+    row   Note
+    key   author, text
+    owned by author
+
+user query MyNotes(me: User<UserId>) -> List<String>
+    cache private
+    key   me
+{
+    List.map(Notes.of_author(me), note => note.text)
+}
+
+predicate SignedIn
+    says "Sign in to keep notes."
+
+opaque type PressId = String
+
+command add(text: String) -> Result<(), Note>
+    requires      SignedIn
+    idempotent_by PressId
+    invalidates   MyNotes(current_user())
+    optimistic    MyNotes(current_user()) as notes => List.concat(notes, [text])
+{
+    let me = current_user()
+    Notes.insert(me, Note { author: id_of(me), text: text })
+}
+
+command remove(text: String) -> ()
+    requires      SignedIn
+    idempotent_by PressId
+    invalidates   MyNotes(current_user())
+    optimistic    MyNotes(current_user()) as notes => List.filter(notes, note => note != text)
+{
+    Notes.delete(current_user(), text)
+}
+
+user page Home() {
+    route "/"
+    cache private
+
+    signal draft: String = ""
+    signal said: String = ""
+    let notes = query MyNotes(current_user())
+
+    view {
+        <title>Notes</title>
+        <main>
+            <h1>My notes</h1>
+            <form method="get" action="/sign-in" hidden={SignedIn}>
+                <button type="submit">Sign in</button>
+            </form>
+            <form hidden={!SignedIn} on:submit|prevent={() => match add(draft) {
+                Ok(_) => {
+                    draft = ""
+                    said = "Saved."
+                },
+                Err(note) => said = "You already have that one.",
+            }}>
+                <label>New note <input bind:value={draft} /></label>
+                <button type="submit">Add</button>
+            </form>
+            <p role="status">{said}</p>
+            <ul>
+                {#each notes as note (note)}
+                    <li>
+                        {note}
+                        {#if SignedIn}<button type="button" on:press={() => remove(note)}>Remove</button>{/if}
+                    </li>
+                {/each}
+            </ul>
+        </main>
+    }
+}
