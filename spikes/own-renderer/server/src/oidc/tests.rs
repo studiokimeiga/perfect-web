@@ -182,7 +182,7 @@ fn google_is_one_issuer_by_either_name() {
 
 /// A code of `sub`'s at `fake`, its verifier, and its nonce.
 fn code_for(fake: &Fake, provider: &Oidc, sub: &str) -> (String, String, String) {
-    provider.ready().expect("ready");
+    assert_eq!(provider.ready(), Ok(()));
     let [state, nonce, verifier] = [(); 3].map(|()| crate::identity::token());
     let challenge = crate::identity::s256(&verifier);
     let to =
