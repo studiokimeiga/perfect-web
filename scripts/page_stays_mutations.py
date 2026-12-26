@@ -174,8 +174,15 @@ MUTANTS = [
         "a page is let go while the one it owes is on its way",
         "chromium",
         RUNTIME,
-        "(loadsOwed ? owedFor : 60_000);\n",
+        "(owed && loadsOwed ? owedFor : 60_000);\n",
         "60_000;\n",
+    ),
+    (
+        "one that is owed no more is waited for, for good",
+        "chromium",
+        RUNTIME,
+        "(owed && loadsOwed ? owedFor",
+        "(loadsOwed ? owedFor",
     ),
     (
         "one that is sure to come is waited for as one that may not",
@@ -233,14 +240,14 @@ MUTANTS = [
         "a page is taken for one that is left, for good",
         "chromium",
         RUNTIME,
-        "performance.now() - window.__pwUnloading < (loadsOwed ? owedFor : 60_000);\n",
+        "performance.now() - window.__pwUnloading < (owed && loadsOwed ? owedFor : 60_000);\n",
         "performance.now() - window.__pwUnloading < Infinity;\n",
     ),
     (
         "a page is taken to have stayed as soon as it is to be left",
         "chromium",
         RUNTIME,
-        "performance.now() - window.__pwUnloading < (loadsOwed ? owedFor : 60_000);\n",
+        "performance.now() - window.__pwUnloading < (owed && loadsOwed ? owedFor : 60_000);\n",
         "performance.now() - window.__pwUnloading < 0;\n",
     ),
     (

@@ -46,8 +46,8 @@ its reader does something in it.** That a load began says neither.
    - Where the browser began to load something else since, which may be a page, the one
      owed waits a minute for that and is then loaded.
    - **Its own load is never ended by the page that waits for it.**
-   - Where the runtime read its answer and it is a page, it is sure to come, and is
-     waited for however long it takes.
+   - Where the runtime read its answer and it is a page, it is waited for however long
+     it takes.
    - Where the answer says that it is nothing, or a file to keep, that is what the
      handler went to: it is given to the browser once, and the page goes on.
    - Where only the browser will know, it has two minutes, longer than a proxy waits for
@@ -74,8 +74,8 @@ its reader does something in it.** That a load began says neither.
     the press never ended.
 11. **The interactive route's activation is bounded at 76 KiB** (ADR-0188's gate item
     7b, as ADR-0439 amended it). The development host sends the runtime as it is
-    written, its comments in it: 75,216 bytes with Brotli, of which this decision is
-    1,734. Minified and without its reports it went from 28,846 to 29,478 (`esbuild`,
+    written, its comments in it: 75,209 bytes with Brotli, of which this decision is
+    1,727. Minified and without its reports it went from 28,846 to 29,446 (`esbuild`,
     2026-12-26).
 
 ## Not chosen
@@ -96,9 +96,13 @@ its reader does something in it.** That a load began says neither.
   one of another origin, one of a page with no layout, or one kept for its type alone.
 - **An order's page that only the browser knows, and that takes longer than two
   minutes**, is let go of: a press before it comes is a second order.
-- **A load that its reader stops** holds the page where the browser does not say so:
-  Firefox, WebKit, and Chromium once a place in the page was followed since. Links are
-  followed in it, and it may be loaded again.
+- **A load that ends in no page, where neither the runtime nor the browser could say
+  so**, holds the page for good. Links are followed in it, and it may be loaded again.
+  - In Firefox and WebKit, one that its reader stopped, or stayed for at a "Leave site?"
+    dialog.
+  - In Firefox, one ended by its Back button, to a place in the page.
+  - In Chromium, one stopped after a place in the page was followed.
+  - In all, one that was a page as the runtime read it, and none as the browser did.
 - **Something else that the browser loads for longer than a minute** may be ended by the
   page owed, by one read again, or by a link followed since.
 - **What is shown in place after a press may be replaced**, a handler's page or a link's,
@@ -108,7 +112,7 @@ its reader does something in it.** That a load began says neither.
   two links to files, one after another, with no runtime at all: a browser has one load
   under way at a time (measured in the three, 2026-12-26).
 - **A place in the page gone back to while another is on its way** gives this one back in
-  Chromium, whose load that ends. In the others the page on its way comes.
+  Chromium, whose load that ends. In WebKit the page on its way comes.
 - **Back or forward, and then a file before that page came**, leaves this page at the
   other's address.
 - **A page loaded again to recover that ends in no page** is not loaded once more.
@@ -122,7 +126,7 @@ its reader does something in it.** That a load began says neither.
 
 ## Acceptance
 
-- **`e2e/page-stays.spec.mjs`**, 49 tests, two of them for Chromium alone, one for
+- **`e2e/page-stays.spec.mjs`**, 50 tests, three of them for Chromium alone, one for
   WebKit, and one not for Chromium: a
   file, a page to keep by either word, and nothing, each leaving the page as it was;
   what the browser alone knows to be a file; a text, which is shown; links of the
@@ -133,7 +137,7 @@ its reader does something in it.** That a load began says neither.
   reader came back to, which does not; the later of two choices; a press that the
   page's leaving cut off; what the page is told on its way out, over both transports;
   and a page read again to recover, in place or whole.
-- **`scripts/page_stays_mutations.py`**, 45 mutants, each killed.
+- **`scripts/page_stays_mutations.py`**, 46 mutants, each killed.
 
 A host of the test's own answers for the links: Chromium and WebKit ask for a file to
 keep past `page.route`.

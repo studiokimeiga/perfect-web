@@ -708,6 +708,27 @@ test("one that can only be loaded again is, once the load it may be left for has
   await expect.poll(() => seen).toEqual(["/stores/47"]);
 });
 
+test("a page whose reader stopped its order's is loaded again to recover", async ({ page, front, browserName }) => {
+  test.skip(browserName !== "chromium", "the others do not say that a load was stopped");
+  await orderedOverAndOver(page, front, () => OTHERS);
+  await sped(page);
+  await page.evaluate(() => {
+    window.__kept = true;
+    addEventListener("beforeunload", () => setTimeout(() => window.stop(), 300), { once: true });
+  });
+  await pressIn(page, "#place-order", 0);
+  await ready(page);
+  // More than a minute later: its document is another reader's.
+  await page.waitForTimeout(1200);
+  await page.route("**/cart", async (route) => {
+    if (route.request().isNavigationRequest()) return route.fallback();
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace(/"mark":"[^"]*"/, '"mark":"another"') });
+  });
+  await refused(page);
+  await page.waitForFunction(() => window.__kept === undefined, null, { timeout: 3000 });
+});
+
 /** A page of the cart whose order is made, and whose order's page is not
  * here, and then is `order`: on the test's own clock. */
 async function ordered(page, front, command = committed, before = () => {}, order = OTHERS) {

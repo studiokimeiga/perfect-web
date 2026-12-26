@@ -6823,7 +6823,7 @@ function heard(response) {
 /** Whether the browser may be loading another page: it began to less than a
  * minute ago, or that is the page `owed`, which may take longer. It tells no
  * one where that ended in no page: a file to keep, a call to make. */
-const isLeft = () => window.__pwUnloading && performance.now() - window.__pwUnloading < (loadsOwed ? owedFor : 60_000);
+const isLeft = () => window.__pwUnloading && performance.now() - window.__pwUnloading < (owed && loadsOwed ? owedFor : 60_000);
 
 /**
  * **A page that was to be left, and stays, is a page still** (ADR-0445): it
