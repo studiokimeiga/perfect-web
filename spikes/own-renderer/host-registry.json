@@ -638,6 +638,11 @@
         "base"
       ]
     },
+    "redrawn.spec.mjs": {
+      "roles": [
+        "base"
+      ]
+    },
     "resource-path.spec.mjs": {
       "roles": [
         "base"

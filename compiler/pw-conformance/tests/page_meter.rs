@@ -1,5 +1,5 @@
 //! **The page the site draws is held to what a server would allow it**
-//! (ADR-0448): `pw_playground::meter` writes a function's module again to
+//! (ADR-0452): `pw_playground::meter` writes a function's module again to
 //! count what it does, and the count is held here to the engine's own fuel.
 
 use pw_core::backend::component::Built;

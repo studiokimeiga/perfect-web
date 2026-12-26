@@ -1,4 +1,4 @@
-//! **The compiler, in a browser** (ADR-0448, the site teaches by running the
+//! **The compiler, in a browser** (ADR-0452, the site teaches by running the
 //! compiler): one program in, what `pw check` says of it out, and the page
 //! as a server first sends it.
 //!

@@ -1,4 +1,4 @@
-//! **What a browser is told is what the terminal prints** (ADR-0448): every
+//! **What a browser is told is what the terminal prints** (ADR-0452): every
 //! refused example of the guide with its output recorded, checked by this
 //! crate and compared byte for byte. `compiler/pw-cli/tests/guide.rs` holds
 //! the same blocks to the `pw` binary, so the two agree through them.

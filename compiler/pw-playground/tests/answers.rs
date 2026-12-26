@@ -1,4 +1,4 @@
-//! What the site's compiler answers (ADR-0448), part by part.
+//! What the site's compiler answers (ADR-0452), part by part.
 
 use std::cell::RefCell;
 

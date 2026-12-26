@@ -304,8 +304,8 @@ MUTANTS = [
     (
         "what was put in cannot be pressed",
         RUNTIME,
-        "  shownBlocks.clear();\n  buildIndex();\n  bindEvents();\n",
-        "  shownBlocks.clear();\n  buildIndex();\n",
+        "  blockRows.clear();\n  buildIndex();\n  bindEvents();\n",
+        "  blockRows.clear();\n  buildIndex();\n",
     ),
     (
         "a page does not say which keys it is at",

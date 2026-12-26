@@ -19,7 +19,7 @@ that logs its call: the build scripts (`spikes/own-renderer/*.sh`), `cargo`,
   suite runs after it.
 
 One suite there serves no `dist`: pleris.dev's (`playwright.site.config.mjs`,
-ADR-0448). What it must be given first is its own: the compiler a browser runs
+ADR-0452). What it must be given first is its own: the compiler a browser runs
 (`cargo build -p pw-playground`) and the site (`node site/build.mjs`). A recipe
 that runs both kinds is held to both, each before its first of that kind.
 """

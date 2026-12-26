@@ -57,7 +57,7 @@ with the standard packages:
 So `just ci` fails when the language changes under an example. The design
 is ADR-0343, "a guide whose examples compile"
 (`docs/DECISIONS/ADR-0343-a-guide-whose-examples-compile.md`). The lessons'
-is ADR-0448 (`docs/DECISIONS/ADR-0448-pleris-dev-teaches-with-the-compiler.md`).
+is ADR-0452 (`docs/DECISIONS/ADR-0452-pleris-dev-teaches-with-the-compiler.md`).
 
 ## What the guide does not cover yet
 

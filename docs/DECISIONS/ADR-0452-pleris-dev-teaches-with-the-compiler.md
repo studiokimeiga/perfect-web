@@ -1,4 +1,4 @@
-# ADR-0448: pleris.dev teaches one app a step at a time, with the compiler on the page
+# ADR-0452: pleris.dev teaches one app a step at a time, with the compiler on the page
 
 Status: proposed 2026-12-25, on the owner's request of the same day: "it would
 be helpful if we could somehow magically figure out how to teach things more

@@ -1,7 +1,7 @@
 # Recipes for pleris.dev. What it says is measured is the head-to-head's
 # record, as the instrument wrote and judged it (ADR-0408); what its lessons
 # show is the compiler's own answer, which a reader's browser gives again
-# (ADR-0448). The root justfile imports this file, and its settings and
+# (ADR-0452). The root justfile imports this file, and its settings and
 # variables (`set shell`, `PATH`) apply here as there. An evidence recipe is
 # `e14-<name>:`, writes `docs/evidence/E14/<name>.txt`, and is planned by the
 # verification run like any other (scripts/ci_plan.py reads this file too).

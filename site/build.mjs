@@ -5,7 +5,7 @@
 // the lessons (docs/guide/learn.md, `learn.mjs`) and the home page
 // (`home.mjs`), into static files that Cloudflare serves as they are. The
 // lessons and the home page are written by the compiler itself, which their
-// readers can also run (`client/`, ADR-0448). The build has no dependency but
+// readers can also run (`client/`, ADR-0452). The build has no dependency but
 // that module, which `just site-compiler` builds.
 //
 //   just site-compiler && node site/build.mjs [out]      out: site/dist

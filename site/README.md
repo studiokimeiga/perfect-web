@@ -6,7 +6,7 @@ repository:
 - the home page (`home.mjs`): one program the compiler refuses, which a
   reader can repair on the page;
 - the lessons (`learn.mjs`, from `docs/guide/learn.md`): one app a step at a
-  time, each step's program checked in the reader's browser (ADR-0448);
+  time, each step's program checked in the reader's browser (ADR-0452);
 - `/measured`, the head-to-head's record
   (`docs/evidence/E14/head-to-head.json`, ADR-0408), and every row of it;
 - the guide (`docs/guide/*.md`);

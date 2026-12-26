@@ -1,0 +1,49 @@
+ADR-0448 - what the browser drew after a press is the server's after
+
+produced by: just e14-redrawn
+commit: 238d03903c2cb487a4dc39bd8fb153ff417d6605
+playwright: Version 1.58.0
+
+== the browser (e2e/redrawn.spec.mjs, e2e/cart.spec.mjs, e2e/resource-path.spec.mjs), three engines
+
+  177 passed (55.9s)
+
+== mutation controls (scripts/redrawn_mutations.py)
+
+baseline: 51 passed, 0 failed
+a row a press added is taken away before a batch: KILLED (1 of 5 tests fail)
+the server's row is put in place of the one a press added: KILLED (1 of 18 tests fail)
+the server's row is shown beside the one a press added: KILLED (1 of 13 tests fail)
+the row a press added keeps the address the browser gave it: KILLED (1 of 1 tests fail)
+the row a press added goes on showing the press: KILLED (1 of 36 tests fail)
+a row a press added is known by its key alone: KILLED (1 of 19 tests fail)
+two rows of a press are known by their keys as the page's value changes: KILLED (1 of 17 tests fail)
+a row of a press is the same with one press fewer under it: KILLED (1 of 30 tests fail)
+focus goes on to another row from one that a press added: KILLED (1 of 30 tests fail)
+focus goes on to another row from one drawn anew at its key: KILLED (1 of 40 tests fail)
+focus goes on to another row from one that is not drawn again: KILLED (1 of 32 tests fail)
+focus goes from a field to another row's: KILLED (1 of 44 tests fail)
+focus is not given back after a batch: KILLED (1 of 44 tests fail)
+focus goes back to a control by the key of a row a press added: KILLED (1 of 31 tests fail)
+as many rows as the page does not hold are told apart by their places: KILLED (1 of 22 tests fail)
+a block that says something else is taken for the page's value: KILLED (1 of 20 tests fail)
+a row a press added to a block is at the address its key makes: KILLED (1 of 16 tests fail)
+a row a press added to a block is another press's, once that has its key: KILLED (1 of 19 tests fail)
+a row a press added to a block is the same over another value: KILLED (1 of 16 tests fail)
+the server's row is not known for the one a press added to a block: KILLED (1 of 34 tests fail)
+a view's own address is not among its block's: KILLED (1 of 40 tests fail)
+a row that is not there is looked for: KILLED (1 of 36 tests fail)
+a row drawn again is another: KILLED (1 of 23 tests fail)
+a block drawn again is another: KILLED (1 of 12 tests fail)
+a range that is another's is read into the one before: KILLED (1 of 47 tests fail)
+a row a change puts in again is another: KILLED (1 of 24 tests fail)
+a row a change puts in again stays in its place: KILLED (1 of 36 tests fail)
+a row in a block is at the address the browser gives it: KILLED (1 of 19 tests fail)
+a row a press added to a block keeps the address the browser gave it: KILLED (1 of 33 tests fail)
+a block's rows are not known at the page's first press: KILLED (1 of 1 tests fail)
+a block's rows are told apart by a value that is not theirs: KILLED (1 of 18 tests fail)
+a change before the page's first press leaves its rows unknown: KILLED (1 of 49 tests fail)
+a page read again knows its rows by the document before: KILLED (1 of 36 tests fail)
+a change is applied before the value it was rendered from is held: KILLED (1 of 35 tests fail)
+34 of 34 mutants killed
+memory bound: no process was stopped

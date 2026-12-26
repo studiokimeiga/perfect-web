@@ -3,7 +3,7 @@
 <!-- Charter §3.4 requires exactly these sections. Keep them. -->
 
 **pleris.dev teaches with the compiler, 2026-12-25** (`wip/site-teaches`,
-ADR-0448, proposed). The home page is one program the compiler refuses, which
+ADR-0452, proposed). The home page is one program the compiler refuses, which
 a reader repairs with one word; ten lessons (`docs/guide/learn.md`) build one
 app, `examples/notes`, each adding an idea and then breaking it. The checker
 runs in the reader's browser (`compiler/pw-playground`, WebAssembly), and the

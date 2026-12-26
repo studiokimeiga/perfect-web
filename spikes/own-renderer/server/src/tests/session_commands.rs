@@ -807,8 +807,11 @@ fn tracing_an_actual_store_command_never_discloses_private_state() {
             recovered.body.is_empty(),
             "the session's entry holds nothing of its cart"
         );
+        let cart = s
+            .query("store.page.Cart", COOKIE, &[Val::String(s.owner(COOKIE))])
+            .expect("the cart's query");
         assert!(
-            s.cart_json(COOKIE).to_string().contains("6174"),
+            val_to_json(&cart).to_string().contains("6174"),
             "the cart is read as it was committed"
         );
         s.unshowable(&doc, WHY);

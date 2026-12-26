@@ -1,4 +1,4 @@
-// pleris.dev's programs, in a reader's browser (ADR-0448): the compiler runs
+// pleris.dev's programs, in a reader's browser (ADR-0452): the compiler runs
 // in the page, under the site's own policy, and says there what it says at a
 // terminal. Without it, or before it, the page already says it all.
 import { test as base } from "@playwright/test";

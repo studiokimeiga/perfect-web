@@ -100,9 +100,6 @@ by that. ADR-0444's pacing stands.
 
 ## Limits
 
-- **A block or row the browser has drawn from a speculation is drawn again
-  whole** at the next change, its fields emptied (ADR-0172). That is not new,
-  and a change that cannot be applied may do it before the page is read.
 - **What is in the document's head is not taken**, but for its title: a
   description or a preload is as the page was loaded with.
 - **An `open` the host decides is not taken**: a disclosure or a dialog whose

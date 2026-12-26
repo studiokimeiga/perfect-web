@@ -1,4 +1,4 @@
-// **The compiler, loaded** (ADR-0448): `compiler/pw-playground`, which is
+// **The compiler, loaded** (ADR-0452): `compiler/pw-playground`, which is
 // `pw-core` and `pw-render` built for wasm. The site's build runs it in Node,
 // and a reader's browser runs the same file.
 

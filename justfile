@@ -187,7 +187,7 @@ evidence-gates:
     @node --test spikes/own-renderer/optimize-assets.test.mjs
     # pleris.dev's build checks its own pages: every code, link and count
     # (train-14's review found no gate ran it). It runs the compiler a
-    # browser runs (ADR-0448).
+    # browser runs (ADR-0452).
     @cargo build --quiet --locked -p pw-playground --target wasm32-unknown-unknown --profile browser
     @node --test site/build.test.mjs
     @node --test benchmarks/harness/test/agent-telemetry.test.mjs
@@ -3876,6 +3876,23 @@ e14-read-again:
        python3 scripts/read_again_mutations.py; \
      } > docs/evidence/E14/read-again.txt
     @grep -E "^test result|passed|mutants killed|panicked at" docs/evidence/E14/read-again.txt
+
+# ADR-0448: what the browser drew after a press is the server's after. The
+# browser's specs in three engines, and the mutation controls, against one
+# staged build.
+e14-redrawn:
+    @BUILD_ONLY=1 bash spikes/own-renderer/run.sh > /dev/null
+    @cargo build --quiet --locked -p pw-dev-server
+    @{ echo "ADR-0448 - what the browser drew after a press is the server's after"; echo; \
+       echo "produced by: just e14-redrawn"; \
+       echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' ':(exclude)spikes/own-renderer/store-ir.json' || echo ' + uncommitted changes')"; \
+       echo "playwright: $(cd spikes/own-renderer && pnpm exec playwright --version)"; echo; \
+       echo "== the browser (e2e/redrawn.spec.mjs, e2e/cart.spec.mjs, e2e/resource-path.spec.mjs), three engines"; echo; \
+       bash scripts/run_suite.sh -- pnpm exec playwright test e2e/redrawn.spec.mjs e2e/cart.spec.mjs e2e/resource-path.spec.mjs --reporter=line; \
+       echo; echo "== mutation controls (scripts/redrawn_mutations.py)"; echo; \
+       python3 scripts/redrawn_mutations.py; \
+     } > docs/evidence/E14/redrawn.txt
+    @grep -E "passed|mutants killed" docs/evidence/E14/redrawn.txt
 
 # ADR-0144: a view's own signals, and a signal a page provides. The
 # compiler's tests, the browser's spec in three engines, and the mutation

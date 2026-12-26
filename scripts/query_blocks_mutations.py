@@ -105,7 +105,7 @@ MUTANTS = [
         "the browser renders no range again",
         "browser",
         RUNTIME,
-        "              ? replaceRangeAt(key, op.html) !== null\n",
+        "              ? redraw(key, op.html)\n",
         "              ? false\n",
     ),
 ]

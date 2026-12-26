@@ -3,7 +3,7 @@
 (ADR-0408): the site shows the head-to-head's record as the instrument wrote
 and judged it, every row of it on `/measured/every-row`, and no record the
 instrument refused, measured on a changed tree, or holding a loss that names
-no stack. And what its lessons show (ADR-0448): each mistake is the edit the
+no stack. And what its lessons show (ADR-0452): each mistake is the edit the
 guide writes, refused as `pw check` refuses it, and the lines a lesson marks
 are the ones it adds.
 
