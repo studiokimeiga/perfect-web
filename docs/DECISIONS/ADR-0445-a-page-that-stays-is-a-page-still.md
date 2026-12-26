@@ -126,7 +126,7 @@ its reader does something in it.** That a load began says neither.
 
 ## Acceptance
 
-- **`e2e/page-stays.spec.mjs`**, 50 tests, three of them for Chromium alone, one for
+- **`e2e/page-stays.spec.mjs`**, 51 tests, three of them for Chromium alone, one for
   WebKit, and one not for Chromium: a
   file, a page to keep by either word, and nothing, each leaving the page as it was;
   what the browser alone knows to be a file; a text, which is shown; links of the

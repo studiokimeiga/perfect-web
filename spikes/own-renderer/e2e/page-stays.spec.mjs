@@ -529,7 +529,26 @@ test("a page its reader came back to goes nowhere of itself", async ({ page, fro
   expect(asked()).toBe(1);
 });
 
-test("a page shown in place of one that took over a minute stays", async ({ page, front, browserName }) => {
+// WebKit does not say that a load was stopped, and reads nothing for a page
+// while it loads another for it.
+test("a page whose reader stopped its load stays at the link they follow next", async ({ page, front }) => {
+  const { asked } = slowly(front, OTHERS);
+  await store(page, front);
+  await sped(page);
+  await page.evaluate(() => {
+    window.__kept = true;
+    addEventListener("beforeunload", () => setTimeout(() => window.stop(), 300), { once: true });
+  });
+  await page.evaluate(link);
+  await asItIsLeft(page, "#header-cart", 2500);
+  await pressIn(page, "#export", 0);
+  await expect(page).toHaveURL(/\/cart$/);
+  await page.waitForTimeout(500);
+  expect(asked()).toBe(1);
+  expect(await page.evaluate(() => [location.pathname, window.__kept])).toEqual(["/cart", true]);
+});
+
+test("a link followed after one that took over a minute is the one that is shown", async ({ page, front, browserName }) => {
   test.skip(browserName !== "webkit", "the others go on loading that one, and show it");
   const { asked } = slowly(front, OTHERS);
   await store(page, front);
