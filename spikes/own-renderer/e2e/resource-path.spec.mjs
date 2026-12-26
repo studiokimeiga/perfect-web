@@ -263,14 +263,13 @@ test("a patch set is held once, after all of it applied", async ({ page }) => {
   await expect(page.locator("#cart-count")).toHaveText("7");
 });
 
-test("a patch set the document cannot apply whole reloads it", async ({ page }) => {
+test("a patch set the document cannot apply whole has it read again", async ({ page }) => {
   await ready(page);
   const state = await page.evaluate(() => ({ parts: window.__pw.parts }));
   const cart = state.parts.parts.find((p) => p.value === "cart.line_count");
   await page.evaluate(() => {
     window.__t = "this document";
   });
-  const reloaded = page.waitForEvent("load");
   await page.evaluate(
     ({ schema, part }) =>
       window.__pwTestApply({
@@ -290,10 +289,10 @@ test("a patch set the document cannot apply whole reloads it", async ({ page }) 
       }),
     { schema: state.parts.schema, part: cart.id },
   );
-  // Never "try anyway": the document is read again, and shows the server's.
-  await reloaded;
-  await page.waitForFunction(() => document.documentElement.dataset.pwReady);
-  expect(await page.evaluate(() => window.__t)).toBeUndefined();
+  // Never "try anyway": the document is read again, and shows the server's,
+  // what was applied of the set among it. Where it stands (ADR-0443).
+  await page.waitForFunction(() => window.__pw.takenAt > 0);
+  expect(await page.evaluate(() => window.__t)).toBe("this document");
   await expect(page.locator("#cart-count")).toHaveText("0");
 });
 
@@ -304,14 +303,13 @@ for (const [what, operation] of [
   ["an attribute", { op: "set_attribute", name: "title", value: "nowhere" }],
   ["a list's item", { op: "remove_instance", instance: "nosuchinstance" }],
 ]) {
-  test(`a patch of ${what} the document cannot apply reloads it`, async ({ page }) => {
+  test(`a patch of ${what} the document cannot apply has it read again`, async ({ page }) => {
     await ready(page);
     const schema = await page.evaluate(() => {
       window.__t = "this document";
       return window.__pw.parts.schema;
     });
-    const reloaded = page.waitForEvent("load");
-    // Read at once, before the page is gone: a refused version is not held.
+    // Read at once, before the page is read again: a refused version is not held.
     const held = await page.evaluate(
       (f) => {
         window.__pwTestApply(f);
@@ -326,9 +324,8 @@ for (const [what, operation] of [
       },
     );
     expect(held).toBeNull();
-    await reloaded;
-    await page.waitForFunction(() => document.documentElement.dataset.pwReady);
-    expect(await page.evaluate(() => window.__t)).toBeUndefined();
+    await page.waitForFunction(() => window.__pw.takenAt > 0);
+    expect(await page.evaluate(() => window.__t)).toBe("this document");
   });
 }
 

@@ -61,6 +61,10 @@ SERVED=("${STORE[@]}")
 if [ -d "$SOURCES/demo" ]; then
   SERVED+=("$SOURCES/demo/"*.pw)
 fi
+# And the demos that show the store's own cart, which need its program.
+if [ -d "$SOURCES/store/demo" ]; then
+  SERVED+=("$SOURCES/store/demo/"*.pw)
+fi
 
 echo "== 1. the pages are checked before they are rendered =="
 cargo run --quiet -p pw-cli --manifest-path "$REPO_ROOT/Cargo.toml" -- \

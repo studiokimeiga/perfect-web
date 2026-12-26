@@ -349,8 +349,9 @@ function moveNodes(parent, nodes, anchor) {
     return "atomic";
   }
   const active = document.activeElement;
+  // A box that is ticked has none.
   const caret =
-    active && "selectionStart" in active
+    active?.selectionStart != null
       ? [active.selectionStart, active.selectionEnd]
       : null;
   const scroll = active?.scrollTop;
@@ -783,6 +784,10 @@ async function command(component, args, interaction, retry) {
  * the order sent, as a promise of its answer (ADR-0305). */
 const unanswered = new Map();
 
+/** How many commands this page has sent: a document asked for before one may
+ * be from before it (ADR-0443). */
+let commandsSent = 0;
+
 /**
  * A command, as a compiled handler calls one: the command's component id and
  * the arguments the handler computed.
@@ -818,6 +823,7 @@ const unanswered = new Map();
  * end, its press pending, and every press the page's order put behind it.
  */
 async function send(component, args, interaction, retry, after, before) {
+  commandsSent += 1;
   const sent = JSON.stringify(args);
   const bytes = new Blob([sent]).size;
   for (let attempt = 0; ; attempt += 1) {
@@ -964,15 +970,19 @@ const loadDeadline = lowered("load-deadline");
 
 /** binding → { entry, version, raw, value, pending } */
 const speculated = new Map();
-for (const [binding, e] of Object.entries(parts.entries ?? {})) {
-  speculated.set(binding, {
-    entry: e.entry,
-    version: e.version,
-    raw: e.value,
-    value: undefined,
-    pending: [],
-  });
+/** Each value a document states, held, with nothing speculated on it. */
+function holdEntries(entries = {}) {
+  for (const [binding, e] of Object.entries(entries)) {
+    speculated.set(binding, {
+      entry: e.entry,
+      version: e.version,
+      raw: e.value,
+      value: undefined,
+      pending: [],
+    });
+  }
 }
+holdEntries(parts.entries);
 
 let speculationModule = null;
 
@@ -4018,6 +4028,16 @@ function rowsMade(block, was, now, inserted) {
   return true;
 }
 
+/** `nodes` gone. A modal dialog among them is closed first, so the browser
+ * gives focus back to what had it before the dialog took it (ADR-0141). */
+function takeAway(nodes) {
+  for (const d of dialogsIn(nodes, true)) {
+    d.close();
+    giveFocusBack(d);
+  }
+  for (const n of nodes) n.remove();
+}
+
 /** The range at `key` replaced by `html`, or `null` where the document has
  * no such range (ADR-0146). */
 function replaceRangeAt(key, html) {
@@ -4025,19 +4045,7 @@ function replaceRangeAt(key, html) {
   if (!r?.start) return null;
   const parent = r.start.parentNode;
   const after = r.end.nextSibling;
-  // A modal dialog the block showed is closed before it goes, so the browser
-  // gives focus back to what had it before the dialog took it (ADR-0141).
-  for (const d of dialogsIn(between(r.start, r.end), true)) {
-    d.close();
-    giveFocusBack(d);
-  }
-  for (let n = r.start; n; ) {
-    const next = n.nextSibling;
-    const last = n === r.end;
-    n.remove();
-    if (last) break;
-    n = next;
-  }
+  takeAway(between(r.start, r.end));
   const inserted = parseInstance(html);
   for (const node of inserted) parent.insertBefore(node, after);
   return inserted;
@@ -4615,8 +4623,9 @@ function heardLater(e) {
 // In none is an old key's answer shown for the new key: the server applies
 // only the latest read.
 
-/** The document this page is: its first cursor, which each read names. */
-const documentCursor = parts.cursor ?? 0;
+/** The document this page is: its first cursor, which each read names. The
+ * next one's, once the page has taken what that shows (ADR-0443). */
+let documentCursor = parts.cursor ?? 0;
 
 /** Each binding a signal keys: its signals, its stale work, and its reads. */
 const keyedReads = new Map(
@@ -4647,7 +4656,7 @@ function readAgain(changed) {
 }
 
 /** One read of `binding` for `key`, numbered. */
-function ask(binding, read, key) {
+function ask(binding, read, key, times = 0) {
   const seq = ++read.seq;
   const controller = new AbortController();
   read.inflight = controller;
@@ -4657,18 +4666,30 @@ function ask(binding, read, key) {
     `/pw-read?binding=${encodeURIComponent(binding)}&seq=${seq}` +
     `&doc=${documentCursor}&key=${encodeURIComponent(key)}`;
   fetch(url, { signal: controller.signal })
-    .then((r) => r.json())
+    // What a gateway says of a host that is not there may be JSON as well.
+    .then((r) => (r.status < 500 ? r.json() : Promise.reject(new Error(r.status))))
     .then((answer) => {
       REPORT: log.push(`read ${binding} #${seq}: ${JSON.stringify(answer)}`);
+      return true;
     })
     .catch((e) => {
       REPORT: log.push(`read ${binding} #${seq} ${e?.name === "AbortError" ? "aborted" : "failed"}`);
+      return controller.signal.aborted;
     })
-    .finally(() => {
+    .then((isOver) => {
       if (read.inflight !== controller) return;
-      read.inflight = null;
-      busy(binding, false);
+      if (isOver) {
+        read.inflight = null;
+        busy(binding, false);
+      } else setTimeout(askAgain, Math.min(1000 * 2 ** times, 30_000), controller, binding, read, key, times + 1);
     });
+}
+
+/** A read that no answer came for, its host starting or the reader's network
+ * gone, asked for again, while it is the one the page waits for: what is shown
+ * is another key's until then. */
+function askAgain(controller, binding, read, key, times) {
+  if (read.inflight === controller && !controller.signal.aborted) ask(binding, read, key, times);
 }
 
 /** Mark what `binding` shows as waiting for a new key's answer. */
@@ -4865,41 +4886,354 @@ function refusedPress(part, el, verdict, e) {
 
 /**
  * **This page read again, as it cannot go on** (ADR-0444): at once, unless
- * the document before it was read again the same way less than ten seconds
- * ago. A reload has then not helped, and each after it waits twice as long as
- * the last, to a minute: half of it always, and half by chance, so that the
- * pages of a host that fails do not all come back together.
+ * it was read again the same way less than ten seconds ago. That has then not
+ * helped, and each time after it waits twice as long as the last, to a
+ * minute: half of it always, and half by chance, so that the pages of a host
+ * that fails do not all come back together.
  */
 function recover() {
   if (reloading) return;
   reloading = true;
-  const times = timesInVain();
-  if (times === 0) recoverNow(times);
-  else setTimeout(recoverNow, (Math.min(60_000, 500 * 2 ** times) * (1 + Math.random())) / 2, times);
+  const count = { times: timesInVain(), refused: 0 };
+  if (count.times === 0) recoverNow(count);
+  else recoverLater(count);
 }
 
-/** How many reloads before this page's did not help, one after another: the
- * history entry's to hold, as the reload is of its page. */
+function recoverLater(count) {
+  setTimeout(recoverNow, (Math.min(60_000, 500 * 2 ** count.times) * (1 + Math.random())) / 2, count);
+}
+
+/** How many times this page was read again and it did not help, one after
+ * another: the history entry's to hold, as a reload is of its page. */
 function timesInVain() {
   const [at, before] = history.state?.again ?? [0, 0];
   // An hour from now is as long as an hour ago: a clock was set back.
   return Math.abs(Date.now() - at) < 10_000 ? before + 1 : 0;
 }
 
-/** This page read again now, and that it was, kept for the next. */
-async function recoverNow(times) {
+/** This page read again now: where it stands, if it can be (ADR-0443), or
+ * loaded whole. */
+async function recoverNow(count) {
   const leaves = await pressesEnded();
   if (life.signal.aborted) return;
   if (leaves) {
-    setTimeout(recoverNow, 1000, times);
+    setTimeout(recoverNow, 1000, count);
     return;
   }
+  const sent = commandsSent;
+  recoverFrom(await documentNow().catch(() => null), sent, count);
+}
+
+/** This page read again from `next`, asked for when it had sent `sent`
+ * commands. One sent since may have changed what the document shows: it is
+ * asked for again. */
+function recoverFrom(next, sent, count) {
+  if (life.signal.aborted) return;
+  const more = oneMore(next, count);
+  if (isPast(sent)) recoverNow(count);
+  else if (more) recoverLater(more);
+  else recoverWith(next, count.times);
+}
+
+/** `count` with the time that `next` was none, or nothing where it is not
+ * asked for again: a host that is not there may be away for long, and one that
+ * is, and could not give this page, may do so again a few times. */
+function oneMore(next, { times, refused }) {
+  if (next === NOT_THERE) return { times: times + 1, refused };
+  return next === REFUSED && refused < 4 ? { times: times + 1, refused: refused + 1 } : null;
+}
+
+/** Whether a command was sent since `sent` were, a press is under way, or one
+ * has the page leave. */
+const isPast = (sent) => commandsSent !== sent || pressing.size > 0 || navigating || window.__pwUnloading;
+
+/** This page made what `next` shows, or loaded whole; and that it was, kept
+ * for the next time. */
+function recoverWith(next, times) {
+  keepTimes(times);
+  if (next?.doc && goesOnAs(next)) reloading = false;
+  else location.reload();
+}
+
+function keepTimes(times) {
   try {
     history.replaceState({ ...history.state, again: [Date.now(), times] }, "");
   } catch {
     // It is read again all the same, and counts from none.
   }
-  location.reload();
+}
+
+// --- a page read again where it stands (ADR-0443) --------------------------
+//
+// A page whose host can no longer say what changed (it started again, forgot
+// the page while it was idle, or the page fell behind), or that a change could
+// not be applied to, was loaded again whole, and half-typed text, an open
+// dialog and the reader's place went with it. Now its document is asked for as
+// a load asks for it, and what the host decides is taken from it: each range,
+// and each element's attributes. Nothing is emptied and put back: what is the
+// same stays, the nodes themselves, and what a signal decides is not touched.
+//
+// Only where the document's mark is this page's, which says that it is for the
+// same reader and runs the same code. What differs then is only what the host
+// decides, and the two are read side by side.
+
+/** What `documentNow` answers where there is none yet, and may be soon: no
+ * host answered, or this page's did and gave none that is whole. */
+const NOT_THERE = Symbol("not there");
+const REFUSED = Symbol("refused");
+
+/** This page's document as its host renders it now, at the keys this page is
+ * at, and what it says of itself: `null` where it is not this page's, for this
+ * reader and of this code. */
+async function documentNow() {
+  if (!parts.mark) return null;
+  const keys = Object.fromEntries([...keyedReads].map(([binding, read]) => [binding, JSON.parse(read.current)]));
+  const text = await documentText(keys);
+  if (typeof text !== "string") return text;
+  const doc = new DOMParser().parseFromString(text, "text/html");
+  const its = JSON.parse(doc.getElementById("pw-parts").textContent);
+  return its.mark === parts.mark ? { doc, its, keys } : null;
+}
+
+async function documentText(keys) {
+  // As a command's send has its deadline.
+  const unheard = new AbortController();
+  setTimeout(() => unheard.abort(), 30_000);
+  // Not in the address: a key may be what the reader typed.
+  const headers = { accept: "text/html", "pw-keys": encodeURIComponent(JSON.stringify(keys)) };
+  try {
+    const response = await fetch(location.href, { headers, cache: "no-store", signal: unheard.signal });
+    const text = await response.text();
+    return isAnswered(response) ? whole(text) : whyNone(response);
+  } catch {
+    return NOT_THERE;
+  }
+}
+
+const isAnswered = (response) => response.ok && !response.redirected;
+
+/** A streamed document has no length, and a host that ends as it sends one
+ * leaves what may look like one. What a proxy put after its end is none of
+ * it. */
+const whole = (text) => (text.includes("</html>") ? text : REFUSED);
+
+/** Why a page was not answered. Where a proxy says so, its host is starting,
+ * as a rule. The host itself says whose page it could not read: where it is
+ * this one's, it may be busy, and where it is not, or for any other reason,
+ * the page is loaded, and says why. */
+function whyNone(response) {
+  if (![502, 503, 504].includes(response.status)) return null;
+  const mark = response.headers.get("pw-mark");
+  if (mark === null) return NOT_THERE;
+  return mark === parts.mark ? REFUSED : null;
+}
+
+const isComment = (n, data) => n.nodeType === Node.COMMENT_NODE && n.data === data;
+
+/** The end of the range that `start` opens. One inside it may have its number:
+ * a view that shows itself. */
+function endOf(start) {
+  const end = start.data.replace("s", "e");
+  let n = start;
+  for (let open = 1; open > 0; ) {
+    n = n.nextSibling;
+    if (isComment(n, start.data)) open += 1;
+    else if (isComment(n, end)) open -= 1;
+  }
+  return n;
+}
+
+/** What the template has at `n`: a node, or a range by its number and its
+ * key. */
+function itemAt(n) {
+  const id = n.nodeType === Node.COMMENT_NODE && /^pw:s(\d.*)$/.exec(n.data)?.[1];
+  return id ? { id, start: n, end: endOf(n) } : { node: n, end: n };
+}
+
+/** The nodes from `first` to before `last`, as what the template has there.
+ * What this runtime told beside a control is not the document's. */
+function itemsOf(first, last = null) {
+  const items = [];
+  for (let n = first; n !== last; n = n.nextSibling) {
+    const item = itemAt(n);
+    n = item.end;
+    if (n.className !== "pw-refusal") items.push(item);
+  }
+  return items;
+}
+
+const inside = (range) => itemsOf(range.start.nextSibling, range.end);
+
+/** A `noscript`'s are none: they are its text where scripts run, and elements
+ * in a document that was only parsed. */
+const childrenOf = ({ node }) =>
+  node.nodeType === Node.ELEMENT_NODE && node.nodeName !== "NOSCRIPT" ? itemsOf(node.firstChild) : [];
+
+/** Attributes the browser or this runtime sets for the reader. */
+const SET_HERE = new Set(["open", "tabindex", "aria-busy", "data-pw-handler-error"]);
+
+/** Whether attribute `name` of `el` is one, or the size its reader gave a
+ * text's box, which the browser writes as its style. */
+const isSetHere = (el, name) => SET_HERE.has(name) || (name === "style" && el.nodeName === "TEXTAREA");
+
+/** An element as its template has it: by its number, which no other of the
+ * template has, or by its tag and what is written on it. */
+function writtenAs(el) {
+  const number = el.getAttribute("data-pw");
+  if (number !== null) return `${el.nodeName} ${number}`;
+  const written = [...el.attributes].filter((a) => !isSetHere(el, a.name)).map((a) => [a.name, a.value]);
+  return `${el.nodeName} ${JSON.stringify(written.sort())}`;
+}
+
+const markupOf = ({ id, node }) => id ?? (node.nodeType === Node.ELEMENT_NODE ? writtenAs(node) : node.data);
+
+/** Whether two lists of items are one piece of a template, whatever is in
+ * its ranges: a block that shows another arm is another. */
+const alike = (olds, freshes) =>
+  olds.length === freshes.length &&
+  olds.every((old, i) => markupOf(old) === markupOf(freshes[i]) && (old.id || alike(childrenOf(old), childrenOf(freshes[i]))));
+
+/** What this page's signals decide, which is not taken: each part, and each
+ * attribute, by its element. None is inside a range the host decides, nor the
+ * other way round (ADR-0137, PW6601). */
+const decidedHere = () =>
+  new Set((parts.live ?? []).flatMap((l) => [String(l.part), `${entries.get(PAGE)?.get(l.part)?.owner} ${l.attribute}`]));
+
+/** `item` made what `fresh` shows, and what is in it. */
+function takeItem(item, fresh) {
+  if (item.id) takeRange(item, fresh);
+  else if (item.node.nodeType === Node.ELEMENT_NODE) {
+    takeAttributes(item.node, fresh.node);
+    takeItems(childrenOf(item), childrenOf(fresh));
+  }
+}
+
+const takeItems = (olds, freshes) => olds.forEach((old, i) => takeItem(old, freshes[i]));
+
+function takeAttributes(el, fresh, ours = new Set()) {
+  const number = el.getAttribute("data-pw");
+  if (number === null) return;
+  for (const name of new Set([...el.getAttributeNames(), ...fresh.getAttributeNames()])) {
+    if (!ours.has(`${number} ${name}`)) takeAttribute(el, name, fresh.getAttribute(name));
+  }
+}
+
+/** Set only where it changed: a box its reader has pressed is as they left
+ * it. */
+function takeAttribute(el, name, value) {
+  if (el.getAttribute(name) !== value && !isToldBy(el, name) && !isSetHere(el, name)) setAttribute(el, name, value);
+}
+
+/** What an element's last press was told is told there until the next. */
+const isToldBy = (el, name) => name === "aria-describedby" && Boolean(el.dataset.pwHandlerError);
+
+function takeRange(old, fresh) {
+  const [olds, freshes] = [inside(old), inside(fresh)];
+  const rows = (items) => items.length > 0 && items.every((i) => i.id?.startsWith(`${old.id}@`));
+  if (rows(olds) && rows(freshes)) takeRows(old, olds, freshes);
+  else if (alike(olds, freshes)) takeItems(olds, freshes);
+  else {
+    takeAway(between(old.start, old.end).slice(1, -1));
+    old.end.before(...between(fresh.start, fresh.end).slice(1, -1));
+  }
+}
+
+/** A list's rows, each by its key: kept, moved, put in or taken away. */
+function takeRows(list, olds, freshes) {
+  const kept = new Map(olds.map((row) => [row.id, row]));
+  const keys = new Set(freshes.map((row) => row.id));
+  for (const row of olds.filter(({ id }) => !keys.has(id))) takeAway(between(row.start, row.end));
+  let at = list.start.nextSibling;
+  for (const row of freshes) at = takeRow(kept.get(row.id), row, at);
+}
+
+/** `row` before `at`, or there already: where the next one goes. */
+function takeRow(old, row, at) {
+  if (!old) {
+    at.before(...between(row.start, row.end));
+    return at;
+  }
+  const next = old.start === at ? old.end.nextSibling : at;
+  if (next === at) moveNodes(at.parentNode, between(old.start, old.end), at);
+  takeRange(old, row);
+  return next;
+}
+
+/** Each range in `node` that is in no other, and each element outside them
+ * that has a part. */
+function placesIn(node, places = new Map()) {
+  for (const item of itemsOf(node.firstChild)) {
+    if (item.id) places.set(item.id, item);
+    else placesAt(item, places);
+  }
+  return places;
+}
+
+function placesAt(item, places) {
+  const number = item.node.getAttribute?.("data-pw");
+  if (number != null) places.set(`e${number}`, item);
+  placesIn(item.node, places);
+}
+
+/** What a document's response filled after its body (ADR-0148), in its place. */
+function fillStreams(doc, places) {
+  for (const t of doc.querySelectorAll("template[for]")) {
+    const place = places.get(STREAM_NAME.exec(t.getAttribute("for"))[1]);
+    takeAway(between(place.start, place.end).slice(1, -1));
+    place.end.before(t.content);
+  }
+}
+
+/** **This page made what `next` shows**, and its document `next`: whether it
+ * was. */
+function goesOnAs(next) {
+  try {
+    const fresh = placesIn(next.doc.body);
+    fillStreams(next.doc, fresh);
+    const ours = decidedHere();
+    for (const [at, place] of placesIn(document.body)) takePlace(at, place, fresh, ours);
+    document.title = next.doc.title;
+    heldAs(next);
+  } catch (e) {
+    reportError(e);
+    return false;
+  }
+  return true;
+}
+
+function takePlace(at, place, fresh, ours) {
+  if (place.node) takeAttributes(place.node, fresh.get(at).node, ours);
+  // A view's own is shown under a name of this page's once it is shown again.
+  else if (!ours.has(at.split("@")[0])) takeRange(place, fresh.get(at));
+}
+
+/** This page goes on as the document that said `its`, at `keys`: what it
+ * holds, what is pressed in it, and what it is told from here. */
+function heldAs({ its, keys }) {
+  documentCursor = cursor = its.cursor;
+  parts.holds = its.holds;
+  holdEntries(its.entries);
+  held.clear();
+  known.clear();
+  pendingStreams.clear();
+  // Nothing is speculated: what the document shows is what the page holds.
+  shownLists.clear();
+  shownBlocks.clear();
+  buildIndex();
+  bindEvents();
+  // Its first keys, where it does not say that it was read at these.
+  for (const [binding, read] of keyedReads) goesOnAt(its.at?.includes(binding) && JSON.stringify(keys[binding]), binding, read);
+  REPORT: window.__pw.takenAt = cursor;
+  REPORT: log.push(`read again where it stands, as document ${cursor}`);
+  if (parts.listens !== false) subscribe();
+}
+
+/** A read of `binding`, answered at `key` by the document this page is now:
+ * asked for again where its reader has gone on since, or it was another. */
+function goesOnAt(key, binding, read) {
+  read.inflight?.abort();
+  busy(binding, false);
+  if (read.current !== key) ask(binding, read, read.current);
 }
 
 /** Each press made, and each made meanwhile, has its answer, which its reader
@@ -5700,8 +6034,7 @@ function setAttributeAt(address, op) {
   const element = index.get(`${address.template}/${path.join("/")}|e${part.owner}`)?.element;
   if (!element) return false;
   if (op.op === "remove_attribute") {
-    element.removeAttribute(op.name);
-    if (op.name === "checked" && "checked" in element) element.checked = false;
+    setAttribute(element, op.name, null);
     return true;
   }
   // As the parser reads the attribute the renderer wrote: its escapes undone,
@@ -5711,9 +6044,15 @@ function setAttributeAt(address, op) {
   if (value === null) return false;
   // A value set again, the same, is a change all the same, and a control's
   // name changed is said again where it has focus (ADR-0182).
-  if (element.getAttribute(op.name) !== value) element.setAttribute(op.name, value);
-  if (op.name === "checked" && "checked" in element) element.checked = true;
+  setAttribute(element, op.name, value);
   return true;
+}
+
+/** Attribute `name` of `el` made `value`, or gone where that is `null`. */
+function setAttribute(el, name, value) {
+  if (value === null) el.removeAttribute(name);
+  else if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+  if (name === "checked") el.checked = value !== null;
 }
 
 const isAttributeOp = (op) => op.op === "set_attribute" || op.op === "remove_attribute";
@@ -5848,12 +6187,18 @@ function applyBatch(batch) {
   // that missed, would load this page again, and the navigation with it.
   if (life.signal.aborted || navigating) return;
   REPORT: window.__pw.updated = [];
-  // The page's patches are derived from what it holds (ADR-0172), and focus
-  // in a row stays with its row through them.
-  const focused = focusedRow();
-  revertLists();
-  for (const frame of batch.frames ?? []) applyFrame(frame);
-  reapplySpeculations().then(() => refocus(focused));
+  const frames = batch.frames ?? [];
+  if (frames[0]?.frame === "recovery") {
+    // It has nothing else, and the page shows what it did until it is read.
+    applyFrame(frames[0]);
+  } else {
+    // The page's patches are derived from what it holds (ADR-0172), and focus
+    // in a row stays with its row through them.
+    const focused = focusedRow();
+    revertLists();
+    for (const frame of frames) applyFrame(frame);
+    reapplySpeculations().then(() => refocus(focused));
+  }
   // Advanced only AFTER applying. Advancing on receipt would acknowledge
   // frames a mid-batch failure never applied, and the server would drop them.
   cursor = batch.cursor ?? cursor;
@@ -5868,13 +6213,15 @@ function applyBatch(batch) {
  * never reaches this page costs nothing, because the frames are still there
  * for the next ask.
  */
-async function pollOnce() {
+async function pollOnce(signal) {
   // Which document this page is (ADR-0161): each is its own subscriber.
   const response = await fetch(`/stream?doc=${documentCursor}&since=${cursor}${holdLong}`, {
-    signal: life.signal,
+    signal,
     priority: SUBSCRIPTION_PRIORITY,
   });
-  applyBatch(await response.json());
+  heldOrRefused(response);
+  const batch = await response.json();
+  if (!signal.aborted) applyBatch(batch);
 }
 
 /** **A subscription asks at low priority** (ADR-0399): a
@@ -5883,24 +6230,36 @@ async function pollOnce() {
 const SUBSCRIPTION_PRIORITY = "low";
 
 /**
+ * **A subscription that is refused has failed**, as one never answered has,
+ * and is asked again after a pause. A proxy refuses it while the host behind
+ * it starts again, which each deployment is. Until 2026-12-25 a refusal was
+ * read as a stream that had ended well, and every open page asked again at
+ * once, for as long as it lasted.
+ */
+function heldOrRefused(response) {
+  if (!response.ok) throw new Error(`the subscription was answered ${response.status}`);
+}
+
+/**
  * The streaming adapter: one connection, many batches.
  *
  * Newline-delimited JSON, read incrementally. A partial line is held rather
  * than parsed — a batch split across two network chunks is the normal case,
  * not an error, and parsing half of one would apply half a change.
  */
-async function streamOnce() {
+async function streamOnce(signal) {
   const response = await fetch(`/stream?doc=${documentCursor}&since=${cursor}&mode=stream${holdLong}`, {
-    signal: life.signal,
+    signal,
     priority: SUBSCRIPTION_PRIORITY,
   });
+  heldOrRefused(response);
   if (!response.body) throw new Error("no streaming body");
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let held = "";
   for (;;) {
     const { value, done } = await reader.read();
-    if (done) return;
+    if (done || signal.aborted) return;
     held += decoder.decode(value, { stream: true });
     const lines = held.split("\n");
     held = lines.pop() ?? "";
@@ -5983,12 +6342,15 @@ function askToHoldLong() {
     .catch(() => {});
 }
 
-/** Which subscription is this page's: one it asked for since, as it was shown
- * again, ends the one before, which may be in a pause. */
-let subscription = 0;
+/** This page's subscription: one it asked for since, as it was shown again or
+ * went on as another document, ends the one before. */
+let subscription = new AbortController();
+life.signal.addEventListener("abort", () => subscription.abort());
 
 async function subscribe() {
-  const mine = ++subscription;
+  subscription.abort();
+  subscription = new AbortController();
+  const { signal } = subscription;
   askToHoldLong();
   let transport = chosenTransport();
   const pinned = new URLSearchParams(location.search).has("transport");
@@ -5997,14 +6359,15 @@ async function subscribe() {
   for (;;) {
     try {
       toldToReload = false;
-      if (transport === "stream") await streamOnce();
-      else await pollOnce();
+      if (transport === "stream") await streamOnce(signal);
+      else await pollOnce(signal);
+      if (signal.aborted) return;
       // The page is here until it is read again (ADR-0444), and asks a host
       // that has nothing for it as it does one that fails: less and less.
       if (toldToReload) throw new Error("told to read the page again");
       failures = 0;
     } catch {
-      if (leaving || life.signal.aborted) return;
+      if (leaving || signal.aborted) return;
       failures += 1;
       // A stream that fails twice in a row falls back to the long poll, and
       // says so: a silent fallback would make the streaming adapter
@@ -6018,7 +6381,7 @@ async function subscribe() {
       REPORT: window.__pw.reconnects = (window.__pw.reconnects ?? 0) + 1;
       REPORT: log.push(`subscription failed; asking again in ${pause} ms`);
       await new Promise((resolve) => setTimeout(resolve, pause));
-      if (leaving || life.signal.aborted || mine !== subscription) return;
+      if (leaving || signal.aborted) return;
     }
   }
 }

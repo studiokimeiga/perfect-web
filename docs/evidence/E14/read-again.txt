@@ -1,0 +1,97 @@
+ADR-0443 - a page read again stands where it was
+
+produced by: just e14-read-again
+commit: a41205fa9b400f64725ebfab8def5083e452d3dd
+playwright: Version 1.58.0
+
+== the host (src/tests/page_mark.rs)
+
+test tests::page_mark::a_page_is_read_again_at_its_keys ... ok
+test tests::page_mark::keys_that_are_none_of_a_pages_are_not_read_at ... ok
+test tests::page_mark::a_page_has_one_mark_for_a_reader_and_another_for_each_other ... ok
+test tests::page_mark::a_page_rendered_for_every_reader_has_none ... ok
+test tests::page_mark::a_page_that_could_not_be_read_says_whose_it_is ... ok
+test tests::page_mark::a_page_that_guesses_otherwise_has_another_mark ... ok
+test tests::page_mark::another_build_of_the_same_page_has_the_same_mark ... ok
+test tests::page_mark::a_page_of_another_runtime_has_another_mark ... ok
+test tests::page_mark::a_mark_moves_at_a_sign_out ... ok
+test tests::page_mark::a_mark_moves_at_a_sign_in_and_says_neither_session_nor_account ... ok
+test tests::page_mark::a_page_whose_code_changed_has_another_mark ... ok
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 1271 filtered out; finished in 1.24s
+
+== the browser (e2e/read-again.spec.mjs, e2e/recovery.spec.mjs), three engines
+
+  135 passed (1.2m)
+
+== mutation controls (scripts/read_again_mutations.py)
+
+baseline: 46 passed, 0 failed
+baseline: 11 passed, 0 failed
+a refused subscription is taken for one that ended: KILLED (1 of 26 tests fail)
+every page is loaded whole: KILLED (1 of 1 tests fail)
+another's document is taken: KILLED (1 of 45 tests fail)
+a document from another address is taken: KILLED (1 of 46 tests fail)
+a page whose host is not there is loaded: KILLED (1 of 46 tests fail)
+a proxy's word that the host is not there is a page: KILLED (1 of 45 tests fail)
+a page its host could not read is loaded at once: KILLED (1 of 19 tests fail)
+a page its host cannot read is asked for without end: KILLED (1 of 45 tests fail)
+a host's refusal is counted with a proxy's: KILLED (1 of 46 tests fail)
+a page its host cannot read for another reader is waited for: KILLED (1 of 20 tests fail)
+a document cut short is the page's: KILLED (1 of 45 tests fail)
+a document that is never whole is waited for: KILLED (1 of 46 tests fail)
+a document with a proxy's words after it is cut short: KILLED (1 of 46 tests fail)
+a proxy's word of its own form is a keyed read's answer: KILLED (1 of 37 tests fail)
+a document read at its first keys is taken for the page's: KILLED (1 of 20 tests fail)
+a document does not say which keys it was read at: KILLED (1 of 11 tests fail)
+a document that cannot be read ends it: KILLED (1 of 46 tests fail)
+a document from before a press is taken: KILLED (1 of 29 tests fail)
+a press that was answered meanwhile is not counted: KILLED (1 of 31 tests fail)
+a page is read again once: KILLED (1 of 38 tests fail)
+what a signal decides is taken: KILLED (1 of 18 tests fail)
+a view a signal decides is looked for by its instance: KILLED (1 of 46 tests fail)
+an attribute a signal decides is taken: KILLED (1 of 20 tests fail)
+an attribute the host decides is not taken: KILLED (1 of 17 tests fail)
+an attribute in a row is not taken: KILLED (1 of 20 tests fail)
+a disclosure is shut: KILLED (1 of 8 tests fail)
+a text's box is the size its template gives it: KILLED (1 of 40 tests fail)
+a box its reader ticked is set again: KILLED (1 of 20 tests fail)
+what a press was told is a change to its block: KILLED (1 of 44 tests fail)
+a control forgets what it was told: KILLED (1 of 44 tests fail)
+what a noscript holds is a change to its block: KILLED (1 of 5 tests fail)
+another arm of the same shape is this one: KILLED (1 of 6 tests fail)
+a range that changed is another arm: KILLED (1 of 6 tests fail)
+a list that changed is put in again: KILLED (1 of 17 tests fail)
+a row that is gone stays: KILLED (1 of 9 tests fail)
+a new row is not put in: KILLED (1 of 8 tests fail)
+a row stays where it was: KILLED (1 of 2 tests fail)
+a kept row keeps what it showed: KILLED (1 of 17 tests fail)
+a region that came after the body is not in its place: KILLED (1 of 39 tests fail)
+the title is the first document's: KILLED (1 of 19 tests fail)
+a press names the first document: KILLED (1 of 12 tests fail)
+what was asked of its reader is what the first document held: KILLED (1 of 22 tests fail)
+what is speculated on is what the first document held: KILLED (1 of 21 tests fail)
+a version the first host gave is held still: KILLED (1 of 16 tests fail)
+what was last drawn is thought to be shown: KILLED (1 of 21 tests fail)
+what was put in cannot be pressed: KILLED (1 of 21 tests fail)
+a page does not say which keys it is at: KILLED (1 of 17 tests fail)
+a key is said as it is: KILLED (1 of 46 tests fail)
+a key its reader went on to is not asked for: KILLED (1 of 18 tests fail)
+a keyed read in flight is waited for: KILLED (1 of 15 tests fail)
+what the document answered is waited for: KILLED (1 of 20 tests fail)
+a read that got no answer is over: KILLED (1 of 39 tests fail)
+a read let go of is asked again: KILLED (1 of 15 tests fail)
+a read another replaced is asked again: KILLED (1 of 26 tests fail)
+the page does not hear as the document it is: KILLED (1 of 18 tests fail)
+a page that listens for nothing begins to: KILLED (1 of 36 tests fail)
+the first document's subscription goes on: KILLED (1 of 16 tests fail)
+a page told to be read is drawn again first: KILLED (1 of 44 tests fail)
+a page is read at its first keys: KILLED (2 of 11 tests fail)
+what a page is told next is for its first keys: KILLED (1 of 11 tests fail)
+a key is taken for a binding of any name: KILLED (1 of 11 tests fail)
+a key is taken whatever it holds: KILLED (1 of 11 tests fail)
+a key that names other signals is a binding's: KILLED (1 of 11 tests fail)
+a value no key holds is one: KILLED (1 of 11 tests fail)
+a page that could not be read does not say whose it is: KILLED (1 of 11 tests fail)
+a document that was not sent is kept: KILLED (1 of 11 tests fail)
+66 of 66 mutants killed
+memory bound: no process was stopped
