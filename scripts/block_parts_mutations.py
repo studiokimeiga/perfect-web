@@ -12,15 +12,16 @@ Each mutant undoes one piece:
   and a block always rendered again whole;
 - the host: a block always rendered again whole; one a speculation renders
   told part by part; the values a block was rendered from not kept; and
-  what it showed read from what it shows now;
-- the browser: a block rendered again whole, which takes its status region
-  with it.
+  what it showed read from what it shows now.
+
+A block sent whole has no browser test: a page reads it beside what it has, and
+keeps its status region too (ADR-0448).
 
 A plan mutant must fail `compiler/pw-core/tests/blocks_that_render_a_query.rs`
 or `page_blocks.rs`; a renderer mutant, `runtime/pw-render/tests/
 block_changes.rs` or `instance_changes.rs`; a host mutant, the host's tests
 of a block told part by part, of one a speculation renders, and of the
-search's sentence; the browser's, `e2e/store-search.spec.mjs` in Chromium.
+search's sentence.
 
 Run from the repository root; `just e14-block-parts` records the output.
 The source is restored after every mutant, whatever happens.
@@ -145,15 +146,6 @@ MUTANTS = [
         "            .map(|b| self.document_env(page, session, params, b))\n",
         "            .map(|_| self.document_env(page, session, params, bindings))\n",
     ),
-    (
-        "the browser is sent every block whole, its status region with it",
-        "browser",
-        SERVER,
-        IN_PLACE,
-        "            let in_place: Option<Vec<(PartId, pw_render::InstanceChange)>> = None;\n"
-        "            let _ = match &before {\n"
-        "                // **Not one a speculation renders** (ADR-0172): the browser\n",
-    ),
 ]
 
 CARGO = {
@@ -174,8 +166,6 @@ CARGO = {
         "an_open_search_page_is_told_of_a_menu_change",
     ],
 }
-SPEC = ["e2e/store-search.spec.mjs", "--project=chromium"]
-
 # How long one command may run. Past the bound it is killed with everything
 # it started, and the run counts as failing.
 BOUND = 1200
@@ -205,43 +195,10 @@ def cargo_tests(suite):
     return True, sum(int(p) for p, _ in found), sum(int(f) for _, f in found)
 
 
-def browser_tests(_suite="browser"):
-    """(built, passed, failed), after a build: the pages, and the servers the
-    suite starts."""
-    built = subprocess.run(
-        ["bash", "spikes/own-renderer/run.sh"],
-        cwd=ROOT,
-        env={**os.environ, "BUILD_ONLY": "1"},
-        capture_output=True,
-        text=True,
-    )
-    if built.returncode != 0:
-        return False, 0, 0
-    server = subprocess.run(
-        ["cargo", "build", "--quiet", "--locked", "-p", "pw-dev-server", "-p", "kiokun-server"],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-    )
-    if server.returncode != 0:
-        return False, 0, 0
-    out, code = bounded(
-        ["pnpm", "exec", "playwright", "test", *SPEC, "--reporter=line"],
-        cwd=ROOT / "spikes/own-renderer",
-    )
-    if code is None:
-        return True, 0, 1
-    out = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", out)
-    passed = sum(int(n) for n in re.findall(r"(\d+) passed", out))
-    failed = sum(int(n) for n in re.findall(r"(\d+) failed", out))
-    return passed + failed > 0, passed, failed
-
-
 SUITES = {
     "core": cargo_tests,
     "render": cargo_tests,
     "host": cargo_tests,
-    "browser": browser_tests,
 }
 
 
@@ -278,9 +235,6 @@ def main():
             verdict = "SURVIVED"
             survivors += 1
         print(f"{what} [{suite}]: {verdict}", flush=True)
-    # The pages and the server are built again from the restored source.
-    browser_tests()
-
     print(f"{len(MUTANTS) - survivors} of {len(MUTANTS)} mutants killed")
     return 1 if survivors else 0
 
