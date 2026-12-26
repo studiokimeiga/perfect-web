@@ -826,3 +826,15 @@ test("what a press was told stays beside it", async ({ page }) => {
   await expect(page.locator("#clear")).toHaveAttribute("aria-describedby", await said.getAttribute("id"));
   await expect(page.locator("#sent-to")).toHaveValue("kept");
 });
+
+// The trial's: what the page took and what its host wrote, and whether what
+// is missing comes later.
+test.afterEach(async ({ page }, info) => {
+  if (info.status === info.expectedStatus) return;
+  const look = () => page.evaluate(() => ({ t: Math.round(performance.now()), said: document.getElementById("said")?.textContent, log: window.__pw?.log?.slice(-25), at: window.__pw?.takenAt, cursor: window.__pw?.cursor, transport: window.__pw?.transport, reconnects: window.__pw?.reconnects }));
+  const first = await look();
+  const doc = first.at ?? 0;
+  const server = await page.request.get(`/bench/records?doc=${doc}`).then((r) => r.json()).catch(String);
+  await page.waitForTimeout(8000);
+  console.log(`pw-trial ${info.title} ${JSON.stringify({ first, trail: server?.trail?.slice(-30), later: await look() })}`);
+});

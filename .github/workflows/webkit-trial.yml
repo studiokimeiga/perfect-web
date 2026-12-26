@@ -1,0 +1,60 @@
+# Thrown away: how often, and how, a read's answer is not shown in WebKit.
+name: WebKit trial
+on:
+  push:
+    branches: [wip/webkit-trial]
+permissions:
+  contents: read
+jobs:
+  browser:
+    name: webkit ${{ matrix.shard }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [alone-1, alone-2, busy-1, busy-2, file-1, file-2]
+    steps:
+      # A runner's disk is about 14 GB free. What it ships and nothing here
+      # uses goes, some 25 GB: .NET, Android, GHC and CodeQL. In the
+      # background, while the toolchain is set up (ADR-0249); a build waits
+      # for it.
+      - name: Free disk space
+        run: |
+          nohup bash -c 'sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL; touch /tmp/disk-freed' > /dev/null 2>&1 &
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: verify
+          save-if: false
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+        with:
+          just-version: '1.58.0'
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: just bootstrap
+      - working-directory: spikes/own-renderer
+        run: pnpm exec playwright install --with-deps webkit
+      - name: Build
+        run: |
+          for _ in $(seq 150); do [ -e /tmp/disk-freed ] && break; sleep 2; done
+          cargo build --locked -p pw-cli -p pw-dev-server
+          BUILD_ONLY=1 bash spikes/own-renderer/run.sh
+      - name: Repeated
+        working-directory: spikes/own-renderer
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          case "$SHARD" in
+            busy-*) for _ in 1 2 3 4; do (while :; do :; done) & done ;;
+          esac
+          case "$SHARD" in
+            file-*) pnpm exec playwright test e2e/read-again.spec.mjs --project=webkit --repeat-each=30 --workers=2 --reporter=line ;;
+            *) pnpm exec playwright test e2e/read-again.spec.mjs -g "keyed by what its reader typed" --project=webkit --repeat-each=500 --workers=2 --reporter=line ;;
+          esac
