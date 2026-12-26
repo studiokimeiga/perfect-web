@@ -317,3 +317,163 @@ fn an_identity_transition_has_one_parameter_free_idempotent_target() {
     ));
     assert_eq!(with("PW6401", &guarded).len(), 1, "{guarded:?}");
 }
+
+/// The program `decls` beside the whole platform, an operator's command among
+/// them.
+fn operated(decls: &str) -> Vec<(String, String)> {
+    let dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/pw-platform-web");
+    let mut files: Vec<(String, String)> = std::fs::read_dir(dir)
+        .expect("the platform")
+        .filter_map(|entry| {
+            let path = entry.ok()?.path();
+            let name = path.file_name()?.to_str()?.to_string();
+            name.ends_with(".pw")
+                .then(|| (name, std::fs::read_to_string(&path).expect("a module")))
+        })
+        .collect();
+    files.sort();
+    files.push((
+        "t.pw".to_string(),
+        format!(
+            "module t\n\nimport capability.{{ User, UserId, id_of }}\n\
+             import context.{{ current_user, user_named }}\n\
+             import payments.{{ begin, cancel }}\nimport clock.{{ minutes }}\n\n\
+             opaque type InteractionId = String\n\n{decls}"
+        ),
+    ));
+    files
+}
+
+/// Each `code reason message` of PW640x the check reports for `t.pw`.
+fn held(decls: &str) -> Vec<String> {
+    pw_core::check::check_sources(&operated(decls))
+        .into_iter()
+        .filter(|(n, _)| n == "t.pw")
+        .flat_map(|(_, ds)| ds)
+        .filter(|d| d.code.starts_with("PW640"))
+        .map(|d| format!("{} {}", d.code, d.message))
+        .collect()
+}
+
+const OPERATED: &str = "    invoked_by    Operator\n    idempotent_by InteractionId\n";
+
+/// A command `name(id)` with `clauses`, whose body does `does`.
+fn doing(name: &str, clauses: &str, does: &str) -> String {
+    format!(
+        "command {name}(id: UserId) -> Result<Int, String>\n{clauses}    transaction   serializable\n\
+         {{\n    {does}\n    Ok(1)\n}}\n\n"
+    )
+}
+
+/// **An operator's command says so in its contract**, takes what it declares,
+/// and is one of as many as there are: it is keyed, holds no predicate, and no
+/// page sends it, as any command the platform invokes.
+#[test]
+fn an_operators_command_is_held_as_any_the_platform_invokes() {
+    let one = command("restock", "item: String, left: Int", OPERATED);
+    let two = one.clone() + &command("close", "", OPERATED);
+    assert!(reported(&two).is_empty(), "{:?}", reported(&two));
+    let export = export_of(&two, "t.restock");
+    assert_eq!(export.invoked_by.as_deref(), Some("Operator"));
+
+    let unkeyed = command("restock", "", "    invoked_by    Operator\n");
+    assert_eq!(
+        with("PW6405", &reported(&unkeyed)),
+        ["PW6405 `restock` is invoked by Operator, and declares no `idempotent_by`"]
+    );
+    let guarded = command(
+        "restock",
+        "",
+        &format!("{OPERATED}    requires      SignedIn\n"),
+    );
+    assert_eq!(with("PW6401", &reported(&guarded)).len(), 1);
+    let pressed = format!(
+        "{}page P() {{\n    cache private\n\n    view {{\n        <main>\n            \
+         <button type=\"button\" on:press={{() => restock(1)}}>More</button>\n        \
+         </main>\n    }}\n}}\n",
+        command("restock", "n: Int", OPERATED)
+    );
+    assert_eq!(
+        with("PW6404", &reported(&pressed)),
+        ["PW6404 `restock` is invoked by Operator, and a page's handler sends it"]
+    );
+}
+
+/// **PW6406: it does nothing that is a reader's**, itself or through what it
+/// calls, and is told of each where it is done.
+#[test]
+fn pw6406_an_operators_command_does_nothing_that_is_a_readers() {
+    let reads = "PW6406 `run` is invoked by Operator, and reads its reader: no reader asked for it";
+    assert_eq!(
+        held(&doing("run", OPERATED, "let who = current_user()")),
+        [reads]
+    );
+    let through = format!(
+        "fn whose() -> UserId !{{ session.read }} {{\n    id_of(current_user())\n}}\n\n{}",
+        doing("run", OPERATED, "let who = whose()")
+    );
+    assert_eq!(held(&through), [reads], "through what it calls");
+    assert_eq!(
+        held(&doing("run", OPERATED, "let payment = begin(\"o\", 100)")),
+        ["PW6406 `run` is invoked by Operator, and begins a payment: no reader asked for it"]
+    );
+    assert_eq!(
+        held(&doing("run", OPERATED, "let payment = cancel(\"o\")")),
+        ["PW6406 `run` is invoked by Operator, and cancels a payment: no reader asked for it"]
+    );
+    let later = doing(
+        "later",
+        "    invoked_by    Clock\n    idempotent_by InteractionId\n",
+        "let n = 1",
+    );
+    assert_eq!(
+        held(&(later.clone() + &doing("run", OPERATED, "schedule later(id) after minutes(1)"))),
+        ["PW6406 `run` is invoked by Operator, and schedules a run: no reader asked for it"]
+    );
+    // Control: a reader's command does each.
+    let pressed = "    requires      Anyone\n    idempotent_by InteractionId\n";
+    let does = "let who = current_user()\n    schedule later(id) after minutes(1)";
+    let readers = later + &doing("run", pressed, does);
+    assert!(held(&readers).is_empty(), "{:?}", held(&readers));
+
+    // It is told where it is done.
+    let decls = doing("run", OPERATED, "let who = current_user()");
+    let src = operated(&decls).last().expect("t.pw").1.clone();
+    let at = pw_core::check::check_sources(&operated(&decls))
+        .into_iter()
+        .filter(|(n, _)| n == "t.pw")
+        .flat_map(|(_, ds)| ds)
+        .find(|d| d.code == "PW6406")
+        .map(|d| src[d.primary_span.start..d.primary_span.end].to_string());
+    assert_eq!(at.as_deref(), Some("current_user()"));
+}
+
+/// **PW6407: and it alone acts for a reader it names**: no reader's command,
+/// query or page does, nor another the platform invokes, itself or through
+/// what it calls.
+#[test]
+fn pw6407_only_an_operators_command_acts_for_a_reader_it_names() {
+    let names = "let who = user_named(id)";
+    assert!(held(&doing("run", OPERATED, names)).is_empty());
+    let through = "fn theirs(id: UserId) -> User<UserId> !{ operator.act } {\n    \
+                   user_named(id)\n}\n\n";
+    let operators = through.to_string() + &doing("run", OPERATED, "let who = theirs(id)");
+    assert!(held(&operators).is_empty(), "{:?}", held(&operators));
+
+    let refused =
+        "PW6407 `run` acts for a reader it names, and is no command `invoked_by Operator`";
+    let pressed = "    requires      Anyone\n    idempotent_by InteractionId\n";
+    let clocked = "    invoked_by    Clock\n    idempotent_by InteractionId\n";
+    for clauses in [pressed, clocked] {
+        assert_eq!(held(&doing("run", clauses, names)), [refused], "{clauses}");
+        let reached = through.to_string() + &doing("run", clauses, "let who = theirs(id)");
+        assert_eq!(held(&reached), [refused], "{clauses}");
+    }
+    let query = "public query run(id: UserId) -> UserId\n    freshness 0.seconds\n{\n    \
+                 id_of(user_named(id))\n}\n";
+    assert_eq!(held(query), [refused]);
+    let predicate = "predicate run(id: UserId)\n    says \"No.\"\n{\n    \
+                     id_of(user_named(id)) == id\n}\n";
+    assert_eq!(held(predicate), [refused]);
+}

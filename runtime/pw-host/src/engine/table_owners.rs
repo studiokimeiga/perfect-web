@@ -62,6 +62,13 @@ pub fn admit(access: &Access, caller: &Caller, args: Vec<Val>) -> Result<Vec<Val
         };
         narrowed = Caller::User(user.clone());
         &narrowed
+    } else if let (Caller::Operator, Some(Val::String(named))) = (caller, args.first())
+        && !named.is_empty()
+    {
+        // Whom an operator's command acts for in this call, and every check
+        // of a reader's call after it.
+        narrowed = Caller::User(named.clone());
+        &narrowed
     } else {
         caller
     };
@@ -319,6 +326,28 @@ mod tests {
         ] {
             assert!(table_link::check_answer(&op, &[], &bad).is_err());
         }
+    }
+
+    /// An operator's call is, one by one, the call of the reader whose handle
+    /// it is given, held to all that theirs is; and no one's without one.
+    #[test]
+    fn an_operators_call_is_the_one_of_the_reader_it_names() {
+        let op = Access::AllocateId {
+            import: "pw:tables/posts#allocate-id".into(),
+            table: "Posts".into(),
+            handle: Handle {
+                field: "author".into(),
+                seen: None,
+            },
+        };
+        let named = |id: &str| vec![Val::String(id.into())];
+        for reader in ["ada", "bob"] {
+            assert_eq!(admit(&op, &Caller::Operator, named(reader)), Ok(Vec::new()));
+        }
+        assert!(admit(&op, &Caller::Operator, named("")).is_err());
+        assert!(admit(&op, &Caller::Operator, Vec::new()).is_err());
+        assert!(admit(&op, &Caller::Operator, vec![Val::S64(1)]).is_err());
+        assert!(admit(&op, &Caller::Nobody, named("ada")).is_err());
     }
 
     fn string(name: &str) -> Column {

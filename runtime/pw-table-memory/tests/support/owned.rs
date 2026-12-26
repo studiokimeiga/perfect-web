@@ -419,7 +419,7 @@ fn query_counted(
     let user = match caller {
         Caller::User(user) => user.clone(),
         Caller::IdentityTransition { current, .. } => current.clone(),
-        Caller::Nobody => String::new(),
+        Caller::Operator | Caller::Nobody => String::new(),
     };
     host.extend(platform(component, &user));
     pw_host::engine::call_with_tables_as(

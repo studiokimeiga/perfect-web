@@ -320,7 +320,7 @@ pub(crate) fn check_inferred_prepared(
             out.extend(crate::tables::who_may_write(hirs, i, &reader_writes));
             // NEXT 6c: a command the platform invokes, which no reader
             // presses (PW64xx).
-            out.extend(crate::invoked::check(hirs, i, workspace, &sent));
+            out.extend(crate::invoked::check(hirs, i, workspace, inference, &sent));
             // The scheduled-commands track: a schedule names a command the
             // clock invokes, in a command, at its time (PW65xx).
             out.extend(crate::scheduled::check(hirs, i, workspace, sigs));
