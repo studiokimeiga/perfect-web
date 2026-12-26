@@ -21,6 +21,8 @@ pw-host = { path = "../../runtime/pw-host", features = ["engine"] }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+# What a page works out in a browser, held to what the engine would allow it.
+pw-playground = { path = "../pw-playground" }
 # ADR-0158: a test leaves nothing behind.
 tempfile.workspace = true
 # Already in the graph through pw-host (48.0.12 in Cargo.lock): the oracle reads

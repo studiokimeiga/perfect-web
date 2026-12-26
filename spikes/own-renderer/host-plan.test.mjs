@@ -308,8 +308,8 @@ test("specs of an optional build that cannot be served are left out, each said w
     const optional = (root) => Object.fromEntries(unservedSpecs(root).map(({ file, warning }) => [file, warning]));
     const feed = ["computed-modules.spec.mjs", "feed.spec.mjs", "identity.spec.mjs", "messages.spec.mjs", "notifications.spec.mjs", "upload-metadata.spec.mjs", "uploads.spec.mjs"];
     const unbuilt = optional(root);
-    assert.deepEqual(Object.keys(unbuilt).sort(), [...feed, "owned-rows.spec.mjs", "guestbook.spec.mjs", "keyed.spec.mjs", "kiokun-site.spec.mjs", "device-runtime.spec.mjs", "todomvc.spec.mjs", "rows.spec.mjs"].sort());
-    const lacking = { "owned-rows.spec.mjs": ["dist-owned", "owned.sh"], "guestbook.spec.mjs": ["dist-guestbook", "guestbook.sh"], "keyed.spec.mjs": ["dist-keyed", "keyed-store.sh"], "kiokun-site.spec.mjs": ["dist-kiokun", "kiokun-site.sh"], "device-runtime.spec.mjs": ["dist-todomvc", "todomvc.sh"], "todomvc.spec.mjs": ["dist-todomvc", "todomvc.sh"] };
+    assert.deepEqual(Object.keys(unbuilt).sort(), [...feed, "owned-rows.spec.mjs", "guestbook.spec.mjs", "notes.spec.mjs", "keyed.spec.mjs", "kiokun-site.spec.mjs", "device-runtime.spec.mjs", "todomvc.spec.mjs", "rows.spec.mjs"].sort());
+    const lacking = { "owned-rows.spec.mjs": ["dist-owned", "owned.sh"], "guestbook.spec.mjs": ["dist-guestbook", "guestbook.sh"], "notes.spec.mjs": ["dist-notes", "notes.sh"], "keyed.spec.mjs": ["dist-keyed", "keyed-store.sh"], "kiokun-site.spec.mjs": ["dist-kiokun", "kiokun-site.sh"], "device-runtime.spec.mjs": ["dist-todomvc", "todomvc.sh"], "todomvc.spec.mjs": ["dist-todomvc", "todomvc.sh"] };
     for (const file of feed) lacking[file] = ["dist-feed", "feed.sh"];
     for (const [file, [dist, prerequisite]] of Object.entries(lacking)) {
       assert.equal(unbuilt[file], `e2e/${file} is not run: ${dist} is not built: run ${prerequisite}`);
