@@ -8,6 +8,7 @@ dist-feed/
 dist-baseline/
 dist-kiokun/
 dist-guestbook/
+dist-notes/
 dist-todomvc/
 dist-rows/
 dist-row-events/

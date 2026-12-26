@@ -65,6 +65,7 @@ pub mod privacy;
 pub mod program;
 pub mod provenance;
 pub mod recursion;
+pub mod report;
 // The paths the platform's host answers itself, which no program route may be
 // (PW7001, ADR-0396).
 pub mod reserved;

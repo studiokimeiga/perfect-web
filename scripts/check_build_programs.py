@@ -53,6 +53,9 @@ def programs():
         # L4 (ADR-0440's bounded reads): the relation window fixture, the
         # program its tests build from the platform's packages.
         ('relations', std + paths('examples/relations/*.pw')),
+        # The app the guide's lessons end with (ADR-0452), which `notes.sh`
+        # builds for the browser suite from the platform's packages.
+        ('notes', std + paths('examples/notes/*.pw')),
         # What a machine is tried with (ADR-0447): a page of notes, kept.
         ('machine', std + paths('deploy/try/*.pw')),
         ('rules (the program of rule_fixtures.rs)', base + paths('examples/rules/**/*.pw'))]
