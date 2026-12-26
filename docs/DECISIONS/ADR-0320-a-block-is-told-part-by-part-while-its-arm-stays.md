@@ -132,6 +132,10 @@ ADR-0231 (a page's parameter is the document's for its life) and ADR-0307
   page's blocks were all ones a speculation renders, so the host kept no
   values, and the check that keeps such a block whole was never reached.
   The page now has a block its menu decides too, and the mutant fails it.
+  13 since ADR-0448. The browser's sent each block whole, and its page then
+  lost its status region: a page now reads a block sent whole beside what it
+  has, and keeps the region either way. The host's mutant of the same is still
+  killed by the host's tests.
 - Re-anchored and run in full, their code moved:
   - `query_blocks_mutations.py` (one mutant now needs a speculated block
     that renders as it did, which the host's tests hold);
