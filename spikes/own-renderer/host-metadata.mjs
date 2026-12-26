@@ -206,11 +206,11 @@ export const FEED_PORTS = portExport("FEED_PORTS");
 export const IDENTITY_PORTS = portExport("IDENTITY_PORTS");
 // The feed's build, signed in through an OpenID provider at its own origin
 // (ADR-0450), one per engine. The provider is the test's own and listens where
-// `openIssuer` says: at `localhost`, which no browser takes for the same site
-// as the host's `127.0.0.1`.
+// `openIssuer` says; readers sign in there under another name
+// (`e2e/openid-provider.mjs`).
 export const SIGN_IN_PORTS = portExport("SIGN_IN_PORTS");
 export const openIssuer = (role, engine, port = PORT) =>
-  `http://localhost:${portsForRole(REGISTRY.roles[role].openid, port)[engine]}`;
+  `http://127.0.0.1:${portsForRole(REGISTRY.roles[role].openid, port)[engine]}`;
 /** Who the host is to that provider: a test's, and of no account. */
 export const OPENID_CLIENT = freeze({ id: "a-test's-client", secret: "of no account" });
 // The uploads track's hosts (ADR-0260): the feed's build, each with a blob

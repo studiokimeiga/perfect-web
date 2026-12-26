@@ -90,7 +90,7 @@ fn a_key_is_one_that_signs_as_this_host_reads() {
 /// and for an hour where it does not say.
 #[test]
 fn what_is_published_is_kept_as_long_as_it_says() {
-    let seconds = |directives| kept_for(directives).as_secs();
+    let seconds = |directives| kept_for(directives, None).as_secs();
     // Google's own, read on 2026-12-25.
     let googles = "public, max-age=21629, must-revalidate, no-transform";
     assert_eq!(seconds(Some(googles)), 21629);
@@ -101,6 +101,13 @@ fn what_is_published_is_kept_as_long_as_it_says() {
     assert_eq!(seconds(Some("no-cache")), 60);
     assert_eq!(seconds(Some("s-maxage=9, max-age=soon")), 3600);
     assert_eq!(seconds(None), 3600);
+    // Its age in a cache on the way is of that time (Google's description
+    // came with one of 1378 on 2026-12-25).
+    let aged = |age| kept_for(Some("max-age=3600"), Some(age)).as_secs();
+    assert_eq!(
+        ["1378", "9999", "-1", "soon"].map(aged),
+        [2222, 60, 3600, 3600]
+    );
 }
 
 /// A deployment names all three, and is told each that it did not; and what
@@ -280,9 +287,18 @@ fn a_token_is_held_to_its_signature_and_its_client() {
         ),
     ];
     let fake = Fake::start();
+    let nameless: fn(&mut Value, &mut Value) = |head, _| head["kid"] = Value::Null;
+    fake.does().forge = nameless;
+    assert!(exchanged(&fake, &fake.provider()).is_ok(), "its only key");
+    fake.does().forge = |_, claims| claims["iat"] = json!(now_secs() + 60);
+    assert!(exchanged(&fake, &fake.provider()).is_ok(), "clocks differ");
+    fake.does().forge = |_, _| {};
     let second = Signing::made("second");
-    let both = json!([fake.does().signing.published(), second.published()]);
-    fake.does().keys = json!({ "keys": both });
+    // One of its name, of another kind, comes first (RFC 7517 §4.5).
+    let mut same = rsa();
+    same["kid"] = json!("first");
+    let all = json!([same, fake.does().signing.published(), second.published()]);
+    fake.does().keys = json!({ "keys": all });
     let provider = fake.provider();
     assert!(exchanged(&fake, &provider).is_ok());
     for (n, (forge, said)) in FORGED.into_iter().enumerate() {
@@ -372,10 +388,86 @@ fn a_provider_that_does_not_answer_is_not_asked_at_once_again() {
     let before = fake.connections();
     assert!(provider.ready().is_ok() && provider.ready().is_ok());
     assert_eq!(fake.connections(), before + 1, "where it was");
+    let said = crate::production::logged().clone();
+    let line = "the sign-in provider is spoken to where it was: the provider's description";
+    assert!(said.iter().any(|said| said.starts_with(line)), "{said:?}");
+}
+
+/// **What a provider says anew is what it is**: one that answers with what is
+/// not taken is not spoken to where it was, and one that is not well is.
+#[test]
+fn a_provider_is_spoken_to_where_it_was_only_while_it_says_nothing() {
+    let fake = Fake::start();
+    let whole = fake.does().description.clone();
+    let ready_again = |change: &dyn Fn(&mut Value)| {
+        let provider = fake.provider();
+        fake.does().description = whole.clone();
+        provider.ready().expect("ready");
+        provider.later(KEPT);
+        change(&mut fake.does().description);
+        provider.ready().is_ok()
+    };
+    assert!(ready_again(&|_| {}));
+    assert!(!ready_again(&|d| d["issuer"] = json!("https://id.example")));
+    assert!(!ready_again(
+        &|d| d["token_endpoint"] = json!("https://10.0.0.1/")
+    ));
+    assert!(!ready_again(&|d| *d = json!("no description")));
+    for (why, is_silence) in [
+        (Why::Answered("it", 503), true),
+        (Why::Answered("it", 429), true),
+        (Why::Answered("it", 404), false),
+        (Why::Answered("it", 403), false),
+        (Why::unread("it", &outbound::Error::Io(String::new())), true),
+        (Why::Is("another's"), false),
+    ] {
+        assert_eq!(why.is_silence(), is_silence, "{why}");
+    }
+}
+
+/// **No more than so many wait for a provider that hangs**, and what is known
+/// of it without asking is known meanwhile, by a page's policy.
+#[test]
+fn few_wait_for_a_provider_that_hangs() {
+    let fake = Fake::start();
+    let provider = fake.provider();
+    fake.does().hangs = Some(Duration::from_secs(3));
+    let waiting = || provider.waiting.load(Ordering::SeqCst);
+    std::thread::scope(|scope| {
+        for _ in 0..WAITING {
+            scope.spawn(|| provider.ready());
+        }
+        let all = (0..250).any(|_| {
+            std::thread::sleep(Duration::from_millis(10));
+            waiting() == WAITING
+        });
+        assert!(all, "each waits");
+        let more = provider.ready().err().unwrap_or_default();
+        assert!(more.contains("as many wait"), "{more}");
+        let code = provider.exchange("code", "verifier", REDIRECT).err();
+        assert!(code.is_some_and(|why| why.contains("as many wait")));
+        assert_eq!(provider.authorization_endpoint(), fake.issuer());
+        assert!(!provider.names_itself() && !provider.makes_accounts());
+        assert_eq!(waiting(), WAITING, "none of these waited");
+    });
+    assert_eq!(waiting(), 0, "each gives up its place");
+}
+
+/// An issuer's address may end in a slash (Auth0's does), which is of its
+/// name, and not of where its description is.
+#[test]
+fn an_issuer_may_end_in_a_slash() {
+    let fake = Fake::start();
+    {
+        let mut does = fake.does();
+        does.issuer.push('/');
+        does.description["issuer"] = json!(does.issuer);
+    }
+    assert!(exchanged(&fake, &fake.provider()).is_ok());
 }
 
 /// A description is its issuer's own, and names addresses that may be
-/// reached.
+/// reached, written as an address is.
 #[test]
 fn a_description_is_its_issuers_and_names_what_may_be_reached() {
     let fake = Fake::start();
@@ -392,6 +484,21 @@ fn a_description_is_its_issuers_and_names_what_may_be_reached() {
         (
             "authorization_endpoint",
             "javascript:alert(1)",
+            "names an address",
+        ),
+        (
+            "authorization_endpoint",
+            "https://127.0.0.1/a\r\nset-cookie: a=b",
+            "names an address",
+        ),
+        (
+            "authorization_endpoint",
+            "https://127.0.0.1/a#b",
+            "names an address",
+        ),
+        (
+            "authorization_endpoint",
+            "https://127.0.0.1/ä",
             "names an address",
         ),
     ] {

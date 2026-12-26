@@ -1518,7 +1518,7 @@ struct Server {
     origin: std::sync::OnceLock<String>,
     /// **Each page no reader decides, as one document** (ADR-0409),
     /// by its template path: filled once, before the host listens.
-    prerendered: std::sync::OnceLock<BTreeMap<String, prerender::Prerendered>>,
+    prerendered: std::sync::OnceLock<BTreeMap<String, prerender::Page>>,
     /// NEXT 6c: **the deployment's payments**, as its configuration states
     /// them (`PW_PAYMENTS`), set once as the server starts; none where it
     /// names none.
@@ -8534,10 +8534,7 @@ impl Server {
                 && self.delivery.alone_page() == Some(page.as_str()))
             .then(|| self.delivery.one_document(&document, &self.handlers_said()))
             .flatten();
-            let script = alone
-                .is_some()
-                .then(|| self.delivery.alone_script())
-                .flatten();
+            let is_alone = alone.is_some();
             let document = match alone {
                 Some(one) => one,
                 None if runs_on_device(plan) => {
@@ -8550,23 +8547,33 @@ impl Server {
                 None => document,
             };
             let (document, style) = self.delivery.styles_inline(document);
-            let (build, delivery, _) = self.document_says();
-            let policy = format!(
-                "content-security-policy: {}\r\n",
-                self.policy_allowing(style, script)
-            );
-            let document =
-                prerender::Prerendered::of(document, format!("{build}{delivery}{policy}"))
-                    .map_err(|why| format!("`{page}` cannot be prerendered: {why}"))?;
-            documents.insert(page.clone(), document);
+            let forms = self.identity.sign_in_origin();
+            let says = self.prerendered_says(style.clone(), is_alone);
+            let document = prerender::Prerendered::of(document, says)
+                .map_err(|why| format!("`{page}` cannot be prerendered: {why}"))?;
+            let said = (forms, Arc::new(document));
+            documents.insert(page.clone(), prerender::Page::of(said, style, is_alone));
         }
         let _ = self.prerendered.set(documents);
         Ok(())
     }
 
-    /// **The page `page`'s one document**, where the host rendered one.
-    fn prerendered(&self, page: &str) -> Option<&prerender::Prerendered> {
-        self.prerendered.get()?.get(page)
+    /// What a page's one document says of itself: what every document does,
+    /// its policy allowing the `style` it holds, and its build's one module
+    /// where it `is_alone`.
+    fn prerendered_says(&self, style: Option<String>, is_alone: bool) -> String {
+        let script = is_alone.then(|| self.delivery.alone_script()).flatten();
+        let (build, delivery, _) = self.document_says();
+        let policy = self.policy_allowing(style, script);
+        format!("{build}{delivery}content-security-policy: {policy}\r\n")
+    }
+
+    /// **The page `page`'s one document**, where the host rendered one, its
+    /// policy naming where a sign-in goes now.
+    fn prerendered(&self, page: &str) -> Option<Arc<prerender::Prerendered>> {
+        let page = self.prerendered.get()?.get(page)?;
+        let says = || self.prerendered_says(page.style.clone(), page.is_alone);
+        Some(page.said(self.identity.sign_in_origin(), says))
     }
 
     /// Where `pw emit-handlers` wrote the module for a handler identity.
@@ -13512,7 +13519,7 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
         // **A page no reader decides, at its route** (ADR-0409):
         // after every route of the host's own, so that none loses its place.
         ("GET", _) if prerendered.is_some() => {
-            respond_prerendered(&mut stream, &headers, prerendered.expect("matched"));
+            respond_prerendered(&mut stream, &headers, &prerendered.expect("matched"));
         }
         // **A page at its route** (ADR-0162): the store at `/stores/{id}`,
         // its parameters as the address gives them, and any other page that

@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use pw_outbound::Roots;
 use pw_outbound_testkit::{Reply, Seen, Server, TestCa};
@@ -16,7 +17,8 @@ use serde_json::{Value, json};
 use super::{Oidc, Settings};
 use crate::identity::{base64url, now_secs, parse_form, s256};
 
-pub(crate) const CLIENT: &str = "a client/1";
+/// Written otherwise in a form than it is, as the secret is.
+pub(crate) const CLIENT: &str = "a+client/1";
 /// What a form and a head each write otherwise than it is.
 pub(crate) const SECRET: &str = "it's held: 100% & only+here";
 pub(crate) const REDIRECT: &str = "http://127.0.0.1/sign-in/callback";
@@ -65,7 +67,7 @@ struct Issued {
 
 /// What it says and does, which a test may change.
 pub(crate) struct Does {
-    issuer: String,
+    pub(crate) issuer: String,
     /// Its description, whole.
     pub(crate) description: Value,
     pub(crate) keys: Value,
@@ -74,8 +76,10 @@ pub(crate) struct Does {
     pub(crate) forge: fn(&mut Value, &mut Value),
     /// Its answer to an exchange, where it is not a token.
     pub(crate) refuses: Option<(u16, Value)>,
-    /// It takes each connection, and says nothing.
+    /// It takes each connection, and closes it.
     pub(crate) is_down: bool,
+    /// It takes each connection, and says nothing for this long.
+    pub(crate) hangs: Option<Duration>,
     issued: HashMap<String, Issued>,
 }
 
@@ -117,6 +121,9 @@ impl Does {
     fn answer(&mut self, seen: &Seen) -> Reply {
         if self.is_down {
             return Reply::Close;
+        }
+        if let Some(hangs) = self.hangs {
+            return Reply::Hold(Vec::new(), hangs);
         }
         match seen.path() {
             "/.well-known/openid-configuration" => answered(200, &self.description),
@@ -170,6 +177,7 @@ impl Fake {
             forge: |_, _| {},
             refuses: None,
             is_down: false,
+            hangs: None,
             issued: HashMap::new(),
         }));
         let answers = does.clone();

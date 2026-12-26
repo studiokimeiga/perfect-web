@@ -2,9 +2,10 @@
 // engines. The feed's host is told of a provider at another site
 // (`PW_IDENTITY=oidc`), which the test runs (`openid-provider.mjs`):
 //   - a host serves while its provider cannot be reached, and says that a
-//     sign-in could not start; once it can be, the same button starts one;
-//   - the feed's own form goes to the provider's origin, which its page's
-//     policy lets it, and the reader comes back signed in, by a new session;
+//     sign-in could not start; once it can be, its link to try again starts one;
+//   - the feed's own form goes to the origin its provider names, which is not
+//     its issuer's and which its page's policy lets it, and the reader comes
+//     back signed in, by a new session;
 //   - one who goes back without signing in is told that they did not.
 import { expect, test } from "@playwright/test";
 import { SIGN_IN_PORTS, openIssuer } from "../host-metadata.mjs";
@@ -22,6 +23,16 @@ test.describe.configure({ mode: "serial" });
 let provider = null;
 const starts = async (testInfo) => {
   provider = await openIdProvider(openIssuer("sign-in", testInfo.project.name));
+};
+
+/** The provider begun, and read by the host: a page's policy names what its
+ * provider last said. */
+const isRead = async (page, testInfo) => {
+  await starts(testInfo);
+  await expect(async () => {
+    const answer = await page.request.get("/sign-in", { maxRedirects: 0 });
+    expect(answer.status()).toBe(303);
+  }).toPass({ timeout: 20_000 });
 };
 
 test.afterEach(async () => {
@@ -53,12 +64,14 @@ test("a host whose provider cannot be reached serves, and says that no sign-in s
 });
 
 test("a reader signs in at the provider's own origin and comes back who they are", async ({ page }, testInfo) => {
-  await starts(testInfo);
+  await isRead(page, testInfo);
   const refused = [];
   page.on("console", (message) => {
     if (/content.security.policy|form-action/i.test(message.text())) refused.push(message.text());
   });
   await home(page);
+  const policy = (await page.request.get("/")).headers()["content-security-policy"];
+  expect(policy).toContain(`form-action 'self' ${provider.readersAt}`);
   const before = await session(page);
   await signIn(page);
   await expect(atTheProvider(page)).toBeVisible();
@@ -84,7 +97,7 @@ test("a reader signs in at the provider's own origin and comes back who they are
 });
 
 test("one who goes back without signing in is told so, and is no one", async ({ page }, testInfo) => {
-  await starts(testInfo);
+  await isRead(page, testInfo);
   await home(page);
   await signIn(page);
   await page.getByRole("link", { name: "Cancel" }).click();

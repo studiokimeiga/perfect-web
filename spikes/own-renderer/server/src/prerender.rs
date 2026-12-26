@@ -6,6 +6,8 @@
 //! One rendering, by the function every other document is rendered with,
 //! held in this process: no file on disk can be another build's.
 
+use std::sync::{Arc, RwLock};
+
 use sha2::Digest;
 
 /// **One form of the document**: its bytes, what `content-encoding` says of
@@ -50,6 +52,19 @@ impl Prerendered {
         })
     }
 
+    /// **The same bytes, saying `headers` of themselves**: a document of its
+    /// own, by its validators.
+    fn saying(&self, headers: String) -> Prerendered {
+        let again =
+            |form: &Representation| Representation::of(form.encoding, form.bytes.clone(), &headers);
+        Prerendered {
+            br: again(&self.br),
+            gzip: again(&self.gzip),
+            identity: again(&self.identity),
+            headers,
+        }
+    }
+
     /// The representation a request accepts: Brotli, else gzip, else the
     /// document as it is. `accepts` is the request's answer for an encoding.
     pub(crate) fn accepted(&self, accepts: impl Fn(&str) -> bool) -> &Representation {
@@ -60,6 +75,52 @@ impl Prerendered {
         } else {
             &self.identity
         }
+    }
+}
+
+/// Where a sign-in goes, as a policy was made to allow it; and the document
+/// that says that policy.
+type Said = (Option<String>, Arc<Prerendered>);
+
+/// **A page's one document, and what its policy is made of.** Its bytes are
+/// one for as long as the host runs, and what it says of itself is not: a
+/// policy names where a sign-in goes, which a deployment's provider may first
+/// say, or say anew, once the host serves (ADR-0450).
+pub(crate) struct Page {
+    now: RwLock<Said>,
+    /// The style it holds, which its policy allows.
+    pub(crate) style: Option<String>,
+    /// It is alone in its build (ADR-0426), whose one module it allows.
+    pub(crate) is_alone: bool,
+}
+
+impl Page {
+    pub(crate) fn of(said: Said, style: Option<String>, is_alone: bool) -> Page {
+        Page {
+            now: RwLock::new(said),
+            style,
+            is_alone,
+        }
+    }
+
+    /// **The document, where a sign-in goes to `forms`**: as it was, or saying
+    /// `headers` where that has changed since.
+    pub(crate) fn said(
+        &self,
+        forms: Option<String>,
+        headers: impl FnOnce() -> String,
+    ) -> Arc<Prerendered> {
+        {
+            let now = self.now.read().expect("a page");
+            if now.0 == forms {
+                return now.1.clone();
+            }
+        }
+        let mut now = self.now.write().expect("a page");
+        if now.0 != forms {
+            *now = (forms, Arc::new(now.1.saying(headers())));
+        }
+        now.1.clone()
     }
 }
 

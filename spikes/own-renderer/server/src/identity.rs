@@ -1715,6 +1715,45 @@ fn not_started() -> Reply {
     )
 }
 
+/// A sign-in whose provider could not be asked whether it is one: the browser
+/// still holds what completes it, so to load the page again is to try again.
+fn not_confirmed() -> Reply {
+    Reply::page(
+        503,
+        "Sign-in not completed",
+        "<p role=\"alert\">Sign-in could not be confirmed just now.</p>\
+         <p>Load this page again, or <a href=\"/sign-in\">start again</a>.</p>",
+    )
+}
+
+/// What a provider answers with where it signs no one in (RFC 6749 §4.1.2.1,
+/// Core §3.1.2.6). An address says it, which anyone may write: one of these is
+/// said to the reader, and any other text is not.
+const REFUSALS: [&str; 16] = [
+    "access_denied",
+    "invalid_request",
+    "unauthorized_client",
+    "unsupported_response_type",
+    "invalid_scope",
+    "server_error",
+    "temporarily_unavailable",
+    "interaction_required",
+    "login_required",
+    "account_selection_required",
+    "consent_required",
+    "invalid_request_uri",
+    "invalid_request_object",
+    "request_not_supported",
+    "request_uri_not_supported",
+    "registration_not_supported",
+];
+
+/// How soon a provider that did not answer as the server started is asked
+/// again, twice as long each time.
+const ASKED_AGAIN: Duration = Duration::from_secs(5);
+/// The longest that comes to.
+const ASKED_AGAIN_AT_LAST: Duration = Duration::from_secs(5 * 60);
+
 /// **Whether an answer is from `provider`** (RFC 9207 §2.4): one that names
 /// who it is from names its issuer, exactly; and one that names no one is not
 /// from a provider that says it always does.
@@ -1972,14 +2011,20 @@ impl Identity {
     }
 
     /// **Its provider asked how it is spoken to**, as a server starts, which
-    /// does not wait for it: so the first page names where a sign-in goes, the
-    /// first reader does not wait, and a provider that cannot be reached is in
-    /// the log before anyone signs in.
+    /// does not wait for it, and again until it answers: so pages name where a
+    /// sign-in goes, the first reader does not wait, and a provider that cannot
+    /// be reached is in the log before anyone signs in.
     pub(crate) fn ask_the_provider(&self) {
         let mode = self.mode.read().expect("mode");
         if let Mode::Accounts(accounts) = &*mode {
             let provider = accounts.provider.clone();
-            std::thread::spawn(move || provider.ready());
+            std::thread::spawn(move || {
+                let mut wait = ASKED_AGAIN;
+                while provider.ready().is_err() {
+                    std::thread::sleep(wait);
+                    wait = (wait * 2).min(ASKED_AGAIN_AT_LAST);
+                }
+            });
         }
     }
 
@@ -2237,15 +2282,19 @@ impl Identity {
                 ),
             )
         };
-        if let Some(error) = fields.get("error") {
-            return Some(refused(&format!("the provider answered `{error}`")));
-        }
         let state = fields.get("state").cloned().unwrap_or_default();
         let bound = cookie(headers, self.cookies().sign_in).unwrap_or_default();
         if state.is_empty() || !same(&state, &bound) {
             return Some(refused("it was not started by this browser"));
         }
+        // Whether its answers name it, the provider says in its description,
+        // which this process may not have read: another host's may have begun
+        // this sign-in, or this one's before it was started again.
+        if accounts.provider.ready().is_err() {
+            return Some(not_confirmed());
+        }
         if !is_from(&*accounts.provider, fields.get("iss")) {
+            crate::production::say("a sign-in's answer was not its provider's");
             return Some(refused("its answer is not its provider's"));
         }
         // TRACK SEAM (second-host): taken from where the hosts keep it,
@@ -2276,6 +2325,14 @@ impl Identity {
         if age > SIGN_IN_LIFETIME {
             return Some(refused("it took too long"));
         }
+        if let Some(error) = fields.get("error") {
+            let named = REFUSALS.into_iter().find(|refusal| refusal == error);
+            let why = named.map_or("the provider refused it".to_string(), |refusal| {
+                format!("the provider answered `{refusal}`")
+            });
+            crate::production::say(&format!("a sign-in was not completed: {why}"));
+            return Some(refused(&why));
+        }
         let code = fields.get("code").cloned().unwrap_or_default();
         let claims =
             match accounts
@@ -2289,7 +2346,8 @@ impl Identity {
                 }
             };
         if let Err(why) = check_claims(&claims, &*accounts.provider, &pending.nonce) {
-            return Some(refused(&why));
+            crate::production::say(&format!("a sign-in's token was refused: {why}"));
+            return Some(refused(why));
         }
         let user = provider_user(&claims.iss, &claims.sub);
         // One its provider gives no name is shown by its id here: every
@@ -2501,22 +2559,26 @@ fn author_of(post: &Val) -> Option<&String> {
 /// **An ID token's claims, checked against what was sent** (Core
 /// §3.1.3.7): the issuer exactly, this client in the audience, not expired,
 /// and the nonce this sign-in sent.
-pub fn check_claims(claims: &Claims, provider: &dyn Provider, nonce: &str) -> Result<(), String> {
+pub fn check_claims(
+    claims: &Claims,
+    provider: &dyn Provider,
+    nonce: &str,
+) -> Result<(), &'static str> {
     if claims.iss != provider.issuer() {
-        return Err(format!("the token's issuer is `{}`", claims.iss));
+        return Err("the token is another issuer's");
     }
     if !claims.aud.iter().any(|a| *a == provider.client_id()) {
-        return Err("the token is not for this client".to_string());
+        return Err("the token is not for this client");
     }
     if claims.exp <= now_secs() {
-        return Err("the token expired".to_string());
+        return Err("the token expired");
     }
     match &claims.nonce {
         Some(n) if same(n, nonce) => {}
-        _ => return Err("the token's nonce is not this sign-in's".to_string()),
+        _ => return Err("the token's nonce is not this sign-in's"),
     }
     if claims.sub.is_empty() {
-        return Err("the token names no subject".to_string());
+        return Err("the token names no subject");
     }
     Ok(())
 }

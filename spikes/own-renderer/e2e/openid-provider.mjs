@@ -3,6 +3,9 @@
 // page of its own to sign in on, and exchanging a code once for a token it
 // signs with RS256, the one algorithm Google signs with. Its key is made for
 // the run, and named by it: a host keeps the keys it has read.
+// Readers sign in at another origin than its issuer's, as Amazon Cognito's do:
+// `localhost`, which no browser takes for the same site as the host's
+// `127.0.0.1`.
 import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { createServer } from "node:http";
 import { OPENID_CLIENT } from "../host-metadata.mjs";
@@ -38,8 +41,10 @@ function page(asked) {
   return { code, html };
 }
 
-/** The provider at `issuer`: what it was asked, and its end. */
+/** The provider at `issuer`: where readers sign in, what it was asked, and its
+ * end. */
 export async function openIdProvider(issuer) {
+  const readersAt = `http://localhost:${new URL(issuer).port}`;
   const issued = new Map();
   const asked = [];
   const token = (nonce) => {
@@ -61,7 +66,7 @@ export async function openIdProvider(issuer) {
     "/.well-known/openid-configuration": (response) =>
       json(response, 200, {
         issuer,
-        authorization_endpoint: `${issuer}/authorize`,
+        authorization_endpoint: `${readersAt}/authorize`,
         token_endpoint: `${issuer}/token`,
         jwks_uri: `${issuer}/keys`,
         token_endpoint_auth_methods_supported: ["client_secret_post"],
@@ -89,5 +94,5 @@ export async function openIdProvider(issuer) {
     server.closeAllConnections();
     return new Promise((ended) => server.close(ended));
   };
-  return { asked, end };
+  return { readersAt, asked, end };
 }

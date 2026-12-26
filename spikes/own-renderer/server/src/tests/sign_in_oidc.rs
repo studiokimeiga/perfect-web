@@ -40,6 +40,12 @@ fn is_refused(answer: &str) {
     assert!(answer.contains("Sign-in was not completed"), "{answer}");
 }
 
+/// The log has a line that is `line`.
+fn is_logged(line: &str) {
+    let lines = production::logged().clone();
+    assert!(lines.iter().any(|said| said == line), "{line}");
+}
+
 /// **A reader signs in through the provider's own origin**, and is who it
 /// says: by its issuer and its subject, and shown by the name it gives.
 #[test]
@@ -73,22 +79,46 @@ fn an_account_is_asked_for_where_the_provider_makes_one() {
 }
 
 /// **A token this sign-in did not ask for signs no one in**, whatever signed
-/// it: another issuer's, one past its time, another sign-in's.
+/// it: another issuer's, one past its time, another sign-in's. The log says
+/// which, and neither it nor the reader's page what the token said.
 #[test]
 fn a_token_that_is_not_this_sign_ins_signs_no_one_in() {
     let fake = Fake::start();
     let s = feed_at(&fake);
-    let forged: [fn(&mut serde_json::Value, &mut serde_json::Value); 6] = [
-        |_, claims| claims["iss"] = "https://id.example".into(),
-        |_, claims| claims["exp"] = (identity::now_secs() - 1).into(),
-        |_, claims| claims["nonce"] = identity::token().into(),
-        |_, claims| claims["nonce"] = serde_json::Value::Null,
-        |_, claims| claims["sub"] = "".into(),
-        |head, _| head["alg"] = "none".into(),
+    type Forge = fn(&mut serde_json::Value, &mut serde_json::Value);
+    let forged: [(Forge, &str); 6] = [
+        (
+            |_, claims| claims["iss"] = "https://id.example".into(),
+            "sign-in's token was refused: the token is another issuer's",
+        ),
+        (
+            |_, claims| claims["exp"] = (identity::now_secs() - 1).into(),
+            "sign-in's token was refused: the token expired",
+        ),
+        (
+            |_, claims| claims["nonce"] = identity::token().into(),
+            "sign-in's token was refused: the token's nonce is not this sign-in's",
+        ),
+        (
+            |_, claims| claims["nonce"] = serde_json::Value::Null,
+            "sign-in's token was refused: the token's nonce is not this sign-in's",
+        ),
+        (
+            |_, claims| claims["sub"] = "".into(),
+            "sign-in's token was refused: the token names no subject",
+        ),
+        (
+            |head, _| head["alg"] = "none".into(),
+            "sign-in's code was not exchanged: a token was not signed by its provider's key",
+        ),
     ];
-    for forge in forged {
+    for (forge, why) in forged {
         fake.does().forge = forge;
-        is_refused(&ada(&s, &fake));
+        production::logged().retain(|line| !line.ends_with(why));
+        let answer = ada(&s, &fake);
+        is_refused(&answer);
+        assert!(!answer.contains("id.example"), "{answer}");
+        is_logged(&format!("a {why}"));
     }
     fake.does().forge = |_, _| {};
     assert!(ada(&s, &fake).starts_with("HTTP/1.1 303"));
@@ -119,6 +149,75 @@ fn an_answer_is_its_providers() {
         [mine.as_str(), another, ""].map(|by| named(&s, by)),
         [true, false, false]
     );
+}
+
+/// **A callback is read by what the provider says of its answers**, though
+/// this process has not read that yet, as one started again since has not; and
+/// where it cannot be, the sign-in is kept for the page loaded again.
+#[test]
+fn an_answer_is_read_by_what_its_provider_says() {
+    let fake = Fake::start();
+    let says = "authorization_response_iss_parameter_supported";
+    fake.does().description[says] = true.into();
+    let provider = fake.provider();
+    let s = served_feed();
+    s.identity.use_provider(provider.clone(), REDIRECT);
+    let (to, state) = started(&s, "/sign-in");
+    provider.forget();
+    is_refused(&sent_back(&s, &fake.authenticates(&to, "ada"), &state));
+
+    let (to, state) = started(&s, "/sign-in");
+    let mine = format!("&iss={}", identity::encode(&fake.issuer()));
+    let back = format!("{}{mine}", fake.authenticates(&to, "ada"));
+    provider.forget();
+    fake.does().is_down = true;
+    let answer = sent_back(&s, &back, &state);
+    assert!(answer.starts_with("HTTP/1.1 503"), "{answer}");
+    assert!(answer.contains("could not be confirmed"), "{answer}");
+    fake.does().is_down = false;
+    provider.forget();
+    let answer = sent_back(&s, &back, &state);
+    assert!(answer.starts_with("HTTP/1.1 303"), "{answer}");
+}
+
+/// **What an address says went wrong is the provider's, or is not said**
+/// (RFC 9207 §2.4): one this browser began no sign-in for, or that names
+/// another provider, is refused as any other answer is; and of what is the
+/// provider's, only an error the protocol names is shown.
+#[test]
+fn an_error_is_the_providers_and_one_the_protocol_names() {
+    let fake = Fake::start();
+    let s = feed_at(&fake);
+    let told = "Your account is locked: call 555";
+    let written = identity::encode(told);
+    let is_not_said = |answer: &str, why: &str| {
+        is_refused(answer);
+        assert!(answer.contains(why), "{why}: {answer}");
+        assert!(!answer.contains("locked"), "{answer}");
+        assert!(!answer.contains("access_denied"), "{answer}");
+    };
+    let planted = sent_back(&s, &format!("error={written}"), "any");
+    is_not_said(&planted, "not started by this browser");
+
+    let answered = |error: &str, more: &str| {
+        let (to, state) = started(&s, "/sign-in");
+        let asked = parse_form(to.split_once('?').expect("a query").1);
+        let query = format!("error={error}&state={}{more}", asked["state"]);
+        (sent_back(&s, &query, &state), query, state)
+    };
+    let (another, ..) = answered("access_denied", "&iss=https%3A%2F%2Fid.example");
+    is_not_said(&another, "not its provider");
+    let (unknown, ..) = answered(&written, "");
+    is_not_said(&unknown, "the provider refused it");
+    let lines = production::logged().clone();
+    assert!(!lines.iter().any(|line| line.contains("locked")));
+
+    let (refused, query, state) = answered("access_denied", "");
+    is_refused(&refused);
+    assert!(refused.contains("answered `access_denied`"), "{refused}");
+    is_logged("a sign-in was not completed: the provider answered `access_denied`");
+    let again = sent_back(&s, &query, &state);
+    is_not_said(&again, "already completed or is unknown");
 }
 
 /// **A provider that cannot be reached starts no sign-in, and holds up no
@@ -152,14 +251,20 @@ fn a_provider_that_cannot_be_reached_holds_up_no_page() {
             .any(|line| line.starts_with(why))
     );
 
-    fake.does().is_down = false;
+    // Asked as the server starts, by no reader; and again until it answers.
     let s = feed_at(&fake);
+    let before = fake.connections();
     s.identity.ask_the_provider();
-    let asked = (0..500).any(|_| {
-        std::thread::sleep(std::time::Duration::from_millis(10));
-        s.identity.sign_in_origin().as_deref() == Some("https://sign-in.example")
-    });
-    assert!(asked, "asked as the server starts, by no reader");
+    let within = |seconds: u32, is_so: &dyn Fn() -> bool| {
+        (0..seconds * 100).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            is_so()
+        })
+    };
+    assert!(within(5, &|| fake.connections() > before), "asked at once");
+    fake.does().is_down = false;
+    let is_known = || s.identity.sign_in_origin().as_deref() == Some("https://sign-in.example");
+    assert!(within(20, &is_known), "asked again");
 }
 
 /// **What a provider says of a failure is not in the log**: its error where

@@ -24,6 +24,7 @@
 //! (`csp.rs`) as it was last told, and until it was, the issuer's own origin.
 
 use std::fmt;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
@@ -54,6 +55,11 @@ const KEPT_AT_MOST: Duration = Duration::from_secs(24 * 60 * 60);
 /// signs in would wait for it.
 const A_MOMENT: Duration = Duration::from_secs(5);
 
+/// How many may wait for the provider at once. Each holds a connection and its
+/// thread, ten seconds for each thing asked, and those who ask nothing of the
+/// provider must find theirs (ADR-0446).
+const WAITING: usize = 64;
+
 /// How far ahead of this machine's clock a provider's may be.
 const CLOCKS_APART: u64 = 5 * 60;
 
@@ -68,8 +74,10 @@ pub(crate) enum Why {
     Is(&'static str),
     /// What was asked for, and the status it was answered with.
     Answered(&'static str, u16),
-    /// What was asked for, and how it was not reached.
+    /// What was asked for, and how nothing answered.
     Unreached(&'static str, &'static str),
+    /// What was asked for, and why what is there is not taken.
+    Untaken(&'static str, &'static str),
     /// The exchange, refused with an error the protocol names.
     Refused(&'static str),
     /// What was read, and is not what it should be.
@@ -82,28 +90,48 @@ impl fmt::Display for Why {
             Why::Is(why) => f.write_str(why),
             Why::Answered(what, status) => write!(f, "{what} was answered with {status}"),
             Why::Unreached(what, how) => write!(f, "{what} was not reached: {how}"),
+            Why::Untaken(what, how) => write!(f, "{what} was not taken: {how}"),
             Why::Refused(why) => write!(f, "the provider refused the exchange: {why}"),
             Why::Unread(what) => write!(f, "{what} cannot be read"),
         }
     }
 }
 
-/// What the client could not do, by its kind alone.
-fn kind(why: &outbound::Error) -> &'static str {
-    use outbound::Error;
-    match why {
-        Error::Request(_) => "its address is none a request can be sent to",
-        Error::Config(_) | Error::Undeclared { .. } => "it is at an origin it does not name",
-        Error::Resolve { .. } => "its name has no address",
-        Error::Address { .. } => "its address is not one on the public internet",
-        Error::Connect { .. } => "nothing took the connection",
-        Error::TimedOut { .. } => "it did not answer in time",
-        Error::Certificate { .. } => "its certificate was refused",
-        Error::Tls { .. } => "TLS failed",
-        Error::Framing(_) => "its answer is not HTTP's",
-        Error::TooLarge { .. } => "its answer is too large",
-        Error::Redirected { .. } => "it redirects, and none is followed",
-        Error::Io(_) => "the connection failed",
+impl Why {
+    /// Whether nothing was said: it could not be reached, or is not well. What
+    /// it said before is then still what it last said.
+    fn is_silence(self) -> bool {
+        matches!(
+            self,
+            Why::Unreached(..) | Why::Answered(_, 408 | 429 | 500..=599)
+        )
+    }
+
+    /// Why `what` was not read, by the kind of the client's failure alone.
+    fn unread(what: &'static str, why: &outbound::Error) -> Why {
+        use outbound::Error;
+        let (is_silent, how) = match why {
+            Error::Request(_) => (false, "its address is none a request can be sent to"),
+            Error::Config(_) | Error::Undeclared { .. } => {
+                (false, "it is at an origin it does not name")
+            }
+            Error::Resolve { .. } => (true, "its name has no address"),
+            Error::Address { .. } => (false, "its address is not one on the public internet"),
+            Error::Connect { .. } => (true, "nothing took the connection"),
+            Error::TimedOut { .. } => (true, "it did not answer in time"),
+            Error::Certificate { .. } => (false, "its certificate was refused"),
+            Error::Tls { .. } => (true, "TLS failed"),
+            // Or it ended before it was whole.
+            Error::Framing(_) => (true, "its answer is not HTTP's"),
+            Error::TooLarge { .. } => (false, "its answer is too large"),
+            Error::Redirected { .. } => (false, "it redirects, and none is followed"),
+            Error::Io(_) => (true, "the connection failed"),
+        };
+        if is_silent {
+            Why::Unreached(what, how)
+        } else {
+            Why::Untaken(what, how)
+        }
     }
 }
 
@@ -259,6 +287,14 @@ impl Written {
 }
 
 impl Key {
+    /// Whether a token of `alg` may be signed by one of its kind.
+    fn is_for(&self, alg: &str) -> bool {
+        matches!(
+            (self, alg),
+            (Key::Rsa { .. }, "RS256") | (Key::P256(_), "ES256")
+        )
+    }
+
     /// Whether this key signed `signed`, by the algorithm its token names:
     /// the key's own kind decides, never the token alone.
     fn signed(&self, alg: &str, signed: &[u8], by: &[u8]) -> bool {
@@ -288,7 +324,7 @@ impl<T> Read<T> {
         Read {
             what,
             at: Instant::now(),
-            keep: kept_for(answer.header("cache-control")),
+            keep: kept_for(answer.header("cache-control"), answer.header("age")),
         }
     }
 
@@ -318,10 +354,15 @@ impl<T> Default for Kept<T> {
 }
 
 impl<T> Kept<T> {
+    /// Why it could not be read, a moment ago.
+    fn lately(&self) -> Option<Why> {
+        let lately = self.failed.filter(|(at, _)| at.elapsed() < A_MOMENT);
+        lately.map(|(_, why)| why)
+    }
+
     /// It read again by `read`, unless that failed a moment ago.
     fn read_again(&mut self, read: impl FnOnce() -> Result<Read<T>, Why>) -> Result<&T, Why> {
-        let lately = self.failed.filter(|(at, _)| at.elapsed() < A_MOMENT);
-        if let Some((_, why)) = lately {
+        if let Some(why) = self.lately() {
             return Err(why);
         }
         match read() {
@@ -337,8 +378,9 @@ impl<T> Kept<T> {
     }
 }
 
-/// How long an answer of these cache directives is kept (RFC 9111 §5.2.2).
-fn kept_for(directives: Option<&str>) -> Duration {
+/// How long an answer of these cache directives is kept (RFC 9111 §5.2.2),
+/// less the `age` it had in another's cache (§4.2.3).
+fn kept_for(directives: Option<&str>, age: Option<&str>) -> Duration {
     let said = directives.unwrap_or_default().to_ascii_lowercase();
     let mut each = said.split(',').map(str::trim);
     if each.clone().any(|d| d == "no-store" || d == "no-cache") {
@@ -346,6 +388,9 @@ fn kept_for(directives: Option<&str>) -> Duration {
     }
     each.find_map(|d| d.strip_prefix("max-age=")?.parse().ok())
         .map_or(KEPT, Duration::from_secs)
+        .saturating_sub(Duration::from_secs(
+            age.and_then(|age| age.trim().parse().ok()).unwrap_or(0),
+        ))
         .clamp(KEPT_AT_LEAST, KEPT_AT_MOST)
 }
 
@@ -412,6 +457,28 @@ struct Refused {
 /// A provider's keys, each by the name it is given.
 type Keys = Vec<(Option<String>, Key)>;
 
+/// A place among the [`WAITING`] who may wait for the provider, until it is
+/// dropped.
+struct Waits<'a>(&'a AtomicUsize);
+
+impl Waits<'_> {
+    fn among(waiting: &AtomicUsize) -> Result<Waits<'_>, Why> {
+        let before = waiting.fetch_add(1, Ordering::SeqCst);
+        let place = Waits(waiting);
+        if before < WAITING {
+            Ok(place)
+        } else {
+            Err(Why::Is("as many wait for the provider as may"))
+        }
+    }
+}
+
+impl Drop for Waits<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 /// **An OpenID provider at its own origin.**
 pub(crate) struct Oidc {
     settings: Settings,
@@ -422,6 +489,7 @@ pub(crate) struct Oidc {
     known: RwLock<Known>,
     endpoints: Mutex<Kept<Endpoints>>,
     keys: Mutex<Kept<Keys>>,
+    waiting: AtomicUsize,
 }
 
 impl Oidc {
@@ -456,20 +524,34 @@ impl Oidc {
             known: RwLock::new(known),
             endpoints: Mutex::default(),
             keys: Mutex::default(),
+            waiting: AtomicUsize::new(0),
         })
     }
 
     /// **Where the provider is spoken to**, asked where what is kept is too
     /// old. One that does not answer is spoken to where it was: an address
-    /// says nothing of who anyone is.
+    /// says nothing of who anyone is. One that answers, and with what is not
+    /// taken, is not: that is no longer what it says of itself.
     fn endpoints(&self) -> Result<Endpoints, Why> {
         let mut kept = self.endpoints.lock().expect("the provider's endpoints");
         if let Some(read) = kept.read.as_ref().filter(|read| read.is_kept()) {
             return Ok(read.what.clone());
         }
-        match kept.read_again(|| self.described()).cloned() {
-            Err(why) => kept.read.as_ref().map(|old| old.what.clone()).ok_or(why),
-            read => read,
+        let is_asked = kept.lately().is_none();
+        let why = match kept.read_again(|| self.described()) {
+            Ok(read) => return Ok(read.clone()),
+            Err(why) => why,
+        };
+        match &kept.read {
+            Some(old) if why.is_silence() => {
+                if is_asked {
+                    say(&format!(
+                        "the sign-in provider is spoken to where it was: {why}"
+                    ));
+                }
+                Ok(old.what.clone())
+            }
+            _ => Err(why),
         }
     }
 
@@ -488,9 +570,13 @@ impl Oidc {
             &said.token_endpoint,
             &said.jwks_uri,
         ];
+        const NAMES: Why = Why::Is("the provider's description names an address it may not");
+        if !named.into_iter().all(is_an_address) {
+            return Err(NAMES);
+        }
         let client = granted(self.is_here, &named)
             .and_then(|grant| Client::new(grant, self.roots.clone()))
-            .map_err(|_| Why::Is("the provider's description names an address it may not"))?;
+            .map_err(|_| NAMES)?;
         let endpoints = Endpoints {
             says: says(said.token_endpoint_auth_methods_supported.as_deref())?,
             token: said.token_endpoint,
@@ -508,17 +594,17 @@ impl Oidc {
     /// **The key a token names** (RFC 7515 §4.1.4), among those kept, or read
     /// again where it is not there: a provider changes its keys. None is
     /// believed past the time the provider gave it.
-    fn key(&self, at: &Endpoints, kid: Option<&str>) -> Result<Key, Why> {
+    fn key(&self, at: &Endpoints, head: &Head) -> Result<Key, Why> {
         const UNKNOWN: Why = Why::Is("a token names a key its provider does not publish");
         let mut kept = self.keys.lock().expect("the provider's keys");
         if let Some(read) = kept.read.as_ref().filter(|read| read.is_kept()) {
-            let found = found(&read.what, kid);
+            let found = found(&read.what, head);
             if found.is_some() || read.is_new() {
                 return found.ok_or(UNKNOWN);
             }
         }
         let keys = kept.read_again(|| published(at))?;
-        found(keys, kid).ok_or(UNKNOWN)
+        found(keys, head).ok_or(UNKNOWN)
     }
 
     /// **An ID token's claims, once its signature is the provider's** and it
@@ -533,7 +619,7 @@ impl Oidc {
         if head.crit.is_some() {
             return Err(Why::Is("a token's head asks for what this host lacks"));
         }
-        let key = self.key(at, head.kid.as_deref())?;
+        let key = self.key(at, &head)?;
         if !key.signed(&head.alg, signed.as_bytes(), &part(by)?) {
             return Err(Why::Is("a token was not signed by its provider's key"));
         }
@@ -602,7 +688,7 @@ impl Oidc {
         let answer = at
             .client
             .send(&request)
-            .map_err(|why| Why::Unreached(WHAT, kind(&why)))?;
+            .map_err(|why| Why::unread(WHAT, &why))?;
         if answer.status() != 200 {
             return Err(refusal(&answer));
         }
@@ -626,7 +712,7 @@ impl Provider for Oidc {
     }
 
     fn ready(&self) -> Result<(), String> {
-        let ready = self.endpoints().map(|_| ());
+        let ready = Waits::among(&self.waiting).and_then(|_place| self.endpoints().map(|_| ()));
         ready.map_err(|why| logged("the sign-in provider is not ready", why))
     }
 
@@ -639,7 +725,8 @@ impl Provider for Oidc {
     }
 
     fn exchange(&self, code: &str, verifier: &str, redirect_uri: &str) -> Result<Claims, String> {
-        self.exchanged(code, verifier, redirect_uri)
+        Waits::among(&self.waiting)
+            .and_then(|_place| self.exchanged(code, verifier, redirect_uri))
             .map_err(|why| logged("a sign-in's code was not exchanged", why))
     }
 }
@@ -677,16 +764,16 @@ fn published(at: &Endpoints) -> Result<Read<Keys>, Why> {
     Ok(Read::new(keys, &answer))
 }
 
-/// The key `kid` names among `keys`; where it names none, the only one.
-fn found(keys: &[(Option<String>, Key)], kid: Option<&str>) -> Option<Key> {
-    match (kid, keys) {
-        (None, [(_, only)]) => Some(only.clone()),
-        (None, _) => None,
-        (Some(_), _) => keys
-            .iter()
-            .find(|(name, _)| name.as_deref() == kid)
-            .map(|(_, key)| key.clone()),
-    }
+/// The key a token's head names among `keys`: of two of one name, the one of
+/// the kind it says (RFC 7517 §4.5). Where it names none, the only one.
+fn found(keys: &[(Option<String>, Key)], head: &Head) -> Option<Key> {
+    let is_named = |name: &Option<String>| match head.kid {
+        Some(_) => *name == head.kid,
+        None => keys.len() == 1,
+    };
+    let mut named = keys.iter().filter(|(name, _)| is_named(name));
+    let of_its_kind = named.clone().find(|(_, key)| key.is_for(&head.alg));
+    of_its_kind.or(named.next()).map(|(_, key)| key.clone())
 }
 
 /// Why a code was not exchanged: an error the protocol names, or its status.
@@ -707,7 +794,7 @@ fn got(client: &Client, at: &str, what: &'static str) -> Result<Answer, Why> {
     let request = Request::get(at).header("accept", "application/json");
     let answer = client
         .send(&request)
-        .map_err(|why| Why::Unreached(what, kind(&why)))?;
+        .map_err(|why| Why::unread(what, &why))?;
     match answer.status() {
         200 => Ok(answer),
         status => Err(Why::Answered(what, status)),
@@ -725,6 +812,14 @@ fn unwritten(text: &str) -> Option<Vec<u8>> {
     base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(text)
         .ok()
+}
+
+/// Whether `url` is written as an address is (RFC 3986 §2), and names no part
+/// of what is there (RFC 6749 §3.1): a browser is sent to one of these, in a
+/// header.
+fn is_an_address(url: &str) -> bool {
+    url.bytes()
+        .all(|byte| byte.is_ascii_graphic() && !b"\"<>\\^`{|}#".contains(&byte))
 }
 
 /// The origin of an address, which a grant is of.
@@ -764,5 +859,16 @@ impl Oidc {
         endpoints.failed.iter_mut().for_each(|f| earlier(&mut f.0));
         keys.read.iter_mut().for_each(|r| earlier(&mut r.at));
         keys.failed.iter_mut().for_each(|f| earlier(&mut f.0));
+    }
+
+    /// Nothing kept, as in a process that has just started.
+    pub(crate) fn forget(&self) {
+        *self.endpoints.lock().expect("endpoints") = Kept::default();
+        *self.keys.lock().expect("keys") = Kept::default();
+        *self.known.write().expect("known") = Known {
+            authorization: self.settings.issuer.clone(),
+            makes_accounts: false,
+            names_itself: false,
+        };
     }
 }
