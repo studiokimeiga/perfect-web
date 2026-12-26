@@ -136,7 +136,8 @@ curl -sk --resolve "other.example:443:$ADDRESS" --cert front.pem --key front.key
 ok "another name: no answer"
 curl -sk --resolve "$DOMAIN:443:$ADDRESS" -H 'Host: other.example' "https://$DOMAIN/" \
   -o /dev/null -w '%{http_code}' > anyone || true
-is "another name, once it is let in by its own" 000 "$(cat anyone)"
+# Misdirected (RFC 9110 §15.5.20): nginx's own answer, and not the program's.
+is "another name, once it is let in by its own" 421 "$(cat anyone)"
 # Another machine, as far as its firewall can tell: what a machine asks of
 # itself, no firewall stops.
 sudo ip netns add other
