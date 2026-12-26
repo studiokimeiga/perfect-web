@@ -474,41 +474,76 @@ fn the_command_that_signs_a_guest_in_may_cancel_their_run() {
     });
 }
 
-/// **A guest who signs in while their payment is being settled waits for
-/// it**, on PostgreSQL, where commands run beside each other: the settlement
-/// holds the payment, so the order that moves to their account is the one it
-/// settled.
+/// **A run still to run stays over one that failed for good**, whoever
+/// scheduled which, and whichever was the later: at least one is run, as
+/// where a command is scheduled again.
 #[test]
-fn a_guest_who_signs_in_while_their_payment_is_settled_moves_the_order_settled() {
+fn a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one() {
+    on_both("", "guests_failed_run", |s| {
+        let fails = |user: &str| {
+            let runs = s.server.runs().all_runs().asserted("the runs");
+            let run = runs.iter().find(|r| r.user == user).expect("the run");
+            let failed = Some("it failed for good");
+            (s.server.runs().retry(run.id, 5, run.due_ms, failed)).asserted("failed");
+        };
+        let account = s.signs_in("first-visit");
+        let user = s.user(&account);
+        s.presses(&account, "later", &[serde_json::json!(50)]);
+        s.presses("second-visit", "later", &[serde_json::json!(40)]);
+        fails(&s.user("second-visit"));
+        let account = s.signs_in("second-visit");
+        assert_eq!(s.runs(), [(user.clone(), 50)], "the guest's had failed");
+        fails(&user);
+        s.presses("third-visit", "later", &[serde_json::json!(20)]);
+        s.signs_in("third-visit");
+        assert_eq!(s.runs(), [(user, 20)], "the account's had failed");
+        assert!(s.stands(&account).contains("NO_ORDER"));
+    });
+}
+
+/// **A guest who signs in at one host while another settles their payment
+/// waits for it**, past what one attempt waits for a lock: the settlement
+/// holds the payment, the sign-in asks for it before it writes anything, and
+/// the order that moves to their account is the one it settled.
+#[test]
+fn a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled() {
     let Some(url) = super::tables_pg::database() else {
         return;
     };
     let schema = super::tables_pg::Schema::new(&url, "guests_beside");
     let (_dir, out) = built("");
     let s = Served::on(super::tables_pg::serve(&out, &schema));
+    let other = Served::on(super::tables_pg::serve(&out, &schema));
     paying_at(&s.server, |_| {
         let begun = s.places("came-with");
         let (settling, held) = std::sync::mpsc::channel();
         let (moving, moved) = std::sync::mpsc::channel::<()>();
+        let waited = Arc::new(Mutex::new(None));
+        let waits = waited.clone();
         *s.server.after_command_authority.lock().expect("hook") = Some(Box::new(move |_, _, _| {
             settling.send(()).expect("the test waits");
-            // The sign-in is on its way by then, or waits already.
-            let _ = moved.recv_timeout(std::time::Duration::from_secs(1));
+            // Past the five seconds a lock is waited for, and the one after
+            // which the database looks for a deadlock: had the sign-in the
+            // order by then, the settlement would be refused for it.
+            let signed_in = moved.recv_timeout(std::time::Duration::from_millis(6500));
+            *waits.lock().expect("waits") = Some(signed_in);
         }));
         let account = std::thread::scope(|scope| {
             let paid = scope.spawn(|| pay(&begun, "4242424242424242"));
             held.recv().expect("the settlement began");
-            let account = s.signs_in("came-with");
-            drop(moving);
+            let account = other.signs_in("came-with");
+            let _ = moving.send(());
             assert!(paid.join().expect("paid").contains("Paid."));
             account
         });
-        let stands = s.stands(&account);
-        assert!(stands.contains("PAID 1 A_GUEST"), "{stands}");
-        assert!(
-            !s.stands("came-with").contains("PAID"),
-            "left with the guest"
+        let waited = waited.lock().expect("waited").take();
+        assert_eq!(
+            waited,
+            Some(Err(std::sync::mpsc::RecvTimeoutError::Timeout)),
+            "signed in beside the settlement"
         );
+        let stands = other.stands(&account);
+        assert!(stands.contains("PAID 1 A_GUEST"), "{stands}");
         assert_eq!(s.heard().len(), 1);
     });
 }

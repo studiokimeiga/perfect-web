@@ -33,7 +33,10 @@ not moved, because the program holds neither:
 3. **A payment is settled as whose it is now.** The command that answers it is
    held to that in its own transaction, before it runs: on PostgreSQL the
    payment's row is locked, and in memory one command runs at a time. Where the
-   guest signs in between, it is asked again and settled as the account.
+   guest signs in between, it is asked again and settled as the account. A
+   sign-in holds the guest's payments before it writes anything, in the order a
+   settlement does, so that neither waits for what the other holds. One that
+   waited too long for them is a conflict, and is run again as one.
 4. **An outcome heard again is the same outcome, whoever it is of by now.** A
    payment's receipt is of the payment and what became of it, and no longer of
    the user it was settled as. Paid as a guest and heard again after the
@@ -42,10 +45,14 @@ not moved, because the program holds neither:
    settlement's outcome in memory as it does a press's (ADR-0121), its failure
    too: a payment that met one conflict in the database was answered as failed,
    each time the provider said it again, until the host was started again. A
-   settlement is held once by its receipt alone, as a run is.
+   settlement is held once by its receipt alone, as a run is: for the day a
+   receipt is kept, and only where the command committed. One that answers a
+   declared error runs again each time the provider says it.
 5. **Of two runs that would be one, the later scheduled stays.** A guest and
    their account may each have the same command pending with the same arguments.
-   To schedule one again replaces it (ADR-0334), and this is no different.
+   To schedule one again replaces it (ADR-0334), and this is no different. One
+   still to run stays over one that failed for good, whichever was the later:
+   a sign-in never leaves none to run.
 6. **A payment is canceled by whose it is**: the account once it has signed in,
    and the sign-in's command itself, for the guest whose rows it holds.
 
@@ -73,10 +80,26 @@ not moved, because the program holds neither:
 - A payment's row is kept for as long as its database: the payment's name at the
   provider, and its owner's id.
 
+- **Hosts of an earlier build are replaced at once, not run beside this one.**
+  One that signs a guest in leaves their payments and runs the guest's, and a
+  host of this build then settles as the guest. The deployment there is runs one
+  host, and stops it before the next starts (ADR-0447).
+- **An outcome that an earlier build settled, heard again by this one within a
+  day**, is refused as another request, as its receipt named the user. It is
+  settled already; the provider is answered so once the receipt is gone.
+- A sign-in's command that fails, or that conflicts each time it is tried, leaves
+  the guest's payments and runs with the guest, as it does their rows. So does a
+  command of the guest's own that commits after the sign-in.
+- Two hearings of one outcome at once may both run the command. One commits.
+  What it does outside its transaction may be done twice.
+- No test signs a guest in between a run's last check and its removal. Both
+  compare the run's user, and a run that is another's by then commits nothing.
+
 ## Acceptance
 
-- `tests/guests_work.rs`: ten witnesses, nine of them on memory and on PostgreSQL,
-  one on PostgreSQL alone, where commands run beside each other.
-- `scripts/guests_work_mutations.py`: 26 planted faults, each killed. It refuses to
+- `tests/guests_work.rs`: eleven witnesses, ten of them on memory and on PostgreSQL.
+  One is of two hosts on one PostgreSQL database, a sign-in at one while the other
+  settles.
+- `scripts/guests_work_mutations.py`: 30 planted faults, each killed. It refuses to
   run without a database.
 - `just e14-guests-work` makes `docs/evidence/E14/guests-work.txt`.

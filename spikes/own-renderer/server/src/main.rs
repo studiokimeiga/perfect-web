@@ -3728,7 +3728,18 @@ impl Server {
             if let Some(actor) = &actor {
                 staging.authorize(actor)?;
             }
-            self.still_payers(&mut *staging, session)?;
+            // Whose payments it is for, held first (ADR-0453): the one it
+            // settles, or those of the guest it signs in.
+            let held = self.still_payers(&mut *staging, session).and_then(|()| {
+                match principals.transition_previous(session, component_id) {
+                    Some(guest) => staging.hold_payments(&guest),
+                    None => Ok(()),
+                }
+            });
+            if let Err(why) = held {
+                data::note_conflicted(component_id, staging.conflicted());
+                return Err(why);
+            }
             // A test's: the command's transaction begun, as its reader's
             // session fenced it, and nothing of it read or written yet.
             #[cfg(test)]

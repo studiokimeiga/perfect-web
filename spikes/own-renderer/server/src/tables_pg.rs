@@ -959,15 +959,21 @@ impl Staged for PgStaging<'_> {
         Some(self.command().and_then(|command| {
             command
                 .hold_payer(payment)
-                .map_err(|e| format!("whose the payment is was not held: {e:?}"))
+                .map_err(|_| "whose the payment is was not held".to_string())
         }))
+    }
+
+    fn hold_payments(&mut self, user: &str) -> Result<(), String> {
+        self.command()?
+            .hold_payments(user)
+            .map_err(|_| "the guest's payments were not held".to_string())
     }
 
     fn payers(&mut self) -> Option<Result<data::Payers, String>> {
         Some(self.command().map(|command| {
             let payers = command.payers();
             Arc::new(move |payment: &str| {
-                payers(payment).map_err(|e| format!("whose the payment is was not read: {e:?}"))
+                payers(payment).map_err(|_| "whose the payment is was not read".to_string())
             }) as data::Payers
         }))
     }

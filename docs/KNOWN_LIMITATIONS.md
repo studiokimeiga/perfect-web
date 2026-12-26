@@ -5,6 +5,12 @@
 - **It stays the guest's where the program declares no command `invoked_by
   Identity`**, as their rows do. The hand-written store has none.
 - **A file a guest chose and has not sent** is not carried to their account.
+- **A payment that the platform did not keep**, begun before this or by a command
+  that did not commit, stays the one's who began it.
+- **A sign-in's command that fails** leaves them the guest's for good, with their
+  rows.
+- **Not beside hosts of an earlier build**: they are stopped before this one
+  starts, as `pleris-switch` does.
 
 ## A production deployment, 2026-12-25 (ADR-0396)
 

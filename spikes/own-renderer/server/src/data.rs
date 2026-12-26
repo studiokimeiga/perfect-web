@@ -557,6 +557,13 @@ pub(crate) trait Staged {
         None
     }
 
+    /// **`user`'s payments held for this command** until it ends: the
+    /// guest's, for the one that signs them in, before it writes anything.
+    /// Nothing to hold where the host's commands run one at a time.
+    fn hold_payments(&mut self, _user: &str) -> Result<(), String> {
+        Ok(())
+    }
+
     /// **Whose a payment is, as the command's transaction reads it**, for
     /// the operation that cancels one. None where the host's materializer
     /// keeps that.

@@ -685,12 +685,14 @@ impl Materializer {
     /// **What `guest` set going is `user`'s from now on** (ADR-0453), in a
     /// command's transaction: their payments, and their runs, each under its
     /// key as `user`'s. Of two runs that would be one, the later scheduled
-    /// stays, as scheduling one again replaces it.
+    /// stays, as scheduling one again replaces it; and one still to run stays
+    /// over one that failed for good.
     pub fn follow(tx: &rusqlite::Transaction<'_>, guest: &str, user: &str) -> Result<(), String> {
         for moved in [
             "DELETE FROM schedules WHERE id IN (
                  SELECT o.id FROM schedules o JOIN schedules n
-                     ON o.command = n.command AND o.args = n.args AND o.id < n.id
+                     ON o.command = n.command AND o.args = n.args
+                     AND (o.failed IS NULL, o.id) < (n.failed IS NULL, n.id)
                  WHERE (o.user_id = ?1 AND n.user_id = ?2) OR (o.user_id = ?2 AND n.user_id = ?1))",
             "UPDATE schedules SET user_id = ?2, key = ?2 || substr(key, length(?1) + 1)
                  WHERE user_id = ?1",
