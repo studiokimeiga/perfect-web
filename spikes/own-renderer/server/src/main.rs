@@ -1233,6 +1233,8 @@ struct Server {
     /// in every host; a test lengthens it to show that a push, not a slice,
     /// delivers its frames).
     wake_at_least: std::time::Duration,
+    /// How long after a stream's last write an empty line follows it.
+    followed_after: std::time::Duration,
     /// **How long a held subscription waits when nothing happens** (the
     /// longer-holds ADR): a stream's and a long poll's, where its page has
     /// not asked to be held long, and how long where it has (`hold=long`).
@@ -2512,6 +2514,7 @@ impl Server {
             open: Arc::default(),
             idle: Mutex::new(BTreeMap::new()),
             wake_at_least: WAKE_AT_LEAST,
+            followed_after: FOLLOWED_AFTER,
             stream_hold: STREAM_HOLD,
             poll_hold: POLL_HOLD,
             long_hold: HOLD,
@@ -13547,7 +13550,7 @@ fn stream_held(
             }
             ended(format_args!("wrote through {cursor}, {} bytes", line.len()));
             written = cursor;
-            follow = Some(std::time::Instant::now() + FOLLOWED_AFTER);
+            follow = Some(std::time::Instant::now() + server.followed_after);
             // Forgotten only when the page says it has them, which is its
             // next request: a long hold ends before what it wrote would make
             // the queue overflow, and the page be told to reload.
@@ -13573,12 +13576,11 @@ fn stream_held(
 /// quiet connection.
 const HOLD: std::time::Duration = std::time::Duration::from_secs(25);
 
-/// **How long after a stream's last write a line of nothing follows it**
-/// (ADR-0402, amended 2026-12-26). WebKit on Linux may keep a chunk from its
-/// page until the next one comes, where the two before it came some 10 ms
-/// apart: a page showed the answer before its last for as long as its stream
-/// was held. A page skips an empty line. Long enough that a burst has one, and
-/// that what WebKit does with two close together is not done with it.
+/// **How long after a stream's last write an empty line follows it**
+/// (ADR-0402, amended 2026-12-26). WebKit on Linux was seen to keep a chunk
+/// from its page until the next came, in a page that had been read again: it
+/// showed the answer before its last meanwhile. A page skips an empty line.
+/// Long enough that a burst has one.
 const FOLLOWED_AFTER: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// **How often a subscription held long looks at its table when nothing wakes
