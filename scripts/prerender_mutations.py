@@ -164,7 +164,7 @@ MUTANTS = [
      '    match (method, route) {\n'
      '        // **A command the compiler built, by its component id**: what a\n',
      '    if method == "GET"\n'
-     '        && let Some(document) = prerendered\n'
+     '        && let Some(document) = &prerendered\n'
      '    {\n'
      '        respond_prerendered(&mut stream, &headers, document);\n'
      '        return;\n'
