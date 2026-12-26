@@ -17,7 +17,7 @@ import { PAGE_STYLE_HASH, SPEED, STYLE_HASH, build, checked, compiler, measured,
 import { edited } from "./client/edit.mjs";
 import { escapeHtml, highlightPw, paint } from "./client/highlight.mjs";
 import { HERO, museum, winAndLoss } from "./home.mjs";
-import { PAGE_POLICY, lessonsOf, newLines, pageFrame } from "./learn.mjs";
+import { PAGE_POLICY, learnLink, lessonsOf, newLines, pageFrame } from "./learn.mjs";
 import { inline, renderMarkdown } from "./markdown.mjs";
 
 /** The head-to-head's record, as the site reads it. The tests of what the
@@ -126,6 +126,22 @@ test("an edit is made where its lines are, once, and refused where they are twic
   assert.equal(edited("a\nb\nc\nb", " a\n-b\n+B\n c"), "a\nB\nc\nb");
   assert.throws(() => edited("a\nb\nc\nb", "-b"), /in the program 2 times/);
   assert.throws(() => edited("a\nb", "-d"), /in the program 0 times/);
+});
+
+test("a link to the lessons lands on the lesson, or on its heading, and to none stops the build", () => {
+  const md = "# Learn\n\n## A page\n\n### Break it\n\n```pw\nmodule A\n```\n\n## The next\n\n```pw\n### module B\n```\n\n```text\n```\n";
+  assert.equal(learnLink(md), "/learn/");
+  assert.equal(learnLink(md, "the-next"), "/learn/the-next");
+  assert.equal(learnLink(md, "break-it"), "/learn/a-page#break-it");
+  assert.throws(() => learnLink(md, "module-b"), /has no heading #module-b/);
+  // What is read of each: a line in a fence is no heading, and a fence may be empty.
+  assert.deepEqual(
+    lessonsOf(md).lessons.map((l) => [l.slug, l.blocks]),
+    [
+      ["a-page", [{ info: "pw", text: "module A" }]],
+      ["the-next", [{ info: "pw", text: "### module B" }, { info: "text", text: "" }]],
+    ],
+  );
 });
 
 test("a lesson's new lines are those the earlier program most like it does not have", () => {

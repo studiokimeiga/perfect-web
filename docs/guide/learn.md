@@ -570,9 +570,9 @@ error: [PW5048] this control sends `add`, which `requires SignedIn`, and is show
 The rule lives in two places in most apps, the server and the page, and one
 day they stop agreeing. Here a form whose command requires `SignedIn` does
 not compile where the page does not ask it, unless it says that the press may
-be refused. That holds for a predicate the server answers. One you write a
-body for cannot be asked by a page yet, so its form is not checked
-([what Pleris does not do yet](why.md#what-it-does-not-do-yet)).
+be refused. A page cannot ask every predicate yet: not one with parameters,
+nor one you write a body for. A form whose command requires one of those is
+not checked ([what Pleris does not do yet](why.md#what-it-does-not-do-yet)).
 
 It does not work the other way round. `requires` is the guard, and hiding a
 form is not one: a command that says `requires Anyone` lets anyone in,

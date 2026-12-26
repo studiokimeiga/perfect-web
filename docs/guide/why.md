@@ -301,9 +301,10 @@ Pleris is a research project, and these are true today (2026-12-25):
   declared too.
 - **A page can ask only the server's predicates.** A predicate you give a
   body, in Pleris, can be required by a command or a query (ADR-0395), and a
-  page cannot ask it yet (PW6925). One without a body, such as `SignedIn`, is
-  answered by the server, and the development server knows that one and three
-  of the reference apps' by name (ADR-0302).
+  page cannot ask it yet (PW6925), nor one with parameters (PW0629). One
+  without a body, such as `SignedIn`, is answered by the server, and the
+  development server knows that one and three of the reference apps' by name
+  (ADR-0302).
 - **Whose a value is, is not followed through a table.** A command can copy
   one reader's row into a table that everybody reads, and the compiler does
   not object: each table says for itself whose its rows are (ADR-0129).

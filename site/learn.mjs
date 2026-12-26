@@ -62,7 +62,7 @@ export function lessonsOf(md) {
 
 /** The fenced blocks of `source`: each one's info string, and its text. */
 function blocksOf(source) {
-  return [...source.matchAll(/^```(.*)\n([\s\S]*?)\n```.*$/gm)].map(([, info, text]) => ({ info, text }));
+  return [...source.matchAll(/^```(.*)\n([\s\S]*?)^```.*$/gm)].map(([, info, text]) => ({ info, text: text.replace(/\n$/, "") }));
 }
 
 /** The lines of `program` that are in neither order nor place in the earlier
@@ -292,7 +292,7 @@ export function learnLink(md, hash) {
   const { lessons } = lessonsOf(md);
   const whole = lessons.find((l) => l.slug === hash);
   if (whole) return pathOf(whole);
-  const holds = lessons.find((l) => l.lines.some((line) => line.startsWith("## ") && slugOf(line.slice(3)) === hash));
+  const holds = lessons.find((l) => l.source.split("\n").some((line) => line.startsWith("## ") && slugOf(line.slice(3)) === hash));
   if (!holds) throw new Error(`docs/guide/learn.md has no heading #${hash}`);
   return `${pathOf(holds)}#${hash}`;
 }
