@@ -201,6 +201,11 @@ fn the_readers_account_is_the_readers() {
             "match account_of(current_user()) {\n        Some(account) => Some(account.id),\n        \
              None => None,\n    }",
         ),
+        (
+            "Option<String>",
+            "match account_of(current_user()) {\n        Some(account) => Some(account.handle),\n        \
+             None => None,\n    }",
+        ),
     ] {
         assert_eq!(
             codes_of(&program(answer, body, "shared")),

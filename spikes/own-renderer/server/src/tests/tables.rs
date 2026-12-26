@@ -714,12 +714,12 @@ fn a_guarded_command_writes_its_tables_once_its_predicate_holds() {
 }
 
 /// A table of what each command was answered of its reader's account, by
-/// the row's id: the account's id and name, or none.
+/// the row's id: the account's id, name and handle, or none.
 const SEENS: &str = "module Seens
 
 import capability.{ UserId }
 
-type Seen = Seen { id: String, who: Option<UserId>, name: String }
+type Seen = Seen { id: String, who: Option<UserId>, name: String, handle: String }
 
 table Seens
     row Seen
@@ -754,8 +754,8 @@ opaque type InteractionId = String
 
 fn seen(id: String, account: Option<Account>) -> Seen !{} {
     match account {
-        Some(account) => Seen { id: id, who: Some(account.id), name: account.name },
-        None => Seen { id: id, who: None, name: \"\" },
+        Some(account) => Seen { id: id, who: Some(account.id), name: account.name, handle: account.handle },
+        None => Seen { id: id, who: None, name: \"\", handle: \"\" },
     }
 }
 
@@ -813,7 +813,8 @@ fn built_behalf() -> (tempfile::TempDir, std::path::PathBuf) {
     )
 }
 
-/// A `Seen` row as `Who` answers it: the account's id and name, or none.
+/// A `Seen` row as `Who` answers it: the account's id, name and handle, which
+/// a test's sign-in makes of the id, or none.
 fn seen(id: &str, account: Option<(&str, &str)>) -> Val {
     Val::Option(Some(Box::new(Val::Record(vec![
         ("id".into(), text(id)),
@@ -822,6 +823,10 @@ fn seen(id: &str, account: Option<(&str, &str)>) -> Val {
             Val::Option(account.map(|(who, _)| Box::new(text(who)))),
         ),
         ("name".into(), text(account.map_or("", |(_, name)| name))),
+        (
+            "handle".into(),
+            text(&account.map_or(String::new(), |(who, _)| format!("@{who}"))),
+        ),
     ]))))
 }
 
@@ -912,7 +917,7 @@ fn a_run_on_a_readers_behalf_is_answered_their_account_and_never_their_session()
             seen("a-later", ada),
             seen("a-paid", ada)
         ],
-        "Ada's account, id and name, however her command runs"
+        "Ada's account, id, name and handle, however her command runs"
     );
     let out_session = "s-SECRET-signed-out-0123456789";
     let rows = answered_three_ways(&s, out_session, "o");

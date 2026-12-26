@@ -790,13 +790,13 @@ struct PrincipalsInner {
     lifetimes: RwLock<SessionLifetimes>,
     /// **The platform's record of accounts** (track `data-path`, the
     /// integrator's ruling 2 of 2026-11-02): each user a sign-in here signed
-    /// in to an account, by their id, and the name their provider last gave
+    /// in to an account, by their id, as their provider last vouched for
     /// them. Kept past a sign-out: the account is still theirs. No guest is
     /// in it (no sign-in opens one), and no session the platform opens on a
     /// reader's behalf ([`Principals::on_behalf`] signs no one in). What
     /// `context.account_of` answers a command the platform runs on a
-    /// reader's behalf ([`Principals::account_name`]).
-    account_names: RwLock<HashMap<String, String>>,
+    /// reader's behalf ([`Principals::account`]).
+    accounts_known: RwLock<HashMap<String, Principal>>,
 }
 
 /// **A session's principal as this host holds it**, and when it was opened
@@ -1261,12 +1261,12 @@ impl Principals {
     }
 
     /// **The account `user` signed in to, as the platform records it**
-    /// (track `data-path`): the name their provider last gave them; none
-    /// where no sign-in here signed them in to one, a guest's id and a
-    /// signed-out reader's among them.
-    pub(crate) fn account_name(&self, user: &str) -> Option<String> {
+    /// (track `data-path`): the name and the handle their provider last gave
+    /// them; none where no sign-in here signed them in to one, a guest's id
+    /// and a signed-out reader's among them.
+    pub(crate) fn account(&self, user: &str) -> Option<Principal> {
         self.0
-            .account_names
+            .accounts_known
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .get(user)
@@ -1277,10 +1277,10 @@ impl Principals {
     /// just vouched for it.
     fn record_account(&self, principal: &Principal) {
         self.0
-            .account_names
+            .accounts_known
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(principal.user.clone(), principal.name.clone());
+            .insert(principal.user.clone(), principal.clone());
     }
 
     fn open(&self, session: &str, principal: Principal) {

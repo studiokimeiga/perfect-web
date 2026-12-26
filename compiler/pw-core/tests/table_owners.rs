@@ -1313,6 +1313,94 @@ fn pw6920_a_table_a_command_the_clock_runs_for_a_reader_writes_says_who_may_writ
     assert!(!got.iter().any(|(c, _)| c == "PW6920"), "{got:#?}");
 }
 
+/// **A command that answers a payment writes for the reader who began it**
+/// (ADR-0451): the table it writes says who may write its rows where a
+/// reader's command begins one, itself, through a function it calls, or
+/// through a command the clock runs for it.
+#[test]
+fn pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write() {
+    const RECEIPTS: &str = "module Receipts\n\ntype Receipt = Receipt { id: String, payment: String }\n\ntable Receipts\n    row     Receipt\n    key     id\n";
+    const APP: &str = r#"module receipts.app
+
+import clock.{ minutes }
+import payments.{ begin, Settled }
+import Receipts.{ Receipt }
+import Receipts
+
+opaque type InteractionId = String
+
+fn asked(order: String) -> Bool !{ payments.begin } {
+    match begin(order, 500) { Ok(_) => true, Err(_) => false }
+}
+
+command pay(order: String) -> Bool
+    requires      Anyone
+    idempotent_by InteractionId
+    transaction   serializable
+{
+    BEGINS
+}
+
+command pay_later(order: String) -> Bool
+    invoked_by    Clock
+    idempotent_by InteractionId
+    transaction   serializable
+{
+    asked(order)
+}
+
+command paid(outcome: Settled) -> ()
+    invoked_by    Payments
+    idempotent_by InteractionId
+    transaction   serializable
+{
+    Receipts.put(Receipt { id: outcome.order, payment: outcome.payment })
+}
+"#;
+    let told = |begins: &str, written: &str| -> Vec<String> {
+        let data = "module ReceiptData\n\nimport Receipts\n\nsource ReceiptData\n    holds        Receipts\n    transactions serializable\n    reads        strong\n    changes      none\n    sets         one_call\n";
+        diagnostics(&[
+            ("Receipts.pw", &format!("{RECEIPTS}{written}")),
+            ("ReceiptData.pw", data),
+            ("app.pw", &APP.replace("BEGINS", begins)),
+        ])
+        .into_iter()
+        .flat_map(|d| {
+            let related = d.related.into_iter().map(|r| r.label);
+            std::iter::once(format!("{} {}", d.code, d.message)).chain(related)
+        })
+        .collect()
+    };
+    let begun = "`pay` begins a payment, whose outcome `paid` answers and writes it";
+    for (begins, how) in [
+        (
+            "match begin(order, 500) { Ok(_) => true, Err(_) => false }",
+            begun,
+        ),
+        ("asked(order)", begun),
+        (
+            "schedule pay_later(order) after minutes(1)\n    true",
+            "`pay` schedules `pay_later`, which writes it",
+        ),
+    ] {
+        let got = told(begins, "");
+        assert_eq!(
+            got.iter().filter(|m| m.starts_with("PW")).count(),
+            1,
+            "{begins}: {got:#?}"
+        );
+        assert!(
+            got[0].starts_with("PW6920 `Receipts` is written by") && got[1].starts_with(how),
+            "{begins}: {got:#?}"
+        );
+        let said = told(begins, "    written by anyone\n");
+        assert!(said.is_empty(), "{begins}: {said:#?}");
+    }
+    // Where no reader's command begins one, its outcome is no reader's.
+    let got = told("order == \"\"", "");
+    assert!(got.is_empty(), "{got:#?}");
+}
+
 #[test]
 fn pw6920_an_owned_table_is_not_written_by_anyone_too() {
     assert_refused(
