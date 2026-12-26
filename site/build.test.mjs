@@ -282,19 +282,32 @@ test("a program that is changed is drawn as it then is: its first values, and wh
   }
 });
 
-test("a function that would not end, or would fill the memory, draws no page, and the next one is drawn", async () => {
+test("a function that takes more than its server would allow draws no page, and the next one is drawn", async () => {
   const check = await compiler();
   const home = (fn) => ["page Home", `${fn}\n\npage Home`];
-  for (const [fn, by] of [
-    ["fn on(n: Int) -> Int {\n    on(n + 1) + 1\n}", "{on(String.length(draft))}"],
-    ["fn on(n: Int) -> Int {\n    if n < 2 { n } else { on(n - 1) + on(n - 2) }\n}", "{on(String.length(draft) + 90)}"],
-    ["fn on(s: String, n: Int) -> String {\n    if n == 0 { s } else { on(String.join([s, s], \"-\"), n - 1) }\n}", "{on(draft, 60)}"],
-  ]) {
-    const said = changed(check, "something-that-changes", [home(fn), [COUNT, by]], {});
+  const uses = (name) => ["module Notes", `module Notes\n\nimport ${name}`];
+  const fib = home("fn fib(n: Int) -> Int {\n    if n < 2 { n } else { fib(n - 1) + fib(n - 2) }\n}");
+  const sum = (n) => [COUNT, `{List.fold(List.range(String.length(draft), ${n}), 0, (a, x) => a + x)}`];
+  const grow = home('fn grow(s: String, n: Int) -> String {\n    if n == 0 { s } else { grow(String.join([s, s], ""), n - 1) }\n}');
+  const cases = [
+    // Fuel: the larger of each ends too, in a second or so, where nothing
+    // counts what it does, so that this fails and does not hang.
+    [[fib, [COUNT, "{fib(String.length(draft) + 15)}"]], "<p>610 of 80"],
+    [[fib, [COUNT, "{fib(String.length(draft) + 34)}"]]],
+    [[uses("List"), sum(1000)], "<p>499500 of 80"],
+    [[uses("List"), sum(1000000)]],
+    // Memory, which twenty-three doublings fill in few steps.
+    [[grow, [COUNT, '{String.length(grow("a", String.length(draft) + 12))}']], "<p>4096 of 80"],
+    [[grow, [COUNT, '{String.length(grow("a", String.length(draft) + 23))}']]],
+    [[home("fn on(n: Int) -> Int {\n    on(n + 1) + 1\n}"), [COUNT, "{on(String.length(draft))}"]]],
+  ];
+  for (const [edits, drawn] of cases) {
+    const said = changed(check, "something-that-changes", edits, {});
+    const by = edits.at(-1)[1];
     assert.equal(said.ok, true);
-    assert.equal(said.page, undefined, by);
     assert.equal(said.needs, undefined, by);
-    assert.ok(changed(check, "something-that-changes", [], {}).page);
+    if (drawn) assert.ok(said.page?.html.replace(/[ \n]+/g, " ").includes(drawn), `${by}\n${said.page?.html}`);
+    else assert.equal(said.page, undefined, by);
   }
 });
 
@@ -310,6 +323,18 @@ test("a query's answer is of the query as the lesson has it: changed, its page n
     stays(["{ text: String }", "{ text: Int }"]),
     stays(["type Note", "opaque type Short = String\n    where String.length(value) <= 5\n\ntype Note"], ["{ text: String }", "{ text: Short }"], ["module Notes", "module Notes\n\nimport String"]),
     ["something-that-stays", [], {}, "notes"],
+    // A query the page asks and shows nothing of: a server asks it too, and
+    // sends no page where it fails, as this one does by dividing by nothing.
+    [
+      "something-that-stays",
+      [
+        ["module Notes", "module Notes\n\nimport List"],
+        ["page Home", "query Few() -> Int {\n    10 / List.length(List.take(Notes.all(), 0))\n}\n\npage Home"],
+        ["let notes = query AllNotes()", "let notes = query AllNotes()\n    let few = query Few()"],
+      ],
+      { notes: ROWS },
+      "few",
+    ],
     ["who-may-add", [], { notes: ROWS }, "SignedIn"],
   ];
   for (const [slug, edits, given, needs] of cases) {

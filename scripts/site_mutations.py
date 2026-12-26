@@ -50,7 +50,7 @@ ADDED = "a lesson's new lines are those the earlier program most like it does no
 MUSEUM = "the home page says of the museum's bugs what the record says: each shown in one framework, and none in Pleris"
 DRAWN = "a drawn page loads nothing but its one style: no address a program names is asked"
 WORKED = "a program that is changed is drawn as it then is: its first values, and what its page works out of them"
-STOPPED = "a function that would not end, or would fill the memory, draws no page, and the next one is drawn"
+STOPPED = "a function that takes more than its server would allow draws no page, and the next one is drawn"
 CAPTION = "a drawn page's caption says what that page was given, and nothing it was not"
 NAMED = {STANDING, TABLES, EVERY, CHECKED, WIN, EDIT, REFUSED, PAINTED, ADDED, MUSEUM, DRAWN, WORKED, STOPPED, CAPTION}
 
@@ -138,6 +138,12 @@ MUTANTS = [
         '      const [at, length] = put(own, own.pw_alloc, \'"0"\');\n      return (BigInt(at) << 32n) | BigInt(length);\n',
     ),
     (
+        "a text loses the mark it begins with",
+        COMPILER,
+        'new TextDecoder("utf-8", { ignoreBOM: true })',
+        "new TextDecoder()",
+    ),
+    (
         "a function is given its values in another order",
         COMPILER,
         "...args.flatMap(",
@@ -198,6 +204,7 @@ WITNESSES = {
     "the compiler is given its program without its last character": REFUSED,
     "what a page works out is the lesson's, whatever its reader writes": WORKED,
     "a function that stops part way answers something": STOPPED,
+    "a text loses the mark it begins with": WORKED,
     "a function is given its values in another order": WORKED,
     "a function is given no number but 0": WORKED,
     "a drawn page does not say what it was given": CAPTION,

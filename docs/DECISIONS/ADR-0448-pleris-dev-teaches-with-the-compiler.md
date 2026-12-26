@@ -51,18 +51,19 @@ from, and an unrelated snippet for each.
    too, so a page's words and the browser's answers have one source.
    A page is drawn from the program as the reader has it: each signal's first
    value, and what the page works out, by running the function the compiler
-   makes of each expression (ADR-0226), as a server does. Only what a server
-   alone has is given: what the page's queries answer, and which predicates
-   hold for its reader. The caption says each one that the page was given, and
-   no other. An answer is the lesson's own query's: it is given while the
-   query's compiled code and contract, what it is asked with and the program's
-   tables are the lesson's own. Where a reader changes any of them, the page
-   is not drawn, and the caption names the answer it needs from a server.
-   A function run here ends. The compiler's module is written again with a
-   count of the calls and turns of a loop it may make and a most that its
-   memory may be, and it stops itself at either (`src/meter.rs`). Its thread
-   is not relied on to stop it, since WebKit runs WebAssembly on in a worker
-   that was terminated.
+   makes of each expression (ADR-0226). Only what a server alone has is
+   given: what the page's queries answer, and which predicates hold for its
+   reader. The caption says each one that the page was given, and no other. An
+   answer is the lesson's own query's: it is given while the query's compiled
+   code and contract, what it is asked with and the program's tables are the
+   lesson's own. A page that asks for any other answer is not drawn, whether
+   or not it shows it, since a server that gets no answer sends no page. The
+   caption names what it needs.
+   A function has what `pw-dev-server` gives one run, 50,000,000 of the
+   engine's fuel and 16 MiB. A browser counts neither, so the compiler's
+   module is written again to count for itself, never less than the engine
+   would, and it stops itself (`src/meter.rs`). Its thread is not relied on to
+   stop it, since WebKit runs WebAssembly on in a worker that was terminated.
 5. **It costs nothing until it is used.** The module is 5.6 MB, 1.6 MB
    compressed. A worker fetches it at the reader's first change to a program.
    Before that, and with no script at all, the page already holds its program,
@@ -118,11 +119,17 @@ from, and an unrelated snippet for each.
   program and asked of no one, a page that cannot be drawn and says so, a
   compiler that did not load and is asked for again, a count worked out of the
   reader's own expression, a page that would never be worked out, a caption
-  that follows the program, what is said of the home page's repair said of no
-  other program, a page that stays where its reader
+  that follows the program and that says, while a program is checked, whose
+  page it is, a slow program that no other but the last waits for, what is
+  said of the home page's repair said of no other program, a page that stays where its reader
   has it, a lesson with no script, and no page wider than a phone;
-- twenty-two mutants (`scripts/site_mutations.py`), each killed by the test it
+- twenty-three mutants (`scripts/site_mutations.py`), each killed by the test it
   names.
+
+`compiler/pw-conformance/tests/page_meter.rs`, with the workspace's tests,
+holds the count to the engine: a function given one unit of fuel fewer than
+the engine takes stops, given its own memory answers alike, and given a page
+less does not.
 
 `just e14-guide` holds the lessons' edits and drives `examples/notes`.
 
@@ -151,8 +158,18 @@ still listed both notes, and a query rewritten to answer nothing still showed
 them. The caption kept saying what the lesson's page was given after an edit
 gave it nothing. A function without end was left to a two-second limit on its
 thread, which WebKit does not stop. And a text that begins with a byte order
-mark lost it. Each is repaired as decision 4 now says, and each has a test
-that failed before.
+mark lost it.
+
+The next reading, of `6a472383`, which repaired those, found two ways more. A
+query that a page asked and showed nothing of could fail on a server, which
+then sends no page, and the page was drawn here. And a function was allowed
+more than the tutorial's server allows it, twenty million calls and turns of a
+loop and 64 MiB, so a page was drawn that the server would not start with. The
+count that replaced it was first of instructions alone, and the test against
+the engine showed what it left out: the bytes of each copy, and the memory a
+module begins with. The reading also found the old caption standing while a
+program was checked, and programs a reader had typed past waiting in a line.
+Each is repaired as decision 4 now says, and has a test.
 
 ## Not claimed
 
@@ -164,7 +181,12 @@ that failed before.
   reasons to expect it, and nothing here measures it.
 - That the drawn page is the app: it is the first page the server would send,
   where its queries answer what the caption says. The queries themselves are
-  not run, so a changed one's page is not drawn.
+  not run, so a page that asks a changed one is not drawn.
+- That every page a server sends is drawn here. A function near a server's
+  limits may be refused here alone. So may one that calls itself more than
+  some thousand times deep, for which a browser's stack is smaller than the
+  server's: by the review's measure 1,696 deep in WebKit and 3,944 in
+  Chromium, where the server ran 10,600.
 - That the drawn page looks as the app would. Its frame takes no style and
   loads no image that the program names, and the caption says so of a page
   that a reader gives either.

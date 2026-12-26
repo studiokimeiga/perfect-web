@@ -161,7 +161,7 @@ test("a page that would never be worked out is given up, and the next change is 
   await field(page).fill(source.replace('draft: String = ""', 'draft: String = "Tea"'));
   await expect(drawn(page).getByRole("paragraph")).toHaveText("3 of 80 characters");
   await expect(caption).toHaveText("The page it makes, as the server first sends it.");
-  // One compiler answered all of it: none was left running, nor stopped.
+  // One compiler answered all of it, so none was stopped and begun again.
   expect(asked.filter((path) => path.endsWith(".wasm"))).toHaveLength(1);
 });
 
@@ -186,10 +186,54 @@ test("a page says what it holds true of, as the program changes", async ({ page 
   );
   await expect(drawn(page).getByRole("listitem")).toHaveText(["Feed the cat"]);
   await expect(caption).toHaveText(`${given}.`);
-  // A style is the page's own, and this frame takes none but the site's.
+  // A style is the page's own, and this frame takes none but the site's. Nor
+  // does it load what a page names.
   await page.goto("/learn/a-page");
-  await edit(page, "<h1>Notes</h1>", '<h1 style="color: red">Notes</h1>');
-  await expect(caption).toHaveText(`${given}. What it styles or loads is left out here.`);
+  for (const by of ['<h1 style="color: red">Notes</h1>', '<h1>Notes</h1><video poster="/a.png"></video>', '<h1>Notes</h1><svg><image href="/a.png" /></svg>']) {
+    await edit(page, "<h1>Notes</h1>", by);
+    await expect(caption, by).toHaveText(`${given}. What it styles or loads is left out here.`);
+    await page.getByRole("button", { name: "Put it back" }).click();
+    await expect(caption).toHaveText(`${given}.`);
+  }
+});
+
+test("while a program is checked, the page beside it is said to be the one before it", async ({ page, context }) => {
+  let answer;
+  const held = new Promise((go) => (answer = go));
+  await context.route("**/client/*.wasm", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto("/learn/something-that-stays");
+  const caption = program(page).locator("figcaption");
+  await edit(page, "Notes.all()", "[]");
+  await expect(caption).toHaveText("The page before your change.");
+  await expect(state(page)).toHaveText("Checking");
+  answer();
+  await expect(caption).toHaveText("The page before your change. The new program compiles, but its page needs notes from a server.");
+});
+
+test("only the program as it is waits for a slow one before it", async ({ page }) => {
+  await page.addInitScript(() => {
+    const post = Worker.prototype.postMessage;
+    window.asked = [];
+    Worker.prototype.postMessage = function (question) {
+      window.asked.push(question.source);
+      // The first answer is a second away, as a slow program's is.
+      if (window.asked.length > 1) return post.call(this, question);
+      setTimeout(() => post.call(this, question), 1000);
+    };
+  });
+  await page.goto("/learn/a-page");
+  const source = await field(page).inputValue();
+  const typed = [1, 2, 3, 4].map((n) => source.replace("<h1>Notes</h1>", `<h1>Notes ${n}</h1>`));
+  for (const program of typed) {
+    await field(page).fill(program);
+    // Longer than the page waits after a key.
+    await page.waitForTimeout(220);
+  }
+  await expect(drawn(page).getByRole("heading")).toHaveText("Notes 4");
+  expect(await page.evaluate(() => window.asked)).toEqual([typed[0], typed[3]]);
 });
 
 test("with no script, a lesson still has its program, its page and what the compiler says", async ({ browser, browserName }) => {

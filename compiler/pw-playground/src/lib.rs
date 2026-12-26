@@ -13,9 +13,13 @@
 //! the program's page works out ([`page`]), since a WebAssembly module
 //! cannot run another.
 
-mod meter;
+pub mod meter;
 mod page;
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use pw_core::build::Build;
 use serde::Serialize;
 
 pub use page::{Call, Kind, Lesson, Page, Run};
@@ -34,8 +38,9 @@ pub struct Answer {
     /// drawn.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<Page>,
-    /// What it needs that only a server has, where that is why it could not:
-    /// a query's answer, by the name the page gives it, or a predicate.
+    /// What it asks for that only a server has, where that is why it could
+    /// not: a query's answer, by the name its page or layout gives it, or a
+    /// predicate.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub needs: Option<String>,
 }
@@ -182,13 +187,29 @@ fn first_page(
     let build = validation.into_build().map_err(|_| None)?;
     let own = match lesson.program == source {
         true => None,
-        false => {
-            let files = with_packages(&file_name(&lesson.program), &lesson.program);
-            let built = pw_core::program::validate_sources(&files).into_build();
-            Some(built.map_err(|_| None)?)
-        }
+        false => Some(own_build(&lesson.program).ok_or(None)?),
     };
-    page::first_page(&build, own.as_ref(), lesson, run)
+    page::first_page(&build, own.as_deref(), lesson, run)
+}
+
+thread_local! {
+    /// The last lesson's program, and what it builds: a reader changes the
+    /// same one many times.
+    static OWN: RefCell<Option<(String, Rc<Build>)>> = const { RefCell::new(None) };
+}
+
+/// `program`, a lesson's own, built. None where it does not compile.
+fn own_build(program: &str) -> Option<Rc<Build>> {
+    OWN.with_borrow_mut(|own| {
+        if let Some((_, build)) = own.as_ref().filter(|(of, _)| of == program) {
+            return Some(build.clone());
+        }
+        let files = with_packages(&file_name(program), program);
+        let built = pw_core::program::validate_sources(&files).into_build();
+        let build = Rc::new(built.ok()?);
+        *own = Some((program.to_string(), build.clone()));
+        Some(build)
+    })
 }
 
 /// What the module exports: `pw_alloc` gives room for the arguments,

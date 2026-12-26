@@ -10,6 +10,8 @@ import { paint } from "./highlight.mjs";
 
 /** How long after a key the compiler is asked. */
 const PAUSE = 180;
+/** How long what is said of a page may stand once its program is another. */
+const STANDS = 500;
 
 let worker = null;
 let asked = 0;
@@ -82,9 +84,12 @@ function fieldOf(root, note) {
   });
 }
 
-/** Whether a page has a style or an address of its own, neither of which its
- * frame takes. Read in a document that runs nothing and loads nothing. */
-const leftOut = (html) => new DOMParser().parseFromString(html, "text/html").querySelector("style, [style], [src], [srcset], link") !== null;
+/** What names a style, or a file to load, of which a drawn page's frame takes
+ * neither. */
+const STYLES_OR_LOADS = "style, link, image, use, [style], [src], [srcset], [poster], [data], [background]";
+
+/** Whether a page has one. Read in a document that runs and loads nothing. */
+const leftOut = (html) => new DOMParser().parseFromString(html, "text/html").querySelector(STYLES_OR_LOADS) !== null;
 
 /** The page's own repair of its program, where it offers one. */
 function repairOf(root, source) {
@@ -185,6 +190,7 @@ class Program {
   asGiven() {
     this.turn++;
     clearTimeout(this.timer);
+    this.settled();
     this.scroll = false;
     this.code.innerHTML = this.first.html;
     this.note.replaceChildren(...this.first.note);
@@ -214,14 +220,29 @@ class Program {
     this.legend(false);
     this.back.hidden = false;
     this.say("Checking", "state");
+    this.late ??= setTimeout(() => this.keep({}), STANDS);
     const turn = ++this.turn;
     clearTimeout(this.timer);
-    this.timer = setTimeout(async () => {
-      const { answer, failed } = await ask(source, this.lesson);
-      if (turn !== this.turn) return;
-      if (failed) this.lost(failed);
-      else this.answered(source, answer);
-    }, pause);
+    this.timer = setTimeout(() => this.check(source, turn), pause);
+  }
+
+  /** Asks of the program as it is once the last question is answered, so that
+   * programs a reader has typed past never wait in a line. */
+  async check(source, turn) {
+    await this.asking;
+    if (turn !== this.turn) return;
+    this.asking = ask(source, this.lesson);
+    const { answer, failed } = await this.asking;
+    if (turn !== this.turn) return;
+    this.settled();
+    if (failed) this.lost(failed);
+    else this.answered(source, answer);
+  }
+
+  /** What is said is of the program as it is. */
+  settled() {
+    clearTimeout(this.late);
+    this.late = null;
   }
 
   /** The lines the reader has changed or put in. */
@@ -240,10 +261,7 @@ class Program {
 
   lost(why) {
     this.say("Not checked", "state");
-    if (this.frame) {
-      this.frame.classList.add("old");
-      this.caption.textContent = "The page before your change.";
-    }
+    this.keep({});
     this.note.className = "note";
     const says = why === "stopped" ? "The compiler stopped part way through this program. That is a fault in the compiler. It starts afresh at your next change." : "The compiler did not load, so this program is not checked. It is asked for again at your next change.";
     this.note.replaceChildren(make("p", { class: "says" }, says));
@@ -296,18 +314,19 @@ class Program {
 
   /** The page, drawn again from the program as it is now. */
   draw(answer) {
+    if (!answer.page) return this.keep(answer);
     if (!this.frame) return;
-    this.frame.classList.toggle("old", !answer.page);
-    this.caption.replaceChildren(...words(this.captionFor(answer)));
-    if (!answer.page) return;
+    this.frame.classList.remove("old");
+    this.caption.replaceChildren(...words(captionOf(this.lesson.given, answer.page) + (leftOut(answer.page.html) ? " What it styles or loads is left out here." : "")));
     const head = /^[\s\S]*?<\/style>/.exec(this.first.page)[0];
     this.frame.srcdoc = head + answer.page.html;
   }
 
-  /** Whose page is shown: this program's, or the last that could be drawn. */
-  captionFor(answer) {
-    if (!answer.page) return keptCaption(answer);
-    return captionOf(this.lesson.given, answer.page) + (leftOut(answer.page.html) ? " What it styles or loads is left out here." : "");
+  /** The last page that was drawn, kept, and said to be. */
+  keep(answer) {
+    if (!this.frame) return;
+    this.frame.classList.add("old");
+    this.caption.replaceChildren(...words(keptCaption(answer)));
   }
 }
 

@@ -3,16 +3,17 @@
 //!
 //! A page shows three kinds of value. A signal's is the first value the
 //! program gives it. What the page works out, `String.length(draft)`, the
-//! compiler makes a function of (ADR-0226), and that function is run, as a
-//! server runs it. And a query's answer, and whether a predicate holds for
+//! compiler makes a function of (ADR-0226), and that function is run, within
+//! what a server allows it (`meter.rs`). And a query's answer, and whether a predicate holds for
 //! the reader, only a server has, and none is asked here: they are given.
 //!
 //! What is given was the server's to say of one program, the [`Lesson`]'s. A
 //! query's answer is that query's, asked with what it was asked with, of
 //! those tables: where any of it is changed, the answer is not known and is
 //! not given. A predicate a page asks is always the deployment's, which no
-//! program changes (PW6925). A page that needs a value no one has is not
-//! drawn, and what it needs is said.
+//! program changes (PW6925). A page that asks for a value no one has is not
+//! drawn, whether or not it shows the value, since a server asks for all of
+//! them and answers none of the page where one fails. What it needs is said.
 
 use std::collections::BTreeMap;
 
@@ -24,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
 use wit_parser::{Resolve, Type, TypeDefKind};
 
-use crate::meter::metered;
+use crate::meter::{FUEL, PAGES, metered};
 
 /// **One function to run**: its module, which imports nothing, exports it
 /// and ends; each argument, with its type; and the type of what it answers. An
@@ -70,8 +71,8 @@ pub struct Page {
     pub given: Vec<String>,
 }
 
-/// The program's first page, drawn; or what it needs that only a server has,
-/// where that is why it is not. `own` is the lesson's own program, built,
+/// The program's first page, drawn; or what it asks for that only a server
+/// has, where that is why it is not. `own` is the lesson's own program, built,
 /// where this one is another.
 pub(crate) fn first_page(
     build: &Build,
@@ -81,43 +82,42 @@ pub(crate) fn first_page(
 ) -> Result<Page, Option<String>> {
     let planned = build.pages.first().ok_or(None)?;
     let plan = planned.plan.as_ref().map_err(|_| None)?;
-    let (given, needed) = given(build, own, plan, lesson);
+    let given = given(build, own, plan, lesson).map_err(Some)?;
     let names = given.iter().map(|(name, _)| name.clone()).collect();
-    draw(build, plan, given, run)
-        .map(|html| Page {
-            path: planned.page.clone(),
-            html,
-            given: names,
-        })
-        .ok_or(needed)
+    let html = draw(build, plan, given, run).ok_or(None)?;
+    Ok(Page {
+        path: planned.page.clone(),
+        html,
+        given: names,
+    })
 }
 
-/// What `lesson` gives `plan`'s page, and the first thing it needs that is
-/// not given.
+/// What `lesson` gives `plan`'s page, which is all it asks for; or the first
+/// thing that is not given, by the name the program has for it.
 fn given(
     build: &Build,
     own: Option<&Build>,
     plan: &PageValues,
     lesson: &Lesson,
-) -> (Vec<(String, Json)>, Option<String>) {
-    let mut given = Vec::new();
-    let mut needed = None;
+) -> Result<Vec<(String, Json)>, String> {
     let queries = plan.bindings.iter().map(|b| {
         let same = own.is_none_or(|own| {
             let asks = asked(own, &b.binding);
             asks.is_some() && asks == asked(build, &b.binding)
         });
-        (b.binding.clone(), b.binding.clone(), same)
+        // One that a page's layout asks for is `notes~Frame`.
+        let said = b.binding.split('~').next().unwrap_or(&b.binding);
+        (b.binding.clone(), said.to_string(), same)
     });
     let predicates = plan.predicates.iter();
     let predicates = predicates.map(|p| (format!("{p}~holds"), p.clone(), true));
-    for (name, said, known) in queries.chain(predicates) {
-        match lesson.given.get(&name).filter(|_| known) {
-            Some(value) => given.push((name, value.clone())),
-            None => needed = needed.or(Some(said)),
-        }
-    }
-    (given, needed)
+    let asked = queries.chain(predicates);
+    asked
+        .map(|(name, said, known)| {
+            let value = lesson.given.get(&name).filter(|_| known);
+            value.cloned().map(|value| (name, value)).ok_or(said)
+        })
+        .collect()
 }
 
 /// **All that decides what the first page's `binding` holds**: the query's
@@ -235,7 +235,7 @@ impl Drawing<'_> {
         }
         let result = kind(&types, function.result?)?;
         let answer = (self.run)(&Call {
-            module: metered(&compiled.component.core)?,
+            module: metered(&compiled.component.core, FUEL, PAGES)?,
             args: (flat.len() <= Resolve::MAX_FLAT_PARAMS).then_some(flat)?,
             result,
         })?;
