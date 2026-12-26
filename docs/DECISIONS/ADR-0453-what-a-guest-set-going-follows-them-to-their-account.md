@@ -36,7 +36,8 @@ not moved, because the program holds neither:
    guest signs in between, it is asked again and settled as the account. A
    sign-in holds the guest's payments before it writes anything, in the order a
    settlement does, so that neither waits for what the other holds. One that
-   waited too long for them is a conflict, and is run again as one.
+   waited too long for them is a conflict, and is run again as one: four times
+   in all, of five seconds each at most, for which the reader waits.
 4. **An outcome heard again is the same outcome, whoever it is of by now.** A
    payment's receipt is of the payment and what became of it, and no longer of
    the user it was settled as. Paid as a guest and heard again after the
@@ -83,13 +84,19 @@ not moved, because the program holds neither:
 - **Hosts of an earlier build are replaced at once, not run beside this one.**
   One that signs a guest in leaves their payments and runs the guest's, and a
   host of this build then settles as the guest. The deployment there is runs one
-  host, and stops it before the next starts (ADR-0447).
+  host, and stops it before the next starts (ADR-0447). **Nor is one gone back to
+  and then left again safe**: a guest who signed in meanwhile has their order in
+  their account and its payment still as the guest's, and it is settled as the
+  guest. `pleris-switch` goes back so.
 - **An outcome that an earlier build settled, heard again by this one within a
-  day**, is refused as another request, as its receipt named the user. It is
-  settled already; the provider is answered so once the receipt is gone.
+  day**, is refused as another request, as its receipt named the user. Heard
+  after that day, it runs the command again, as any outcome does once its receipt
+  is gone: a program looks at whether the order is paid already.
 - A sign-in's command that fails, or that conflicts each time it is tried, leaves
   the guest's payments and runs with the guest, as it does their rows. So does a
   command of the guest's own that commits after the sign-in.
+- A sign-in that waits too long for the guest's own rows, and not for their
+  payments, is not run again, as before.
 - Two hearings of one outcome at once may both run the command. One commits.
   What it does outside its transaction may be done twice.
 - No test signs a guest in between a run's last check and its removal. Both

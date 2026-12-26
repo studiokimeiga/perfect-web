@@ -9,8 +9,9 @@
   that did not commit, stays the one's who began it.
 - **A sign-in's command that fails** leaves them the guest's for good, with their
   rows.
-- **Not beside hosts of an earlier build**: they are stopped before this one
-  starts, as `pleris-switch` does.
+- **Not beside hosts of an earlier build**, and not across going back to one: a
+  guest who signs in at it leaves the payments they began the guest's, and each is
+  settled as the guest once this build runs again.
 
 ## A production deployment, 2026-12-25 (ADR-0396)
 

@@ -693,6 +693,13 @@ fn delivered(committed: Vec<(i64, pw_table_postgres::Outboxed)>) -> Result<data:
     Ok((events, dropped))
 }
 
+/// That `what` failed: logged with how the database did, and answered
+/// without the database's words, which a provider is told.
+fn unsaid(what: &str, e: &pw_table_postgres::Error) -> String {
+    crate::production::log(what, &format!("{e:?}"));
+    what.to_string()
+}
+
 impl Staged for PgStaging<'_> {
     /// **The command fenced on its reader's session** (ADR-0369), before it
     /// runs: the session's lock taken, outside the host's turn, on the
@@ -959,21 +966,21 @@ impl Staged for PgStaging<'_> {
         Some(self.command().and_then(|command| {
             command
                 .hold_payer(payment)
-                .map_err(|_| "whose the payment is was not held".to_string())
+                .map_err(|e| unsaid("whose the payment is was not held", &e))
         }))
     }
 
     fn hold_payments(&mut self, user: &str) -> Result<(), String> {
         self.command()?
             .hold_payments(user)
-            .map_err(|_| "the guest's payments were not held".to_string())
+            .map_err(|e| unsaid("the guest's payments were not held", &e))
     }
 
     fn payers(&mut self) -> Option<Result<data::Payers, String>> {
         Some(self.command().map(|command| {
             let payers = command.payers();
             Arc::new(move |payment: &str| {
-                payers(payment).map_err(|_| "whose the payment is was not read".to_string())
+                payers(payment).map_err(|e| unsaid("whose the payment is was not read", &e))
             }) as data::Payers
         }))
     }

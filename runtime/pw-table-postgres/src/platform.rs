@@ -661,11 +661,14 @@ impl Command {
     /// **Whose `payment` is, held for this command**: its row locked until
     /// the command ends, so that no other gives it to another meanwhile.
     /// None where no command's commit kept it. It waits for another that
-    /// holds it no longer than a session's commands do for theirs.
+    /// holds it no longer than a session's commands do for theirs; what the
+    /// command waits for after is as it was.
     pub fn hold_payer(&mut self, payment: &str) -> Result<Option<String>, Error> {
         self.stated(LOCK_TIMEOUT, &[])?;
         let sql = &self.inner.places.held_payer;
-        payer_in(self.stated(sql, &[Box::new(payment.to_string())])?)
+        let held = payer_in(self.stated(sql, &[Box::new(payment.to_string())])?)?;
+        self.stated("SET LOCAL lock_timeout TO DEFAULT", &[])?;
+        Ok(held)
     }
 
     /// **Whose a payment is, as this command's transaction reads it**, for

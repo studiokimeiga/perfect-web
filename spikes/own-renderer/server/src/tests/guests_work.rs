@@ -517,31 +517,32 @@ fn a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled() 
     paying_at(&s.server, |_| {
         let begun = s.places("came-with");
         let (settling, held) = std::sync::mpsc::channel();
-        let (moving, moved) = std::sync::mpsc::channel::<()>();
-        let waited = Arc::new(Mutex::new(None));
-        let waits = waited.clone();
+        let (release, released) = std::sync::mpsc::channel::<()>();
         *s.server.after_command_authority.lock().expect("hook") = Some(Box::new(move |_, _, _| {
             settling.send(()).expect("the test waits");
-            // Past the five seconds a lock is waited for, and the one after
-            // which the database looks for a deadlock: had the sign-in the
-            // order by then, the settlement would be refused for it.
-            let signed_in = moved.recv_timeout(std::time::Duration::from_millis(6500));
-            *waits.lock().expect("waits") = Some(signed_in);
+            let _ = released.recv_timeout(std::time::Duration::from_secs(60));
         }));
         let account = std::thread::scope(|scope| {
+            // Dropped with this, so that a test that failed ends.
+            let release = release;
             let paid = scope.spawn(|| pay(&begun, "4242424242424242"));
             held.recv().expect("the settlement began");
-            let account = other.signs_in("came-with");
-            let _ = moving.send(());
+            let joining = scope.spawn(|| other.signs_in("came-with"));
+            while !joining.is_finished() && !schema.waits_for_a_row() {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            // From when it waits: past the five seconds a lock is waited
+            // for, and the one after which the database looks for a
+            // deadlock. Had the sign-in the order by then, the settlement
+            // would be refused for it.
+            if !joining.is_finished() {
+                std::thread::sleep(std::time::Duration::from_millis(6500));
+            }
+            assert!(!joining.is_finished(), "signed in beside the settlement");
+            let _ = release.send(());
             assert!(paid.join().expect("paid").contains("Paid."));
-            account
+            (joining.join()).unwrap_or_else(|failed| std::panic::resume_unwind(failed))
         });
-        let waited = waited.lock().expect("waited").take();
-        assert_eq!(
-            waited,
-            Some(Err(std::sync::mpsc::RecvTimeoutError::Timeout)),
-            "signed in beside the settlement"
-        );
         let stands = other.stands(&account);
         assert!(stands.contains("PAID 1 A_GUEST"), "{stands}");
         assert_eq!(s.heard().len(), 1);
