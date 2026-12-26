@@ -4939,6 +4939,26 @@ e14-speculated-values:
      } > docs/evidence/E14/speculated-values.txt
     @grep -E "^test result|mutants killed|^---- |panicked at" docs/evidence/E14/speculated-values.txt
 
+# ADR-0449: a list inside a block a speculation renders again has its rows'
+# members. The compiler's tests, the browser's in three engines, and the
+# mutation controls.
+e14-speculated-rows:
+    @BUILD_ONLY=1 bash spikes/own-renderer/run.sh > /dev/null
+    @cargo build --quiet --locked -p pw-dev-server
+    @{ echo "ADR-0449 - a block's list has its rows' members"; echo; \
+       echo "produced by: just e14-speculated-rows"; \
+       echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' ':(exclude)spikes/own-renderer/store-ir.json' || echo ' + uncommitted changes')"; \
+       echo "rust: $(rustc --version)"; \
+       echo "playwright: $(cd spikes/own-renderer && pnpm exec playwright --version)"; echo; \
+       echo "== the module (compiler/pw-core/tests/speculated_rows.rs)"; echo; \
+       cargo test --locked -p pw-core --test speculated_rows 2>&1 | grep -E '^(test |test result)|panicked at'; \
+       echo; echo "== the browser (e2e/redrawn.spec.mjs), three engines"; echo; \
+       bash scripts/run_suite.sh -- pnpm exec playwright test e2e/redrawn.spec.mjs --reporter=line; \
+       echo; echo "== mutation controls (scripts/speculated_rows_mutations.py)"; echo; \
+       CARGO_INCREMENTAL=0 python3 scripts/speculated_rows_mutations.py; \
+     } > docs/evidence/E14/speculated-rows.txt
+    @grep -E "^test result|passed|mutants killed|panicked at" docs/evidence/E14/speculated-rows.txt
+
 # ADR-0236: a speculation on the entry a page's parameter keys (ruling
 # 0122-d). The compiler's tests, the server's, the feed in three engines, and
 # the mutation controls.

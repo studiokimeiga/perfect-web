@@ -3562,6 +3562,11 @@ that finds it changed, so the page knows which row is which, and a list's change
 to every place that shows the list. A page told late is sent each value it
 speculates on.
 
+[ADR-0449](DECISIONS/ADR-0449-a-blocks-list-has-its-rows-members.md):
+A list inside a block that a press renders again has what its rows read of their
+item through a member, as a list at the top of the page has. So has every list of
+the value, however deep: the page's module gives it as the server draws it.
+
 **2026-12-25 — a host takes what it can hold.**
 
 [ADR-0446](DECISIONS/ADR-0446-a-host-that-stays-up.md):

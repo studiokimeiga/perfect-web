@@ -57,10 +57,10 @@ MUTANTS = [
         "the module exports nothing it computes",
         "cargo",
         SPECULATION,
-        "        let mine: Vec<String> = in_regions\n"
+        "        let mut mine: Vec<String> = in_regions\n"
         "            .iter()\n"
         "            .filter(|(b, ..)| b == name)\n",
-        "        let mine: Vec<String> = in_regions\n"
+        "        let mut mine: Vec<String> = in_regions\n"
         "            .iter()\n"
         "            .filter(|_| false)\n",
     ),
