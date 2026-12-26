@@ -726,6 +726,26 @@ test("a press made as the page is read is answered first, and the page read agai
   expect(asked.times).toBe(2);
 });
 
+test("a page told to be read shows what it did until it is", async ({ page }) => {
+  const back = await demo(page, 0, 1);
+  const send = await unsent(page);
+  await row(page, 0).locator(".gone").click();
+  await expect(page.locator("#lines > li")).toHaveCount(1);
+  await page.evaluate(() => {
+    window.__changed = 0;
+    const count = (records) => (window.__changed += records.length);
+    new MutationObserver(count).observe(document.querySelector("#lines"), { childList: true });
+  });
+  back();
+  await page.waitForFunction(() => window.__pw.log.some((said) => said.startsWith("recovery")));
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  // The row its press took away was not put back, to be taken away again.
+  expect(await page.evaluate(() => window.__changed)).toBe(0);
+  send();
+  await tookIt(page);
+  await expect(page.locator("#lines > li")).toHaveCount(1);
+});
+
 test("a press made and answered as the page is read has it read again", async ({ page }) => {
   await listening(page, 0);
   let release;
