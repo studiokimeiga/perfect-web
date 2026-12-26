@@ -71,6 +71,7 @@ UNCLOSED = "an_unclosed_or_indented_fence_is_refused"
 INFO = "an_info_string_says_what_a_block_is"
 PIECES = "a_pages_file_blocks_are_its_program_in_order"
 SHOWN = "shown_output_belongs_to_the_refused_example_before_it"
+EDITED = "an_edit_is_made_to_the_program_before_it"
 BUILD_SHOWN = "a_gaps_build_output_belongs_to_the_gap_before_it"
 SURVEY = "a_page_with_no_example_or_a_block_unseen_is_reported"
 DIRECTORY = "a_pages_program_is_the_directory_it_names"
@@ -257,15 +258,15 @@ MUTANTS = [
         "an example need not be as `pw fmt` writes it",
         "guide",
         TEST,
-        "    if fmt_code != Some(0) && (parses || matches!(example.expect, Expect::Clean)) {",
-        "    if false && (parses || matches!(example.expect, Expect::Clean)) {",
+        "    if fmt_code != Some(0)\n        && !example.by_edit\n",
+        "    if false\n        && !example.by_edit\n",
     ),
     (
         "an example that parses is held to the format only where it is clean",
         "guide",
         TEST,
-        "    if fmt_code != Some(0) && (parses || matches!(example.expect, Expect::Clean)) {",
-        "    if fmt_code != Some(0) && matches!(example.expect, Expect::Clean) {",
+        "        && !example.by_edit\n        && (parses || matches!(example.expect, Expect::Clean))\n",
+        "        && !example.by_edit\n        && matches!(example.expect, Expect::Clean)\n",
     ),
     (
         "a clean example need not build",
@@ -389,8 +390,8 @@ MUTANTS = [
         "an attribute may be given twice",
         "guide",
         TEST,
-        '                Some(("fails", codes)) if fails.is_none() => {',
-        '                Some(("fails", codes)) => {',
+        '                Some(("fails", codes)) if fails.is_none() => fails',
+        '                Some(("fails", codes)) => fails',
     ),
     (
         "a file may be outside the page's tree",
@@ -431,8 +432,29 @@ MUTANTS = [
         "output belongs to any block before it",
         "guide",
         TEST,
-        "                let follows = i > 0 && matches!(kind(&found[i - 1].info), Ok(Kind::Fails(_)));",
-        "                let follows = i > 0;",
+        "                    i > 0 && matches!(kind(&found[i - 1].info), Ok(Kind::Fails(_) | Kind::Edit(_)));",
+        "                    i > 0;",
+    ),
+    (
+        "an edit is made where its lines are twice",
+        "guide",
+        TEST,
+        "    let [at] = places[..] else {",
+        "    let [at, ..] = places[..] else {",
+    ),
+    (
+        "an edit that changes nothing is accepted",
+        "guide",
+        TEST,
+        "    if before == after {",
+        "    if false {",
+    ),
+    (
+        "an edit takes nothing out",
+        "guide",
+        TEST,
+        "    out.extend(&lines[at + before.len()..]);",
+        "    out.extend(&lines[at..]);",
     ),
     (
         "a build's output belongs to any block before it",
@@ -704,6 +726,9 @@ MUST = {
     "a language the guide is not written in passes": {INFO},
     "a page's pieces are joined with no blank line": {PIECES},
     "output belongs to any block before it": {SHOWN},
+    "an edit is made where its lines are twice": {EDITED},
+    "an edit that changes nothing is accepted": {EDITED},
+    "an edit takes nothing out": {EDITED},
     "a build's output belongs to any block before it": {BUILD_SHOWN},
     "a build gap need not show what `pw build` prints": {BUILD_SHOWN},
     "a page with no example is accepted": {SURVEY},

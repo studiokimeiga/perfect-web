@@ -8,6 +8,9 @@
 //!   the standard packages: it reports nothing, and `pw fmt --check` passes;
 //! - ```` ```pw fails=PW0606 ```` is a program the compiler refuses, with
 //!   exactly the codes named;
+//! - ```` ```diff fails=PW5106 ```` is an edit of the program last before
+//!   it, by its lines (` ` kept, `-` taken out, `+` put in), and the program
+//!   it makes is refused with exactly the codes named;
 //! - ```` ```pw file=guestbook/app.pw ```` is part of the page's program,
 //!   each file's blocks in order, checked clean; and where the page says
 //!   `<!-- guide-program: examples/guestbook -->`, those files are, byte for
@@ -130,6 +133,9 @@ enum Kind {
     Clean,
     /// A whole program the compiler refuses, with exactly these codes.
     Fails(BTreeSet<String>),
+    /// An edit of the clean program before it, which the compiler refuses,
+    /// with exactly these codes.
+    Edit(BTreeSet<String>),
     /// A whole program the checks let through, as the page says.
     Gap(Gap),
     /// Part of the page's program: this file's next piece.
@@ -162,13 +168,7 @@ fn kind(info: &str) -> Result<Kind, String> {
                         "`{a}`: the gaps a page may show are `gap=build` and `gap=check`"
                     ));
                 }
-                Some(("fails", codes)) if fails.is_none() => {
-                    let codes: BTreeSet<String> = codes.split(',').map(str::to_string).collect();
-                    if codes.is_empty() || codes.iter().any(|c| !is_code(c)) {
-                        return Err(format!("`{a}`: codes are `PW` and four digits"));
-                    }
-                    fails = Some(codes);
-                }
+                Some(("fails", codes)) if fails.is_none() => fails = Some(codes_named(a, codes)?),
                 Some(("file", name)) if file.is_none() => {
                     if !name.ends_with(".pw") || name.starts_with('/') || name.contains("..") {
                         return Err(format!("`{a}`: a file is a relative `.pw` path"));
@@ -184,6 +184,15 @@ fn kind(info: &str) -> Result<Kind, String> {
             (None, Some(file), None) => Ok(Kind::File(file)),
             (None, None, Some(gap)) => Ok(Kind::Gap(gap)),
             _ => Err("a block is one of `fails=..`, `file=..` and `gap=..`".into()),
+        };
+    }
+    if language == "diff" {
+        return match attributes.as_slice() {
+            [a] => match a.split_once('=') {
+                Some(("fails", codes)) => Ok(Kind::Edit(codes_named(a, codes)?)),
+                _ => Err(format!("`{a}`: a `diff` block says `fails=..`")),
+            },
+            _ => Err("a `diff` block says which codes refuse what it makes, `fails=..`".into()),
         };
     }
     if language == "text" && attributes == ["pw-check"] {
@@ -205,6 +214,53 @@ fn kind(info: &str) -> Result<Kind, String> {
     Ok(Kind::Other)
 }
 
+/// The codes `fails=` names, in the attribute `a`.
+fn codes_named(a: &str, codes: &str) -> Result<BTreeSet<String>, String> {
+    let codes: BTreeSet<String> = codes.split(',').map(str::to_string).collect();
+    if codes.is_empty() || codes.iter().any(|c| !is_code(c)) {
+        return Err(format!("`{a}`: codes are `PW` and four digits"));
+    }
+    Ok(codes)
+}
+
+/// **`program` with `edit` made**, or why it cannot be: the lines the edit
+/// keeps and takes out are the program's, in one place, together and once,
+/// so an edit says what it changes and a program that moved on fails here.
+fn edited(program: &str, edit: &str) -> Result<String, String> {
+    let (mut before, mut after) = (Vec::new(), Vec::new());
+    for line in edit.lines() {
+        match line.split_at_checked(1) {
+            Some((" ", kept)) => {
+                before.push(kept);
+                after.push(kept);
+            }
+            Some(("-", out)) => before.push(out),
+            Some(("+", put)) => after.push(put),
+            _ => return Err(format!("`{line}`: an edit's line begins ` `, `-` or `+`")),
+        }
+    }
+    if before == after {
+        return Err("an edit that changes nothing".into());
+    }
+    if before.is_empty() {
+        return Err("an edit keeps or takes out a line, which says where it is".into());
+    }
+    let lines: Vec<&str> = program.lines().collect();
+    let places: Vec<usize> = (0..lines.len())
+        .filter(|&at| lines[at..].starts_with(&before))
+        .collect();
+    let [at] = places[..] else {
+        return Err(format!(
+            "the lines it edits are in the program {} times, not once",
+            places.len()
+        ));
+    };
+    let mut out = lines[..at].to_vec();
+    out.extend(after);
+    out.extend(&lines[at + before.len()..]);
+    Ok(out.join("\n") + "\n")
+}
+
 fn is_code(c: &str) -> bool {
     c.len() == 6 && c.starts_with("PW") && c[2..].chars().all(|d| d.is_ascii_digit())
 }
@@ -216,6 +272,9 @@ struct Example {
     place: String,
     files: Vec<(String, String)>,
     expect: Expect,
+    /// Made by an edit, which a reader makes by hand: not held to be as
+    /// `pw fmt` writes it.
+    by_edit: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -238,21 +297,41 @@ fn examples_of(page: &str, md: &str) -> Result<Vec<Example>, Vec<String>> {
     let mut first_line = None;
     // The example whose output a `text` block after it may show.
     let mut last_refused: Option<usize> = None;
+    // The program an edit after it is made to.
+    let mut last_clean: Option<&str> = None;
     for (i, b) in found.iter().enumerate() {
         let place = format!("{page}:{}", b.line);
         match kind(&b.info) {
             Err(e) => problems.push(format!("{place}: {e}")),
-            Ok(Kind::Clean) => out.push(Example {
-                place,
-                files: vec![(file_name_of(&b.text), b.text.clone())],
-                expect: Expect::Clean,
-            }),
+            Ok(Kind::Clean) => {
+                last_clean = Some(&b.text);
+                out.push(Example {
+                    place,
+                    files: vec![(file_name_of(&b.text), b.text.clone())],
+                    expect: Expect::Clean,
+                    by_edit: false,
+                });
+            }
+            Ok(Kind::Edit(codes)) => match last_clean.map(|program| edited(program, &b.text)) {
+                Some(Ok(text)) => {
+                    last_refused = Some(out.len());
+                    out.push(Example {
+                        place,
+                        files: vec![(file_name_of(&text), text)],
+                        expect: Expect::Fails(codes, None),
+                        by_edit: true,
+                    });
+                }
+                Some(Err(why)) => problems.push(format!("{place}: {why}")),
+                None => problems.push(format!("{place}: no program before it to edit")),
+            },
             Ok(Kind::Fails(codes)) => {
                 last_refused = Some(out.len());
                 out.push(Example {
                     place,
                     files: vec![(file_name_of(&b.text), b.text.clone())],
                     expect: Expect::Fails(codes, None),
+                    by_edit: false,
                 });
             }
             Ok(Kind::Gap(gap)) => {
@@ -261,6 +340,7 @@ fn examples_of(page: &str, md: &str) -> Result<Vec<Example>, Vec<String>> {
                     place,
                     files: vec![(file_name_of(&b.text), b.text.clone())],
                     expect: Expect::Gap(gap, None),
+                    by_edit: false,
                 });
             }
             Ok(Kind::File(name)) => {
@@ -273,7 +353,8 @@ fn examples_of(page: &str, md: &str) -> Result<Vec<Example>, Vec<String>> {
             }
             Ok(Kind::Output) => {
                 // The output of the refused example just before it.
-                let follows = i > 0 && matches!(kind(&found[i - 1].info), Ok(Kind::Fails(_)));
+                let follows =
+                    i > 0 && matches!(kind(&found[i - 1].info), Ok(Kind::Fails(_) | Kind::Edit(_)));
                 match (follows, last_refused) {
                     (true, Some(at)) => {
                         if let Expect::Fails(_, shown) = &mut out[at].expect {
@@ -318,6 +399,7 @@ fn examples_of(page: &str, md: &str) -> Result<Vec<Example>, Vec<String>> {
             place: format!("{page}:{line} (the page's program)"),
             files: program.into_iter().collect(),
             expect: Expect::Clean,
+            by_edit: false,
         });
     }
     if problems.is_empty() {
@@ -436,7 +518,10 @@ fn verdict_with_build(
         .files
         .iter()
         .all(|(_, src)| pw_syntax::parse_tree(src).ok());
-    if fmt_code != Some(0) && (parses || matches!(example.expect, Expect::Clean)) {
+    if fmt_code != Some(0)
+        && !example.by_edit
+        && (parses || matches!(example.expect, Expect::Clean))
+    {
         return Some(format!("not as `pw fmt` writes it:\n{fmt_out}"));
     }
     match &example.expect {
@@ -545,9 +630,13 @@ fn survey(pages: &[(String, String)]) -> (Vec<Example>, Vec<String>) {
     let mut examples = Vec::new();
     let mut problems = Vec::new();
     for (page, md) in pages {
-        // A plain count of the opening ```pw lines, read apart from the
-        // extractor: a block it skipped would be a block nobody checked.
-        let opening = md.lines().filter(|l| l.starts_with("```pw")).count();
+        // A plain count of the opening ```pw lines, and of the ```diff lines
+        // that edit one, read apart from the extractor: a block it skipped
+        // would be a block nobody checked.
+        let opening = md
+            .lines()
+            .filter(|l| l.starts_with("```pw") || l.starts_with("```diff"))
+            .count();
         // A page teaches by example: all but the index and the generated
         // reference of codes show Pleris.
         if opening == 0 && !UNEXAMPLED.contains(&page.as_str()) {
@@ -564,7 +653,7 @@ fn survey(pages: &[(String, String)]) -> (Vec<Example>, Vec<String>) {
                     + if program { file_blocks(md) } else { 0 };
                 if pieces != opening {
                     problems.push(format!(
-                        "{page}: {opening} lines open a ```pw block and {pieces} were read: \
+                        "{page}: {opening} lines open a ```pw or ```diff block and {pieces} were read: \
                          every block is one example, or one piece of its page's program"
                     ));
                 }
@@ -806,6 +895,7 @@ fn example(src: &str, expect: Expect) -> Example {
         place: "t.md:1".into(),
         files: vec![(file_name_of(src), src.to_string())],
         expect,
+        by_edit: false,
     }
 }
 
@@ -1032,6 +1122,10 @@ fn an_info_string_says_what_a_block_is() {
     );
     assert_eq!(kind("pw gap=build"), Ok(Kind::Gap(Gap::Build)));
     assert_eq!(kind("pw gap=check"), Ok(Kind::Gap(Gap::Check)));
+    assert_eq!(
+        kind("diff fails=PW5106"),
+        Ok(Kind::Edit(BTreeSet::from(["PW5106".to_string()])))
+    );
     assert_eq!(kind("text pw-check"), Ok(Kind::Output));
     assert_eq!(kind("text pw-build"), Ok(Kind::BuildOutput));
     assert_eq!(kind("sh"), Ok(Kind::Other));
@@ -1054,6 +1148,11 @@ fn an_info_string_says_what_a_block_is() {
         "pw gap=build file=a.pw",
         "pw gap=check file=a.pw",
         "pw strict",
+        "diff",
+        "diff fails=",
+        "diff fails=E0606",
+        "diff fails=PW0606 fails=PW0021",
+        "diff file=a.pw",
         "rust",
         "sh strict",
         "text output",
@@ -1062,6 +1161,56 @@ fn an_info_string_says_what_a_block_is() {
     ] {
         assert!(kind(refused).is_err(), "{refused:?} is refused");
     }
+}
+
+/// **An edit makes the program a reader makes by hand**, from the one clean
+/// program before it, and one that does not fit it is refused.
+#[test]
+fn an_edit_is_made_to_the_program_before_it() {
+    let program = "module a\n\nfn f() -> Int !{} {\n    1\n}\n";
+    assert_eq!(
+        edited(program, "-    1\n+    \"x\"\n").as_deref(),
+        Ok("module a\n\nfn f() -> Int !{} {\n    \"x\"\n}\n")
+    );
+    // A line taken out, and one put in beside a line that is kept.
+    assert_eq!(edited("a\nb\nc\n", "-b\n").as_deref(), Ok("a\nc\n"));
+    assert_eq!(
+        edited("a\nb\nc\n", " b\n+x\n").as_deref(),
+        Ok("a\nb\nx\nc\n")
+    );
+    // Not there, there twice, there but not together, nothing changed, no
+    // place, and a line that says none of the three.
+    for wrong in ["-d\n", "-a\n-c\n", " b\n", "+x\n", "b\n", "-b\n\n"] {
+        assert!(edited("a\nb\nc\n", wrong).is_err(), "{wrong:?}");
+    }
+    assert!(edited("a\nb\na\n", "-a\n").is_err());
+
+    // The last clean program is the one edited, not a refused one between.
+    let md = "```pw\nmodule first\n```\n```pw\nmodule notes\nx\n```\n```pw fails=PW0606\nmodule bad\n```\n\
+              ```diff fails=PW5106\n-x\n+y\n```\n```text pw-check\nerror: z\n```\n";
+    let found = examples_of("t.md", md).expect("well formed");
+    let last = found.last().expect("the edit");
+    assert_eq!(
+        last.files,
+        vec![("notes.pw".into(), "module notes\ny\n".into())]
+    );
+    assert!(last.by_edit);
+    match &last.expect {
+        Expect::Fails(codes, Some(shown)) => {
+            assert_eq!(codes, &BTreeSet::from(["PW5106".to_string()]));
+            assert_eq!(shown, "error: z\n");
+        }
+        other => panic!("{other:?}"),
+    }
+    // Nothing to edit, and an edit that does not fit.
+    assert!(examples_of("t.md", "```diff fails=PW5106\n-x\n```\n").is_err());
+    assert!(
+        examples_of(
+            "t.md",
+            "```pw\nmodule a\n```\n```diff fails=PW5106\n-x\n```\n"
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -1173,7 +1322,7 @@ fn a_page_with_no_example_or_a_block_unseen_is_reported() {
     let (_, problems) = survey(&[hidden]);
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(
-        problems[0].contains("lines open a ```pw block"),
+        problems[0].contains("lines open a ```pw or ```diff block"),
         "{problems:?}"
     );
     // A page's `file=` blocks are pieces of one program, and each is counted.
