@@ -337,6 +337,7 @@ impl DataLayer for TablesPg {
             refused: false,
             conflicted: false,
             recorded: false,
+            follows: data::Follows::default(),
         })
     }
 
@@ -376,6 +377,15 @@ impl DataLayer for TablesPg {
     /// Its runs are the database's, written with its commands' writes.
     fn runs(&self) -> Option<&dyn schedules::Runs> {
         Some(self)
+    }
+
+    /// And whose each payment is.
+    fn payer(&self, payment: &str) -> Option<data::Kept> {
+        Some(
+            self.tables
+                .payer(payment)
+                .map_err(|e| format!("whose the payment is was not read: {e:?}")),
+        )
     }
 
     /// Its sessions are the database's (ADR-0369): a restarted host keeps
@@ -542,6 +552,8 @@ pub(crate) struct PgStaging<'a> {
     /// `COMMIT` ([`Staged::claims_kept_nothing`]): this attempt kept nothing,
     /// though the browser is answered from that record.
     recorded: bool,
+    /// Whose what the command set going is ([`Staged::follow`]).
+    follows: data::Follows,
 }
 
 impl PgStaging<'_> {
@@ -876,6 +888,18 @@ impl Staged for PgStaging<'_> {
                 }
             }
         }
+        // Before its own schedulings: one it makes of an account's own is
+        // the later, and replaces a guest's.
+        let follows = std::mem::take(&mut self.follows);
+        let followed = (follows.begun.iter())
+            .try_for_each(|(payment, user)| command.keep_payment(payment, user))
+            .and_then(|()| match &follows.joined {
+                Some((guest, user)) => command.follow(guest, user),
+                None => Ok(()),
+            });
+        if let Err(e) = followed {
+            return self.refused_by(&e, format!("what it set going has no owner: {e:?}"));
+        }
         if let Err(e) = command.schedule(&schedulings) {
             return self.refused_by(&e, format!("the runs were not scheduled: {e:?}"));
         }
@@ -925,6 +949,27 @@ impl Staged for PgStaging<'_> {
                 Ok(Commit::Applied((events.to_vec(), invalidated.to_vec())))
             }
         }
+    }
+
+    fn follow(&mut self, follows: &data::Follows) {
+        self.follows = follows.clone();
+    }
+
+    fn hold_payer(&mut self, payment: &str) -> Option<data::Kept> {
+        Some(self.command().and_then(|command| {
+            command
+                .hold_payer(payment)
+                .map_err(|e| format!("whose the payment is was not held: {e:?}"))
+        }))
+    }
+
+    fn payers(&mut self) -> Option<Result<data::Payers, String>> {
+        Some(self.command().map(|command| {
+            let payers = command.payers();
+            Arc::new(move |payment: &str| {
+                payers(payment).map_err(|e| format!("whose the payment is was not read: {e:?}"))
+            }) as data::Payers
+        }))
     }
 
     fn definitely_refused(&self) -> bool {

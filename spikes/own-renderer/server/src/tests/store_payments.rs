@@ -387,7 +387,7 @@ fn a_session_opened_on_a_readers_behalf_is_no_browsers_to_present() {
 }
 /// The payment the reader's awaiting order is paid on, by its id, read from
 /// the provider's page for it (`<provider>/pay/<id>_secret_<n>`).
-fn payment_of(page: &str) -> String {
+pub(super) fn payment_of(page: &str) -> String {
     let secret = page.rsplit('/').next().expect("a secret");
     secret.split("_secret_").next().expect("an id").to_string()
 }

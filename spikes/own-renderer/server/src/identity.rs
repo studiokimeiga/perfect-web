@@ -988,6 +988,16 @@ pub(crate) struct OnBehalf {
 /// record keys it, ADR-0325), so no browser's session may carry it: a cookie
 /// naming one is a new session of its own (`main.rs`'s `session_of`).
 pub(crate) const ON_BEHALF: &str = "on-behalf:";
+/// What a session that settles a payment is named after it, and then the
+/// payment.
+const SETTLING: &str = "payment-";
+
+/// **The payment `session` was opened to settle**
+/// ([`Principals::on_payers_behalf`]); none for any other's, a browser's
+/// among them, which can name none ([`ON_BEHALF`]).
+pub(crate) fn settling(session: &str) -> Option<&str> {
+    session.strip_prefix(ON_BEHALF)?.strip_prefix(SETTLING)
+}
 
 impl OnBehalf {
     /// The session's name: [`ON_BEHALF`], then what it was opened for.
@@ -1563,6 +1573,12 @@ impl Principals {
             principals: self.clone(),
             session,
         }
+    }
+
+    /// **The session a payment is settled in** (ADR-0332), on behalf of
+    /// `payer`, named for it ([`settling`]).
+    pub(crate) fn on_payers_behalf(&self, payment: &str, payer: &str) -> OnBehalf {
+        self.on_behalf("payments", &format!("{SETTLING}{payment}"), payer)
     }
 
     fn set_accounts(&self, on: bool) {

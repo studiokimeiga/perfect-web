@@ -96,6 +96,7 @@ import 'just/durable-tables.just'
 import 'just/production-host.just'
 import 'just/sign-in-oidc.just'
 import 'just/payer-rows.just'
+import 'just/guests-work.just'
 
 default:
     @just --list

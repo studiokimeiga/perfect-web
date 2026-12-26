@@ -1,0 +1,67 @@
+# ADR-0453: what a guest set going follows them to their account
+
+Status: accepted 2026-12-26 under the owner's delegation. Milestone: E14, L7's
+G13 (`docs/NEXT.md`). Amends ADR-0440 (the Identity lifecycle), ADR-0332 (whose
+a payment is) and ADR-0334 (whose a run is). Ends the first limit of ADR-0451.
+
+## Context
+
+A reader may use a program as a guest and then sign in. The program's command
+that is `invoked_by Identity` moves the rows they made as a guest to their
+account, in one transaction (ADR-0440). Two things the platform does later were
+not moved, because the program holds neither:
+
+- **A payment.** Whose it is was kept by the provider alone, with the payment.
+  A guest who began one, signed in, and then paid, paid for an order that was
+  their account's by then. The payment's command ran as the guest, found no such
+  order, and answered so. The provider was told that all was well, and the order
+  asked to be paid still. The account could not cancel it either.
+- **A run.** A command that the guest scheduled ran as the guest, whose rows
+  were gone: a reminder reminded no one, an order was never prepared. The
+  account could not cancel it either, as a run is found by its user.
+
+## Decision
+
+1. **The platform keeps whose a payment is**, by the provider's name for it, in
+   the transaction of the command that began it. The provider is still told the
+   owner, and is believed where nothing is kept: a payment begun before this, or
+   by a command that did not commit.
+2. **A guest's payments and pending runs become their account's in the sign-in
+   command's own transaction**, with its rows, its receipt and its events. They
+   move together or not at all. A program with no such command keeps a guest's
+   rows the guest's, and these with them.
+3. **A payment is settled as whose it is now.** The command that answers it is
+   held to that in its own transaction, before it runs: on PostgreSQL the
+   payment's row is locked, and in memory one command runs at a time. Where the
+   guest signs in between, it is asked again and settled as the account.
+4. **An outcome heard again is the same outcome, whoever it is of by now.** A
+   payment's receipt is of the payment and what became of it, and no longer of
+   the user it was settled as. Paid as a guest and heard again after the
+   sign-in, it was another request under one name, refused for as long as the
+   provider sent it.
+5. **Of two runs that would be one, the later scheduled stays.** A guest and
+   their account may each have the same command pending with the same arguments.
+   To schedule one again replaces it (ADR-0334), and this is no different.
+6. **A payment is canceled by whose it is**: the account once it has signed in,
+   and the sign-in's command itself, for the guest whose rows it holds.
+
+## Alternatives
+
+- **Which account a guest became, kept for good**, and asked wherever something
+  runs on a guest's behalf. Refused: it is a record of who someone was before
+  they said so, kept with no end, for work that has one. And a run held by its
+  row alone would need a lock of its own against the sign-in.
+- **The payment's owner changed at the provider.** Refused: another system,
+  outside the transaction, so a sign-in could commit and that not.
+- **Left to the program**, with an operation to hand over a payment. Refused: a
+  program would have to keep every payment and run to name it, and one that
+  forgot would lose an order as before.
+
+## Limits
+
+- What a guest set going stays theirs where a program declares no command
+  `invoked_by Identity`.
+- The hand-written feed and store keep their runs and payments as they did.
+  They go with L7.
+- A payment's row is kept for as long as its database: the payment's name at the
+  provider, and its owner's id.

@@ -69,7 +69,8 @@ fn a_database_holding_nothing_is_made_from_tables_json_and_recorded() {
             "0004_outbox_removals_marked",
             "0005_upload_generations",
             "0006_issued_ids",
-            "0007_initial_rows"
+            "0007_initial_rows",
+            "0008_payments"
         ]
     );
     // The tables, their keys, checks, indexes and references, as the

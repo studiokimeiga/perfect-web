@@ -279,6 +279,13 @@ pub(crate) trait DataLayer: Send + Sync {
         None
     }
 
+    /// **Whose `payment` is** (ADR-0453), where the layer keeps that with its
+    /// commands' writes ([`Staged::follow`]). None where the host's
+    /// materializer does, beside the runs.
+    fn payer(&self, _payment: &str) -> Option<Kept> {
+        None
+    }
+
     /// **This host's reader of the other hosts' commits** (ADR-0369, track
     /// `second-host`), where the layer's database is shared: the outbox read
     /// from the host's cursor. A layer in memory is one host by definition,
@@ -417,6 +424,10 @@ impl DataLayer for NoData {
         self.0.as_ref()?.runs()
     }
 
+    fn payer(&self, payment: &str) -> Option<Kept> {
+        self.0.as_ref()?.payer(payment)
+    }
+
     fn tail(&self) -> Option<&crate::hosts::Tail> {
         self.0.as_ref()?.tail()
     }
@@ -533,6 +544,26 @@ pub(crate) trait Staged {
         Ok(Commit::Materializer)
     }
 
+    /// **What the command's commit says of whose what it set going is**
+    /// (ADR-0453), handed over just before [`Staged::commit`], which writes
+    /// it in the command's transaction where the layer keeps its own runs.
+    /// The host's materializer writes it otherwise, and by default.
+    fn follow(&mut self, _follows: &Follows) {}
+
+    /// **Whose `payment` is, held for this command** until it ends, so that
+    /// no sign-in gives it to another meanwhile. None where the host's
+    /// materializer keeps that: its commands run one at a time.
+    fn hold_payer(&mut self, _payment: &str) -> Option<Kept> {
+        None
+    }
+
+    /// **Whose a payment is, as the command's transaction reads it**, for
+    /// the operation that cancels one. None where the host's materializer
+    /// keeps that.
+    fn payers(&mut self) -> Option<Result<Payers, String>> {
+        None
+    }
+
     /// Idempotent blob preparation only, inside the materializer transaction
     /// after its job fence. This is never a fallible business publication seam.
     fn prepare_materialized(&mut self) -> Result<(), String> {
@@ -575,6 +606,29 @@ pub(crate) trait Staged {
     /// runs: none where the layer keeps no uploads.
     fn upload_publisher(&mut self) -> Result<Option<UploadPublisher>, String> {
         Ok(None)
+    }
+}
+
+/// **Whose a payment is**, as a layer keeps it (ADR-0453): none where no
+/// command's commit kept it, and the provider's word is all there is.
+pub(crate) type Kept = Result<Option<String>, String>;
+
+/// Whose a payment is, asked by its name at the provider.
+pub(crate) type Payers = Arc<dyn Fn(&str) -> Kept + Send + Sync>;
+
+/// **Whose what a command set going is** (ADR-0453), kept by its commit.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Follows {
+    /// Each payment it began, by the provider's name for it, and whose it is.
+    pub(crate) begun: Vec<(String, String)>,
+    /// The guest whose payments and runs are an account's from now on, and
+    /// the account's user: an identity's lifecycle's (`invoked_by Identity`).
+    pub(crate) joined: Option<(String, String)>,
+}
+
+impl Follows {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.begun.is_empty() && self.joined.is_none()
     }
 }
 
