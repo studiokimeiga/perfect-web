@@ -9,12 +9,13 @@
 //! An asking is one line of JSON, and so is what it is answered. They are taken
 //! one at a time.
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use pw_host::engine::{HostFn, Val};
 
@@ -27,7 +28,7 @@ pub(crate) const SETTING: &str = "PW_OPERATOR_SOCKET";
 pub(crate) const USER: &str = "pw:host/operator#user";
 
 /// The most one asking may hold.
-const ASKED_AT_MOST: u64 = 64 * 1024;
+const ASKED_AT_MOST: usize = 64 * 1024;
 
 /// How long one who has opened the socket has to ask, and to be answered: the
 /// next waits for them.
@@ -81,7 +82,9 @@ pub(crate) fn listen(at: &Path) -> Result<UnixListener, String> {
 /// **What an asking came to.**
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Said {
-    pub committed: bool,
+    /// Whether it committed; `None` where that is not known, as where the
+    /// database did not answer the commit.
+    pub committed: Option<bool>,
     /// What the command answered, as a press is told it: `Ok`, or the error it
     /// declares.
     pub answer: Option<serde_json::Value>,
@@ -92,7 +95,7 @@ pub(crate) struct Said {
 impl Said {
     fn no(why: impl Into<String>) -> Said {
         Said {
-            committed: false,
+            committed: Some(false),
             answer: None,
             why: Some(why.into()),
         }
@@ -108,9 +111,37 @@ impl Said {
     }
 }
 
+/// One line of `stream`, whole within [`ASKED_WITHIN`] however slowly it comes,
+/// or why there is none.
+fn line_of(mut stream: &UnixStream) -> Result<Vec<u8>, String> {
+    let until = Instant::now() + ASKED_WITHIN;
+    let mut line = Vec::new();
+    let mut some = [0; 4096];
+    while !line.ends_with(b"\n") {
+        let left = until.saturating_duration_since(Instant::now());
+        let read = match left.is_zero() {
+            true => 0,
+            false => {
+                let _ = stream.set_read_timeout(Some(left));
+                stream.read(&mut some).unwrap_or(0)
+            }
+        };
+        if read == 0 {
+            return Err(NO_ASKING.to_string());
+        }
+        line.extend_from_slice(&some[..read]);
+        if line.len() > ASKED_AT_MOST {
+            return Err(format!("an asking is {ASKED_AT_MOST} bytes at most"));
+        }
+    }
+    Ok(line)
+}
+
+const NO_ASKING: &str = "this is no asking";
+
 /// One line, read: the command, its arguments and the asking's name.
-fn read(line: &str) -> Option<(String, Vec<serde_json::Value>, String)> {
-    let asked: serde_json::Value = serde_json::from_str(line).ok()?;
+fn asking(line: &[u8]) -> Option<(String, Vec<serde_json::Value>, String)> {
+    let asked: serde_json::Value = serde_json::from_slice(line).ok()?;
     Some((
         asked["command"].as_str()?.to_string(),
         asked["arguments"].as_array()?.clone(),
@@ -119,36 +150,43 @@ fn read(line: &str) -> Option<(String, Vec<serde_json::Value>, String)> {
 }
 
 /// **Each asking at `listener`, one after another**, for as long as the host
-/// runs.
+/// runs: one that panics is its own, as a request's is its connection's, and
+/// whoever asked is told that no answer came.
 pub(crate) fn answer_each(server: &Arc<Server>, listener: &UnixListener) {
     for stream in listener.incoming() {
-        match stream {
-            Ok(stream) => answer(server, stream),
+        let Ok(stream) = stream else {
             // As where the process has no file left: not asked again at once.
-            Err(_) => std::thread::sleep(Duration::from_millis(100)),
+            std::thread::sleep(Duration::from_millis(100));
+            continue;
+        };
+        let answered = AssertUnwindSafe(|| answer(server, stream));
+        if std::panic::catch_unwind(answered).is_err() {
+            production::say("an asking of the operator's stopped before its end");
         }
     }
 }
 
 fn answer(server: &Arc<Server>, stream: UnixStream) {
-    let _ = stream.set_read_timeout(Some(ASKED_WITHIN));
     let _ = stream.set_write_timeout(Some(ASKED_WITHIN));
-    let mut line = String::new();
-    let read_whole = BufReader::new((&stream).take(ASKED_AT_MOST)).read_line(&mut line);
-    let said = match read(&line) {
-        Some((command, arguments, name)) if read_whole.is_ok() => {
-            // Counted among what the host is answering, which it finishes
-            // before it ends (ADR-0446).
-            match server.connections.enter() {
-                Some(_entered) if !server.connections.is_stopping() => {
-                    server.operate(&command, &arguments, &name)
-                }
-                _ => Said::no("the host takes nothing more just now: ask again"),
-            }
+    let line = line_of(&stream);
+    // Counted among what the host is answering, which it finishes before it
+    // ends (ADR-0446), until the answer is written; and never turned away for
+    // the readers there are.
+    let _entered = server.connections.enter_beside();
+    let said = match line {
+        Err(why) => Said::no(why),
+        Ok(_) if server.connections.is_stopping() => {
+            Said::no("the host is stopping: ask again once it is back")
         }
-        _ => Said::no("this is no asking"),
+        Ok(line) => match asking(&line) {
+            Some((command, arguments, name)) => server.operate(&command, &arguments, &name),
+            None => Said::no(NO_ASKING),
+        },
     };
     let _ = (&stream).write_all(said.line().as_bytes());
+    drop(stream);
+    // Whoever asked waits for no reader (ADR-0219).
+    server.tell_waiting();
 }
 
 impl Server {
@@ -171,8 +209,7 @@ impl Server {
     }
 
     /// **`command`, asked for by an operator under `name`**, run as any other: in
-    /// one transaction, its events with its writes, and every open page told.
-    /// Asked again under its name it is answered from its receipt where it
+    /// one transaction, its events with its writes. Asked again under its name it is answered from its receipt where it
     /// committed, and runs again where it did not.
     pub(crate) fn operate(
         &self,
@@ -206,22 +243,31 @@ impl Server {
         }
         let answered =
             self.command_platform_answer(command, behalf.session(), arguments, Some(name));
-        self.tell_waiting();
-        let failed = format!("`{command}` did not commit");
         let said = match answered {
             Ok(answered) => Said {
-                committed: answered.committed,
+                committed: Some(answered.committed),
                 answer: answered.result,
-                why: answered.why.map(|why| match self.production {
-                    true => format!("{failed}: the host's log says what is known of it"),
-                    false => format!("{failed}: {why}"),
+                why: answered.why.map(|why| {
+                    // The log has how, from whatever ran it.
+                    let failed = format!("`{command}` did not commit, and may be asked again");
+                    match self.production {
+                        true => failed,
+                        false => format!("{failed}: {why}"),
+                    }
                 }),
             },
-            Err(why) => Said::no(self.told(failed, &why)),
+            // Past what is refused above, this is a commit that the database
+            // did not answer, or a record of one that could not be read.
+            Err(why) => Said {
+                committed: None,
+                answer: None,
+                why: Some(self.told(format!("whether `{command}` committed is not known"), &why)),
+            },
         };
         production::say(&match said.committed {
-            true => format!("the operator's `{command}` committed"),
-            false => format!("the operator's `{command}` committed nothing"),
+            Some(true) => format!("the operator's `{command}` committed"),
+            Some(false) => format!("the operator's `{command}` committed nothing"),
+            None => format!("whether the operator's `{command}` committed is not known"),
         });
         said
     }

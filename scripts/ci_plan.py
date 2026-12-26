@@ -209,7 +209,8 @@ NEEDS_DATABASE = {
     # ADR-0453: a guest's payments and runs, on each layer; refused without a
     # database.
     "e14-guests-work",
-    # ADR-0454: an operator's commands, on each layer.
+    # ADR-0454: an operator's commands, on each layer; refused without a
+    # database.
     "e14-operator",
     # ADR-0451: a payer's rows, on each layer.
     "e14-payer-rows",

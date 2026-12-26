@@ -17,6 +17,7 @@ repository root, whole.
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -46,6 +47,7 @@ def native(package, target, names):
 RULE = [
     "an_operators_command_is_held_as_any_the_platform_invokes",
     "pw6406_an_operators_command_does_nothing_that_is_a_readers",
+    "pw6407_holds_a_pages_handler_and_another_modules_function",
     "pw6407_only_an_operators_command_acts_for_a_reader_it_names",
 ]
 GATE = [
@@ -54,13 +56,17 @@ GATE = [
 ]
 HOST = [
     "tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come",
+    "tests::operators::an_asking_whose_record_cannot_be_read_is_not_said_to_have_failed_on_postgresql",
     "tests::operators::an_askings_arguments_are_not_logged",
+    "tests::operators::an_open_page_is_told_of_what_an_operator_did",
+    "tests::operators::an_operator_is_answered_where_the_host_is_full",
     "tests::operators::an_operators_command_runs_in_no_readers_session",
     "tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_in_memory",
 ]
 PROCESS = [
     "a_deployment_listens_for_its_operator_where_it_says",
     "an_operator_asks_a_host_for_a_command",
+    "an_operator_is_told_what_is_not_known",
 ]
 SUITES = {
     "rule": {
@@ -144,11 +150,30 @@ MUTANTS = [
      "                (self.is_operators(component_id))\n"),
     # 5. what is said of it
     ("its arguments are logged", "host", OPERATOR,
-     "            true => format!(\"the operator's `{command}` committed\"),\n",
-     "            true => format!(\"the operator's `{command}` committed {arguments:?}\"),\n"),
+     "            Some(true) => format!(\"the operator's `{command}` committed\"),\n",
+     "            Some(true) => format!(\"the operator's `{command}` committed {arguments:?}\"),\n"),
+    ("no open page is told", "host", OPERATOR,
+     "    server.tell_waiting();\n", ""),
+    ("one that panics is the last", "host", OPERATOR,
+     "        if std::panic::catch_unwind(answered).is_err() {\n",
+     "        answered.0();\n        if false {\n"),
+    ("whoever asked waits for every page", "host", OPERATOR,
+     "    let _ = (&stream).write_all(said.line().as_bytes());\n",
+     "    server.tell_waiting();\n    let _ = (&stream).write_all(said.line().as_bytes());\n"),
+    ("a full host turns its operator away", "host", OPERATOR,
+     "        Ok(_) if server.connections.is_stopping() => {\n",
+     "        Ok(_) if server.connections.enter().is_none() => {\n"),
+    ("one longer than may be is read on", "host", OPERATOR,
+     "        if line.len() > ASKED_AT_MOST {\n", "        if false {\n"),
+    ("one not known to have committed is said to have failed", "host", OPERATOR,
+     "                committed: None,\n", "                committed: Some(false),\n"),
     # 6. what asks
     ("one that did not commit ends as one that did", "process", OPERATE,
-     "        _ => ExitCode::from(1),\n", "        _ => ExitCode::SUCCESS,\n"),
+     "        Some(false) => ExitCode::from(1),\n", "        Some(false) => ExitCode::SUCCESS,\n"),
+    ("one that is not known ends as one that did not commit", "process", OPERATE,
+     "            ExitCode::from(3)\n", "            ExitCode::from(1)\n"),
+    ("one too long is sent", "process", OPERATE,
+     "    match line.len() > ASKED_AT_MOST {\n", "    match false {\n"),
     ("the name it is given is not the one it asks under", "process", OPERATE,
      "    let name = name.map_or_else(a_name, Ok)?;\n", "    let name = a_name()?;\n"),
 ]
@@ -179,6 +204,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
+    if not os.environ.get("PW_TABLES_DATABASE_URL"):
+        print("REFUSED: PW_TABLES_DATABASE_URL names no database, and one of the tests asks it")
+        return 1
     files = sorted({path for _, _, path, _, _ in MUTANTS}
                    | {path for suite in SUITES.values() for path in suite["sources"]})
     before = {str(path.relative_to(ROOT)): digest(path) for path in files}

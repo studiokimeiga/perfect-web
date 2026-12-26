@@ -6,8 +6,8 @@
 //! ```
 //!
 //! Each argument is JSON. It ends with 0 where the command committed, 1 where it
-//! did not, 2 where it was not asked, and 3 where its answer did not come: it may
-//! have committed, and asked again under the same name it commits once.
+//! did not, 2 where it was not asked, and 3 where that is not known, as where no
+//! answer came: it may have, and asked again under the same name it commits once.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
@@ -16,6 +16,9 @@ use std::process::ExitCode;
 const USAGE: &str = "usage: pleris-operate [--name NAME] COMMAND [ARGUMENT, in JSON]...";
 /// Where `deploy/machine/pleris.service` has the host listen.
 const SOCKET: &str = "/run/pleris/operator.sock";
+
+/// The most that a host reads of one asking.
+const ASKED_AT_MOST: usize = 64 * 1024;
 
 /// What is asked: the command, its arguments, and the asking's name.
 struct Asking {
@@ -58,22 +61,32 @@ fn a_name() -> Result<String, String> {
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
-/// What the host answers, where it does.
-fn answered(mut host: UnixStream, asking: &Asking) -> Option<serde_json::Value> {
+/// The asking, as it is sent.
+fn line(asking: &Asking) -> Result<String, String> {
     let line = serde_json::json!({
         "command": asking.command,
         "arguments": asking.arguments,
         "name": asking.name,
     });
-    host.write_all(format!("{line}\n").as_bytes()).ok()?;
+    let line = format!("{line}\n");
+    match line.len() > ASKED_AT_MOST {
+        true => Err(format!("an asking is {ASKED_AT_MOST} bytes at most")),
+        false => Ok(line),
+    }
+}
+
+/// What the host answers, where it does.
+fn answered(mut host: UnixStream, line: &str) -> Option<serde_json::Value> {
+    host.write_all(line.as_bytes()).ok()?;
     let mut said = String::new();
     BufReader::new(host).read_line(&mut said).ok()?;
     serde_json::from_str(&said).ok()
 }
 
 fn main() -> ExitCode {
-    let asking = match asking(std::env::args().skip(1)) {
-        Ok(asking) => asking,
+    let asked = asking(std::env::args().skip(1)).and_then(|asking| Ok((line(&asking)?, asking)));
+    let (line, asking) = match asked {
+        Ok(asked) => asked,
         Err(why) => {
             eprintln!("pleris-operate: {why}");
             return ExitCode::from(2);
@@ -87,14 +100,7 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let Some(said) = answered(host, &asking) else {
-        eprintln!(
-            "pleris-operate: the answer did not come, and it may have committed. Ask again \
-             with --name {}",
-            asking.name
-        );
-        return ExitCode::from(3);
-    };
+    let said = answered(host, &line).unwrap_or_default();
     if let Some(why) = said["why"].as_str() {
         eprintln!("pleris-operate: {why}");
     }
@@ -103,6 +109,13 @@ fn main() -> ExitCode {
     }
     match said["committed"].as_bool() {
         Some(true) => ExitCode::SUCCESS,
-        _ => ExitCode::from(1),
+        Some(false) => ExitCode::from(1),
+        None => {
+            eprintln!(
+                "pleris-operate: it may have committed. Ask again with --name {}: it commits once",
+                asking.name
+            );
+            ExitCode::from(3)
+        }
     }
 }

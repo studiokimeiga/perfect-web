@@ -348,6 +348,17 @@ mod tests {
         assert!(admit(&op, &Caller::Operator, Vec::new()).is_err());
         assert!(admit(&op, &Caller::Operator, vec![Val::S64(1)]).is_err());
         assert!(admit(&op, &Caller::Nobody, named("ada")).is_err());
+        // Nor is no one's a row read or written, though the row says so too.
+        let writes = |handle: &str, author: &str| {
+            let args = vec![Val::String(handle.into()), note(author, "")];
+            admit(&put(), &Caller::Operator, args)
+        };
+        assert_eq!(writes("ada", "ada"), Ok(vec![note("ada", "")]));
+        assert!(writes("ada", "bob").is_err(), "another reader's row");
+        assert!(writes("", "").is_err(), "no one's row");
+        let read = |handle: &str| admit(&by_to(), &Caller::Operator, named(handle));
+        assert_eq!(read("bob"), Ok(named("bob")));
+        assert!(read("").is_err(), "what no one is sent");
     }
 
     fn string(name: &str) -> Column {

@@ -31,11 +31,13 @@ is every reader's.
 3. **The host runs it as it runs any other**: its arguments checked against its
    parameters, one transaction, its events with its writes, every open page told. It
    answers as a press is answered: `ok`, or the error that the command declares.
-   Askings are taken one at a time.
+   Askings are taken one at a time, and by a host that is full of readers too. Whoever
+   asks is answered before any page is told.
 4. **Each asking has a name** that the asker may give, and the program makes one
    where they do not. One that committed, asked again under it, is answered from its
-   receipt. One that did not, runs again. Under the same name with other arguments it
-   is refused.
+   receipt, and refused with other arguments. One that did not commit runs again.
+   Where the host does not know which it was, as where the database did not answer the
+   commit, it says that, and never that it failed.
 5. **No reader acts.** What only a reader's command may do, this one may not, itself
    or through what it calls: read the session, begin or cancel a payment, schedule a
    run (PW6406).
@@ -46,8 +48,8 @@ is every reader's.
    where the contract says `invoked_by Operator`, runs that one as no one else, and
    each owned table's function then serves the one reader whose handle it was given.
    The host gives the operation to that command alone, in the operator's session.
-7. **The log says the command and whether it committed**, never its arguments or its
-   name.
+7. **The log says each command that ran and whether it committed**, never its arguments
+   or the asking's name.
 8. **A development server takes them the same way**, so a program's tests ask as its
    operator does.
 
@@ -76,7 +78,15 @@ is every reader's.
   the command finds no rows of theirs, or writes some.
 - What a command answers in `Ok` is not told, as a press is not told it.
 - A name is an asking's for as long as its receipt is kept, a day, as an interaction's.
-- One that opens the socket and asks nothing holds up the next for five seconds.
+- One that opens the socket and does not ask holds up the next for five seconds.
+- A command that answers `Ok` and writes nothing leaves no receipt: asked again under
+  its name, it runs again. The receipt is of one command: another under the same name
+  is another asking.
+- One that met another writer in the database is not run again by itself. It is told
+  that it may be asked again.
+- PW6407 reads effects as they are declared. A program that binds the platform's own
+  `pw:host/operator#user` under a signature with no effect passes it, and is then
+  given no such operation when it runs. No rule yet keeps `pw:host` to the platform.
 - One machine, as ADR-0447 has it.
 - `/bench/stock`, `/bench/prep` and `/bench/order` stay on development servers until
   the hand-written store goes (L7).

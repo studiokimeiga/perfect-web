@@ -10,7 +10,7 @@
 //! its data works out is worked out before it listens. And ADR-0454: an
 //! operator asks it for a command with `pleris-operate`.
 
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -831,4 +831,31 @@ fn a_deployment_listens_for_its_operator_where_it_says() {
     let (status, _, why) = operate(&own, &["t.no_such"]);
     assert_eq!(status, Some(1), "{why}");
     assert!(why.contains("the program has none"), "{why}");
+}
+
+/// Where whether it committed is not known, it says so, and the name to ask
+/// again under; one too long to be taken is not sent.
+#[test]
+fn an_operator_is_told_what_is_not_known() {
+    let (_dir, socket) = a_directory(0o700);
+    let host = std::os::unix::net::UnixListener::bind(&socket).expect("a socket");
+    let answers = std::thread::spawn(move || {
+        for answer in ["", "{\"committed\":null,\"answer\":null,\"why\":\"so\"}\n"] {
+            let (mut asked, _) = host.accept().expect("asked");
+            let mut line = String::new();
+            let read = BufReader::new(&asked).read_line(&mut line);
+            assert!(read.is_ok() && line.contains("n-7"), "{line}");
+            asked.write_all(answer.as_bytes()).expect("answered");
+        }
+    });
+    for _ in 0..2 {
+        let (status, _, why) = operate(&socket, &["--name", "n-7", "t.sell"]);
+        assert_eq!(status, Some(3), "{why}");
+        assert!(why.contains("--name n-7"), "{why}");
+    }
+    assert!(answers.join().is_ok(), "both were asked");
+    let long = format!("\"{}\"", "a".repeat(64 * 1024));
+    let (status, _, why) = operate(&socket, &["t.sell", &long]);
+    assert_eq!(status, Some(2), "{why}");
+    assert!(why.contains("at most"), "{why}");
 }

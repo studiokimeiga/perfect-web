@@ -477,3 +477,35 @@ fn pw6407_only_an_operators_command_acts_for_a_reader_it_names() {
                      id_of(user_named(id)) == id\n}\n";
     assert_eq!(held(predicate), [refused]);
 }
+
+/// And neither a page's handler nor a command that reaches it through another
+/// module's function.
+#[test]
+fn pw6407_holds_a_pages_handler_and_another_modules_function() {
+    let page = "page run(id: UserId) {\n    route \"/{id}\"\n    cache private\n\n    view {\n        \
+                <main>\n            <button type=\"button\" on:press={() => user_named(id)}>As\
+                </button>\n        </main>\n    }\n}\n";
+    let refused =
+        "PW6407 `run` acts for a reader it names, and is no command `invoked_by Operator`";
+    assert_eq!(held(page), [refused]);
+
+    let elsewhere = "module u\n\nimport capability.{ User, UserId }\nimport context.{ user_named }\n\n\
+                     fn theirs(id: UserId) -> User<UserId> !{ operator.act } {\n    user_named(id)\n}\n";
+    let reached = |clauses: &str| {
+        let mut files = operated(&doing("run", clauses, "let who = theirs(id)"));
+        let program = files.last_mut().expect("t.pw");
+        program.1 = program
+            .1
+            .replace("import context", "import u.{ theirs }\nimport context");
+        files.push(("u.pw".to_string(), elsewhere.to_string()));
+        pw_core::check::check_sources(&files)
+            .into_iter()
+            .flat_map(|(_, ds)| ds)
+            .filter(|d| d.code.starts_with("PW640"))
+            .map(|d| format!("{} {}", d.code, d.message))
+            .collect::<Vec<_>>()
+    };
+    let pressed = "    requires      Anyone\n    idempotent_by InteractionId\n";
+    assert_eq!(reached(pressed), [refused]);
+    assert!(reached(OPERATED).is_empty(), "{:?}", reached(OPERATED));
+}

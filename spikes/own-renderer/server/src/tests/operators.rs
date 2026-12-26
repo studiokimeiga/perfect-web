@@ -230,7 +230,7 @@ fn operates(server: Server) {
     let tea = |left: i64| serde_json::json!(["tea", left]);
     let committed = (true, String::new());
 
-    // What no reader may write is written, and who is looking is told.
+    // What no reader may write is written.
     assert_eq!(shows(&server, "/shelf/tea", "alice"), "0");
     let said = asked.ask("shop.restock", tea(3), "n-1");
     assert_eq!(
@@ -315,6 +315,8 @@ fn operates(server: Server) {
     for line in ["\n", "{}\n", "not json\n", "{\"command\":\"shop.sell\"}\n"] {
         assert_eq!(asked.line(line)["why"], "this is no asking", "{line}");
     }
+    let long = asked.line(&format!("{}\n", "a".repeat(64 * 1024 + 10)));
+    assert_eq!(long["why"], "an asking is 65536 bytes at most");
     let (_, why) = asked.came_to("shop.restock", serde_json::json!(["tea"]), "n-10");
     assert!(!why.is_empty(), "too few arguments are told");
     let (named, _) = asked.came_to("shop.restock", tea(9), "no name at all");
@@ -395,10 +397,110 @@ fn an_askings_arguments_are_not_logged() {
     server.production = true;
     let of = [serde_json::json!("a-secret-thing"), serde_json::json!(1)];
     let said = server.operate("shop.restock", &of, "a-secret-name");
-    assert!(said.committed, "{said:?}");
+    assert_eq!(said.committed, Some(true), "{said:?}");
     let sold = server.operate("shop.sell", &of[..1], "a-secret-name");
-    assert!(sold.committed, "{sold:?}");
+    assert_eq!(sold.committed, Some(true), "{sold:?}");
     let logged = production::logged().join("\n");
     assert!(logged.contains("the operator's `shop.restock` committed"));
     assert!(!logged.contains("a-secret"), "{logged}");
+}
+
+/// Alice and bob each place an order, and leave their page of it open.
+fn both_look(server: &Server) {
+    for user in ["alice", "bob"] {
+        server.identity.signed_in_for_test(user, user, user);
+        let of = [Val::String("o-1".into())];
+        let placed = server.command_answered("shop.place", user, &of, Some(user));
+        assert!(placed.as_ref().is_ok_and(|a| a.committed), "{placed:?}");
+    }
+    server.tell_waiting();
+    for user in ["alice", "bob"] {
+        let served = server.serve_document_settled(user, "shop.Mine~ui", &Params::new(), &[]);
+        assert!(served.is_ok(), "{user} looks");
+    }
+}
+
+/// **An open page is told of what an operator did**, and no page that does not
+/// show it; whoever asked is answered before any is, so one that cannot be told
+/// takes neither the answer nor the next asking with it.
+#[test]
+fn an_open_page_is_told_of_what_an_operator_did() {
+    let (_dir, out) = built();
+    let server = Arc::new(Server::from_build(out.clone(), out).asserted("served"));
+    both_look(&server);
+    let asked = Asked::of(&server);
+    let along = |stands: &str| serde_json::json!(["alice", "o-1", stands]);
+    let committed = (true, String::new());
+    // The next asking is taken once the pages have been told of the last.
+    let told = |session: &str| {
+        asked.line("\n");
+        format!("{:?}", patch_sets(&server, session))
+    };
+    assert_eq!(
+        asked.came_to("shop.move_along", along("ready"), "n-1"),
+        committed
+    );
+    let alices = told("alice");
+    assert!(alices.contains("ready"), "{alices}");
+    assert!(!told("bob").contains("ready"), "bob's page shows his own");
+
+    *server.told_rendered.lock().asserted("a hook") =
+        Some(Box::new(|_: &Server| panic!("a page that cannot be told")));
+    assert_eq!(
+        asked.came_to("shop.move_along", along("gone"), "n-2"),
+        committed
+    );
+    assert_eq!(
+        asked.came_to("shop.move_along", along("back"), "n-3"),
+        committed
+    );
+    assert!(server.told_rendered.lock().asserted("a hook").is_none());
+}
+
+/// **A host that takes no more readers takes its operator's askings.**
+#[test]
+fn an_operator_is_answered_where_the_host_is_full() {
+    let (_dir, out) = built();
+    let mut server = Server::from_build(out.clone(), out).asserted("served");
+    server.connections = Arc::new(connections::Connections::new(0));
+    let server = Arc::new(server);
+    assert!(server.connections.enter().is_none(), "it is full");
+    let asked = Asked::of(&server);
+    let of = serde_json::json!(["tea", 3]);
+    assert_eq!(
+        asked.came_to("shop.restock", of, "n-1"),
+        (true, String::new())
+    );
+}
+
+/// **What is not known to have committed is not said to have failed**: asked
+/// again under its name while its record cannot be read, one that committed is
+/// told to be unknown; and once it can, it is answered, and has run once.
+#[test]
+fn an_asking_whose_record_cannot_be_read_is_not_said_to_have_failed_on_postgresql() {
+    let Some(url) = super::tables_pg::database() else {
+        return;
+    };
+    let schema = super::tables_pg::Schema::new(&url, "operator_unknown");
+    let (_dir, out) = built();
+    let server = super::tables_pg::serve(&out, &schema);
+    let of = [serde_json::json!("tea"), serde_json::json!(5)];
+    let stocked = server.operate("shop.restock", &of, "n-1");
+    assert_eq!(stocked.committed, Some(true), "{stocked:?}");
+    let sell = || server.operate("shop.sell", &of[..1], "n-2");
+    assert_eq!(sell().committed, Some(true));
+    schema
+        .sql("ALTER TABLE pw_interactions RENAME TO away")
+        .asserted("its records away");
+    let unknown = sell();
+    assert_eq!(unknown.committed, None, "{unknown:?}");
+    assert!(
+        unknown.answer.is_none() && unknown.why.is_some(),
+        "{unknown:?}"
+    );
+    schema
+        .sql("ALTER TABLE away RENAME TO pw_interactions")
+        .asserted("its records back");
+    assert_eq!(sell().committed, Some(true));
+    assert_eq!(shows(&server, "/shelf/tea", "alice"), "4");
 }
