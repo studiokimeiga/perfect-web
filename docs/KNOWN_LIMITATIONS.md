@@ -1119,8 +1119,8 @@ awaited in order. What remains:
   value, which the browser renders again. A speculated read inside another
   block, or a list inside a row, is a build refusal. A region renders from
   the speculated value, the page's signals and its own names; one that
-  reads anything else is refused. So is a member read of a row whose list is
-  another row's, or is of what an arm binds (ADR-0449).
+  reads anything else is refused. So is a member read of a row that no host
+  computes: of a list that a member computes, or that an arm binds (ADR-0449).
 - **A browser sends a record field by field** (ADR-0172), each field named
   as the host finds it: a record with a field whose name would come back as
   another, `opensMinute`, is refused. A variant is not sent.

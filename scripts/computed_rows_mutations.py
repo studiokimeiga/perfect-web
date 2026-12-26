@@ -149,8 +149,9 @@ MUTANTS = [
         "a speculated row's value is not computed",
         "cargo",
         SPECULATION,
-        "            name.clone()\n        } else {\n",
-        "            continue;\n        } else {\n",
+        # Re-anchored by ADR-0449, whose rows are given one way.
+        "                lower::pure_expr(cx, unit, decl, e, &[(name.clone(), of)], &export, span)\n",
+        "                let _ = (name, of, e, &export, &span);\n                continue;\n",
     ),
     (
         "a speculated row's value from a field of its item is built",

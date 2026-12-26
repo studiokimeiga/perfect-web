@@ -27,32 +27,41 @@ empty. Found writing ADR-0448's demo.
 
 ## Decision
 
-1. **The page's module gives the block its list, each computed value set in its
-   item**, by the path the template reads it at, as a host sets it for a row
-   (ADR-0170). It is one more value that a region computes (ADR-0235), so the
-   renderer reads it as it reads the rest.
-2. **Any list of the speculated value**, however deep the blocks around it, and
-   also one inside another list's row. Two loops over one list are given it once,
-   with what either reads.
-3. **A list that is a row's, or is of what an arm binds, is refused by name** where
-   its rows read a member: "a member read of a row the browser is not given". One
-   inside a row at the top of a page had built and failed too.
+1. **The page's module gives a region the value as the server draws it**: each row
+   of each list the page loops over, with what the page reads of the row through a
+   member, set in it by the path it is read at. The host sets the same, in the
+   same places (ADR-0169, ADR-0170), so one renderer draws one thing of both.
+2. **Every list of the value, however deep**: in blocks, in a record of the value,
+   in another list's row, or the value itself. What two loops read of one list is
+   in its rows once. A list that a member computes of a row is that row's.
+3. **A list at the top of the page is drawn row by row**, as it was (ADR-0172), and
+   each row is given what the lists inside it have too.
+4. **A page is given this only where it reads something computed.** Where its rows
+   read fields alone, the module is what it was.
+
+What no host computes stays refused when the program is checked (PW6601): a
+member read of a row of a list that a member computes, or of one that an arm
+binds. Neither is new.
 
 ## Why not
 
-- **Refuse all of them.** The first one is what a page says when it lists what may
-  be empty, and the same list outside its block built.
+- **Give each region a list of its own**, by its place in the block. The first form
+  of this. A loop inside a row, and a loop named as the one around it, each
+  needed a rule of their own, and one of them was wrong: found in review.
+- **Refuse all of them.** A list inside a block is what a page says when it lists
+  what may be empty, and the same list outside its block built.
 - **Compute them in the renderer**, where a row is made. It would need to be told
   which loop a value is of, and a page without speculation would carry that.
-- **Give a row's own list its values too.** It can be done the same way, one list
-  inside the other. No page here has one, and it is refused until one does.
 
 ## Acceptance
 
-- `compiler/pw-core/tests/speculated_rows.rs`: text, an attribute, a block and a
-  computed value in a row; two loops over one list; a list inside a row that is
-  the page's; the three that are refused, each beside the same rows reading a
-  field.
+- `compiler/pw-core/tests/speculated_rows.rs` runs the module that is built, under
+  Node, and compares the value it gives with the one the server draws: text, an
+  attribute, a block and a computed value in a row; a member of what a member
+  computes; two loops over one list; a list in a record; a value that is a list; a
+  list inside a row, in a block and at the top of the page; a row read inside
+  another's loop; a loop named as the one around it; a list a member computes. A
+  row that reads fields is given nothing.
 - `e2e/redrawn.spec.mjs`, in three engines: a block's list shows what a press
   makes of each row before it is answered, and as the server has it after.
 - `scripts/speculated_rows_mutations.py`.

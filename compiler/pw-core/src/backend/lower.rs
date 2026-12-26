@@ -892,6 +892,54 @@ pub fn pure_expr_as(
     export: &str,
     span: Span,
 ) -> Lowering<Function> {
+    pure(cx, unit, decl_id, inputs, export, span, |f, body, _| {
+        f.expr(body, root, expected)
+    })
+}
+
+/// **What `path` reads of one value**, as a pure function of it, each step a
+/// field or a member function (ADR-0449): `quantity.count` of a `CartLine`.
+/// It is read in `decl_id`'s module, whose members it knows by name.
+pub fn pure_read(
+    cx: &Context<'_>,
+    unit: usize,
+    decl_id: crate::hir::DeclId,
+    path: &str,
+    of: &Type,
+    export: &str,
+    span: Span,
+) -> Lowering<Function> {
+    let input = [("it".to_string(), of.clone())];
+    pure(
+        cx,
+        unit,
+        decl_id,
+        &input,
+        export,
+        span.clone(),
+        |f, _, it| {
+            let mut read = it[0];
+            for name in path.split('.') {
+                read = match f.read_of(read, name, span.clone()) {
+                    Lowering::Lowered(v) => v,
+                    other => return other,
+                };
+            }
+            Lowering::Lowered(read)
+        },
+    )
+}
+
+/// A pure function of `inputs`, whose result `result` computes from them.
+fn pure<'a>(
+    cx: &'a Context<'a>,
+    unit: usize,
+    decl_id: crate::hir::DeclId,
+    inputs: &[(String, Type)],
+    export: &str,
+    span: Span,
+    result: impl FnOnce(&mut Lower<'_>, &Body, &[ValueId]) -> Lowering<ValueId>,
+) -> Lowering<Function> {
     let hir = cx.hirs[unit];
     let decl = hir.decl(decl_id);
     let Some(def) = decl_def(cx, unit, decl) else {
@@ -934,7 +982,8 @@ pub fn pure_expr_as(
         f.types.insert(v, ty.clone());
         params.push((v, ty.clone()));
     }
-    let result = match f.expr(body, root, expected) {
+    let given: Vec<ValueId> = params.iter().map(|(v, _)| *v).collect();
+    let result = match result(&mut f, body, &given) {
         Lowering::Lowered(v) => v,
         other => return other.map(|_| unreachable!()),
     };
@@ -4849,10 +4898,15 @@ impl<'a> Lower<'a> {
 
     /// A field of a record value, by the index its declaration gives it.
     fn field(&mut self, body: &Body, base: ExprId, name: &str, span: Span) -> Lowering<ValueId> {
-        let of = match self.expr(body, base, None) {
-            Lowering::Lowered(v) => v,
-            other => return other,
-        };
+        match self.expr(body, base, None) {
+            Lowering::Lowered(of) => self.read_of(of, name, span),
+            other => other,
+        }
+    }
+
+    /// What `.name` reads of the value `of`: a field, or a member function's
+    /// result.
+    fn read_of(&mut self, of: ValueId, name: &str, span: Span) -> Lowering<ValueId> {
         let Some(Type::Nominal(def, instance)) = self.types.get(&of).cloned() else {
             return Lowering::Unsupported {
                 construct: "a field of something that is not a record",

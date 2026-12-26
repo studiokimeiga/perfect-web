@@ -3545,5 +3545,5 @@ speculates on.
 
 [ADR-0449](DECISIONS/ADR-0449-a-blocks-list-has-its-rows-members.md):
 A list inside a block that a press renders again has what its rows read of their
-item through a member, as a list at the top of the page has. Where the page's
-module cannot give it, it says so by name.
+item through a member, as a list at the top of the page has. So has every list of
+the value, however deep: the page's module gives it as the server draws it.

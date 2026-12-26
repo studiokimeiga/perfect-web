@@ -7,13 +7,15 @@
 //! one inside a block was not, nor refused. So
 //! `{#if cart.lines}{#each cart.lines as line}{line.quantity.count}{/each}{/if}`
 //! built, and its reader's first press failed (found 2026-12-25, writing
-//! ADR-0448's demo). The module gives the block its list with each computed
-//! value set in its item. Where it does not, it says so by name.
+//! ADR-0448's demo). The module gives a region the value as a host renders
+//! it, each row with what is computed of it, however deep its list is. It
+//! runs here under Node.
 
 use pw_core::backend::wasm::Encoding;
 use pw_core::check::Unit;
 use pw_core::lower::lower_file;
 use pw_syntax::parse_tree;
+use serde_json::{Value, json};
 
 /// A post a session replies to, `markup` in its page. `shout` is a member of
 /// each reply, and of the post.
@@ -27,7 +29,11 @@ import capability.{{ Session, SessionId }}
 
 opaque type InteractionId = String
 
-type Post = Post {{ id: Int, text: String, replies: List<Post>, pinned: Option<Post> }}
+type Post = Post {{ id: Int, text: String, replies: List<Post>, pinned: Option<Post>, side: Side }}
+
+type Side = Side {{ notes: List<Note> }}
+
+type Note = Note {{ id: Int, text: String, tags: List<String> }}
 
 event Replied(id: Int)
 
@@ -60,15 +66,35 @@ command reply(text: String) -> Post
 }}
 
 fn replied(t: Post, text: String) -> Post !{{}} {{
-    Post {{ id: t.id, text: t.text, replies: List.concat(t.replies, [Post {{ id: 0, text: text, replies: [], pinned: None }}]), pinned: t.pinned }}
+    Post {{ id: t.id, text: t.text, replies: List.concat(t.replies, [Post {{ id: 0, text: text, replies: [], pinned: None, side: t.side }}]), pinned: t.pinned, side: t.side }}
 }}
 
 fn shout(post: Post) -> String !{{}} {{
-    post.text
+    "{{post.text}}!"
 }}
 
 fn whisper(post: Post) -> String !{{}} {{
-    post.text
+    "({{post.text}})"
+}}
+
+fn firsts(post: Post) -> List<Post> !{{}} {{
+    post.replies
+}}
+
+fn aside(post: Post) -> Side !{{}} {{
+    post.side
+}}
+
+fn brief(side: Side) -> String !{{}} {{
+    "aside"
+}}
+
+fn loud(note: Note) -> String !{{}} {{
+    "{{note.text}}!"
+}}
+
+fn cry(tag: String) -> String !{{}} {{
+    "{{tag}}!"
 }}
 
 session page P() {{
@@ -134,27 +160,67 @@ fn speculation(program: &str) -> Result<pw_core::backend::speculation::Speculati
         .expect("the page's speculation")
 }
 
-/// What the page's module gives its regions of `post`, beside its value, or
-/// why there is none.
-fn given(markup: &str) -> String {
-    let source = match speculation(&program(markup)) {
+/// The page's module in the program `source`, or that it was refused.
+fn module(source: &str) -> String {
+    match speculation(source) {
         Ok(module) => module.source,
-        Err(why) => return why,
-    };
-    let computed = source.split("export const computed = {").nth(1);
-    let line = computed.and_then(|c| c.lines().find(|l| l.starts_with("  \"post\": ")));
-    line.unwrap_or(&source).to_string()
-}
-
-/// Why the page's module was refused, or that it was not.
-fn refused(markup: &str) -> String {
-    match speculation(&program(markup)) {
-        Ok(module) => format!("compiled: {}", module.source),
-        Err(why) => why,
+        Err(why) => format!("refused: {why}"),
     }
 }
 
-const REPLIES: &str = "\"post.replies\": (value) => value.replies.map((row) => ({ ...row, ";
+/// What the module `source` gives its regions, of the value `value` as it is
+/// held: `region`, the value itself for a block of it, and `rows`, each of
+/// its items for a list at the top of the page. Null where it gives nothing.
+fn given(source: &str, value: &Value) -> Value {
+    static RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "pw-speculated-rows-{}-{}",
+        std::process::id(),
+        RUNS.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+    ));
+    std::fs::create_dir_all(&dir).expect("temp");
+    std::fs::write(dir.join("module.mjs"), source).expect("write");
+    std::fs::write(dir.join("value.json"), value.to_string()).expect("write");
+    // The list's rows as `rowOf` in the browser's runtime makes them.
+    std::fs::write(
+        dir.join("run.mjs"),
+        "import { readFileSync } from \"node:fs\";\n\
+         const value = JSON.parse(readFileSync(\"value.json\", \"utf8\"));\n\
+         const say = (v) => console.log(JSON.stringify(v, (_, x) => (typeof x === \"bigint\" ? Number(x) : x)));\n\
+         try {\n\
+           const { computed, regions } = await import(\"./module.mjs\");\n\
+           const whole = computed.post.post;\n\
+           const list = regions.post.find((r) => r.kind === \"list\");\n\
+           const at = (path) => path.split(\".\").slice(1).reduce((v, f) => v[f], value);\n\
+           const row = (item) => ({ ...item, ...Object.fromEntries(Object.entries(list.rows).map(([k, f]) => [k, f(item)])) });\n\
+           say({ region: whole ? whole(value) : null, rows: list ? at(list.collection).map(row) : null });\n\
+         } catch (e) { say({ threw: String(e) }); }\n",
+    )
+    .expect("write");
+    let out = std::process::Command::new("node")
+        .arg("run.mjs")
+        .current_dir(&dir)
+        .output()
+        .expect("node runs");
+    std::fs::remove_dir_all(&dir).ok();
+    serde_json::from_slice(&out.stdout).unwrap_or(Value::Null)
+}
+
+/// A post, its replies and its notes.
+fn post(id: i64, text: &str, replies: Vec<Value>) -> Value {
+    json!({
+        "id": id, "text": text, "replies": replies, "pinned": { "$case": "none" },
+        "side": { "notes": [{ "id": 7, "text": "seven", "tags": [] }] },
+    })
+}
+
+/// `value` with `set` in it, each by its path.
+fn with(mut value: Value, set: Value) -> Value {
+    for (name, v) in set.as_object().expect("a record") {
+        value[name] = v.clone();
+    }
+    value
+}
 
 /// A block that `post`'s replies decide, listing them, `row` in each.
 fn listed(row: &str) -> String {
@@ -163,68 +229,172 @@ fn listed(row: &str) -> String {
     )
 }
 
+fn thread() -> Value {
+    post(
+        1,
+        "a",
+        vec![
+            post(2, "b", vec![post(3, "c", vec![])]),
+            post(4, "d", vec![]),
+        ],
+    )
+}
+
 #[test]
 fn a_list_inside_a_block_is_given_its_rows_members() {
+    let b = || post(2, "b", vec![post(3, "c", vec![])]);
+    let d = || post(4, "d", vec![]);
+    let shouted = with(
+        thread(),
+        json!({ "replies": [with(b(), json!({ "shout": "b!" })), with(d(), json!({ "shout": "d!" }))] }),
+    );
     for row in [
         "{r.shout}",
         "<p title={r.shout}>x</p>",
         "{#if r.shout}<p>x</p>{/if}",
-        // A value computed from the item whole (ADR-0228).
-        "{shout(r)}",
+        // One read twice is given once.
+        "{r.shout}{r.shout}",
     ] {
-        let given = given(&listed(row));
-        assert_eq!(given.matches(REPLIES).count(), 1, "{row}: {given}");
+        let source = module(&program(&listed(row)));
+        assert_eq!(
+            given(&source, &thread())["region"],
+            shouted,
+            "{row}: {source}"
+        );
+        assert_eq!(source.matches("\"shout\": f").count(), 1, "{row}: {source}");
     }
-    // Control: a row that reads fields has them, and is given nothing.
-    let given = given(&listed("{r.text}"));
-    assert!(!given.contains("post.replies"), "{given}");
+    // A value computed from the item whole (ADR-0228), by the path the
+    // compiler names.
+    let source = module(&program(&listed("{shout(r)}")));
+    let row = given(&source, &thread())["region"]["replies"][0].clone();
+    let named: Vec<&Value> = row
+        .as_object()
+        .map(|r| {
+            r.iter()
+                .filter(|(k, _)| k.starts_with('#'))
+                .map(|(_, v)| v)
+                .collect()
+        })
+        .unwrap_or_default();
+    assert_eq!(named, [&json!("b!")], "{source}");
+    // A member of what a member computes, by the whole path.
+    let source = module(&program(&listed("{r.aside.brief}")));
+    let row = given(&source, &thread())["region"]["replies"][0].clone();
+    assert_eq!(row["aside.brief"], json!("aside"), "{source}");
+    // Control: a row that reads fields has them, and the value is as it is.
+    let source = module(&program(&listed("{r.text}")));
+    assert_eq!(given(&source, &thread())["region"], Value::Null, "{source}");
 }
 
 #[test]
-fn each_member_is_given_once_whichever_loop_reads_it() {
-    let two = "{#if post.replies}\
-               {#each post.replies as r (r.id)}<p>{r.shout}{r.whisper}{r.shout}</p>{/each}\
-               {#each post.replies as again (again.id)}<b>{again.whisper}</b>{/each}{/if}";
-    let given = given(two);
-    assert_eq!(given.matches("\"post.replies\": ").count(), 1, "{given}");
-    assert_eq!(given.matches("\"shout\": f").count(), 1, "{given}");
-    assert_eq!(given.matches("\"whisper\": f").count(), 1, "{given}");
+fn every_list_of_the_value_is_given_its_own() {
+    // Two loops over one list, and one over a list in a record of the value's.
+    let markup = "{#if post.replies}\
+                  {#each post.replies as r (r.id)}<p>{r.shout}</p>{/each}\
+                  {#each post.replies as again (again.id)}<b>{again.whisper}</b>{/each}\
+                  {#each post.side.notes as n (n.id)}<i>{n.loud}</i>{/each}{/if}";
+    let source = module(&program(markup));
+    let note = json!({ "id": 7, "text": "seven", "tags": [], "loud": "seven!" });
+    let want = with(
+        post(
+            1,
+            "a",
+            vec![with(
+                post(2, "b", vec![]),
+                json!({ "shout": "b!", "whisper": "(b)" }),
+            )],
+        ),
+        json!({ "side": { "notes": [note] } }),
+    );
+    let value = post(1, "a", vec![post(2, "b", vec![])]);
+    assert_eq!(given(&source, &value)["region"], want, "{source}");
 }
 
 #[test]
-fn a_list_of_the_page_inside_a_row_of_one_is_given_them_too() {
-    // The inner list is the page's own value's, not the row's.
-    let inside = "{#each post.replies as r (r.id)}<p>{r.text}\
-                  {#each post.replies as other (other.id)}<b>{other.shout}</b>{/each}</p>{/each}";
-    let given = given(inside);
-    assert_eq!(given.matches(REPLIES).count(), 1, "{given}");
+fn a_value_that_is_a_list_is_given_its_rows() {
+    // The query's value is the list itself, as a feed's is.
+    let of_a_list = |markup: &str| {
+        let mut source = program(markup);
+        for (from, to) in [
+            (
+                "-> Post !{ database.read<Post> }",
+                "-> List<Post> !{ database.read<Post> }",
+            ),
+            (
+                "(session: Session<SessionId>) -> Post\n",
+                "(session: Session<SessionId>) -> List<Post>\n",
+            ),
+            (
+                "fn replied(t: Post, text: String) -> Post !{} {\n    Post { id: t.id, text: t.text, replies: List.concat(t.replies, ",
+                "fn replied(t: List<Post>, text: String) -> List<Post> !{} {\n    List.concat(t, ",
+            ),
+            (
+                "[Post { id: 0, text: text, replies: [], pinned: None, side: t.side }]), pinned: t.pinned, side: t.side }",
+                "[Post { id: 0, text: text, replies: [], pinned: None, side: Side { notes: [] } }])",
+            ),
+        ] {
+            assert_eq!(source.matches(from).count(), 1, "{from}");
+            source = source.replace(from, to);
+        }
+        source
+    };
+    let source = module(&of_a_list(
+        "{#if post}<ul>{#each post as r (r.id)}<li>{r.shout}</li>{/each}</ul>{/if}",
+    ));
+    let value = json!([post(2, "b", vec![])]);
+    let want = json!([with(post(2, "b", vec![]), json!({ "shout": "b!" }))]);
+    assert_eq!(given(&source, &value)["region"], want, "{source}");
 }
 
 #[test]
-fn a_member_no_module_gives_is_refused_by_name() {
-    let why = "a member read of a row the browser is not given";
-    for (markup, read) in [
-        // A list inside a row, in a block and at the top of the page.
-        (
-            listed("{#each r.replies as x (x.id)}<b>{x.shout}</b>{/each}"),
-            "reads `x.shout`",
-        ),
-        (
-            "{#each post.replies as r (r.id)}<p>{#each r.replies as x (x.id)}<b>{x.shout}</b>{/each}</p>{/each}".to_string(),
-            "reads `x.shout`",
-        ),
-        // A list of what an arm binds.
-        (
-            "{#match post.pinned}{:Some(p)}{#each p.replies as x (x.id)}<b>{x.shout}</b>{/each}{:None}<p>none</p>{/match}".to_string(),
-            "reads `x.shout`",
-        ),
-    ] {
-        let said = refused(&markup);
-        assert!(said.contains(why), "{markup}: {said}");
-        assert!(said.contains(read), "{markup}: {said}");
-        // Control: the same rows, reading a field.
-        let fields = markup.replace("x.shout", "x.text");
-        let said = refused(&fields);
-        assert!(said.starts_with("compiled: "), "{fields}: {said}");
-    }
+fn a_list_inside_a_row_is_given_its_own() {
+    let c = with(post(3, "c", vec![]), json!({ "shout": "c!" }));
+    let b = with(post(2, "b", vec![]), json!({ "replies": [c] }));
+    let want = json!([b, post(4, "d", vec![])]);
+    let nested = "{#each r.replies as x (x.id)}<b>{x.shout}</b>{/each}";
+    // Inside a block.
+    let source = module(&program(&listed(nested)));
+    let block = given(&source, &thread());
+    assert_eq!(block["region"]["replies"], want, "{source}");
+    // And in a list at the top of the page, whose rows are drawn one by one.
+    let top = format!("{{#each post.replies as r (r.id)}}<p>{nested}</p>{{/each}}");
+    let source = module(&program(&top));
+    let list = given(&source, &thread());
+    assert_eq!(list["rows"], want, "{source}");
+    // Nothing on that page is drawn from the value whole.
+    assert_eq!(list["region"], Value::Null, "{source}");
+}
+
+#[test]
+fn a_row_read_inside_another_loop_is_given_what_is_read_there() {
+    let nested = "{#each r.replies as x (x.id)}<b>{r.shout} {x.text}</b>{/each}";
+    let source = module(&program(&listed(nested)));
+    let row = given(&source, &thread())["region"]["replies"][0].clone();
+    assert_eq!(row["shout"], json!("b!"), "{source}");
+}
+
+#[test]
+fn a_loop_named_as_the_one_around_it_has_its_own_rows() {
+    let nested = "{r.whisper}{#each r.replies as r (r.id)}<b>{r.shout}</b>{/each}";
+    let source = module(&program(&listed(nested)));
+    let c = with(post(3, "c", vec![]), json!({ "shout": "c!" }));
+    let b = with(
+        post(2, "b", vec![]),
+        json!({ "replies": [c], "whisper": "(b)" }),
+    );
+    let d = with(post(4, "d", vec![]), json!({ "whisper": "(d)" }));
+    let block = given(&source, &thread());
+    assert_eq!(block["region"]["replies"], json!([b, d]), "{source}");
+}
+
+#[test]
+fn a_list_a_member_computes_of_a_row_is_given() {
+    let nested = "{#each r.firsts as f (f.id)}<b>{f.text}</b>{/each}";
+    let source = module(&program(&listed(nested)));
+    let rows = given(&source, &thread())["region"]["replies"].clone();
+    assert_eq!(rows[0]["firsts"], json!([post(3, "c", vec![])]), "{source}");
+    let top = format!("{{#each post.replies as r (r.id)}}<p>{nested}</p>{{/each}}");
+    let source = module(&program(&top));
+    let rows = given(&source, &thread())["rows"].clone();
+    assert_eq!(rows[0]["firsts"], json!([post(3, "c", vec![])]), "{source}");
 }

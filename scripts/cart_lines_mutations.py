@@ -209,7 +209,7 @@ MUTANTS = [
         "conformance",
         SPECULATION,
         # Re-anchored by ADR-0449, which computes them for each loop.
-        "        given.push((rest.to_string(), functions.len() - 1));\n",
+        "        given.computed.push((rest.to_string(), functions.len() - 1));\n",
         "",
     ),
     # --- the renderer --------------------------------------------------------

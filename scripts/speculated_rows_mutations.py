@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Mutation controls for ADR-0449: a block's list has its rows' members.
 
-Each mutant undoes one part of how a page's module gives a list inside a
-region what its rows read through a member, or says that it does not. Each
-must fail `compiler/pw-core/tests/speculated_rows.rs`, at an `assert`.
+Each mutant undoes one part of how a page's module gives a value's lists what
+their rows read through a member. Each must fail `compiler/pw-core/tests/speculated_rows.rs`, at an `assert`.
 
 Run from the repository root; `just e14-speculated-rows` records the output.
 The source is restored after every mutant, whatever happens.
@@ -17,57 +16,82 @@ import cargo_assertion_results
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SPECULATION = ROOT / "compiler/pw-core/src/backend/speculation.rs"
+LOWER = ROOT / "compiler/pw-core/src/backend/lower.rs"
 TESTS = ROOT / "compiler/pw-core/tests/speculated_rows.rs"
 
 # (what, file, anchor, replacement)
 MUTANTS = [
     (
-        "a block's list is not given its rows' members",
+        "a block is not given its lists' members",
         SPECULATION,
-        "            .filter(|((b, _), given)| b == name && !given.is_empty())\n",
-        "            .filter(|((b, _), given)| b == name && given.len() > 99)\n",
+        "            && regions.iter().any(whole)\n",
+        "            && regions.iter().any(|r| whole(r) && r.part == u32::MAX)\n",
     ),
     (
-        "a list whose rows read fields alone is made again",
+        "a value whose rows read fields alone is made again",
         SPECULATION,
-        "            .filter(|((b, _), given)| b == name && !given.is_empty())\n",
-        "            .filter(|((b, _), _)| b == name)\n",
+        "        if let Some(given) = given.get(name).filter(|g| !g.is_empty())\n",
+        "        if let Some(given) = given.get(name)\n",
+    ),
+    (
+        "a page whose lists are drawn row by row is given the value whole",
+        SPECULATION,
+        "        let whole = |r: &Region| r.binding == *name && r.kind != RegionKind::List;\n",
+        "        let whole = |r: &Region| r.binding == *name;\n",
     ),
     (
         "a value computed from the item whole is not given",
         SPECULATION,
-        "            name.clone()\n        } else {\n",
-        "            continue;\n        } else {\n",
+        "                lower::pure_expr(cx, unit, decl, e, &[(name.clone(), of)], &export, span)\n",
+        "                let _ = (name, of, e, &export, &span);\n                continue;\n",
     ),
     (
         "a member is given once for each read",
         SPECULATION,
-        "        if given.iter().any(|(p, _)| p == rest) {\n",
-        "        if false {\n",
+        "        if !computed || given.computed.iter().any(|(p, _)| p == rest) {\n",
+        "        if !computed {\n",
     ),
     (
-        "two loops over one list are two lists",
-        SPECULATION,
-        "                    .entry((region.binding.clone(), each.collection.clone()))\n",
-        "                    .entry((region.binding.clone(), format!(\"{}{}\", each.collection, \" \".repeat(each.part as usize))))\n",
+        "a member of what a member computes is the first alone",
+        LOWER,
+        "            for name in path.split('.') {\n",
+        "            for name in path.split('.').take(1) {\n",
     ),
     (
         "a loop inside a row is not looked at",
         SPECULATION,
-        "            walk(q, around, out);\n",
-        "            if around.is_empty() {\n                walk(q, around, out);\n            }\n",
+        "            for region in p.nested() {\n                walk(region, around, out);\n",
+        "            for region in p.nested().into_iter().filter(|_| depth == 0) {\n                walk(region, around, out);\n",
     ),
     (
-        "a member no module gives is not refused",
+        "a list inside a row is looked for in the value",
         SPECULATION,
-        "member_read_in(cx, &lowered, &each, &mut typed) {\n",
-        "member_read_in(cx, &lowered, &each, &mut typed).filter(|_| false) {\n",
+        "                        path.push(\"*\".to_string());\n",
+        "",
     ),
     (
-        "a row's field is refused as a member",
+        "a part is no loop's but the one right around it",
         SPECULATION,
-        "            inputs.is_some()\n                || ",
-        "            inputs.is_none()\n                || ",
+        "            for &at in around.iter() {\n",
+        "            for &at in around.iter().rev().take(1) {\n",
+    ),
+    (
+        "a row at the top of the page has none of its lists' members",
+        SPECULATION,
+        "            .map(|(name, given)| (json(name), given.js(&format!(\"row[{}]\", json(name)))))\n",
+        "            .map(|(name, given)| (json(name), given.js(&format!(\"row[{}]\", json(name)))))\n            .take(0)\n",
+    ),
+    (
+        "a list in a record of the value's is not given its rows' members",
+        SPECULATION,
+        "            .map(|(name, given)| (json(name), given.js(&format!(\"{of}[{}]\", json(name)))))\n",
+        "            .map(|(name, given)| (json(name), given.js(&format!(\"{of}[{}]\", json(name)))))\n            .take(1)\n",
+    ),
+    (
+        "the rows of a list are not known on the way to another",
+        SPECULATION,
+        "            ty = element(&ty)?;\n            continue;\n",
+        "            return None;\n",
     ),
 ]
 
