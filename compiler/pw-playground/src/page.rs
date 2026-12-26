@@ -1,15 +1,18 @@
 //! **The page a server first sends**, drawn from what the program says and
 //! what only a server has.
 //!
-//! A page shows three kinds of value, and each comes from one place. A
-//! signal's is the first value the program gives it. A query's answer, and
-//! whether a predicate holds for the reader, are `given`, by the name the
-//! page reads them by: no server is asked here. And what the page works out
-//! from those, `String.length(draft)`, is worked out: the compiler compiles
-//! each into a function (ADR-0226), and it is that function that is run, as a
-//! server runs it. So a value that is given is never one the program decides,
-//! and a program that is changed is drawn as it now is. A page that needs a
-//! value no one has is not drawn.
+//! A page shows three kinds of value. A signal's is the first value the
+//! program gives it. What the page works out, `String.length(draft)`, the
+//! compiler makes a function of (ADR-0226), and that function is run, as a
+//! server runs it. And a query's answer, and whether a predicate holds for
+//! the reader, only a server has, and none is asked here: they are given.
+//!
+//! What is given was the server's to say of one program, the [`Lesson`]'s. A
+//! query's answer is that query's, asked with what it was asked with, of
+//! those tables: where any of it is changed, the answer is not known and is
+//! not given. A predicate a page asks is always the deployment's, which no
+//! program changes (PW6925). A page that needs a value no one has is not
+//! drawn, and what it needs is said.
 
 use std::collections::BTreeMap;
 
@@ -17,18 +20,20 @@ use pw_core::backend::component::{self, Built};
 use pw_core::build::Build;
 use pw_core::page_values::{PageValues, Step};
 use pw_render::ir::{Chunk, Part};
-use serde::Serialize;
-use serde_json::Value as Json;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value as Json, json};
 use wit_parser::{Resolve, Type, TypeDefKind};
 
-/// **One function to run**: its module, which imports nothing and exports
-/// it; each argument, with its type; and the type of what it answers. An
+use crate::meter::metered;
+
+/// **One function to run**: its module, which imports nothing, exports it
+/// and ends; each argument, with its type; and the type of what it answers. An
 /// `Int` is written as its digits, here and in the answer, since it may be
 /// more than a JavaScript number holds.
 #[derive(Debug, Serialize)]
-pub struct Call<'b> {
+pub struct Call {
     #[serde(skip)]
-    pub module: &'b [u8],
+    pub module: Vec<u8>,
     pub args: Vec<(Kind, Json)>,
     pub result: Kind,
 }
@@ -46,38 +51,114 @@ pub enum Kind {
 /// Runs a [`Call`]. None where the function stopped part way.
 pub type Run<'r> = &'r dyn Fn(&Call) -> Option<Json>;
 
-/// A page as a server first sends it: its title and its markup, without the
-/// comments that mark its parts.
+/// **What only a server has, and of which program**: `given` holds what each
+/// query of `program` answers its page, and which predicates hold, each by
+/// the name the page reads it by.
+#[derive(Debug, Deserialize)]
+pub struct Lesson {
+    pub program: String,
+    pub given: BTreeMap<String, Json>,
+}
+
+/// A page as a server first sends it.
 #[derive(Debug, Serialize)]
 pub struct Page {
     pub path: String,
+    /// Its markup, without the comments that mark its parts.
     pub html: String,
+    /// The names of what it was given, which is what it holds true of.
+    pub given: Vec<String>,
 }
 
-/// The page `given` names by `"page"`, or the program's first, drawn.
-pub(crate) fn first_page(build: &Build, given: &Json, run: Run) -> Option<Page> {
-    let named = given.get("page").and_then(Json::as_str);
-    let planned = build.pages.iter().find(|p| match named {
-        Some(name) => p.page.ends_with(&format!(".{name}~ui")),
-        None => true,
-    })?;
-    let plan = planned.plan.as_ref().ok()?;
+/// The program's first page, drawn; or what it needs that only a server has,
+/// where that is why it is not. `own` is the lesson's own program, built,
+/// where this one is another.
+pub(crate) fn first_page(
+    build: &Build,
+    own: Option<&Build>,
+    lesson: &Lesson,
+    run: Run,
+) -> Result<Page, Option<String>> {
+    let planned = build.pages.first().ok_or(None)?;
+    let plan = planned.plan.as_ref().map_err(|_| None)?;
+    let (given, needed) = given(build, own, plan, lesson);
+    let names = given.iter().map(|(name, _)| name.clone()).collect();
+    draw(build, plan, given, run)
+        .map(|html| Page {
+            path: planned.page.clone(),
+            html,
+            given: names,
+        })
+        .ok_or(needed)
+}
+
+/// What `lesson` gives `plan`'s page, and the first thing it needs that is
+/// not given.
+fn given(
+    build: &Build,
+    own: Option<&Build>,
+    plan: &PageValues,
+    lesson: &Lesson,
+) -> (Vec<(String, Json)>, Option<String>) {
+    let mut given = Vec::new();
+    let mut needed = None;
+    let queries = plan.bindings.iter().map(|b| {
+        let same = own.is_none_or(|own| {
+            let asks = asked(own, &b.binding);
+            asks.is_some() && asks == asked(build, &b.binding)
+        });
+        (b.binding.clone(), b.binding.clone(), same)
+    });
+    let predicates = plan.predicates.iter();
+    let predicates = predicates.map(|p| (format!("{p}~holds"), p.clone(), true));
+    for (name, said, known) in queries.chain(predicates) {
+        match lesson.given.get(&name).filter(|_| known) {
+            Some(value) => given.push((name, value.clone())),
+            None => needed = needed.or(Some(said)),
+        }
+    }
+    (given, needed)
+}
+
+/// **All that decides what the first page's `binding` holds**: the query's
+/// code and what it states of itself, what it is asked with, and the tables
+/// it reads.
+fn asked<'b>(build: &'b Build, binding: &str) -> Option<(&'b [u8], Json)> {
+    let plan = build.pages.first()?.plan.as_ref().ok()?;
+    let b = plan.bindings.iter().find(|b| b.binding == binding)?;
+    let signals = plan.signals.iter().filter(|s| b.signals.contains(&s.name));
+    let firsts: Vec<_> = signals.map(|s| (&s.name, &s.initial)).collect();
+    let compiled = compiled(build, &b.resource)?;
+    Some((
+        &compiled.component.core,
+        json!([b.args, firsts, compiled.contract, build.tables]),
+    ))
+}
+
+/// The component `id`, compiled.
+fn compiled<'b>(build: &'b Build, id: &str) -> Option<&'b component::Compiled> {
+    let (_, built) = build.components.iter().find(|(name, _)| name == id)?;
+    match built {
+        Built::Component { compiled, .. } => Some(compiled),
+        _ => None,
+    }
+}
+
+/// `plan`'s page, drawn with what it was `given`.
+fn draw(build: &Build, plan: &PageValues, given: Vec<(String, Json)>, run: Run) -> Option<String> {
     let templates: Vec<pw_render::Template> = build
         .templates
         .iter()
         .map(|t| serde_json::from_value(serde_json::to_value(t).ok()?).ok())
         .collect::<Option<_>>()?;
-    let template = templates.iter().find(|t| t.path == planned.page)?;
+    let template = templates.iter().find(|t| t.path == plan.page)?;
     let values = Drawing { build, run }.values(plan, template, given)?;
     let mut env = pw_render::Env::new();
     for (name, value) in &values {
         env = env.set(name, pw_render::Value::from_wire(value).ok()?);
     }
     let html = pw_render::render(template, &env, &templates).ok()?;
-    Some(Page {
-        path: planned.page.clone(),
-        html: without_comments(&html),
-    })
+    Some(without_comments(&html))
 }
 
 struct Drawing<'b> {
@@ -86,21 +167,15 @@ struct Drawing<'b> {
 }
 
 impl Drawing<'_> {
-    /// Every value the page reads, by the name it reads it by.
+    /// Every value the page reads, by the name it reads it by, beginning
+    /// with what it was given.
     fn values(
         &self,
         plan: &PageValues,
         template: &pw_render::Template,
-        given: &Json,
+        given: Vec<(String, Json)>,
     ) -> Option<BTreeMap<String, Json>> {
-        let mut held = BTreeMap::new();
-        let queries = plan.bindings.iter().map(|b| b.binding.clone());
-        let predicates = plan.predicates.iter().map(|p| format!("{p}~holds"));
-        for name in queries.chain(predicates) {
-            if let Some(value) = given.get(&name) {
-                held.insert(name, value.clone());
-            }
-        }
+        let mut held: BTreeMap<_, _> = given.into_iter().collect();
         for signal in &plan.signals {
             held.insert(signal.name.clone(), signal.initial.clone());
         }
@@ -147,10 +222,7 @@ impl Drawing<'_> {
 
     /// What the function `id` answers, given `args`.
     fn compute(&self, id: &str, args: Vec<Json>) -> Option<Json> {
-        let (_, built) = self.build.components.iter().find(|(name, _)| name == id)?;
-        let Built::Component { compiled, .. } = built else {
-            return None;
-        };
+        let compiled = compiled(self.build, id)?;
         let export = compiled.contract.exports.first()?.component.as_ref()?;
         let (types, _) = component::parse(&compiled.wit).ok()?;
         let function = types.interfaces.iter().find_map(|(at, interface)| {
@@ -163,7 +235,7 @@ impl Drawing<'_> {
         }
         let result = kind(&types, function.result?)?;
         let answer = (self.run)(&Call {
-            module: &compiled.component.core,
+            module: metered(&compiled.component.core)?,
             args: (flat.len() <= Resolve::MAX_FLAT_PARAMS).then_some(flat)?,
             result,
         })?;

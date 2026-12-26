@@ -13,12 +13,12 @@
 //! the program's page works out ([`page`]), since a WebAssembly module
 //! cannot run another.
 
+mod meter;
 mod page;
 
 use serde::Serialize;
-use serde_json::Value as Json;
 
-pub use page::{Call, Kind, Page, Run};
+pub use page::{Call, Kind, Lesson, Page, Run};
 
 include!(concat!(env!("OUT_DIR"), "/packages.rs"));
 
@@ -34,6 +34,10 @@ pub struct Answer {
     /// drawn.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<Page>,
+    /// What it needs that only a server has, where that is why it could not:
+    /// a query's answer, by the name the page gives it, or a predicate.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub needs: Option<String>,
 }
 
 /// One finding. Every place is a range of UTF-16 units, as a browser counts
@@ -82,9 +86,9 @@ pub fn file_name(source: &str) -> String {
 }
 
 /// **Check `source`**, one whole program, with the standard packages. With
-/// `given`, what only a server has of its first page, by name, that page is
-/// drawn, and what it works out is run by `run`.
-pub fn check(source: &str, given: Option<&Json>, run: Run) -> Answer {
+/// `lesson`, what only a server has, its first page is drawn, and what that
+/// page works out is run by `run`.
+pub fn check(source: &str, lesson: Option<&Lesson>, run: Run) -> Answer {
     let name = file_name(source);
     let parsed = pw_syntax::parse_tree(source);
     if !parsed.errors.is_empty() {
@@ -106,13 +110,10 @@ pub fn check(source: &str, given: Option<&Json>, run: Run) -> Answer {
                 })
                 .collect(),
             page: None,
+            needs: None,
         };
     }
-    let mut files: Vec<(String, String)> = PACKAGES
-        .iter()
-        .map(|(name, text)| (name.to_string(), text.to_string()))
-        .collect();
-    files.push((name.clone(), source.to_string()));
+    let files = with_packages(&name, source);
     let mut validation = pw_core::program::validate_sources(&files);
     let mut found = validation
         .diagnostics
@@ -145,26 +146,62 @@ pub fn check(source: &str, given: Option<&Json>, run: Run) -> Answer {
         .collect();
     let printed = pw_core::report::render_findings(source, &name, &found, &files, false);
     let ok = !findings.iter().any(|f| f.error);
-    let page = given
-        .filter(|_| ok)
-        .and_then(|given| page::first_page(&validation.into_build().ok()?, given, run));
+    let drawn = match lesson.filter(|_| ok) {
+        Some(lesson) => first_page(source, validation, lesson, run),
+        None => Err(None),
+    };
+    let (page, needs) = match drawn {
+        Ok(page) => (Some(page), None),
+        Err(needs) => (None, needs),
+    };
     Answer {
         ok,
         printed,
         findings,
         page,
+        needs,
     }
 }
 
+/// The files `pw check` is given: the standard packages, and `source`.
+fn with_packages(name: &str, source: &str) -> Vec<(String, String)> {
+    PACKAGES
+        .iter()
+        .chain([&(name, source)])
+        .map(|(name, text)| (name.to_string(), text.to_string()))
+        .collect()
+}
+
+/// `source`'s first page, beside the lesson's own program where they differ.
+fn first_page(
+    source: &str,
+    validation: pw_core::program::Validation,
+    lesson: &Lesson,
+    run: Run,
+) -> Result<Page, Option<String>> {
+    let build = validation.into_build().map_err(|_| None)?;
+    let own = match lesson.program == source {
+        true => None,
+        false => {
+            let files = with_packages(&file_name(&lesson.program), &lesson.program);
+            let built = pw_core::program::validate_sources(&files).into_build();
+            Some(built.map_err(|_| None)?)
+        }
+    };
+    page::first_page(&build, own.as_ref(), lesson, run)
+}
+
 /// What the module exports: `pw_alloc` gives room for the arguments,
-/// `pw_check` reads the program and what its page is given (each UTF-8, the
+/// `pw_check` reads the program and its [`Lesson`] in JSON (each UTF-8, the
 /// second empty for none), and answers the address and length of an
 /// [`Answer`] in JSON, which `pw_free` takes back. And what it imports:
 /// `run`, given a [`Call`]'s module and the rest of it in JSON, which answers
 /// the address and length of a value in JSON, in room `pw_alloc` gave, or 0.
 #[cfg(target_family = "wasm")]
 mod abi {
-    use super::{Call, Json};
+    use serde_json::Value as Json;
+
+    use super::Call;
 
     #[link(wasm_import_module = "host")]
     unsafe extern "C" {
@@ -209,12 +246,12 @@ mod abi {
     pub extern "C" fn pw_check(
         source: *mut u8,
         source_len: usize,
-        given: *mut u8,
-        given_len: usize,
+        lesson: *mut u8,
+        lesson_len: usize,
     ) -> u64 {
         let source = taken(source, source_len);
-        let given = serde_json::from_str(&taken(given, given_len)).ok();
-        let answer = serde_json::to_vec(&super::check(&source, given.as_ref(), &run_by_host))
+        let lesson = serde_json::from_str(&taken(lesson, lesson_len)).ok();
+        let answer = serde_json::to_vec(&super::check(&source, lesson.as_ref(), &run_by_host))
             .unwrap_or_default()
             .into_boxed_slice();
         let len = answer.len() as u64;

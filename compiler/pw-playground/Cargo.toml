@@ -17,5 +17,9 @@ pw-syntax = { path = "../pw-syntax" }
 pw-render = { path = "../../runtime/pw-render" }
 serde.workspace = true
 serde_json.workspace = true
-# The types of what a page works out, as `pw-core` parses them: its version.
+# What a page works out: its types, as `pw-core` parses them, and its module,
+# written again so that it ends (`src/meter.rs`). `pw-core`'s versions, and
+# the feature `wit-component` turns on.
+wasm-encoder = { version = "0.257.1", features = ["wasmparser"] }
+wasmparser = "0.257.1"
 wit-parser = "0.257.1"

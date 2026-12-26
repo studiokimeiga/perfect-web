@@ -1375,6 +1375,8 @@ dependencies = [
  "pw-syntax",
  "serde",
  "serde_json",
+ "wasm-encoder 0.257.1",
+ "wasmparser 0.257.1",
  "wit-parser 0.257.1",
 ]
 

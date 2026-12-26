@@ -33,6 +33,7 @@ BUILD = ROOT / "site/build.mjs"
 HOME = ROOT / "site/home.mjs"
 LEARN = ROOT / "site/learn.mjs"
 EDITS = ROOT / "site/client/edit.mjs"
+UNDER = ROOT / "site/client/caption.mjs"
 PAINT = ROOT / "site/client/highlight.mjs"
 COMPILER = ROOT / "site/client/compiler.mjs"
 TEST = "site/build.test.mjs"
@@ -49,8 +50,8 @@ ADDED = "a lesson's new lines are those the earlier program most like it does no
 MUSEUM = "the home page says of the museum's bugs what the record says: each shown in one framework, and none in Pleris"
 DRAWN = "a drawn page loads nothing but its one style: no address a program names is asked"
 WORKED = "a program that is changed is drawn as it then is: its first values, and what its page works out of them"
-STOPPED = "a page that needs what no one gives, or whose function stops part way, is not drawn, and the next one is"
-CAPTION = "a drawn page's caption says all that the page was given"
+STOPPED = "a function that would not end, or would fill the memory, draws no page, and the next one is drawn"
+CAPTION = "a drawn page's caption says what that page was given, and nothing it was not"
 NAMED = {STANDING, TABLES, EVERY, CHECKED, WIN, EDIT, REFUSED, PAINTED, ADDED, MUSEUM, DRAWN, WORKED, STOPPED, CAPTION}
 
 # (what is undone, file, anchor, replacement); each one's witness test is in
@@ -137,10 +138,28 @@ MUTANTS = [
         '      const [at, length] = put(own, own.pw_alloc, \'"0"\');\n      return (BigInt(at) << 32n) | BigInt(length);\n',
     ),
     (
+        "a function is given its values in another order",
+        COMPILER,
+        "...args.flatMap(",
+        "...args.toReversed().flatMap(",
+    ),
+    (
+        "a function is given no number but 0",
+        COMPILER,
+        "  Int: (value) => [BigInt(value)],\n",
+        "  Int: () => [0n],\n",
+    ),
+    (
         "a drawn page does not say what it was given",
-        LEARN,
-        "as the server first sends it${whereOf(given)}.",
-        "as the server first sends it.",
+        UNDER,
+        'said.length ? `, where',
+        'false ? `, where',
+    ),
+    (
+        "a drawn page is said to be given all that its lesson was",
+        UNDER,
+        "page.given.map(",
+        "Object.keys(given).map(",
     ),
     (
         "a mark runs past its first line",
@@ -179,7 +198,10 @@ WITNESSES = {
     "the compiler is given its program without its last character": REFUSED,
     "what a page works out is the lesson's, whatever its reader writes": WORKED,
     "a function that stops part way answers something": STOPPED,
+    "a function is given its values in another order": WORKED,
+    "a function is given no number but 0": WORKED,
     "a drawn page does not say what it was given": CAPTION,
+    "a drawn page is said to be given all that its lesson was": CAPTION,
     "a mark runs past its first line": PAINTED,
     "a line that is new is not marked": PAINTED,
     "a lesson's lines are new beside the earlier program least like it": ADDED,

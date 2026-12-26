@@ -2,7 +2,8 @@
 // `pw-core` and `pw-render` built for wasm. The site's build runs it in Node,
 // and a reader's browser runs the same file.
 
-const text = new TextDecoder();
+// A byte order mark is a character of the text it begins, as it is on a server.
+const text = new TextDecoder("utf-8", { ignoreBOM: true });
 
 /** Puts `value` in room that `alloc` gives in `memory`: where, and how long. */
 function put({ memory }, alloc, value) {
@@ -26,22 +27,21 @@ const ANSWERED = {
   Bool: Boolean,
 };
 
-/** **What a page works out, worked out**: the one function that `code`, which
- * the compiler made and which imports nothing, exports. */
+/** **What a page works out, worked out**: the one function that `code`
+ * exports. The compiler made it. It imports nothing, and it ends. */
 function answerOf(code, { args, result }) {
   const own = new WebAssembly.Instance(new WebAssembly.Module(code)).exports;
   const name = Object.keys(own).find((n) => n.includes("#") && !n.startsWith("cabi_post_"));
   return ANSWERED[result](own[name](...args.flatMap(([type, value]) => GIVEN[type](value, own))), own);
 }
 
-/** From the module, compiled: `check(source, given)`, what `pw check` says of
- * one whole program; and with `given`, what only a server has of its first
- * page, by name, that page as a server first sends it. `running` is called
- * before anything the program's page works out is run. */
-export async function checker(module, running = () => {}) {
+/** From the module, compiled: `check(source, lesson)`, what `pw check` says of
+ * one whole program; and with a lesson, `{ program, given }`, its first page
+ * as a server first sends it, or what it `needs` that only a server has.
+ * `given` is what the server of the lesson's own `program` has, by name. */
+export async function checker(module) {
   const read = (at, length) => text.decode(new Uint8Array(own.memory.buffer, at, length));
   const run = (code, codeLength, call, callLength) => {
-    running();
     try {
       const answer = answerOf(new Uint8Array(own.memory.buffer, code, codeLength).slice(), JSON.parse(read(call, callLength)));
       const [at, length] = put(own, own.pw_alloc, JSON.stringify(answer));
@@ -53,8 +53,8 @@ export async function checker(module, running = () => {}) {
   };
   const { exports: own } = await WebAssembly.instantiate(module, { host: { run } });
   const give = (value) => put(own, own.pw_alloc, value);
-  return (source, given) => {
-    const answer = BigInt.asUintN(64, own.pw_check(...give(source), ...give(given ? JSON.stringify(given) : "")));
+  return (source, lesson) => {
+    const answer = BigInt.asUintN(64, own.pw_check(...give(source), ...give(lesson ? JSON.stringify(lesson) : "")));
     const [at, length] = [Number(answer >> 32n), Number(answer & 0xffffffffn)];
     const said = JSON.parse(read(at, length));
     own.pw_free(at, length);

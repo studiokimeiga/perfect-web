@@ -52,11 +52,17 @@ from, and an unrelated snippet for each.
    A page is drawn from the program as the reader has it: each signal's first
    value, and what the page works out, by running the function the compiler
    makes of each expression (ADR-0226), as a server does. Only what a server
-   alone has is given, which is what the page's queries answer and which
-   predicates hold for its reader, and the caption says each. A page that
-   needs any other value is not drawn, and says so. A function that has not
-   ended after two seconds is stopped with its thread, and its program is
-   checked again without its page.
+   alone has is given: what the page's queries answer, and which predicates
+   hold for its reader. The caption says each one that the page was given, and
+   no other. An answer is the lesson's own query's: it is given while the
+   query's compiled code and contract, what it is asked with and the program's
+   tables are the lesson's own. Where a reader changes any of them, the page
+   is not drawn, and the caption names the answer it needs from a server.
+   A function run here ends. The compiler's module is written again with a
+   count of the calls and turns of a loop it may make and a most that its
+   memory may be, and it stops itself at either (`src/meter.rs`). Its thread
+   is not relied on to stop it, since WebKit runs WebAssembly on in a worker
+   that was terminated.
 5. **It costs nothing until it is used.** The module is 5.6 MB, 1.6 MB
    compressed. A worker fetches it at the reader's first change to a program.
    Before that, and with no script at all, the page already holds its program,
@@ -111,11 +117,11 @@ from, and an unrelated snippet for each.
   level with its line, a reader's own edit, undo, an address typed into a
   program and asked of no one, a page that cannot be drawn and says so, a
   compiler that did not load and is asked for again, a count worked out of the
-  reader's own expression, a page that would never be worked out, what is said
-  of the home
-  page's repair said of no other program, a page that stays where its reader
+  reader's own expression, a page that would never be worked out, a caption
+  that follows the program, what is said of the home page's repair said of no
+  other program, a page that stays where its reader
   has it, a lesson with no script, and no page wider than a phone;
-- nineteen mutants (`scripts/site_mutations.py`), each killed by the test it
+- twenty-two mutants (`scripts/site_mutations.py`), each killed by the test it
   names.
 
 `just e14-guide` holds the lessons' edits and drives `examples/notes`.
@@ -139,6 +145,15 @@ changed an expression and read the page. Neither is given now, both are read
 from the program, and tests hold it in the module, in the site's build and in
 each engine.
 
+The independent review of that repair, `f46aef29`, found more of the same
+kind. The lessons' answers were given by name alone, so a search for "milk"
+still listed both notes, and a query rewritten to answer nothing still showed
+them. The caption kept saying what the lesson's page was given after an edit
+gave it nothing. A function without end was left to a two-second limit on its
+thread, which WebKit does not stop. And a text that begins with a byte order
+mark lost it. Each is repaired as decision 4 now says, and each has a test
+that failed before.
+
 ## Not claimed
 
 - That undo steps are the same everywhere. Chromium and Firefox take back a
@@ -148,8 +163,11 @@ each engine.
 - That it teaches better. No reader has been timed or asked. The survey gives
   reasons to expect it, and nothing here measures it.
 - That the drawn page is the app: it is the first page the server would send,
-  where its queries answer what the caption says. The queries and predicates
-  themselves are not run, so a change to one's body does not change the page.
+  where its queries answer what the caption says. The queries themselves are
+  not run, so a changed one's page is not drawn.
+- That the drawn page looks as the app would. Its frame takes no style and
+  loads no image that the program names, and the caption says so of a page
+  that a reader gives either.
 - That every page can be drawn here. One that works something out of a list
   (`List.length(notes)`), or through a type's member, compiles and is not drawn.
 - That a phone's first check is quick. The module's size is measured; the time

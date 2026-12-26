@@ -4,62 +4,37 @@
 // or press a button that makes one of the lesson's mistakes, and the same
 // compiler answers here. Nothing a reader types is sent anywhere.
 
+import { captionOf, keptCaption } from "./caption.mjs";
 import { edited } from "./edit.mjs";
 import { paint } from "./highlight.mjs";
 
 /** How long after a key the compiler is asked. */
 const PAUSE = 180;
 
-/** How long what a program's page works out may run. A program can ask for
- * more than any machine can work out. */
-const LIMIT = 2000;
-
 let worker = null;
 let asked = 0;
-/** Each question with no answer yet, by its number. */
 const waiting = new Map();
 
 /** Asks the compiler, which loads on the first question. */
-function ask(source, given) {
-  worker ??= started();
+function ask(source, lesson) {
+  if (!worker) {
+    worker = new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" });
+    worker.onmessage = ({ data }) => {
+      waiting.get(data.id)?.(data);
+      waiting.delete(data.id);
+    };
+    worker.onerror = () => {
+      for (const answer of waiting.values()) answer({ failed: "load" });
+      waiting.clear();
+      // The next question starts another.
+      worker = null;
+    };
+  }
   const id = ++asked;
   return new Promise((answer) => {
-    waiting.set(id, { source, given, answer });
-    worker.postMessage({ id, source, given });
+    waiting.set(id, answer);
+    worker.postMessage({ id, source, lesson });
   });
-}
-
-function started() {
-  const thread = new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" });
-  thread.onmessage = ({ data }) => {
-    // One that was stopped may have answered as it was.
-    if (thread !== worker) return;
-    const question = waiting.get(data.id);
-    if (data.running) question.limit ??= setTimeout(tooLong, LIMIT, question);
-    else settle(data.id, data);
-  };
-  thread.onerror = () => {
-    for (const id of waiting.keys()) settle(id, { failed: "load" });
-    // The next question starts another.
-    worker = null;
-  };
-  return thread;
-}
-
-function settle(id, said) {
-  const { limit, answer } = waiting.get(id);
-  clearTimeout(limit);
-  waiting.delete(id);
-  answer(said);
-}
-
-/** Stops what a page works out, which only stopping its thread does. The
- * question is asked again without its page, and with it each that waited. */
-function tooLong(question) {
-  worker.terminate();
-  worker = started();
-  question.given = null;
-  for (const [id, { source, given }] of waiting) worker.postMessage({ id, source, given });
 }
 
 /** An element, its attributes and what it holds. */
@@ -107,6 +82,10 @@ function fieldOf(root, note) {
   });
 }
 
+/** Whether a page has a style or an address of its own, neither of which its
+ * frame takes. Read in a document that runs nothing and loads nothing. */
+const leftOut = (html) => new DOMParser().parseFromString(html, "text/html").querySelector("style, [style], [src], [srcset], link") !== null;
+
 /** The page's own repair of its program, where it offers one. */
 function repairOf(root, source) {
   const fix = root.querySelector("[data-fix]");
@@ -125,8 +104,8 @@ class Program {
     this.first = this.given();
     // What the page says of its repair, it says of no other program.
     this.repaired = repairOf(root, this.first.source);
-    // What only a server has of its page.
-    this.server = JSON.parse(root.dataset.given ?? "null");
+    // What only a server has of its page, which it has of this program.
+    this.lesson = root.dataset.given ? { program: this.first.source, given: JSON.parse(root.dataset.given) } : null;
     this.turn = 0;
     this.field = fieldOf(root, this.note);
     this.field.value = this.first.source;
@@ -238,7 +217,7 @@ class Program {
     const turn = ++this.turn;
     clearTimeout(this.timer);
     this.timer = setTimeout(async () => {
-      const { answer, failed } = await ask(source, this.server);
+      const { answer, failed } = await ask(source, this.lesson);
       if (turn !== this.turn) return;
       if (failed) this.lost(failed);
       else this.answered(source, answer);
@@ -319,16 +298,16 @@ class Program {
   draw(answer) {
     if (!this.frame) return;
     this.frame.classList.toggle("old", !answer.page);
-    this.caption.replaceChildren(...this.captionOf(answer));
+    this.caption.replaceChildren(...words(this.captionFor(answer)));
     if (!answer.page) return;
     const head = /^[\s\S]*?<\/style>/.exec(this.first.page)[0];
     this.frame.srcdoc = head + answer.page.html;
   }
 
   /** Whose page is shown: this program's, or the last that could be drawn. */
-  captionOf({ page, ok }) {
-    if (page) return this.first.caption;
-    return [ok ? "The page before your change. The new one compiles, but cannot be drawn here." : "The page before your change."];
+  captionFor(answer) {
+    if (!answer.page) return keptCaption(answer);
+    return captionOf(this.lesson.given, answer.page) + (leftOut(answer.page.html) ? " What it styles or loads is left out here." : "");
   }
 }
 

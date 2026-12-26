@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { PAGE_STYLE_HASH, SPEED, STYLE_HASH, build, checked, compiler, measured, speed, standing, summaryOf } from "./build.mjs";
+import { captionOf, keptCaption } from "./client/caption.mjs";
 import { edited } from "./client/edit.mjs";
 import { escapeHtml, highlightPw, paint } from "./client/highlight.mjs";
 import { HERO, museum, winAndLoss } from "./home.mjs";
@@ -228,71 +229,119 @@ test("the whole site: every page and code, a script where it teaches and nowhere
 // themselves: a page that shows a row otherwise than the instrument judged
 // it fails them. None builds the whole site.
 
-/** A lesson's program, with each `[what, by]` of `edits` made in it. */
-function lessonWith(slug, ...edits) {
+/** What the compiler says of a lesson's program with each `[what, by]` of
+ * `edits` made in it, where the lesson's own server has `given`. */
+function changed(check, slug, edits, given) {
   const md = readFileSync(new URL("../docs/guide/learn.md", import.meta.url), "utf8");
   const { program } = lessonsOf(md).lessons.find((l) => l.slug === slug);
-  return edits.reduce((p, [what, by]) => {
+  const source = edits.reduce((p, [what, by]) => {
     assert.equal(p.split(what).length, 2, what);
-    return p.replace(what, by);
+    return p.replace(what, () => by);
   }, program);
+  const said = check(source, { program, given });
+  assert.equal(said.printed, "");
+  return said;
 }
+
+const FIRST = 'draft: String = ""';
+const COUNT = "{String.length(draft)}";
+const ROWS = [{ text: "Buy milk" }, { text: "Ring the plumber" }];
+const SIGNED_IN = { "SignedIn~holds": true };
 
 test("a program that is changed is drawn as it then is: its first values, and what its page works out of them", async () => {
   const check = await compiler();
-  const [first, count] = ['draft: String = ""', "{String.length(draft)}"];
-  const milk = [first, 'draft: String = "Buy milk"'];
-  const notes = [{ text: "Buy milk" }, { text: "Ring the plumber" }];
+  const milk = [FIRST, 'draft: String = "Buy milk"'];
+  const count = (by, ...more) => ["something-that-changes", [milk, [COUNT, by], ...more], {}];
   const cases = [
     ["something-that-changes", [], {}, 'value=""></label> <p>0 of 80'],
     ["something-that-changes", [milk], {}, 'value="Buy milk"></label> <p>8 of 80'],
     // The expression is the reader's, and so is what it answers.
-    ["something-that-changes", [milk, [count, "{String.length(draft) + 1}"]], {}, "<p>9 of 80"],
-    ["something-that-changes", [milk, [count, "{String.length(draft) - 9007199254741001}"]], {}, "<p>-9007199254740993 of 80"],
-    ["something-that-changes", [milk, [count, "{String.to_upper(draft)}"]], {}, "<p>BUY MILK of 80"],
-    ["something-that-changes", [[first, 'draft: String = "Été 😀"']], {}, 'value="Été 😀"></label> <p>5 of 80'],
+    [...count("{String.length(draft) + 1}"), "<p>9 of 80"],
+    [...count("{String.length(draft) - 9007199254741001}"), "<p>-9007199254740993 of 80"],
+    [...count("{String.to_upper(draft)}"), "<p>BUY MILK of 80"],
+    ["something-that-changes", [[FIRST, 'draft: String = "Été 😀"']], {}, 'value="Été 😀"></label> <p>5 of 80'],
+    ["something-that-changes", [[FIRST, 'draft: String = "\uFEFFa"'], [COUNT, "{String.to_upper(draft)}"]], {}, "<p>\uFEFFA of 80"],
     ["something-that-changes", [["<button ", "<button disabled={String.length(draft) == 0} "]], {}, '<button data-pw="1" disabled type'],
+    // Of several values, each in its place: a number and a text, and a note's
+    // author and its text.
+    [...count("{most - String.length(draft)}", ["    view {", "    signal most: Int = 80\n\n    view {"]), "<p>72 of 80"],
+    [
+      "whose-notes-they-are",
+      [["module Notes", "module Notes\n\nimport String"], ["{note.text}", "{String.length(note.text)}"]],
+      { notes: ROWS.map((r) => ({ author: "me", ...r })), ...SIGNED_IN },
+      "<li>8</li> <li>16</li>",
+    ],
     // What only a server has is given, and nothing the program decides is.
     ["something-that-changes", [], { draft: "Buy milk", "#Notes.Home~ui~2": 8 }, 'value=""></label> <p>0 of 80'],
-    ["something-that-stays", [["module Notes", "module Notes\n\nimport String"], ["{note.text}", "{String.length(note.text)}"]], { notes }, "<li>8</li> <li>16</li>"],
-    ["who-may-add", [], { notes, "SignedIn~holds": true }, '<form data-pw="0">'],
-    ["who-may-add", [], { notes, "SignedIn~holds": false }, '<form data-pw="0" hidden>'],
+    ["who-may-add", [], { notes: ROWS, "SignedIn~holds": true }, '<form data-pw="0">'],
+    ["who-may-add", [], { notes: ROWS, "SignedIn~holds": false }, '<form data-pw="0" hidden>'],
   ];
   for (const [slug, edits, given, drawn] of cases) {
-    const said = check(lessonWith(slug, ...edits), given);
-    assert.equal(said.printed, "");
-    assert.ok(said.page?.html.replace(/\s+/g, " ").includes(drawn), `${drawn}\n${said.page?.html}`);
+    const { page } = changed(check, slug, edits, given);
+    assert.ok(page?.html.replace(/[ \n]+/g, " ").includes(drawn), `${drawn}\n${page?.html}`);
   }
 });
 
-test("a page that needs what no one gives, or whose function stops part way, is not drawn, and the next one is", async () => {
+test("a function that would not end, or would fill the memory, draws no page, and the next one is drawn", async () => {
   const check = await compiler();
-  const count = "{String.length(draft)}";
-  const endless = ["page Home", "fn deeper(n: Int) -> Int {\n    deeper(n + 1) + 1\n}\n\npage Home"];
-  for (const [program, given] of [
-    [lessonWith("something-that-stays"), {}],
-    [lessonWith("who-may-add"), { notes: [] }],
-    [lessonWith("something-that-changes", endless, [count, "{deeper(String.length(draft))}"]), {}],
+  const home = (fn) => ["page Home", `${fn}\n\npage Home`];
+  for (const [fn, by] of [
+    ["fn on(n: Int) -> Int {\n    on(n + 1) + 1\n}", "{on(String.length(draft))}"],
+    ["fn on(n: Int) -> Int {\n    if n < 2 { n } else { on(n - 1) + on(n - 2) }\n}", "{on(String.length(draft) + 90)}"],
+    ["fn on(s: String, n: Int) -> String {\n    if n == 0 { s } else { on(String.join([s, s], \"-\"), n - 1) }\n}", "{on(draft, 60)}"],
   ]) {
-    const said = check(program, given);
-    assert.equal(said.ok, true, said.printed);
-    assert.equal(said.page, undefined);
+    const said = changed(check, "something-that-changes", [home(fn), [COUNT, by]], {});
+    assert.equal(said.ok, true);
+    assert.equal(said.page, undefined, by);
+    assert.equal(said.needs, undefined, by);
+    assert.ok(changed(check, "something-that-changes", [], {}).page);
   }
-  assert.ok(check(lessonWith("something-that-changes"), {}).page);
 });
 
-test("a drawn page's caption says all that the page was given", () => {
-  const caption = (given) => /<figcaption>(.*)<\/figcaption>/.exec(pageFrame("", 100, "A page", given))[1];
-  assert.equal(caption({}), "The page it makes, as the server first sends it.");
-  assert.equal(
-    caption({ notes: [{ text: "Milk & eggs" }, { text: "Tea" }], "SignedIn~holds": true }),
-    "The page it makes, as the server first sends it, where <code>notes</code> is “Milk &amp; eggs” and “Tea”, and <code>SignedIn</code> holds.",
-  );
-  assert.equal(caption({ notes: ["Tea"] }), "The page it makes, as the server first sends it, where <code>notes</code> is “Tea”.");
+test("a query's answer is of the query as the lesson has it: changed, its page needs a server, and says so", async () => {
+  const check = await compiler();
+  const stays = (...edits) => ["something-that-stays", edits, { notes: ROWS }, "notes"];
+  const cases = [
+    // Asked with another word, of a server that has the same two notes.
+    ["a-question-that-changes", [['term: String = ""', 'term: String = "milk"']], { found: ROWS }, "found"],
+    stays(["Notes.all()", "[]"]),
+    stays(["module Notes", "module Notes\n\nimport List"], ["Notes.all()", "List.take(Notes.all(), 1)"]),
+    stays(["bounded 100", "bounded 1"]),
+    stays(["{ text: String }", "{ text: Int }"]),
+    stays(["type Note", "opaque type Short = String\n    where String.length(value) <= 5\n\ntype Note"], ["{ text: String }", "{ text: Short }"], ["module Notes", "module Notes\n\nimport String"]),
+    ["something-that-stays", [], {}, "notes"],
+    ["who-may-add", [], { notes: ROWS }, "SignedIn"],
+  ];
+  for (const [slug, edits, given, needs] of cases) {
+    const said = changed(check, slug, edits, given);
+    assert.equal(said.page, undefined, JSON.stringify(edits));
+    assert.equal(said.needs, needs);
+  }
+  assert.ok(changed(check, "something-that-stays", [["<h1>Notes</h1>", "<h1>Mine</h1>"]], { notes: ROWS }).page);
+});
+
+test("a drawn page's caption says what that page was given, and nothing it was not", async () => {
+  const check = await compiler();
+  const given = { notes: ROWS, ...SIGNED_IN };
+  const caption = (slug, ...edits) => captionOf(given, changed(check, slug, edits, given).page);
+  const whole = "The page it makes, as the server first sends it";
+  assert.equal(caption("something-that-changes"), `${whole}.`);
+  assert.equal(caption("something-that-stays"), `${whole}, where \`notes\` is “Buy milk” and “Ring the plumber”.`);
+  assert.equal(caption("who-may-add"), `${whole}, where \`notes\` is “Buy milk” and “Ring the plumber”, and \`SignedIn\` holds.`);
+  // The list is the program's own now, and nobody is asked who reads.
+  const own = [["let notes = query AllNotes()", 'signal notes: List<String> = ["Feed the cat"]'], ["as note (note.text)", "as note (note)"], ["{note.text}", "{note}"]];
+  assert.equal(caption("something-that-stays", ...own), `${whole}.`);
+  assert.equal(caption("who-may-add", ["requires      SignedIn", "requires      Anyone"], [" hidden={!SignedIn}", ""]), `${whole}, where \`notes\` is “Buy milk” and “Ring the plumber”.`);
+  const frame = pageFrame({ html: "<p>Hi</p>", given: ["notes"] }, 100, "A page", { notes: ["Milk & eggs"] });
+  const kept = "The page before your change.";
+  assert.equal(keptCaption({ ok: false }), kept);
+  assert.equal(keptCaption({ ok: true }), `${kept} The new program compiles, but its page cannot be drawn here.`);
+  assert.equal(keptCaption(changed(check, "something-that-stays", [["Notes.all()", "[]"]], given)), `${kept} The new program compiles, but its page needs \`notes\` from a server.`);
+  assert.ok(frame.includes(`<figcaption>${whole}, where <code>notes</code> is “Milk &amp; eggs”.</figcaption>`), frame);
 });
 
 test("a drawn page loads nothing but its one style: no address a program names is asked", () => {
-  const [, doc] = /srcdoc="([^"]*)"/.exec(pageFrame('<img src="/dear-diary">', 100, "A page"));
+  const [, doc] = /srcdoc="([^"]*)"/.exec(pageFrame({ html: '<img src="/dear-diary">', given: [] }, 100, "A page", {}));
   const [, policy] = /^<!doctype html><html lang="en"><meta http-equiv="Content-Security-Policy" content="([^"]*)"><style>/.exec(textOf(doc));
   assert.equal(policy, `default-src 'none'; style-src '${PAGE_STYLE_HASH}'`);
 });

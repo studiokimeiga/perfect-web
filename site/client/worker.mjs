@@ -6,15 +6,13 @@ import { checker } from "./compiler.mjs";
 
 let compiled = null;
 let check = null;
-/** The question being answered. */
-let current = null;
 
 /** The compiler, ready: its module is fetched once, and again only where
  * that failed. */
 async function ready() {
   compiled ??= WebAssembly.compileStreaming(fetch(new URL("./pleris.wasm", import.meta.url)));
   try {
-    const made = await checker(await compiled, () => self.postMessage({ id: current, running: true }));
+    const made = await checker(await compiled);
     check ??= made;
   } catch (error) {
     compiled = null;
@@ -23,15 +21,14 @@ async function ready() {
 }
 
 /** What the compiler says of a program, or why it says nothing. */
-async function answerTo(id, source, given) {
+async function answerTo(source, lesson) {
   try {
     if (!check) await ready();
   } catch {
     return { failed: "load" };
   }
   try {
-    current = id;
-    return { answer: check(source, given) };
+    return { answer: check(source, lesson) };
   } catch {
     // An instance that stopped part way is not asked again.
     check = null;
@@ -39,9 +36,9 @@ async function answerTo(id, source, given) {
   }
 }
 
-self.onmessage = async ({ origin, data: { id, source, given } }) => {
+self.onmessage = async ({ origin, data: { id, source, lesson } }) => {
   // Only the page that started this thread can write to it, and a browser
   // gives what it writes no origin, or the page's own.
   if (origin && origin !== self.location.origin) return;
-  self.postMessage({ id, ...(await answerTo(id, source, given)) });
+  self.postMessage({ id, ...(await answerTo(source, lesson)) });
 };

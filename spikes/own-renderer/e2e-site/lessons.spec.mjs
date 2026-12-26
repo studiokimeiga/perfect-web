@@ -146,18 +146,50 @@ test("what a page works out is worked out of the reader's own program", async ({
 });
 
 test("a page that would never be worked out is given up, and the next change is answered", async ({ page }) => {
+  const { asked } = watch(page);
   await page.goto("/learn/something-that-changes");
   const caption = program(page).locator("figcaption");
   const source = await field(page).inputValue();
   const twice = "fn twice(n: Int) -> Int {\n    if n < 2 { n } else { twice(n - 1) + twice(n - 2) }\n}\n\npage Home";
-  await field(page).fill(source.replace("page Home", twice).replace("{String.length(draft)}", "{twice(String.length(draft) + 90)}"));
-  await expect(state(page)).toHaveText("Checking");
-  await expect(state(page)).toHaveText("Compiles", { timeout: 15_000 });
+  const endless = source.replace("page Home", twice).replace("{String.length(draft)}", "{twice(String.length(draft) + 90)}");
+  // Asked over and over, as while a reader types.
+  for (let i = 0; i < 4; i++) {
+    await field(page).fill(`${endless}${"\n".repeat(i)}`);
+    await expect(caption).toHaveText("The page before your change. The new program compiles, but its page cannot be drawn here.");
+  }
   await expect(note(page)).toHaveText("It compiles.");
-  await expect(caption).toHaveText("The page before your change. The new one compiles, but cannot be drawn here.");
   await field(page).fill(source.replace('draft: String = ""', 'draft: String = "Tea"'));
   await expect(drawn(page).getByRole("paragraph")).toHaveText("3 of 80 characters");
   await expect(caption).toHaveText("The page it makes, as the server first sends it.");
+  // One compiler answered all of it: none was left running, nor stopped.
+  expect(asked.filter((path) => path.endsWith(".wasm"))).toHaveLength(1);
+});
+
+test("a page says what it holds true of, as the program changes", async ({ page }) => {
+  const caption = program(page).locator("figcaption");
+  const given = "The page it makes, as the server first sends it";
+  // A search for another word is a question for a server.
+  await page.goto("/learn/a-question-that-changes");
+  await expect(caption).toHaveText(`${given}, where found is “Buy milk” and “Ring the plumber”.`);
+  await edit(page, 'term: String = ""', 'term: String = "milk"');
+  await expect(caption).toHaveText("The page before your change. The new program compiles, but its page needs found from a server.");
+  await page.getByRole("button", { name: "Put it back" }).click();
+  await expect(caption).toHaveText(`${given}, where found is “Buy milk” and “Ring the plumber”.`);
+  // A list of the program's own is not said to be a query's.
+  await page.goto("/learn/something-that-stays");
+  const source = await field(page).inputValue();
+  await field(page).fill(
+    source
+      .replace("let notes = query AllNotes()", 'signal notes: List<String> = ["Feed the cat"]')
+      .replace("as note (note.text)", "as note (note)")
+      .replace("{note.text}", "{note}"),
+  );
+  await expect(drawn(page).getByRole("listitem")).toHaveText(["Feed the cat"]);
+  await expect(caption).toHaveText(`${given}.`);
+  // A style is the page's own, and this frame takes none but the site's.
+  await page.goto("/learn/a-page");
+  await edit(page, "<h1>Notes</h1>", '<h1 style="color: red">Notes</h1>');
+  await expect(caption).toHaveText(`${given}. What it styles or loads is left out here.`);
 });
 
 test("with no script, a lesson still has its program, its page and what the compiler says", async ({ browser, browserName }) => {
@@ -266,7 +298,7 @@ test("a page that cannot be drawn here is not passed off as the program's", asyn
   const source = await field(page).inputValue();
   await field(page).fill(source.replaceAll("notes", "items"));
   await expect(state(page)).toHaveText("Compiles");
-  await expect(caption).toHaveText("The page before your change. The new one compiles, but cannot be drawn here.");
+  await expect(caption).toHaveText("The page before your change. The new program compiles, but its page needs items from a server.");
   await page.getByRole("button", { name: "Put it back" }).click();
   await expect(caption).toHaveText(given);
 });

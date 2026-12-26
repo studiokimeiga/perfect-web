@@ -788,7 +788,7 @@ function headers() {
 /** The compiler, built for a browser (`just site-compiler`). */
 const COMPILER = join(ROOT, "target/wasm32-unknown-unknown/browser/pw_playground.wasm");
 
-/** `check(source, given)`, from the module the site serves. */
+/** `check(source, lesson)`, from the module the site serves. */
 export async function compiler() {
   if (!existsSync(COMPILER)) throw new Error(`${COMPILER} is not built: run \`just site-compiler\` first`);
   return checker(await WebAssembly.compile(readFileSync(COMPILER)));

@@ -4,6 +4,7 @@
 // and the page, are the compiler's own, asked while the site is built.
 
 import { createHash } from "node:crypto";
+import { captionOf } from "./client/caption.mjs";
 import { edited } from "./client/edit.mjs";
 import { escapeHtml, highlightPw, paint } from "./client/highlight.mjs";
 import { inline, renderMarkdown, slugOf } from "./markdown.mjs";
@@ -15,9 +16,9 @@ const SIGNED_IN = { "SignedIn~holds": true };
 /** What the site adds to each lesson: a line for the list of them, how high
  * its page is drawn, and what that page is given, which is what only a server
  * has: its queries' answers, and the predicates that hold for the reader.
- * The caption says each. The program decides the rest, so a program a reader
- * changes is drawn as it then is. A value the page needs and nothing gives
- * stops the build. */
+ * The caption says each, and the program decides the rest. An answer is this
+ * program's query's: a reader who changes the query is told that its page
+ * needs a server. A value the page needs and nothing gives stops the build. */
 const ADDED = new Map([
   ["a-page", { about: "Two pages, and a link between them that cannot break.", height: 150, given: {} }],
   ["something-that-changes", { about: "A field, and a count that follows it.", height: 230, given: {} }],
@@ -112,19 +113,11 @@ export const hashOf = (css) => `sha256-${createHash("sha256").update(css).digest
  * can name an address (`<img src>`), and what a reader types stays here. */
 export const PAGE_POLICY = `default-src 'none'; style-src '${hashOf(PAGE_CSS)}'`;
 
-/** What a drawn page was `given`, said: `where <code>notes</code> is …`. */
-function whereOf(given) {
-  const said = Object.entries(given).map(([name, value]) =>
-    name.endsWith("~holds") ? `<code>${name.replace("~holds", "")}</code> holds` : `<code>${name}</code> is ${value.map((v) => `“${escapeHtml(v.text ?? v)}”`).join(" and ")}`,
-  );
-  return said.length ? `, where ${said.join(", and ")}` : "";
-}
-
 /** A program's page, drawn: what a server first sends, in a frame that runs
  * nothing, loads nothing and takes no press; and what it was given. */
-export function pageFrame(html, height, label, given = {}) {
-  const doc = `<!doctype html><html lang="en"><meta http-equiv="Content-Security-Policy" content="${PAGE_POLICY}"><style>${PAGE_CSS}</style>${html}`;
-  return `<figure class="page"><iframe title="${escapeHtml(label)}" srcdoc="${escapeHtml(doc)}" height="${height}" sandbox inert></iframe><figcaption>The page it makes, as the server first sends it${whereOf(given)}.</figcaption></figure>`;
+export function pageFrame(page, height, label, given) {
+  const doc = `<!doctype html><html lang="en"><meta http-equiv="Content-Security-Policy" content="${PAGE_POLICY}"><style>${PAGE_CSS}</style>${page.html}`;
+  return `<figure class="page"><iframe title="${escapeHtml(label)}" srcdoc="${escapeHtml(doc)}" height="${height}" sandbox inert></iframe><figcaption>${inline(captionOf(given, page))}</figcaption></figure>`;
 }
 
 /** A finding, as the note beside its line. */
@@ -203,7 +196,7 @@ export function learnPages({ md, link, check, rec, keep }) {
 function drawnLesson(lesson, check) {
   const added = ADDED.get(lesson.slug);
   if (!added) throw new Error(`learn.md's "${lesson.title}": say what its page is given (site/learn.mjs, ADDED)`);
-  const said = check(lesson.program, added.given);
+  const said = check(lesson.program, { program: lesson.program, given: added.given });
   if (!said.ok) throw new Error(`learn.md's "${lesson.title}" does not compile:\n${said.printed}`);
   if (!said.page) throw new Error(`learn.md's "${lesson.title}": its page needs a value ADDED does not give`);
   return { ...added, page: said.page };
@@ -221,7 +214,7 @@ function lessonProgram(lesson, i, { lessons, check }) {
     note: { kind: "note", html: `<p data-live hidden>Change anything. The compiler runs in this page and answers here.</p>` },
     legend: lines.size ? `<span class="legend">New in this step</span>` : "",
     given,
-    page: pageFrame(page.html, height, `The page this program makes: ${lesson.title}`, given),
+    page: pageFrame(page, height, `The page this program makes: ${lesson.title}`, given),
   });
 }
 
