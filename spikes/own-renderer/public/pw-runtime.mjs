@@ -1062,15 +1062,22 @@ function namesOf(module, binding) {
 function render(module, binding) {
   const state = current(module, binding);
   if (!state || state.value === undefined) return;
-  let value = state.value;
-  for (const p of state.pending) value = p.transition(value, p.args);
+  // What the page holds, and what each press that waits makes of it.
+  const steps = [{ value: state.value, version: state.version }];
+  for (const p of state.pending) steps.push({ value: p.transition(steps.at(-1).value, p.args), by: p.id });
+  const { value } = steps.at(-1);
   for (const name of namesOf(module, binding)) {
     for (const [part, read] of Object.entries(module.parts[name] ?? {})) {
       setRange(addressOf([], Number(part)), textOf(read(value)));
     }
-    showRegions(module, name, value, state.value);
+    showRegions(module, name, steps);
   }
 }
+
+/** **The press of `steps` that first shows what `has` finds** (ADR-0448), none
+ * where the page holds it. A row a press added is that press's: a key may be
+ * made of how many rows there are, and is then another's when one goes. */
+const shownBy = (steps, has) => steps.find(({ value }) => has(value))?.by;
 
 let nextSpeculation = 0;
 
@@ -2494,10 +2501,14 @@ function listRows(region, held) {
   if (!state) {
     const added = (addedRows.get(region.part) ?? []).filter((row) => rowNodes(region.part, row.token).length > 0);
     addedRows.delete(region.part);
-    // The server's come first: `revertLists` left them so, and a change puts
-    // a row beside one of them, or before them all.
-    const tokens = instanceTokens(region.part);
-    const rows = listAt(held, region.collection).map((item, i) => ({
+    const tokens = instanceTokens(region.part).filter((token) => !added.some((row) => row.token === token));
+    const items = listAt(held, region.collection);
+    // Of another value than the page holds, no row can be told from another.
+    if (tokens.length !== items.length) {
+      recover();
+      return null;
+    }
+    const rows = items.map((item, i) => ({
       key: rowKey(item, region.key),
       token: tokens[i],
       shown: item,
@@ -2531,9 +2542,11 @@ function rowNodes(part, token) {
  * **Where focus goes when a row that has it goes** (ADR-0172): to the same
  * control in the row after it, else in the row before it, else to what
  * labels the region the list is in (WCAG 2.4.3). Until 2026-10-03 it went to
- * the document's body, and a keyboard user had to find the cart again.
+ * the document's body, and a keyboard user had to find the cart again. From a
+ * row that is only drawn anew (`isAgain`, ADR-0448) it goes to that label: what
+ * is typed next is for no other row.
  */
-function passFocus(nodes, part) {
+function passFocus(nodes, part, isAgain) {
   const active = document.activeElement;
   if (!active || !nodes.some((n) => n === active || n.contains?.(active))) return;
   const owner = active.closest("[data-pw]")?.dataset.pw;
@@ -2554,7 +2567,7 @@ function passFocus(nodes, part) {
   while (before && !isOpen(before)) before = before.previousSibling;
   const labelled = nodes[0]?.parentElement?.closest("[aria-labelledby]");
   const label = labelled && document.getElementById(labelled.getAttribute("aria-labelledby"));
-  const target = (after && control(after)) || (before && control(before)) || label;
+  const target = (!isAgain && ((after && control(after)) || (before && control(before)))) || label;
   target?.focus();
 }
 
@@ -2585,64 +2598,87 @@ function setRow(region, row, item, values) {
   }
 }
 
-/** Whether `row` stays as the list becomes that of `keys`: also one a press
- * added, while a batch's patches are applied (ADR-0448). */
-const isKept = (row, keys, passing) => keys.has(row.key) || (!passing && !row.own);
+/** Whether a row that a press added is the one that `by` shows as `item`
+ * (ADR-0448): the same press's, and the same row of it, which is known where
+ * the page holds what it held or the row says what it said. */
+const isTheSame = (row, item, by, held) => row.by === by && (row.held === held || renderer.same(row.shown, item));
 
-/** **A loop's rows, as `items` makes them** (ADR-0172): each row the
- * document keeps set where it is, each it does not taken away, and each new
- * one rendered by the browser, in the items' order. Focus in a row taken
+/** Each of a list's rows that `isKept` does not keep, taken away, its focus
+ * passed on by `passOn`: the server's to be put back. */
+function dropRows(region, state, isKept, passOn) {
+  for (const row of state.rows.filter((r) => !r.detached && !isKept(r))) {
+    row.detached = rowNodes(region.part, row.token);
+    passOn(row);
+    for (const n of row.detached) n.remove();
+  }
+  state.rows = state.rows.filter((row) => row.own || !row.detached);
+  buildIndex();
+}
+
+/** A new row of `item`, rendered after `after`. */
+function drawRow(region, row, item, values, after) {
+  const nodes = parseInstance(renderer.instance(parts.regions[region.part], rowOf(region, item), values, TEMPLATES));
+  after.after(...nodes);
+  row.token = itemAt(nodes[0]).id.split("@")[1];
+  buildIndex();
+}
+
+/** A row taken away, put back after `after`, and showing `item`. */
+function bringRow(region, row, item, values, after) {
+  after.after(...row.detached);
+  row.detached = null;
+  buildIndex();
+  showItem(region, row, item, values);
+}
+
+/** A row that is there after `after`, and showing `item`. */
+function keepRow(region, row, item, values, after) {
+  const nodes = rowNodes(region.part, row.token);
+  if (nodes[0] && nodes[0] !== after.nextSibling) {
+    moveNodes(after.parentNode, nodes, after.nextSibling);
+    buildIndex();
+  }
+  showItem(region, row, item, values);
+}
+
+function showItem(region, row, item, values) {
+  if (!renderer.same(rowOf(region, row.shown), rowOf(region, item))) setRow(region, row, item, values);
+}
+
+const placing = (row) => (row.token === undefined ? drawRow : row.detached ? bringRow : keepRow);
+
+/** Each of `rows` showing its item, the first after `after` and each after the
+ * one before it. */
+function orderRows(region, rows, after, values) {
+  for (const [row, item] of rows) {
+    placing(row)(region, row, item, values, after);
+    row.shown = item;
+    after = rowNodes(region.part, row.token).at(-1) ?? after;
+  }
+}
+
+/** **A loop's rows, as the last of `steps` makes them** (ADR-0172): each row
+ * the document keeps set where it is, each it does not taken away, and each
+ * new one rendered by the browser, in the items' order. Focus in a row taken
  * away passes on, unless the page is only showing what it holds before a
  * batch, after which focus goes back to its row (`refocus`). */
-function showList(region, items, values, held, passing = true) {
+function showList(region, values, steps, passing = true) {
   const loop = index.get(addressOf([], region.part));
-  if (!loop?.start) return;
-  const state = listRows(region, held);
-  const wanted = items.map((item) => ({ key: rowKey(item, region.key), item }));
-  const keys = new Set(wanted.map((w) => w.key));
-  for (const row of state.rows) {
-    if (row.detached || isKept(row, keys, passing)) continue;
-    const nodes = rowNodes(region.part, row.token);
-    if (passing) passFocus(nodes, region.part);
-    for (const n of nodes) n.remove();
-    if (row.own) row.detached = nodes;
-    else row.gone = true;
-  }
-  state.rows = state.rows.filter((row) => !row.gone);
-  buildIndex();
-  let after = loop.start;
-  const shown = [];
-  for (const w of wanted) {
-    let row = state.rows.find((r) => r.key === w.key);
-    if (!row) {
-      const html = renderer.instance(parts.regions[region.part], rowOf(region, w.item), values, TEMPLATES);
-      const nodes = parseInstance(html);
-      after.after(...nodes);
-      const token = /^pw:s\d+@([A-Za-z0-9_-]+)$/.exec(nodes[0]?.data ?? "")?.[1];
-      row = { key: w.key, token, shown: w.item, own: false, detached: null };
-      state.rows.push(row);
-      buildIndex();
-    } else {
-      if (row.detached) {
-        after.after(...row.detached);
-        row.detached = null;
-        buildIndex();
-      }
-      const nodes = rowNodes(region.part, row.token);
-      if (nodes[0] && nodes[0] !== after.nextSibling) {
-        moveNodes(after.parentNode, nodes, after.nextSibling);
-        buildIndex();
-      }
-      if (!renderer.same(rowOf(region, row.shown), rowOf(region, w.item))) {
-        setRow(region, row, w.item, values);
-      }
-      row.shown = w.item;
-    }
-    shown.push(row);
-    const nodes = rowNodes(region.part, row.token);
-    after = nodes[nodes.length - 1] ?? after;
-  }
-  state.rows = [...shown, ...state.rows.filter((r) => r.detached)];
+  const held = steps[0].value;
+  const state = loop?.start && listRows(region, held);
+  if (!state) return;
+  const keyed = (value) => listAt(value, region.collection).map((item) => [rowKey(item, region.key), item]);
+  const wanted = new Map(keyed(steps.at(-1).value));
+  const byOf = (key) => shownBy(steps, (value) => keyed(value).some(([k]) => k === key));
+  const isWanted = (row) => wanted.has(row.key) && (row.own || isTheSame(row, wanted.get(row.key), byOf(row.key), held));
+  const waits = (row) => steps.slice(1).some(({ by }) => by === row.by);
+  const passOn = (row) => passing && passFocus(row.detached, region.part, waits(row));
+  // One a press added stays while a batch's patches are applied.
+  dropRows(region, state, (row) => (!passing && !row.own) || isWanted(row), passOn);
+  const rowAt = (key) => state.rows.find((r) => r.key === key) ?? { key, own: false, by: byOf(key) };
+  const rows = [...wanted].map(([key, item]) => [Object.assign(rowAt(key), { held }), item]);
+  orderRows(region, rows, loop.start, values);
+  state.rows = [...rows.map(([row]) => row), ...state.rows.filter((r) => r.detached)];
   bindEvents();
 }
 
@@ -2665,22 +2701,45 @@ const rowNames = (html) => html.match(ROW_NAMES) ?? [];
 function learnRows(part) {
   const html = shownBlocks.get(part);
   const ours = blockHeld(part);
-  const isSame = html === undefined || html.replace(ROW_NAMES, "") === ours.replace(ROW_NAMES, "");
+  const isSame = html === undefined ? isShown(part, ours) : html.replace(ROW_NAMES, "") === ours.replace(ROW_NAMES, "");
   const theirs = html === undefined ? rowMarks(part).map((mark) => mark.data.slice(4)) : rowNames(html);
   blockRows.set(part, new Map(isSame ? rowNames(ours).map((name, i) => [name, theirs[i]]) : []));
 }
 
-const asTheirs = (part, html) => html.replace(ROW_NAMES, (name) => blockRows.get(part)?.get(name) ?? name);
+const textIn = (nodes) => nodes.map((n) => (n.nodeType === Node.COMMENT_NODE ? "" : n.textContent)).join("");
 
-/** The rows of block `part` in the document, as comments of their addresses. */
+/** Whether what the document has at block `part` says what `html` does. */
+function isShown(part, html) {
+  const { start, end } = index.get(addressOf([], part));
+  return textIn(between(start, end)) === textIn(parseInstance(html));
+}
+
+/** **Block `part` at the last of `steps`**, `made` its rendering of a value:
+ * each row at the server's address, and one that a press added at that press's
+ * and that of the value under it, so that no other is taken for it. An address
+ * the browser makes has no three `_` in it (`tokenOf`). */
+function blockAt(part, steps, made) {
+  const shown = steps.map(({ value, by }) => ({ value: made(value), by }));
+  const added = (name) => {
+    const by = shownBy(shown, (html) => html.includes(`s${name}-->`));
+    return by === undefined ? name : `${name}___${steps[0].version}-${by}`;
+  };
+  return shown.at(-1).value.replace(ROW_NAMES, (name) => blockRows.get(part).get(name) ?? added(name));
+}
+
+/** The rows of block `part` in the document, as comments of their addresses:
+ * its own among them, where it is a view's instance. */
 function rowMarks(part) {
   const { start, end } = index.get(addressOf([], part));
   const marks = [];
   const all = document.createTreeWalker(start.parentNode, NodeFilter.SHOW_COMMENT);
   all.currentNode = start;
-  while (all.nextNode() && all.currentNode !== end) if (/^pw:[se]\d+@/.test(all.currentNode.data)) marks.push(all.currentNode);
+  for (let n = start; n; n = n === end ? null : all.nextNode()) if (/^pw:[se]\d+@/.test(n.data)) marks.push(n);
   return marks;
 }
+
+/** The server's address of the row of block `part` that is at `name`. */
+const nameOfTheirs = (part, name) => blockRows.get(part).get(name.split("___")[0]) ?? name;
 
 /** **Block `part` made what the server says it is** (ADR-0448): a row the
  * browser added to it is the server's, by what its page holds from here. */
@@ -2691,7 +2750,7 @@ function blockIs(part, html) {
   learnRows(part);
   for (const mark of rowMarks(part)) {
     const [side, name] = [mark.data.slice(0, 4), mark.data.slice(4)];
-    mark.data = side + (blockRows.get(part).get(name) ?? name);
+    mark.data = side + nameOfTheirs(part, name);
   }
 }
 
@@ -2705,18 +2764,18 @@ function blockHeld(part) {
   return name ? renderer.part(parts.regions[part], regionValues(speculationLoaded, name, valueHeld(name)), TEMPLATES) : "";
 }
 
-/** **Every region that reads `binding`, at `value`** (ADR-0172). */
-function showRegions(module, binding, value, held) {
+/** **Every region that reads `binding`, at the last of `steps`** (ADR-0172). */
+function showRegions(module, binding, steps) {
   const regions = module.regions?.[binding] ?? [];
   if (regions.length === 0) return;
-  const values = regionValues(module, binding, value);
+  const values = regionValues(module, binding, steps.at(-1).value);
   for (const region of regions) {
     const template = parts.regions?.[region.part];
     if (region.kind === "list") {
-      showList(region, listAt(value, region.collection), values, held);
+      showList(region, values, steps);
     } else if (region.kind === "block") {
       if (!blockRows.has(region.part)) learnRows(region.part);
-      const html = asTheirs(region.part, renderer.part(template, values, TEMPLATES));
+      const html = blockAt(region.part, steps, (value) => renderer.part(template, regionValues(module, binding, value), TEMPLATES));
       if (shownBlocks.get(region.part) !== html) {
         shownBlocks.set(region.part, html);
         redraw(addressOf([], region.part), html);
@@ -2799,7 +2858,7 @@ function revertLists() {
         if (region.kind === "list" && shownLists.has(region.part)) {
           const { rows } = shownLists.get(region.part);
           addedRows.set(region.part, rows.filter((row) => !row.own));
-          showList(region, listAt(state.value, region.collection), values, state.value, false);
+          showList(region, values, [{ value: state.value }], false);
         }
       }
     }

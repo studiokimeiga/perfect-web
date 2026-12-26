@@ -28,8 +28,8 @@ MUTANTS = [
     (
         "a row a press added is taken away before a batch",
         RUNTIME,
-        "keys.has(row.key) || (!passing && !row.own);\n",
-        "keys.has(row.key);\n",
+        "(row) => (!passing && !row.own) || isWanted(row), passOn);\n",
+        "isWanted, passOn);\n",
     ),
     (
         "the server's row is put in place of the one a press added",
@@ -54,6 +54,66 @@ MUTANTS = [
         RUNTIME,
         "  takeRange(ours, fresh);\n  [ours",
         "  [ours",
+    ),
+    (
+        "a row a press added is known by its key alone",
+        RUNTIME,
+        "row.by === by && (row.held === held || renderer.same(row.shown, item));\n",
+        "row.held === held || renderer.same(row.shown, item);\n",
+    ),
+    (
+        "two rows of a press are known by their keys as the page's value changes",
+        RUNTIME,
+        "row.by === by && (row.held === held || renderer.same(row.shown, item));\n",
+        "row.by === by;\n",
+    ),
+    (
+        "focus goes on to another row from one that is drawn anew",
+        RUNTIME,
+        "passFocus(row.detached, region.part, waits(row));\n",
+        "passFocus(row.detached, region.part);\n",
+    ),
+    (
+        "as many rows as the page does not hold are told apart by their places",
+        RUNTIME,
+        "    if (tokens.length !== items.length) {\n",
+        "    if (false) {\n",
+    ),
+    (
+        "a block that says something else is taken for the page's value",
+        RUNTIME,
+        "html === undefined ? isShown(part, ours) : ",
+        "html === undefined ? true : ",
+    ),
+    (
+        "a row a press added to a block is at the address its key makes",
+        RUNTIME,
+        "by === undefined ? name : `${name}___${steps[0].version}-${by}`;\n",
+        "name;\n",
+    ),
+    (
+        "a row a press added to a block is another press's, once that has its key",
+        RUNTIME,
+        "by === undefined ? name : `${name}___${steps[0].version}-${by}`;\n",
+        "by === undefined ? name : `${name}___${steps[0].version}`;\n",
+    ),
+    (
+        "a row a press added to a block is the same over another value",
+        RUNTIME,
+        "by === undefined ? name : `${name}___${steps[0].version}-${by}`;\n",
+        "by === undefined ? name : `${name}___${by}`;\n",
+    ),
+    (
+        "the server's row is not known for the one a press added to a block",
+        RUNTIME,
+        '.get(name.split("___")[0]) ?? name;\n',
+        ".get(name) ?? name;\n",
+    ),
+    (
+        "a view's own address is not among its block's",
+        RUNTIME,
+        "  for (let n = start; n; n = n === end",
+        "  for (let n = all.nextNode(); n; n = n === end",
     ),
     (
         "a row that is not there is looked for",
@@ -96,8 +156,8 @@ MUTANTS = [
     (
         "a row in a block is at the address the browser gives it",
         RUNTIME,
-        "blockRows.get(part)?.get(name) ?? name);\n\n",
-        "name);\n\n",
+        "(name) => blockRows.get(part).get(name) ?? added(name));\n",
+        "added);\n",
     ),
     (
         "a row a press added to a block keeps the address the browser gave it",
@@ -114,7 +174,7 @@ MUTANTS = [
     (
         "a block's rows are told apart by a value that is not theirs",
         RUNTIME,
-        "  const isSame = html === undefined || html.replace(ROW_NAMES, \"\") === ours.replace(ROW_NAMES, \"\");\n",
+        "  const isSame = html === undefined ? isShown(part, ours) : html.replace(ROW_NAMES, \"\") === ours.replace(ROW_NAMES, \"\");\n",
         "  const isSame = true;\n",
     ),
     (

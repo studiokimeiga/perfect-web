@@ -49,9 +49,26 @@ MUTANTS = [
     (
         "a speculated value is sent to the store's documents alone",
         SERVER,
-        "                .speculates_on_cart(&page)\n",
-        "                .speculates_on_cart(&page)\n"
-        "                .filter(|_| page == self.store_page())\n",
+        "                let cart = now.cart.clone().filter(|cart| {\n",
+        "                let cart = now.cart.clone().filter(|_| page == self.store_page()).filter(|cart| {\n",
+    ),
+    (
+        "a list a page shows twice is patched in the first place alone",
+        SERVER,
+        "        out.extend(list_change_patches(schema, &[], each, changes));\n",
+        "        out.extend(list_change_patches(schema, &[], each, changes));\n        break;\n",
+    ),
+    (
+        "a page told late is not sent the cart its rows are of",
+        SERVER,
+        ".is_some_and(|was| was.cart.as_ref() != Some(cart))\n",
+        ".is_some_and(|_| false)\n",
+    ),
+    (
+        "a page starts at the version its cart has after it is rendered",
+        SERVER,
+        '                    "version": Version(shown.cart_version),\n',
+        '                    "version": self.version(session),\n',
     ),
 ]
 
@@ -59,6 +76,9 @@ TESTS = [
     "cargo", "test", "--quiet", "--locked", "-p", "pw-dev-server", "--",
     "a_page_that_binds_a_query_is_served_at_its_route",
     "a_change_reaches_each_page_that_reads_it_by_its_own_plan",
+    "a_page_told_as_it_asks_is_sent_its_carts_value",
+    "a_list_a_page_shows_twice_is_patched_in_both_places",
+    "a_page_starts_with_the_cart_it_was_rendered_from",
 ]
 
 # How long one command may run. Past the bound it is killed with everything

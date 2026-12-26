@@ -25,6 +25,20 @@ lost, on a page that otherwise keeps it:
 Focus was given back, to the same control of another node, and the caret and
 the text were not.
 
+A page that keeps its rows has to know which is which, or what was typed for one
+line is shown under another. ADR-0172 pairs a list's rows with the items of the
+value the page holds, by their order, as a change and its value come together.
+They did not always:
+
+- **A page told late was sent its rows and not its cart**: one that had not
+  asked for three seconds (ADR-0297), cut off or asleep. So was one told of a
+  price. Its next press was shown over the value before.
+- **A page's first value was read after the page was rendered**, and could be
+  of a later cart than its markup.
+- **A list that a page shows twice was changed in one place.** The host sent a
+  change to the first loop over it, and another, a view's that is given the list,
+  said what it had until the page was loaded again.
+
 ## Decision
 
 1. **A range is read, not replaced.** What the browser or the server rendered of
@@ -39,7 +53,9 @@ the text were not.
    not its nodes.** The value beside the patches names each row's key, in the
    order of the document's rows (ADR-0172), so the page knows which is which.
    The browser's row is given the server's address and what the server's row
-   shows; the server's nodes are dropped.
+   shows; the server's nodes are dropped. Where the document has another number
+   of the server's rows than the value has items, none is paired, and the page
+   reads itself again (ADR-0443).
 4. **A block's rows are known by what the browser renders of the value the
    server rendered.** The two renderings are the same bytes but for the rows'
    addresses (the renderers are held to each other), so the addresses pair off.
@@ -49,11 +65,26 @@ the text were not.
    not found is another: what was typed in it is lost, and not shown under one
    that it was not typed for. Until the page's first press there is nothing to
    render with, and the pairs are made at that press, of the last block the
-   server sent or else of the document.
+   server sent, or else of the document where its text is what the browser
+   renders. A view that is given the value is such a block, its own address
+   among its rows'.
 5. **The value a batch brings is held before its patches are applied**, since
    3 and 4 read it.
 6. **A row that one change takes away and puts in again is one row.** It is moved
    to where it is put in, and read beside what is put in there.
+7. **A row a press added is that press's**, and not whichever has its key. A key
+   may be made of how many rows there are (`pending-3`, as the feed's and the
+   guestbook's are), and is the next press's once one before it is refused or
+   another tab adds a row. The row stays while the same press shows that key,
+   over the value the page held or as the same item. Else it is drawn anew. In a
+   block, its address says the press and the version under it. Focus in a row
+   drawn anew goes to what labels the list, and to no other row's field.
+8. **The host sends the cart with each change that finds it changed**, whatever
+   the change was, in the same hold; and a page starts with the cart its markup
+   was rendered from, at the version from before it was read. A page's other
+   values were sent so already (ADR-0222).
+9. **A list's change is sent to every loop over it** at the top of the page, a
+   view's among them. One inside a block is sent with the block.
 
 ## Why not
 
@@ -65,12 +96,19 @@ the text were not.
 - **Match rows by where they are.** What was typed for one line would be shown
   under another where both changed.
 - **Put the text back after.** ADR-0443's first form, and why it went.
+- **Pair rows by their text.** Two lines may say the same, and every row of a
+  list would be rendered to compare it, after each batch.
 
 ## Limits
 
 - **A row whose press gives it another key than the server does is another**: a
   post shown as pending is taken away, and the server's own is put in. What was
   typed in the pending one is lost.
+- **A press that guesses a key the server makes** is taken at its word: where a
+  program shows its new row as number 5 and the server gives 5 to another tab's,
+  the two are one row.
+- **A row a press added to a block** is drawn anew when another change to that
+  block comes before its answer. What was typed in it is lost, as before.
 - **A list inside a row** that is drawn again whole has its rows replaced: their
   addresses are not paired.
 - **Text typed in a block that then shows its other arm** is lost, as ADR-0443
@@ -84,10 +122,19 @@ the text were not.
   the page's first press; another tab's change meanwhile, of another row, and
   of this one's shape and place; a press refused, the first or the next, and
   one that guessed wrong; a list the server renders whole; a page read again;
-  and a block's other arm. In a block of another value than the page's, what is
-  typed for one row is not shown under another.
+  a view that is given the value; and a block's other arm. In a block or a list of
+  another value than the page's, what is typed for one row is not shown under
+  another: nor where a page is told late as two presses wait, nor in rows keyed by
+  how many there are, as another tab adds one, as the press before is refused, or
+  as the page's value changes under two rows of one press.
+  A spec whose page is read again without being meant to fails: it would show
+  what it should, and not by this.
+- **The host's tests**, `a_page_told_as_it_asks_is_sent_its_carts_value`,
+  `a_page_starts_with_the_cart_it_was_rendered_from` and
+  `a_list_a_page_shows_twice_is_patched_in_both_places`, and their mutants in
+  `scripts/page_speculation_mutations.py`.
 - **`e2e/resource-path.spec.mjs`**: a range that is another's is replaced.
 - **`e2e/cart.spec.mjs`**, ADR-0172's own, as it was.
-- **`scripts/redrawn_mutations.py`**, 18 mutants, each killed.
+- **`scripts/redrawn_mutations.py`**, 29 mutants, each killed.
 
 `just e14-redrawn` records them.

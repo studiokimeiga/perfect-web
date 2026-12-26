@@ -8,14 +8,25 @@
 // ADR-0448: a press is shown before it is answered, by rows and blocks the
 // browser draws itself (ADR-0172). A field in each keeps what is typed in it
 // when the next press draws it again, and when the server's own comes: in a
-// row the press added, in one it changed, in a block, and in a block's list.
+// row the press added, in one it changed, in a block, in a block's list, and in
+// a view that is given the value.
 
 module demo.redrawn
 
 import capability.{ User, UserId }
 import context.{ current_user }
-import domain.{ PositiveInt, StoreId }
+import domain.{ CartLine, PositiveInt, StoreId }
 import store.page.{ Cart, Menu, add_to_cart, increase_in_cart, remove_from_cart }
+
+view Shelf(lines: List<CartLine>) !{} {
+    <section>
+        <ul id="shelf">
+            {#each lines as line (line.item_id)}
+                <li>{line.name} <input class="mark" type="text" aria-label="Mark for {line.name}" /></li>
+            {/each}
+        </ul>
+    </section>
+}
 
 user page RedrawnPage(id: StoreId) {
     route "/demo/redrawn/{id}"
@@ -67,6 +78,7 @@ user page RedrawnPage(id: StoreId) {
                     }}>Add {item.name}</button>
                 {/each}
             {/each}
+            <Shelf lines={cart.lines} />
         </main>
     }
 }

@@ -36,6 +36,15 @@ const reconciled = (page, count) =>
     .poll(() => page.evaluate(() => window.__pw.log.filter((l) => /^(reconciled|restored) cart/.test(l)).length))
     .toBe(count);
 
+/** Set by a test whose page is to be read again. Any other that is (ADR-0443)
+ * would show what it should, and not by what this file is about. */
+let isReadAgain = false;
+test.beforeEach(() => (isReadAgain = false));
+test.afterEach(async ({ page }) => {
+  const again = await page.evaluate(() => [window.__pw?.takenAt, window.__pw?.refused].some((n) => n !== undefined));
+  expect(again, "the page was read again").toBe(isReadAgain);
+});
+
 const row = (page, at) => page.locator("#lines > li").nth(at);
 /** `field` typed in, and marked, to be told from one put in its place. */
 async function type(field, text) {
@@ -279,6 +288,7 @@ test("a block's row that is another's is not taken for the one in its place", as
 });
 
 test("a page read again knows its rows by its new document", async ({ page }) => {
+  isReadAgain = true;
   await redrawn(page, 2);
   // As of a host that makes its addresses with another key.
   await page.route("**/demo/redrawn/47", async (route) => {
@@ -337,4 +347,220 @@ test("a block that shows its other arm is another", async ({ page }) => {
   await answered(1);
   await page.locator(".add").first().click();
   await expect(page.locator("#sent-to")).toHaveValue("");
+});
+
+/** Each row under `list` whose field says it was typed for another. */
+const mixedUp = (page, list = "#lines") =>
+  page.locator(`${list} > li`).evaluateAll((rows) =>
+    rows
+      .map((row) => [(row.querySelector(".name") ?? row).textContent.trim(), row.querySelector("input").value])
+      .filter(([name, typed]) => typed !== "" && typed !== `for ${name}`),
+  );
+
+/** Each field under `list` typed in with the name of its own row. */
+async function typeEach(page, list = "#lines") {
+  for (const li of await page.locator(`${list} > li`).all()) {
+    const name = (await li.locator(".name").count()) > 0 ? li.locator(".name") : li;
+    await li.locator("input").fill(`for ${(await name.textContent()).trim()}`);
+  }
+}
+
+const names = (page) => page.locator("#lines .name").allTextContents();
+
+/** Another tab of the reader's, at the page. */
+async function otherTab(page) {
+  const other = await page.context().newPage();
+  await other.goto("/demo/redrawn/47");
+  await other.waitForFunction(() => document.documentElement.dataset.pwReady === "1");
+  return other;
+}
+
+test("a page told late, as two presses wait, has each row's own in it", async ({ page }) => {
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  let hear;
+  const until = new Promise((resolve) => (hear = resolve));
+  await page.route("**/stream**", async (route) => {
+    await until;
+    await route.fallback();
+  });
+  const answered = await redrawn(page, 0);
+  await page.locator(".add").nth(2).click();
+  await page.locator(".add").nth(0).click();
+  await expect(page.locator("#lines > li")).toHaveCount(2);
+  await typeEach(page);
+  // Longer than a host tells a page that does not ask (ADR-0297).
+  await page.waitForTimeout(3500);
+  const other = await otherTab(page);
+  await other.locator(".add").nth(1).click();
+  await reconciled(other, 1);
+  hear();
+  await expect(page.locator("#lines > li")).toHaveCount(3);
+  expect(await mixedUp(page)).toEqual([]);
+  // And one of what waits here is added there too.
+  await other.locator(".add").nth(0).click();
+  await reconciled(other, 2);
+  await expect(page.locator("#lines .more").nth(1)).toHaveText("2");
+  expect(await mixedUp(page)).toEqual([]);
+  await answered(2);
+  await expect.poll(() => names(page)).toEqual(await names(await otherTab(page)));
+  expect(await mixedUp(page)).toEqual([]);
+  // None of what was typed is lost, either.
+  const typed = await page.locator("#lines .note").evaluateAll((notes) => notes.map((n) => n.value).filter(Boolean));
+  expect(typed).toHaveLength(2);
+  expect(errors).toEqual([]);
+});
+
+test("a page told late of the row its press is on says what the server has of it", async ({ page }) => {
+  let hear;
+  const until = new Promise((resolve) => (hear = resolve));
+  await redrawn(page, 1);
+  await page.route("**/stream**", async (route) => {
+    await until;
+    await route.fallback();
+  });
+  await page.goto("/demo/redrawn/47");
+  await page.waitForFunction(() => document.documentElement.dataset.pwReady === "1");
+  await page.locator("#lines .more").click();
+  await expect(page.locator("#lines .more")).toHaveText("2");
+  await page.waitForTimeout(3500);
+  const other = await otherTab(page);
+  await other.locator("#lines .more").click();
+  await reconciled(other, 1);
+  hear();
+  // The other tab's, and this page's, which still waits.
+  await expect(page.locator("#lines .more")).toHaveText("3");
+  await expect(page.locator("#lines .many")).toHaveCount(1);
+  await expect(page.locator("#within")).toHaveText("3 to send");
+});
+
+/** The page's presses, and what they add to a cart as `added` makes it: the
+ * lines for a new `line` in a cart that had `was`. */
+const adding = (page, added) =>
+  page.route("**/speculation/demo.redrawn*", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace("export const commands =", "const made =");
+    const altered = `
+      const added = ${added};
+      const isIn = (was, line) => was.some((l) => l.item_id === line.item_id);
+      const over = (was, now) => ({ ...now, lines: now.lines.flatMap((line) => (isIn(was.lines, line) ? line : added(line, was.lines))) });
+      export const commands = Object.fromEntries(Object.entries(made).map(([name, all]) => [name, all.map((s) =>
+        ({ ...s, transition: (value, args) => over(value, s.transition(value, args)) }))]));`;
+    await route.fulfill({ response, body: body + altered });
+  });
+
+/** A new line keyed by how many there are, as the feed's and the guestbook's
+ * are, whose key the server is to make. */
+const keyedByCount = (page) => adding(page, "(line, was) => ({ ...line, item_id: `pending-${was.length}` })");
+
+test("a row keyed by how many there are is its press's, as another tab adds one", async ({ page }) => {
+  await keyedByCount(page);
+  await redrawn(page, 0);
+  await page.locator(".add").nth(1).click();
+  await page.locator(".add").nth(2).click();
+  await expect(page.locator("#lines > li")).toHaveCount(2);
+  for (const list of ["#lines", "#packing", "#shelf"]) await typeEach(page, list);
+  await row(page, 1).locator(".note").focus();
+  const other = await otherTab(page);
+  await other.locator(".add").nth(0).click();
+  await reconciled(other, 1);
+  await expect(page.locator("#lines > li")).toHaveCount(3);
+  for (const list of ["#lines", "#packing", "#shelf"]) expect(await mixedUp(page, list), list).toEqual([]);
+  // Nor does what is typed next go in another's.
+  await expect(page.locator("#cart")).toBeFocused();
+});
+
+test("two rows of one press, keyed by what the page holds, are each its own as that changes", async ({ page }) => {
+  await adding(
+    page,
+    `(line, was) => ["", " too"].map((more, i) => ({ ...line, name: line.name + more, item_id: \`pending-\${Number(was[0]?.unit_price ?? 0) + i}\` }))`,
+  );
+  await redrawn(page, 1);
+  await page.locator(".add").nth(1).click();
+  await expect(page.locator("#lines > li")).toHaveCount(3);
+  for (const list of ["#lines", "#packing", "#shelf"]) await typeEach(page, list);
+  // Its price goes up by one, which no part of the page shows: the second's
+  // key is the first's from here.
+  await page.evaluate(() => {
+    const { entry, value } = window.__pw.parts.entries.cart;
+    const espresso = { item_id: "espresso", name: "Espresso", quantity: 1, unit_price: 351 };
+    window.__pwTestBatch({ frames: [{ frame: "entry_value", protocol: 1, entry, version: 1e9, value: { ...value, lines: [espresso] } }] });
+  });
+  await expect(page.locator("#lines > li")).toHaveCount(3);
+  for (const list of ["#lines", "#packing", "#shelf"]) {
+    expect(await mixedUp(page, list), list).toEqual([]);
+    await expect(page.locator(`${list} input`).first(), list).not.toHaveValue("");
+  }
+});
+
+test("a row keyed by how many there are is its press's, as the one before is refused", async ({ page }) => {
+  await keyedByCount(page);
+  await redrawn(page, 1);
+  await page.unroute("**/command/**");
+  const waiting = [];
+  await page.route("**/command/**", async (route) => {
+    await new Promise((answer) => waiting.push(answer));
+    await route.fulfill({ status: 202, contentType: "application/json", body: '{"committed":false}' });
+  });
+  await page.locator(".add").nth(1).click();
+  await page.locator(".add").nth(2).click();
+  await expect(page.locator("#lines > li")).toHaveCount(3);
+  for (const list of ["#lines", "#packing", "#shelf"]) await typeEach(page, list);
+  await expect.poll(() => waiting.length).toBeGreaterThan(0);
+  await row(page, 2).locator(".note").focus();
+  waiting.shift()();
+  await expect(page.locator("#lines > li")).toHaveCount(2);
+  await expect(page.locator("#cart")).toBeFocused();
+  for (const list of ["#lines", "#packing", "#shelf"]) {
+    expect(await mixedUp(page, list), list).toEqual([]);
+    // The server's own row keeps its.
+    await expect(page.locator(`${list} input`).first()).not.toHaveValue("");
+  }
+});
+
+test("rows of another value than the page holds are not taken for each other", async ({ page }) => {
+  isReadAgain = true;
+  await redrawn(page, 2);
+  await page.unroute("**/command/**");
+  let go;
+  const until = new Promise((resolve) => (go = resolve));
+  await page.route("**/command/**", async (route) => {
+    await until;
+    await route.fallback();
+  });
+  await page.route("**/demo/redrawn/47", async (route) => {
+    const response = await route.fetch();
+    const said = (await response.text()).replace(/(<script[^>]*id="pw-parts"[^>]*>)(.*?)(<\/script>)/s, (_, open, json, close) => {
+      const parts = JSON.parse(json);
+      parts.entries.cart.value.lines.shift();
+      return open + JSON.stringify(parts).replaceAll("<", "\\u003c") + close;
+    });
+    await route.fulfill({ response, body: said });
+  }, { times: 1 });
+  await page.goto("/demo/redrawn/47");
+  await page.waitForFunction(() => document.documentElement.dataset.pwReady === "1");
+  for (const list of ["#lines", "#packing", "#shelf"]) await typeEach(page, list);
+  await page.locator(".add").nth(2).click();
+  await page.waitForFunction(() => window.__pw.log.some((l) => /^speculated/.test(l)));
+  for (const list of ["#lines", "#packing", "#shelf"]) expect(await mixedUp(page, list), list).toEqual([]);
+  // It reads itself again once its press is answered, and goes on.
+  go();
+  await expect(page.locator("#lines > li")).toHaveCount(3);
+  await expect(page.locator("#packing > li")).toHaveCount(3);
+  for (const list of ["#lines", "#packing", "#shelf"]) expect(await mixedUp(page, list), list).toEqual([]);
+});
+
+test("a view that is given the value keeps each row's own", async ({ page }) => {
+  const answered = await redrawn(page, 2);
+  const mark = (at) => page.locator("#shelf .mark").nth(at);
+  await type(mark(1), "the blue one");
+  await page.evaluate(() => document.querySelectorAll(".add")[2].click());
+  await expect(page.locator("#shelf > li")).toHaveCount(3);
+  await isAsTyped(mark(1), "the blue one");
+  await type(mark(2), "the red one");
+  await answered(1);
+  await expect(page.locator("#shelf > li")).toHaveCount(3);
+  await isAsTyped(mark(1), "the blue one");
+  await isAsTyped(mark(2), "the red one");
+  await isTypedIn(mark(2));
 });
