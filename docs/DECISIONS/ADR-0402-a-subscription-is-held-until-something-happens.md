@@ -125,30 +125,41 @@ SvelteKit's 1.00.
 **In WebKit on Linux a change may be kept from its page** though its host has
 written it, until the stream's next chunk comes. A page then shows the answer
 before its last. It was seen to for eight seconds; by the length of a hold it
-would for up to 25, where before this ADR a stream ended in two. `read-again.spec.mjs` failed so in the WebKit job of run
-52010362679. Its trace has both reads applied, and the second never shown.
+would for up to 25, where before this ADR a stream ended in two.
+`read-again.spec.mjs` failed so in the WebKit job of run 52010362679. Its
+trace has both reads applied, and the second never shown.
 
-Tried on GitHub's Ubuntu 24.04 with Playwright 1.58's WebKit, on a branch thrown
-away, with a page read again where it stands (ADR-0443) and three words typed
-in it, each asking two queries at once:
+Tried on GitHub's Ubuntu 24.04 with Playwright 1.58's WebKit, on a branch
+thrown away, with a page read again where it stands (ADR-0443) and three words
+typed in it, each asking two queries at once:
 
-- The host wrote both changes, 10 to 20 ms apart. The page had the first alone,
-  and eight seconds later still did.
-- 121 of 23,972 words were not shown within three seconds. The next word brought
-  120 of them, and why it did not the last is not known: a word's second answer
-  may be kept as the one before it was. It was so with no request routed by the test as with one.
+- The host wrote both changes, 10 to 20 ms apart. The page had the first
+  alone, and eight seconds later still did.
+- 121 of 23,972 words were not shown within three seconds. The next word
+  brought 120 of them, and why it did not the last is not known: a word's
+  second answer may be kept as the one before it was. It was so with no
+  request routed by the test as with one.
 - None of 38,984 were kept in pages that had not been read again.
-- None was seen on macOS, in some hundreds. Whether Safari does it is not known.
+- None was seen on macOS, in some hundreds. Whether Safari does it is not
+  known.
 
-Which step of WebKit's keeps it is not known, and nothing is reported from here.
+Which step of WebKit's keeps it is not known, and nothing is reported from
+here.
 
 So **a stream that has written, and has nothing more for 100 ms
-(`FOLLOWED_AFTER`), writes an empty line**, once. A page skips it, as it always
-has. A burst of changes has one, and an idle stream none. A change that is kept
-is then to be 100 ms late, and not the hold. A long poll's answer ends, and needs none.
+(`FOLLOWED_AFTER`), writes an empty line**, once. A page skips it, as it
+always has. A burst of changes has one, and an idle stream none. A change that
+is kept is then to be 100 ms late, and not the hold. A long poll's answer
+ends, and needs none.
 
 Held by `a_streams_last_write_is_followed_by_an_empty_line`, a test of the
-host's own `FOLLOWED_AFTER`, and three controls in `scripts/longer_holds_mutations.py`. TRIAL_RESULT_HERE
+host's own `FOLLOWED_AFTER`, and three controls in
+`scripts/longer_holds_mutations.py`.
+
+**With it, tried the same way**: none of 27,744 words was kept in pages read
+again, where some 140 would have been at the rate above, and none of 47,560 in
+pages newly opened. That trial was of the change as first written; since then
+its delay is a field of the host that its tests set, at the same value.
 
 ## Result
 
