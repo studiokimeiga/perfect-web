@@ -1,0 +1,116 @@
+# ADR-0448: pleris.dev teaches one app a step at a time, with the compiler on the page
+
+Status: proposed 2026-12-25, on the owner's request of the same day: "it would
+be helpful if we could somehow magically figure out how to teach things more
+gradually to get the reader into the position where its obvious to them that
+pleris is the choice to use". Milestone: E14. Amends ADR-0408 (where the
+measured rows are shown) and ADR-0343 (one more kind of example the guide's
+test runs).
+
+## Context
+
+pleris.dev was true and dense. Its home page showed no Pleris program: three
+TypeScript snippets, three excerpts of errors about code the reader had not
+seen, and then sixteen measured rows. The guide began with the whole case for
+the language and a tour of it. Nothing on the site let a reader do anything.
+
+Seventeen sites and guides were read for how each teaches (Elm, Rust, Gleam,
+Roc, TypeScript, Zig, Unison, Elixir, Phoenix, Zod, Effect, SQLite, the Go
+tour, Learn Git Branching, Ciechanowski, Comeau, Diátaxis), by their text and
+not their motion or layout. What the ones that teach well share:
+
+- they start from a bug the reader knows, before any new syntax (TypeScript);
+- one small program grows, one change a step (the Rust book's guessing game,
+  TypeScript's four frames);
+- the reader causes the failure (Gleam's "uncomment this line");
+- they say when not to use the thing (SQLite's "when to use").
+
+And what the weaker ones share: a list of benefits before the idea they follow
+from, and an unrelated snippet for each.
+
+## Decision
+
+1. **The home page is one program, refused, and one word that repairs it.** The
+   compiler's note stands beside the line it is about, with the button that
+   makes the repair. Then the same mistake in a framework the reader knows,
+   seven bug reports each beside the line of Pleris that rules it out, the
+   finished app, one measured win and one loss, and whether to use Pleris yet,
+   which is answered "Not yet, for anything people depend on".
+2. **Ten lessons build one app** (`docs/guide/learn.md`, on the site at
+   `/learn/`). Each adds one idea to the program before it, marks the lines it
+   added, and then breaks it on purpose. The last program is
+   `examples/notes/Notes.pw`, byte for byte.
+3. **A mistake is an edit, not a second program.** A ` ```diff fails=PW… `
+   block in the guide is applied to the last program that compiled. It must
+   fit there in exactly one place, and what it makes must fail with exactly
+   the codes it names and print what the page shows. So a lesson cannot show
+   a mistake its own program could not hold.
+4. **The compiler runs in the reader's browser.** `compiler/pw-playground` is
+   the checker as WebAssembly, printing through the same report `pw check`
+   prints through (`compiler/pw-core/src/report.rs`). The site's build asks it
+   too, so a page's words and the browser's answers have one source.
+5. **It costs nothing until it is used.** The module is 5.6 MB, 1.6 MB
+   compressed. A worker fetches it at the reader's first change to a program.
+   Before that, and with no script at all, the page already holds its program,
+   what the compiler says of it and the page it makes.
+6. **The policy stays closed.** Scripts come from this origin alone, and
+   `'wasm-unsafe-eval'` allows compiling WebAssembly and no other evaluation.
+   No script or handler is written into a page. Only the home page and the
+   lessons have a script. A lesson's drawn page is a sandboxed frame that runs
+   nothing. The policy is one for every path, since Cloudflare joins the
+   values of two rules that set one header, so that no page's differs.
+7. **The measured rows move off the home page.** `/measured` has the standing
+   and the chosen tables, and every row is at `/measured/every-row`. ADR-0408's
+   rules hold for each: the record's values, its verdicts, and no copy. The
+   home page's win and loss are rows of the record too, and a row the record
+   judges otherwise stops the build.
+
+## Alternatives
+
+- **Checking on a server.** It would send what a reader types off their
+  machine, and be a service to run and to defend. Nothing of the checker needs
+  one.
+- **Recorded answers without a compiler.** The page's own mistakes could be
+  played back. A reader's own edit could not, and it is the one that convinces.
+- **An editor component** (CodeMirror, Monaco). A dependency, larger than the
+  page, for a program of at most 81 lines. A `<textarea>` over the coloured
+  text gives selection, undo, a screen reader's reading and a phone's keyboard
+  as the browser has them.
+- **Running the app itself on the page.** The lessons show the page the server
+  first sends, which the checker's module can draw. A running app needs a
+  server; the tutorial has one.
+
+## Consequences
+
+- Building the site needs a Rust toolchain with `wasm32-unknown-unknown`
+  (`just site-compiler`), where it needed Node alone. `just evidence-gates`
+  builds the module before the site's tests.
+- A change to a diagnostic's words fails the guide's test until the lesson
+  shows the new ones, as for the rest of the guide.
+- Old links hold: `/guide/…`, `/e/…` and `/measured` keep their addresses.
+  The full table, which was at `/measured`, is a link away from it.
+
+## Acceptance
+
+`just e14-site` records all of it in `docs/evidence/E14/site.txt`:
+
+- the module's own tests, against `pw check`'s printed output;
+- `site/build.test.mjs`: every lesson's program and each of its mistakes, the
+  policy, the scripts and where they are, and the measured rows;
+- `spikes/own-renderer/e2e-site`, in Chromium, Firefox and WebKit, under the
+  site's own headers: the repair and putting it back by keyboard, the note
+  level with its line, a reader's own edit, a lesson with no script, and no
+  page wider than a phone;
+- fourteen mutants (`scripts/site_mutations.py`), each killed by the test it
+  names.
+
+`just e14-guide` holds the lessons' edits and drives `examples/notes`.
+
+## Not claimed
+
+- That it teaches better. No reader has been timed or asked. The survey gives
+  reasons to expect it, and nothing here measures it.
+- That the drawn page is the app: it is the first page the server would send,
+  with the lesson's sample values.
+- That a phone's first check is quick. The module's size is measured; the time
+  to fetch and start it on a slow network is not.

@@ -770,7 +770,7 @@ MUST = {
 CARGO_TEST = ["cargo", "test", "--locked", "-p", "pw-cli", "--test", "guide", "--", "--format=pretty"]
 CARGO_NAMES = {GUIDE_TEST, VERDICT, FENCES, UNCLOSED, INFO, PIECES, SHOWN,
                BUILD_SHOWN, SURVEY, DIRECTORY, DIRECTORY_HELD, DIFFERS,
-               REFERENCE_TEST, REFERENCE_HELD,
+               REFERENCE_TEST, REFERENCE_HELD, EDITED,
                "a_refused_examples_codes_are_read_from_its_output"}
 BOUND = 1200
 _BROWSER_TITLES = None

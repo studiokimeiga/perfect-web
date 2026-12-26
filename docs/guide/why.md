@@ -290,25 +290,24 @@ them, from the compiler's own registry.
 
 ## What it does not do yet
 
-Pleris is a research project, and these are true today (2026-10-15):
+Pleris is a research project, and these are true today (2026-12-25):
 
-- **Your app's tables live in memory.** A program declares its data as
-  tables, and the development server serves every program's with one
-  generic adapter, as it serves the [tutorial](tutorial.md)'s guestbook
-  (ADR-0338): its rows are gone when the server stops, until a database
-  behind the same declarations (PostgreSQL first) is built. A table has no
-  owner yet: who may read or write a row is the program's own code (a
-  command comparing a row's author with its reader). The reference apps'
-  feed and store still read and write through data layers written in Rust
+- **Your app's tables live in memory unless you name a database.** The
+  development server serves the tables a program declares, and their rows
+  are gone when it stops. Given a PostgreSQL database
+  (`PW_TABLES_DATABASE_URL`), it keeps them there (ADR-0397). No other
+  database is behind them yet. The reference apps' feed and store still
+  read and write through data layers written in Rust
   (`host "feed:data/posts#timeline"`, ADR-0218), until their data is
   declared too.
-- **What a predicate means is the server's.** A command `requires SignedIn`
-  or `OwnsPost(post)`, and the development server knows three predicates by
-  name (ADR-0302).
+- **What a predicate means is the server's.** A command `requires SignedIn`,
+  and the development server knows that one and three of the reference apps'
+  by name (ADR-0302). You cannot write your own yet. Whose a row is needs no
+  predicate: a table says `owned by` ([the lessons](learn.md#whose-notes-they-are)).
 - **Sign-in is a development provider** on this machine (ADR-0258). There is
   no adapter for a real OpenID Connect provider yet.
-- **One server.** A second server on the same database hears nothing of the
-  first's writes (ADR-0246).
+- **One server.** A second server on the same database reads what the first
+  wrote, but a page open on it is not told of the change (ADR-0397).
 - **No project tooling.** There is no `pw new`, no project file and no
   editor support yet: you name the standard packages on the command line.
 - **Gaps in the checks.** `pw check` is not the whole build: `pw build`

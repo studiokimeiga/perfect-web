@@ -2,17 +2,24 @@
 // **pleris.dev, built from the repository** (site/README.md): the guide
 // (docs/guide/*.md), a page for each diagnostic code (docs/guide/diagnostics.md,
 // which scripts/guide_diagnostics.py writes from the compiler's registry) and
-// the home page, into static files that Cloudflare serves as they are. No
-// script runs in a reader's browser, and the build has no dependency.
+// the lessons (docs/guide/learn.md, `learn.mjs`) and the home page
+// (`home.mjs`), into static files that Cloudflare serves as they are. The
+// lessons and the home page are written by the compiler itself, which their
+// readers can also run (`client/`, ADR-0448). The build has no dependency but
+// that module, which `just site-compiler` builds.
 //
-//   node site/build.mjs [out]      out: site/dist
+//   just site-compiler && node site/build.mjs [out]      out: site/dist
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { cellsOf, escapeHtml, highlightPw, inline, renderMarkdown } from "./markdown.mjs";
+import { checker } from "./client/compiler.mjs";
+import { escapeHtml, highlightPw } from "./client/highlight.mjs";
+import { home } from "./home.mjs";
+import { PAGE_CSS, learnLink, learnPages } from "./learn.mjs";
+import { cellsOf, inline, renderMarkdown } from "./markdown.mjs";
 
 const SITE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(SITE, "..");
@@ -24,6 +31,7 @@ const TREE = `${REPO}/tree/master`;
 /** The guide's pages, in its own reading order (docs/guide/README.md). */
 const GUIDE = [
   { name: "README", path: "/guide/", short: "Start here", about: "what the guide covers, and the order to read it in" },
+  { name: "learn", path: "/learn/", short: "Learn Pleris", about: "one small app in ten steps, each broken on purpose, for a reader new to Pleris" },
   { name: "why", path: "/guide/why", short: "Why Pleris", about: "what the compiler refuses that other frameworks let through, and what Pleris does not do yet" },
   { name: "tour", path: "/guide/tour", short: "The language", about: "modules, types, records, sum types, functions, effects, results and money" },
   {
@@ -43,6 +51,8 @@ const GUIDE = [
   { name: "diagnostics", path: "/guide/diagnostics", short: "The diagnostic codes", about: "every code, its rule and its ADR" },
 ];
 
+const LEARN = readFileSync(join(ROOT, "docs/guide/learn.md"), "utf8");
+
 /** The file a path is served from (`html_handling`'s `auto-trailing-slash`). */
 const fileOf = (path) => (path.endsWith("/") ? `${path}index.html` : `${path}.html`).slice(1);
 
@@ -57,6 +67,7 @@ function guideLink(url) {
   const [path, hash] = url.split("#");
   const anchor = hash ? `#${hash}` : "";
   const page = guidePageAt(path);
+  if (page?.name === "learn") return learnLink(LEARN, hash);
   return page ? page.path + anchor : repositoryLink(path, anchor);
 }
 
@@ -72,116 +83,25 @@ function repositoryLink(path, anchor) {
 
 // --- the stylesheet, one for every page, written into each (no request) ----
 
-const CSS = `
-:root{color-scheme:light dark;--bg:#fbfbf9;--fg:#18191d;--muted:#575d6b;--line:#e3e3de;--soft:#f3f3ef;--accent:#0a7560;--accent-fg:#fff;--code:#f2f2ee;--k:#6d28d9;--t:#0a7560;--s:#a24a00;--c:#6b7280;--n:#b5175a;--tag:#1d5fd1;--max:74rem}
-@media (prefers-color-scheme:dark){:root{--bg:#0e1014;--fg:#e9eaee;--muted:#a4a9b6;--line:#262a33;--soft:#151920;--accent:#3fd7ae;--accent-fg:#052a20;--code:#141820;--k:#c3a6ff;--t:#5fe1bd;--s:#f4b45c;--c:#8d95a6;--n:#ff8db8;--tag:#7fb4ff}}
-*{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
-a{color:var(--accent);text-underline-offset:.18em}
-a:hover{text-decoration-thickness:2px}
-:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
-.skip{position:absolute;left:-9999px}
-.skip:focus{left:1rem;top:1rem;z-index:9;background:var(--bg);padding:.5rem .9rem;border:1px solid var(--line)}
-.top{border-bottom:1px solid var(--line)}
-.top nav{max-width:var(--max);margin:0 auto;padding:.85rem 1.25rem;display:flex;gap:1.4rem;align-items:center;flex-wrap:wrap}
-.brand{display:flex;align-items:center;gap:.5rem;margin-right:auto;font-weight:700;font-size:1.1rem;color:var(--fg);text-decoration:none;letter-spacing:-.01em}
-.brand svg{width:1.45rem;height:1.45rem}
-.top nav a:not(.brand){color:var(--muted);text-decoration:none}
-.top nav a:not(.brand):hover,.top nav a[aria-current]{color:var(--fg)}
-main{max-width:var(--max);margin:0 auto;padding:2.5rem 1.25rem 4rem}
-h1,h2,h3{line-height:1.25;letter-spacing:-.015em}
-h2{margin-top:2.6rem}
-code,pre,kbd{font-family:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace}
-:not(pre)>code{font-size:.88em;background:var(--code);padding:.1em .35em;border-radius:5px;overflow-wrap:anywhere}
-pre{margin:0;background:var(--code);padding:1rem 1.1rem;overflow-x:auto;font-size:.84rem;line-height:1.55;border-radius:0 0 10px 10px}
-figure.code{margin:1.4rem 0;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--code)}
-figure.code>pre{border-radius:0}
-figure.code figcaption{display:flex;flex-wrap:wrap;gap:.4rem 1rem;padding:.45rem 1.1rem;border-bottom:1px solid var(--line);font-size:.8rem;color:var(--muted);background:var(--soft)}
-figure.code figcaption .refused{color:var(--n)}
-figure.code figcaption .refused a{color:inherit}
-figure.output pre{color:var(--fg)}
-.table{overflow-x:auto;margin:1.2rem 0;border:1px solid var(--line);border-radius:10px}
-table{border-collapse:collapse;width:100%;font-size:.92rem}
-th,td{padding:.55rem .75rem;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
-tbody tr:last-child td{border-bottom:0}
-th{background:var(--soft);font-weight:600}
-.align-right{text-align:right}.align-center{text-align:center}
-.k{color:var(--k)}.t{color:var(--t)}.s{color:var(--s)}.c{color:var(--c);font-style:italic}.n{color:var(--n)}.tag{color:var(--tag)}
-.brand rect{fill:var(--accent)}.brand path{stroke:var(--bg)}
-.doc{display:grid;grid-template-columns:14.5rem minmax(0,1fr);gap:3rem}
-.doc>nav{position:sticky;top:1.5rem;align-self:start;font-size:.94rem}
-.doc>nav ol{list-style:none;margin:0;padding:0}
-.doc>nav li{margin:.1rem 0}
-.doc>nav a{display:block;padding:.3rem .6rem;border-radius:6px;color:var(--muted);text-decoration:none}
-.doc>nav a:hover{color:var(--fg);background:var(--soft)}
-.doc>nav a[aria-current]{color:var(--fg);background:var(--soft);font-weight:600}
-.prose{max-width:47rem;min-width:0}
-.prose h1{font-size:2.3rem;margin-top:0}
-.prose li{margin:.25rem 0}
-.pager{display:flex;justify-content:space-between;gap:1rem;margin-top:3.5rem;padding-top:1.25rem;border-top:1px solid var(--line)}
-.pager a{text-decoration:none}
-.pager .next{text-align:right}
-.prose.wide{max-width:none}
-.pager small{display:block;color:var(--muted)}
-.edit{margin-top:1rem;font-size:.9rem;color:var(--muted)}
-@media (max-width:56rem){.doc{grid-template-columns:minmax(0,1fr);gap:1.5rem}.doc>nav{position:static}.doc>nav ol{display:flex;flex-wrap:wrap;gap:.2rem}}
-.hero{max-width:50rem;padding:1rem 0 1.5rem}
-.pill{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:.2rem .75rem;font-size:.85rem;color:var(--muted);background:var(--soft)}
-.hero h1{font-size:clamp(2.2rem,4.6vw,3.4rem);line-height:1.06;letter-spacing:-.035em;margin:.9rem 0}
-.lead{font-size:1.15rem;color:var(--muted);margin:0}
-.lead+.lead{margin-top:1rem}
-.actions{display:flex;flex-wrap:wrap;gap:.75rem;margin-top:1.6rem}
-.button{display:inline-block;padding:.65rem 1.15rem;border-radius:9px;border:1px solid var(--line);color:var(--fg);text-decoration:none;font-weight:600}
-.button:hover{background:var(--soft)}
-.button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
-.button.primary:hover{filter:brightness(1.08)}
-.section{margin-top:4rem}
-.section>h2{font-size:1.75rem;margin:0 0 .4rem}
-.section>p.sub{color:var(--muted);margin:0 0 1.5rem;max-width:46rem}
-.bench td:not(:first-child),.bench th:not(:first-child){text-align:right;white-space:nowrap}
-.bench td.best{font-weight:700;color:var(--accent)}
-.bench td:first-child{min-width:12rem}
-@media (max-width:40rem){.bench{font-size:.82rem}.bench th,.bench td{padding:.45rem .4rem}.bench td:first-child{min-width:0}}
-.note{color:var(--muted);font-size:.92rem;max-width:52rem}
-.invite{font-size:1.1rem;margin-top:1.4rem}
-.crumbs{color:var(--muted);font-size:.92rem;margin:0 0 .6rem}
-.rule{font-size:1.25rem;line-height:1.5;margin:.6rem 0 1.4rem;max-width:46rem}
-.symbol{margin:-.4rem 0 0;color:var(--muted)}
-.codes td:first-child{white-space:nowrap}
-.codes code{overflow-wrap:normal;white-space:nowrap}
-.prose h1 code{font-size:inherit;background:none;padding:0}
-.versus{display:grid;grid-template-columns:minmax(0,1fr);gap:.6rem 1.2rem;margin:0 0 2.8rem}
-@media (min-width:72rem){.versus{grid-template-columns:minmax(0,2fr) minmax(0,3fr)}}
-.versus h3{grid-column:1/-1;font-size:1.22rem;margin:0 0 .15rem}
-.versus figure.code{margin:0}
-.versus pre{font-size:.78rem;white-space:pre-wrap;overflow-wrap:anywhere}
-.said code{display:block}
-.said .ln{display:flex}
-.said .gutter{white-space:pre;flex:none}
-.said .txt{white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}
-.versus p{margin:.55rem 0 0;font-size:.92rem;color:var(--muted)}
-figure.code figcaption .shipped{color:var(--s)}
-.section h3{font-size:1.15rem;margin:1.8rem 0 .2rem}
-.points{padding-left:1.2rem;max-width:50rem}
-.points li{margin:.5rem 0}
-.foot{border-top:1px solid var(--line);color:var(--muted);font-size:.9rem}
-.foot>div{max-width:var(--max);margin:0 auto;padding:1.5rem 1.25rem 2.5rem;display:flex;flex-wrap:wrap;gap:.6rem 1.5rem;justify-content:space-between}
-.foot a{color:inherit}
-@media (prefers-reduced-motion:no-preference){a,.button{transition:color .15s,background-color .15s,filter .15s}}
-`
-  .trim()
-  .replace(/\n/g, "");
+const CSS = readFileSync(join(SITE, "style.css"), "utf8")
+  .replace(/\/\*[\s\S]*?\*\//g, "")
+  .replace(/\n\s*/g, "")
+  .trim();
+
+const hashOf = (text) => `sha256-${createHash("sha256").update(text).digest("base64")}`;
 
 /** The style's hash, by which the pages' policy allows it and nothing else. */
-export const STYLE_HASH = `sha256-${createHash("sha256").update(CSS).digest("base64")}`;
+export const STYLE_HASH = hashOf(CSS);
+
+/** The hash of the style of a page a lesson's program makes, in its frame. */
+export const PAGE_STYLE_HASH = hashOf(PAGE_CSS);
 
 // Coloured by the stylesheet (`.brand rect`, `.brand path`): an attribute's
 // `var()` is no colour a browser reads.
 const MARK = `<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><rect width="32" height="32" rx="8"/><path d="M11.5 24V8.5h6a5 5 0 0 1 0 10h-6" fill="none" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
 /** A page: its head, the site's header and footer, and `body`. */
-function page({ path, title, description, body }) {
+function page({ path, title, description, body, teaches = false }) {
   const full = path === "/" ? title : `${title} · Pleris`;
   const current = (prefix) => (path.startsWith(prefix) ? ' aria-current="page"' : "");
   return `<!doctype html>
@@ -193,29 +113,31 @@ function page({ path, title, description, body }) {
 <meta name="description" content="${escapeHtml(description)}">
 <link rel="canonical" href="${ORIGIN}${path}">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<meta name="theme-color" content="#fbfbf9" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0e1014" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#12141c" media="(prefers-color-scheme: dark)">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Pleris">
 <meta property="og:title" content="${escapeHtml(full)}">
 <meta property="og:description" content="${escapeHtml(description)}">
 <meta property="og:url" content="${ORIGIN}${path}">
-<style>${CSS}</style>
+<style>${CSS}</style>${teaches ? '\n<script type="module" src="/client/editor.mjs"></script>' : ""}
 </head>
 <body>
 <a class="skip" href="#main">Skip to the content</a>
 <header class="top"><nav aria-label="Site">
 <a class="brand" href="/">${MARK}Pleris</a>
+<a href="/learn/"${current("/learn/")}>Learn</a>
 <a href="/guide/"${current("/guide/")}>Guide</a>
 <a href="/e/"${current("/e/")}>Error codes</a>
+<a href="/measured"${current("/measured")}>Measured</a>
 <a href="${REPO}">GitHub</a>
 </nav></header>
 <main id="main">
 ${body}
 </main>
 <footer class="foot"><div>
-<span>Pleris is a research project, MIT or Apache-2.0 licensed. This site is static HTML, with no script and no cookie.</span>
-<span><a href="/guide/">Guide</a> · <a href="/e/">Error codes</a> · <a href="${REPO}">GitHub</a></span>
+<p>Pleris is a research project, not released yet, under the MIT or Apache-2.0 license.</p>
+<p>This site sets no cookie and loads nothing from anywhere else. What you type in a program stays in your browser.</p>
 </div></footer>
 </body>
 </html>
@@ -294,6 +216,15 @@ ${pager}
   return { path: entry.path, title, description: summaryOf(html, title), body };
 }
 
+/** A lesson's mistake, kept for its code's page: the edit, and what the
+ * compiler says of the program with it made. */
+function keepEdit({ edit, codes: fails, output, lesson, heading, page: path }) {
+  for (const c of fails) {
+    if (!examples.has(c)) examples.set(c, []);
+    examples.get(c).push({ text: edit, lang: "diff", file: "Notes.pw", fails, output, where: { page: { path, short: `the lesson “${lesson.title}”` }, heading } });
+  }
+}
+
 /** A fenced block's info string, read: its language, its file, the codes the
  * compiler refuses it with, its gap, and whether it is `pw check`'s output. */
 function blockInfo(info) {
@@ -343,8 +274,19 @@ function captionOf(block) {
   return said.length ? `<figcaption>${said.join("")}</figcaption>` : "";
 }
 
+/** An edit's lines, each marked as taken out or put in. */
+function highlightEdit(text) {
+  const mark = { "-": "gone", "+": "put" };
+  return text
+    .split("\n")
+    .map((l) => (mark[l[0]] ? `<span class="${mark[l[0]]}">${escapeHtml(l)}</span>` : escapeHtml(l)))
+    .join("\n");
+}
+
+const COLOURED = { pw: highlightPw, diff: highlightEdit };
+
 function codeOf(text, lang) {
-  const body = lang === "pw" ? highlightPw(text) : escapeHtml(text);
+  const body = COLOURED[lang]?.(text) ?? escapeHtml(text);
   return `<code${lang ? ` class="language-${escapeHtml(lang)}"` : ""}>${body}</code>`;
 }
 
@@ -415,7 +357,7 @@ function codePage(entry) {
         ? `<a href="${ex.where.page.path}#${ex.where.heading.id}">${escapeHtml(ex.where.heading.text)}</a>, in ${escapeHtml(ex.where.page.short)}`
         : `<a href="${ex.where.page.path}">${escapeHtml(ex.where.page.short)}</a>`;
       const out = ex.output ? codeFigure(ex.output, { lang: "text", output: true }) : "";
-      return `${codeFigure(ex.text, { lang: "pw", file: ex.file, fails: ex.fails })}${out}<p class="note">From ${from}. A test holds the guide's examples to the compiler.</p>`;
+      return `${codeFigure(ex.text, { lang: ex.lang ?? "pw", file: ex.file, fails: ex.fails })}${out}<p class="note-text">From ${from}. A test holds the guide's examples to the compiler.</p>`;
     })
     .join("\n");
   const adrs = decisionsOf(entry);
@@ -495,7 +437,7 @@ ${rows}
     body: `<article class="prose wide">
 <h1>Error codes</h1>
 <p class="lead">Every diagnostic <code>pw check</code> prints carries a code, such as <code>[PW0606]</code>, and says in one sentence what the program must hold to. These are all ${active.length} of them, from the compiler's registry. A number is never reused.</p>
-<p class="note">Find one by its address: <code>pleris.dev/e/PW0606</code>. <a href="/guide/errors">Errors and diagnostics</a> explains how to read a diagnostic.</p>
+<p class="note-text">Find one by its address: <code>pleris.dev/e/PW0606</code>. <a href="/guide/errors">Errors and diagnostics</a> explains how to read a diagnostic.</p>
 ${tables}
 <h2 id="retired">Retired codes</h2>
 <p>No longer printed, and never reused.</p>
@@ -511,63 +453,12 @@ ${oldRows}
   };
 }
 
-// --- the home page ----------------------------------------------------------
-
-
-/**
- * **The same mistake, in each.** Its code in Next.js or React, which
- * compiles and ships it; and the guide's example of it, refused, as
- * `pw check` prints it (`examples`: the guide's test holds what it prints).
- *
- * Each pair is one Pleris refuses as written. Two left on 2026-11-06, when a
- * review read them against the repository: a double click is two presses,
- * which Pleris runs twice as the store's contract asks (ADR-0121), and a
- * command that requires nothing compiles (ADR-0307).
- */
-const MISTAKES = [
-  {
-    title: "One reader's cart, served to the next",
-    code: "PW5001",
-    them: "Next.js",
-    file: "app/api/cart/route.ts",
-    source: `export async function GET() {
-  const cart = await getCart(await currentUser());
-  return Response.json(cart, {
-    headers: { "Cache-Control": "public, max-age=60" },
-  });
-}`,
-    ships: "A shared cache now serves one reader's cart to whoever asks next.",
-  },
-  {
-    title: "A secret, written into the page",
-    code: "PW5003",
-    them: "Next.js",
-    file: "app/checkout/page.tsx",
-    source: `export default function Checkout() {
-  const key = process.env.PAYMENTS_KEY!;
-  // PayButton is a client component.
-  return <PayButton apiKey={key} />;
-}`,
-    ships: "The key is in the page every visitor downloads.",
-  },
-  {
-    title: "An old answer, shown for a new question",
-    code: "PW5309",
-    them: "React",
-    file: "Search.tsx",
-    source: `useEffect(() => {
-  fetch(\`/api/search?q=\${q}\`)
-    .then((r) => r.json())
-    .then(setResults);
-}, [q]);`,
-    ships: "Type quickly, and the answer to an earlier word can arrive last, and stay.",
-  },
-];
+// --- what is measured --------------------------------------------------------
 
 /**
  * **The head-to-head's record** (ADR-0392's instrument, `just
  * e14-head-to-head`): each row Pleris is in, its values, and the
- * instrument's verdict on it. The home page's tables and `/measured` show
+ * instrument's verdict on it. The home page and the pages under `/measured` show
  * its rows as it wrote them (ADR-0408). Until train-15 the home page held a
  * copy, typed by hand from an exploratory run, which nothing held to the
  * record.
@@ -618,10 +509,10 @@ function aheadIn(r) {
 }
 
 /**
- * **The home page's rows**: the record's, by app and by what the instrument
+ * **The rows of `/measured`**: the record's, by app and by what the instrument
  * calls each, under the page's own names. A row the record does not hold
  * stops the build, so a row the instrument renames or drops is never shown
- * from an old copy. `/measured` shows every row, these among them.
+ * from an old copy. `/measured/every-row` shows every row, these among them.
  *
  * The store's add is not here: Pleris's store shows an add before the server
  * answers, and ADR-0120's contract left that out of all three, so the Next.js
@@ -687,50 +578,7 @@ export const SPEED = [
  * chose: the rows it is ahead in, and those another stack is ahead in. */
 export function standing(rec) {
   const count = (verdict) => rec.rows.filter((r) => r.verdict === verdict).length;
-  return `Of the ${rec.rows.length} rows its head-to-head measures, it is ahead in ${count("win")} and behind in ${count("loss")}: those ${count("loss")} rows are the work.`;
-}
-
-// **What `pw check` says, laid out to read in a narrow box.** The home page
-// shows its `error:` and `= help:` lines, in the compiler's words. Each keeps
-// its lead (`error: [PW…] `, `= help: `), and its text wraps under itself, not
-// at the box's edge. The whole output, markers and all, is on the code's page.
-
-/** What a line's text wraps under: what its kind begins with. */
-const LEAD = /^(?:(?:error|warning): \[PW\d+\] |= \w+: )/;
-
-function plainLine(line) {
-  const lead = LEAD.exec(line)?.[0] ?? "";
-  return { lead, text: line.slice(lead.length) };
-}
-
-function lineHtml({ lead, text }) {
-  return `<span class="ln"><span class="gutter">${escapeHtml(lead)}</span><span class="txt">${escapeHtml(text)}</span></span>`;
-}
-
-function shipped(m) {
-  return `<figure class="code"><figcaption><span>${m.them}</span><span>${escapeHtml(m.file)}</span><span class="shipped">Compiles, and ships</span></figcaption><pre tabindex="0"><code class="language-ts">${escapeHtml(m.source)}</code></pre></figure>`;
-}
-
-/** What `pw check` says is wrong and how to repair it: its `error:` line and
- * its `= help:` lines, the rest on the code's page. */
-function verdictLines(output) {
-  const said = output.split("\n").filter((l) => /^(?:error|warning): |^\s*= help: /.test(l));
-  if (!said.some((l) => l.includes("= help: "))) throw new Error(`no help in what pw check printed:\n${output}`);
-  return said.map((l) => plainLine(l.trimStart()));
-}
-
-function refused(m) {
-  const example = (examples.get(m.code) ?? []).find((ex) => ex.output);
-  if (!example) throw new Error(`the guide's ${m.code} example and its output: the home page shows them`);
-  return `<figure class="code output"><figcaption><span>Pleris</span><span>pw check</span><span class="refused">Refused: <a href="/e/${m.code}">${m.code}</a></span></figcaption><pre class="said" tabindex="0"><code>${verdictLines(example.output).map(lineHtml).join("")}</code></pre></figure>`;
-}
-
-function mistake(m) {
-  return `<article class="versus">
-<h3>${escapeHtml(m.title)}</h3>
-<div>${shipped(m)}<p>${escapeHtml(m.ships)}</p></div>
-<div>${refused(m)}<p><a href="/e/${m.code}">The whole program, and why it is refused</a></p></div>
-</article>`;
+  return `Of the ${rec.rows.length} rows Pleris’s head-to-head measures, it is ahead in ${count("win")} and behind in ${count("loss")}: those ${count("loss")} rows are the work.`;
 }
 
 /** The record's row for an app and what the instrument calls it: exactly
@@ -763,7 +611,7 @@ ${rows.map(([label, r]) => verdictRow(label, r, stacks)).join("\n")}
 }
 
 function benchTable(t, rec) {
-  return `<h3>${escapeHtml(t.title)}</h3>
+  return `<h2>${escapeHtml(t.title)}</h2>
 ${verdictTable(t.rows.map(([label, what]) => [label, recordRow(rec, t.app, what)]))}`;
 }
 
@@ -773,12 +621,12 @@ function provenance(rec) {
   return `Measured at <a href="${REPO}/commit/${rec.commit}">${rec.commit.slice(0, 8)}</a> on ${rec.finished.slice(0, 10)}, on one PC (${escapeHtml(rec.machine)}): <a href="${rec.link}">the record</a>, and <a href="${rec.commands}">the commands that wrote it</a>.`;
 }
 
-/** **The home page's measured section**: what its tables are, the tables,
- * and where their numbers come from. */
+/** **What `/measured` shows**: what its tables are, the tables, and where
+ * their numbers come from. */
 export function speed(rec) {
   return `<p class="sub">Three apps against their rivals, by the project's own instrument, on one PC. A time is Chromium's, the median of ${rec.runs} runs; a server's number is the median of ${rec.serverRuns}. Slow 4G is Lighthouse's slow-phone profile, which also slows the CPU four times. A marked number is the instrument's verdict, and the last column names it: Pleris, ahead of both; each framework ahead of Pleris; or none, when neither holds.</p>
 ${SPEED.map((t) => benchTable(t, rec)).join("\n")}
-<p class="note">${provenance(rec)} Field performance is not claimed. An idle Pleris page asks for its live updates, which the other two stores do not have. The store's add is left out: Pleris's store shows it before the server answers, and the other two, as their shared contract wrote them, wait for the server. <a href="/measured">Every row the instrument measures</a>, in three browsers.</p>`;
+<p class="note-text">${provenance(rec)} Field performance is not claimed. An idle Pleris page asks for its live updates, which the other two stores do not have. The store's add is left out: Pleris's store shows it before the server answers, and the other two, as their shared contract wrote them, wait for the server. <a href="/measured/every-row">Every row the instrument measures</a>, in three browsers.</p>`;
 }
 
 /** **How the checks are checked**, counted when the site is built: the
@@ -798,67 +646,27 @@ ${out}`);
   return { mutants, scripts };
 }
 
-/**
- * **The home page**, opening with the goal and its test. "Perfect" is a claim
- * only with a test that could fail it, so the page states one, and then shows
- * where Pleris stands on it: the bugs it refuses, and the rows it leads and
- * trails, by the instrument's own verdicts.
- */
-function home(catalog, rec) {
+/** **What is measured** (`/measured`): where Pleris stands over the whole
+ * record, the rows worth reading first, and how the checks are checked. */
+function measuredPage(rec) {
   const { mutants, scripts } = mutationCounts();
-  const body = `<section class="hero">
-<span class="pill">A research project · not released yet</span>
-<h1>Building the perfect web framework.</h1>
-<p class="lead">Pleris is a language for web apps: their pages, and the server code those pages call. You declare what a program means, such as whose data it holds and how fresh an answer must be, and the compiler refuses it until that holds.</p>
-<p class="lead">Perfect has a test: every bug a compiler can rule out is refused before it ships, and no other framework wins a measured row. Pleris refuses each bug below. ${standing(rec)}</p>
-<div class="actions">
-<a class="button primary" href="#refused">What it refuses</a>
-<a class="button" href="/guide/">Read the guide</a>
-<a class="button" href="${REPO}">GitHub</a>
-</div>
-</section>
-
-<section class="section" id="refused">
-<h2>It ships in Next.js and React. It does not compile in Pleris.</h2>
-<p class="sub">Each refusal is the guide's own example, which a test runs through the compiler.</p>
-${MISTAKES.map(mistake).join("\n")}
-<p>Three of the ${catalog.active.length} codes the compiler refuses a program with, each with its rule and a page: <a href="/e/">every code</a>.</p>
-</section>
-
-<section class="section" id="speed">
-<h2>Measured, losses included</h2>
-${speed(rec)}
-</section>
-
-<section class="section" id="checked">
-<h2>How we know</h2>
-<p>A test that cannot fail checks nothing, so Pleris's tests are tested too: ${scripts} scripts plant ${mutants.toLocaleString("en-US")} bugs in its own source, one at a time, and each must make a test fail. Every refusal on this site is the guide's example, compiled by a test. Every code has a page an agent can read, and <a href="/llms.txt">llms.txt</a> gives it the whole guide. <a href="${TREE}/scripts">The scripts</a></p>
-</section>
-
-<section class="section" id="status">
-<h2>Not finished</h2>
-<p class="sub">Pleris is not released. Before you build on it:</p>
-<ul class="points">
-<li>An app's storage is written in Rust, behind host bindings.</li>
-<li>Sign-in is a development provider, and there is one server.</li>
-<li>There is no static or edge build: an app runs on its own server.</li>
-<li>There is no <code>pw new</code>, no project file and no editor support.</li>
-<li>Some checks have gaps: <a href="/guide/why#what-it-does-not-do-yet">the guide lists them</a>.</li>
-</ul>
-<p class="invite">If this is the standard you want to build to, <a href="/guide/">start with the guide</a>, or follow the work on <a href="${REPO}">GitHub</a>.</p>
-</section>`;
   return {
-    path: "/",
-    title: "Pleris: building the perfect web framework",
-    description:
-      "Pleris is a language for web apps whose compiler refuses whole classes of bugs before they ship: one reader's data served to another, a secret in the page, an old answer shown for a new question. Measured against Next.js, SvelteKit, React and Svelte, losses included.",
-    body,
+    path: "/measured",
+    title: "Measured, losses included",
+    description: "Pleris against React, Svelte, Next.js and SvelteKit, by the project's own instrument on one PC: what it is ahead in, and what it is behind in.",
+    body: `<article class="prose wide">
+<h1>Measured, losses included</h1>
+<p class="lead">${standing(rec)}</p>
+${speed(rec)}
+<h2 id="checked">How the checks are checked</h2>
+<p>A test that cannot fail checks nothing, so Pleris’s tests are tested too. ${scripts} scripts plant ${mutants.toLocaleString("en-US")} bugs in its own source, one at a time, and each must make a test fail: <a href="${TREE}/scripts">the scripts</a>.</p>
+</article>`,
   };
 }
 
-/** **Every row the head-to-head measures** (`/measured`): each app's rows
- * in the instrument's own words, with its verdict on each. The home page's
- * tables are chosen from these. A row of an app the site does not name
+/** **Every row the head-to-head measures** (`/measured/every-row`): each app's rows
+ * in the instrument's own words, with its verdict on each. The tables on
+ * `/measured` are chosen from these. A row of an app the site does not name
  * stops the build. */
 export function measured(rec) {
   const count = (verdict) => rec.rows.filter((r) => r.verdict === verdict).length;
@@ -870,10 +678,11 @@ ${verdictTable(rec.rows.filter((r) => r.app === t.app).map((r) => [r.what, r]))}
   );
   const shaped = rec.network ? ` The rows marked slow-4g are shaped as ${escapeHtml(rec.network)}.` : "";
   return {
-    path: "/measured",
+    path: "/measured/every-row",
     title: "Every row measured",
     description: `Every row of Pleris's head-to-head against React, Svelte, Next.js and SvelteKit, with the instrument's verdict on each: ${count("win")} rows where Pleris is ahead, ${count("loss")} where another stack is.`,
     body: `<article class="prose wide">
+<p class="crumbs"><a href="/measured">Measured, losses included</a></p>
 <h1>Every row measured</h1>
 <p class="lead">Each row of the head-to-head that Pleris is in, in the instrument's words, with its verdict: Pleris ahead of every other stack in ${count("win")}, another stack ahead of Pleris in ${count("loss")}, and neither in ${count("neither")}.</p>
 <p>${provenance(rec)} A time is the median of ${rec.runs} runs, and a server's number the median of ${rec.serverRuns}.${shaped} A marked number is the instrument's verdict, and the last column names who is ahead. A row near the line between two verdicts can fall either side of it from one run to the next.</p>
@@ -952,14 +761,18 @@ ${pages}
 }
 
 /** What each response says beside the page (`_headers`): the pages' policy
- * allows their one style, by its hash, the icon from this origin, and
- * nothing else; no page may be framed or framed into another's. A page runs
- * no script, so `connect-src 'self'` gives none a way out. It lets a
- * browser's own tools, such as an audit, read the site's `robots.txt` and
- * `llms.txt` through the page. */
+ * allows their one style and the lessons' page style, each by its hash;
+ * scripts and the compiler's module from this origin alone, which the home
+ * page and the lessons load; and nothing else. No page may be framed or
+ * framed into another's.
+ *
+ * One rule holds for every path. Cloudflare joins the values two matching
+ * rules give a header, so a looser policy for some paths would not loosen
+ * anything, and a rule for `/` cannot take away what `/*` sets after it. That
+ * the other pages hold no script is held by the site's test. */
 function headers() {
   return `/*
-  Content-Security-Policy: default-src 'none'; style-src '${STYLE_HASH}'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; style-src '${STYLE_HASH}' '${PAGE_STYLE_HASH}'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
@@ -972,15 +785,30 @@ function headers() {
 `;
 }
 
+/** The compiler, built for a browser (`just site-compiler`). */
+const COMPILER = join(ROOT, "target/wasm32-unknown-unknown/browser/pw_playground.wasm");
+
+/** `check(source, shown)`, from the module the site serves. */
+export async function compiler() {
+  if (!existsSync(COMPILER)) throw new Error(`${COMPILER} is not built: run \`just site-compiler\` first`);
+  const { instance } = await WebAssembly.instantiate(readFileSync(COMPILER));
+  return checker(instance.exports);
+}
+
 /** Writes the site into `out`. Returns what it wrote, by path. */
-export function build(out = join(SITE, "dist")) {
+export async function build(out = join(SITE, "dist")) {
   examples.clear();
   rmSync(out, { recursive: true, force: true });
-  // The guide first: its pages keep the examples a code's page shows.
-  const pages = GUIDE.map((entry, i) => guidePage(entry, i));
-  const catalog = codes();
+  const check = await compiler();
   const rec = record();
-  pages.push(...codePages(catalog), home(catalog, rec), measured(rec), notFound(false), notFound(true));
+  // The guide first: its pages keep the examples a code's page shows.
+  const pages = GUIDE.flatMap((entry, i) =>
+    entry.name === "learn" ? learnPages({ md: LEARN, link: guideLink, check, rec, keep: keepEdit }) : [guidePage(entry, i)],
+  );
+  const catalog = codes();
+  const app = readFileSync(join(ROOT, "examples/notes/Notes.pw"), "utf8");
+  pages.push(...codePages(catalog), home({ check, rec, standing: standing(rec), app, repo: REPO }));
+  pages.push(measuredPage(rec), measured(rec), notFound(false), notFound(true));
   const written = writePages(out, pages);
   writeFiles(out, pages, catalog);
   return { written, catalog };
@@ -1013,6 +841,9 @@ function writePages(out, pages) {
  * policy and the sitemap. */
 function writeFiles(out, pages, catalog) {
   for (const f of readdirSync(join(SITE, "static"))) copyFileSync(join(SITE, "static", f), join(out, f));
+  mkdirSync(join(out, "client"));
+  for (const f of readdirSync(join(SITE, "client"))) copyFileSync(join(SITE, "client", f), join(out, "client", f));
+  copyFileSync(COMPILER, join(out, "client/pleris.wasm"));
   for (const p of GUIDE) {
     writeFileSync(join(out, "guide", `${p.name}.md`), markdownCopy(readFileSync(join(ROOT, "docs/guide", `${p.name}.md`), "utf8")));
   }
@@ -1028,6 +859,6 @@ function sitemap(pages) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const out = process.argv[2] ?? join(SITE, "dist");
-  const { written, catalog } = build(out);
+  const { written, catalog } = await build(out);
   console.log(`pleris.dev: ${written.size} pages (${catalog.active.length} codes) in ${out}`);
 }

@@ -670,8 +670,9 @@ error: [PW5001] `MyNotes` is User<UserId> and declares a shared cache
    = help: make the cache private, which stores per session
 ```
 
-This is the bug that shows one customer another customer's account. It
-passes the tests, because the tests have one user.
+Put one person's data in the cache that answers everybody, and one day a
+customer is shown another customer's account. The tests pass, because the
+tests have one user.
 
 ### Read everybody's
 
@@ -769,8 +770,8 @@ user page Home() {
 }
 ```
 
-The new line is the whole feature. There is no copy of the list to keep, and
-nothing to undo by hand. The query now returns only the text, which is all
+The `optimistic` line is the whole feature. There is no copy of the list to
+keep, and nothing to undo by hand. The query now returns only the text, which is all
 the page shows and all the guess is made of.
 
 <!-- measured: T01 -->

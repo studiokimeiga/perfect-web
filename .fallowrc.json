@@ -17,6 +17,9 @@
     "benchmarks/baselines/sveltekit/vendor/deepmerge/consumer-test.cjs",
     "site/build.mjs",
     "site/build.test.mjs",
+    "site/serve.mjs",
+    "site/client/editor.mjs",
+    "site/client/worker.mjs",
     "site/www/worker.mjs"
   ],
   "workspaces": {

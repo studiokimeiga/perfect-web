@@ -3519,3 +3519,15 @@ first is still made at once. A host that answered every document with `reload`
 had been asked for 438 in three seconds by one page.
 - How many have been is in the page's history entry. A page that waits hears
   its host still, lets a press be answered first, and can be left.
+
+**2026-12-25 — pleris.dev teaches with the compiler.**
+
+[ADR-0448](DECISIONS/ADR-0448-pleris-dev-teaches-with-the-compiler.md):
+The home page is one program the compiler refuses and one word that repairs
+it; ten lessons build one app, each adding an idea and then breaking it. The
+checker runs in the reader's browser as WebAssembly, fetched at their first
+change, and the site's build asks the same module for the words on the page.
+- A lesson's mistake is an edit the guide's test applies to the lesson's own
+  program (amends ADR-0343).
+- `/measured` keeps the standing and the chosen tables; every row is at
+  `/measured/every-row` (amends ADR-0408).

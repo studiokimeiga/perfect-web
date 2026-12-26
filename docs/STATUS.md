@@ -2,6 +2,17 @@
 
 <!-- Charter §3.4 requires exactly these sections. Keep them. -->
 
+**pleris.dev teaches with the compiler, 2026-12-25** (`wip/site-teaches`,
+ADR-0448, proposed). The home page is one program the compiler refuses, which
+a reader repairs with one word; ten lessons (`docs/guide/learn.md`) build one
+app, `examples/notes`, each adding an idea and then breaking it. The checker
+runs in the reader's browser (`compiler/pw-playground`, WebAssembly), and the
+site's build asks the same module, so the page and the browser say what `pw
+check` says. Found on the way and repaired: a list of text keyed by itself
+failed at its first change in the browser, and a page asking a predicate in
+an attribute alone did not say so in its plan. `just e14-site` records it in
+three engines with fourteen mutants. Not deployed: that is the owner's.
+
 **L7's G4, 2026-11-17: an asset on an owned public table**
 (`wip/l7-owned-assets`, on G10 and G5). The feed's post keeps its image in
 its own row, a `public table` owned by its author, written by them alone

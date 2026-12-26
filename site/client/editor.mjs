@@ -1,0 +1,238 @@
+// **A program on the page, open to change** (ADR-0448). Without this module
+// the page shows the program, what the compiler says of it and the page it
+// makes, all written by the build. With it, a reader can type in the program,
+// or press a button that makes one of the lesson's mistakes, and the same
+// compiler answers here. Nothing is sent anywhere.
+
+import { edited } from "./edit.mjs";
+import { paint } from "./highlight.mjs";
+
+/** How long after a key the compiler is asked. */
+const PAUSE = 180;
+
+let worker = null;
+let asked = 0;
+const waiting = new Map();
+
+/** Asks the compiler, which loads on the first question. */
+function ask(source, shown) {
+  if (!worker) {
+    worker = new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" });
+    worker.onmessage = ({ data }) => {
+      waiting.get(data.id)?.(data);
+      waiting.delete(data.id);
+    };
+    worker.onerror = () => {
+      for (const answer of waiting.values()) answer({ failed: "the worker stopped" });
+      waiting.clear();
+    };
+  }
+  const id = ++asked;
+  return new Promise((answer) => {
+    waiting.set(id, answer);
+    worker.postMessage({ id, source, shown });
+  });
+}
+
+/** An element, its attributes and what it holds. */
+function make(tag, attributes = {}, ...held) {
+  const el = document.createElement(tag);
+  for (const [name, value] of Object.entries(attributes)) el.setAttribute(name, value);
+  el.append(...held);
+  return el;
+}
+
+/** The compiler's words, its `code` as code. */
+function words(text) {
+  return text.split(/(`[^`]+`)/).filter(Boolean).map((part) => (part.startsWith("`") ? make("code", {}, part.slice(1, -1)) : part));
+}
+
+const lineOf = (source, at) => source.slice(0, at).split("\n").length - 1;
+
+class Program {
+  constructor(root) {
+    this.root = root;
+    this.code = root.querySelector("[data-code]");
+    this.note = root.querySelector("[data-note]");
+    this.state = root.querySelector("[data-state]");
+    this.back = root.querySelector("[data-back]");
+    this.frame = root.querySelector("iframe");
+    this.first = { source: this.code.textContent, html: this.code.innerHTML, note: [...this.note.childNodes], noteClass: this.note.className };
+    this.first.state = [this.state.textContent, this.state.className];
+    this.first.page = this.frame?.srcdoc;
+    this.shown = root.dataset.shown ? JSON.parse(root.dataset.shown) : null;
+    this.turn = 0;
+    this.field = make("textarea", {
+      "aria-label": root.dataset.program,
+      "aria-describedby": this.note.id,
+      autocapitalize: "off",
+      autocomplete: "off",
+      autocorrect: "off",
+      spellcheck: "false",
+      wrap: "off",
+      rows: "1",
+    });
+    this.field.value = this.first.source;
+    this.code.parentElement.after(this.field);
+    this.code.parentElement.setAttribute("aria-hidden", "true");
+    this.code.parentElement.removeAttribute("tabindex");
+    this.field.addEventListener("input", () => this.changed(PAUSE));
+    this.field.addEventListener("keydown", (e) => this.indent(e));
+    this.back.addEventListener("click", () => this.restore());
+    root.classList.add("live");
+    for (const el of root.querySelectorAll("[data-live]")) el.hidden = false;
+  }
+
+  /** A new line begins where the one before it did. */
+  indent(event) {
+    if (event.key !== "Enter" || event.isComposing || event.metaKey || event.ctrlKey) return;
+    const before = this.field.value.slice(0, this.field.selectionStart);
+    const lead = /[^\n]*$/.exec(before)[0].match(/^ */)[0];
+    if (!lead) return;
+    event.preventDefault();
+    this.field.setRangeText(`\n${lead}`, this.field.selectionStart, this.field.selectionEnd, "end");
+    this.changed(PAUSE);
+  }
+
+  /** The program as `source`, which `button` asked for. The way back takes
+   * the focus: it is what the reader is likely to want next, and it opens no
+   * keyboard on a phone. */
+  put(source, button) {
+    this.field.value = source;
+    this.changed(0);
+    this.pressed = button;
+    this.back.focus({ preventScroll: true });
+  }
+
+  restore() {
+    this.turn++;
+    clearTimeout(this.timer);
+    this.field.value = this.first.source;
+    this.code.innerHTML = this.first.html;
+    this.note.replaceChildren(...this.first.note);
+    this.note.className = this.first.noteClass;
+    this.note.style.marginTop = "";
+    [this.state.textContent, this.state.className] = this.first.state;
+    if (this.frame) this.frame.srcdoc = this.first.page;
+    this.back.hidden = true;
+    this.legend(true);
+    offerFixes(this);
+    (this.pressed ?? this.field).focus({ preventScroll: true });
+    this.pressed = null;
+  }
+
+  /** What the blue lines are: the lesson's own, until the reader changes one. */
+  legend(own) {
+    const legend = this.root.querySelector(".legend");
+    if (legend) legend.hidden = !own;
+  }
+
+  changed(pause) {
+    const source = this.field.value;
+    this.code.innerHTML = paint(source, { lines: this.touched(source) });
+    this.legend(false);
+    this.back.hidden = source === this.first.source;
+    this.say("Checking", "state");
+    const turn = ++this.turn;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(async () => {
+      const { answer, failed } = await ask(source, this.shown);
+      if (turn !== this.turn) return;
+      if (failed) this.lost();
+      else this.answered(source, answer);
+    }, pause);
+  }
+
+  /** The lines the reader has changed or put in. */
+  touched(source) {
+    const [now, first] = [source.split("\n"), this.first.source.split("\n")];
+    let top = 0;
+    while (top < now.length && now[top] === first[top]) top++;
+    let end = 0;
+    while (end < now.length - top && end < first.length - top && now.at(-1 - end) === first.at(-1 - end)) end++;
+    return new Map(now.slice(top, now.length - end).map((_, i) => [top + i, "new"]));
+  }
+
+  say(text, className) {
+    this.state.textContent = text;
+    this.state.className = className;
+  }
+
+  lost() {
+    this.say("Not checked", "state");
+    this.note.className = "note";
+    this.note.replaceChildren(make("p", { class: "says" }, "The compiler did not load, so this program is not checked. Reload the page to try again."));
+  }
+
+  answered(source, answer) {
+    const found = answer.findings;
+    const marks = found.flatMap((f) => [
+      { start: f.start, end: Math.max(f.end, f.start + 1), kind: f.error ? "bad" : "warn" },
+      ...f.related.map((r) => ({ start: r.start, end: r.end, kind: "see" })),
+    ]);
+    const touched = this.touched(source);
+    this.code.innerHTML = paint(source, { marks, lines: touched });
+    this.say(answer.ok ? "Compiles" : "Does not compile", answer.ok ? "state good" : "state bad");
+    const [first, ...rest] = found;
+    if (!first) {
+      this.note.className = "note good";
+      this.note.replaceChildren(make("p", { class: "says" }, ...words(this.root.dataset.holds ?? "It compiles.")));
+      const [line] = touched.keys();
+      if (line === undefined) this.note.style.marginTop = "";
+      else this.level(line);
+    } else {
+      this.note.className = first.error ? "note bad" : "note";
+      this.note.replaceChildren(...this.finding(first), ...(rest.length ? [this.more(source, rest)] : []));
+      this.level(lineOf(source, first.start));
+    }
+    this.draw(answer);
+    offerFixes(this, answer.ok);
+    if (this.scroll) this.root.scrollIntoView({ block: "start" });
+    this.scroll = false;
+  }
+
+  finding(f) {
+    const parts = [make("p", { class: "says" }, ...words(f.message))];
+    if (f.help.length) parts.push(make("p", { class: "fix" }, ...words(`To fix it, ${f.help[0]}.`)));
+    if (f.why) parts.push(make("details", {}, make("summary", {}, "Why"), make("p", {}, ...words(f.why))));
+    parts.push(make("p", { class: "code" }, make("a", { href: `/e/${f.code}` }, f.code)));
+    return parts;
+  }
+
+  more(source, rest) {
+    return make("div", { class: "more" }, make("p", {}, "And also:"), make("ul", {}, ...rest.slice(0, 4).map((f) => make("li", {}, `Line ${lineOf(source, f.start) + 1}: `, ...words(f.message)))));
+  }
+
+  /** Puts the note beside its line, where there is a margin for it. */
+  level(line) {
+    this.note.style.marginTop = `calc(var(--bar) + ${line} * var(--lh))`;
+  }
+
+  /** The page, drawn again from the program as it is now. */
+  draw(answer) {
+    if (!this.frame) return;
+    const old = !answer.page;
+    this.frame.classList.toggle("old", old);
+    if (old) return;
+    const head = /^[\s\S]*?<\/style>/.exec(this.first.page)[0];
+    this.frame.srcdoc = head + answer.page.html;
+  }
+}
+
+/** A fix is offered while the program is as the page gave it. */
+function offerFixes(program, ok = false) {
+  for (const b of program.root.querySelectorAll("[data-fix]")) b.hidden = ok || program.field.value !== program.first.source;
+}
+
+const programs = [...document.querySelectorAll("[data-program]")].map((root) => new Program(root));
+
+for (const button of document.querySelectorAll("[data-edit]")) {
+  const program = programs[0];
+  button.hidden = false;
+  button.addEventListener("click", () => {
+    program.put(edited(program.first.source, button.dataset.edit), button);
+    // Again once the compiler has answered: a note over the program moves it.
+    program.scroll = button.dataset.fix === undefined;
+    if (program.scroll) program.root.scrollIntoView({ block: "start" });
+  });
+}

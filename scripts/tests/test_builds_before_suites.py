@@ -17,6 +17,10 @@ that logs its call: the build scripts (`spikes/own-renderer/*.sh`), `cargo`,
   pw-dev-server`) before its first suite, its control run says;
 - and stops, failing, at each build before its first suite that fails: no
   suite runs after it.
+
+One suite there serves no `dist`: pleris.dev's (`playwright.site.config.mjs`,
+ADR-0448). What it must be given first is its own: the compiler a browser runs
+(`cargo build -p pw-playground`) and the site (`node site/build.mjs`).
 """
 
 from __future__ import annotations
@@ -66,6 +70,7 @@ case "$name $*" in
     echo "page  stand-in domain.display"
     echo "0 ERRORS 0 WARNINGS"
     echo "ok 1 - stand-in"
+    echo "# pass 1"
     ;;
 esac
 if [ "$n" = "${STUB_FAIL_AT:-0}" ]; then
@@ -84,12 +89,15 @@ BUILD_SCRIPTS = (
     "kiokun-site.sh",
     "baseline-store.sh",
     "guestbook.sh",
+    "notes.sh",
     "owned.sh",
     "todomvc.sh",
     "rows.sh",
     "row-events.sh",
 )
 SUITE = re.compile(r"playwright test")
+# The suite that serves the site's build, by its configuration.
+SITE = "--config playwright.site.config.mjs"
 
 # A call: the program's name, where it ran from, and its arguments.
 Call = tuple[str, str, str]
@@ -119,8 +127,10 @@ def suites(source: pathlib.Path = ROOT) -> list[str]:
 
 def is_build(call: Call) -> bool:
     name, _, args = call
-    return name in BUILD_SCRIPTS or (
-        name == "cargo" and (args.startswith("build") or " -- build " in f" {args} ")
+    return (
+        name in BUILD_SCRIPTS
+        or (name == "cargo" and (args.startswith("build") or " -- build " in f" {args} "))
+        or (name == "node" and args == "site/build.mjs")
     )
 
 
@@ -264,10 +274,16 @@ def problems(recipe: str, source: pathlib.Path = ROOT, failed: list | None = Non
         return [f"{recipe}: its control run reached no suite (exit {status}): {said.strip()[-300:]}"]
     before = calls[:at]
     out = []
-    if not any(name == "run.sh" for name, _, _ in before):
-        out.append(f"{recipe}: runs a browser suite with no `run.sh` before it, on whatever `dist` was built before")
-    if not any(name == "cargo" and args.startswith("build") and "pw-dev-server" in args for name, _, args in before):
-        out.append(f"{recipe}: runs a browser suite with no `cargo build -p pw-dev-server` before it")
+    if SITE in calls[at][2]:
+        if not any(name == "cargo" and args.startswith("build") and "pw-playground" in args for name, _, args in before):
+            out.append(f"{recipe}: runs the site's suite with no `cargo build -p pw-playground` before it")
+        if not any(name == "node" and args == "site/build.mjs" for name, _, args in before):
+            out.append(f"{recipe}: runs the site's suite with no `node site/build.mjs` before it, on whatever was built before")
+    else:
+        if not any(name == "run.sh" for name, _, _ in before):
+            out.append(f"{recipe}: runs a browser suite with no `run.sh` before it, on whatever `dist` was built before")
+        if not any(name == "cargo" and args.startswith("build") and "pw-dev-server" in args for name, _, args in before):
+            out.append(f"{recipe}: runs a browser suite with no `cargo build -p pw-dev-server` before it")
     for k, call in enumerate(before, 1):
         if not is_build(call):
             continue
@@ -303,11 +319,13 @@ class BuildsBeforeSuites(unittest.TestCase):
             "     } > out.txt\n"
             "unbuilt:\n"
             "    @(cd spikes/own-renderer && pnpm exec playwright test x.spec.mjs) || true\n"
+            "site-unbuilt:\n"
+            "    @(cd spikes/own-renderer && pnpm exec playwright test --config playwright.site.config.mjs) || true\n"
         )
         with tempfile.TemporaryDirectory(prefix="pw-builds-control-") as d:
             source = pathlib.Path(d)
             (source / "justfile").write_text(settings + recipes)
-            self.assertEqual(suites(source), ["masked", "stops", "unbuilt"])
+            self.assertEqual(suites(source), ["masked", "site-unbuilt", "stops", "unbuilt"])
             self.assertEqual(problems("stops", source), [])
             self.assertEqual(
                 problems("masked", source),
@@ -321,6 +339,13 @@ class BuildsBeforeSuites(unittest.TestCase):
                 [
                     "unbuilt: runs a browser suite with no `run.sh` before it",
                     "unbuilt: runs a browser suite with no `cargo build -p pw-dev-server` before it",
+                ],
+            )
+            self.assertEqual(
+                [p.split(",")[0] for p in problems("site-unbuilt", source)],
+                [
+                    "site-unbuilt: runs the site's suite with no `cargo build -p pw-playground` before it",
+                    "site-unbuilt: runs the site's suite with no `node site/build.mjs` before it",
                 ],
             )
 
