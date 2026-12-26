@@ -14,11 +14,27 @@ async function ready(page) {
   await page.waitForFunction(() => document.documentElement.dataset.pwReady);
 }
 
-test("a reload recovery reloads the document", async ({ page }) => {
+test("a reload recovery reads the document again, where it stands (ADR-0443)", async ({ page }) => {
   await ready(page);
   await page.evaluate(() => {
     window.__beforeRecovery = true;
   });
+  await page.evaluate(() =>
+    window.__pwTestApply({ frame: "recovery", protocol: 1, recovery: { recovery: "reload" } }),
+  );
+  await page.waitForFunction(() => window.__pw.takenAt > 0);
+  expect(await page.evaluate(() => window.__beforeRecovery), "the same page").toBe(true);
+  // And hears its host as the document it is now.
+  await page.locator("#menu button").first().click();
+  await expect(page.locator("#cart-count")).toHaveText("1");
+});
+
+test("a reload recovery loads a page whose document is another's", async ({ page }) => {
+  await ready(page);
+  await page.evaluate(() => {
+    window.__beforeRecovery = true;
+  });
+  await page.context().clearCookies();
   const reloaded = page.waitForEvent("load");
   await page.evaluate(() =>
     window.__pwTestApply({ frame: "recovery", protocol: 1, recovery: { recovery: "reload" } }),

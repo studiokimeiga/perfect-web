@@ -28,7 +28,7 @@ STAGED = SPIKE / "dist/pw-runtime.mjs"
 
 # (what, file, anchor, replacement)
 MUTANTS = [
-    ("no reload waits", RUNTIME, "  if (times === 0) recoverNow(times);\n", "  if (times >= 0) recoverNow(times);\n"),
+    ("no reload waits", RUNTIME, "  if (count.times === 0) recoverNow(count);\n", "  if (count.times >= 0) recoverNow(count);\n"),
     (
         "the first reload waits",
         RUNTIME,
@@ -47,8 +47,8 @@ MUTANTS = [
         "  return Math.abs(Date.now() - at) < 10_000 ? before + 1 : 0;\n",
         "  return at ? before + 1 : 0;\n",
     ),
-    ("a wait has no bound", RUNTIME, "Math.min(60_000, 500 * 2 ** times)", "(500 * 2 ** times)"),
-    ("nothing of a wait is chance", RUNTIME, "* (1 + Math.random())) / 2, times);\n", "* 1) / 2, times);\n"),
+    ("a wait has no bound", RUNTIME, "Math.min(60_000, 500 * 2 ** count.times)", "(500 * 2 ** count.times)"),
+    ("nothing of a wait is chance", RUNTIME, "* (1 + Math.random())) / 2, count);\n", "* 1) / 2, count);\n"),
     (
         "the entry does not hold how often",
         RUNTIME,
@@ -82,7 +82,7 @@ MUTANTS = [
     (
         "a reload that cannot be made is not tried again",
         RUNTIME,
-        "    setTimeout(recoverNow, 1000, times);\n    return;\n",
+        "    setTimeout(recoverNow, 1000, count);\n    return;\n",
         "    return;\n",
     ),
     (
@@ -94,8 +94,8 @@ MUTANTS = [
     (
         "a page shown again has two subscriptions",
         RUNTIME,
-        "      if (leaving || life.signal.aborted || mine !== subscription) return;\n",
-        "      if (leaving || life.signal.aborted) return;\n",
+        "async function subscribe() {\n  subscription.abort();\n",
+        "async function subscribe() {\n",
     ),
     (
         "a press made since is cut off",

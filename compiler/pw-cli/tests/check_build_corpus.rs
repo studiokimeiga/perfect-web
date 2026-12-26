@@ -391,6 +391,11 @@ fn reference_program_roots_stay_executable() {
         files.extend(sources(&root, &format!("examples/{name}")));
         programs.push((name, files));
     }
+    // The demos of the store's own cart, beside the store.
+    let mut demos = base.clone();
+    demos.extend(sources(&root, "examples/store"));
+    demos.extend(sources(&root, "examples/store/demo"));
+    programs.push(("store-demo", demos));
     for name in ["feed", "kiokun"] {
         let mut files = std.clone();
         files.extend(sources(&root, &format!("examples/{name}")));

@@ -609,6 +609,11 @@
         "base"
       ]
     },
+    "read-again.spec.mjs": {
+      "roles": [
+        "base"
+      ]
+    },
     "reload-paced.spec.mjs": {
       "roles": [
         "base"
