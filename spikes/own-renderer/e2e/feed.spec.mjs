@@ -431,6 +431,7 @@ test("a post taken back in another tab, as its page hears nothing, is shown no m
   await home(other);
   const text = `Taken back ${testInfo.project.name} ${Date.now()}`;
   await page.getByLabel("What's happening?").fill(text);
+  await expect(page.getByRole("button", { name: "Post", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: "Post", exact: true }).click();
   await expect(post(page, text)).toHaveCount(1);
   await post(other, text).getByRole("button", { name: "Delete" }).click();

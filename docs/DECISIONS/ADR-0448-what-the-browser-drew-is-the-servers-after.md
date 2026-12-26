@@ -161,7 +161,20 @@ They did not always:
 - **`e2e/feed.spec.mjs`**: a post taken back in another tab, as its page hears
   nothing, is shown no more.
 - **`e2e/resource-path.spec.mjs`**: a range that is another's is replaced.
-- **`e2e/cart.spec.mjs`**, ADR-0172's own, as it was.
-- **`scripts/redrawn_mutations.py`**, 33 mutants, each killed.
+- **`e2e/cart.spec.mjs`**, ADR-0172's own, as it was, and that a press makes no
+  line again: read in place, a line made again would look the same.
+- **`e2e/read-again.spec.mjs`**: a page told to be read shows what it did until
+  it is. A press's rows are not put back meanwhile.
+- **`scripts/redrawn_mutations.py`**, 34 mutants, each killed.
+
+The first verify (51903945684) found four older mutants that no test failed any
+more, as this change keeps what they lost, and one whose run never ended:
+
+- a list's focus after a batch, now this change's to test (ADR-0172);
+- a line made again, and a page drawn again before it is read, which have the
+  two tests above;
+- a block sent whole, whose status region is kept either way (ADR-0320);
+- this change's own test of the feed pressed `Post` without expecting that it
+  could be, so it waited where it should have failed.
 
 `just e14-redrawn` records them.
