@@ -1100,6 +1100,10 @@ awaited in order. What remains:
   reload did not help, the next waits, up to a minute. Until then a change the
   page could not apply may be shown in part, and nothing more comes from a host
   that has forgotten it.
+- **A page read again keeps what its reader typed only where its code is the
+  same** (ADR-0443). A deployment that changed the page, a sign-in or sign-out
+  elsewhere, and a page that is every reader's load it whole. So does a page
+  that shows another arm of a block: what was typed in the first goes.
 - **A member read is computed for a page in two places only** (ADR-0169):
   text at the top of a page, from a query's value (ADR-0125), and a row of a
   loop over a query's list, from its item. Anywhere else it is a build

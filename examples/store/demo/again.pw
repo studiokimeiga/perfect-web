@@ -1,0 +1,131 @@
+// @corpus: fixture
+// @id: DEMO-again
+// @category: UI state — a page read again where it stands
+// @charter: §8.2
+// @milestone: E14
+//
+// ADR-0443: a page whose host started again takes what its document shows now,
+// and its reader notices nothing else. What a reader may be in the middle of,
+// in what the host decides and beside it: a field and a box in a list's row, a
+// field in a block, whose other arm has one of its own, a disclosure, a
+// dialog, and text that is a signal's.
+
+module demo.again
+
+import capability.{ User, UserId }
+import context.{ current_user }
+import store.page.{ Cart, clear_cart, increase_in_cart, remove_from_cart }
+
+// Keyed by what the reader types, so a page's document answers its first value
+// alone, but where the page says which it is at.
+user query Said(reader: User<UserId>, word: String) -> String
+    freshness     0.seconds
+    consistency   read_your_writes
+    cache         private
+    key           reader, word
+    concurrency   one_per_key
+    on_key_change cancel
+    timeout       2.seconds
+{
+    "You said {word}."
+}
+
+type Found = Found { id: String, says: String }
+
+user query Finds(reader: User<UserId>, word: String) -> List<Found>
+    freshness     0.seconds
+    consistency   read_your_writes
+    cache         private
+    key           reader, word
+    concurrency   one_per_key
+    on_key_change supersede
+    timeout       2.seconds
+{
+    [Found { id: "{word}-1", says: "{word}, once" }, Found { id: "{word}-2", says: "{word}, twice" }]
+}
+
+view Tally() !{} {
+    signal pressed: Int = 0
+
+    <button class="tally" type="button" aria-label="Tally" on:press={() => pressed = pressed + 1}>{pressed}</button>
+}
+
+user page AgainPage() {
+    route "/demo/again"
+    cache private
+
+    let cart = query Cart(current_user())
+
+    signal word: String = "nothing"
+    let said = query Said(current_user(), word)
+    let finds = query Finds(current_user(), word)
+
+    signal draft: String = ""
+    signal asking: Bool = false
+    signal answer: String = ""
+
+    view {
+        <title>Your cart, again</title>
+        <main>
+            <h1 id="cart">Cart</h1>
+            <p id="count" title="{cart.line_count} in it">{cart.line_count}</p>
+            <input id="word" type="text" aria-label="A word" bind:value={word} />
+            <p id="said">{said}</p>
+            <ul id="finds">
+                {#each finds as found (found.id)}
+                    <li>{found.says} <input class="about" type="text" aria-label="About {found.says}" /></li>
+                {/each}
+            </ul>
+            <input id="agreed" type="checkbox" aria-label="Agreed" checked={cart.lines} />
+            <textarea id="draft" aria-label="Draft" bind:value={draft}></textarea>
+            <p id="echo" title={draft}>{draft}</p>
+            <input id="loose" type="text" aria-label="Loose" />
+            <select id="to" aria-label="To">
+                <option value="everyone">everyone</option>
+                <option value="friends">friends</option>
+            </select>
+            <button id="ask" type="button" on:press={() => asking = true}>Ask</button>
+            {#if asking}
+                <dialog id="question" aria-label="A question" on:close={() => asking = false}>
+                    <button id="first" type="button">First</button>
+                    <input id="answer" type="text" aria-label="Answer" bind:value={answer} />
+                </dialog>
+            {/if}
+            <ul id="lines" aria-labelledby="cart">
+                {#each cart.lines as line (line.item_id)}
+                    <li title="{line.quantity.count} of {line.name}">
+                        <span class="name">{line.name}</span>
+                        <input class="note" type="text" aria-label="Note for {line.name}" />
+                        <input class="gift" type="checkbox" aria-label="{line.name} is a gift" />
+                        <button class="more" type="button" on:press={resumable(captures = { line }) => match increase_in_cart(line.item_id) {
+                            Ok(_) => (),
+                            Err(_) => (),
+                        }}>{line.quantity.count}</button>
+                        <button class="gone" type="button" aria-label="Remove {line.name}" on:press={resumable(captures = { line }) => match remove_from_cart(line.item_id) {
+                            Ok(_) => (),
+                            Err(_) => (),
+                        }}>Remove</button>
+                        {#if line.quantity.count > 1}
+                            <input class="why" type="text" aria-label="Why so many" />
+                        {:else}
+                            <input class="why" type="text" aria-label="Why only one" />
+                        {/if}
+                    </li>
+                {/each}
+            </ul>
+            {#if cart.lines}
+                <details id="more"><summary>More</summary><p id="within">{cart.line_count} to send</p></details>
+                <input id="sent-to" type="text" aria-label="Sent to" />
+                <textarea id="message" aria-label="A message"></textarea>
+                <noscript><p>This page needs its scripts.</p></noscript>
+                <button id="clear" type="button" on:press={resumable() => match clear_cart() {
+                    Ok(_) => (),
+                    Err(_) => (),
+                }}>Clear</button>
+            {:else}
+                <input id="wish" type="text" aria-label="A wish" />
+            {/if}
+            <Tally />
+        </main>
+    }
+}

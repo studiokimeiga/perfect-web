@@ -86,8 +86,8 @@ MUTANTS = [
     (
         "an attribute is set again when it holds its value",
         RUNTIME,
-        "  if (element.getAttribute(op.name) !== value) element.setAttribute(op.name, value);\n",
-        "  element.setAttribute(op.name, value);\n",
+        "  else if (el.getAttribute(name) !== value) el.setAttribute(name, value);\n",
+        "  else el.setAttribute(name, value);\n",
     ),
     (
         "a category's heading is a level down",
