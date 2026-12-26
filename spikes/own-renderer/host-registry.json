@@ -614,6 +614,11 @@
         "base"
       ]
     },
+    "page-stays.spec.mjs": {
+      "roles": [
+        "base"
+      ]
+    },
     "reload-paced.spec.mjs": {
       "roles": [
         "base"

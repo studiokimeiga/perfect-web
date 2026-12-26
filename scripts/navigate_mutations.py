@@ -128,7 +128,7 @@ MUTANTS = [
         RUNTIME,
         # Re-anchored by ADR-0306: one rule for both ways a
         # page leaves, which the store's pages, shown in a layout, reach softly.
-        "  if (navigating && !(chosen && pending)) {\n"
+        "  if (navigating && !chosen) {\n"
         "    REPORT: log.push(`navigation to ${url} not taken: the page is already leaving`);\n",
         "  if (false) {\n"
         "    REPORT: log.push(`navigation to ${url} not taken: the page is already leaving`);\n",
@@ -159,8 +159,8 @@ MUTANTS = [
         "a stopped navigation leaves the page leaving",
         BROWSER,
         RUNTIME,
-        '      (e) => e.signal.addEventListener("abort", () => (navigating = false), { once: true }),\n',
-        "      () => {},\n",
+        "      owed = null;\n      goOn();\n",
+        "",
     ),
     (
         "a page shown again stays leaving",

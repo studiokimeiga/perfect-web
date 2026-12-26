@@ -52,7 +52,7 @@ MUTANTS = [
     (
         "the entry does not hold how often",
         RUNTIME,
-        "    history.replaceState({ ...history.state, again: [Date.now(), times] }, \"\");\n",
+        "    history.replaceState({ ...history.state, again }, \"\");\n",
         "",
     ),
     (
@@ -70,14 +70,15 @@ MUTANTS = [
     (
         "a page the reader is leaving is read again",
         RUNTIME,
-        "  return navigating || window.__pwUnloading;\n",
-        "  return window.__pwUnloading;\n",
+        "  return navigating;\n",
+        "  return false;\n",
     ),
     (
-        "a page the browser unloads is read again",
+        # ADR-0445: in place, which stops no load.
+        "a page the browser said it leaves is not read again",
         RUNTIME,
-        "  return navigating || window.__pwUnloading;\n",
         "  return navigating;\n",
+        "  return navigating || window.__pwUnloading;\n",
     ),
     (
         "a reload that cannot be made is not tried again",
@@ -112,8 +113,8 @@ MUTANTS = [
     (
         "what else the entry holds is lost",
         RUNTIME,
-        "    history.replaceState({ ...history.state, again: [Date.now(), times] }, \"\");\n",
-        "    history.replaceState({ again: [Date.now(), times] }, \"\");\n",
+        "    history.replaceState({ ...history.state, again }, \"\");\n",
+        "    history.replaceState({ again }, \"\");\n",
     ),
     (
         "a page has recovered as soon as it is shown",

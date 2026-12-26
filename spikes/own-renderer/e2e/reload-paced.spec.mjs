@@ -171,23 +171,19 @@ test("a page that went on for ten seconds is read again at once", async ({ page 
   await waits(page, told, 500);
 });
 
-test("a page whose reload cannot be made goes on hearing its host, and is read again when it can", async ({ page }) => {
+test("a page that the browser said it leaves, and did not, is read again where it stands", async ({ page }) => {
   const told = await toldToReload(page);
   await page.goto("/cart");
   await document(page, told, 2);
-  // The browser says that the page unloads, and it does not, as at a link
-  // to a file that it downloads.
-  await page.evaluate(() => dispatchEvent(new Event("beforeunload")));
-  const { asked } = told;
-  for (let i = 0; i < 20; i++) {
-    await page.clock.runFor(1000);
-    await answered(page);
-  }
-  expect(told.documents).toBe(2);
-  expect(told.asked).toBeGreaterThan(asked + 3);
-  await page.evaluate(() => dispatchEvent(new PageTransitionEvent("pageshow")));
+  // As at a link to a file that it downloads (ADR-0445).
+  await page.evaluate(() => {
+    window.__kept = true;
+    dispatchEvent(new Event("beforeunload"));
+  });
+  told.last = 2;
   await page.clock.runFor(1000);
   await document(page, told, 3);
+  expect(await page.evaluate(() => window.__kept)).toBe(true);
 });
 
 test("a press under way is answered before its page is read again", async ({ page }) => {

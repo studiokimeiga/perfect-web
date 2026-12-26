@@ -1,0 +1,116 @@
+# ADR-0445: a page that was to be left, and was not, is a page still
+
+Status: accepted under the owner's delegation of 2026-10-02. Date: 2026-12-26.
+Milestone: E14. Amends ADR-0306 (a navigation keeps the layout), ADR-0280 (a
+navigation after a commit) and ADR-0444 (a page read again), whose page took
+itself for one that is leaving as soon as a load began.
+
+## Context
+
+- **A load does not always end in another page.** A link's answer may be a file
+  to keep, or nothing (204). The browser then stays where it was.
+- **No browser says so to the page.** `beforeunload` has fired, and nothing
+  comes after it (measured in Chromium 145, Firefox 146 and WebKit 26.0). The
+  Navigation API, which Firefox has not, says nothing either: its signal is not
+  aborted for a file or a 204.
+- **What the page did from then on**, in all three:
+  - after a link to a file in a page with a layout, such as "Export CSV", it
+    took no press at all. The runtime had read the whole file to see whether it
+    was a page, and then taken itself for one that was leaving;
+  - after a link the browser followed itself, the next link in place began and
+    never ended, and the page took no press after it;
+  - it was never read again to recover (ADR-0444).
+
+## Decision
+
+**The page goes on where the runtime's own request says that it stays, or where
+its reader does something in it.** That a load began says neither.
+
+1. **A link's answer is known by its head.** The runtime asks for a link's page
+   itself (ADR-0306). An answer is no page to show where it is empty (204, 205),
+   where its type is not `text/html`, or where its `content-disposition` says any
+   word but `inline` (RFC 6266). None of it is read. The browser is sent to the
+   link, unless the answer was empty, and the page goes on.
+2. **Where the runtime may not read the answer**, as that of another origin that a
+   link was sent on to, the browser is sent there and the page goes on too.
+3. **To go on** is to take presses again, and to ask for what the page was told
+   since it was held: that was dropped as it came.
+4. **A page of another build or layout holds this one**, as before: it is certain to
+   come.
+5. **The page a handler goes to after its commit is owed** (ADR-0280), and holds this
+   one until it is shown, or another that its reader chose since. Let go, this one
+   would take the same order twice. Where the browser began to load something else
+   meanwhile, which may be a page, the one owed waits a minute for it and is then
+   loaded; and again, where that ended in no page. So no page is held for good. This
+   is so on a page with no layout too.
+6. **The later choice is the one shown.** A link followed in a page that another is to
+   replace is taken, whatever that is. Where the browser may be loading another, less
+   than a minute ago, it is the browser that is given the link, since only a load
+   ends a load.
+7. **A press says that its reader is still here**, whatever the browser began to load
+   before.
+8. **A page is read again in place whatever the browser is loading** (ADR-0444
+   amended): that stops no load. How often it was read in vain is written in its
+   history entry only as it is loaded again, since in Firefox to write there stops a
+   load. One that has to be loaded again waits, as the page owed does.
+9. **A load that is stopped, and one that a place in the page overtook, are told
+   apart** (ADR-0280 amended). Of a page that is loading, Chromium's `navigate` event
+   says the same of both: its signal aborts. But a place, or a link with `download`,
+   has a `navigate` of its own, and there the load goes on. WebKit aborts no signal,
+   and has let the load go: it is asked for again.
+10. **A command's deadline ends the wait for it, not only its request.** WebKit
+    settles no request kept alive past a page it has begun to leave, aborted or not:
+    the press never ended.
+11. **The interactive route's activation is bounded at 76 KiB** (ADR-0188's gate item
+    7b, as ADR-0439 amended it). The development host sends the runtime as it is
+    written, its comments in it: 74,686 bytes with Brotli, of which this decision is
+    1,204. Minified and without its reports it went from 28,846 to 29,293 (`esbuild`,
+    2026-12-26).
+
+## Not chosen
+
+- **To take a time, a `pageshow` or an aborted signal for a sign that the page
+  stayed**: three forms of this did. It needed a rule for each pair of loads, and
+  three reviews each found an order that was sent twice, or a file that was lost.
+- **To give a file to the browser by a link with `download`.** A second answer that is
+  refused, as a session that ended, would be saved as a file and not shown.
+- **A `download` attribute asked of the author.** It is the right thing to write, and
+  the runtime leaves such a link alone. A page should not stop where it is missing.
+
+## Limits
+
+- **A page may be held for up to a minute** before it goes to an order's page: where
+  its reader had the browser load something else as that page came, and it was no page.
+- **A load that takes longer than a minute** may be ended by the page owed, or by a
+  page read again.
+- **A handler's page may be replaced by one that its reader asked the browser for
+  before the press**, where that was slow: it is shown in place, which ends no load in
+  Chromium and WebKit.
+- **Back or forward, and then a file before that page came**, leaves this page at the
+  other's address.
+- **A page loaded again to recover that ends in no page** is not loaded once more.
+- **A press made while the runtime asks for a link's page is not taken**, as before, a
+  file's or not.
+- **As they begin to load a page, Firefox and WebKit end a command in flight, and
+  WebKit loads no handler's code** until it is done, a file's or not (measured,
+  2026-12-24). Such a press says that it did not work.
+- A link to a file is asked for twice, once by the runtime and once by the browser, as
+  before.
+
+## Acceptance
+
+- **`e2e/page-stays.spec.mjs`**, 36 tests, one of them for Chromium alone: a
+  file, a page to keep by either word, and nothing, each leaving the page as it was;
+  what the browser alone knows to be a file; a text, which is shown; links of the
+  browser's own; another origin's file; one that is there but once, and one with no
+  end; an order sent once, whatever its page's answer and whatever is followed as it
+  comes; a page that owes an order's and goes there, with a layout or none; one its
+  reader came back to, which does not; the later of two choices; a press that the
+  page's leaving cut off; what the page is told on its way out, over both transports;
+  and a page read again to recover, in place or whole.
+- **`scripts/page_stays_mutations.py`**, 33 mutants, each killed.
+
+A host of the test's own answers for the links: Chromium and WebKit ask for a file to
+keep past `page.route`.
+
+`just e14-page-stays` records both.

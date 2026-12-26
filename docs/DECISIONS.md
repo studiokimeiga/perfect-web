@@ -3547,3 +3547,20 @@ speculates on.
 A list inside a block that a press renders again has what its rows read of their
 item through a member, as a list at the top of the page has. So has every list of
 the value, however deep: the page's module gives it as the server draws it.
+
+**2026-12-26 — a page that stays.**
+
+[ADR-0445](DECISIONS/ADR-0445-a-page-that-stays-is-a-page-still.md):
+A page that was to be left, and was not, is a page still. A link to a file, or
+to an empty answer, leaves the browser where it was, and no browser says so to
+the page, which took itself for one that is leaving: it took no press, and was
+never read again to recover.
+- A link's answer is known by its head: what is no page is the browser's to
+  fetch, none of it is read, and the page goes on (ADR-0306 amended).
+- The page a handler goes to after its commit is owed, and holds this one until
+  it is shown: an order is made once, and no page is held for good (ADR-0280
+  amended).
+- The later choice is the one shown.
+- A page is read again in place whatever the browser is loading (ADR-0444
+  amended).
+- The runtime as written may be 76 KiB with Brotli (ADR-0188, ADR-0439 amended).

@@ -954,7 +954,10 @@ awaited in order. What remains:
   host until it is forgotten as idle (120 s). A whole load the user stops
   lets the page take presses again only where the browser says it stopped
   (Chromium's Navigation API): Firefox 146 has none, and WebKit 26.0's
-  aborts nothing, so there the page stays leaving until it is loaded again.
+  aborts nothing. There a page that goes to an order's asks for it again
+  after a minute, and any other stays leaving until a link is followed in it
+  or it is loaded again (ADR-0445). A link to a file, or to an empty answer,
+  leaves a page that goes on.
   A press that never answers holds the navigation as long as the browser
   waits for it.
 - **WebKitGTK's network process can crash when a navigation cancels a

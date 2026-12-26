@@ -66,10 +66,9 @@ recovery, which were made at once however often they came.
   so until a reload began; now it is until the wait ends. Later changes are
   shown over it.
 - What a press's answer says on the page itself is lost as it is read again.
-- **A page that the browser said was unloading, and was not, is not read
-  again**: after a link to a file it downloads, or a load that was stopped. It
-  hears its host, as before. (The mark that says so is not the pacing's, and
-  only a page shown again takes it away.)
+- A page that the browser said was unloading, and was not, was not read again:
+  after a link to a file it downloads, or a load that was stopped. It is since
+  ADR-0445.
 - A press holds a reload until it is answered or given up: about half a minute
   at most, by the deadlines commands have (ADR-0382).
 - A page that fails each time after more than ten seconds is read again at once
