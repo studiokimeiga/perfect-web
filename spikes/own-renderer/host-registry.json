@@ -319,6 +319,27 @@
       "build": null,
       "auxiliary": true
     },
+    "sign-in": {
+      "offsets": {
+        "chromium": 222,
+        "firefox": 223,
+        "webkit": 224
+      },
+      "build": "feed",
+      "openid": "openid-provider",
+      "depends": [
+        "openid-provider"
+      ]
+    },
+    "openid-provider": {
+      "offsets": {
+        "chromium": 196,
+        "firefox": 197,
+        "webkit": 198
+      },
+      "build": null,
+      "auxiliary": true
+    },
     "owned": {
       "offsets": {
         "chromium": 219,
@@ -347,6 +368,7 @@
     "KEYED_PORTS": "keyed",
     "FEED_PORTS": "feed",
     "IDENTITY_PORTS": "identity",
+    "SIGN_IN_PORTS": "sign-in",
     "UPLOADS_PORTS": "uploads",
     "NOTIFICATIONS_PORTS": "notifications",
     "MESSAGES_PORTS": "messages",
@@ -469,6 +491,11 @@
     "identity.spec.mjs": {
       "roles": [
         "identity"
+      ]
+    },
+    "sign-in-oidc.spec.mjs": {
+      "roles": [
+        "sign-in"
       ]
     },
     "keepalive.spec.mjs": {

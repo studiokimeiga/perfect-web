@@ -985,6 +985,8 @@ mod feed_pg;
 mod identity;
 // TRACK SEAM (identity): the development identity provider.
 mod accounts;
+/// A deployment's OpenID provider, at its own origin (ADR-0450).
+mod oidc;
 mod store;
 // TRACK SEAM (store-accounts): where a delivery goes, and whether a store
 // reaches it.
@@ -11275,6 +11277,7 @@ fn main() {
     }
     let listener = TcpListener::bind(("127.0.0.1", port)).expect("bind");
     println!("pw dev server on {port}");
+    server.identity.ask_the_provider();
     // TRACK SEAM (identity): which identity model runs.
     println!(
         "pw dev server identity: {} ({})",
@@ -20244,6 +20247,9 @@ public query Store(",
 
     /// TRACK SEAM (identity): accounts and sign-in, served.
     mod sign_in;
+
+    /// Signing in through an OpenID provider at its own origin (ADR-0450).
+    mod sign_in_oidc;
 
     // TRACK SEAM (uploads, ADR-0253): an image on a post, in memory and on
     // PostgreSQL where a database is named.

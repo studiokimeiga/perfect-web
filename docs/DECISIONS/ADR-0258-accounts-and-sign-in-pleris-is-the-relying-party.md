@@ -262,6 +262,7 @@ made two of the identity suite's locators the author's `.author`.
 - **A production provider adapter**: no OIDC discovery, no JWKS, no ID
   token signature verification here. `Provider` is the seam; the
   development provider and the tests' provider implement it in process.
+  (Since 2026-12-25 there is one: ADR-0450.)
 - **A refusal shown by the runtime**: a stale tab's refused command is the
   runtime's generic failure (the integrator queues it in NEXT).
 - **Sessions that outlive the process**, expire, or are listed and revoked;

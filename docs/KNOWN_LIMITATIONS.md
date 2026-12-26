@@ -788,10 +788,11 @@ awaited in order. What remains:
   that is not a key (a record, a list) checks, and is refused when the
   command runs. `invalidates Cart(_)` is every entry (ADR-0256); `_` in
   a `depends_on` key is a name, and resolves to nothing.
-- **Accounts are a development provider's, and so are lost with its process**
-  (ADR-0258). No production provider adapter: no OIDC discovery, no JWKS, no
-  ID token signature verification; `identity::Provider` is the seam. One
-  issuer; no account linking, email, recovery or sign-in rate limits.
+- **Accounts are the deployment's OpenID provider's** (ADR-0258, ADR-0450), and
+  the development provider's are lost with its process. No sign-in through
+  Google itself has been tried: it needs a client the owner registers. Whoever
+  the provider knows may sign in, of any domain. One issuer; no account
+  linking, email, recovery or sign-in rate limits.
   Hosts sharing a database must be given the same `PW_SESSION_KEYS`: with
   different ones each refuses the other's sessions, and nothing says so.
   Signed-in sessions are kept, and end, only where a layer is on PostgreSQL

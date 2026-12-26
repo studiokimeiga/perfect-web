@@ -305,8 +305,9 @@ Pleris is a research project, and these are true today (2026-10-15):
 - **What a predicate means is the server's.** A command `requires SignedIn`
   or `OwnsPost(post)`, and the development server knows three predicates by
   name (ADR-0302).
-- **Sign-in is a development provider** on this machine (ADR-0258). There is
-  no adapter for a real OpenID Connect provider yet.
+- **Sign-in through a real provider is new.** On your machine it is a
+  development provider (ADR-0258). A deployment names an OpenID Connect
+  provider (ADR-0450), and no one has signed in through Google with it yet.
 - **One server.** A second server on the same database hears nothing of the
   first's writes (ADR-0246).
 - **No project tooling.** There is no `pw new`, no project file and no

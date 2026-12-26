@@ -1,0 +1,200 @@
+//! **Signed in through an OpenID provider at its own origin** (ADR-0450), over
+//! HTTP on both sides: the browser's requests to this host, and this host's to
+//! the provider, a test's own over TLS (`oidc::fake`).
+
+use super::sign_in::{get, location, set_cookie};
+use super::*;
+use crate::identity::parse_form;
+use crate::oidc::fake::{Fake, REDIRECT, SECRET};
+
+/// The feed, its readers signed in through `fake`.
+fn feed_at(fake: &Fake) -> Served {
+    let s = served_feed();
+    s.identity.use_provider(fake.provider(), REDIRECT);
+    s
+}
+
+/// A sign-in started: where the browser is sent, and the state's cookie.
+fn started(s: &Server, path: &str) -> (String, String) {
+    let answer = get(s, path, "pw-session=s-came-with");
+    assert!(answer.starts_with("HTTP/1.1 303"), "{answer}");
+    let (state, _) = set_cookie(&answer, "pw-sign-in").expect("the state's cookie");
+    (location(&answer), state)
+}
+
+/// The browser sent back with `query`.
+fn sent_back(s: &Server, query: &str, state: &str) -> String {
+    let cookies = format!("pw-session=s-came-with; pw-sign-in={state}");
+    get(s, &format!("/sign-in/callback?{query}"), &cookies)
+}
+
+/// `ada` signed in, or not: the host's answer.
+fn ada(s: &Server, fake: &Fake) -> String {
+    let (to, state) = started(s, "/sign-in");
+    sent_back(s, &fake.authenticates(&to, "ada"), &state)
+}
+
+/// The answer refuses the sign-in: no session is anyone's by it.
+fn is_refused(answer: &str) {
+    assert!(answer.starts_with("HTTP/1.1 400"), "{answer}");
+    assert!(answer.contains("Sign-in was not completed"), "{answer}");
+}
+
+/// **A reader signs in through the provider's own origin**, and is who it
+/// says: by its issuer and its subject, and shown by the name it gives.
+#[test]
+fn a_reader_signs_in_at_the_providers_own_origin() {
+    let fake = Fake::start();
+    let s = feed_at(&fake);
+    let answer = ada(&s, &fake);
+    assert!(answer.starts_with("HTTP/1.1 303"), "{answer}");
+    let (session, _) = set_cookie(&answer, "pw-session").expect("a session");
+    assert!(session != "s-came-with", "a session of its own");
+    let who = s.identity.principals().of(&session).expect("signed in");
+    assert_eq!(who.user, identity::provider_user(&fake.issuer(), "ada"));
+    assert_eq!(who.name, "Name of ada");
+    // No name to sign in by was given, which Google gives none of: the
+    // handle is the id's, and says nothing of the account.
+    assert!(!who.handle.contains("ada"), "{}", who.handle);
+    assert!(s.identity.principals().of("s-came-with").is_none());
+}
+
+/// **What asks for an account is asked of a provider that makes one so**; of
+/// another, which may refuse what it does not know, its sign-in is.
+#[test]
+fn an_account_is_asked_for_where_the_provider_makes_one() {
+    let fake = Fake::start();
+    let (to, _) = started(&feed_at(&fake), "/sign-up");
+    assert!(!to.contains("prompt="), "{to}");
+    fake.does().description["prompt_values_supported"] = serde_json::json!(["login", "create"]);
+    let s = feed_at(&fake);
+    assert!(started(&s, "/sign-up").0.ends_with("&prompt=create"));
+    assert!(!started(&s, "/sign-in").0.contains("prompt="));
+}
+
+/// **A token this sign-in did not ask for signs no one in**, whatever signed
+/// it: another issuer's, one past its time, another sign-in's.
+#[test]
+fn a_token_that_is_not_this_sign_ins_signs_no_one_in() {
+    let fake = Fake::start();
+    let s = feed_at(&fake);
+    let forged: [fn(&mut serde_json::Value, &mut serde_json::Value); 6] = [
+        |_, claims| claims["iss"] = "https://id.example".into(),
+        |_, claims| claims["exp"] = (identity::now_secs() - 1).into(),
+        |_, claims| claims["nonce"] = identity::token().into(),
+        |_, claims| claims["nonce"] = serde_json::Value::Null,
+        |_, claims| claims["sub"] = "".into(),
+        |head, _| head["alg"] = "none".into(),
+    ];
+    for forge in forged {
+        fake.does().forge = forge;
+        is_refused(&ada(&s, &fake));
+    }
+    fake.does().forge = |_, _| {};
+    assert!(ada(&s, &fake).starts_with("HTTP/1.1 303"));
+}
+
+/// **An answer that names another provider is another's** (RFC 9207), and so
+/// is one that names none where this one says that it always does.
+#[test]
+fn an_answer_is_its_providers() {
+    let fake = Fake::start();
+    let mine = format!("&iss={}", identity::encode(&fake.issuer()));
+    let another = "&iss=https%3A%2F%2Fid.example";
+    let named = |s: &Server, by: &str| {
+        let (to, state) = started(s, "/sign-in");
+        let back = format!("{}{by}", fake.authenticates(&to, "ada"));
+        let answer = sent_back(s, &back, &state);
+        answer.starts_with("HTTP/1.1 303")
+    };
+    let s = feed_at(&fake);
+    assert_eq!(
+        [mine.as_str(), another, ""].map(|by| named(&s, by)),
+        [true, false, true]
+    );
+    let says = "authorization_response_iss_parameter_supported";
+    fake.does().description[says] = true.into();
+    let s = feed_at(&fake);
+    assert_eq!(
+        [mine.as_str(), another, ""].map(|by| named(&s, by)),
+        [true, false, false]
+    );
+}
+
+/// **A provider that cannot be reached starts no sign-in, and holds up no
+/// page**: whoever is signed in stays so, a page's policy names where a
+/// sign-in goes as far as it is known, and the log says why.
+#[test]
+fn a_provider_that_cannot_be_reached_holds_up_no_page() {
+    let fake = Fake::start();
+    let s = feed_at(&fake);
+    let forms = || {
+        let answer = get(&s, "/", "pw-session=s-came-with");
+        assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+        let policy = answer
+            .lines()
+            .find_map(|line| line.strip_prefix("content-security-policy: "));
+        let mut directives = policy.expect("a policy").split("; ");
+        let forms = directives.find_map(|d| d.strip_prefix("form-action "));
+        forms.expect("form-action").to_string()
+    };
+    fake.does().is_down = true;
+    assert_eq!(forms(), format!("'self' {}", fake.issuer()));
+    assert_eq!(fake.connections(), 0, "a page asks nothing of it");
+    let answer = get(&s, "/sign-in", "pw-session=s-came-with");
+    assert!(answer.starts_with("HTTP/1.1 503"), "{answer}");
+    assert!(answer.contains("Sign-in could not start"), "{answer}");
+    assert!(set_cookie(&answer, "pw-sign-in").is_none(), "{answer}");
+    let why = "the sign-in provider is not ready: the provider's description was not reached";
+    assert!(
+        production::logged()
+            .iter()
+            .any(|line| line.starts_with(why))
+    );
+
+    fake.does().is_down = false;
+    let s = feed_at(&fake);
+    s.identity.ask_the_provider();
+    let asked = (0..500).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        s.identity.sign_in_origin().as_deref() == Some("https://sign-in.example")
+    });
+    assert!(asked, "asked as the server starts, by no reader");
+}
+
+/// **What a provider says of a failure is not in the log**: its error where
+/// the protocol names it, its status where it does not, and never its text,
+/// a code, or what this deployment holds there.
+#[test]
+fn a_providers_words_are_not_in_the_log() {
+    let fake = Fake::start();
+    let s = feed_at(&fake);
+    let told = "ada@example.com is not who the provider knows";
+    let logged = |status: u16, error: &str| {
+        let body = serde_json::json!({ "error": error, "error_description": told });
+        fake.does().refuses = Some((status, body));
+        let (to, state) = started(&s, "/sign-in");
+        let back = fake.authenticates(&to, "ada");
+        let answer = sent_back(&s, &back, &state);
+        is_refused(&answer);
+        assert!(!answer.contains(told), "{answer}");
+        let code = parse_form(&back)["code"].clone();
+        let lines = production::logged().clone();
+        for not in [told, &code, SECRET, &state] {
+            assert!(!lines.iter().any(|line| line.contains(not)), "in the log");
+        }
+        lines
+    };
+    let says = |lines: Vec<String>, why: &str| {
+        let line = format!("a sign-in's code was not exchanged: {why}");
+        assert!(lines.contains(&line), "{line}");
+    };
+    says(
+        logged(401, "invalid_client"),
+        "the provider refused the exchange: invalid_client",
+    );
+    says(
+        logged(418, told),
+        "the provider's exchange was answered with 418",
+    );
+}

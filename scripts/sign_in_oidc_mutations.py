@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""ADR-0450: a deployment signs its readers in through its OpenID provider.
+
+Each control undoes one rule. A token is believed for its signature, by the
+kind of the key and not by what the token says; it is for this client alone;
+what a provider publishes is kept as long as it says, and its keys no longer; a
+provider that is down is not asked by everyone who comes, and holds up no page;
+an answer is its provider's; and nothing a provider says is in the log.
+
+Strict, as the other controls of this kind: the shared native assertion
+validator (each failing test fails at one `assert` in the named sources), the
+exact test inventory on the baseline and every control, every source restored
+and checked by digest. A build, timeout or other panic is an invalid run, never
+a kill; the first invalid or surviving control stops it. Run from the
+repository root, whole.
+"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+import cargo_assertion_results
+import mutation_source
+import producer_process
+
+ROOT = Path(__file__).resolve().parent.parent
+SERVER = ROOT / "spikes/own-renderer/server"
+OIDC = SERVER / "src/oidc.rs"
+IDENTITY = SERVER / "src/identity.rs"
+
+NAMES = [
+    *("oidc::tests::" + name for name in (
+        "the_standards_signatures_are_believed_and_no_other",
+        "a_key_is_one_that_signs_as_this_host_reads",
+        "what_is_published_is_kept_as_long_as_it_says",
+        "a_deployment_says_who_its_provider_is_and_what_it_holds_there",
+        "a_provider_is_reached_over_https_on_the_public_internet",
+        "google_is_one_issuer_by_either_name",
+        "a_code_is_exchanged_as_the_provider_takes_it",
+        "a_token_is_held_to_its_signature_and_its_client",
+        "an_answer_that_is_not_a_token_is_none",
+        "what_a_provider_publishes_is_kept_and_a_new_key_is_read",
+        "a_provider_that_does_not_answer_is_not_asked_at_once_again",
+        "a_description_is_its_issuers_and_names_what_may_be_reached",
+    )),
+    *("tests::sign_in_oidc::" + name for name in (
+        "a_reader_signs_in_at_the_providers_own_origin",
+        "an_account_is_asked_for_where_the_provider_makes_one",
+        "a_token_that_is_not_this_sign_ins_signs_no_one_in",
+        "an_answer_is_its_providers",
+        "a_provider_that_cannot_be_reached_holds_up_no_page",
+        "a_providers_words_are_not_in_the_log",
+    )),
+    "tests::production_host::a_development_server_is_not_at_a_public_origin",
+    "tests::production_host::a_provider_that_is_not_whole_is_refused",
+]
+SUITES = {
+    "provider": {
+        "command": ["cargo", "test", "--quiet", "--locked", "-p", "pw-dev-server",
+                    "--bin", "pw-dev-server", "--", *NAMES,
+                    "--exact", "--test-threads=4", "--format=pretty"],
+        "names": NAMES,
+        "sources": [SERVER / "src/oidc/fake.rs", SERVER / "src/oidc/tests.rs",
+                    SERVER / "src/tests/sign_in_oidc.rs",
+                    SERVER / "src/tests/production_host.rs"],
+    },
+}
+
+# (what, suite, file, anchor, replacement)
+MUTANTS = [
+    ("a signature is not checked", "provider", OIDC,
+     "        if !key.signed(&head.alg, signed.as_bytes(), &part(by)?) {\n",
+     "        if !key.signed(&head.alg, signed.as_bytes(), &part(by)?) && false {\n"),
+    ("a key of another use is believed", "provider", OIDC,
+     'is_some_and(|usage| usage != "sig")', 'is_some_and(|usage| usage == "another")'),
+    ("a key is believed for another algorithm", "provider", OIDC,
+     "is_none_or(|said| said == alg)", "is_none_or(|said| said.len() == alg.len())"),
+    ("a token's critical fields are passed over", "provider", OIDC,
+     "        if head.crit.is_some() {\n", "        if head.crit.is_some() && false {\n"),
+    ("a token that names no key is anyone's", "provider", OIDC,
+     "        (None, [(_, only)]) => Some(only.clone()),\n",
+     "        (None, [(_, only), ..]) => Some(only.clone()),\n"),
+    ("a token for others too is taken", "provider", OIDC,
+     "names.len() == 1 && names[0] == *client", "names.contains(client)"),
+    ("whom a token was made for is not read", "provider", OIDC,
+     "        if !is_ours || said.azp.as_ref().is_some_and(|azp| azp != client) {\n",
+     "        if !is_ours {\n"),
+    ("a token is from any time", "provider", OIDC,
+     "        if said.iat > now_secs() + CLOCKS_APART {\n",
+     "        if said.iat > now_secs() + CLOCKS_APART && false {\n"),
+    ("a subject is of any length", "provider", OIDC,
+     "        if said.sub.len() > 255 || !said.sub.is_ascii() {\n",
+     "        if !said.sub.is_ascii() {\n"),
+    ("Google has two issuers", "provider", OIDC,
+     "        if is_googles && GOOGLE", "        if !is_googles && GOOGLE"),
+    ("another's description is taken", "provider", OIDC,
+     "        if said.issuer != self.settings.issuer {\n",
+     "        if said.issuer.is_empty() {\n"),
+    ("a provider may be on this machine", "provider", OIDC,
+     "development && deployment.loopback() && issuers.loopback();", "loopback() || issuers.loopback();"),
+    ("what is published is kept for ever", "provider", OIDC,
+     "        self.at.elapsed() < self.keep\n", "        self.at.elapsed() < self.keep * 1000\n"),
+    ("a key is believed past its time", "provider", OIDC,
+     "        let keys = kept.read_again(|| published(at))?;\n        found(keys, kid).ok_or(UNKNOWN)\n",
+     "        let _ = kept.read_again(|| published(at));\n"
+     "        kept.read.as_ref().and_then(|read| found(&read.what, kid)).ok_or(UNKNOWN)\n"),
+    ("a new key is not read", "provider", OIDC,
+     "            if found.is_some() || read.is_new() {\n",
+     "            if found.is_some() || read.is_kept() {\n"),
+    ("every token that names no key it has asks again", "provider", OIDC,
+     "            if found.is_some() || read.is_new() {\n",
+     "            if found.is_some() {\n"),
+    ("everyone who comes asks a provider that is down", "provider", OIDC,
+     "at.elapsed() < A_MOMENT);\n        if let", "at.elapsed().is_zero());\n        if let"),
+    ("a provider that was read is forgotten once it is down", "provider", OIDC,
+     "            Err(why) => kept.read.as_ref().map(|old| old.what.clone()).ok_or(why),\n",
+     "            Err(why) => Err(why),\n"),
+    ("a client's secret is always in its head", "provider", OIDC,
+     "        Ok(Says::InItsForm)\n", "        Ok(Says::InItsHead)\n"),
+    ("a client's name and secret are written as they are", "provider", OIDC,
+     "        let secret = encode(&self.settings.secret);\n",
+     "        let secret = self.settings.secret.clone();\n"),
+    ("an error is said in the provider's words", "provider", OIDC,
+     "        Why::Answered(\"the provider's exchange\", answer.status()),\n",
+     "        Why::Refused(String::leak(answer.text())),\n"),
+    ("why no one could sign in is not said", "provider", OIDC,
+     '    say(&format!("{what}: {why}"));\n', "    let _ = (what, say);\n"),
+    ("a sign-in starts whether its provider is ready", "provider", IDENTITY,
+     "        if accounts.provider.ready().is_err() {\n",
+     "        if accounts.provider.ready().is_err() && false {\n"),
+    ("a page's policy waits for the provider", "provider", IDENTITY,
+     "        crate::csp::origin_of(&accounts.provider.authorization_endpoint())\n",
+     "        let _ = accounts.provider.ready();\n"
+     "        crate::csp::origin_of(&accounts.provider.authorization_endpoint())\n"),
+    ("the provider is not asked as the server starts", "provider", IDENTITY,
+     "            std::thread::spawn(move || provider.ready());\n",
+     "            std::thread::spawn(move || drop(provider));\n"),
+    ("another provider's answer is taken", "provider", IDENTITY,
+     "        Some(issuer) => *issuer == provider.issuer(),\n",
+     "        Some(issuer) => !issuer.is_empty(),\n"),
+    ("an answer that names no one is anyone's", "provider", IDENTITY,
+     "        None => !provider.names_itself(),\n", "        None => true,\n"),
+    ("an account is asked for of any provider", "provider", IDENTITY,
+     "    if sign_up && provider.makes_accounts() {\n", "    if sign_up {\n"),
+    ("an address's own query is lost", "provider", IDENTITY,
+     "    let and = if endpoint.contains('?') { '&' } else { '?' };\n",
+     "    let (endpoint, and) = (endpoint.split('?').next().unwrap_or_default(), '?');\n"),
+    ("a development server signs in at a public origin", "provider", IDENTITY,
+     "                is_not_a_public_development(deployment)?;\n                let provider",
+     "                let provider"),
+]
+
+
+# How long one run of the tests may take. Past it the run is invalid.
+TIMEOUT = 1200
+
+
+def run_tests(name):
+    suite = SUITES[name]
+    try:
+        child = producer_process.run(suite["command"], cwd=ROOT, timeout=TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        print(f"INVALID test producer: {type(error).__name__}", flush=True)
+        return None
+    print(child.stdout, flush=True)
+    return cargo_assertion_results.validate(child.returncode, child.stdout, root=ROOT,
+                                            sources=suite["sources"], expected=suite["names"])
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def main():
+    import mutation_baseline  # keeps what each command says, for a red baseline
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--report", type=Path)
+    args = parser.parse_args()
+    files = sorted({path for _, _, path, _, _ in MUTANTS}
+                   | {path for suite in SUITES.values() for path in suite["sources"]})
+    before = {str(path.relative_to(ROOT)): digest(path) for path in files}
+    report = {"scope": "a deployment signs its readers in through its OpenID provider (ADR-0450)",
+              "commands": {name: suite["command"] for name, suite in SUITES.items()},
+              "producer_sha256": digest(Path(__file__)),
+              "sources": before, "baseline": {}, "controls": [], "restored": False,
+              "valid": False}
+    try:
+        for name, suite in SUITES.items():
+            baseline = run_tests(name)
+            report["baseline"][name] = baseline._asdict() if baseline else None
+            if (not baseline or not baseline.valid or baseline.failed
+                    or baseline.passed != len(suite["names"])):
+                print(f"the {name} suite's baseline:")
+                print("FAIL: the unmutated baseline is not green; no control can mean anything")
+                mutation_baseline.explain()
+                return 1
+        for name, suite, path, anchor, replacement in MUTANTS:
+            original = path.read_text()
+            if original.count(anchor) != 1 or anchor == replacement:
+                print(f"INVALID anchor: {name}")
+                report["error"] = f"anchor: {name}"
+                return 1
+            with mutation_source.changed(path, original, original.replace(anchor, replacement, 1)):
+                result = run_tests(suite)
+            restored = digest(path) == before[str(path.relative_to(ROOT))]
+            killed = bool(restored and result and result.valid and result.failed > 0)
+            report["controls"].append({"name": name, "killed": killed, "restored": restored,
+                                       "native": result._asdict() if result else None})
+            print(f"{name}: {'KILLED' if killed else 'INVALID OR SURVIVED'}"
+                  + (f" ({result.failed} of {result.passed + result.failed} tests fail)"
+                     if killed else ""), flush=True)
+            if not killed:
+                return 1
+        report["valid"] = True
+    finally:
+        report["restored"] = all(digest(path) == before[str(path.relative_to(ROOT))]
+                                 for path in files)
+        report["valid"] = report["valid"] and report["restored"]
+        if args.report:
+            args.report.write_text(json.dumps(report, indent=2) + "\n")
+        killed = sum(control["killed"] for control in report["controls"])
+        print(f"{killed} of {len(MUTANTS)} mutants killed; valid={report['valid']}, "
+              f"restored={report['restored']}", flush=True)
+    return 0 if report["valid"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

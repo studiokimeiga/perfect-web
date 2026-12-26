@@ -14,7 +14,8 @@
 //! deployment owns the provider, behind [`Provider`]: where a browser is sent
 //! to sign in, and the exchange of a code for an ID token's verified claims.
 //!
-//! Two providers are here, and both are for development only:
+//! A deployment names its provider (`oidc.rs`, ADR-0450). Two more are here,
+//! and both are for development only:
 //! - **[`Mode::Guest`]**, the model this server held before the track: every
 //!   session is its own guest principal, so every session is `SignedIn`.
 //!   The store and the feed's existing tests run on it.
@@ -29,6 +30,8 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use pw_host::engine::{HostFn, Val};
+
+use crate::oidc::{OIDC, Oidc};
 
 // ---------------------------------------------------------------------------
 // The deployment
@@ -1644,8 +1647,24 @@ pub trait Provider: Send + Sync {
     /// This relying party's client id at the provider.
     fn client_id(&self) -> String;
     /// Where a browser is sent to authenticate: an absolute URL, or a path
-    /// on this origin.
+    /// on this origin. Every page's policy asks (`csp.rs`), so it is answered
+    /// at once, by what is known; and it is so once [`Provider::ready`] is.
     fn authorization_endpoint(&self) -> String;
+    /// **That a browser may be sent to it**: what it had to be asked for is
+    /// known (ADR-0450). It may wait for the provider.
+    fn ready(&self) -> Result<(), String> {
+        Ok(())
+    }
+    /// Whether it takes `prompt=create` (OpenID Connect Prompt Create 1.0
+    /// §4): one that does not say so may refuse it.
+    fn makes_accounts(&self) -> bool {
+        true
+    }
+    /// Whether each of its answers names it (RFC 9207 §3), so that one that
+    /// does not is not its.
+    fn names_itself(&self) -> bool {
+        false
+    }
     /// **The token request** (Core §3.1.3.1, RFC 7636 §4.5): a code, the
     /// verifier its challenge was made from, and the redirect URI it was
     /// issued for, exchanged for the ID token's verified claims.
@@ -1665,6 +1684,18 @@ pub const DEV_ACCOUNTS: &str = "dev-accounts";
 /// `PW_IDENTITY`'s name for no sign-in (ADR-0396).
 pub const NO_SIGN_IN: &str = "none";
 
+/// That `deployment` is not a development one that others may reach.
+fn is_not_a_public_development(deployment: &Deployment) -> Result<(), String> {
+    if deployment.development && !deployment.loopback() {
+        return Err(format!(
+            "a development deployment serves a test's controls to anyone, and runs only on this \
+             machine, not at `{}`: PW_DEPLOYMENT=production is one that others may reach",
+            deployment.origin
+        ));
+    }
+    Ok(())
+}
+
 /// A sign-in asked for where there is none.
 fn no_sign_in() -> Reply {
     Reply::page(
@@ -1674,11 +1705,32 @@ fn no_sign_in() -> Reply {
     )
 }
 
+/// A sign-in that could not be sent to its provider, or not kept.
+fn not_started() -> Reply {
+    Reply::page(
+        503,
+        "Sign-in not started",
+        "<p role=\"alert\">Sign-in could not start.</p>\
+         <p><a href=\"/sign-in\">Try again</a></p>",
+    )
+}
+
+/// **Whether an answer is from `provider`** (RFC 9207 §2.4): one that names
+/// who it is from names its issuer, exactly; and one that names no one is not
+/// from a provider that says it always does.
+fn is_from(provider: &dyn Provider, named: Option<&String>) -> bool {
+    match named {
+        Some(issuer) => *issuer == provider.issuer(),
+        None => !provider.names_itself(),
+    }
+}
+
 /// **The authentication request a browser is sent with** (Core
 /// §3.1.2.1, RFC 7636 §4.3): `scope openid`, `response_type code`, the
 /// client and its redirect URI, `state`, `nonce`, and the S256 challenge.
 /// `prompt=create` asks for an account to be made (OpenID Connect Prompt
-/// Create 1.0).
+/// Create 1.0), where the provider takes it: one that does not has its own
+/// way to make one from its sign-in.
 pub fn authorization_url(
     provider: &dyn Provider,
     redirect_uri: &str,
@@ -1687,17 +1739,19 @@ pub fn authorization_url(
     challenge: &str,
     sign_up: bool,
 ) -> String {
+    let endpoint = provider.authorization_endpoint();
+    // One may have a query of its own, which is kept (RFC 6749 §3.1).
+    let and = if endpoint.contains('?') { '&' } else { '?' };
     let mut url = format!(
-        "{}?response_type=code&scope=openid%20profile&client_id={}&redirect_uri={}\
+        "{endpoint}{and}response_type=code&scope=openid%20profile&client_id={}&redirect_uri={}\
          &state={}&nonce={}&code_challenge={}&code_challenge_method=S256",
-        provider.authorization_endpoint(),
         encode(&provider.client_id()),
         encode(redirect_uri),
         encode(state),
         encode(nonce),
         encode(challenge),
     );
-    if sign_up {
+    if sign_up && provider.makes_accounts() {
         url.push_str("&prompt=create");
     }
     url
@@ -1867,13 +1921,13 @@ impl Identity {
     /// **The deployment's identity, as its configuration states it**:
     /// `PW_IDENTITY` is `guest` (or unset) for the guest model, or
     /// `dev-accounts` for the development provider. Neither runs outside a
-    /// development deployment on this machine: a production deployment
-    /// supplies a [`Provider`] of its own, or has no sign-in, `none`. Nor does
-    /// that one: a development server serves a test's controls to whoever
-    /// reaches it, whoever they are.
+    /// development deployment on this machine: a production deployment names
+    /// its OpenID provider, `oidc` (ADR-0450), or has no sign-in, `none`. Nor
+    /// does a development one that others may reach, whichever it names: it
+    /// serves a test's controls to whoever reaches it, whoever they are.
     pub fn configure(&self, deployment: &Deployment, choice: Option<&str>) -> Result<(), String> {
         self.use_cookies(deployment.cookies()?);
-        self.choose(deployment, choice)
+        self.choose(deployment, choice, &crate::production::environment)
     }
 
     /// **Its model, as `PW_IDENTITY` says it**, or why this deployment may not
@@ -1882,6 +1936,7 @@ impl Identity {
         &self,
         deployment: &Deployment,
         choice: Option<&str>,
+        said: crate::production::Said<'_>,
     ) -> Result<(), String> {
         match choice.unwrap_or("guest") {
             "" | "guest" => {
@@ -1897,22 +1952,34 @@ impl Identity {
                 Ok(())
             }
             DEV_ACCOUNTS => self.use_dev_accounts(deployment),
+            OIDC => {
+                is_not_a_public_development(deployment)?;
+                let provider = Oidc::stated(deployment, said)?;
+                let back = format!("{}{CALLBACK}", deployment.origin);
+                self.use_provider(Arc::new(provider), &back);
+                Ok(())
+            }
             NO_SIGN_IN => {
-                if deployment.development && !deployment.loopback() {
-                    return Err(format!(
-                        "a development deployment serves a test's controls to anyone, and runs \
-                         only on this machine, not at `{}`: PW_DEPLOYMENT=production is one that \
-                         others may reach",
-                        deployment.origin
-                    ));
-                }
+                is_not_a_public_development(deployment)?;
                 self.use_no_sign_in();
                 Ok(())
             }
             other => Err(format!(
-                "PW_IDENTITY is `{other}`: this server knows `guest`, `{DEV_ACCOUNTS}` and \
-                 `{NO_SIGN_IN}`"
+                "PW_IDENTITY is `{other}`: this server knows `guest`, `{DEV_ACCOUNTS}`, `{OIDC}` \
+                 and `{NO_SIGN_IN}`"
             )),
+        }
+    }
+
+    /// **Its provider asked how it is spoken to**, as a server starts, which
+    /// does not wait for it: so the first page names where a sign-in goes, the
+    /// first reader does not wait, and a provider that cannot be reached is in
+    /// the log before anyone signs in.
+    pub(crate) fn ask_the_provider(&self) {
+        let mode = self.mode.read().expect("mode");
+        if let Mode::Accounts(accounts) = &*mode {
+            let provider = accounts.provider.clone();
+            std::thread::spawn(move || provider.ready());
         }
     }
 
@@ -2087,6 +2154,11 @@ impl Identity {
         let Mode::Accounts(accounts) = &*mode else {
             return None;
         };
+        // The provider says why in the log, in words of its own
+        // (`oidc.rs`): a reader is told that it did not start.
+        if accounts.provider.ready().is_err() {
+            return Some(not_started());
+        }
         let (state, nonce, verifier) = (token(), token(), token());
         let challenge = s256(&verifier);
         // TRACK SEAM (second-host): kept where the hosts share it, so that
@@ -2094,12 +2166,7 @@ impl Identity {
         if let Some(kept) = self.principals.kept() {
             if let Err(why) = kept.begin_sign_in(&kept_hash(&state), &nonce, &verifier) {
                 crate::production::log("a sign-in was not started", &why);
-                return Some(Reply::page(
-                    503,
-                    "Sign-in not started",
-                    "<p role=\"alert\">Sign-in could not start.</p>\
-                     <p><a href=\"/sign-in\">Try again</a></p>",
-                ));
+                return Some(not_started());
             }
         } else {
             let mut pending = accounts.pending.lock().expect("pending");
@@ -2177,6 +2244,9 @@ impl Identity {
         let bound = cookie(headers, self.cookies().sign_in).unwrap_or_default();
         if state.is_empty() || !same(&state, &bound) {
             return Some(refused("it was not started by this browser"));
+        }
+        if !is_from(&*accounts.provider, fields.get("iss")) {
+            return Some(refused("its answer is not its provider's"));
         }
         // TRACK SEAM (second-host): taken from where the hosts keep it,
         // once, whichever host began it.

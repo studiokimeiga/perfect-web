@@ -45,6 +45,19 @@ owner's: nothing in this repository reaches a machine by itself.
 
    Anyone on the machine can read that file. A secret goes in `secrets.env`
    beside it, which root alone reads.
+7. **Where readers sign in** (a program with accounts), register the deployment at
+   its OpenID provider. For Google that is an OAuth client of the type "Web
+   application", whose one redirect URI is `https://DOMAIN/sign-in/callback`. In
+   `settings.env`, in place of `PW_IDENTITY=none`:
+
+   ```sh
+   PW_IDENTITY=oidc
+   PW_OIDC_ISSUER=https://accounts.google.com
+   PW_OIDC_CLIENT_ID=…
+   ```
+
+   And in `secrets.env`, `PW_OIDC_CLIENT_SECRET=…`. Where the
+   provider cannot be reached as the host starts, the log says so.
 
 ## Each release
 
@@ -70,6 +83,7 @@ that name: put its certificate in place first.
 | A copy of the database now | `systemctl start pleris-backup` |
 | Whether the nightly copies are made | `systemctl status pleris-backup`, `ls -l /var/backups/pleris` |
 | One put back | `systemctl stop pleris`, `pleris-backup --restore FILE`, `systemctl start pleris` |
+| Why no one can sign in | `journalctl -u pleris \| grep sign-in` |
 | What was refused by the proxy | `/var/log/nginx/pleris.log`, `systemctl status nginx` |
 | The machine went off during a switch | `pleris-switch COMMIT`, of the last in `/opt/pleris/served` |
 

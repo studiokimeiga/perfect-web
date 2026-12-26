@@ -1306,6 +1306,7 @@ dependencies = [
  "pw-table-memory",
  "pw-table-postgres",
  "pw-time",
+ "ring",
  "rusqlite",
  "serde",
  "serde_json",
