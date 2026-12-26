@@ -457,7 +457,10 @@ impl DataLayer for TablesLayer {
         let pending = match self.tables.pending_asset_collections(500) {
             Ok(pending) => pending,
             Err(e) => {
-                return eprintln!("pw dev server: the upload collections could not be read: {e:?}");
+                return crate::production::log(
+                    "the upload collections could not be read",
+                    &format!("{e:?}"),
+                );
             }
         };
         for descriptor in pending {
@@ -467,7 +470,7 @@ impl DataLayer for TablesLayer {
                     .map_err(|e| format!("{e:?}"))
             });
             if let Err(why) = collected {
-                eprintln!("pw dev server: an upload generation was not collected: {why}");
+                crate::production::log("an upload generation was not collected", &why);
             }
         }
     }
@@ -635,7 +638,7 @@ impl TablesStaging<'_> {
                     .map_err(|e| format!("{e:?}"))
             });
             if let Err(why) = collected {
-                eprintln!("pw dev server: an upload generation was not collected: {why}");
+                crate::production::log("an upload generation was not collected", &why);
             }
         }
     }
@@ -759,9 +762,10 @@ impl Staged for TablesStaging<'_> {
     /// refused from now on, so no reader goes on reading a write without its
     /// records, and the host says so.
     fn unpublished(&mut self, why: &str) {
-        eprintln!(
-            "pw dev server: a commit's records did not commit after its tables were published: \
-             the tables are closed, and every read and write of them is refused: {why}"
+        crate::production::log(
+            "a commit's records did not commit after its tables were published: the tables are \
+             closed, and every read and write of them is refused",
+            why,
         );
         self.tables.fail_closed();
         self.turn = Turn::Failed(format!("the tables are closed: {why}"));
@@ -777,7 +781,10 @@ impl Staged for TablesStaging<'_> {
             && let Turn::Prepared(prepared) = std::mem::replace(&mut self.turn, Turn::Published)
             && let Err(e) = self.publish_prepared(prepared)
         {
-            eprintln!("pw dev server: a commit's tables were not published after it: {e}");
+            crate::production::log(
+                "a commit's tables were not published after it",
+                &e.to_string(),
+            );
             self.turn = Turn::Failed(format!("not published: {e}"));
         }
         self.collect_unnamed();

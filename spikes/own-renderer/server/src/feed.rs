@@ -596,7 +596,7 @@ impl crate::data::Staged for Staging<'_> {
             for key in released {
                 let named = names(&self.state.posts, &key);
                 if let Err(why) = leases.collect(&key, named) {
-                    eprintln!("pw dev server: blob {key} was not collected: {why}");
+                    crate::production::log("a blob was not collected", &why);
                 }
             }
         }

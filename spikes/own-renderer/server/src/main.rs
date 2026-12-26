@@ -64,7 +64,7 @@ use pw_protocol::{
     Targeted, Version,
 };
 use pw_render::{Env, PartId, Settled, Template, Value};
-use pw_resource::{DevelopmentIdentityKey, EntryIdentity};
+use pw_resource::EntryIdentity;
 
 /// One subscriber's undelivered frames, and where its cursor is.
 ///
@@ -679,7 +679,7 @@ const BUILD: &str = "B1";
 const COMMITTED_ARTIFACTS: &str = "b-committed-artifacts";
 
 /// The deployment's PRF key, from a provider rather than a literal.
-const IDENTITY: DevelopmentIdentityKey = DevelopmentIdentityKey;
+const IDENTITY: production::EntriesKey = production::EntriesKey;
 
 /// **What a session's document shows** (ADR-0145): each part's text, by its
 /// number, and each list its queries fill, item by item. A change is sent as
@@ -1041,6 +1041,8 @@ mod tables;
 // TRACK SEAM (tables): and durably, by the generic PostgreSQL adapter, where
 // the deployment names a database for them (track `durable-tables`).
 mod tables_pg;
+// What a production deployment refuses and serves (ADR-0396).
+mod production;
 
 /// **The table functions a call links, by its component's contract and
 /// grant** (TRACK SEAM (tables), track `data-path`): a query's reads, a
@@ -1249,6 +1251,8 @@ struct Server {
     /// a version a cache keeps, a production build's; as they are, a
     /// development build's.
     delivery: Delivery,
+    /// Whether it serves a production deployment (ADR-0396).
+    production: bool,
     /// The document's static assets.
     dist: std::path::PathBuf,
     /// **Where the compiler's browser artifacts are** (ADR-0123): the
@@ -2487,6 +2491,7 @@ impl Server {
             cart_by_reader,
             cart_by_whom_alone,
             delivery,
+            production: false,
             build_id,
             needs,
             templates,
@@ -2616,6 +2621,18 @@ impl Server {
     /// word alone.
     fn invoked_by_platform(&self, component_id: &str) -> bool {
         payments::invoked_by_platform(&self.contracts, component_id)
+    }
+
+    /// **What a reader is told of `what`, which failed for `why`** (ADR-0396):
+    /// both in development, `what` alone in production. The log is told what
+    /// failed, and none of the words of why ([`production::log`]).
+    fn told(&self, what: String, why: &str) -> String {
+        production::log(&what, why);
+        if self.production {
+            what
+        } else {
+            format!("{what}: {why}")
+        }
     }
 
     /// **Whether `component_id`'s export is a command**, the only kind a
@@ -2848,7 +2865,7 @@ impl Server {
                 answer
             });
             if !result.as_ref().is_ok_and(|answer| answer.committed) {
-                eprintln!("pw dev server: identity lifecycle result was not confirmed");
+                production::say("identity lifecycle result was not confirmed");
             }
             return;
         }
@@ -2880,7 +2897,7 @@ impl Server {
             },
         );
         if let Err(why) = joined {
-            eprintln!("pw dev server: the cart join result at sign-in was not confirmed: {why}");
+            production::log("the cart join result at sign-in was not confirmed", &why);
         }
     }
 
@@ -2914,16 +2931,16 @@ impl Server {
                 return answer;
             }
             if attempt >= LIFECYCLE_ATTEMPTS {
-                eprintln!(
-                    "pw dev server: identity lifecycle {component} could not be serialized in \
-                     {attempt} attempts; the guest's rows stay where they were"
-                );
+                production::say(&format!(
+                    "identity lifecycle {component} could not be serialized in {attempt} \
+                     attempts; the guest's rows stay where they were"
+                ));
                 return answer;
             }
-            eprintln!(
-                "pw dev server: identity lifecycle {component} could not be serialized \
-                 (attempt {attempt} of {LIFECYCLE_ATTEMPTS}); running it again"
-            );
+            production::say(&format!(
+                "identity lifecycle {component} could not be serialized (attempt {attempt} of \
+                 {LIFECYCLE_ATTEMPTS}); running it again"
+            ));
             // The attempt kept nothing, so it has no outcome to share: what
             // the host reserved of it for its interaction (ADR-0121) is let
             // go, or the next attempt is handed it and nothing runs. Its
@@ -3893,7 +3910,7 @@ impl Server {
                     CommitOutcome::NoWrites | CommitOutcome::NotCurrent => invocation.refused(),
                 });
                 if let Err(why) = settled {
-                    eprintln!("pw dev server: a command's upload claims were not settled: {why}");
+                    production::log("a command's upload claims were not settled", &why);
                 }
             }
             // A run it scheduled may be due before the next the host
@@ -4165,7 +4182,7 @@ impl Server {
                 _ => invocation.refused(),
             });
         if let Err(why) = settled {
-            eprintln!("pw dev server: a failed command's upload claims were not settled: {why}");
+            production::log("a failed command's upload claims were not settled", &why);
         }
     }
 
@@ -4184,7 +4201,7 @@ impl Server {
         let due = match leases.due_attempts(limit) {
             Ok(due) => due,
             Err(why) => {
-                return eprintln!("pw dev server: the pending uploads were not read: {why}");
+                return production::log("the pending uploads were not read", &why);
             }
         };
         for ticket in due {
@@ -4197,7 +4214,7 @@ impl Server {
                 }
             });
             if let Err(why) = inspected {
-                eprintln!("pw dev server: a pending upload was not inspected: {why}");
+                production::log("a pending upload was not inspected", &why);
             }
         }
     }
@@ -4293,8 +4310,9 @@ impl Server {
                         });
                     match recorded {
                         Ok(recorded) => ids = recorded,
-                        Err(why) => eprintln!(
-                            "pw dev server: a commit was not recorded in the materializer: {why}"
+                        Err(why) => production::log(
+                            "a commit was not recorded in the materializer, whose results are now behind it",
+                            &why,
                         ),
                     }
                 }
@@ -4699,6 +4717,10 @@ impl Server {
                 },
             };
             answered.refused = identity::take_refusal();
+            // Whoever sent it is told that it did not commit, and no more.
+            if let (Some(why), None) = (&answered.why, &answered.refused) {
+                production::log(&format!("`{component_id}` did not commit"), why);
+            }
             Ok::<_, String>(answered)
         };
         let Some(key_type) = &export.idempotent_by else {
@@ -5176,7 +5198,7 @@ impl Server {
         let left = match self.runs().left_runs(commands, now - LEFT_AFTER_MS) {
             Ok(left) => left,
             Err(why) => {
-                eprintln!("pw dev server: the runs left were not read: {why}");
+                production::log("the runs left were not read", &why);
                 return Vec::new();
             }
         };
@@ -5216,15 +5238,15 @@ impl Server {
         self.reconcile_uploads(16);
         let commands = self.clock_commands();
         for command in self.newly_left(&commands, now) {
-            eprintln!(
-                "pw dev server: runs of `{command}` are over a minute past due, and \
-                 this program has no such command for the clock"
-            );
+            production::say(&format!(
+                "runs of `{command}` are over a minute past due, and this program has no such \
+                 command for the clock"
+            ));
         }
         let due = match schedules::select(self.runs(), &commands, now, 16) {
             Ok(due) => due,
             Err(why) => {
-                eprintln!("pw dev server: the scheduled runs were not read: {why}");
+                production::log("the scheduled runs were not read", &why);
                 return (0, 1000);
             }
         };
@@ -5273,7 +5295,7 @@ impl Server {
         let _one = lock.lock().expect("one scheduled generation on this host");
         let source = self.runs();
         if !run.belongs_to(source.authority()) {
-            eprintln!("pw dev server: scheduled candidate belongs to another adapter");
+            production::say("scheduled candidate belongs to another adapter");
             return false;
         }
         match source.current(run, self.now()) {
@@ -5285,7 +5307,7 @@ impl Server {
                 return false;
             }
             Err(why) => {
-                eprintln!("pw dev server: scheduled authority could not be checked: {why}");
+                production::log("scheduled authority could not be checked", &why);
                 return true;
             }
         }
@@ -5304,7 +5326,7 @@ impl Server {
                 }
                 Ok(false) => self.scheduled_update_blocked(source, run),
                 Err(why) => {
-                    eprintln!("pw dev server: legacy scheduled quarantine failed: {why}");
+                    production::log("legacy scheduled quarantine failed", &why);
                     true
                 }
             };
@@ -5350,16 +5372,16 @@ impl Server {
                 };
                 counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 if terminal {
-                    eprintln!(
-                        "pw dev server: scheduled command {} failed after {} attempts",
-                        run.command, failures
-                    );
+                    production::say(&format!(
+                        "scheduled command {} failed after {failures} attempts",
+                        run.command
+                    ));
                 }
                 false
             }
             Ok(false) => self.scheduled_update_blocked(source, run),
             Err(why) => {
-                eprintln!("pw dev server: scheduled retry was not kept: {why}");
+                production::log("scheduled retry was not kept", &why);
                 true
             }
         }
@@ -5380,11 +5402,11 @@ impl Server {
                 false
             }
             Ok(true) => {
-                eprintln!("pw dev server: scheduled persistence left its due generation unchanged");
+                production::say("scheduled persistence left its due generation unchanged");
                 true
             }
             Err(why) => {
-                eprintln!("pw dev server: scheduled update could not be reconciled: {why}");
+                production::log("scheduled update could not be reconciled", &why);
                 true
             }
         }
@@ -5453,7 +5475,7 @@ impl Server {
         let heard = match tail.heard() {
             Ok(heard) => heard,
             Err(why) => {
-                eprintln!("pw dev server: the other hosts' commits were not read: {why}");
+                production::log("the other hosts' commits were not read", &why);
                 return false;
             }
         };
@@ -7427,7 +7449,7 @@ impl Server {
     /// would agree until one of them changed.
     fn domain(&self, session: &str) -> IdentityDomain {
         IdentityDomain::document("StorePage(47)", session_partition(session), BUILD)
-            .keyed("own-renderer-spike-key")
+            .keyed(production::instances_key())
     }
 
     /// **The identity domain a session's document of `page` is rendered in**
@@ -7438,7 +7460,7 @@ impl Server {
             return self.domain(session);
         }
         IdentityDomain::document(page, session_partition(session), BUILD)
-            .keyed("own-renderer-spike-key")
+            .keyed(production::instances_key())
     }
 
     /// The menu fragment's OWN identity domain — public, and the same for
@@ -7456,7 +7478,7 @@ impl Server {
             Partition::Public,
             BUILD,
         )
-        .keyed("own-renderer-spike-key")
+        .keyed(production::instances_key())
     }
 
     /// The fragment's render environment.
@@ -8390,7 +8412,7 @@ impl Server {
         // from the signals just set.
         let env = self.with_browser_rows(with_signals(env, plan), plan, template)?;
         let env = env.in_domain(
-            IdentityDomain::document(path, partition, BUILD).keyed("own-renderer-spike-key"),
+            IdentityDomain::document(path, partition, BUILD).keyed(production::instances_key()),
         );
         let body = pw_render::render(template, &env, &self.templates)
             .map_err(|e| format!("`{path}` does not render: {e:?}"))?;
@@ -8566,7 +8588,13 @@ impl Server {
     /// **The page a path names by its route**, and the parameters the path
     /// gives it (ADR-0162): among the pages this build planned with one.
     /// One route is one page's (PW0341), so the first is the only one.
+    ///
+    /// A route the host answers itself is no page's: a page at `/{slug}` is
+    /// not at `/metrics` (ADR-0396).
     fn routed(&self, path: &str, query: &str) -> Option<Result<(String, Params), String>> {
+        if production::is_the_hosts(path) {
+            return None;
+        }
         // ADR-0309: malformed path text is a bad request before matching,
         // so a failed decode cannot masquerade as a missing page.
         if path
@@ -8580,6 +8608,10 @@ impl Server {
         self.plans.iter().find_map(|(page, plan)| {
             let route = plan["route"].as_str()?;
             let mut params = route_params(route_path(route), path)?;
+            // A page at `/{slug}` is not at `/app.css`, where the build has one.
+            if !params.is_empty() && self.sends_a_file_at(path) {
+                return None;
+            }
             // And the names its query part gives (ADR-0309), as the address
             // says them.
             Some(match query_params(route, query) {
@@ -8592,6 +8624,24 @@ impl Server {
                 None => Err(format!("`{path}`'s query is no text its route can read")),
             })
         })
+    }
+
+    /// Whether the build has a file for a browser at `path`, a development one
+    /// as it is now.
+    fn sends_a_file_at(&self, path: &str) -> bool {
+        let name = path.trim_start_matches('/');
+        let is_there = || type_of(name.as_ref()).is_some() && self.dist.join(name).is_file();
+        self.delivery.sent.contains(path) || (!self.production && !name.contains('/') && is_there())
+    }
+
+    /// Whether a page of the program's is at `path`, whatever its parameters
+    /// hold: a path that is no text is no page's.
+    fn has_a_page_at(&self, path: &str) -> bool {
+        let routes = self.plans.values().filter_map(|p| p["route"].as_str());
+        !production::is_the_hosts(path)
+            && routes
+                .into_iter()
+                .any(|route| route_params(route_path(route), path).is_some())
     }
 
     /// **Whether a page this build serves states its canonical address**
@@ -8885,7 +8935,9 @@ impl Server {
             .showing(&page, session, &params, &bindings)
             .map_err(|e| format!("`{}`'s values: {e}", template.name))?;
         shown.cart_version = cart_version;
-        let mut env = self.document_env(&page, session, &params, &bindings);
+        let mut env = self
+            .document_env(&page, session, &params, &bindings)
+            .map_err(|e| format!("`{}`'s values: {e}", template.name))?;
         for (part, outcome) in settled {
             env = env.settle(PartId(*part), outcome.clone());
         }
@@ -9209,7 +9261,8 @@ impl Server {
     /// document cannot be kept current, and is told to read itself again,
     /// which answers why. Never a panic: one failed query is one page that
     /// cannot be shown, not a server that stops for everyone.
-    fn unshowable(&self, doc: &Doc, _why: &str) {
+    fn unshowable(&self, doc: &Doc, why: &str) {
+        production::log("an open page cannot be kept current", why);
         trace(TraceEvent::DocumentRecovery);
         let mut queue = self.pending.lock().expect("pending");
         if self.shown.lock().expect("shown").remove(doc).is_some()
@@ -9423,7 +9476,7 @@ impl Server {
         session: &str,
         params: &Params,
         bindings: &BTreeMap<String, Val>,
-    ) -> Env {
+    ) -> Result<Env, String> {
         let plan = self.plan_of(page);
         // The store a document of the store's page shows (ADR-0162): its
         // `id`, or the benchmark's.
@@ -9433,14 +9486,16 @@ impl Server {
         // menu inside the chain and locking it again inside `menu_fragment`
         // deadlocked a non-reentrant mutex against itself — presenting as a
         // request that simply never returned.
-        let menu = (page == self.store_page()).then(|| {
+        let menu = if page == self.store_page() {
             let rows = self
                 .rendered_value(plan, "menu", &bindings["menu"])
-                .unwrap_or_else(|e| panic!("the menu's rows: {e}"));
+                .map_err(|e| format!("the menu's rows: {e}"))?;
             // The rows the fragment shows, which the open pages do
             // (ADR-0178).
-            self.menu_fragment(store, &rows)
-        });
+            Some(self.menu_fragment(store, &rows))
+        } else {
+            None
+        };
         // **Its parameters, as its address gave them** (ADR-0231): each one
         // text, as a page that binds no query is rendered with them
         // (ADR-0130). Until 2026-10-05 none was here, and a title, an
@@ -9465,7 +9520,7 @@ impl Server {
         for (name, value) in bindings {
             let rendered = self
                 .rendered_value(plan, name, value)
-                .unwrap_or_else(|e| panic!("`{name}`: {e}"));
+                .map_err(|e| format!("`{name}`: {e}"))?;
             env = env.set(name, rendered);
         }
         if let Some((fragment, rows)) = menu {
@@ -9490,7 +9545,7 @@ impl Server {
             // its arm is not shown (the integrator's, 2026-10-13).
             if let Some(value) = self
                 .read_part(bindings, part)
-                .unwrap_or_else(|e| panic!("part `{path}`: {e}"))
+                .map_err(|e| format!("part `{path}`: {e}"))?
             {
                 env = env.set(path, val_to_value(&value));
             }
@@ -9498,15 +9553,16 @@ impl Server {
         // What it computes from its signals, at their first values (ADR-0227).
         let env = self
             .with_computed_signals(env, plan, self.template_of(page))
-            .unwrap_or_else(|e| panic!("`{page}`'s computed values: {e}"));
+            .map_err(|e| format!("`{page}`'s computed values: {e}"))?;
         // Its signals, at their first values (ADR-0140), and what each row of
         // a list the browser renders computes from them (ADR-0424).
-        self.with_browser_rows(with_signals(env, plan), plan, self.template_of(page))
-            .unwrap_or_else(|e| panic!("`{page}`'s rows' computed values: {e}"))
-            // A page, not a materialization: its domain is the route identity
-            // and its partition. The generation is carried whatever the
-            // partition is — the two are orthogonal.
-            .in_domain(self.domain_of(page, session))
+        let env = self
+            .with_browser_rows(with_signals(env, plan), plan, self.template_of(page))
+            .map_err(|e| format!("`{page}`'s rows' computed values: {e}"))?;
+        // A page, not a materialization: its domain is the route identity
+        // and its partition. The generation is carried whatever the
+        // partition is — the two are orthogonal.
+        Ok(env.in_domain(self.domain_of(page, session)))
     }
 
     /// **The lists a document of `page` keeps current itself** (ADR-0145):
@@ -9572,7 +9628,7 @@ impl Server {
         // Each block that renders a query's value, as it renders now
         // (ADR-0146), and what it was rendered from, where one is told part
         // by part (ADR-0320).
-        let env = self.document_env(page, session, params, bindings);
+        let env = self.document_env(page, session, params, bindings)?;
         let template = self.template_of(page);
         for block in plan["blocks"].as_array().into_iter().flatten() {
             let id = block.as_u64().unwrap_or_default() as u32;
@@ -9664,7 +9720,7 @@ impl Server {
                 },
             });
         }
-        let env = self.document_env(page, session, params, bindings);
+        let env = self.document_env(page, session, params, bindings)?;
         for (list, items) in &now.lists {
             // A list at the top of the page only: a block it is in is
             // patched as a block is, below.
@@ -9724,7 +9780,8 @@ impl Server {
         let before = was
             .bindings
             .as_ref()
-            .map(|b| self.document_env(page, session, params, b));
+            .map(|b| self.document_env(page, session, params, b))
+            .transpose()?;
         for (id, html) in &now.blocks {
             if was.blocks.get(id) == Some(html) {
                 continue;
@@ -9885,6 +9942,12 @@ impl Settling {
                 let answer = principals.with_reader(session, &reader, || {
                     server.fetch_answer(session, &run.stream, &run.args)
                 });
+                if let Err(why) = &answer {
+                    // The page shows the arm it has for this, which has no words
+                    // of why.
+                    let resource = run.stream["resource"].as_str().unwrap_or_default();
+                    production::log(&format!("`{resource}` was not answered"), why);
+                }
                 let _ = tx.send((run.part, answer));
             });
         }
@@ -10932,16 +10995,43 @@ fn main() {
     let dist = std::env::args()
         .nth(1)
         .unwrap_or_else(|| "dist".to_string());
-    let port: u16 = std::env::var("PORT")
-        .ok()
-        .and_then(|p| p.parse().ok())
-        .unwrap_or(3143);
+    let port: u16 = match std::env::var("PORT") {
+        Err(std::env::VarError::NotPresent) => 3143,
+        // Not 0 either, any port that is free: no proxy knows which.
+        said => said
+            .ok()
+            .and_then(|p| p.parse().ok().filter(|port| *port > 0))
+            .unwrap_or_else(|| {
+                eprintln!("pw dev server: PORT is no port, a number from 1 to 65535");
+                std::process::exit(1);
+            }),
+    };
 
     // What `pw build` wrote (ADR-0123): the second argument, or `build/`
     // beside the documents, where `run.sh` writes it.
     let build = std::env::args()
         .nth(2)
         .unwrap_or_else(|| format!("{dist}/build"));
+    // **What this deployment is**, held to all a production one needs before
+    // anything is opened (ADR-0396), and its addresses keyed with its own key
+    // before anything is named.
+    let deployment = identity::Deployment::from_env(port).unwrap_or_else(|e| {
+        eprintln!("pw dev server: {e}");
+        std::process::exit(1);
+    });
+    if !deployment.development {
+        let places = (std::path::Path::new(&dist), std::path::Path::new(&build));
+        let mut refused = production::not_text(std::env::vars_os());
+        refused.extend(production::refused(
+            &deployment,
+            places,
+            &production::environment,
+        ));
+        production::refuse(&refused);
+    }
+    if let Some(keys) = &deployment.session_keys {
+        production::keyed_by(keys);
+    }
     // The feed's data in PostgreSQL, where the deployment names a database
     // (ADR-0246); in memory otherwise. Its URL is the environment's, never
     // the repository's. `PW_FEED_TRANSACTIONS=connection` leaves a command's
@@ -11049,7 +11139,10 @@ fn main() {
     };
     let server =
         match Server::from_build_served(dist.into(), build.into(), feed, store, tables_layer) {
-            Ok(s) => Arc::new(s),
+            Ok(mut s) => {
+                s.production = !deployment.development;
+                Arc::new(s)
+            }
             Err(e) => {
                 eprintln!(
                     "pw dev server: {e}\nrun spikes/own-renderer/run.sh, which runs `pw build`"
@@ -11543,9 +11636,9 @@ fn next_request(conn: &Conn, reader: &mut BufReader<TcpStream>, idle: std::time:
 /// a failed read and an admission superseded past its bound answer the same
 /// body, and only the host's log tells them apart. The kind names no session,
 /// reader or source error (`identity::AuthorityError`).
-fn refused_admission(server: &Server, why: &dyn std::fmt::Display) {
-    let line = format!("pw dev server: session admission refused: {why}");
-    eprintln!("{line}");
+fn refused_admission(server: &Server, why: &identity::AuthorityError) {
+    let line = format!("session admission refused: {why}");
+    production::say(&line);
     #[cfg(test)]
     server.refusals.lock().expect("refusals").push(line);
     #[cfg(not(test))]
@@ -11728,14 +11821,7 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
         // there is no one to answer.
         Head::Gone => return,
         Head::Refused(code, why) => {
-            respond(
-                &mut stream,
-                code,
-                "text/plain; charset=utf-8",
-                "",
-                false,
-                why.as_bytes(),
-            );
+            respond_no_one(&mut stream, code, why.as_bytes());
             return;
         }
     };
@@ -11752,17 +11838,21 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
     let length = match framed_length(&headers) {
         Ok(length) => length,
         Err((code, why)) => {
-            respond(
-                &mut stream,
-                code,
-                "text/plain; charset=utf-8",
-                "",
-                false,
-                why.as_bytes(),
-            );
+            respond_no_one(&mut stream, code, why.as_bytes());
             return;
         }
     };
+    // What a production deployment does not serve it answers for no session
+    // (ADR-0396), and says that it serves to whoever watches it.
+    let route = path.split('?').next().unwrap_or("/");
+    if server.production && !production::serves(server, method, route) {
+        respond_no_one(&mut stream, 404, b"not found");
+        return;
+    }
+    if (method, route) == ("GET", production::HEALTH) {
+        respond_no_one(&mut stream, 200, b"serving");
+        return;
+    }
     let cookies = server.identity.cookies();
     let (session, fresh) = session_of(&headers, cookies);
     // A page names its session where it is new, and where another key than
@@ -11786,7 +11876,6 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
     // here too. Every request is admitted, the runtime's own files too: the
     // requests a page sends at once are each answered (ADR-0389, amended
     // 2026-11-02, which removed PR #63's exemption of those three files).
-    let route = path.split('?').next().unwrap_or("/");
     let upload_request = server.uploads.claims(method, route);
     let request_reader = if !upload_request
         && ((method == "POST" && path.starts_with("/command/")) || route == "/stream")
@@ -11877,7 +11966,7 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
 
     // NEXT 6c: the provider's webhook, held to its signature. It comes from
     // the provider, not this origin, and carries no session.
-    if method == "POST" && route == "/payments/webhook" {
+    if method == "POST" && route == production::WEBHOOK {
         let (code, said) = match server.payments.get() {
             Some(p) => p.heard(
                 payments::header_value(&headers, "stripe-signature"),
@@ -12044,7 +12133,8 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
                     server.kept_answer(&session, *document, id, &args, interaction.as_deref())
                 }).transpose() {
                     Ok(kept) => kept.flatten(),
-                    Err(_) => {
+                    Err(why) => {
+                        production::log(&format!("whether `{id}` committed is not known"), &why);
                         respond_json(&mut stream, 503, &session, fresh,
                             r#"{"outcome":"unknown","error":"The command outcome could not be confirmed."}"#);
                         return;
@@ -12148,7 +12238,8 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
                 match answer {
                     // A malformed request: nothing ran.
                     Err(e) => {
-                        let why = serde_json::Value::String(e);
+                        let why = server.told(format!("`{id}` could not be run"), &e);
+                        let why = serde_json::Value::String(why);
                         respond_json(
                             &mut stream,
                             400,
@@ -12494,7 +12585,9 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
                     };
                     respond_json(&mut stream, 200, &session, fresh, &body.to_string());
                 }
-                Err(_) => {
+                Err(why) => {
+                    // Which, the request says: its text is not written here.
+                    production::log("a query was not read again", &why);
                     trace(TraceEvent::KeyedReadFailed);
                     respond_json(&mut stream, 400, &session, fresh, "{}");
                 }
@@ -12967,7 +13060,7 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
         // show that a second reader reads rather than regenerates, and no
         // more: the storage key never appears, because the browser has no
         // business knowing how an entry is stored.
-        ("GET", "/menu-entry") => {
+        ("GET", "/menu-entry") if routed.is_none() => {
             let identity = menu_identity(STORE_ID);
             let entry = ResourceEntryId::derive(&identity, &IDENTITY);
             let version = server.menu_version(STORE_ID);
@@ -13136,7 +13229,7 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
         }
         // A page whose values are its signals and its streams (ADR-0130,
         // ADR-0148).
-        ("GET", route) if route.starts_with("/page/") => {
+        ("GET", route) if route.starts_with("/page/") && routed.is_none() => {
             let path = route.trim_start_matches("/page/");
             // TRACK SEAM (argument-invariants): a parameter its type refuses
             // is a request refused, 400 and why, as a routed page's is
@@ -13230,7 +13323,9 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
             });
             respond_json(&mut stream, 200, &session, fresh, &body.to_string());
         }
-        ("GET", "/menu") => {
+        // The development server's own, here and at `/menu-entry` and
+        // `/page/`: a program's page at the address is the program's (ADR-0396).
+        ("GET", "/menu") if routed.is_none() => {
             // Store 47's menu, read through the layer (track `store-pg`).
             let ids: Vec<String> = match server.menu_ids(STORE_ID) {
                 Ok(ids) => ids.iter().map(|k| format!("\"{k}\"")).collect(),
@@ -13811,7 +13906,9 @@ fn serve_bound(
                         503,
                         "text/plain; charset=utf-8",
                         &format!("{PRIVATE}{}pw-mark: {mark}\r\n", cookie.unwrap_or_default()),
-                        format!("`{}` cannot be shown: {why}", template.name).as_bytes(),
+                        server
+                            .told(format!("`{}` cannot be shown", template.name), &why)
+                            .as_bytes(),
                     );
                 }
             }
@@ -13965,14 +14062,14 @@ fn moved(
         .filter_map(|s| s.strip_prefix('{').and_then(|s| s.strip_suffix('}')))
         .collect();
     let fault = |stream: &mut Conn, why: String| {
-        eprintln!("pw-dev-server: `{page}` cannot be moved: {why}");
+        let told = server.told(format!("`{page}` cannot be moved"), &why);
         respond(
             stream,
             500,
             "text/plain; charset=utf-8",
             session,
             fresh,
-            format!("`{page}` cannot be moved: {why}").as_bytes(),
+            told.as_bytes(),
         );
     };
     let [hole] = holes.as_slice() else {
@@ -14055,6 +14152,7 @@ fn serve_page(
                 session_changed(stream, session, fresh);
                 return;
             }
+            let why = server.told(format!("`{path}` cannot be shown"), &why);
             respond(
                 stream,
                 404,
@@ -14313,6 +14411,29 @@ fn delivery_says(dist: &std::path::Path, key: &str) -> bool {
         .is_some_and(|delivery| delivery[key] == serde_json::Value::Bool(true))
 }
 
+/// **The type of a file of the build that a browser is sent**, by its name:
+/// none for what is not a browser's (`contracts.json`, a representation the
+/// packaging wrote beside its file), or whose type is not known here.
+fn type_of(path: &std::path::Path) -> Option<&'static str> {
+    Some(match path.extension()?.to_str()? {
+        "mjs" | "js" => "text/javascript; charset=utf-8",
+        "wasm" => "application/wasm",
+        "css" => "text/css; charset=utf-8",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "avif" => "image/avif",
+        "gif" => "image/gif",
+        "ico" => "image/x-icon",
+        "woff2" => "font/woff2",
+        "woff" => "font/woff",
+        "txt" => "text/plain; charset=utf-8",
+        "webmanifest" => "application/manifest+json",
+        _ => return None,
+    })
+}
+
 fn serve_file(server: &Server, stream: &mut Conn, path: &str, request_headers: &str) {
     // The request's query names the delivery it asks at, if any (ADR-0399);
     // the file is the route's.
@@ -14324,31 +14445,22 @@ fn serve_file(server: &Server, stream: &mut Conn, path: &str, request_headers: &
         return;
     }
     let path = server.dist.join(name);
-    let mime = match path.extension().and_then(|e| e.to_str()) {
-        Some("html") => "text/html; charset=utf-8",
-        Some("mjs") | Some("js") => "text/javascript; charset=utf-8",
-        Some("json") => "application/json; charset=utf-8",
-        Some("wasm") => "application/wasm",
-        Some("css") => "text/css; charset=utf-8",
-        // No build ships an image: TodoMVC's checkbox, the one that did, is
-        // drawn by its stylesheet since 2026-11-06 (ADR-0367's amendment).
-        _ => "application/octet-stream",
-    };
     let Ok(bytes) = std::fs::read(&path) else {
         respond_build(stream, 404, "text/plain", b"not found");
         return;
     };
-    let compressible = matches!(
-        path.extension().and_then(|e| e.to_str()),
-        Some("mjs" | "js" | "wasm" | "css" | "svg")
-    );
-    // Only these build artifacts are provably session-independent. An HTML
+    // Only what a browser is sent is provably session-independent. An HTML
     // response (including a generated page) retains its old CSP behavior,
     // without adding a public cache policy or conditional 304.
-    if !compressible {
+    let Some(mime) = type_of(&path) else {
+        let mime = match path.extension().and_then(|e| e.to_str()) {
+            Some("html") => "text/html; charset=utf-8",
+            Some("json") => "application/json; charset=utf-8",
+            _ => "application/octet-stream",
+        };
         respond_build(stream, 200, mime, &bytes);
         return;
-    }
+    };
     // Kept a year at this build's delivery, asked again otherwise.
     let policy = server.delivery.cache_policy(query);
     respond_representation(stream, request_headers, mime, &path, bytes, policy);
@@ -15035,6 +15147,10 @@ struct Delivery {
     /// The files beside the documents a document may name, each by its
     /// address (`/todomvc-app.css`): only these are named at the version.
     files: std::collections::BTreeSet<String>,
+    /// **Every file of the build a browser is sent** ([`type_of`]), those
+    /// among them: its images and fonts too, and none of what the compiler
+    /// says to the host.
+    sent: std::collections::BTreeSet<String>,
     /// Whether this build has a runtime for a page that talks to no server
     /// (ADR-0413).
     device: bool,
@@ -15148,6 +15264,7 @@ impl Delivery {
         let mut digest = sha2::Sha256::new();
         digest.update(build.as_bytes());
         let mut files = std::collections::BTreeSet::new();
+        let mut sent = std::collections::BTreeSet::new();
         let inline = delivery_says(dist, "inline");
         let mut styles = BTreeMap::new();
         for path in paths {
@@ -15167,6 +15284,9 @@ impl Delivery {
             );
             if named {
                 files.insert(format!("/{name}"));
+            }
+            if type_of(&path).is_some() {
+                sent.insert(format!("/{name}"));
             }
             if inline && name.ends_with(".css") {
                 let sent = std::fs::metadata(path.with_extension("css.br"));
@@ -15206,6 +15326,7 @@ impl Delivery {
             styles,
             version: Some(version),
             files,
+            sent,
         }
     }
 
@@ -15619,6 +15740,12 @@ fn runs_nothing(mime: &str) -> String {
     }
 }
 
+/// **A line of text for no session**, kept by no cache: what is answered
+/// before a request is anyone's.
+fn respond_no_one(stream: &mut Conn, code: u16, line: &[u8]) {
+    respond(stream, code, "text/plain; charset=utf-8", "", false, line);
+}
+
 /// **A file of the build** (ADR-0184): the runtime, the renderer, a
 /// handler's module. The same for every reader, and holding nothing of
 /// one, so any cache may keep it. It names no session: until 2026-10-04 a
@@ -15626,7 +15753,10 @@ fn runs_nothing(mime: &str) -> String {
 /// that kept that file would have given the session to everyone it served
 /// the file to, who would then all share one cart.
 fn respond_build(stream: &mut Conn, code: u16, mime: &str, body: &[u8]) {
-    write_response(stream, code, mime, &runs_nothing(mime), body);
+    // One that is not there may be in the next build: no cache keeps that.
+    let kept = if code == 200 { "" } else { PRIVATE };
+    let headers = format!("{kept}{}", runs_nothing(mime));
+    write_response(stream, code, mime, &headers, body);
 }
 
 /// **Every answer's type is its type** (`csp`): `nosniff`, so a browser
@@ -19239,7 +19369,10 @@ public query Store(",
         let mut priced_as_text = cortado.clone();
         priced_as_text["price"] = serde_json::json!("425");
         for (args, why) in [
-            (vec![cortado.clone()], "takes 2 argument(s); 1 were sent"),
+            (
+                vec![cortado.clone()],
+                "`add-to-cart` takes 2 argument(s); 1 were sent",
+            ),
             (
                 vec![serde_json::json!("cortado"), serde_json::json!(2)],
                 "expected an object",
@@ -20092,6 +20225,8 @@ public query Store(",
     mod keep_alive;
     // ADR-0409: a page no reader decides is one document.
     mod prerender;
+    // ADR-0396: what a production deployment refuses, and what it serves.
+    mod production_host;
     // ADR-0389, amended 2026-11-02: overlapping admissions of one session.
     mod session_overlap;
     // The longer-holds ADR: a subscription held until something happens.

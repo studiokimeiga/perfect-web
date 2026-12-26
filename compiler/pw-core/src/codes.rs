@@ -27,6 +27,7 @@
 //! PW66xx   check-is-build: executable program support
 //! PW68xx   the device-store track's: a value the reader's device keeps
 //! PW69xx   the data-path track's: a program's declared tables, served and owned
+//! PW70xx   a production host's (ADR-0396): the paths it answers itself
 //! ```
 //!
 //! A parallel track registers its codes in its own block, with its own
@@ -146,6 +147,9 @@ pub enum Owner {
     /// a predicate's body, `requires` on a query, a reference within one
     /// owner's rows, and a table that says whose its rows are (PW6920).
     DataPath,
+    /// A production host's codes, PW70xx (ADR-0396): the paths the platform's
+    /// host answers itself.
+    Deploy,
 }
 
 impl fmt::Display for Code {
@@ -1091,6 +1095,15 @@ codes! {
     // holds a command to its handler.
     REQUIRED_QUERY_BOUND_BY_A_PAGE = "PW6926" / required_query_bound_by_a_page / 1, DataPath,
         "a query that `requires` a predicate is read by a page's binding alone, `query Q(..)`, where the host asks its reader: no query, command, function, predicate or materialization calls it, binds it or names it, which would run its body unasked";
+    // --- a production host (PW70xx; ADR-0396) ------------------------------
+    //
+    // The host answers its own routes before a program's: its runtime's
+    // subscription and reads, its build's modules, its commands, its health,
+    // the relying party's sign-in, and a development server's test controls.
+    // A production host serves the program's routes and the platform's own,
+    // and nothing else.
+    ROUTE_RESERVED = "PW7001" / route_reserved / 1, Deploy,
+        "a page's route and an upload's paths are the program's own: none is one the platform's host answers itself";
 }
 
 /// Codes that were registered, are no longer emitted, and whose numbers must
@@ -1188,6 +1201,7 @@ impl Owner {
             Owner::CheckIsBuild => "PW66",
             Owner::DeviceStore => "PW68",
             Owner::DataPath => "PW69",
+            Owner::Deploy => "PW70",
             Owner::Syntax | Owner::Resolution => "PW00",
             Owner::Placement | Owner::Privacy | Owner::Markup => "PW50",
             Owner::Types => "PW06",
@@ -1259,6 +1273,7 @@ mod tests {
                 (Owner::CheckIsBuild, "PW66"),
                 (Owner::DeviceStore, "PW68"),
                 (Owner::DataPath, "PW69"),
+                (Owner::Deploy, "PW70"),
             ] {
                 assert!(
                     !c.id.starts_with(block) || c.owner == owner,

@@ -49,10 +49,10 @@ MUTANTS = [
         "cargo",
         SERVER,
         # Re-anchored by ADR-0320, whose block is told part by part.
-        "        let env = self.document_env(page, session, params, bindings);\n"
+        "        let env = self.document_env(page, session, params, bindings)?;\n"
         "        let template = self.template_of(page);\n"
         "        for block in plan[\"blocks\"].as_array().into_iter().flatten() {\n",
-        "        let env = self.document_env(page, session, &Params::new(), bindings);\n"
+        "        let env = self.document_env(page, session, &Params::new(), bindings)?;\n"
         "        let template = self.template_of(page);\n"
         "        for block in plan[\"blocks\"].as_array().into_iter().flatten() {\n",
     ),
@@ -60,9 +60,9 @@ MUTANTS = [
         "a row a change renders is rendered without the page's parameters",
         "cargo",
         SERVER,
-        "        let env = self.document_env(page, session, params, bindings);\n"
+        "        let env = self.document_env(page, session, params, bindings)?;\n"
         "        for (list, items) in &now.lists {\n",
-        "        let env = self.document_env(page, session, &Params::new(), bindings);\n"
+        "        let env = self.document_env(page, session, &Params::new(), bindings)?;\n"
         "        for (list, items) in &now.lists {\n",
     ),
     (

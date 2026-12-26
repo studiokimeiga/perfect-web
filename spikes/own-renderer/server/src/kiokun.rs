@@ -57,10 +57,18 @@ pub(crate) struct Search {
     alias: OnceLock<Result<search::Aliases, String>>,
 }
 
-/// Where the index's cache goes: the workspace's `target/`, gone with
+/// Where the index's cache goes: `KIOKUN_CACHE`, which a production
+/// deployment says (ADR-0396), or else the workspace's `target/`, gone with
 /// `cargo clean` (the integrator's ruling of 2026-10-10, B5).
 fn search_cache() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../target/kiokun-search")
+    search_cache_at(crate::production::environment("KIOKUN_CACHE"))
+}
+
+pub(crate) fn search_cache_at(said: Option<String>) -> PathBuf {
+    said.map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../target/kiokun-search"),
+        PathBuf::from,
+    )
 }
 
 impl Search {

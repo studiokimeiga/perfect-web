@@ -3534,6 +3534,25 @@ loaded again. Text not yet sent, an open dialog, focus and every signal stay.
   typed is answered in the document. A keyed read no answer came for is asked
   again.
 
+**2026-12-25 — a production host.**
+
+[ADR-0396](DECISIONS/ADR-0396-a-production-host.md):
+`PW_DEPLOYMENT=production` is refused at start, before it opens anything and with
+every reason at once, where it would lose what readers write, reach its database
+across a network in the clear, or serve a development build. It serves its
+program's routes, its build's files and the platform's own routes, and nothing of
+the development server's: a page at `/{slug}` is not at `/metrics`.
+- What failed is logged, and the words of why are not: they may be a reader's.
+- It names what it sends with a key made from the one that signs its sessions.
+- `PW_IDENTITY=none` is a deployment with no sign-in, and no session its database
+  still keeps is anyone's. It takes no uploads.
+- A development server is refused at a public origin, whoever may sign in: that
+  is what a forgotten `PW_DEPLOYMENT` would have started.
+- PW7001 refuses a page or an upload at a route the server answers itself.
+- It will run on one small server with PostgreSQL on it and Cloudflare in front,
+  first at a preview address. Nothing is rented or moved without the owner's
+  word.
+
 [ADR-0448](DECISIONS/ADR-0448-what-the-browser-drew-is-the-servers-after.md):
 What a press shows before it is answered keeps what is typed in it. A block or a
 row drawn again is read beside what the page has, not replaced, and a row that a

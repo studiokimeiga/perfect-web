@@ -396,7 +396,7 @@ fn on_postgres_the_timeline_loads_more() {
 #[test]
 fn on_postgres_a_command_refused_at_its_commit_leaves_nothing() {
     let Some(url) = database() else { return };
-    let s = served(&url, "refused");
+    let mut s = served(&url, "refused");
     audit_the_outbox(&s.db);
     s.db.sql()
         .batch_execute(
@@ -431,6 +431,21 @@ fn on_postgres_a_command_refused_at_its_commit_leaves_nothing() {
     assert!(
         answer.contains("\"outcome\":\"unknown\"") && !answer.contains("\"committed\":false"),
         "commit errors are conservatively unknown without a confirming receipt: {answer}"
+    );
+    // Which command, and in production not why: its log says that (ADR-0396).
+    assert!(answer.contains("could not be run: "), "{answer}");
+    s.served.server.production = true;
+    let again = posted(
+        &s,
+        "/command/feed.app.post",
+        "a",
+        "i-told",
+        "[\"Refused at commit\"]",
+    );
+    s.served.server.production = false;
+    assert!(
+        again.ends_with("\"error\":\"`feed.app.post` could not be run\"}"),
+        "{again}"
     );
     // Why, as the host has it: the database's refusal, at the commit.
     let why = s

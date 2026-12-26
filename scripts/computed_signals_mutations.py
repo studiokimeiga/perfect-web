@@ -127,7 +127,7 @@ MUTANTS = [
         SERVER,
         "        let env = self\n"
         "            .with_computed_signals(env, plan, self.template_of(page))\n"
-        '            .unwrap_or_else(|e| panic!("`{page}`\'s computed values: {e}"));\n',
+        '            .map_err(|e| format!("`{page}`\'s computed values: {e}"))?;\n',
         "",
     ),
     (
