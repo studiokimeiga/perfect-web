@@ -288,18 +288,15 @@ test("a page shown again from the back-forward cache listens again", async ({ pa
   // ended its subscription, and shown again never asked again.
   await ready(page, "/cart");
   let failing = true;
-  let ended;
-  const stopped = new Promise((r) => (ended = r));
-  await page.route("**/stream?*", (route) => {
-    if (!failing) return route.continue();
-    ended();
-    return route.abort();
-  });
+  await page.route("**/stream?*", (route) => (failing ? route.abort() : route.continue()));
+  const stopped = page.waitForEvent("requestfailed", (r) => r.url().includes("/stream?"));
   // Hidden: the browser ends its connections, and it stops asking.
   await page.evaluate(() =>
     dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })),
   );
   await stopped;
+  // It has heard so itself: shown again before, it asks again of itself.
+  await page.evaluate(() => new Promise((r) => setTimeout(r, 100)));
   failing = false;
   // Shown again, and told what changes while it is.
   await page.evaluate(() =>
