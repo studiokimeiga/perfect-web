@@ -108,7 +108,8 @@ MUTANTS = [
      "            guest: principals.transition_previous(session, component_id),\n",
      "            guest: None,\n"),
     ("a cancel on PostgreSQL asks the host's memory whose it is", MAIN,
-     "            true => staging.payers().transpose()?,\n", "            true => None,\n"),
+     "            true => staging.payers().transpose()?,\n",
+     "            true => staging.payers().transpose()?.filter(|_| false),\n"),
     # 4. in memory
     ("memory: a guest's payments stay theirs", MEMORY,
      '            "UPDATE payments SET user_id = ?2 WHERE user_id = ?1",\n',
