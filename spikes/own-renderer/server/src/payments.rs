@@ -1352,7 +1352,8 @@ pub(crate) struct Awaiting {
 pub(crate) struct Settled {
     pub(crate) intent: String,
     pub(crate) order: String,
-    /// Who began it, on whose behalf it is settled.
+    /// Who began it, as the provider was told. The host keeps whose it is
+    /// now, and settles it on their behalf (ADR-0453).
     pub(crate) owner: String,
     pub(crate) amount: i64,
     pub(crate) status: String,

@@ -63,17 +63,9 @@ layer of their own (L7). Two things stood in the way.
 
 ## Limits
 
-- **A payment a guest began does not follow them to their account.** It is
-  settled as the one who began it. A guest who begins one, signs in, and then
-  pays has paid for an order that is their account's by then (where the program
-  moves it there), and that order is not told so: the payment's command finds no
-  such order of the guest's. What the command answers is its own word, so the
-  provider does not send the outcome again. `tests/owned_payer.rs` holds this as
-  it is. Nor does **a command they scheduled** (ADR-0334): the clock runs it as
-  the guest, by the same reading of the host, which no test here holds. To end
-  both, what a guest set going must become their account's in the sign-in
-  command's own transaction: G13 in `docs/NEXT.md`, before the store is moved to
-  tables.
+- ~~A payment a guest began, and a command they scheduled, do not follow them to
+  their account.~~ They do since ADR-0453: they become the account's in the
+  transaction that signs the guest in.
 - **On more than one host, a handle may be an earlier one.** An account is
   answered as this host last saw it signed in to, over what a session opened at
   another host holds. A name was so before this.

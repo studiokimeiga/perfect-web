@@ -1553,7 +1553,7 @@ impl Principals {
 
     /// **A session the platform opens on a reader's behalf** (NEXT 6c, step
     /// seven), named [`ON_BEHALF`] and then `name`, its principal issued by
-    /// the `invoker`: a payment settled as the reader who began it, or a run
+    /// the `invoker`: a payment settled as the reader whose it is, or a run
     /// as the user whose command scheduled it (the scheduled-commands
     /// track), its `current_user()` theirs. Never a browser's: no cookie is
     /// let name it, and it is closed when the guard goes, whatever the

@@ -95,9 +95,8 @@ in order:
      generic adapters' fault hooks, or a ruling; **G11**, no square root or
      trigonometry for the store's reach (seed reach rows instead);
      **G12**, search over the bounded catalogue (a ruling against
-     ADR-0440's bounded reads); **G13**, a payment a guest began, and a command
-     they scheduled, follow them to their account (ADR-0451's first limit), in
-     the sign-in command's transaction. Before the store's port.
+     ADR-0440's bounded reads); ~~**G13**, a payment a guest began, and a command
+     they scheduled, follow them to their account~~, done 2026-12-26 (ADR-0453).
 
    Then an L7 modeling ADR (its rulings: how much of the hand-written store
    can go, a cascade's authority and depth, sequence order against commit

@@ -38,7 +38,11 @@ not moved, because the program holds neither:
    payment's receipt is of the payment and what became of it, and no longer of
    the user it was settled as. Paid as a guest and heard again after the
    sign-in, it was another request under one name, refused for as long as the
-   provider sent it.
+   provider sent it. **One that kept nothing is run again.** The host shared a
+   settlement's outcome in memory as it does a press's (ADR-0121), its failure
+   too: a payment that met one conflict in the database was answered as failed,
+   each time the provider said it again, until the host was started again. A
+   settlement is held once by its receipt alone, as a run is.
 5. **Of two runs that would be one, the later scheduled stays.** A guest and
    their account may each have the same command pending with the same arguments.
    To schedule one again replaces it (ADR-0334), and this is no different.
@@ -63,5 +67,16 @@ not moved, because the program holds neither:
   `invoked_by Identity`.
 - The hand-written feed and store keep their runs and payments as they did.
   They go with L7.
+- A file a guest chose and has not sent is its session's (ADR-0440), and stays so.
+- What a command begins at the provider and does not commit is the provider's word
+  alone, and stays the one's who began it.
 - A payment's row is kept for as long as its database: the payment's name at the
   provider, and its owner's id.
+
+## Acceptance
+
+- `tests/guests_work.rs`: ten witnesses, nine of them on memory and on PostgreSQL,
+  one on PostgreSQL alone, where commands run beside each other.
+- `scripts/guests_work_mutations.py`: 26 planted faults, each killed. It refuses to
+  run without a database.
+- `just e14-guests-work` makes `docs/evidence/E14/guests-work.txt`.
