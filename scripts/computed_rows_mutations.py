@@ -149,15 +149,9 @@ MUTANTS = [
         "a speculated row's value is not computed",
         "cargo",
         SPECULATION,
-        "                computed.push((rest.to_string(), functions.len() - 1));\n",
-        "",
-    ),
-    (
-        "a speculated row's value from a field of its item is built",
-        "cargo",
-        SPECULATION,
-        "                if read != binding {\n",
-        "                if false && read != binding {\n",
+        # Re-anchored by ADR-0449, whose rows are given one way.
+        "                lower::pure_expr_of(cx, unit, decl, e, (name, read), &of, &export, span)\n",
+        "                let _ = (name, read, of, e, &export, &span);\n                continue;\n",
     ),
     (
         "a part computed from a speculated value is not computed again",

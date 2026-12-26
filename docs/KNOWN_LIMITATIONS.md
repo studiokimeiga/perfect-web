@@ -442,9 +442,9 @@ refused by name:
     inside a block a signal decides;
   - one in an arm from the names it binds, or in a view that contains
     itself;
-  - an attribute from a speculated value, or a speculated row's value from
-    a field of its item (a block's subject from one is the module's since
-    ADR-0235);
+  - an attribute from a speculated value (a block's subject from one is the
+    module's since ADR-0235, and a row's value from a field of its item
+    since ADR-0449);
   - a hole in an attribute's text.
 
   A directive other than `on:` (`style:width={w}`) does not build either
@@ -1116,12 +1116,19 @@ awaited in order. What remains:
   (ADR-0448): the post goes once it is answered, and the server's comes when the
   page hears again. A store's cart does not.
 - **A member read is computed for a page in two places only** (ADR-0169):
-  text at the top of a page, from a query's value (ADR-0125), and a row of a
-  loop over a query's list, from its item. Anywhere else it is a build
-  refusal:
-  - an attribute, or what a block decides by, at the top of a page;
-  - a loop over a field of a row's item, or over a stream's answer;
+  at the top of a page, from a query's value (ADR-0125), and in a row of a
+  loop over a list of a query's value, from its item. Anywhere else it is a
+  build refusal:
+  - a row of a stream's answer, of a list that a member computes, or of one
+    that an arm binds;
   - a signal's member, which the browser reads by field.
+- **A view given a member of a row shows it only where the row reads it too**
+  (found 2026-12-25): `<Say s={r.shout} />` builds, and nothing computes
+  `r.shout`, so by the page's plan its first render fails. A row that also
+  reads `{r.shout}` has it. A handler that alone reads one is the same.
+- **A list whose items are no records is not one a press can add to**
+  (ADR-0122): `{#each post.tags as t (t)}` is drawn, and a press that adds a
+  tag before it is answered fails, since a row is made of its item's fields.
 - **`display` writes US dollars as en-US does** (ADR-0169). Other locales
   and currencies have no `display`.
 - **A press is sent only once its handler's code has arrived** (ADR-0268).
@@ -1133,10 +1140,9 @@ awaited in order. What remains:
   browser's bound, which this runtime does not see.
 - **A speculation reaches the top of a page** (ADR-0122, ADR-0172): its
   text, and each attribute, block and loop there that reads the speculated
-  value, which the browser renders again. A speculated read inside another
-  block, or a list inside a row, is a build refusal. A region renders from
-  the speculated value, the page's signals and its own names; one that
-  reads anything else is refused.
+  value, which the browser renders again, with all that is in it. A region
+  renders from the speculated value, the page's signals and its own names;
+  one that reads anything else is refused.
 - **A browser sends a record field by field** (ADR-0172), each field named
   as the host finds it: a record with a field whose name would come back as
   another, `opensMinute`, is refused. A variant is not sent.
