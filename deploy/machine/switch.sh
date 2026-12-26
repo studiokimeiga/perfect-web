@@ -32,12 +32,13 @@ serves() {
   mv -T "$1" "$CURRENT" || return 1
   systemctl reset-failed pleris 2> /dev/null || true
   systemctl restart pleris || return 1
-  local until=$((SECONDS + 120))
+  local until=$((SECONDS + 120)) ended
+  ended="$(systemctl show pleris -P NRestarts)"
   while [ "$SECONDS" -lt "$until" ]; do
     # The one asked is the one started: the last had ended before it.
     curl -sf --max-time 2 -o /dev/null http://127.0.0.1:8080/_pw/health && return 0
     # One that ended is not waited for, though it is started again.
-    [ "$(systemctl show pleris -P NRestarts)" = 0 ] || return 1
+    [ "$(systemctl show pleris -P NRestarts)" = "$ended" ] || return 1
     systemctl is-failed -q pleris && return 1
     sleep 0.5
   done

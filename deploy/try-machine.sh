@@ -71,14 +71,17 @@ ok "without ${THEIRS[*]:-anything of theirs}"
 step "a machine set up"
 mkdir release && tar -xzf "$NOTES" -C release
 sudo release/machine/setup.sh "$DOMAIN" --database PW_TABLES_DATABASE_URL
+# GitHub's machine asks for them by a list of mirrors: each of them Ubuntu's.
+MIRRORS=/etc/apt/apt-mirrors.txt
+if [ -f "$MIRRORS" ] && grep -oE 'https?://[^/[:space:]]+' "$MIRRORS" | grep -vE '[/.]ubuntu\.com$'; then
+  fail "a mirror is not Ubuntu's"
+fi
 for package in nginx postgresql-18; do
-  apt-cache policy "$package" | grep -A1 -F '***' | grep -Eq 'ubuntu\.com/ubuntu/? [a-z]+(-updates|-security)?/main ' \
+  apt-cache policy "$package" | grep -A1 -F '***' \
+    | grep -Eq "(ubuntu\.com/ubuntu/?|mirror\+file:$MIRRORS) [a-z]+(-updates|-security)?/main " \
     || fail "$package is not from Ubuntu's main archive: $(apt-cache policy "$package")"
   ok "$package: $(dpkg-query -W -f '${Version}' "$package"), of Ubuntu's main archive"
 done
-SAID="$(sudo systemd-analyze verify --man=no /etc/systemd/system/pleris.service \
-  /etc/systemd/system/pleris-backup.service /etc/systemd/system/pleris-backup.timer 2>&1 | grep -i pleris || true)"
-[ -z "$SAID" ] || fail "its service says what this systemd does not know: $SAID"
 is "connections its proxy takes" 8192 "$(sudo nginx -T 2> /dev/null | sed -nE 's/^\s*worker_connections ([0-9]+);/\1/p')"
 is "files its proxy may open" 32768 \
   "$(sudo sed -nE 's/^Max open files +([0-9]+) .*/\1/p' "/proc/$(pgrep -o -f 'nginx: worker')/limits")"
@@ -103,6 +106,11 @@ step "a first release"
 FIRST="$(cat release/commit)"
 sudo pleris-switch "$NOTES"
 is "its page" 200 "$(status /)"
+# Once there is a host for it to name: one that is not there is a fault too.
+SAID="$(sudo systemd-analyze verify --man=no /etc/systemd/system/pleris.service \
+  /etc/systemd/system/pleris-backup.service /etc/systemd/system/pleris-backup.timer 2>&1 | grep -i pleris || true)"
+[ -z "$SAID" ] || fail "its service says what this systemd does not know: $SAID"
+ok "each word of its service is one that this systemd knows"
 HEAD="$(ask / -D - -o /dev/null)"
 grep -qi '^strict-transport-security: max-age=31536000' <<< "$HEAD" || fail "no HSTS: $HEAD"
 grep -qi '^content-encoding' <<< "$HEAD" && fail "a reader's page is packed: $HEAD"
@@ -158,12 +166,13 @@ step "a page's stream, as it is said"
 # It is told of a note while it is open, not once it has ended.
 DOC="$(ask / -b jar -c jar | sed -n 's/.*{"cursor":\([0-9]*\).*/\1/p')"
 (ask "/stream?doc=$DOC&since=0&mode=stream&hold=long" -b jar -N > stream.txt || true) &
+STREAM=$!
 sleep 2
 is "a note left" 202 "$(leave second)"
 for _ in $(seq 20); do grep -q second stream.txt && break; sleep 0.5; done
 grep -q second stream.txt || fail "it was not told while it was open: $(head -c 400 stream.txt)"
 ok "told of it while it was open"
-kill %1 2> /dev/null || true
+kill "$STREAM" 2> /dev/null || true
 wait
 
 step "a new release"
@@ -288,7 +297,9 @@ WORD="$(basename "$ENTRY" .json.deflate)"
 is "the page of $WORD" 200 "$(status "/word/$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$WORD")")"
 is "a search" 200 "$(status '/search?q=hito')"
 PEAK=$(($(systemctl show pleris -P MemoryPeak) / 1048576))
-ok "$PEAK MiB at most, of the $HIGH it may take before it is slowed"
-[ "$PEAK" -lt "$HIGH" ] || fail "it takes all it may"
+# With what the system keeps of the files it reads, which it gives up when it
+# must: so not a bound, but whether it was ended for it is.
+ok "$PEAK MiB at most, with the files it read, of the $HIGH it may take before it is slowed"
+is "times it was ended" 0 "$(systemctl show pleris -P NRestarts)"
 
 printf '\ntry-machine.sh: OK\n'

@@ -29,7 +29,8 @@ STUBS = {
         case "$1" in
           restart) cat "$TRIED/opt/current/kind" > "$TRIED/runs" ;;
           stop) echo none > "$TRIED/runs" ;;
-          show) [ "$(cat "$TRIED/runs")" = ends ] && echo 1 || echo 0 ;;
+          show) [ "$(cat "$TRIED/runs")" != ends ] || echo again >> "$TRIED/ended"
+                cat "$TRIED/ended" 2> /dev/null | wc -l ;;
           is-failed) exit 1 ;;
           is-active) [ "$(cat "$TRIED/runs")" != none ] ;;
         esac""",
