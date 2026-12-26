@@ -2543,11 +2543,11 @@ function rowNodes(part, token) {
 /**
  * **Where focus goes when a row that has it goes** (ADR-0172): to the same
  * control in the row after it, else in the row before it, else to what
- * labels the region the list is in (WCAG 2.4.3). From a field, or a row drawn
- * anew or a press's (`isAgain`), it goes to that label: what is typed next is
- * for no other row (ADR-0448).
+ * labels the region the list is in (WCAG 2.4.3). From a field, or a row that a
+ * press added (`isAdded`), it goes to that label: what is typed next is for no
+ * other row (ADR-0448).
  */
-function passFocus(nodes, part, isAgain) {
+function passFocus(nodes, part, isAdded) {
   const active = document.activeElement;
   if (!active || !nodes.some((n) => n === active || n.contains?.(active))) return;
   const owner = active.closest("[data-pw]")?.dataset.pw;
@@ -2568,7 +2568,7 @@ function passFocus(nodes, part, isAgain) {
   while (before && !isOpen(before)) before = before.previousSibling;
   const labelled = nodes[0]?.parentElement?.closest("[aria-labelledby]");
   const label = labelled && document.getElementById(labelled.getAttribute("aria-labelledby"));
-  const target = (!isAgain && !active.matches(FIELDS) && ((after && control(after)) || (before && control(before)))) || label;
+  const target = (!isAdded && !active.matches(FIELDS) && ((after && control(after)) || (before && control(before)))) || label;
   target?.focus();
 }
 
@@ -2668,8 +2668,7 @@ function showList(region, values, steps, passing = true) {
   const wanted = new Map(keyed(steps.at(-1).value));
   const byOf = (key) => shownBy(steps, (value) => keyed(value).some(([k]) => k === key));
   const isWanted = (row) => wanted.has(row.key) && (row.own || isTheSame(row, wanted.get(row.key), byOf(row.key)));
-  const isAgain = (row) => !row.own || wanted.has(row.key);
-  const passOn = (row) => passing && passFocus(row.detached, region.part, isAgain(row));
+  const passOn = (row) => passing && passFocus(row.detached, region.part, !row.own);
   // One a press added stays while a batch's patches are applied.
   dropRows(region, state, (row) => (!passing && !row.own) || isWanted(row), passOn);
   const rowAt = (key) => state.rows.find((r) => r.key === key) ?? { key, own: false };

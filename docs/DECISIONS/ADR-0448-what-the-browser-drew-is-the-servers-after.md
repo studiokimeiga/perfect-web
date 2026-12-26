@@ -148,7 +148,7 @@ They did not always:
   how many there are, as another tab adds one, as the press before is refused, or
   as the page's value changes under two rows of one press. What is typed as a
   press is refused or answered goes in no other row, in a list with a label and
-  in one without. A page told late shows no press that another tab undid, and
+  in one without, nor what is typed in a row as this tab or another takes it away. A page told late shows no press that another tab undid, and
   has the cart its rows are of where a keyed read changed them first.
   A spec whose page is read again without being meant to fails: it would show
   what it should, and not by this.

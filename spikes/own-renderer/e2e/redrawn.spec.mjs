@@ -635,6 +635,21 @@ for (const [what, control] of [["what is typed", ".note"], ["a key pressed on a 
   });
 }
 
+for (const [where, isHere] of [["this page", true], ["another tab", false]]) {
+  test(`what is typed in a row that ${where} takes away is for no other row`, async ({ page }) => {
+    await redrawn(page, 3);
+    const at = isHere ? page : await otherTab(page);
+    await row(page, 1).locator(".note").focus();
+    await page.keyboard.type("no su");
+    // Pressed with focus left where it is, as Safari leaves it.
+    await row(at, 1).locator(".gone").evaluate((button) => button.click());
+    await expect(page.locator("#lines > li")).toHaveCount(2);
+    await page.keyboard.type("gar");
+    await expect(page.locator("#cart")).toBeFocused();
+    for (const n of [0, 1]) await expect(row(page, n).locator(".note")).toHaveValue("");
+  });
+}
+
 test("what is typed in a row keyed by how many there are is for no other, as its press is answered", async ({ page }) => {
   await keyedByCount(page);
   await redrawn(page, 0);
