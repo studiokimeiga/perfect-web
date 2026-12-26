@@ -5479,6 +5479,9 @@ function pressedBefore(mine) {
  * its link says to keep. */
 const isHere = ({ destination, downloadRequest }) => destination.sameDocument || downloadRequest != null;
 
+/** Whether one goes back or forward to a place in this page. */
+const isBack = ({ destination, navigationType }) => destination.sameDocument && navigationType === "traverse";
+
 /** What ends the watch on the page this one is leaving for. */
 let watching = null;
 
@@ -5502,8 +5505,8 @@ function leaveFor(url, reload = false) {
 /** The load of `url` that `signal` is of, watched for its reader's stopping
  * it. A place in this page, or a file, followed meanwhile has a `navigate` of
  * its own, and stops nothing: Chromium's signal aborts, and the load goes on;
- * WebKit's does not, and the load is gone (measured, ADR-0445). One gone back
- * to is where its reader would be. */
+ * WebKit's does not, and the load is gone. One gone back to is the other way
+ * about: Chromium ends the load, and WebKit goes on (measured, ADR-0445). */
 function watch({ signal }, url, reload) {
   const its = watching;
   let since = null;
@@ -5513,12 +5516,12 @@ function watch({ signal }, url, reload) {
     goOn();
   };
   const others = (e) => {
+    if (since || isBack(e)) return;
     since = e;
-    if (!isHere(e)) return;
-    if (e.navigationType === "traverse") stays();
-    else if (!signal.aborted) setTimeout(leaveFor, 0, url, reload);
+    if (!signal.aborted) again(e);
   };
-  navigation.addEventListener("navigate", others, { once: true, signal: its.signal });
+  const again = (e) => isHere(e) && setTimeout(leaveFor, 0, url, reload);
+  navigation.addEventListener("navigate", others, { signal: its.signal });
   signal.addEventListener("abort", () => setTimeout(() => since || its.signal.aborted || stays()), { once: true });
 }
 
@@ -6798,18 +6801,29 @@ let owed = null;
 let asksForOwed = false;
 let loadsOwed = false;
 
+/** How long the load of the page `owed` may take before it is taken for none:
+ * two minutes, longer than a proxy waits for its host. */
+let owedFor;
+
 /** From here this page owes its reader the one at `url`, asked for by no load
  * yet. */
 function owe(url) {
   owed = url;
   loadsOwed = false;
+  owedFor = 120_000;
+}
+
+/** What the head of its answer says of the page `owed`: it was no page, and
+ * has come, or it is one, and is sure to. */
+function heard(response) {
+  if (isNothing(response) || isKept(response)) owed = null;
+  else if (isPage(response)) owedFor = Infinity;
 }
 
 /** Whether the browser may be loading another page: it began to less than a
- * minute ago, or two for the page `owed`, which is longer than a proxy waits
- * for its host. It tells no one where that ended in no page: a file to keep, a
- * call to make. */
-const isLeft = () => window.__pwUnloading && performance.now() - window.__pwUnloading < (loadsOwed ? 120_000 : 60_000);
+ * minute ago, or that is the page `owed`, which may take longer. It tells no
+ * one where that ended in no page: a file to keep, a call to make. */
+const isLeft = () => window.__pwUnloading && performance.now() - window.__pwUnloading < (loadsOwed ? owedFor : 60_000);
 
 /**
  * **A page that was to be left, and stays, is a page still** (ADR-0445): it
@@ -6890,9 +6904,8 @@ async function softNavigate(url, how, mine, chosen = false) {
       credentials: "same-origin",
       signal: going.signal,
     });
-    // Known by its head, and none of it read here. Where a handler went to
-    // one that is no page, that is what it went to.
-    if (!chosen && (isNothing(response) || isKept(response))) owed = null;
+    // Known by its head, and none of it read here.
+    if (!chosen) heard(response);
     if (isNothing(response)) return goOn();
     if (isKept(response)) return giveToBrowser(url, how, true);
     if (chosen && !isPage(response)) return giveToBrowser(url, how, false);

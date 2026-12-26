@@ -435,12 +435,12 @@ const asItIsLeft = (page, act, after = 300) =>
     [act, after],
   );
 
-/** From here the page's own time goes by thirty times as fast, its timers
- * aside: a minute in two seconds. */
+/** From here the page's own time goes by sixty times as fast, its timers
+ * aside: a minute in a second. */
 const sped = (page) =>
   page.evaluate(() => {
     const now = performance.now.bind(performance);
-    performance.now = () => now() * 30;
+    performance.now = () => now() * 60;
   });
 
 /** `/export` once the browser may have it, and how often it asked. */
@@ -483,7 +483,7 @@ test("a page gone back to while another is on its way is the one that is shown",
 });
 
 test("a place in the page gone back to while another is on its way gives this one back", async ({ page, front, browserName }) => {
-  test.skip(browserName === "firefox", "it has no Navigation API to say so");
+  test.skip(browserName !== "chromium", "the others go on loading that one, or do not say");
   slowly(front, OTHERS);
   const sent = await sentTo(page, "**");
   await store(page, front);
@@ -498,6 +498,19 @@ test("a place in the page gone back to while another is on its way gives this on
   await asItIsLeft(page, "#add", 900);
   await pressIn(page, "#export", 0);
   await expect.poll(() => sent.times).toBe(2);
+});
+
+test("an order is sent once, whoever goes back to a place in the page as its page comes", async ({ page, front, browserName }) => {
+  test.skip(browserName === "chromium", "it ends the load, and says so");
+  const { sent, open } = await orderedOverAndOver(page, front, () => OTHERS);
+  await page.evaluate(() => (location.hash = "main"));
+  await asItIsLeft(page, "back");
+  await page.evaluate(() => setTimeout(window.__press));
+  await page.waitForTimeout(1500);
+  expect(sent.times).toBe(1);
+  open();
+  await page.waitForTimeout(500);
+  expect(sent.times).toBe(1);
 });
 
 test("a page its reader came back to goes nowhere of itself", async ({ page, front }) => {
@@ -570,7 +583,7 @@ test("an order's page that is slow is waited for, and asked for once", async ({ 
   const { sent, open } = await orderedOverAndOver(page, front, () => OTHERS);
   await sped(page);
   await page.evaluate(() => setTimeout(window.__press));
-  // A minute and a half of its own.
+  // Three minutes of its own: it is sure to come, as this page read it.
   await page.waitForTimeout(3200);
   const whole = () => front.asked("/order").filter(({ isPage }) => isPage).length;
   expect(whole(), "its own load is not ended").toBe(1);

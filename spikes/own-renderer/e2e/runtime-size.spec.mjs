@@ -97,7 +97,7 @@ test("gate 7b: the interactive route's runtime is bounded as it is sent", async 
   // A bound, not a target. It exists so the number cannot quietly become a
   // megabyte; the figure itself is the evidence. The runtime as written, its
   // comments in it, as the development host sends it: 76 KiB since
-  // ADR-0445, which took it past ADR-0439's 72 (75,115 B).
+  // ADR-0445, which took it past ADR-0439's 72 (75,216 B).
   expect(bytes.sent.script + bytes.sent.wasm, "activation, as sent").toBeLessThan(76 * 1024);
   expect(bytes.script, "the runtime really was downloaded").toBeGreaterThan(0);
 

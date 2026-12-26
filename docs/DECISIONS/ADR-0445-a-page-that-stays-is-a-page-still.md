@@ -45,11 +45,14 @@ its reader does something in it.** That a load began says neither.
    layout as well.
    - Where the browser began to load something else since, which may be a page, the one
      owed waits a minute for that and is then loaded.
-   - **Its own load is never ended by the page that waits for it.** It has two minutes,
-     longer than a proxy waits for its host (nginx's default is one). If nothing came
-     then, it was no page, and this one goes on. That ends no load either.
-   - Where its answer says that it is nothing, or a file to keep, that is what the
+   - **Its own load is never ended by the page that waits for it.**
+   - Where the runtime read its answer and it is a page, it is sure to come, and is
+     waited for however long it takes.
+   - Where the answer says that it is nothing, or a file to keep, that is what the
      handler went to: it is given to the browser once, and the page goes on.
+   - Where only the browser will know, it has two minutes, longer than a proxy waits for
+     its host (nginx's default is one). If nothing came then, it is taken for no page,
+     and this one goes on. That ends no load either.
 6. **The later choice is the one shown.** A link followed in a page that another is to
    replace is taken, whatever that is. Where the browser may be loading another, less
    than a minute ago, it is the browser that is given the link, since only a load
@@ -64,14 +67,15 @@ its reader does something in it.** That a load began says neither.
    apart** (ADR-0280 amended). Of a page that is loading, Chromium's `navigate` event
    says the same of both: its signal aborts. But a place, or a link with `download`,
    has a `navigate` of its own, and there the load goes on. WebKit aborts no signal,
-   and has let the load go: it is asked for again.
+   and has let the load go: it is asked for again. Of a place gone back to it is the
+   other way about: Chromium ends the load, and its signal says so; WebKit goes on.
 10. **A command's deadline ends the wait for it, not only its request.** WebKit
     settles no request kept alive past a page it has begun to leave, aborted or not:
     the press never ended.
 11. **The interactive route's activation is bounded at 76 KiB** (ADR-0188's gate item
     7b, as ADR-0439 amended it). The development host sends the runtime as it is
-    written, its comments in it: 75,115 bytes with Brotli, of which this decision is
-    1,633. Minified and without its reports it went from 28,846 to 29,396 (`esbuild`,
+    written, its comments in it: 75,216 bytes with Brotli, of which this decision is
+    1,734. Minified and without its reports it went from 28,846 to 29,478 (`esbuild`,
     2026-12-26).
 
 ## Not chosen
@@ -89,7 +93,12 @@ its reader does something in it.** That a load began says neither.
 - **A page may be held for up to a minute** before it goes to an order's page: where
   its reader had the browser load something else as that page came, and it was no page.
   And for two, where what its press went to was no page and only the browser knows that:
-  one of another origin, or of a page with no layout.
+  one of another origin, one of a page with no layout, or one kept for its type alone.
+- **An order's page that only the browser knows, and that takes longer than two
+  minutes**, is let go of: a press before it comes is a second order.
+- **A load that its reader stops** holds the page where the browser does not say so:
+  Firefox, WebKit, and Chromium once a place in the page was followed since. Links are
+  followed in it, and it may be loaded again.
 - **Something else that the browser loads for longer than a minute** may be ended by the
   page owed, by one read again, or by a link followed since.
 - **What is shown in place after a press may be replaced**, a handler's page or a link's,
@@ -99,7 +108,7 @@ its reader does something in it.** That a load began says neither.
   two links to files, one after another, with no runtime at all: a browser has one load
   under way at a time (measured in the three, 2026-12-26).
 - **A place in the page gone back to while another is on its way** gives this one back in
-  Chromium and WebKit. Firefox has no Navigation API to say so.
+  Chromium, whose load that ends. In the others the page on its way comes.
 - **Back or forward, and then a file before that page came**, leaves this page at the
   other's address.
 - **A page loaded again to recover that ends in no page** is not loaded once more.
@@ -113,8 +122,8 @@ its reader does something in it.** That a load began says neither.
 
 ## Acceptance
 
-- **`e2e/page-stays.spec.mjs`**, 48 tests, one of them for Chromium alone, one for
-  WebKit, and one not for Firefox: a
+- **`e2e/page-stays.spec.mjs`**, 49 tests, two of them for Chromium alone, one for
+  WebKit, and one not for Chromium: a
   file, a page to keep by either word, and nothing, each leaving the page as it was;
   what the browser alone knows to be a file; a text, which is shown; links of the
   browser's own; another origin's file; one that is there but once, and one with no
@@ -124,7 +133,7 @@ its reader does something in it.** That a load began says neither.
   reader came back to, which does not; the later of two choices; a press that the
   page's leaving cut off; what the page is told on its way out, over both transports;
   and a page read again to recover, in place or whole.
-- **`scripts/page_stays_mutations.py`**, 42 mutants, each killed.
+- **`scripts/page_stays_mutations.py`**, 45 mutants, each killed.
 
 A host of the test's own answers for the links: Chromium and WebKit ask for a file to
 keep past `page.route`.

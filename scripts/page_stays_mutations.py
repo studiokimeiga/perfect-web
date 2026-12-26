@@ -81,8 +81,9 @@ MUTANTS = [
         "a press that went to no page goes there again",
         "chromium",
         RUNTIME,
-        "    if (!chosen && (isNothing(response) || isKept(response))) owed = null;\n",
-        "",
+        "  if (isNothing(response) || isKept(response)) owed = null;\n"
+        "  else if (",
+        "  if (",
     ),
     (
         "the page is held where the browser has what its link names",
@@ -173,8 +174,22 @@ MUTANTS = [
         "a page is let go while the one it owes is on its way",
         "chromium",
         RUNTIME,
-        "(loadsOwed ? 120_000 : 60_000);\n",
+        "(loadsOwed ? owedFor : 60_000);\n",
         "60_000;\n",
+    ),
+    (
+        "one that is sure to come is waited for as one that may not",
+        "chromium",
+        RUNTIME,
+        "  else if (isPage(response)) owedFor = Infinity;\n",
+        "",
+    ),
+    (
+        "one that may not come is waited for, for good",
+        "chromium",
+        RUNTIME,
+        "  owedFor = 120_000;\n",
+        "  owedFor = Infinity;\n",
     ),
     (
         "one that did not come is asked for again and again",
@@ -218,14 +233,14 @@ MUTANTS = [
         "a page is taken for one that is left, for good",
         "chromium",
         RUNTIME,
-        "performance.now() - window.__pwUnloading < (loadsOwed ? 120_000 : 60_000);\n",
+        "performance.now() - window.__pwUnloading < (loadsOwed ? owedFor : 60_000);\n",
         "performance.now() - window.__pwUnloading < Infinity;\n",
     ),
     (
         "a page is taken to have stayed as soon as it is to be left",
         "chromium",
         RUNTIME,
-        "performance.now() - window.__pwUnloading < (loadsOwed ? 120_000 : 60_000);\n",
+        "performance.now() - window.__pwUnloading < (loadsOwed ? owedFor : 60_000);\n",
         "performance.now() - window.__pwUnloading < 0;\n",
     ),
     (
@@ -283,16 +298,23 @@ MUTANTS = [
         "a load that a place in the page ended is not asked for again",
         "webkit",
         RUNTIME,
-        "    else if (!signal.aborted) setTimeout(leaveFor, 0, url, reload);\n",
+        "    if (!signal.aborted) again(e);\n",
         "",
     ),
     (
         "one gone back to is left again",
         "webkit",
         RUNTIME,
-        "    if (e.navigationType === \"traverse\") stays();\n"
-        "    else if (",
-        "    if (",
+        "    if (since || isBack(e)) return;\n",
+        "    if (since) return;\n",
+    ),
+    (
+        "one whose reader went back in it is let go as its order's page comes",
+        "webkit",
+        RUNTIME,
+        "    if (since || isBack(e)) return;\n",
+        "    if (isBack(e)) stays();\n"
+        "    if (since || isBack(e)) return;\n",
     ),
     (
         "one its reader came back to is left again",
