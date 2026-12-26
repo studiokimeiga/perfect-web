@@ -37,9 +37,10 @@ from `wip/deploy` (2026-11-02) what still held, and drops the rest.
    changes. The last three that served stay, and any of them is put back by its
    commit; one that never served is not kept.
 5. **Only Cloudflare is answered**, on port 443, and only for the program's own
-   name: it shows a certificate, and whoever has none is refused. Another name is
-   answered nothing, whether the connection opens with it or a request names it
-   after. Neither the host's port nor the database's is open to the network.
+   name: it shows a certificate, and whoever has none is refused. Another name never
+   reaches the program: a connection that opens with it is answered nothing, and a
+   request that names it after is answered 421, misdirected. Neither the host's port
+   nor the database's is open to the network.
 6. **The proxy keeps no log of what was asked.** The host logs each request by its
    route (ADR-0446), and nginx's own lines would hold the address. It logs the time
    and the status of what failed, and nothing else of it. It packs nothing either,
