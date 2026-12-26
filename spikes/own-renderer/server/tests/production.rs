@@ -806,6 +806,13 @@ fn an_operator_asks_a_host_for_a_command() {
         ok,
         "asked again, it is answered"
     );
+    let mut unread = Command::new(OPERATE);
+    unread.args(["--name", "n-1", "notes.app.strike", "\"wrong\""]);
+    unread.env("PW_OPERATOR_SOCKET", &socket);
+    let mut unread = unread.stdout(Stdio::piped()).spawn().expect("it runs");
+    drop(unread.stdout.take());
+    let ended = unread.wait().expect("its end");
+    assert_eq!(ended.code(), Some(0), "though no one reads its answer");
     let (status, answer, _) = strike("n-2", "\"wrong\"");
     assert_eq!(status, Some(1), "{answer}");
     assert!(answer.contains("there is no such note"), "{answer}");

@@ -446,13 +446,18 @@ fn an_open_page_is_told_of_what_an_operator_did() {
         asked.line("\n");
         format!("{:?}", patch_sets(&server, session))
     };
+    let bobs = told("bob");
     assert_eq!(
         asked.came_to("shop.move_along", along("ready"), "n-1"),
         committed
     );
     let alices = told("alice");
     assert!(alices.contains("ready"), "{alices}");
-    assert!(!told("bob").contains("ready"), "bob's page shows his own");
+    assert_eq!(
+        told("bob"),
+        bobs,
+        "bob's page shows his own, and is told nothing"
+    );
 
     *server.told_rendered.lock().asserted("a hook") = Some(Box::new(|_: &Server| {
         std::panic::resume_unwind(Box::new("a page that cannot be told"))

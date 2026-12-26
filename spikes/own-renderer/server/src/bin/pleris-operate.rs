@@ -83,12 +83,13 @@ fn answered(mut host: UnixStream, line: &str) -> Option<serde_json::Value> {
     serde_json::from_str(&said).ok()
 }
 
+/// How it ends says whether it committed, though no one reads what it writes.
 fn main() -> ExitCode {
     let asked = asking(std::env::args().skip(1)).and_then(|asking| Ok((line(&asking)?, asking)));
     let (line, asking) = match asked {
         Ok(asked) => asked,
         Err(why) => {
-            eprintln!("pleris-operate: {why}");
+            let _ = writeln!(std::io::stderr(), "pleris-operate: {why}");
             return ExitCode::from(2);
         }
     };
@@ -96,22 +97,26 @@ fn main() -> ExitCode {
     let host = match UnixStream::connect(&at) {
         Ok(host) => host,
         Err(e) => {
-            eprintln!("pleris-operate: no host answers at {at}: {e}");
+            let _ = writeln!(
+                std::io::stderr(),
+                "pleris-operate: no host answers at {at}: {e}"
+            );
             return ExitCode::from(2);
         }
     };
     let said = answered(host, &line).unwrap_or_default();
     if let Some(why) = said["why"].as_str() {
-        eprintln!("pleris-operate: {why}");
+        let _ = writeln!(std::io::stderr(), "pleris-operate: {why}");
     }
     if !said["answer"].is_null() {
-        println!("{}", said["answer"]);
+        let _ = writeln!(std::io::stdout(), "{}", said["answer"]);
     }
     match said["committed"].as_bool() {
         Some(true) => ExitCode::SUCCESS,
         Some(false) => ExitCode::from(1),
         None => {
-            eprintln!(
+            let _ = writeln!(
+                std::io::stderr(),
                 "pleris-operate: it may have committed. Ask again with --name {}: it commits once",
                 asking.name
             );

@@ -86,7 +86,7 @@ pleris-operate store.app.restock '"espresso"' 12
 ```
 
 It prints what the command answered, and ends with 0 where it committed. Where it
-says that the answer did not come, ask again as it says, with `--name`: it commits
+says that it may have committed, ask again as it says, with `--name`: it commits
 once. A command that the program does not have is answered with those it has.
 
 ## When something is wrong
