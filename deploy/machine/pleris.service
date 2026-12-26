@@ -4,9 +4,9 @@
 [Unit]
 Description=Pleris production host
 After=network.target postgresql.service
-# A host refused at its start says why, and is not started for ever.
-StartLimitIntervalSec=60
-StartLimitBurst=5
+# It is never given up: what it lacked may be back, and no one is there to
+# start it.
+StartLimitIntervalSec=0
 
 [Service]
 User=pleris
@@ -16,8 +16,11 @@ EnvironmentFile=/etc/pleris/settings.env
 # Root's alone: the service manager reads it, and hands the process its values.
 EnvironmentFile=/etc/pleris/secrets.env
 ExecStart=/opt/pleris/current/pleris-host /opt/pleris/current/site
+# After 2 seconds at first, and 15 where it goes on ending.
 Restart=on-failure
 RestartSec=2
+RestartSteps=4
+RestartMaxDelaySec=15
 # Told to stop, it finishes what it is answering, for 8 seconds (ADR-0446).
 KillSignal=SIGTERM
 TimeoutStopSec=20

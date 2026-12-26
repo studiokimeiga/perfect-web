@@ -6,7 +6,7 @@
 #
 #   --database NAME   the program keeps something: a database is made for it,
 #                     named to the host by NAME (PW_TABLES_DATABASE_URL), and
-#                     kept a copy of each night
+#                     kept a copy of each night. Said once: run again, it knows
 #
 # Ubuntu 26.04 LTS. Everything it installs is Ubuntu's own, from its main
 # archive, and updates itself: nginx, and PostgreSQL 18 where there is a
@@ -31,6 +31,13 @@ LABEL='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
 . /etc/os-release
 [ "$ID $VERSION_ID" = "ubuntu 26.04" ] || { echo "setup.sh: this is $ID $VERSION_ID, not Ubuntu 26.04" >&2; exit 1; }
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SETTINGS=/etc/pleris/settings.env
+SECRETS=/etc/pleris/secrets.env
+if [ -f "$SETTINGS" ]; then
+  while read -r name; do
+    DATABASES+=("$name")
+  done < <(sed -nE 's/^(PW_(TABLES|STORE|FEED)_DATABASE_URL)=.*/\1/p' "$SETTINGS")
+fi
 export DEBIAN_FRONTEND=noninteractive
 
 echo "== what it runs on"
@@ -48,17 +55,28 @@ install -d -m 0755 /opt/pleris /opt/pleris/releases /etc/pleris
 install -d -m 0700 /etc/pleris/tls
 
 echo "== what it is told"
-if [ ! -f /etc/pleris/settings.env ]; then
-  printf 'PW_ORIGIN=https://%s\nPW_IDENTITY=none\nPORT=8080\n' "$DOMAIN" > /etc/pleris/settings.env
+ORIGIN="PW_ORIGIN=https://$DOMAIN"
+MOVED=
+if [ ! -s "$SETTINGS" ]; then
+  # The port is the proxy's and `pleris-switch`'s too.
+  printf '%s\nPW_IDENTITY=none\nPORT=8080\n' "$ORIGIN" > "$SETTINGS"
+elif ! grep -qxF "$ORIGIN" "$SETTINGS"; then
+  # Another name than it had: each address it writes is of the new one.
+  { echo "$ORIGIN"; grep -v '^PW_ORIGIN=' "$SETTINGS" || true; } > "$SETTINGS.new"
+  mv "$SETTINGS.new" "$SETTINGS"
+  MOVED=yes
 fi
-if [ ! -f /etc/pleris/secrets.env ]; then
-  # The key that signs its sessions, made here and kept nowhere else.
-  (umask 077; printf 'PW_SESSION_KEYS=%s\n' "$(openssl rand 32 | basenc --base64url -w0 | tr -d =)" \
-    > /etc/pleris/secrets.env)
+if ! grep -Eqs '^PW_SESSION_KEYS=.' "$SECRETS"; then
+  # The key that signs its sessions, made here and kept nowhere else. Whole
+  # before it is one: a host refuses to start with none, or with half of one.
+  KEY="$(openssl rand 32 | basenc --base64url -w0 | tr -d =)"
+  [ "${#KEY}" = 43 ] || { echo "setup.sh: no key could be made" >&2; exit 1; }
+  (umask 077; { grep -vs '^PW_SESSION_KEYS=' "$SECRETS" || true; echo "PW_SESSION_KEYS=$KEY"; } > "$SECRETS.new")
+  mv "$SECRETS.new" "$SECRETS"
 fi
-chown root:root /etc/pleris/settings.env /etc/pleris/secrets.env
-chmod 0644 /etc/pleris/settings.env
-chmod 0600 /etc/pleris/secrets.env
+chown root:root "$SETTINGS" "$SECRETS"
+chmod 0644 "$SETTINGS"
+chmod 0600 "$SECRETS"
 
 if [ "${#DATABASES[@]}" -gt 0 ]; then
   echo "== its database"
@@ -69,8 +87,8 @@ if [ "${#DATABASES[@]}" -gt 0 ]; then
   [ "$(as_postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname = 'pleris'")" = 1 ] \
     || as_postgres createdb -O pleris pleris
   for name in "${DATABASES[@]}"; do
-    grep -q "^$name=" /etc/pleris/settings.env \
-      || echo "$name=postgresql://pleris@%2Fvar%2Frun%2Fpostgresql/pleris" >> /etc/pleris/settings.env
+    grep -q "^$name=" "$SETTINGS" \
+      || echo "$name=postgresql://pleris@%2Fvar%2Frun%2Fpostgresql/pleris" >> "$SETTINGS"
   done
   install -d -m 0700 -o postgres -g postgres /var/backups/pleris
   install -m 0755 "$HERE/backup.sh" /usr/local/sbin/pleris-backup
@@ -86,8 +104,19 @@ if [ ! -f /etc/pleris/tls/site.pem ]; then
     -keyout /etc/pleris/tls/site.key -out /etc/pleris/tls/site.pem 2> /dev/null
 fi
 [ -f /etc/pleris/tls/front.pem ] || cp /etc/pleris/tls/site.pem /etc/pleris/tls/front.pem
+openssl x509 -in /etc/pleris/tls/site.pem -noout -checkhost "$DOMAIN" | grep -q 'does match' \
+  || echo "setup.sh: /etc/pleris/tls/site.pem is not for $DOMAIN: Cloudflare refuses it" >&2
 rm -f /etc/nginx/sites-enabled/default
 sed "s/PLERIS_DOMAIN/$DOMAIN/" "$HERE/nginx.conf" > /etc/nginx/conf.d/pleris.conf
+# Past what the host takes, each of them here twice: it is the host that says
+# it is full, and keeps room for a press (ADR-0446). Ubuntu's 768 would be
+# full first, and refuse a press as it does a page.
+sed -i -E 's/^([[:space:]]*worker_connections)[[:space:]]+[0-9]+;/\1 8192;/' /etc/nginx/nginx.conf
+grep -Eq '^[[:space:]]*worker_connections 8192;' /etc/nginx/nginx.conf \
+  || { echo "setup.sh: /etc/nginx/nginx.conf names no worker_connections" >&2; exit 1; }
+install -d -m 0755 /etc/systemd/system/nginx.service.d
+printf '[Service]\nLimitNOFILE=32768\n' > /etc/systemd/system/nginx.service.d/pleris.conf
+systemctl daemon-reload
 nginx -t -q
 systemctl enable -q nginx
 systemctl restart nginx
@@ -95,12 +124,20 @@ systemctl restart nginx
 echo "== its service"
 install -m 0644 "$HERE/pleris.service" /etc/systemd/system/pleris.service
 install -m 0755 "$HERE/switch.sh" /usr/local/sbin/pleris-switch
+# What it was set up from: `pleris-switch` says when a release's is another.
+rm -rf /opt/pleris/machine
+cp -R "$HERE" /opt/pleris/machine
 systemctl daemon-reload
 systemctl enable -q pleris
 [ "${#DATABASES[@]}" = 0 ] || systemctl enable -q --now pleris-backup.timer
+[ -z "$MOVED" ] || systemctl try-restart pleris
 
 echo "== who may reach it: SSH, and HTTPS"
 ufw allow OpenSSH > /dev/null
+# And where its SSH is on another port, that one: its owner is on it.
+sshd -T 2> /dev/null | sed -n 's/^port //p' | while read -r port; do
+  ufw allow "$port/tcp" > /dev/null
+done || true
 ufw allow 443/tcp > /dev/null
 ufw --force enable > /dev/null
 echo "setup.sh: ready for $DOMAIN"

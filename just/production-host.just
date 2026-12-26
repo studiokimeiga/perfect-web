@@ -52,3 +52,21 @@ e14-host-stays-up:
        CARGO_INCREMENTAL=0 python3 scripts/host_stays_up_mutations.py; \
      } > docs/evidence/E14/host-stays-up.txt
     @grep -E "^test result|mutants killed|panicked at" docs/evidence/E14/host-stays-up.txt
+
+# A machine set up, and released to (ADR-0447), but for the machine itself, which
+# `.github/workflows/machine.yml` tries on one of GitHub's: its scripts, with
+# the machine's programs played; what the host does for it; and the mutation
+# controls.
+e14-host-packaging:
+    @mkdir -p docs/evidence/E14
+    @{ echo "ADR-0447 - a release put on a machine, and taken back"; echo; \
+       echo "produced by: just e14-host-packaging"; \
+       echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' ':(exclude)spikes/own-renderer/store-ir.json' || echo ' + uncommitted changes')"; \
+       echo "rust: $(rustc --version)"; echo; \
+       echo "== the machine's scripts (scripts/tests/test_machine_scripts.py)"; echo; \
+       python3 -m unittest -v scripts/tests/test_machine_scripts.py 2>&1 | grep -E ' \.\.\. |^Ran |^OK|^FAILED'; \
+       echo; echo "== what the host does for it, and the mutation controls (scripts/host_packaging_mutations.py)"; echo; \
+       CARGO_INCREMENTAL=0 python3 scripts/host_packaging_mutations.py; \
+     } > docs/evidence/E14/host-packaging.txt
+    @perl -pi -e 's{\Q$ENV{PWD}\E}{.}g' docs/evidence/E14/host-packaging.txt
+    @grep -E "^Ran |^OK|^FAILED|mutants killed|panicked at" docs/evidence/E14/host-packaging.txt

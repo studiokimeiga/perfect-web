@@ -60,9 +60,28 @@ as_another() {
   rm -rf other
 }
 
+step "a machine as Ubuntu ships it"
+# GitHub's comes with a PostgreSQL that is not Ubuntu's, and with an nginx.
+mapfile -t THEIRS < <(dpkg-query -W -f '${db:Status-Status} ${Package}\n' 'postgresql*' 'nginx*' 'libpq*' 2> /dev/null \
+  | sed -n 's/^installed //p')
+[ "${#THEIRS[@]}" = 0 ] || sudo DEBIAN_FRONTEND=noninteractive apt-get purge -y -q "${THEIRS[@]}" > /dev/null
+sudo sh -c 'rm -rf /etc/nginx /etc/postgresql /var/lib/postgresql; grep -rl postgresql.org /etc/apt/sources.list.d | xargs -r rm -f'
+ok "without ${THEIRS[*]:-anything of theirs}"
+
 step "a machine set up"
 mkdir release && tar -xzf "$NOTES" -C release
 sudo release/machine/setup.sh "$DOMAIN" --database PW_TABLES_DATABASE_URL
+for package in nginx postgresql-18; do
+  apt-cache policy "$package" | grep -A1 -F '***' | grep -Eq 'ubuntu\.com/ubuntu/? [a-z]+(-updates|-security)?/main ' \
+    || fail "$package is not from Ubuntu's main archive: $(apt-cache policy "$package")"
+  ok "$package: $(dpkg-query -W -f '${Version}' "$package"), of Ubuntu's main archive"
+done
+SAID="$(sudo systemd-analyze verify --man=no /etc/systemd/system/pleris.service \
+  /etc/systemd/system/pleris-backup.service /etc/systemd/system/pleris-backup.timer 2>&1 | grep -i pleris || true)"
+[ -z "$SAID" ] || fail "its service says what this systemd does not know: $SAID"
+is "connections its proxy takes" 8192 "$(sudo nginx -T 2> /dev/null | sed -nE 's/^\s*worker_connections ([0-9]+);/\1/p')"
+is "files its proxy may open" 32768 \
+  "$(sudo sed -nE 's/^Max open files +([0-9]+) .*/\1/p' "/proc/$(pgrep -o -f 'nginx: worker')/limits")"
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
   -subj /CN=front -keyout front.key -out front.pem 2> /dev/null
 sudo cp front.pem /etc/pleris/tls/front.pem
@@ -71,9 +90,13 @@ sudo systemctl restart nginx
 # Root's to list, as what is in its folder of keys is.
 kept() { sudo sh -c 'sha256sum /etc/pleris/*.env /etc/pleris/tls/*'; }
 KEPT="$(kept)"
-sudo release/machine/setup.sh "$DOMAIN" --database PW_TABLES_DATABASE_URL > /dev/null
+sudo release/machine/setup.sh "$DOMAIN" > /dev/null
 [ "$(kept)" = "$KEPT" ] || fail "set up again, its keys or its settings are others"
 ok "set up again, its keys and settings are as they were"
+sudo release/machine/setup.sh moved.example > /dev/null 2>&1
+is "its address, under another name" "PW_ORIGIN=https://moved.example" "$(grep '^PW_ORIGIN=' /etc/pleris/settings.env)"
+sudo release/machine/setup.sh "$DOMAIN" > /dev/null
+[ "$(kept)" = "$KEPT" ] || fail "under its own name again, its keys or its settings are others"
 is "who may read its secrets" "root 600" "$(sudo stat -c '%U %a' /etc/pleris/secrets.env)"
 
 step "a first release"
@@ -103,9 +126,32 @@ is "one that is not Cloudflare" 400 "$(cat anyone)"
 curl -sk --resolve "other.example:443:$ADDRESS" --cert front.pem --key front.key \
   https://other.example/ -o /dev/null && fail "another name was answered"
 ok "another name: no answer"
+curl -sk --resolve "$DOMAIN:443:$ADDRESS" -H 'Host: other.example' "https://$DOMAIN/" \
+  -o /dev/null -w '%{http_code}' > anyone || true
+is "another name, once it is let in by its own" 000 "$(cat anyone)"
+# Another machine, as far as its firewall can tell: what a machine asks of
+# itself, no firewall stops.
+sudo ip netns add other
+sudo ip link add to-other type veth peer name eth0 netns other
+sudo ip addr add 10.99.0.1/24 dev to-other
+sudo ip link set to-other up
+sudo ip -n other addr add 10.99.0.2/24 dev eth0
+sudo ip -n other link set eth0 up
+reached() { timeout 3 bash -c "exec 3<> /dev/tcp/$ADDRESS/$1" 2> /dev/null; }
+reached_from_afar() { sudo ip netns exec other timeout 3 bash -c "exec 3<> /dev/tcp/10.99.0.1/$1" 2> /dev/null; }
+python3 -m http.server 9999 --bind 0.0.0.0 > /dev/null 2>&1 &
+OPEN=$!
+for _ in $(seq 20); do reached 9999 && break; sleep 0.5; done
+reached 9999 || fail "nothing listens at the port that shows the firewall"
+reached_from_afar 443 || fail "port 443 is not reached from another machine"
+ok "port 443: open to other machines"
+reached_from_afar 9999 && fail "a port that a program opened is open to other machines"
+ok "a port that a program opened: closed to them"
+kill "$OPEN"
 for port in 80 8080 5432; do
-  curl -s --max-time 3 "http://$ADDRESS:$port/" -o /dev/null && fail "port $port answers"
-  ok "port $port: no answer"
+  reached "$port" && fail "port $port listens on the machine's own address"
+  reached_from_afar "$port" && fail "port $port is reached from another machine"
+  ok "port $port: no one listens there"
 done
 
 step "a page's stream, as it is said"
@@ -136,10 +182,32 @@ grep -q 'a production deployment is refused' said || fail "it does not say why"
 is "what runs" "/opt/pleris/releases/$NEXT" "$(readlink -f /opt/pleris/current)"
 is "the notes" "first second " "$(notes)"
 
+step "one that is stopped before it serves"
+MUTE=6666666666666666666666666666666666666666
+as_another "$NOTES" "$MUTE" 'printf "#!/bin/sh\nexec sleep 600\n" > pleris-host'
+sudo pleris-switch "$MUTE.tar.gz" 2> said &
+SWITCH=$!
+for _ in $(seq 40); do [ "$(readlink /opt/pleris/current)" = "/opt/pleris/releases/$MUTE" ] && break; sleep 0.25; done
+is "what is tried" "/opt/pleris/releases/$MUTE" "$(readlink /opt/pleris/current)"
+sudo kill -HUP "$(pgrep -o -f 'bash /usr/local/sbin/pleris-switch')"
+if wait "$SWITCH"; then fail "it was put in place"; fi
+sed 's/^/   /' said
+is "what runs" "/opt/pleris/releases/$NEXT" "$(readlink -f /opt/pleris/current)"
+is "its page" 200 "$(status /)"
+
 step "the way back"
 sudo pleris-switch "$FIRST"
 is "what runs" "/opt/pleris/releases/$FIRST" "$(readlink -f /opt/pleris/current)"
 is "the notes" "first second " "$(notes)"
+
+step "the last three that served"
+FOURTH=4444444444444444444444444444444444444444
+FIFTH=5555555555555555555555555555555555555555
+for commit in "$FOURTH" "$FIFTH"; do
+  as_another "$NOTES" "$commit" true
+  sudo pleris-switch "$commit.tar.gz"
+done
+is "those kept" "$(printf '%s\n' "$FIRST" "$FOURTH" "$FIFTH" | sort)" "$(ls -A /opt/pleris/releases | sort)"
 
 step "a host that ends by itself"
 sudo systemctl kill -s KILL pleris
@@ -153,11 +221,27 @@ is "a note left after it" 202 "$(leave third)"
 is "the notes" "first second third " "$(notes)"
 if sudo pleris-backup --restore "$COPY" 2> /dev/null; then fail "put back under a program that runs"; fi
 sudo systemctl stop pleris
+is "while it is stopped" 502 "$(status /note/canary-reader)"
+sudo grep -q ' 502, the host said' /var/log/nginx/pleris.log || fail "that it was is in no log"
+sudo sh -c "head -c 300 '$COPY'" > half.dump
+if sudo pleris-backup --restore half.dump 2> said; then fail "half a copy was put back"; fi
+grep -q 'nothing has changed' said || fail "it does not say what became of it: $(cat said)"
+ok "half a copy: refused"
+sudo -u postgres psql -q pleris -c 'SELECT pg_sleep(12)' > /dev/null &
+sleep 1
+if sudo pleris-backup --restore "$COPY" 2> said; then fail "put back under one who reads it"; fi
+grep -q 'nothing has changed' said || fail "it does not say what became of it: $(cat said)"
+ok "under one who reads it: refused"
+wait
 sudo pleris-backup --restore "$COPY"
 sudo systemctl start pleris
 for _ in $(seq 40); do [ "$(status /)" = 200 ] && break; sleep 0.5; done
 is "the notes" "first second " "$(notes)"
 is "a note left since" 202 "$(leave fourth)"
+sudo -u postgres sh -c 'cd /var/backups/pleris && for day in $(seq 10 29); do cp "$1" "pleris-202001${day}T032000Z.dump" && touch -d "2020-01-$day" "pleris-202001${day}T032000Z.dump"; done' - "$COPY"
+sudo systemctl start pleris-backup
+is "copies kept" 14 "$(sudo sh -c 'ls /var/backups/pleris/*.dump | wc -l')"
+sudo test -f "$COPY" || fail "the last good copy is not among them"
 systemctl is-enabled pleris nginx postgresql pleris-backup.timer | sort -u | tr '\n' ' ' > enabled
 is "what starts with the machine" "enabled " "$(cat enabled)"
 
@@ -168,6 +252,7 @@ grep -q 'GET /note/{id}: 200' log || fail "a request is not logged by its route"
 if sudo grep -rq canary-reader /var/log/nginx log; then fail "what a reader asked for is in a log"; fi
 KEY="$(sudo sed -n 's/^PW_SESSION_KEYS=//p' /etc/pleris/secrets.env)"
 if sudo grep -rqF -e "$KEY" log /var/log/nginx; then fail "its key is in a log"; fi
+if sudo test -s /var/log/nginx/access.log; then fail "nginx logs what it is asked: $(sudo head -3 /var/log/nginx/access.log)"; fi
 ok "each request by its route; no address and no key"
 
 step "what it may do"
@@ -178,11 +263,11 @@ tail -1 may
 step "kiokun.com's program, on what the smallest machine gives it"
 sudo install -d /srv/kiokun/app
 sudo cp -R "$ROOT/examples/kiokun/data/han-1char-3" /srv/kiokun/output_dictionary
-# The sample's rows, past what is kept in memory: the index is a file.
+# The sample's rows, to the size of kiokun.com's: 55 MB.
 sudo python3 - "$ROOT/examples/kiokun/data/search-sample.csv" /srv/kiokun/output_search_index.csv <<'PY'
 import sys
 head, rows = open(sys.argv[1], encoding="utf-8").read().split("\n", 1)
-rows *= 5 * (1 << 20) // len(rows.encode()) + 1
+rows *= 55 * (1 << 20) // len(rows.encode()) + 1
 open(sys.argv[2], "w", encoding="utf-8").write(head + "\n" + rows)
 PY
 for file in src/lib/japanese-labels.json src/lib/generated/search-aliases.json static/game_data/component_glosses.json; do
@@ -190,16 +275,20 @@ for file in src/lib/japanese-labels.json src/lib/generated/search-aliases.json s
 done
 printf 'KIOKUN_DATA=/srv/kiokun/output_dictionary\nKIOKUN_APP=/srv/kiokun/app\nKIOKUN_CACHE=/var/cache/pleris\n' \
   | sudo tee -a /etc/pleris/settings.env > /dev/null
-# 75 and 85 parts in a hundred of 2 GiB, as pleris.service gives it there.
-sudo systemctl set-property --runtime pleris MemoryHigh=1536M MemoryMax=1740M MemorySwapMax=0
+# 75 and 85 parts in a hundred of the 1.9 GiB that a machine of 2 can use, as
+# pleris.service gives it there, and one processor.
+HIGH=1459
+sudo systemctl set-property --runtime pleris "MemoryHigh=${HIGH}M" MemoryMax=1654M MemorySwapMax=0 CPUQuota=100%
 as_another "$KIOKUN" 3333333333333333333333333333333333333333 true
+SECONDS=0
 sudo pleris-switch 3333333333333333333333333333333333333333.tar.gz
+ok "it serves after $SECONDS seconds, its index made, of the 120 it is given"
 ENTRY="$(cd "$ROOT/examples/kiokun/data/han-1char-3" && find . -type f | sort | head -1)"
 WORD="$(basename "$ENTRY" .json.deflate)"
 is "the page of $WORD" 200 "$(status "/word/$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$WORD")")"
 is "a search" 200 "$(status '/search?q=hito')"
 PEAK=$(($(systemctl show pleris -P MemoryPeak) / 1048576))
-ok "$PEAK MiB at most, of the 1536 it may take before it is slowed"
-[ "$PEAK" -lt 1536 ] || fail "it takes all it may"
+ok "$PEAK MiB at most, of the $HIGH it may take before it is slowed"
+[ "$PEAK" -lt "$HIGH" ] || fail "it takes all it may"
 
 printf '\ntry-machine.sh: OK\n'

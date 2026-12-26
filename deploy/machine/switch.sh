@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# **A release put in place of the one that runs** (ADR-0447), and the one
-# before put back where it does not serve. On the machine, as root:
+# **A release put in place of the one that runs** (ADR-0447), and the last that
+# served put back where it does not serve, or where this is stopped before it
+# does. On the machine, as root:
 #
 #   pleris-switch RELEASE.tar.gz     the release in this file
 #   pleris-switch COMMIT             one that is still here: the way back
@@ -9,68 +10,114 @@
 set -euo pipefail
 
 HOME_OF=/opt/pleris
+RELEASES="$HOME_OF/releases"
+CURRENT="$HOME_OF/current"
+# The commits that served and are kept, the last to serve last.
+SERVED="$HOME_OF/served"
 GIVEN="${1:?usage: pleris-switch RELEASE.tar.gz | COMMIT}"
-[ "$(id -u)" = 0 ] || { echo "pleris-switch: it is run as root" >&2; exit 1; }
+say() { echo "pleris-switch: $*" >&2; }
+[ "$(id -u)" = 0 ] || { say "it is run as root"; exit 1; }
 # One at a time.
 exec 9> /run/pleris-switch.lock
-flock -n 9 || { echo "pleris-switch: another is under way" >&2; exit 1; }
-
-if [ -f "$GIVEN" ]; then
-  NEW="$(mktemp -d "$HOME_OF/releases/.new.XXXXXX")"
-  trap 'rm -rf "$NEW"' EXIT
-  tar -xzf "$GIVEN" -C "$NEW" --no-same-owner --no-same-permissions
-  COMMIT="$(cat "$NEW/commit")"
-  [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "pleris-switch: it names no commit" >&2; exit 1; }
-  chmod 0755 "$NEW"
-  if [ -d "$HOME_OF/releases/$COMMIT" ]; then
-    diff -r "$NEW" "$HOME_OF/releases/$COMMIT" > /dev/null \
-      || { echo "pleris-switch: another release of $COMMIT is here" >&2; exit 1; }
-  else
-    mv -T "$NEW" "$HOME_OF/releases/$COMMIT"
-  fi
-else
-  COMMIT="$GIVEN"
-  [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] && [ -d "$HOME_OF/releases/$COMMIT" ] \
-    || { echo "pleris-switch: no release $COMMIT is here" >&2; exit 1; }
+flock -n 9 || { say "another is under way"; exit 1; }
+if [ -e "$CURRENT" ] && [ ! -L "$CURRENT" ]; then
+  say "$CURRENT is no link: nothing here made it"
+  exit 1
 fi
 
-BEFORE="$(readlink "$HOME_OF/current" || true)"
-
-# The release at `$1` runs, and says that it serves, within a minute.
+# The release whose link is `$1`, in place: it runs, and says that it serves,
+# within two minutes. Each step says itself where it failed: `set -e` does not
+# hold in what an `if` asks.
 serves() {
-  ln -sfn "$1" "$HOME_OF/current.new"
-  mv -T "$HOME_OF/current.new" "$HOME_OF/current"
+  mv -T "$1" "$CURRENT" || return 1
   systemctl reset-failed pleris 2> /dev/null || true
   systemctl restart pleris || return 1
-  for _ in $(seq 120); do
+  local until=$((SECONDS + 120))
+  while [ "$SECONDS" -lt "$until" ]; do
     # The one asked is the one started: the last had ended before it.
     curl -sf --max-time 2 -o /dev/null http://127.0.0.1:8080/_pw/health && return 0
+    # One that ended is not waited for, though it is started again.
+    [ "$(systemctl show pleris -P NRestarts)" = 0 ] || return 1
     systemctl is-failed -q pleris && return 1
     sleep 0.5
   done
   return 1
 }
 
-SINCE="$(date '+%Y-%m-%d %H:%M:%S')"
-if serves "$HOME_OF/releases/$COMMIT"; then
-  # The three last are kept, and whatever runs.
-  # shellcheck disable=SC2012 # each name is a commit's
-  touch "$HOME_OF/releases/$COMMIT"
-  ls -1t "$HOME_OF/releases" | tail -n +4 | while read -r old; do
-    rm -rf "${HOME_OF:?}/releases/$old"
-  done
-  echo "pleris-switch: $COMMIT serves"
-  exit 0
-fi
-echo "pleris-switch: $COMMIT does not serve. It said:" >&2
-journalctl -u pleris --since "$SINCE" --no-pager -o cat | tail -20 >&2
-if [ -z "$BEFORE" ]; then
-  systemctl stop pleris
-  rm -f "$HOME_OF/current"
-  echo "pleris-switch: there is none before it" >&2
-elif serves "$BEFORE"; then
-  echo "pleris-switch: $(basename "$BEFORE") is back" >&2
+put_back() {
+  if [ -z "$BEFORE" ]; then
+    systemctl stop pleris
+    rm -f "$CURRENT"
+    say "there is none before it"
+  elif serves "$CURRENT.back"; then
+    say "$BEFORE is back"
+  else
+    say "$BEFORE, the last that served, does not serve either"
+  fi
+  # One that never served is no way back, and takes no place of one that is.
+  grep -qx "$COMMIT" "$SERVED" || rm -rf "${RELEASES:?}/$COMMIT"
+}
+
+NEW=
+SWITCHING=
+# However this ends, a machine is left with a release that served.
+finish() {
+  local code=$?
+  trap - EXIT
+  trap '' HUP INT TERM PIPE
+  set +e
+  [ -z "$SWITCHING" ] || put_back
+  rm -rf ${NEW:+"$NEW"} "$SERVED.new" "$CURRENT.new" "$CURRENT.back"
+  exit "$code"
+}
+trap finish EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 141' PIPE
+trap 'exit 143' TERM
+
+# What one that was cut off left: no other is under way.
+rm -rf "$RELEASES"/.new.*
+touch "$SERVED"
+
+if [ -f "$GIVEN" ]; then
+  NEW="$(mktemp -d "$RELEASES/.new.XXXXXX")"
+  tar -xzf "$GIVEN" -C "$NEW" --no-same-owner --no-same-permissions
+  COMMIT="$(cat "$NEW/commit")"
+  [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { say "it names no commit"; exit 1; }
+  chmod 0755 "$NEW"
+  if [ -d "$RELEASES/$COMMIT" ]; then
+    diff -r "$NEW" "$RELEASES/$COMMIT" > /dev/null \
+      || { say "another release of $COMMIT is here: \`pleris-switch $COMMIT\` is that one"; exit 1; }
+  else
+    mv -T "$NEW" "$RELEASES/$COMMIT"
+  fi
 else
-  echo "pleris-switch: $(basename "$BEFORE"), the one before, does not serve either" >&2
+  COMMIT="$GIVEN"
+  [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] && [ -d "$RELEASES/$COMMIT" ] \
+    || { say "no release $COMMIT is here"; exit 1; }
 fi
-exit 1
+
+# All that needs room on the disk is written before anything changes: from here
+# on, each step is a rename. Three are kept.
+BEFORE="$(tail -n 1 "$SERVED")"
+{ { grep -vx "$COMMIT" "$SERVED" || true; } | tail -n 2; echo "$COMMIT"; } > "$SERVED.new"
+ln -sfn "$RELEASES/$COMMIT" "$CURRENT.new"
+[ -z "$BEFORE" ] || ln -sfn "$RELEASES/$BEFORE" "$CURRENT.back"
+
+SINCE="$(date '+%Y-%m-%d %H:%M:%S')"
+SWITCHING=yes
+if ! serves "$CURRENT.new"; then
+  say "$COMMIT does not serve. It said:"
+  journalctl -u pleris --since "$SINCE" --no-pager -o cat | tail -20 >&2 || true
+  exit 1
+fi
+SWITCHING=
+mv "$SERVED.new" "$SERVED"
+for at in "$RELEASES"/*; do
+  grep -qx "$(basename "$at")" "$SERVED" || rm -rf "$at"
+done
+echo "pleris-switch: $COMMIT serves"
+if ! diff -r "$RELEASES/$COMMIT/machine" "$HOME_OF/machine" > /dev/null 2>&1; then
+  echo "pleris-switch: it sets a machine up otherwise than this one is: run its machine/setup.sh"
+fi

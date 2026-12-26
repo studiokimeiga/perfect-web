@@ -595,7 +595,8 @@ fn a_deployment_told_to_stop_finishes_what_it_is_answering() {
     let mut idle = deployed.asked(PAGE);
     read_to(&mut idle, "</html>");
     let mut page = deployed.asked(SUBSCRIPTION);
-    read_to(&mut page, "\r\n\r\n");
+    let head = read_to(&mut page, "\r\n\r\n");
+    assert!(head.contains("\r\nx-accel-buffering: no\r\n"), "{head}");
     let mut polled = deployed.asked(&SUBSCRIPTION.replace("&mode=stream", ""));
     let mut pressed = deployed.asked(HALF);
     let mut asks_late = deployed.asked("");
@@ -713,7 +714,15 @@ fn a_dictionary_is_ready_before_it_listens() {
     let (head, rows) = sample.split_once('\n').expect("its rows");
     let rows = rows.repeat(5 * (1 << 20) / rows.len() + 1);
     std::fs::write(at("output_search_index.csv"), format!("{head}\n{rows}")).expect("its rows");
+    // One that was ended as it made its own left this.
+    let cut_off = cache.join("kiokun-search-building-0123");
+    std::fs::create_dir(&cut_off).expect("a stage");
+    std::fs::write(cut_off.join("index.db"), "half").expect("half an index");
+    let older = cache.join("kiokun-search-v2-older");
+    std::fs::create_dir(&older).expect("another dictionary's");
     let _deployed = Deployed::start(&build, &said);
     let indexes = std::fs::read_dir(&cache).expect("its cache").count();
-    assert_eq!(indexes, 1, "made by the time it answers its first request");
+    assert!(!cut_off.exists(), "what was left half made is gone");
+    assert!(older.exists(), "what was whole is not");
+    assert_eq!(indexes, 2, "made by the time it answers its first request");
 }

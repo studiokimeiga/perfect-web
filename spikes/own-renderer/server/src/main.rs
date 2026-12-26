@@ -9416,7 +9416,7 @@ impl Server {
         }
         let head = format!(
             "HTTP/1.1 200 OK\r\ncontent-type: text/html; charset=utf-8\r\n{NOSNIFF}{PRIVATE}{cookie}\
-             {build}{delivery}{policy}connection: close\r\n\r\n"
+             {build}{delivery}{policy}{AS_IT_IS_SAID}connection: close\r\n\r\n"
         );
         let shell = page.strip_suffix(DOCUMENT_END).unwrap_or(page);
         if stream
@@ -13614,7 +13614,7 @@ fn stream_held(
     };
     let head = format!(
         "HTTP/1.1 200 OK\r\ncontent-type: application/x-ndjson\r\n\
-         {PRIVATE}{cookie}connection: close\r\n\r\n"
+         {PRIVATE}{cookie}{AS_IT_IS_SAID}connection: close\r\n\r\n"
     );
     if stream.write_all(head.as_bytes()).is_err() {
         return;
@@ -15885,6 +15885,12 @@ fn respond_build(stream: &mut Conn, code: u16, mime: &str, body: &[u8]) {
 /// origin's scripts (`'self'`): this is what makes that its JavaScript.
 const NOSNIFF: &str = "x-content-type-options: nosniff\r\n";
 
+/// **An answer that is said as it comes** (ADR-0447): a page's stream, and a
+/// document whose regions settle after it. The proxy in front takes any other
+/// answer whole, so that a slow reader holds the proxy and not this host; it
+/// passes on each part of this one as it is written, and keeps this line.
+const AS_IT_IS_SAID: &str = "x-accel-buffering: no\r\n";
+
 /// **An answer of a known length** (ADR-0401): its connection kept
 /// or closed after it as `stream` says.
 fn write_response(stream: &mut Conn, code: u16, mime: &str, headers: &str, body: &[u8]) {
@@ -16467,6 +16473,10 @@ public query Store(",
         assert!(
             !whole.contains("content-length"),
             "a streamed document's length is not known first"
+        );
+        assert!(
+            shell.contains("\r\nx-accel-buffering: no\r\n"),
+            "each part is passed on as it is written: {shell}"
         );
         // The arm, the comment that says it has all arrived (ADR-0223), and
         // then the document's end, and nothing after it.

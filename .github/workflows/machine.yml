@@ -11,7 +11,11 @@ on:
       - "deploy/**"
       - ".github/workflows/machine.yml"
       - "spikes/own-renderer/optimize-assets.mjs"
+      # Not `main.rs`, which most changes of the server touch: its own suites
+      # hold it.
       - "spikes/own-renderer/server/src/connections.rs"
+      - "spikes/own-renderer/server/src/kiokun.rs"
+      - "spikes/own-renderer/server/src/kiokun/search.rs"
       - "spikes/own-renderer/server/src/production.rs"
       - "Cargo.lock"
       - "rust-toolchain.toml"
@@ -48,13 +52,16 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version-file: .nvmrc
-          cache: pnpm
+          cache: ${{ github.event_name != 'workflow_dispatch' && 'pnpm' || '' }}
       # The packer (esbuild), as the lock file names it.
       - run: pnpm install --frozen-lockfile --filter "./spikes/own-renderer"
       - name: Two releases
         run: |
           mkdir -p "$RUNNER_TEMP/releases"
           deploy/package.sh "$RUNNER_TEMP/releases/notes.tar.gz" deploy/try
+          # The same commit, in the same folder: the same file.
+          deploy/package.sh "$RUNNER_TEMP/again.tar.gz" deploy/try
+          cmp "$RUNNER_TEMP/releases/notes.tar.gz" "$RUNNER_TEMP/again.tar.gz"
           deploy/package.sh "$RUNNER_TEMP/releases/kiokun.tar.gz" \
             examples/kiokun-site examples/kiokun/Shards.pw examples/kiokun/dictionary.pw
           ls -l "$RUNNER_TEMP/releases"

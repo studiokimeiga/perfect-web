@@ -28,7 +28,9 @@ owner's: nothing in this repository reaches a machine by itself.
    `--database PW_TABLES_DATABASE_URL`.
 5. **The certificates**, in `/etc/pleris/tls`: the origin certificate as
    `site.pem` and its key as `site.key`, and Cloudflare's "Authenticated Origin
-   Pull" certificate as `front.pem`. Then `systemctl restart nginx`.
+   Pull" certificate as `front.pem`. Then `nginx -t && systemctl restart nginx`.
+   That last one is the same for all of Cloudflare's customers. One of your own,
+   made for the zone and given to Cloudflare, says that it is your zone that asks.
 6. **kiokun.com's data**, in `/srv/kiokun`: `output_dictionary/`,
    `output_search_index.csv` beside it, and from its app
    `src/lib/japanese-labels.json`, `src/lib/generated/search-aliases.json` and
@@ -41,15 +43,23 @@ owner's: nothing in this repository reaches a machine by itself.
    KIOKUN_CACHE=/var/cache/pleris
    ```
 
+   Anyone on the machine can read that file. A secret goes in `secrets.env`
+   beside it, which root alone reads.
+
 ## Each release
 
 ```sh
 pleris-switch kiokun.tar.gz
 ```
 
-It says that the release serves, or why it does not, and then the one before is
-back. To go back later, name its commit: `ls -t /opt/pleris/releases`, then
-`pleris-switch COMMIT`.
+It says that the release serves, or why it does not, and then the last that
+served is back. To go back later, name its commit: `cat /opt/pleris/served` holds
+the three that are kept, the one that runs last. Then `pleris-switch COMMIT`.
+
+Where it says that the release sets a machine up otherwise, run
+`/opt/pleris/releases/COMMIT/machine/setup.sh` with the domain, and then
+`pleris-switch COMMIT` again. `setup.sh` with another domain moves the program to
+that name: put its certificate in place first.
 
 ## When something is wrong
 
@@ -58,6 +68,22 @@ back. To go back later, name its commit: `ls -t /opt/pleris/releases`, then
 | What it says | `journalctl -u pleris -n 100` |
 | Whether it serves | `curl http://127.0.0.1:8080/_pw/health` |
 | A copy of the database now | `systemctl start pleris-backup` |
+| Whether the nightly copies are made | `systemctl status pleris-backup`, `ls -l /var/backups/pleris` |
 | One put back | `systemctl stop pleris`, `pleris-backup --restore FILE`, `systemctl start pleris` |
+| What was refused by the proxy | `/var/log/nginx/pleris.log`, `systemctl status nginx` |
+| The machine went off during a switch | `pleris-switch COMMIT`, of the last in `/opt/pleris/served` |
 
 The copies are in `/var/backups/pleris`, on the same machine. Keep some elsewhere.
+Fourteen are kept, whoever asked for them, and nothing says so where one fails: look
+now and then.
+
+## Now and then
+
+- **What was there before a copy was put back** is kept as a database of its own.
+  `sudo -u postgres psql -l` lists them, and
+  `sudo -u postgres dropdb pleris_until_...` takes one away.
+- **Each dictionary leaves its search index** in `/var/cache/pleris`. All but the
+  newest `kiokun-search-v2-*` may go.
+- **Updates come each night, but a new kernel waits for a restart.**
+  `/var/run/reboot-required` is there when one does: `reboot`, and the program comes
+  back by itself.

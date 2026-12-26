@@ -27,7 +27,8 @@ cargo build --quiet --locked --release --manifest-path "$ROOT/Cargo.toml" -p pw-
 install -m 0755 "$TARGET/release/pw-dev-server" "$RELEASE/pleris-host"
 cp -R "$ROOT/deploy/machine" "$RELEASE/machine"
 git -C "$ROOT" rev-parse HEAD > "$RELEASE/commit"
-# The same commit packs to the same bytes, whoever's machine it was.
+# The same commit packs to the same bytes, in the same folder of the same kind
+# of machine: the host's binary holds the folder it was compiled in.
 WHEN="$(git -C "$ROOT" log -1 --format=%ct)"
 tar -C "$RELEASE" --sort=name --mtime="@$WHEN" --owner=0 --group=0 --numeric-owner \
   --mode='u+rwX,go+rX,go-w' -cf - . | gzip -n > "$OUT"
