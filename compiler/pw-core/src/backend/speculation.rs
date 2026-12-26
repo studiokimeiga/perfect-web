@@ -115,9 +115,84 @@ struct Rows {
     collection: String,
     /// The field a row is keyed by: `item_id`.
     key: String,
-    /// Each read through a member, by its path in the row, and the function
-    /// that computes it: `quantity.count`.
+}
+
+/// **What is set in a value before it is drawn** (ADR-0449): in each row of a
+/// list, however deep the list is, what the page reads of the row through a
+/// member. The server sets the same, in the same places (`rows_at`), so what
+/// the browser draws of a value is what the server does.
+#[derive(Default)]
+struct Given {
+    /// What each item is given, where this is a list.
+    rows: Option<Box<Given>>,
+    /// What each field is given, where this is a record.
+    fields: BTreeMap<String, Given>,
+    /// And what is set in it, each by its path and the function that computes
+    /// it: `quantity.count`.
     computed: Vec<(String, usize)>,
+}
+
+impl Given {
+    /// What is given at `path`, `*` each item of the list there.
+    fn at(&mut self, path: &[String]) -> &mut Given {
+        path.iter().fold(self, |given, step| match step.as_str() {
+            "*" => given.rows.get_or_insert_default(),
+            field => given.fields.entry(field.to_string()).or_default(),
+        })
+    }
+
+    /// The same, to read: nothing where nothing is.
+    fn get(&self, path: &[String]) -> Option<&Given> {
+        path.iter()
+            .try_fold(self, |given, step| match step.as_str() {
+                "*" => given.rows.as_deref(),
+                field => given.fields.get(field),
+            })
+    }
+
+    fn is_empty(&self) -> bool {
+        self.computed.is_empty()
+            && self.fields.values().all(Given::is_empty)
+            && self.rows.as_ref().is_none_or(|rows| rows.is_empty())
+    }
+
+    /// What is set in the record that `of` says in JavaScript, each by its
+    /// path.
+    fn set(&self, of: &str) -> Vec<(String, String)> {
+        let fields = self.fields.iter().filter(|(_, given)| !given.is_empty());
+        fields
+            .map(|(name, given)| (json(name), given.js(&format!("{of}[{}]", json(name)))))
+            .chain(
+                self.computed
+                    .iter()
+                    .map(|(path, f)| (json(path), format!("f{f}({of})"))),
+            )
+            .collect()
+    }
+
+    /// The same for a row that is drawn alone: each with a function of it.
+    fn of_a_row(&self) -> Vec<String> {
+        let fields = self.fields.iter().filter(|(_, given)| !given.is_empty());
+        fields
+            .map(|(name, given)| (json(name), given.js(&format!("row[{}]", json(name)))))
+            .map(|(name, js)| format!("{name}: (row) => {js}"))
+            .chain(
+                self.computed
+                    .iter()
+                    .map(|(path, f)| format!("{}: f{f}", json(path))),
+            )
+            .collect()
+    }
+
+    /// The value that `of` says, with what it is given.
+    fn js(&self, of: &str) -> String {
+        if let Some(rows) = self.rows.as_ref().filter(|rows| !rows.is_empty()) {
+            return format!("{of}.map((row) => {})", rows.js("row"));
+        }
+        let set = self.set(of);
+        let set: Vec<String> = set.iter().map(|(at, js)| format!("{at}: {js}")).collect();
+        format!("({{ ...{of}, {} }})", set.join(", "))
+    }
 }
 
 /// Each part inside the part `id` of `chunks`, and each name a loop, an arm
@@ -177,6 +252,78 @@ fn inside(
     None
 }
 
+/// **A loop of a page's** (ADR-0449).
+struct Loop {
+    part: u32,
+    /// The name each row binds: `line`.
+    binding: String,
+    /// The value its list is in, `cart`, and where: `lines`. A list in the
+    /// row of a loop around it is in that loop's value, `*` each of its rows.
+    root: String,
+    path: Vec<String>,
+    /// Each part where `binding` is this loop's row.
+    parts: BTreeSet<u32>,
+}
+
+impl Loop {
+    /// Where each of its rows is.
+    fn row(&self) -> Vec<String> {
+        let each = std::iter::once("*".to_string());
+        self.path.iter().cloned().chain(each).collect()
+    }
+}
+
+/// Each loop in `chunks`, the outer first.
+fn loops_of(chunks: &[crate::template_ir::Chunk]) -> Vec<Loop> {
+    use crate::template_ir::{Chunk, Part};
+    fn walk(chunks: &[Chunk], around: &mut Vec<usize>, out: &mut Vec<Loop>) {
+        for chunk in chunks {
+            let Chunk::Dynamic(p) = chunk else { continue };
+            for &at in around.iter() {
+                out[at].parts.extend(p.id().map(|id| id.0));
+            }
+            let depth = around.len();
+            if let Part::Each {
+                id,
+                binding,
+                collection,
+                ..
+            } = p
+            {
+                let mut names = collection.split('.').map(str::to_string);
+                let first = names.next().unwrap_or_default();
+                // No two loops around it bind one name: the template has
+                // renamed one of them (ADR-0136).
+                let outer = around.iter().find(|&&at| out[at].binding == first);
+                let (root, mut path) = match outer {
+                    Some(&at) => {
+                        let mut path = out[at].path.clone();
+                        path.push("*".to_string());
+                        (out[at].root.clone(), path)
+                    }
+                    None => (first, Vec::new()),
+                };
+                path.extend(names);
+                out.push(Loop {
+                    part: id.0,
+                    binding: binding.clone(),
+                    root,
+                    path,
+                    parts: BTreeSet::new(),
+                });
+                around.push(out.len() - 1);
+            }
+            for region in p.nested() {
+                walk(region, around, out);
+            }
+            around.truncate(depth);
+        }
+    }
+    let mut out = Vec::new();
+    walk(chunks, &mut Vec::new(), &mut out);
+    out
+}
+
 /// The part `id` of `chunks`, wherever it is.
 fn part_of(chunks: &[crate::template_ir::Chunk], id: u32) -> Option<&crate::template_ir::Part> {
     use crate::template_ir::Chunk;
@@ -194,18 +341,27 @@ fn part_of(chunks: &[crate::template_ir::Chunk], id: u32) -> Option<&crate::temp
     None
 }
 
-/// The element of the list at `fields` in a resource's value: `cart.lines`'s
-/// `CartLine` (ADR-0172).
+/// The element of the list at `path` in a resource's value: `cart.lines`'s
+/// `CartLine` (ADR-0172). `*` is the element of a list on the way.
 fn element_at(
     cx: &Context<'_>,
     resource: DefId,
-    fields: &[&str],
+    path: &[String],
 ) -> Option<crate::resolved::ResolvedType> {
+    let element = |ty: &crate::resolved::ResolvedType| {
+        (ty.as_builtin() == Some(crate::resolved::Builtin::List))
+            .then(|| ty.args().first().cloned())
+            .flatten()
+    };
     let mut ty = cx.sigs.by_def(resource)?.result()?.clone();
     if ty.as_builtin() == Some(crate::resolved::Builtin::Result) {
         ty = ty.args().first()?.clone();
     }
-    for field in fields {
+    for field in path {
+        if field == "*" {
+            ty = element(&ty)?;
+            continue;
+        }
         ty = cx
             .sigs
             .type_decl(ty.def_id()?)?
@@ -217,9 +373,7 @@ fn element_at(
             .resolved()?
             .clone();
     }
-    (ty.as_builtin() == Some(crate::resolved::Builtin::List))
-        .then(|| ty.args().first().cloned())
-        .flatten()
+    element(&ty)
 }
 
 /// What one page compiled to, or why it did not.
@@ -589,6 +743,101 @@ macro_rules! lowered {
             Lowering::Blocked { why, .. } => return Encoding::Blocked { why },
         }
     };
+}
+
+/// A value read in the page: its path, where it is written, and a computed
+/// one's inputs.
+type Written = (
+    u32,
+    String,
+    (usize, DeclId),
+    crate::template_ir::ReadAt,
+    Option<Vec<(String, String)>>,
+);
+
+/// Each value that `each`'s rows read of their own item, but for the item
+/// whole.
+fn read_of_a_row(lowered: &crate::template_ir::Lowered, each: &Loop) -> Vec<Written> {
+    let holes = lowered.holes.iter().map(|h| {
+        let at = crate::template_ir::ReadAt::Expr(h.expr);
+        (h.part.0, h.path.clone(), h.origin, at, h.inputs.clone())
+    });
+    let reads = lowered
+        .reads
+        .iter()
+        .map(|r| (r.part.0, r.path.clone(), r.origin, r.at, r.inputs.clone()));
+    holes
+        .chain(reads)
+        .filter(|(part, path, ..)| {
+            each.parts.contains(part)
+                && path
+                    .split_once('.')
+                    .is_some_and(|(root, _)| root == each.binding)
+        })
+        .collect()
+}
+
+/// **What `each`'s rows read of their item through a member** (ADR-0172), put
+/// in `given`: each by its path in the row, and the function that computes it
+/// from the item, an element of the list `resource`'s value has there.
+#[allow(clippy::too_many_arguments)]
+fn row_members(
+    cx: &Context<'_>,
+    lowered: &crate::template_ir::Lowered,
+    page: &str,
+    each: &Loop,
+    resource: DefId,
+    typed: &mut BTreeMap<(usize, DeclId), crate::values::MemberReads>,
+    functions: &mut Vec<Function>,
+    given: &mut Given,
+) -> Result<(), Encoding<Speculation>> {
+    for (_, path, origin, at, inputs) in read_of_a_row(lowered, each) {
+        let Some((_, rest)) = path.split_once('.') else {
+            continue;
+        };
+        // One from several values the page's plan refuses, and says so.
+        let computed = match &inputs {
+            Some(inputs) => inputs.len() == 1,
+            None => crate::page_values::calls_a_member(cx.hirs, cx.ws, cx.sigs, typed, origin, at),
+        };
+        if !computed || given.computed.iter().any(|(p, _)| p == rest) {
+            continue;
+        }
+        // The list is another's, or none a query gives: the page's plan
+        // refuses what its rows compute.
+        let Some(element) = element_at(cx, resource, &each.path) else {
+            return Ok(());
+        };
+        let (unit, decl) = origin;
+        let hir = cx.hirs[unit];
+        let span = match (at, hir.decl(decl).body) {
+            (crate::template_ir::ReadAt::Expr(e), Some(body)) => hir.body(body).expr_span(e),
+            _ => hir.decl_span(decl),
+        };
+        let export = format!("{page}#row{}", each.part);
+        let element = lower::backend_type(cx, &element, &span);
+        let compiled = match (element, inputs.as_deref(), at) {
+            // **A value computed from the row's item** (ADR-0228), whole or
+            // a field of it: the function the compiler lifted, compiled here,
+            // as a host runs it for each row.
+            (Lowering::Lowered(of), Some([(name, read)]), crate::template_ir::ReadAt::Expr(e)) => {
+                lower::pure_expr_of(cx, unit, decl, e, (name, read), &of, &export, span)
+            }
+            (Lowering::Lowered(of), _, _) => {
+                lower::pure_read(cx, unit, decl, rest, &of, &export, span)
+            }
+            (other, ..) => other.map(|_| unreachable!()),
+        };
+        match compiled {
+            Lowering::Lowered(f) => functions.push(f),
+            Lowering::Unsupported {
+                construct, reason, ..
+            } => return Err(Encoding::Unsupported { construct, reason }),
+            Lowering::Blocked { why, .. } => return Err(Encoding::Blocked { why }),
+        }
+        given.computed.push((rest.to_string(), functions.len() - 1));
+    }
+    Ok(())
 }
 
 /// One transition, ready to emit.
@@ -1281,145 +1530,50 @@ fn page_module(
 
     // **What a speculated row reads of its item through a member** (ADR-0172):
     // computed here, as a host computes it for a row (ADR-0169), and set in
-    // the row whole, by its path (ADR-0170).
+    // the row whole, by its path (ADR-0170). For every list of the value's, in
+    // whatever block or row (ADR-0449).
     let mut typed = BTreeMap::new();
-    let mut rows: Vec<Rows> = Vec::new();
-    for region in regions.iter().filter(|r| r.kind == RegionKind::List) {
-        let Some(crate::template_ir::Part::Each {
-            binding,
-            collection,
-            key,
-            ..
-        }) = part_of(&lowered.template.chunks, region.part)
-        else {
+    let mut given: BTreeMap<String, Given> = BTreeMap::new();
+    let mut rows: Vec<(Rows, Vec<String>)> = Vec::new();
+    for each in loops_of(&lowered.template.chunks) {
+        let Some((name, resource, _, _)) = speculated.iter().find(|(n, ..)| *n == each.root) else {
             continue;
         };
-        let Some((_, resource, _, _)) = speculated.iter().find(|(n, ..)| *n == region.binding)
-        else {
-            continue;
-        };
-        let fields: Vec<&str> = collection.split('.').skip(1).collect();
-        let Some(element) = element_at(cx, *resource, &fields) else {
-            return Encoding::Unsupported {
-                construct: "a speculated loop over what is not a list of records",
-                reason: format!("part {} of `{page}` iterates `{collection}`", region.part),
-            };
-        };
-        let span = crate::hir::Span::default();
-        let element = lowered!(lower::backend_type(cx, &element, &span));
-        let parts = within
-            .iter()
-            .find(|(p, _)| *p == region.part)
-            .map(|(_, parts)| parts.clone())
-            .unwrap_or_default();
-        let mut computed: Vec<(String, usize)> = Vec::new();
-        let written = lowered
-            .holes
-            .iter()
-            .filter(|h| parts.contains(&h.part.0))
-            .map(|h| {
-                (
-                    h.path.clone(),
-                    h.origin,
-                    crate::template_ir::ReadAt::Expr(h.expr),
-                    h.inputs.clone(),
-                )
-            })
-            .chain(
-                lowered
-                    .reads
-                    .iter()
-                    .filter(|r| parts.contains(&r.part.0))
-                    .map(|r| (r.path.clone(), r.origin, r.at, r.inputs.clone())),
-            )
-            .collect::<Vec<_>>();
-        for (path, origin, at, inputs) in written {
-            let Some((root, rest)) = path.split_once('.') else {
-                continue;
-            };
-            let crate::template_ir::ReadAt::Expr(expr) = at else {
-                continue;
-            };
-            if root != binding.as_str() || computed.iter().any(|(p, _)| p == rest) {
-                continue;
-            }
-            // **A value computed from the row's item** (ADR-0228), whole: the
-            // function the compiler lifted, compiled here, as a host runs it
-            // for each row. From a field of the item, refused by name.
-            if let Some([(name, read)]) = inputs.as_deref() {
-                if read != binding {
-                    return Encoding::Unsupported {
-                        construct: "a speculated row's value computed from a field of its item",
-                        reason: format!(
-                            "part {} of `{page}` computes a value from `{read}`, a field of a \
-                             row the page speculates on, and the browser computes one from \
-                             the row's item whole (ruling 0073-a)",
-                            region.part
-                        ),
-                    };
-                }
-                let (u, d) = origin;
-                let Some(body) = cx.hirs[u].decl(d).body.map(|b| cx.hirs[u].body(b)) else {
-                    continue;
-                };
-                let f = lowered!(lower::pure_expr(
-                    cx,
-                    u,
-                    d,
-                    expr,
-                    &[(name.clone(), element.clone())],
-                    &format!("{page}#row{}", region.part),
-                    body.expr_span(expr),
-                ));
-                functions.push(f);
-                computed.push((rest.to_string(), functions.len() - 1));
-                continue;
-            }
-            if !crate::page_values::calls_a_member(cx.hirs, cx.ws, cx.sigs, &mut typed, origin, at)
-            {
-                continue;
-            }
-            // Compiled in the body it is written in, where the item may have
-            // another name: a view's parameter (ADR-0136).
-            let (u, d) = origin;
-            let Some(body) = cx.hirs[u].decl(d).body.map(|b| cx.hirs[u].body(b)) else {
-                continue;
-            };
-            let Some(own) =
-                crate::template_ir::value_path_typed((cx.sigs, cx.ws), (cx.hirs, u, d), body, expr)
-            else {
-                continue;
-            };
-            let (name, own_rest) = own.split_once('.').unwrap_or((own.as_str(), ""));
-            if own_rest != rest {
+        let part = part_of(&lowered.template.chunks, each.part);
+        if let Some(crate::template_ir::Part::Each {
+            collection, key, ..
+        }) = part
+            && regions
+                .iter()
+                .any(|r| r.kind == RegionKind::List && r.part == each.part)
+        {
+            if element_at(cx, *resource, &each.path).is_none() {
                 return Encoding::Unsupported {
-                    construct: "a speculated row's read through a view given a field",
-                    reason: format!(
-                        "`{path}` in part {} of `{page}` is read through a view given a field \
-                         of its item",
-                        region.part
-                    ),
+                    construct: "a speculated loop over what is not a list of records",
+                    reason: format!("part {} of `{page}` iterates `{collection}`", each.part),
                 };
             }
-            let f = lowered!(lower::pure_expr(
-                cx,
-                u,
-                d,
-                expr,
-                &[(name.to_string(), element.clone())],
-                &format!("{page}#row{}", region.part),
-                body.expr_span(expr),
-            ));
-            functions.push(f);
-            computed.push((rest.to_string(), functions.len() - 1));
+            let found = Rows {
+                part: each.part,
+                binding: each.binding.clone(),
+                collection: collection.clone(),
+                key: key.clone().unwrap_or_default(),
+            };
+            rows.push((found, each.row()));
         }
-        rows.push(Rows {
-            part: region.part,
-            binding: binding.clone(),
-            collection: collection.clone(),
-            key: key.clone().unwrap_or_default(),
-            computed,
-        });
+        let of = given.entry(name.clone()).or_default().at(&each.row());
+        if let Err(refused) = row_members(
+            cx,
+            &lowered,
+            page,
+            &each,
+            *resource,
+            &mut typed,
+            &mut functions,
+            of,
+        ) {
+            return refused;
+        }
     }
 
     // Each part reading a speculated binding: the page's own, and a view's
@@ -1570,11 +1724,19 @@ fn page_module(
     // reads it: the browser gives it to the renderer with the region's values.
     source.push_str("};\n\nexport const computed = {\n");
     for (name, ..) in &speculated {
-        let mine: Vec<String> = in_regions
+        let mut mine: Vec<String> = in_regions
             .iter()
             .filter(|(b, ..)| b == name)
             .map(|(_, path, f)| format!("{}: f{f}", json(path)))
             .collect();
+        // And the value itself, as the server draws it, for a region that is
+        // drawn from it whole. A list at the top is drawn row by row.
+        let whole = |r: &Region| r.binding == *name && r.kind != RegionKind::List;
+        if let Some(given) = given.get(name).filter(|g| !g.is_empty())
+            && regions.iter().any(whole)
+        {
+            mine.push(format!("{}: (value) => {}", json(name), given.js("value")));
+        }
         source.push_str(&format!("  {}: {{ {} }},\n", json(name), mine.join(", ")));
     }
     // Each region, by the binding it reads (ADR-0172): what the browser
@@ -1596,16 +1758,13 @@ fn page_module(
                     format!("{{ kind: \"captures\", part: {} }}", r.part)
                 }
                 RegionKind::List => {
-                    let found = rows
+                    let (found, row) = rows
                         .iter()
-                        .find(|rows| rows.part == r.part)
+                        .find(|(rows, _)| rows.part == r.part)
                         .cloned()
                         .unwrap_or_default();
-                    let reads: Vec<String> = found
-                        .computed
-                        .iter()
-                        .map(|(path, f)| format!("{}: f{f}", json(path)))
-                        .collect();
+                    let row = given.get(name).and_then(|g| g.get(&row));
+                    let reads = row.map(Given::of_a_row).unwrap_or_default();
                     format!(
                         "{{ kind: \"list\", part: {}, binding: {}, collection: {}, key: {}, rows: {{ {} }} }}",
                         r.part,
