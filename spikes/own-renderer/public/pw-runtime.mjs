@@ -1075,9 +1075,13 @@ function render(module, binding) {
 }
 
 /** **The press of `steps` that first shows what `has` finds** (ADR-0448), none
- * where the page holds it. A row a press added is that press's: a key may be
- * made of how many rows there are, and is then another's when one goes. */
-const shownBy = (steps, has) => steps.find(({ value }) => has(value))?.by;
+ * where the page holds it, and what it is `over`: the version the page holds,
+ * and how many presses. A row a press added is that press's: a key may be made
+ * of how many rows there are, and is then another's when one goes. */
+const shownBy = (steps, has) => {
+  const at = steps.findIndex(({ value }) => has(value));
+  return { by: steps[at]?.by, over: `${steps[0].version}-${at}` };
+};
 
 let nextSpeculation = 0;
 
@@ -2543,8 +2547,8 @@ function rowNodes(part, token) {
  * control in the row after it, else in the row before it, else to what
  * labels the region the list is in (WCAG 2.4.3). Until 2026-10-03 it went to
  * the document's body, and a keyboard user had to find the cart again. From a
- * row that is only drawn anew (`isAgain`, ADR-0448) it goes to that label: what
- * is typed next is for no other row.
+ * field, and from a row that is only drawn anew (`isAgain`), it goes to that
+ * label (ADR-0448): what is typed next is for no other row.
  */
 function passFocus(nodes, part, isAgain) {
   const active = document.activeElement;
@@ -2567,7 +2571,7 @@ function passFocus(nodes, part, isAgain) {
   while (before && !isOpen(before)) before = before.previousSibling;
   const labelled = nodes[0]?.parentElement?.closest("[aria-labelledby]");
   const label = labelled && document.getElementById(labelled.getAttribute("aria-labelledby"));
-  const target = (!isAgain && ((after && control(after)) || (before && control(before)))) || label;
+  const target = (!isAgain && !active.matches(FIELDS) && ((after && control(after)) || (before && control(before)))) || label;
   target?.focus();
 }
 
@@ -2600,8 +2604,8 @@ function setRow(region, row, item, values) {
 
 /** Whether a row that a press added is the one that `by` shows as `item`
  * (ADR-0448): the same press's, and the same row of it, which is known where
- * the page holds what it held or the row says what it said. */
-const isTheSame = (row, item, by, held) => row.by === by && (row.held === held || renderer.same(row.shown, item));
+ * the press is over what it was over or the row says what it said. */
+const isTheSame = (row, item, { by, over }) => row.by === by && (row.over === over || renderer.same(row.shown, item));
 
 /** Each of a list's rows that `isKept` does not keep, taken away, its focus
  * passed on by `passOn`: the server's to be put back. */
@@ -2664,19 +2668,18 @@ function orderRows(region, rows, after, values) {
  * batch, after which focus goes back to its row (`refocus`). */
 function showList(region, values, steps, passing = true) {
   const loop = index.get(addressOf([], region.part));
-  const held = steps[0].value;
-  const state = loop?.start && listRows(region, held);
+  const state = loop?.start && listRows(region, steps[0].value);
   if (!state) return;
   const keyed = (value) => listAt(value, region.collection).map((item) => [rowKey(item, region.key), item]);
   const wanted = new Map(keyed(steps.at(-1).value));
   const byOf = (key) => shownBy(steps, (value) => keyed(value).some(([k]) => k === key));
-  const isWanted = (row) => wanted.has(row.key) && (row.own || isTheSame(row, wanted.get(row.key), byOf(row.key), held));
-  const waits = (row) => steps.slice(1).some(({ by }) => by === row.by);
-  const passOn = (row) => passing && passFocus(row.detached, region.part, waits(row));
+  const isWanted = (row) => wanted.has(row.key) && (row.own || isTheSame(row, wanted.get(row.key), byOf(row.key)));
+  const isAgain = (row) => wanted.has(row.key) || steps.slice(1).some(({ by }) => by === row.by);
+  const passOn = (row) => passing && passFocus(row.detached, region.part, isAgain(row));
   // One a press added stays while a batch's patches are applied.
   dropRows(region, state, (row) => (!passing && !row.own) || isWanted(row), passOn);
-  const rowAt = (key) => state.rows.find((r) => r.key === key) ?? { key, own: false, by: byOf(key) };
-  const rows = [...wanted].map(([key, item]) => [Object.assign(rowAt(key), { held }), item]);
+  const rowAt = (key) => state.rows.find((r) => r.key === key) ?? { key, own: false };
+  const rows = [...wanted].map(([key, item]) => [Object.assign(rowAt(key), byOf(key)), item]);
   orderRows(region, rows, loop.start, values);
   state.rows = [...rows.map(([row]) => row), ...state.rows.filter((r) => r.detached)];
   bindEvents();
@@ -2716,13 +2719,13 @@ function isShown(part, html) {
 
 /** **Block `part` at the last of `steps`**, `made` its rendering of a value:
  * each row at the server's address, and one that a press added at that press's
- * and that of the value under it, so that no other is taken for it. An address
- * the browser makes has no three `_` in it (`tokenOf`). */
+ * and that of what it is over, so that no other is taken for it. An address the
+ * browser makes has no three `_` in it (`tokenOf`). */
 function blockAt(part, steps, made) {
-  const shown = steps.map(({ value, by }) => ({ value: made(value), by }));
+  const shown = steps.map((step) => ({ ...step, value: made(step.value) }));
   const added = (name) => {
-    const by = shownBy(shown, (html) => html.includes(`s${name}-->`));
-    return by === undefined ? name : `${name}___${steps[0].version}-${by}`;
+    const { by, over } = shownBy(shown, (html) => html.includes(`s${name}-->`));
+    return by === undefined ? name : `${name}___${over}-${by}`;
   };
   return shown.at(-1).value.replace(ROW_NAMES, (name) => blockRows.get(part).get(name) ?? added(name));
 }
@@ -2805,8 +2808,12 @@ function showRegions(module, binding, steps) {
   }
 }
 
+/** What is typed in. */
+const FIELDS = "input,textarea,select,[contenteditable]";
+
 /** The row of a speculated list that has focus, and the control in it:
- * what focus goes back to once a batch has been applied (ADR-0172). */
+ * what focus goes back to once a batch has been applied (ADR-0172). Of a field,
+ * and of a row a press added, that control and no other (ADR-0448). */
 function focusedRow() {
   const active = document.activeElement;
   if (!active || active === document.body) return null;
@@ -2814,7 +2821,7 @@ function focusedRow() {
     for (const row of state.rows) {
       if (row.detached) continue;
       if (rowNodes(part, row.token).some((n) => n === active || n.contains?.(active))) {
-        return { part, key: row.key, owner: active.closest("[data-pw]")?.dataset.pw };
+        return { part, key: row.own && !active.matches(FIELDS) && row.key, owner: active.closest("[data-pw]")?.dataset.pw, active };
       }
     }
   }
@@ -2827,6 +2834,7 @@ function refocus(focused) {
   if (!focused) return;
   const active = document.activeElement;
   if (active && active !== document.body && active.isConnected) return;
+  if (focused.active.isConnected) return focused.active.focus();
   const row = shownLists.get(focused.part)?.rows.find((r) => r.key === focused.key && !r.detached);
   if (!row) {
     const loop = index.get(addressOf([], focused.part));

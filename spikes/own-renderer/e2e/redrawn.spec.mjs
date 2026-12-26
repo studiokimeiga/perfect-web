@@ -361,7 +361,7 @@ const mixedUp = (page, list = "#lines") =>
 async function typeEach(page, list = "#lines") {
   for (const li of await page.locator(`${list} > li`).all()) {
     const name = (await li.locator(".name").count()) > 0 ? li.locator(".name") : li;
-    await li.locator("input").fill(`for ${(await name.textContent()).trim()}`);
+    await li.locator("input[type=text]").first().fill(`for ${(await name.textContent()).trim()}`);
   }
 }
 
@@ -493,22 +493,32 @@ test("two rows of one press, keyed by what the page holds, are each its own as t
   }
 });
 
-test("a row keyed by how many there are is its press's, as the one before is refused", async ({ page }) => {
-  await keyedByCount(page);
-  await redrawn(page, 1);
+/** From here each press waits for its own answer: what this gives refuses the
+ * first that waits, or has the server answer it. */
+async function eachHeld(page) {
   await page.unroute("**/command/**");
   const waiting = [];
   await page.route("**/command/**", async (route) => {
-    await new Promise((answer) => waiting.push(answer));
+    const as = await new Promise((answer) => waiting.push(answer));
+    if (as !== "refused") return route.fallback();
     await route.fulfill({ status: 202, contentType: "application/json", body: '{"committed":false}' });
   });
+  return async (as) => {
+    await expect.poll(() => waiting.length).toBeGreaterThan(0);
+    waiting.shift()(as);
+  };
+}
+
+test("a row keyed by how many there are is its press's, as the one before is refused", async ({ page }) => {
+  await keyedByCount(page);
+  await redrawn(page, 1);
+  const answer = await eachHeld(page);
   await page.locator(".add").nth(1).click();
   await page.locator(".add").nth(2).click();
   await expect(page.locator("#lines > li")).toHaveCount(3);
   for (const list of ["#lines", "#packing", "#shelf"]) await typeEach(page, list);
-  await expect.poll(() => waiting.length).toBeGreaterThan(0);
   await row(page, 2).locator(".note").focus();
-  waiting.shift()();
+  await answer("refused");
   await expect(page.locator("#lines > li")).toHaveCount(2);
   await expect(page.locator("#cart")).toBeFocused();
   for (const list of ["#lines", "#packing", "#shelf"]) {
@@ -594,4 +604,128 @@ test("a block that is a view's use of itself keeps each row's own", async ({ pag
   await expect(page.locator("#packing > li")).toHaveCount(3);
   expect(await mixedUp(page, "#packing")).toEqual([]);
   for (const at of [0, 1]) await expect(page.locator("#packing .box").nth(at)).toHaveValue(/^for /);
+});
+
+for (const [what, control] of [["what is typed", ".note"], ["a key pressed on a button", ".more"]]) {
+  test(`${what} as a press is refused is for no other row`, async ({ page }) => {
+    await redrawn(page, 1);
+    const answer = await eachHeld(page);
+    await page.locator(".add").nth(1).click();
+    await page.locator(".add").nth(1).click();
+    await expect(row(page, 1).locator(".more")).toHaveText("2");
+    await row(page, 1).locator(control).focus();
+    await answer("refused");
+    await expect(row(page, 1).locator(".more")).toHaveText("1");
+    await page.keyboard.type("gar");
+    await expect(page.locator("#cart")).toBeFocused();
+    await expect(row(page, 0).locator(".note")).toHaveValue("");
+  });
+}
+
+test("what is typed in a row keyed by how many there are is for no other, as its press is answered", async ({ page }) => {
+  await keyedByCount(page);
+  await redrawn(page, 0);
+  const answer = await eachHeld(page);
+  await page.locator(".add").nth(1).click();
+  await page.locator(".add").nth(2).click();
+  await row(page, 0).locator(".note").focus();
+  await page.keyboard.type("for Cor");
+  await answer("by the server");
+  await reconciled(page, 1);
+  await expect.poll(() => names(page)).toEqual(["Cortado", "Cold Brew"]);
+  await page.keyboard.type("tado");
+  await expect(row(page, 1).locator(".note")).toHaveValue("");
+  await expect(page.locator("#cart")).toBeFocused();
+});
+
+test("what is typed in a list that nothing labels is for no other row of it", async ({ page }) => {
+  await keyedByCount(page);
+  await redrawn(page, 0);
+  await page.locator(".add").nth(1).click();
+  await page.locator(".add").nth(2).click();
+  await expect(page.locator("#shelf > li")).toHaveCount(2);
+  await typeEach(page, "#shelf");
+  await page.locator("#shelf .mark").nth(1).focus();
+  const other = await otherTab(page);
+  await other.locator(".add").nth(0).click();
+  await reconciled(other, 1);
+  await expect(page.locator("#shelf > li")).toHaveCount(3);
+  await page.keyboard.type("no sugar");
+  expect(await mixedUp(page, "#shelf")).toEqual([]);
+  await expect(page.locator("body")).toBeFocused();
+});
+
+test("a row is its press's place in it, as the press before is refused", async ({ page }) => {
+  // The first press adds one row and the second two, keyed by how many there
+  // are: the second's first row has then the key its other had.
+  await adding(
+    page,
+    `(line, was) => (line.name === "Cortado" ? [""] : ["", " too"]).map((more, i) =>
+      ({ ...line, name: line.name + more, item_id: \`pending-\${was.length + i}\` }))`,
+  );
+  await redrawn(page, 0);
+  const answer = await eachHeld(page);
+  await page.locator(".add").nth(1).click();
+  await page.locator(".add").nth(2).click();
+  await expect(page.locator("#lines > li")).toHaveCount(3);
+  for (const list of ["#lines", "#packing", "#shelf"]) await typeEach(page, list);
+  await answer("refused");
+  await expect(page.locator("#lines > li")).toHaveCount(2);
+  for (const list of ["#lines", "#packing", "#shelf"]) expect(await mixedUp(page, list), list).toEqual([]);
+});
+
+/** The page at `path`, not heard of for longer than a host tells a page that
+ * does not ask (ADR-0297), and what has it heard of again. */
+async function cutOff(page, path) {
+  let hear;
+  const until = new Promise((resolve) => (hear = resolve));
+  await page.route("**/stream**", async (route) => {
+    await until;
+    await route.fallback();
+  });
+  await page.goto(path);
+  await page.waitForFunction(() => document.documentElement.dataset.pwReady === "1");
+  await page.waitForTimeout(3500);
+  return hear;
+}
+
+test("a page told late that another tab undid its press shows it no more", async ({ page }) => {
+  await redrawn(page, 0);
+  await page.unroute("**/command/**");
+  const hear = await cutOff(page, "/demo/redrawn/47");
+  await page.locator(".add").nth(1).click();
+  await expect(page.locator("#lines > li")).toHaveCount(1);
+  const other = await otherTab(page);
+  await other.locator("#lines .gone").first().click();
+  await reconciled(other, 1);
+  hear();
+  await expect(page.locator("#lines > li")).toHaveCount(0);
+  await expect(page.locator("#wish")).toBeVisible();
+});
+
+test("a page told late by what it asked for has the cart its rows are of", async ({ page }) => {
+  await redrawn(page, 2);
+  await page.unroute("**/command/**");
+  const hear = await cutOff(page, "/demo/again");
+  await typeEach(page);
+  const other = await otherTab(page);
+  await other.locator("#lines .gone").first().click();
+  await reconciled(other, 1);
+  await other.locator(".add").nth(2).click();
+  await reconciled(other, 2);
+  await page.locator("#word").fill("tea");
+  await page.waitForTimeout(700);
+  hear();
+  await expect(page.locator("#said")).toHaveText("You said tea.");
+  await expect.poll(() => names(page)).toEqual(["Cortado", "Cold Brew"]);
+  await typeEach(page);
+  const answer = await eachHeld(page);
+  await page.locator("#lines .more").first().click();
+  await expect(page.locator("#lines .more").first()).toHaveText("2");
+  expect(await names(page)).toEqual(["Cortado", "Cold Brew"]);
+  expect(await mixedUp(page)).toEqual([]);
+  await answer("by the server");
+  await reconciled(page, 1);
+  expect(await names(page)).toEqual(["Cortado", "Cold Brew"]);
+  expect(await mixedUp(page)).toEqual([]);
 });
