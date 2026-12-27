@@ -136,15 +136,18 @@ function hero(check) {
     state: { ok: false },
     note: {
       kind: `note bad at-${line}`,
-      html: `${noteOf(finding)}<p data-live hidden><button type="button" class="button" data-edit="${escapeHtml(HERO.repair)}" data-fix hidden>Make it private</button></p>`,
+      html: `${noteOf(finding, line)}<p data-live hidden><button type="button" class="button" data-edit="${escapeHtml(HERO.repair)}" data-fix hidden>Make it private</button></p>`,
     },
     holds: "It compiles. `MyNotes` is kept for one reader at a time.",
   });
 }
 
 function report(r) {
+  // Seven links say "Try it": what each tries is said to a reader who hears
+  // them in a list, away from what stands around them.
+  const tries = r.at.split("#")[1].replaceAll("-", " ");
   return `<li><blockquote><p>${escapeHtml(r.said)}</p></blockquote>
-<div><pre tabindex="0"><code>${paint(r.line)}</code></pre><p>${escapeHtml(r.closed)} <a href="${r.at}">Try it</a></p></div></li>`;
+<div><pre tabindex="0"><code>${paint(r.line)}</code></pre><p>${escapeHtml(r.closed)} <a href="${r.at}">Try it<span class="unseen">: ${tries}</span></a></p></div></li>`;
 }
 
 export function home({ check, rec, standing, app, repo }) {

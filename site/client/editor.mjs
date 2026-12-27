@@ -106,6 +106,10 @@ class Program {
     this.back = root.querySelector("[data-back]");
     this.frame = root.querySelector("iframe");
     this.caption = root.querySelector("figcaption");
+    // What a screen reader says of each answer. It is empty until the reader
+    // changes the program, so the page says nothing over its own reading.
+    this.heard = make("p", { class: "unseen", role: "status" });
+    root.append(this.heard);
     this.first = this.given();
     // What the page says of its repair, it says of no other program.
     this.repaired = repairOf(root, this.first.source);
@@ -203,6 +207,7 @@ class Program {
       this.caption.replaceChildren(...this.first.caption);
     }
     this.back.hidden = true;
+    this.tell("The program is as it was.", `${this.state.textContent}.`);
     this.legend(true);
     offerFixes(this);
   }
@@ -244,6 +249,7 @@ class Program {
     this.keep({});
     this.note.className = "note";
     this.note.replaceChildren(make("p", { class: "says" }, "Checking the program as it is now."));
+    this.tell(this.says());
   }
 
   /** What is said is of the program as it is. */
@@ -266,12 +272,25 @@ class Program {
     this.state.className = className;
   }
 
+  /** Says what changed to a reader who does not see it. The same is said
+   * once. */
+  tell(...said) {
+    const all = said.join(" ");
+    if (all !== this.heard.textContent) this.heard.textContent = all;
+  }
+
+  /** The note's first sentence. */
+  says() {
+    return this.note.querySelector(".says").textContent;
+  }
+
   lost(why) {
     this.say("Not checked", "state");
     this.keep({});
     this.note.className = "note";
     const says = why === "stopped" ? "The compiler stopped part way through this program. That is a fault in the compiler. It starts afresh at your next change." : "The compiler did not load, so this program is not checked. It is asked for again at your next change.";
     this.note.replaceChildren(make("p", { class: "says" }, says));
+    this.tell("Not checked.", says);
   }
 
   answered(source, answer) {
@@ -291,6 +310,7 @@ class Program {
   holds(source, [line]) {
     this.note.className = "note good";
     this.note.replaceChildren(make("p", { class: "says" }, ...words(source === this.repaired ? this.root.dataset.holds : "It compiles.")));
+    this.tell(this.says());
     if (line === undefined) this.note.style.removeProperty("--at");
     else this.level(line);
   }
@@ -298,12 +318,14 @@ class Program {
   /** The note of the first finding, beside its line, and the others under it. */
   found(source, [first, ...rest]) {
     this.note.className = first.error ? "note bad" : "note";
-    this.note.replaceChildren(...this.finding(first), ...(rest.length ? [this.more(source, rest)] : []));
-    this.level(lineOf(source, first.start));
+    const line = lineOf(source, first.start);
+    this.note.replaceChildren(...this.finding(first, line), ...(rest.length ? [this.more(source, rest)] : []));
+    this.tell(`${this.state.textContent}.`, this.says(), ...(rest.length ? [`And ${rest.length} more.`] : []));
+    this.level(line);
   }
 
-  finding(f) {
-    const parts = [make("p", { class: "says" }, ...words(f.message))];
+  finding(f, line) {
+    const parts = [make("p", { class: "says" }, make("span", { class: "unseen" }, `Line ${line + 1}: `), ...words(f.message))];
     if (f.help.length) parts.push(make("p", { class: "fix" }, ...words(`To fix it, ${f.help[0]}.`)));
     if (f.why) parts.push(make("details", {}, make("summary", {}, "Why"), make("p", {}, ...words(f.why))));
     parts.push(make("p", { class: "code" }, make("a", { href: `/e/${f.code}` }, f.code)));

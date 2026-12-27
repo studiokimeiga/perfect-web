@@ -128,8 +128,10 @@ from, and an unrelated snippet for each.
   for, what is said of the home page's repair said of no other program, a page
   that stays where its reader has it, a lesson with no script, no page wider
   than a phone, and there a note right under its program and a field that
-  Safari does not enlarge the page for;
-- twenty-three mutants (`scripts/site_mutations.py`), each killed by the test it
+  Safari does not enlarge the page for, each answer said to a screen reader
+  with its line and its reason, and a drawn page that is there to be read and
+  that neither the Tab key nor a press goes into;
+- twenty-six mutants (`scripts/site_mutations.py`), each killed by the test it
   names.
 
 `compiler/pw-conformance/tests/page_meter.rs`, with the workspace's tests,
@@ -189,8 +191,23 @@ a button in a lesson alone, where a rule undid it. And an iPhone enlarged the
 page at a tap into a program, whose text was under 16px. The place is now
 given to the layouts that have a margin, and under a finger the text is 16px.
 
+VoiceOver, on an iPad's Safari in Apple's simulator (iOS 26.5, 2026-12-26),
+was then listened to by the words it reports having spoken. It read a lesson's
+program, its code and its headings well, and what the eye has from a color or
+a place it did not say. A drawn page was `inert`, to keep the Tab key out,
+which kept the reading out too. An answer was "Does not compile", with neither
+line nor reason. The lines a lesson adds were not named, a table and its rows
+had no names, and seven links of the home page were each "Try it". Each is
+said now, and the eight pages compared with the site as it was, at three widths
+in light and dark, are the same to the pixel. The site in an iPad's Safari
+itself, upright and sideways, had nothing to repair.
+
 ## Not claimed
 
+- That it reads well in every screen reader. VoiceOver was heard on an iPad's
+  simulator alone, moved by its own commands and not by a finger, and no
+  person who uses one has tried the site. NVDA, JAWS, TalkBack and VoiceOver
+  on a Mac were not tried.
 - That undo steps are the same everywhere. Chromium and Firefox take back a
   button's change and then the reader's own typing. WebKit, as the tests drive
   it, may take both back as one step, or stop after the first, as it does in a
