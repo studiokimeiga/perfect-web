@@ -5,7 +5,8 @@ Each control undoes one rule: a deployment's first rows go in, and a file or a
 program that cannot hold them is refused; a record literal is held to the type it
 names, by its name or by a path; and the feed's own, that its newest comes first,
 that a post is its author's to delete and takes what answers it out of sight, that
-a like is told of once, and that a message is between two.
+a like is told of once, that a thread stays one that can be shown, and that a
+message is between two, and none hides another's.
 
 Strict, as the other controls of this kind: the shared native assertion
 validator (each failing test fails at one `assert` in the named sources), the
@@ -29,6 +30,7 @@ import producer_process
 ROOT = Path(__file__).resolve().parent.parent
 SERVER = ROOT / "spikes/own-renderer/server"
 FIRST = SERVER / "src/first_rows.rs"
+BACKEND = ROOT / "compiler/pw-core/src/backend/lower.rs"
 LOWER = ROOT / "compiler/pw-core/src/lower.rs"
 NAMED = ROOT / "compiler/pw-core/src/names.rs"
 APP = ROOT / "examples/feed-tables/app.pw"
@@ -36,11 +38,17 @@ FEED = ROOT / "examples/feed-tables/Feed.pw"
 
 HOST = [
     "tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight",
+    "tests::feed_tables::a_deleted_posts_likes_take_no_ones_place",
     "tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more",
+    "tests::feed_tables::a_mark_takes_no_number",
     "tests::feed_tables::a_message_is_between_two",
     "tests::feed_tables::a_person_likes_a_post_once",
+    "tests::feed_tables::a_post_has_one_address",
+    "tests::feed_tables::a_thread_that_is_full_is_still_read",
+    "tests::feed_tables::an_attached_image_wants_words",
     "tests::feed_tables::an_unfollow_takes_its_notification_back",
     "tests::feed_tables::posts_are_listed_newest_first",
+    "tests::feed_tables::who_writes_much_hides_no_one",
     "tests::first_rows::a_file_that_says_nothing_or_too_much_is_refused",
     "tests::first_rows::a_host_that_starts_again_puts_none_back",
     "tests::first_rows::a_program_with_no_tables_refuses_them",
@@ -61,13 +69,19 @@ SUITES = {
                     "--format=pretty"],
         "names": HOST,
         "sources": [SERVER / "src/tests/feed_tables.rs", SERVER / "src/tests/first_rows.rs",
-                    SERVER / "src/tests/tables.rs"],
+                    SERVER / "src/tests/tables.rs", SERVER / "src/tests/uploads.rs"],
     },
     "records": {
         "command": ["cargo", "test", "--quiet", "--locked", "-p", "pw-core", "--test",
                     "qualified_records", "--", "--test-threads=4", "--format=pretty"],
         "names": RECORDS,
         "sources": [ROOT / "compiler/pw-core/tests/qualified_records.rs"],
+    },
+    "maps": {
+        "command": ["cargo", "test", "--quiet", "--locked", "-p", "pw-conformance", "--test",
+                    "maps", "--", "a_helper_is_given_a_map_or_a_set", "--exact", "--format=pretty"],
+        "names": ["a_helper_is_given_a_map_or_a_set"],
+        "sources": [ROOT / "compiler/pw-conformance/tests/maps.rs"],
     },
 }
 
@@ -87,27 +101,44 @@ MUTANTS = [
      "                    self.built(name, self.body.expr_span(id));\n",
      "                    let _ = (name, Self::built);\n"),
     ("a clause whose block is empty names a type", "records", NAMED,
-     "        if !last.starts_with(char::is_uppercase) {\n",
-     "        if last.is_empty() {\n"),
+     "        if !name.contains('.') && !name.starts_with(char::is_uppercase) {\n",
+     "        if name.is_empty() {\n"),
+    ("a refused first row says whose it met", "host", SERVER / "src/tables.rs",
+     "Error::Conflict { table, .. } => {\n                    format!(\"`{table}` has a row by one's key already\")\n",
+     "Error::Conflict { existing, .. } => {\n                    format!(\"a row by one's key already: {existing}\")\n"),
     ("the oldest comes first", "host", APP,
      "items(Posts.last_by_first(true, limit), ",
      "items(List.reverse(Posts.last_by_first(true, limit)), "),
     ("a post is anyone's to delete", "host", APP,
      "    owner(post) == capability.id_of(current_user())\n",
      "    owner(post) == owner(post)\n"),
+    ("a helper is given no map", "maps", BACKEND,
+     "            (Builtin::Map, Type::Map(k, v)) => {\n                args.len() == 2\n",
+     "            (Builtin::Map, Type::Map(k, v)) => {\n                args.len() == 3\n"),
+    ("a helper is given no set", "maps", BACKEND,
+     "            (Builtin::Set, Type::Set(t)) => {\n                args.first().is_some_and(|a| instantiate(sigs, a, t, subst))\n",
+     "            (Builtin::Set, Type::Set(t)) => {\n                args.get(1).is_some_and(|a| instantiate(sigs, a, t, subst))\n"),
     ("what answers a deleted post is shown", "host", APP,
-     "        Some(row) => if Feed.stands(row) {\n            let rows = Posts.by_root(row.root)\n",
-     "        Some(row) => if row.id == row.id {\n            let rows = Posts.by_root(row.root)\n"),
+     "            if Feed.stands_in(rows, row) {\n", "            if row.id == row.id {\n"),
     ("what answers a deleted post is liked", "host", APP,
      "        Some(row) => if Feed.stands(row) {\n            Feed.liked(row)\n",
      "        Some(row) => if row.id == row.id {\n            Feed.liked(row)\n"),
-    ("what answers a deleted post is answered", "host", APP,
-     "        Some(row) => if Feed.stands(row) { Ok(answered(Feed.written(",
-     "        Some(row) => if row.id == row.id { Ok(answered(Feed.written("),
-    ("what is gone is told of", "host", APP,
-     "limit), n => n.stands), limit)", "limit), n => n.at == n.at), limit)"),
-    ("what is gone is counted", "host", FEED,
-     "n => n.at > to & !n.stands)", "n => n.at > to & n.at == 0)"),
+    ("what answers a deleted post is answered", "host", FEED,
+     "        None => Gone,\n", "        None => Open,\n"),
+    ("what is in a thread that is gone is told of", "host", FEED,
+     "List.filter(all, n => n.stands)", "List.filter(all, n => n.at == n.at)"),
+    ("a thread takes any number", "host", FEED,
+     "List.length(thread) >= 500", "List.length(thread) >= 5000"),
+    ("a thread takes any depth", "host", FEED, "depth >= 60", "depth >= 6000"),
+    ("a post has more addresses than one", "host", FEED,
+     " & List.all(List.take(digits, 1), (d) => d > 48)", ""),
+    ("reading marks nothing", "host", FEED,
+     "    if seen > read_to(current_user(), with) {\n", "    if seen < 0 {\n"),
+    ("whom a reader only heard from is not listed", "host", FEED,
+     "b => !List.any(to, a => a.other == b.other & a.at > b.at)", "b => b.at < 0"),
+    ("an attached image is left behind", "host", APP,
+     "    if List.length(PostImage.attached(current_session())) == 0 {\n        Ok(answered(Feed.written(text.value, None, None, \"\")))\n    } else {\n        Err(Undescribed)\n",
+     "    if List.length(PostImage.attached(current_session())) < 9 {\n        Ok(answered(Feed.written(text.value, None, None, \"\")))\n    } else {\n        Err(Undescribed)\n"),
     ("a like is told of again", "host", FEED,
      "    match Likes.get(me, post.id) {\n", "    match Likes.get(me, 0) {\n"),
     ("a message goes to whom it may not", "host", APP,

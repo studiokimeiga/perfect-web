@@ -62,6 +62,10 @@ fn a_name_no_type_has_is_refused() {
     let found = reported("fn made() -> Int !{} {\n    let p = Note { id: 1 }\n    1\n}");
     assert_eq!(found.len(), 1, "{found:#?}");
     assert!(found[0].starts_with("PW0021 `Note`"), "{found:#?}");
+    // A path names a type whatever it opens with: no clause is written by one.
+    let found = reported("fn made() -> Int !{} {\n    let p = Posts.post { id: 1 }\n    1\n}");
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert!(found[0].contains("Posts.post"), "{found:#?}");
 }
 
 #[test]

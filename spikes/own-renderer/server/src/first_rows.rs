@@ -1,6 +1,7 @@
 //! **A program's first rows** (ADR-0456, L7's G2): what a deployment's tables
-//! hold before anyone has written to them, from the file it names
-//! (`PW_TABLES_FIRST_ROWS`), inserted once in a database's life.
+//! begin with, from the file it names (`PW_TABLES_FIRST_ROWS`), inserted once in a
+//! database's life. That is the first start that names a file, whatever readers
+//! have written by then.
 //!
 //! The file is a JSON list of `{"into": <table>, "row": {..}}`, in order. Each
 //! goes in by its table's own insert, held to all it is held to, in one
@@ -72,12 +73,15 @@ impl FirstRows {
 
     /// **Into a database's tables, once**: false where they went in before.
     /// `seed` is the adapter's own `seed_once`.
-    pub(crate) fn put<E: std::fmt::Debug>(
+    /// `why` says what refused them, in words that hold no row: the one a first row
+    /// meets may be a reader's, and what is said is logged.
+    pub(crate) fn put<E>(
         &self,
         tables: &Manifest,
         seed: impl FnOnce(&[(&str, Value)]) -> Result<bool, E>,
+        why: impl FnOnce(E) -> String,
     ) -> Result<bool, String> {
-        seed(&self.inserts(tables)?).map_err(|e| format!("{SETTING}: {e:?}"))
+        seed(&self.inserts(tables)?).map_err(|e| format!("{SETTING}: {}", why(e)))
     }
 }
 

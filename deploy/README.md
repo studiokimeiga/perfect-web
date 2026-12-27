@@ -25,7 +25,9 @@ owner's: nothing in this repository reaches a machine by itself.
    ```
 
    A program that keeps something is given its database here:
-   `--database PW_TABLES_DATABASE_URL`.
+   `--database PW_TABLES_DATABASE_URL`. Rows that it begins with are a JSON file named
+   by `PW_TABLES_FIRST_ROWS` in `settings.env`: they go in at the first start that names
+   one, and the setting is then taken out (ADR-0456).
 5. **The certificates**, in `/etc/pleris/tls`: the origin certificate as
    `site.pem` and its key as `site.key`, and Cloudflare's "Authenticated Origin
    Pull" certificate as `front.pem`. Then `nginx -t && systemctl restart nginx`.

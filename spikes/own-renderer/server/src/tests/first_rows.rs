@@ -126,7 +126,10 @@ fn one_that_is_refused_refuses_them_all() {
         let tea = row("Stock", r#"{"item": "tea", "left": 3}"#);
         for (second, says) in [
             (row("Till", r#"{"item": "tea"}"#), "no table `Till`"),
-            (row("Stock", r#"{"item": "tea", "left": 4}"#), ""),
+            (
+                row("Stock", r#"{"item": "tea", "left": 4}"#),
+                "a row by one's key already",
+            ),
             (row("Stock", r#"{"item": "cup"}"#), ""),
         ] {
             let Err(why) = started(out, kept, &format!("[{tea}, {second}]")) else {
@@ -134,6 +137,7 @@ fn one_that_is_refused_refuses_them_all() {
             };
             assert!(why.starts_with("PW_TABLES_FIRST_ROWS: "), "{why}");
             assert!(why.contains(says), "{why}");
+            assert!(!why.contains("tea"), "it holds no row: {why}");
         }
         // Nothing went in, so these are the first.
         let s = started(out, kept, TEA).asserted("started");

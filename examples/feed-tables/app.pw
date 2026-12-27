@@ -10,6 +10,7 @@
 module feed.app
 
 import List
+import Map
 import String
 import context.{ account_of, current_session, current_user }
 import capability.{ Session, SessionId, UserId }
@@ -111,6 +112,7 @@ type FeedError =
     | Unavailable
     | NotFound
     | Undescribed // An image attached, and no words for it.
+    | Full // A thread, or a place in one, that takes no more replies.
 
 event Posted(author: UserId)
 
@@ -163,28 +165,41 @@ fn count_of(likes: List<Likes.LikesPostCount>, post: Int) -> Int !{} {
     match List.find(likes, c => c.key == post) { Some(c) => c.count, None => 0 }
 }
 
-// A post of a thread and what answers it, as deep as it goes.
-fn branch(rows: List<Posts.Post>, people: List<People.Person>, likes: List<Likes.LikesPostCount>, row: Posts.Post) -> Post !{} {
-    let answers = List.filter(rows, r => r.answers == row.id)
+// What answers each post of a thread, by its number, each with what answers it in turn.
+// The newest goes first: what answers a post is newer than it, so it is there already.
+fn answers(rows: List<Posts.Post>, people: Map<String, People.Person>, likes: Map<Int, Int>) -> Map<Int, List<Post>> !{} {
+    List.fold(List.reverse(rows), Map.empty(), (all, r) => Map.insert(all, r.answers, List.concat([in_thread(r, people, likes, all)], answers_of(all, r.answers))))
+}
+
+fn answers_of(all: Map<Int, List<Post>>, post: Int) -> List<Post> !{} {
+    match Map.get(all, post) { Some(found) => found, None => [] }
+}
+
+fn in_thread(row: Posts.Post, people: Map<String, People.Person>, likes: Map<Int, Int>, all: Map<Int, List<Post>>) -> Post !{} {
+    let person = match Map.get(people, capability.text_of(row.author)) { Some(p) => p, None => Feed.unnamed(row.author) }
     Post {
         id: PostId("p{row.id}"),
-        author: shown(people, row.author),
+        author: User { id: row.author, handle: person.handle, name: person.name },
         text: row.text,
-        likes: count_of(likes, row.id),
-        replies: List.map(answers, r => branch(rows, people, likes, r)),
+        likes: match Map.get(likes, row.id) { Some(n) => n, None => 0 },
+        replies: answers_of(all, row.id),
         images: images(row),
     }
 }
 
 fn thread(id: PostId) -> Result<Post, FeedError> !{ database.read<People>, database.read<Posts>, database.read<Likes> } {
     match Feed.post_numbered(id.value) {
-        Some(row) => if Feed.stands(row) {
+        Some(row) => {
             let rows = Posts.by_root(row.root)
-            let people = People.get_many(List.map(rows, r => r.author))
-            let likes = Likes.count_by_post_many(List.map(rows, r => r.id))
-            Ok(branch(rows, people, likes, row))
-        } else {
-            Err(FeedError.NotFound)
+            if Feed.stands_in(rows, row) {
+                let known = People.get_many(List.map(rows, r => r.author))
+                let counts = Likes.count_by_post_many(List.map(rows, r => r.id))
+                let people = Map.from_lists(List.map(known, p => capability.text_of(p.id)), known)
+                let likes = Map.from_lists(List.map(counts, c => c.key), List.map(counts, c => c.count))
+                Ok(in_thread(row, people, likes, answers(rows, people, likes)))
+            } else {
+                Err(FeedError.NotFound)
+            }
         },
         None => Err(FeedError.NotFound),
     }
@@ -406,7 +421,11 @@ command reply(to: PostId, text: PostText) -> Result<Post, FeedError>
     optimistic    Thread(to) as thread => replied(thread, text)
 {
     match Feed.post_numbered(to.value) {
-        Some(row) => if Feed.stands(row) { Ok(answered(Feed.written(text.value, Some(row), None, ""))) } else { Err(FeedError.NotFound) },
+        Some(row) => match Feed.room(row) {
+            Open => Ok(answered(Feed.written(text.value, Some(row), None, ""))),
+            Full => Err(FeedError.Full),
+            Gone => Err(FeedError.NotFound),
+        },
         None => Err(FeedError.NotFound),
     }
 }
@@ -501,8 +520,7 @@ command unfollow(user: UserId) -> Result<UserId, FeedError>
     requires      SignedIn
     idempotent_by InteractionId
     emits         Unfollowed(capability.id_of(current_user()), user)
-    invalidates   FollowingTimeline(current_user(), _), Relation(current_user(), user),
-        Notifications(_, _), Unread(_)
+    invalidates   FollowingTimeline(current_user(), _), Relation(current_user(), user)
     optimistic    Relation(current_user(), user) as now => unfollowed(now),
         Profile(user) as person => counted_follower(person, -1)
 {
@@ -709,6 +727,7 @@ page PostPage(id: PostId) {
     cache        private
 
     signal answer: String = ""
+    signal full: Bool = false
     let thread = query Thread(id)
 
     view {
@@ -724,6 +743,7 @@ page PostPage(id: PostId) {
             <form hidden={!SignedIn} on:submit|prevent={resumable(captures = { id }) => match post_text(answer) {
                 Some(text) => match reply(id, text) {
                     Ok(_) => answer = "",
+                    Err(FeedError.Full) => full = true,
                     Err(_) => answer = answer,
                 },
                 None => answer = answer,
@@ -731,6 +751,7 @@ page PostPage(id: PostId) {
                 <label>Your reply <textarea bind:value={answer}></textarea></label>
                 <button type="submit" disabled={String.length(answer) == 0 | String.length(answer) > 280}>Reply</button>
             </form>
+            {#if full}<p id="full" role="alert">This thread is full: no more replies fit here.</p>{/if}
         </main>
     }
 }
@@ -863,13 +884,13 @@ user query Notifications(reader: capability.User<UserId>, limit: Int) -> List<No
     consistency    read_your_writes
     cache          private
     key            reader, limit
-    invalidates_on Notified(reader), Followed(_, reader), Deleted(_)
+    invalidates_on Notified(reader), Followed(_, reader), Unfollowed(_, reader), Deleted(_)
     concurrency    one_per_key
     on_key_change  cancel
     timeout        2.seconds
 {
     let to = Feed.read_to(reader, Feed.no_one())
-    let newest = List.take(List.filter(Feed.notices(capability.id_of(reader), limit), n => n.stands), limit)
+    let newest = List.take(Feed.notices(capability.id_of(reader), limit), limit)
     let people = People.get_many(List.map(newest, n => n.actor))
     List.map(newest, n => Notification {
         id: NotificationId("n{n.at}"),
@@ -887,7 +908,7 @@ user query Unread(reader: capability.User<UserId>) -> Int
     consistency    read_your_writes
     cache          private
     key            reader
-    invalidates_on Notified(reader), Followed(_, reader), Deleted(_)
+    invalidates_on Notified(reader), Followed(_, reader), Unfollowed(_, reader), Deleted(_)
     concurrency    one_per_key
     on_key_change  cancel
     timeout        2.seconds
@@ -905,7 +926,7 @@ command mark_read() -> Result<Int, FeedError>
     optimistic    Unread(current_user()) as n => none_unread(n)
 {
     let unread = Feed.untold(current_user())
-    Feed.read_up_to(Feed.no_one())
+    Feed.read_notices()
     Ok(unread)
 }
 
@@ -1056,15 +1077,13 @@ user query Conversations(reader: capability.User<UserId>) -> List<ConversationIt
     on_key_change  cancel
     timeout        2.seconds
 {
-    let me = capability.id_of(reader)
-    let rows = Feed.newest_messages(reader, 200)
-    let others = Feed.others_in(rows, me)
-    let people = People.get_many(others)
-    let unread = Feed.unread_of(reader, others)
-    List.map(others, o => ConversationItem {
-        with: shown(people, o),
-        last: match List.find(rows, m => Feed.other_in(m, me) == o) { Some(m) => m.text, None => "" },
-        unread: match List.find(unread, u => u.key.sender == o) { Some(u) => u.count, None => 0 },
+    let talks = Feed.heard(reader)
+    let people = People.get_many(List.map(talks, t => t.other))
+    let unread = Feed.unread_of(reader, List.map(talks, t => t.other))
+    List.map(talks, t => ConversationItem {
+        with: shown(people, t.other),
+        last: t.said,
+        unread: match List.find(unread, u => u.key.sender == t.other) { Some(u) => u.count, None => 0 },
     })
 }
 
@@ -1080,9 +1099,7 @@ user query UnreadMessages(reader: capability.User<UserId>) -> Int
     on_key_change  cancel
     timeout        2.seconds
 {
-    let me = capability.id_of(reader)
-    let from = Feed.others_in(Messages.last_by_receiver(reader, 200), me)
-    List.fold(Feed.unread_of(reader, from), 0, (n, u) => n + u.count)
+    Feed.unread_messages(reader)
 }
 
 // **A message to `to`** (track `messages`): only where `to` follows the
@@ -1111,7 +1128,7 @@ command read_conversation(with: UserId) -> Result<Int, FeedError>
         UnreadMessages(current_user()), Notifications(current_user(), _), Unread(current_user())
 {
     let unread = Feed.unread_from(current_user(), with)
-    Feed.read_up_to(with)
+    Feed.read_from(with)
     Ok(unread)
 }
 

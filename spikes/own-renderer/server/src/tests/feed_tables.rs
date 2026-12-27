@@ -221,3 +221,154 @@ fn posts_are_listed_newest_first() {
         order(&format!("/user/{}", user(s, "a")), &["Three", "One"]);
     });
 }
+
+/// **Who writes much hides no one**: one message before two hundred and ten from
+/// another is still listed, still counted and still there to read.
+#[test]
+fn who_writes_much_hides_no_one() {
+    on_each("feedcrowd", |s| {
+        for (who, text) in [("a", "Ada here"), ("b", "Ben here"), ("c", "Cy here")] {
+            did(s, who, "post", &[json!(text)]);
+        }
+        let ben = user(s, "b");
+        did(s, "b", "follow", &[json!(user(s, "a"))]);
+        did(s, "b", "follow", &[json!(user(s, "c"))]);
+        did(s, "a", "send", &[json!(ben), json!("Only once")]);
+        for n in 0..210 {
+            did(s, "c", "send", &[json!(ben), json!(format!("Again {n}."))]);
+        }
+        let text = shown(s, "b", "/messages");
+        assert!(text.contains("Only once"), "{text}");
+        assert!(text.contains("211 unread messages"), "{text}");
+        assert!(text.contains("Again 209."), "{text}");
+        assert!(!text.contains("Again 208."), "{text}");
+    });
+}
+
+/// **What is gone takes no one's place**: a deleted post's likes, however many and
+/// however new, hide no like of a post that is there, and are not counted.
+#[test]
+fn a_deleted_posts_likes_take_no_ones_place() {
+    on_each("feedplaces", |s| {
+        did(s, "a", "post", &[json!("Stays")]);
+        let stays = newest(s, "a");
+        did(s, "a", "post", &[json!("Goes")]);
+        let goes = newest(s, "a");
+        did(s, "b", "like", &[json!(stays)]);
+        for n in 0..25 {
+            did(s, &format!("reader-{n}"), "like", &[json!(goes)]);
+        }
+        assert!(shown(s, "a", "/notifications").contains("26 unread"));
+        did(s, "a", "delete", &[json!(goes)]);
+        let text = shown(s, "a", "/notifications");
+        assert!(text.contains("1 unread"), "{text}");
+        assert!(text.contains("liked your post"), "{text}");
+    });
+}
+
+/// **A mark is at what was there to read, and takes no number of its own**: one
+/// after a number that another host has given out, and not yet written, would pass
+/// over what that host writes.
+#[test]
+fn a_mark_takes_no_number() {
+    on_each("feedseen", |s| {
+        let number = |id: String| id[1..].parse::<i64>().unwrap_or_default();
+        did(s, "a", "post", &[json!("First")]);
+        let first = number(newest(s, "a"));
+        did(s, "b", "follow", &[json!(user(s, "a"))]);
+        did(s, "a", "send", &[json!(user(s, "b")), json!("Hello")]);
+        did(s, "a", "mark_read", &[]);
+        did(s, "b", "read_conversation", &[json!(user(s, "a"))]);
+        did(s, "b", "read_conversation", &[json!("nobody")]);
+        assert!(shown(s, "a", "/notifications").contains("0 unread"));
+        assert!(shown(s, "b", "/messages").contains("0 unread messages"));
+        did(s, "a", "post", &[json!("Second")]);
+        // The follow took one, and the message another.
+        assert_eq!(number(newest(s, "a")), first + 3);
+    });
+}
+
+/// **A post has one address**: its number written another way is no post's.
+#[test]
+fn a_post_has_one_address() {
+    on_each("feedaddress", |s| {
+        did(s, "a", "post", &[json!("Here")]);
+        let post = newest(s, "a");
+        for other in [
+            post.replace('p', "p0"),
+            "p-09".into(),
+            "p0".into(),
+            "p".into(),
+        ] {
+            let text = shown(s, "a", &format!("/post/{other}"));
+            assert!(text.starts_with("HTTP/1.1 404"), "{other}: {text}");
+            assert!(!does(s, "b", "like", &[json!(other)]).1.contains("Here"));
+        }
+        assert!(shown(s, "a", &format!("/post/{post}")).starts_with("HTTP/1.1 200"));
+    });
+}
+
+/// **A thread is always there to read**: it takes 500 posts, and 60 above one, and
+/// says that it is full, where a page of more could not be made.
+#[test]
+fn a_thread_that_is_full_is_still_read() {
+    on_each("feedfull", |s| {
+        did(s, "a", "post", &[json!("Wide")]);
+        let wide = newest(s, "a");
+        // The longest a reply may be, in characters of four bytes each.
+        let long = format!("An answer.{}", "\u{1F600}".repeat(270));
+        let answers = |to: &str| does(s, "b", "reply", &[json!(to), json!(long)]);
+        for n in 1..500 {
+            assert!(answers(&wide).0, "answer {n}");
+        }
+        let (committed, said) = answers(&wide);
+        assert!(!committed && said.contains("full"), "{said}");
+        let page = shown(s, "c", &format!("/post/{wide}"));
+        assert!(page.contains("499 replies"), "{page}");
+
+        did(s, "a", "post", &[json!("Deep")]);
+        let deep = newest(s, "a");
+        let mut last = deep[1..].parse::<i64>().unwrap_or_default();
+        for n in 1..=60 {
+            assert!(answers(&format!("p{last}")).0, "answer {n}");
+            last += 1;
+        }
+        let (committed, said) = answers(&format!("p{last}"));
+        assert!(!committed && said.contains("full"), "{said}");
+        let page = shown(s, "c", &format!("/post/{deep}"));
+        assert_eq!(page.matches("An answer.").count(), 60);
+        // It is the depth that is full, not the thread.
+        assert!(answers(&deep).0);
+    });
+}
+
+/// **An image wants words**, and it is the command that knows of one: a post without
+/// them is refused while the session has an image attached, and keeps it there.
+#[test]
+fn an_attached_image_wants_words() {
+    on_each("feedimage", |s| {
+        let image = super::uploads::fixture("six-by-four.png");
+        let said = super::uploads::attach(s, "a", &image);
+        assert!(said.starts_with("http/1.1 303"), "{said}");
+        let (committed, said) = does(s, "a", "post", &[json!("No words")]);
+        assert!(!committed && said.contains("undescribed"), "{said}");
+        // Another reader has none attached.
+        did(s, "b", "post", &[json!("No image")]);
+        let html = |path: &str| -> String {
+            let parts = fetched_as(s, path, Some("a"));
+            parts.into_iter().map(|(_, c)| c).collect()
+        };
+        assert!(!html("/").contains("No words"));
+        assert!(!html("/").contains("class=\"photo\""));
+        did(
+            s,
+            "a",
+            "post_image",
+            &[json!("With words"), json!("Six by four")],
+        );
+        let home = html("/");
+        assert!(home.contains("With words") && home.contains("alt=\"Six by four\""));
+        // It went with that post, so the next has none to describe.
+        did(s, "a", "post", &[json!("After it")]);
+    });
+}

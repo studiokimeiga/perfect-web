@@ -3681,6 +3681,7 @@ is removed.
   once. Notifications are read from what they tell of.
 - A deployment's first rows are a file it names (`PW_TABLES_FIRST_ROWS`), put in once in
   a database's life.
-- Deleting a post hides what answers it, which stays its writers' until G3.
-- A record literal is held to the type it names, by a path too; one that no type has is
-  PW0021.
+- Deleting a post hides what answers it, which stays stored until G3.
+- A thread takes 500 posts, and 60 above one, so that its page can always be shown.
+- A record literal is held to the type it names, by a path too, and a program's own
+  function may be given a map or a set.

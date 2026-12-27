@@ -1,8 +1,9 @@
-// Who likes what: once each. Who is told of it is kept with it: its author, or no one.
+// Who likes what: once each. `tells` is the post again where its author is to be told,
+// and 0, which no post is, where the like is their own.
 module Likes
 import capability.{ UserId }
 
-type Like = Like { liker: UserId, post: Int, told: UserId, at: Int }
+type Like = Like { liker: UserId, post: Int, tells: Int, at: Int }
 
 public table Likes
     row   Like
@@ -10,4 +11,4 @@ public table Likes
     order at
     owned by liker
     index by_post on post
-    index by_told on told
+    index by_tells on tells

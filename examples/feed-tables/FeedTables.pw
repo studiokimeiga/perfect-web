@@ -5,9 +5,10 @@ import Posts
 import Likes
 import Follows
 import Messages
+import Talks
 import Marks
 source FeedTables
-    holds        PostImage, People, Posts, Likes, Follows, Messages, Marks
+    holds        PostImage, People, Posts, Likes, Follows, Messages, Talks, Marks
     transactions serializable
     reads        strong
     changes      none

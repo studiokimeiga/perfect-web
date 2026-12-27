@@ -10,62 +10,81 @@ PostgreSQL. A program's tables (ADR-0440) are meant to be all it needs.
 
 1. **It is built beside the feed**, and takes its place only when the same
    browser specs pass on it, in memory and on PostgreSQL.
-2. **Six tables.** `People`, `Posts`, `Likes` and `Follows` are public; each row
-   is its writer's. `Messages` is its sender's, shared with its receiver.
-   `Marks`, how far a reader has read, is the reader's alone.
-3. **One sequence orders everything**: a post, a like, a follow, a message and a
-   mark each take the next number of `Posts`, so one mark says what is unread
-   of all of them.
-4. **A person likes a post once.** Each press added a like until now.
-5. **Notifications are read, not written**: they are the likes, replies and
-   follows that name the reader. One that is taken back is told of no more, as
-   an unfollow is. They were rows of their own until now.
-6. **A follow's timeline is a window** (`Follows ... window posts`) on
+2. **Seven tables, and the images' own.** `People`, `Posts`, `Likes` and `Follows`
+   are public; each row is its writer's. `Messages` and `Talks` are the sender's,
+   shared with the receiver. `Marks`, how far a reader has read, is the reader's alone.
+3. **One sequence orders everything**: a post, a like, a follow and a message each
+   take the next number of `Posts`, so one mark says what is unread of the first
+   three. A program has one shared sequence.
+4. **A mark is at the newest a reader could see**, and takes no number. One that took
+   the next would pass over what another host had numbered and not yet written.
+5. **A person likes a post once.** Each press added a like until now.
+6. **Notifications are read, not written**: they are the likes, replies and
+   follows that name the reader. Likes and replies come by two windows of `Posts`
+   (`window likes from Likes ... on id to tells`), so they are of posts that are
+   there: a deleted post's take no other's place, however many. One taken back is
+   told of no more. They were rows of their own until now.
+7. **Who has written to whom is a row each way** (`Talks`), kept at its newest
+   message. A list made from the newest messages would let one person who writes
+   much hide everyone else.
+8. **A follow's timeline is a window** (`Follows ... window posts`) on
    `opener`, which is a post's author, and no one where it is a reply.
-7. **What the feed begins with has numbers below zero** (`/post/p-9`), which
-   nothing allocates, so no post of a reader's can meet one.
-8. **A deployment's first rows are a file it names**, `PW_TABLES_FIRST_ROWS`: a
-   list of `{"into": table, "row": {..}}`, inserted by the tables' own inserts
-   once in a database's life (G2's `seed_once`). A row that is refused, a table
-   the program does not declare, and a program with no tables each stop the
-   start.
-9. **An id has a text, a handle has none**: `capability.text_of(id)`. A handle in
-   an interpolated string is refused as before.
+9. **A thread takes 500 posts, and 60 above one.** The next reply is refused (`Full`)
+   and the page says so. A page shows a thread whole, so without a bound anyone could
+   add replies until it answered 503 to everyone.
+10. **What the feed begins with has numbers below zero** (`/post/p-9`), which
+    nothing allocates, so no post of a reader's can meet one.
+11. **A deployment's first rows are a file it names**, `PW_TABLES_FIRST_ROWS`: a
+    list of `{"into": table, "row": {..}}`, inserted by the tables' own inserts
+    once in a database's life, at the first start that names a file. A row that is
+    refused, a table the program does not declare, and a program with no tables each
+    stop the start, and what is said of it holds no row. The file is read at every
+    start, so it is taken out of the settings once it is in.
+12. **An id has a text, a handle has none**: `capability.text_of(id)`. A handle in
+    an interpolated string is refused as before.
+13. **The command decides about an attached image, not the page.** `post` refuses
+    where the session attached one, since it wants its words (`Undescribed`);
+    `post_image` takes them. With none attached it posts the text alone, where the
+    hand-written feed refused.
+14. **A post is its author's to delete, and its row goes with the image it kept.**
+    Its likes and what answers it stay stored: no command may delete another's row
+    until deletes cross owners (G3). No page shows them. A reply is shown, answered or
+    liked only where every post above it still is.
 
-## Two faults in the checker it found
+## Three faults in the compiler it found
 
 - `Posts.Post { .. }`, a record by a path to its type, lost its name where it was
   lowered. `pw check` held its fields to nothing and gave its value no type; only
   `pw build` refused it. The path is kept, and the record is checked.
 - `Note { .. }`, of a type nothing declares, passed wherever nothing read its
-  value. It is PW0021. The rule reads names that open with a capital: `cleanup { }`,
-  a clause whose block is empty, is parsed as a record too.
+  value. It is PW0021. A bare name is read where it opens with a capital:
+  `cleanup { }`, a clause whose block is empty, is parsed as a record too. The name of
+  a sum's case is still let through.
+- A function of the program's own could be given no map and no set: the build refused
+  each as another type than its own. It could always be given a list.
 
-## Images, and deleting
+## Measured
 
-10. **The command decides about an attached image, not the page.** `post` refuses
-    where the session attached one, since it wants its words (`Undescribed`);
-    `post_image` takes them.
-11. **A post is its author's to delete, and its row goes with the image it kept.**
-    What answers it is other people's and stays stored: no command may delete
-    another's row until deletes cross owners (G3). No page shows it. A reply is
-    shown, answered or liked only where every post above it still is.
-12. **A notification goes with what it tells of**: the post, the post that
-    answers, or the thread's first post.
+2026-12-26, a debug build in memory, replies of 70 characters. A search of the whole
+thread for each reply made the page fail between 350 and 400 replies. Built with maps in
+one pass it answers 700 in 1.2 s and fails by 800; one under another, it answers 125 and
+fails by 150, a value's depth being bounded. At 500 replies of the longest text that may
+be posted, it answers, on both layers.
 
 ## Held by
 
 `just e14-feed-tables`: the host's tests on memory and on PostgreSQL, the feed's
-five browser specs on both, and planted faults. The specs are the feed's own. Only
-the addresses of its first posts differ (`e2e/feed-first.mjs`).
+five browser specs on both and one of a full thread, and planted faults. The specs are
+the feed's own. Only the addresses of its first posts differ (`e2e/feed-first.mjs`).
 
-The first server test of order found the home page listing its oldest post first,
-which 129 browser tests had passed over. `posts_are_listed_newest_first` holds it.
+The first server test of order found the home page listing its oldest post first, which
+the feed's browser specs had passed over. `posts_are_listed_newest_first` holds it.
 
 ## Not yet
 
-- Replies under a deleted post stay in the database, out of sight, until G3.
-- A notification of a reply whose middle ancestor alone was deleted is still
-  listed, and its link says that there is no such post.
-- The feed at scale, and the removal of the hand-written layers. More than 70 files
-  name the hand-written feed, so that is a change of its own.
+- What a deleted post leaves in the database, until G3.
+- The feed on two hosts at once, tried only by reading: a like whose number another host
+  gave out before the reader's newest, and which is written after it is read, is taken
+  as read.
+- The removal of the hand-written layers. More than 70 files name them, so that is a
+  change of its own.

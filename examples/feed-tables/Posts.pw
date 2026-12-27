@@ -1,9 +1,13 @@
-// The posts, replies among them. A reply keeps the post it answers, that post's
-// author, who is told of it, and the first post of its thread. `opener` is the author of one that answers
-// none, and no one of a reply, so a reader's timeline takes no reply up.
+// The posts, replies among them. A reply keeps the post it answers and the first post
+// of its thread. `tells` is the post it answers where that one's author is to be told,
+// and 0, which no post is, where the answer is their own. `opener` is the author of one
+// that answers none, and no one of a reply, so a reader's timeline takes no reply up.
+// The windows are what was done to an author's posts that are there: a deleted post's
+// likes and answers are in neither, and take no other's place.
 module Posts
 import capability.{ UserId }
 import PostImage
+import Likes
 
 type Post = Post {
     author: UserId,
@@ -13,7 +17,7 @@ type Post = Post {
     opener: UserId,
     root: Int,
     answers: Int,
-    answered: UserId,
+    tells: Int,
     image: Option<PostImage.Ref>,
     alt: String,
 }
@@ -30,4 +34,6 @@ public table Posts
     index    by_author on author
     index    by_opener on opener
     index    by_root on root
-    index    by_answered on answered
+    index    by_tells on tells
+    window   likes from Likes row Likes.Like on id to tells
+    window   answers from Posts row Post on id to tells

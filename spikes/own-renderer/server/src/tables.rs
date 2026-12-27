@@ -264,9 +264,16 @@ impl TablesLayer {
 
     /// The deployment's first rows, once in this memory's life (ADR-0456).
     pub(crate) fn first_rows(&self, first: &crate::first_rows::FirstRows) -> Result<bool, String> {
-        first.put(self.tables.host_tables(), |rows| {
-            self.tables.seed_once(rows)
-        })
+        first.put(
+            self.tables.host_tables(),
+            |rows| self.tables.seed_once(rows),
+            |e| match e {
+                pw_table_memory::Error::Conflict { table, .. } => {
+                    format!("`{table}` has a row by one's key already")
+                }
+                other => format!("{other:?}"),
+            },
+        )
     }
 
     /// **The layer for a build whose contracts import its tables**: its

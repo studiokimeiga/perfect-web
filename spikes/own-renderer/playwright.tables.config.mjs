@@ -84,7 +84,7 @@ const webServer = HOSTS.map(({ port, schema, env }) => ({
 
 export default defineConfig({
   testDir: ".",
-  testMatch: APP === "feed" ? FEED_ROLES.map((role) => `e2e/${role}.spec.mjs`)
+  testMatch: APP === "feed" ? [...FEED_ROLES.map((role) => `e2e/${role}.spec.mjs`), "e2e-tables/feed/*.spec.mjs"]
     : APP === "owned" ? ["e2e/owned-rows.spec.mjs"] : ["e2e/guestbook.spec.mjs", "e2e-tables/*.spec.mjs"],
   forbidOnly: true,
   fullyParallel: false,
