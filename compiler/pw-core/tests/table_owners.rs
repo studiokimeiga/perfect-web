@@ -1418,9 +1418,8 @@ fn pw6927_says_what_to_write_for_the_table_it_is_told_of() {
     let anyone = "    written by anyone\n";
     let repairs = |field: &str, clauses: &str| {
         let told = topics_told("table", "", field, clauses);
-        let [d] = told.as_slice() else {
-            panic!("{field}: {told:#?}");
-        };
+        assert_eq!(told.len(), 1, "{field}: {told:#?}");
+        let d = &told[0];
         assert_eq!(d.code, "PW6927");
         (
             d.message.clone(),
@@ -1495,9 +1494,8 @@ fn pw6927_says_nothing_untrue_of_a_table_a_guarded_query_reads() {
         )
     };
     let told = diagnostics(&[("Reports.pw", &reports("table"))]);
-    let [d] = told.as_slice() else {
-        panic!("{told:#?}");
-    };
+    assert_eq!(told.len(), 1, "{told:#?}");
+    let d = &told[0];
     assert_eq!(d.code, "PW6927");
     assert_eq!(
         d.message,
@@ -1537,9 +1535,8 @@ fn pw6927_leads_a_message_between_two_users_to_its_owner() {
             "{\n    Messages.put(Message { sender: id_of(current_user()), id: id, to: to, text: text })\n}\n",
         ),
     )]);
-    let [d] = told.as_slice() else {
-        panic!("{told:#?}");
-    };
+    assert_eq!(told.len(), 1, "{told:#?}");
+    let d = &told[0];
     assert_eq!(d.code, "PW6927");
     assert!(d.repairs[0].description.contains("`owned by sender`"));
     assert!(d.repairs[0].description.contains("`shares with`"));
