@@ -276,8 +276,10 @@ codes! {
         "a parameter, a field, a case, a policy or an attribute is written once";
     // ADR-0087: a view, a page, an event or an effect called as a function
     // passed `pw check` until 2026-09-26, answered for as a call to nothing.
-    NOT_A_TERM = "PW0027" / not_a_term / 1, Resolution,
-        "a call names a function, a data operation, or a type it builds";
+    // Revision 2, ADR-0467: a name written alone too. `h(Dog)`, a type where
+    // a value is, checked until 2026-12-27.
+    NOT_A_TERM = "PW0027" / not_a_term / 2, Resolution,
+        "a call names a function, a data operation, or a type it builds, and a name alone names a value";
 
     // --- declaration rules (PW01xx-PW03xx) --------------------------------
     // ADR-0239: the declaration rules wrote these and the registry did not
