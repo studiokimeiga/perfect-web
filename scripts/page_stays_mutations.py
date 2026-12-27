@@ -40,8 +40,8 @@ MUTANTS = [
         "one that is owed no more is gone to",
         "chromium",
         RUNTIME,
-        "  if (!owed) return;\n",
-        "",
+        "  if (owed && !life.signal.aborted) loadOwedAfter(after);\n",
+        "  if (!life.signal.aborted) loadOwedAfter(after);\n",
     ),
     (
         "the page owed comes while a link's is read",
@@ -380,8 +380,9 @@ MUTANTS = [
         "one that has to be loaded again stops a load",
         "chromium",
         RUNTIME,
-        "  else if (isLeft()) setTimeout(recoverNow, 5000, { times, refused: 0 });\n",
-        "",
+        "  if (isLeft()) setTimeout(recoverNow, 5000, { times, refused: 0 });\n"
+        "  else {\n    keepTimes();\n",
+        "  {\n    keepTimes();\n",
     ),
     (
         "one whose next did not start stops a load",
