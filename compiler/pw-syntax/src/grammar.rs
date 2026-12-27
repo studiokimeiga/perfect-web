@@ -1546,8 +1546,11 @@ impl<'a> P<'a> {
                     same_line &= !closed || !self.src[t.span.clone()].contains('\n');
                 }
                 Kind::LBrace if closed => return fields || same_line,
+                Kind::PipeGt if closed => return same_line,
+                // No statement begins with one of these, so a condition split
+                // before its `&` goes on.
                 k if closed => {
-                    return same_line
+                    return (fields || same_line)
                         && matches!(k, Kind::Dot | Kind::Cmp | Kind::Amp | Kind::Pipe);
                 }
                 Kind::LBrace => depth += 1,
@@ -2450,8 +2453,9 @@ impl<'a> P<'a> {
             self.bump();
             self.finish();
         } else {
-            // `let { age } = d` too, as JavaScript takes one apart.
-            if !self.at(Kind::LBrace) {
+            // `let { age } = d` too, as JavaScript takes one apart. A `{` on
+            // a later line is a block's, and the name is not written.
+            if !self.at(Kind::LBrace) || self.newline_ahead() {
                 self.name("a binding name");
             }
             if self.at(Kind::LBrace) && !self.newline_ahead() {

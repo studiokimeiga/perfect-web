@@ -41,8 +41,9 @@ by mistake. Four kinds of wrong program checked clean:
    One that is not, `if d == Dog { age: 1 } { .. }`, is told so once, at its name, and the
    rest is read as it was meant (PW0032). What comes after its `}` tells it from a body,
    which may begin as a record does: `if mode == Fast { opacity: 1.0 -> 0.85 }` in an
-   animation. Inside parentheses, brackets or a call's arguments the head's rule does not
-   hold. The language has no `while`, which the ruling also named.
+   animation. Such a body with a bare block on the next line is read as a record and the
+   body. Inside parentheses, brackets or a call's arguments the head's rule does not hold.
+   The language has no `while`, which the ruling also named.
 4. **A type is named with a capital letter** (PW0625, which held cases to it). The parser
    decides by that letter alone, so a record of a type named `dog` could not be built.
 5. **A record's type is one that is declared, with fields.** One that is not is told at the
@@ -78,7 +79,7 @@ by mistake. Four kinds of wrong program checked clean:
 - `compiler/pw-core/tests/record_heads.rs`, `names_alone.rs` and `case_names.rs`: each shape
   above refused at the text that is wrong, with its control. `fields_alone.rs` writes a
   program with a field alone and with its value named, and holds both to say the same.
-  `scripts/record_head_mutations.py`: 47 mutants, run by `just e14-record-heads`.
+  `scripts/record_head_mutations.py`: 51 mutants, run by `just e14-record-heads`.
 - **Every program in the repository, and every example in the guide, before and after**: 800
   files parse to the same tree, but for the one changed below. Checked alone, with the files beside them, and by app, 1,006
   sets have the same diagnostics.

@@ -108,8 +108,37 @@ MUTANTS = [
     (
         "a head's record is one only before the body",
         GRAMMAR,
+        "                    return (fields || same_line)\n"
         "                        && matches!(k, Kind::Dot | Kind::Cmp | Kind::Amp | Kind::Pipe);\n",
-        "                        && false;\n",
+        "                    return false && fields;\n",
+    ),
+    (
+        "a head's record is not one before an operator on the next line",
+        GRAMMAR,
+        "                    return (fields || same_line)\n"
+        "                        && matches!(k, Kind::Dot | Kind::Cmp | Kind::Amp | Kind::Pipe);\n",
+        "                    return same_line\n"
+        "                        && matches!(k, Kind::Dot | Kind::Cmp | Kind::Amp | Kind::Pipe);\n",
+    ),
+    (
+        "a head's record is not one before `|`",
+        GRAMMAR,
+        "                    return (fields || same_line)\n"
+        "                        && matches!(k, Kind::Dot | Kind::Cmp | Kind::Amp | Kind::Pipe);\n",
+        "                    return (fields || same_line)\n"
+        "                        && matches!(k, Kind::Dot | Kind::Cmp | Kind::Amp);\n",
+    ),
+    (
+        "a head's record is not one before `|>`",
+        GRAMMAR,
+        "                Kind::PipeGt if closed => return same_line,\n",
+        "",
+    ),
+    (
+        "a `let` with no name is one when a block follows",
+        GRAMMAR,
+        "            if !self.at(Kind::LBrace) || self.newline_ahead() {\n",
+        "            if !self.at(Kind::LBrace) {\n",
     ),
     (
         "a block on the line after a body makes a record of it",

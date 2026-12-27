@@ -353,6 +353,9 @@ fn a_head_holds_a_record_in_parentheses() {
         "let n = match Dog { age: 1, name }.age { 1 => 1, _ => 2 }",
         "let age = 1\n    if h(a) == Dog { age } { g(1) }",
         "let age = 1\n    if h(a) == Dog { age } & g(a) { g(1) }",
+        "let d = Dog { age: 1, name }\n    if d == Dog { age: 1, name } | g(a) { g(1) }",
+        "let d = Dog { age: 1, name }\n    if d == Dog { age: 1, name }\n        & g(a) { g(1) }",
+        "let n = match Dog { age: 1, name } |> h() { _ => 1 }",
         "let d = Dog { age: 1, name }\n    if d == Dog { } { g(1) }",
     ] {
         let s = once(body);
@@ -363,6 +366,9 @@ fn a_head_holds_a_record_in_parentheses() {
         );
         assert_eq!(s.help, "write `(Dog { .. })`");
     }
+    // A `let` with no name, and a block on the next line, are not one either.
+    let found = said("let\n    { g(1) }");
+    assert!(found.iter().any(|s| s.code == "PW0001"), "{found:#?}");
     // A block after an empty body, on a line of its own, is a block.
     clean("let m = Calm\n    if m == Calm { }\n    { g(a) }");
     clean("let m = Calm\n    let age = 1\n    if m == Calm { g(age) }\n    { g(a) }");
