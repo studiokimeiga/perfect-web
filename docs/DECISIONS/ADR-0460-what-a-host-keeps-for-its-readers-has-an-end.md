@@ -1,9 +1,10 @@
 # ADR-0460: what a host keeps for its readers has an end
 
 Status: accepted, 2026-12-27. **Its tests of the host are written and not yet run**: what
-was run is under "Tests". Amends ADR-0121 (what a session's commands leave), ADR-0151 (a
-document's last attempt), ADR-0260 (uploads), ADR-0446 (a host that stays up) and
-ADR-0447 (the machine). Builds on ADR-0173, ADR-0305, ADR-0325 and ADR-0443.
+was run is under "Tests". Amends ADR-0121 (what a session's commands leave), ADR-0127
+(queries' answers), ADR-0151 (a document's last attempt), ADR-0260 (uploads), ADR-0277
+(materializations), ADR-0446 (a host that stays up) and ADR-0447 (the machine). Builds on
+ADR-0173, ADR-0177, ADR-0304, ADR-0305, ADR-0325 and ADR-0443.
 
 ## Context
 
@@ -37,6 +38,55 @@ shown to include went with its last page. A session that never had a page kept t
   command that is idempotent by it: the order keeps each.
 - A session's turns are kept while someone takes or waits for one.
 - A runtime's trace keeps its latest 1,024 events, and twice as many at most.
+
+### An outcome that is not known
+
+A commit was sent, and its answer was lost with the connection. Its command must not run
+again, so its outcome is kept, and is let go of by neither bound above.
+
+- **Every ten seconds the host asks whether that commit wrote its record** (ADR-0325),
+  for 16 at once. Where it did, the outcome is known: the record answers the command
+  sent again, as it does every other's, and what was kept in memory goes. Never while
+  its session sends a command, which may have looked for the record before there was one.
+- **One with no record is kept as long as the host runs.** That there is none proves
+  nothing: the database may be at that commit still. Run again, the command could take
+  effect twice.
+- **There are few of those.** On a program's tables a host has one command in its
+  transaction at a time, and every refusal the database answers is known as one. So one
+  is made each time the connection is lost between a `COMMIT` and its answer, and at most
+  one: by a database that stops or a network that fails, and not by what a reader sends.
+  Each is some hundred bytes.
+
+### The answers of queries
+
+A public query's answer was kept for each of the arguments it was asked with, and those
+come from an address. A private one went with its session's last page, or its commands.
+
+| | value | why |
+|---|---|---|
+| Answers kept at most | 16,384 | as many as sessions, and more than a small program's pages ask for |
+| Bytes of them at most | 64 MiB | a thirtieth of the smallest machine, as for commands |
+| The largest that is kept | 8 MiB | an eighth: it would put out many others |
+| A private one, of a session with no page that sent no command | 60 s after its last use | nothing says when such a session left |
+
+- **Past the most the least recently used go**, until an eighth is free. One that a
+  reader is reading stays, and a request under way is no answer yet, and is not touched:
+  all who wait for it get what it answers.
+- **An answer that went is asked of its origin again.** None is served stale for it. What
+  tells a page of a change is kept by resource and by document, and not with the answer:
+  a page is told whether or not what it read is still kept, and a reader whose snapshot
+  is older than a change still reads alone.
+- The instant an answer holds until (ADR-0304) is kept as long as the answer, or as
+  someone reads it.
+- A query with `fallback last_known_good` has none to fall back on once its answer went.
+
+### Materializations
+
+One was kept for each of the arguments too, and every change looked through all of them.
+16,384 now, and 32 MiB, looked for each second: a page may be read with the tables held
+that say which are in use. The least recently used go, and are made again where they are
+asked for. **One that an open page reads stays**, however many those are, since a page is
+told of a change by its materialization being kept. So does one that is being made.
 
 ### Documents held for their pages
 
@@ -92,14 +142,23 @@ ADR-0446 left a bound for each address to the proxy, and the proxy had none.
 
 ## Not decided, or not covered
 
-- **An outcome that is not known** (a commit whose answer was lost) is kept for good, as
-  before: letting go of it could run its command twice.
+- **An outcome with no record, settled.** A row put under the interaction's key would wait
+  for the lost commit to end, and say for good which came first. It is a change to the
+  database adapter, for a number that stays small.
+- **The two adapters written by hand** (`PW_FEED_DATABASE_URL`, `PW_STORE_DATABASE_URL`)
+  do not tell a commit the database refused from one it did not answer, so there an
+  outcome is not known after a refusal too: where another host's commit is in conflict, or
+  a session ends as its command does. What strangers are served keeps its rows in the
+  program's tables (ADR-0457), whose adapter tells them apart.
+- **A command that panics** leaves an outcome that is not known, and is a defect.
 - **Many commands at once, past the most.** At more than about 500 sessions' first
   commands a second, one that committed nothing may be let go of before its page stops
   sending it, and run again.
 - **Many addresses.** Six fill the host's streams. That is Cloudflare's to stop.
-- **The query cache** is bounded by neither: a public query's answers, one for each of its
-  arguments, and the private ones of a session that never had a document.
+- **An address asked with ever new arguments** puts out what others asked for, and the
+  origin is asked again. That costs time, and the proxy's share holds each address to it.
+- **The store's menus**, as its open pages show them, are kept for each store there is. A
+  page of a store that does not exist renders none.
 - **What is refused at the proxy is in no log**, so that no one can fill the disk with it.
 - **A copy that holds what only a superuser may make**, as some extensions, is not put
   back. Nothing here makes one, and it says that nothing has changed.
@@ -108,10 +167,13 @@ ADR-0446 left a bound for each address to the proxy, and the proxy had none.
 
 - The proxy's shares, once real readers have been counted.
 - The 60 s, if pages on slow connections are seen to read themselves again.
+- The 64 MiB of answers, once a program's are seen to be asked for again too often: the
+  host's `kept` counts them.
 
 ## Tests
 
-- `tests::kept_bounded`, `visits::tests`, seven of `uploads::tests` and
+- `tests::kept_bounded`, `visits::tests`, two of `materializations::tests`, seven of
+  `uploads::tests`, `runtime/pw-resource/tests/kept.rs` and
   `a_trace_keeps_its_latest_events`, with `scripts/kept_bounded_mutations.py`. **Not built
   and not run yet**; `just e14-kept-bounded` writes their evidence.
 - `scripts/tests/test_machine_scripts.py`, with `scripts/machine_limits_mutations.py`: run,

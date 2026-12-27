@@ -3701,6 +3701,11 @@ until that is removed.
 [ADR-0460](DECISIONS/ADR-0460-what-a-host-keeps-for-its-readers-has-an-end.md):
 - What a session's commands leave is kept for ten minutes after the last, or as long as
   its page is open, and for 16,384 sessions at most. Past that the oldest go.
+- 16,384 answers of queries are kept, and as many materializations, 64 and 32 MiB of them.
+  The least recently used go, and are asked for again. What tells a page of a change holds
+  without them.
+- An outcome that was not known goes once its commit's record is read. One with no record
+  is kept, and there is one at most for each connection the database lost.
 - As many documents wait for their pages as the host takes connections, a minute each.
 - An upload is counted before it is read, and has one deadline.
 - The proxy holds each address to a share, so the zone's own origin-pull certificate is

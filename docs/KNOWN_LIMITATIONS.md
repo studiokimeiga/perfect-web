@@ -71,9 +71,9 @@
   TLS.
 - **One thread holds each open page** (ADR-0446): of the 2048 connections it
   takes, 1536 are open pages at most. One more is asked to come back later.
-- **What it keeps for its readers has an end** (ADR-0460), but for two: a public
-  query's answers, one for each of its arguments, and what became of a command
-  where the database's answer was lost.
+- **What it keeps for its readers has an end** (ADR-0460), but for one: that a
+  command's outcome is not known, where the database's answer to its commit was
+  lost and no record of it is found. It is refused for as long as the host runs.
 - **Readers behind one address share its part of the host** (ADR-0460): 256 open
   pages, and 429 past it. An address is Cloudflare's word.
 - **A new version is started once the last has ended**: for a few seconds
