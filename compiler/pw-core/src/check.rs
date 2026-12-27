@@ -347,20 +347,7 @@ pub(crate) fn check_inferred_prepared(
             out.extend(crate::predicates::answered_per_reader(hirs, i, workspace));
             out.extend(crate::predicates::read_unasked(hirs, i, workspace));
             // ADR-0307: a control is shown where its command's predicates hold.
-            // Its PW0629 says what a page shows, so a type written there is
-            // told by it, and not as a name alone too (PW0027).
-            let holds = crate::holds::check(hirs, workspace, sigs, i);
-            let shown: BTreeSet<_> = holds
-                .iter()
-                .filter(|d| d.code == crate::codes::NAMES_NO_VALUE.id)
-                .map(|d| (d.primary_span.start, d.primary_span.end))
-                .collect();
-            out.retain(|d| {
-                d.code != crate::codes::NOT_A_TERM.id
-                    || d.reason != "names_no_value"
-                    || !shown.contains(&(d.primary_span.start, d.primary_span.end))
-            });
-            out.extend(holds);
+            out.extend(crate::holds::check(hirs, workspace, sigs, i));
             out.extend(answer_read_for_a_value(&u.hir, i, sigs));
             // ADR-0280: a handler navigates once its command commits.
             out.extend(navigations(workspace, &u.hir, i, sigs));
@@ -394,6 +381,7 @@ pub(crate) fn check_inferred_prepared(
                 &visible_types[i],
                 u,
             ));
+            told_by_its_own_rule(&mut out);
             out.sort_by_key(|d| d.primary_span.start);
             // A note found in another file names it (ADR-0321).
             crate::diagnostics::resolve_files(&mut out, i, &paths);
@@ -408,6 +396,26 @@ pub(crate) fn check_inferred_prepared(
             labels,
         },
     )
+}
+
+/// **A type, a page or a query written alone is told once** (ADR-0467).
+/// PW0629 says what a page shows and PW0614 what a press calls, each with
+/// what to write there, so PW0027 does not say of the same name that it is no
+/// value.
+fn told_by_its_own_rule(found: &mut Vec<Diagnostic>) {
+    let told: BTreeSet<_> = found
+        .iter()
+        .filter(|d| {
+            d.code == crate::codes::NAMES_NO_VALUE.id
+                || d.reason == "event_attribute_names_no_handler"
+        })
+        .map(|d| (d.primary_span.start, d.primary_span.end))
+        .collect();
+    found.retain(|d| {
+        d.code != crate::codes::NOT_A_TERM.id
+            || d.reason != "names_no_value"
+            || !told.contains(&(d.primary_span.start, d.primary_span.end))
+    });
 }
 
 /// **A command a page's handler calls declares `idempotent_by`**

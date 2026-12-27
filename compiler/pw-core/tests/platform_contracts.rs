@@ -526,7 +526,10 @@ fn the_trusted_platform_contract_is_hashed() {
     // 2026-12-21 (L7 G1, ADR-0440): database.allocate<T> is an origin
     // grant for the table's shared ID stream. Ordinary row writes cannot
     // grant it, and reserving an ID alone changes no application rows.
-    const EXPECTED: u64 = 0x73da376d83c85662;
+    // 2026-12-27 (ADR-0467): `document.query`'s stand-in body is `{ todo }`,
+    // as its neighbours' are, where it was `{ Element }`, a type written as a
+    // value. What it takes, answers and does is as it was.
+    const EXPECTED: u64 = 0xbcbd136287def878;
     eprintln!(
         "  platform contract: {} files, hash {hash:#018x}",
         names.len()

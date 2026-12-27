@@ -184,6 +184,25 @@ fn a_page_that_shows_a_type_is_told_once() {
     }
 }
 
+/// What a press calls is told once too, by its own rule (PW0614).
+#[test]
+fn a_type_a_press_calls_is_told_once() {
+    for named in ["Dog", "V"] {
+        let view = format!(
+            "view V() {{\n    <button type=\"button\" on:press={{{named}}}>x</button>\n}}\n"
+        );
+        let mut all = std_files();
+        all.push(("store.pw".to_string(), STORE.to_string()));
+        all.push(("t.pw".to_string(), format!("{DECLARED}{view}")));
+        let codes: Vec<String> = check_sources(&all)
+            .into_iter()
+            .flat_map(|(_, ds)| ds)
+            .map(|d| d.code.to_string())
+            .collect();
+        assert_eq!(codes, ["PW0614"], "{named}");
+    }
+}
+
 /// By its module's name, and imported by its own.
 #[test]
 fn another_modules_type_is_no_value() {

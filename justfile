@@ -6150,7 +6150,7 @@ e14-record-heads:
        echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' ':(exclude)spikes/own-renderer/store-ir.json' || echo ' + uncommitted changes')"; \
        echo "rust: $(rustc --version)"; echo; \
        echo "== records, names alone and capitals (compiler/pw-core/tests)"; echo; \
-       cargo test --locked -p pw-core --test record_heads --test names_alone --test case_names 2>&1 | grep -E '^(test |test result)|panicked at'; \
+       cargo test --locked -p pw-core --test record_heads --test names_alone --test case_names --test fields_alone 2>&1 | grep -E '^(test |test result)|panicked at'; \
        echo; echo "== mutation controls (scripts/record_head_mutations.py)"; echo; \
        python3 scripts/record_head_mutations.py; \
      } > docs/evidence/E14/record-heads.txt

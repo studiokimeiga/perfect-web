@@ -157,14 +157,10 @@ fn the_matrix_program_checks_clean_before_any_phase_block_is_added() {
     // The control. Every row asserts on one component, and a harness whose
     // base program did not even resolve would give each of them an empty
     // effect set for reasons that have nothing to do with phases.
-    let src = component("view_helper { }");
-    let found = codes(&src);
-    // `view_helper` is not a phase keyword and not a declaration; what matters
-    // is that the imports and the component resolve.
-    assert!(
-        !found.iter().any(|c| c.starts_with("PW00")),
-        "the base program must resolve: {found:?}"
-    );
+    let found = codes(&component("let one = pure(1)"));
+    assert!(found.is_empty(), "the base program must check: {found:?}");
+    // A name nothing declares is told, before a block too (ADR-0467).
+    assert_eq!(codes(&component("view_helper { }")), ["PW0021"]);
 }
 
 #[test]

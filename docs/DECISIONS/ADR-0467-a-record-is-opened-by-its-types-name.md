@@ -53,7 +53,8 @@ by mistake. Four kinds of wrong program checked clean:
 6. **A name written where a value is names one** (PW0027, which held a call to it): a
    parameter, a binding, a function, a case, or a predicate, which is whether it holds. A
    type, a view, a page, a table or an event is told as what it is, and a type's help says
-   how one is built. What a page shows is told by its own rule (PW0629), once.
+   how one is built. What a page shows (PW0629) and what a press calls (PW0614) are told by
+   their own rules, once.
 7. **What is wrong inside a record is told once.** A comma left out between two fields was
    "unclosed record literal", and then an error for each line after it. A record is taken
    apart by no pattern of a `match` or a `for`, no `let`, and no parameter written without
@@ -79,7 +80,7 @@ by mistake. Four kinds of wrong program checked clean:
 - `compiler/pw-core/tests/record_heads.rs`, `names_alone.rs` and `case_names.rs`: each shape
   above refused at the text that is wrong, with its control. `fields_alone.rs` writes a
   program with a field alone and with its value named, and holds both to say the same.
-  `scripts/record_head_mutations.py`: 51 mutants, run by `just e14-record-heads`.
+  `scripts/record_head_mutations.py`: 52 mutants, run by `just e14-record-heads`.
 - **Every program in the repository, and every example in the guide, before and after**: 800
   files parse to the same tree, but for the one changed below. Checked alone, with the files beside them, and by app, 1,006
   sets have the same diagnostics.

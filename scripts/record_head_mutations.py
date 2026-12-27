@@ -348,10 +348,16 @@ MUTANTS = [
         "        _ if false => {\n",
     ),
     (
-        "a type a page shows is told twice",
+        "a type a page shows, and a page a press calls, are told twice",
         CHECK,
-        "                    || !shown.contains(&(d.primary_span.start, d.primary_span.end))\n",
-        "                    || true\n",
+        "            told_by_its_own_rule(&mut out);\n",
+        "",
+    ),
+    (
+        "a page a press calls is told twice",
+        CHECK,
+        "                || d.reason == \"event_attribute_names_no_handler\"\n",
+        "",
     ),
     (
         "a type named in lowercase is accepted",
