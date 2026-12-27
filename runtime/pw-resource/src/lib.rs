@@ -397,13 +397,35 @@ pub enum CommandError {
 
 type CommandResult = Result<String, CommandError>;
 
+/// **How many events a trace keeps, at least** (ADR-0460): the latest, and
+/// twice as many at most. Every event since the runtime began was kept.
+pub const TRACED: usize = 1024;
+
+/// The latest events of a trace, oldest first.
+pub struct Latest<T>(pub Vec<T>);
+
+impl<T> Default for Latest<T> {
+    fn default() -> Latest<T> {
+        Latest(Vec::new())
+    }
+}
+
+impl<T> Latest<T> {
+    pub fn push(&mut self, event: T) {
+        if self.0.len() >= 2 * TRACED {
+            self.0.drain(..TRACED);
+        }
+        self.0.push(event);
+    }
+}
+
 struct State<V> {
     cache: HashMap<Key, Entry<V>>,
     in_flight: HashMap<Key, Arc<Flight<V>>>,
     subscribers: HashMap<Key, usize>,
     /// Reservations and results are kept for this runtime's lifetime.
     applied: HashMap<String, Arc<Completion<CommandResult>>>,
-    trace: Vec<Trace>,
+    trace: Latest<Trace>,
     /// **How many invalidations so far** (NEXT 4c, track `render-merge`):
     /// what a reader of a snapshot takes as its [`Resources::epoch`].
     epoch: u64,
@@ -419,7 +441,7 @@ impl<V> Default for State<V> {
             in_flight: HashMap::new(),
             subscribers: HashMap::new(),
             applied: HashMap::new(),
-            trace: Vec::new(),
+            trace: Latest::default(),
             epoch: 0,
             invalidated: HashMap::new(),
         }
@@ -487,7 +509,7 @@ impl<V: Clone> Resources<V> {
     }
 
     pub fn trace(&self) -> Vec<Trace> {
-        self.state.lock().expect("state").trace.clone()
+        self.state.lock().expect("state").trace.0.clone()
     }
 
     pub fn in_flight(&self, key: &Key) -> bool {

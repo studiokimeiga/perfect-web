@@ -313,7 +313,7 @@ pub struct Materializer {
     /// Keys a regeneration is in flight for, and a condition to wait on.
     in_flight: Mutex<Vec<String>>,
     done: Condvar,
-    trace: Mutex<Vec<Trace>>,
+    trace: Mutex<pw_resource::Latest<Trace>>,
     policies: Mutex<BTreeMap<String, FragmentPolicy>>,
 }
 
@@ -381,7 +381,7 @@ impl Materializer {
             entries: Mutex::new(BTreeMap::new()),
             in_flight: Mutex::new(Vec::new()),
             done: Condvar::new(),
-            trace: Mutex::new(Vec::new()),
+            trace: Mutex::new(pw_resource::Latest::default()),
             policies: Mutex::new(BTreeMap::new()),
         }
     }
@@ -436,7 +436,7 @@ impl Materializer {
     }
 
     pub fn trace(&self) -> Vec<Trace> {
-        self.trace.lock().expect("trace").clone()
+        self.trace.lock().expect("trace").0.clone()
     }
 
     fn record(&self, t: Trace) {
