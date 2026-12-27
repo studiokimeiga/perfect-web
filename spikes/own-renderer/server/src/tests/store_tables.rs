@@ -394,6 +394,11 @@ fn a_search_finds_the_nearest_name_first() {
         }
         // A word that another has says no more, and the seventh is not asked.
         order("cortado%20cort%20co", &["2 stores match"]);
+        // Nor does it take the place of one that does.
+        order(
+            "cortado%20cort%20co%20orta%20rta%20ta%20zz",
+            &["No stores or dishes match"],
+        );
         order("c%20o%20r%20t%20a%20d%20zz", &["2 stores match"]);
         order("c%20o%20r%20t%20a%20zz", &["No stores or dishes match"]);
     });
