@@ -132,7 +132,7 @@ fn unread(deployment: &Deployment, said: Said<'_>) -> Vec<String> {
     let (feed, tables) = (says("PW_FEED_SCHEMA"), says("PW_TABLES_SCHEMA"));
     [
         Identity::default()
-            .choose(deployment, choice.as_deref())
+            .choose(deployment, choice.as_deref(), said)
             .err(),
         SessionLifetimes::stated(idle.as_deref(), lifetime.as_deref()).err(),
         crate::payments::configure(false, &deployment.origin, 0, payments.as_deref(), None).err(),

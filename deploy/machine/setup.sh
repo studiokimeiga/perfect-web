@@ -121,7 +121,14 @@ printf '[Service]\nLimitNOFILE=32768\n' > /etc/systemd/system/nginx.service.d/pl
 systemctl daemon-reload
 nginx -t -q
 systemctl enable -q nginx
-systemctl restart nginx
+# Its configuration reads well by now: what keeps it from starting is said only
+# as it starts, and is often another program at its port.
+systemctl restart nginx || {
+  journalctl -u nginx -n 20 --no-pager -o cat >&2 || true
+  echo "setup.sh: nginx does not start. At port 443 now:" >&2
+  ss -Hltnp 'sport = :443' >&2 || true
+  exit 1
+}
 
 echo "== its service"
 install -m 0644 "$HERE/pleris.service" /etc/systemd/system/pleris.service
