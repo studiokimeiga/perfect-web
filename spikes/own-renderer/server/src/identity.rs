@@ -35,6 +35,24 @@ use pw_host::engine::{HostFn, Val};
 // The deployment
 // ---------------------------------------------------------------------------
 
+/// Whether `text` is a host and, where it says one, a port: a name as an
+/// address has it (`xn--…` where it is written in another script), or an
+/// address of its own.
+fn is_authority(text: &str) -> bool {
+    let is_port =
+        |port: &str| port.bytes().all(|b| b.is_ascii_digit()) && port.parse::<u16>().is_ok();
+    if let Some((address, rest)) = text.strip_prefix('[').and_then(|v6| v6.split_once(']')) {
+        return address.parse::<std::net::Ipv6Addr>().is_ok()
+            && (rest.is_empty() || rest.strip_prefix(':').is_some_and(is_port));
+    }
+    let (host, port) = match text.split_once(':') {
+        Some((host, port)) => (host, Some(port)),
+        None => (text, None),
+    };
+    let is_in_a_name = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_');
+    !host.is_empty() && host.bytes().all(is_in_a_name) && port.is_none_or(is_port)
+}
+
 /// **What the deployment says it is**: development or not, and the origin
 /// its pages are served from. A cookie is `Secure` unless that origin is a
 /// loopback one, and a development provider runs only on one.
@@ -68,22 +86,29 @@ impl Deployment {
     }
 
     /// The deployment that what `said` answers by name states, as
-    /// [`Deployment::from_env`] reads it. An empty answer states nothing.
+    /// [`Deployment::from_env`] reads it. An empty answer states nothing, but
+    /// what the deployment is: one that was to be said, and was not, is no
+    /// development server.
     fn stated(
         port: u16,
         said: impl Fn(&str) -> Result<String, std::env::VarError>,
     ) -> Result<Deployment, String> {
-        let development = match said("PW_DEPLOYMENT").as_deref() {
-            Err(_) | Ok("") | Ok("development") => true,
-            Ok("production") => false,
-            Ok(other) => {
+        let read = |name: &str| match said(name) {
+            Ok(value) => Ok(Some(value)),
+            Err(std::env::VarError::NotPresent) => Ok(None),
+            Err(std::env::VarError::NotUnicode(_)) => Err(format!("{name} is no text")),
+        };
+        let development = match read("PW_DEPLOYMENT")?.as_deref() {
+            None | Some("development") => true,
+            Some("production") => false,
+            Some(other) => {
                 return Err(format!(
                     "PW_DEPLOYMENT is `{other}`: it is `development` or `production`"
                 ));
             }
         };
-        let origin = match said("PW_ORIGIN") {
-            Ok(o) if !o.is_empty() => Deployment::origin_checked(&o)?,
+        let origin = match read("PW_ORIGIN")? {
+            Some(o) if !o.is_empty() => Deployment::origin_checked(&o)?,
             _ => format!("http://127.0.0.1:{port}"),
         };
         let session_keys = match said("PW_SESSION_KEYS") {
@@ -136,7 +161,7 @@ impl Deployment {
             return Err(format!("PW_ORIGIN `{origin}` is not an http(s) origin"));
         }
         let authority = origin.split_once("://").map_or("", |(_, rest)| rest);
-        if authority.is_empty() || authority.contains(['/', '?', '#', '@']) {
+        if !is_authority(authority) {
             return Err(format!(
                 "PW_ORIGIN `{origin}` is not an origin: a scheme, a host and a port, and \
                  nothing after them"
@@ -255,6 +280,16 @@ impl SessionKeys {
             signs: SessionKey(random_bytes()),
             also: None,
         }
+    }
+
+    /// **A key for `what`, made from the one that signs** (ADR-0396), in
+    /// hexadecimal: never one that signs a session, nor another's.
+    pub(crate) fn made_for(&self, what: &str) -> String {
+        let named = format!("pw.key.v1\0{what}");
+        crate::payments::hmac_sha256(&self.signs.0, named.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
     }
 
     /// `id` as its cookie carries it: the id, a dot and its signature.
@@ -734,6 +769,9 @@ struct PrincipalsInner {
     /// The accounts model: a session is signed in only where a sign-in put
     /// it in `sessions`. Otherwise every session is its own guest.
     accounts: AtomicBool,
+    /// No one signs in here, so no session is anyone's, whatever a database
+    /// another deployment used still keeps.
+    signs_no_one_in: AtomicBool,
     sessions: RwLock<HashMap<String, Held>>,
     // Weak per-session tickets: unrelated admissions cannot suppress a
     // revocation. A live old reader retains its opaque token, preventing ABA.
@@ -835,6 +873,10 @@ impl Default for SessionLifetimes {
     }
 }
 
+/// The longest a session may be said to live, in seconds: a database counts
+/// back from now by it, and has no date for any count at all.
+const A_CENTURY: u64 = 100 * 365 * 86_400;
+
 impl SessionLifetimes {
     /// **The lifetimes as the deployment states them**: `idle`, the value
     /// of `PW_SESSION_IDLE`, and `absolute`, of `PW_SESSION_LIFETIME`, each
@@ -852,10 +894,11 @@ impl SessionLifetimes {
         ] {
             if let Some(v) = value.filter(|v| !v.is_empty()) {
                 *into = match v.parse::<u64>() {
-                    Ok(n) if n >= 1 => Duration::from_secs(n),
+                    Ok(n) if (1..=A_CENTURY).contains(&n) => Duration::from_secs(n),
                     _ => {
                         return Err(format!(
-                            "{name}={v} is not a count of seconds, one at least"
+                            "{name}={v} is not a count of seconds, one at least and a hundred \
+                             years at most"
                         ));
                     }
                 };
@@ -987,7 +1030,13 @@ impl CommandActor {
         self.principals.lifetimes()
     }
     pub(crate) fn is_local(&self) -> bool {
-        matches!(self.reader, ReaderIdentity::Guest) || self.principals.kept().is_none()
+        self.has_no_session() || self.principals.kept().is_none()
+    }
+    /// **Whether no session decides who this is**: a guest's reader, and
+    /// anyone where no one signs in. No session can be opened or closed under
+    /// its command, so a layer that keeps sessions has none to hold it to.
+    pub(crate) fn has_no_session(&self) -> bool {
+        matches!(self.reader, ReaderIdentity::Guest) || self.principals.signs_no_one_in()
     }
     pub(crate) fn belongs_to(&self, source: &Arc<dyn Kept>) -> bool {
         self.principals
@@ -1302,7 +1351,7 @@ impl Principals {
         if !self.0.accounts.load(Ordering::SeqCst) {
             return Ok(ReaderIdentity::Guest);
         }
-        if let Some(kept) = self.0.kept.get() {
+        if let Some(kept) = self.sessions_kept() {
             return kept
                 .inspect(&kept_hash(session), &self.lifetimes())
                 .map_err(|_| AuthorityError::SourceUnavailable)
@@ -1342,7 +1391,16 @@ impl Principals {
 
     /// Where sessions are kept beyond this host's memory, where they are.
     pub(crate) fn kept(&self) -> Option<Arc<dyn Kept>> {
-        self.0.kept.get().cloned()
+        self.sessions_kept().cloned()
+    }
+
+    /// [`Principals::kept`], lent: nowhere where no one signs in.
+    fn sessions_kept(&self) -> Option<&Arc<dyn Kept>> {
+        self.0.kept.get().filter(|_| !self.signs_no_one_in())
+    }
+
+    fn signs_no_one_in(&self) -> bool {
+        self.0.signs_no_one_in.load(Ordering::SeqCst)
     }
 
     /// TRACK SEAM (second-host): **`session` as it is kept, read once for a
@@ -1355,7 +1413,7 @@ impl Principals {
     #[cfg(test)]
     pub fn refresh(&self, session: &str) {
         if let Err(why) = self.admit(session) {
-            eprintln!("pw dev server: session admission refused: {why}");
+            crate::production::say(&format!("session admission refused: {why}"));
         }
     }
 
@@ -1372,7 +1430,7 @@ impl Principals {
         if session.starts_with(ON_BEHALF) {
             return Err(AuthorityError::NotBrowserAdmission);
         }
-        let Some(kept) = self.0.kept.get() else {
+        let Some(kept) = self.sessions_kept() else {
             let gate = self.command_gate(session);
             let _authority = gate.write().expect("session authority gate");
             let lifetimes = self.lifetimes();
@@ -1453,7 +1511,7 @@ impl Principals {
     /// kept, so that no host knows a sign-in the others cannot.
     fn sign_in(&self, session: &str, principal: Principal) -> Result<SessionIdentity, String> {
         let epoch = random_bytes();
-        if let Some(kept) = self.0.kept.get() {
+        if let Some(kept) = self.sessions_kept() {
             kept.open(&kept_hash(session), &principal, &epoch)?;
         }
         // TRACK SEAM (data-path): the account recorded, as the platform's.
@@ -1465,7 +1523,7 @@ impl Principals {
 
     /// **`session` signed out**: no one wherever it is kept, then here.
     fn sign_out(&self, session: &str) -> Result<(), String> {
-        if let Some(kept) = self.0.kept.get()
+        if let Some(kept) = self.sessions_kept()
             && !session.is_empty()
         {
             kept.close(&kept_hash(session))?;
@@ -1605,6 +1663,18 @@ pub trait Provider: Send + Sync {
 /// `PW_IDENTITY`'s name for the development provider.
 pub const DEV_ACCOUNTS: &str = "dev-accounts";
 
+/// `PW_IDENTITY`'s name for no sign-in (ADR-0396).
+pub const NO_SIGN_IN: &str = "none";
+
+/// A sign-in asked for where there is none.
+fn no_sign_in() -> Reply {
+    Reply::page(
+        404,
+        "No sign-in here",
+        "<p role=\"alert\">There is no sign-in here.</p><p><a href=\"/\">Go on without</a></p>",
+    )
+}
+
 /// **The authentication request a browser is sent with** (Core
 /// §3.1.2.1, RFC 7636 §4.3): `scope openid`, `response_type code`, the
 /// client and its redirect URI, `state`, `nonce`, and the S256 challenge.
@@ -1735,6 +1805,9 @@ pub enum Mode {
     Guest,
     /// Sessions are signed in through a provider.
     Accounts(Accounts),
+    /// **No sign-in** (ADR-0396): every session is no one's, so
+    /// `requires SignedIn` refuses.
+    NoSignIn,
 }
 
 /// The accounts model: a provider, this client's redirect URI, and each
@@ -1796,9 +1869,21 @@ impl Identity {
     /// `PW_IDENTITY` is `guest` (or unset) for the guest model, or
     /// `dev-accounts` for the development provider. Neither runs outside a
     /// development deployment on this machine: a production deployment
-    /// supplies a [`Provider`] of its own.
+    /// supplies a [`Provider`] of its own, or has no sign-in, `none`. Nor does
+    /// that one: a development server serves a test's controls to whoever
+    /// reaches it, whoever they are.
     pub fn configure(&self, deployment: &Deployment, choice: Option<&str>) -> Result<(), String> {
         self.use_cookies(deployment.cookies()?);
+        self.choose(deployment, choice)
+    }
+
+    /// **Its model, as `PW_IDENTITY` says it**, or why this deployment may not
+    /// run that one.
+    pub(crate) fn choose(
+        &self,
+        deployment: &Deployment,
+        choice: Option<&str>,
+    ) -> Result<(), String> {
         match choice.unwrap_or("guest") {
             "" | "guest" => {
                 if !deployment.development || !deployment.loopback() {
@@ -1813,8 +1898,21 @@ impl Identity {
                 Ok(())
             }
             DEV_ACCOUNTS => self.use_dev_accounts(deployment),
+            NO_SIGN_IN => {
+                if deployment.development && !deployment.loopback() {
+                    return Err(format!(
+                        "a development deployment serves a test's controls to anyone, and runs \
+                         only on this machine, not at `{}`: PW_DEPLOYMENT=production is one that \
+                         others may reach",
+                        deployment.origin
+                    ));
+                }
+                self.use_no_sign_in();
+                Ok(())
+            }
             other => Err(format!(
-                "PW_IDENTITY is `{other}`: this server knows `guest` and `{DEV_ACCOUNTS}`"
+                "PW_IDENTITY is `{other}`: this server knows `guest`, `{DEV_ACCOUNTS}` and \
+                 `{NO_SIGN_IN}`"
             )),
         }
     }
@@ -1824,7 +1922,16 @@ impl Identity {
         match &*self.mode.read().expect("mode") {
             Mode::Guest => "guest (development: every session is its own guest)".to_string(),
             Mode::Accounts(a) => format!("accounts, signed in through {}", a.provider.issuer()),
+            Mode::NoSignIn => "none (every session is no one's)".to_string(),
         }
+    }
+
+    /// No sign-in.
+    pub fn use_no_sign_in(&self) {
+        *self.mode.write().expect("mode") = Mode::NoSignIn;
+        self.principals.set_accounts(true);
+        let principals = &self.principals.0;
+        principals.signs_no_one_in.store(true, Ordering::SeqCst);
     }
 
     /// The guest model.
@@ -1934,7 +2041,9 @@ impl Identity {
             Reply::text(403, &why).write(stream, session, fresh, self.cookies());
             return true;
         }
+        let is_signing_in = matches!(route, "/sign-in" | "/sign-up" | CALLBACK);
         let reply = match (method, route) {
+            ("GET", _) if is_signing_in && self.has_no_sign_in() => Some(no_sign_in()),
             ("POST", "/sign-out") => Some(self.sign_out(session)),
             ("GET", "/sign-in") | ("GET", "/sign-up") => self.start(headers, route == "/sign-up"),
             ("GET", CALLBACK) => match admitted {
@@ -1955,12 +2064,16 @@ impl Identity {
         }
     }
 
+    fn has_no_sign_in(&self) -> bool {
+        matches!(&*self.mode.read().expect("mode"), Mode::NoSignIn)
+    }
+
     /// A request to a provider this server also serves (the development
     /// one), answered by it.
     fn served(&self, method: &str, route: &str, query: &str, body: &[u8]) -> Option<Reply> {
         let provider = match &*self.mode.read().expect("mode") {
             Mode::Accounts(a) => a.provider.clone(),
-            Mode::Guest => return None,
+            Mode::Guest | Mode::NoSignIn => return None,
         };
         provider.serve(method, route, query, body)
     }
@@ -1981,13 +2094,12 @@ impl Identity {
         // the callback completes it on whichever host it reaches.
         if let Some(kept) = self.principals.kept() {
             if let Err(why) = kept.begin_sign_in(&kept_hash(&state), &nonce, &verifier) {
+                crate::production::log("a sign-in was not started", &why);
                 return Some(Reply::page(
                     503,
                     "Sign-in not started",
-                    &format!(
-                        "<p role=\"alert\">Sign-in could not start: {}.</p>",
-                        escape(&why)
-                    ),
+                    "<p role=\"alert\">Sign-in could not start.</p>\
+                     <p><a href=\"/sign-in\">Try again</a></p>",
                 ));
             }
         } else {
@@ -2072,7 +2184,10 @@ impl Identity {
         let taken = match self.principals.kept() {
             Some(kept) => match kept.take_sign_in(&kept_hash(&state)) {
                 Ok(taken) => taken,
-                Err(why) => return Some(refused(&why)),
+                Err(why) => {
+                    crate::production::log("a sign-in was not taken", &why);
+                    return Some(refused("it could not be confirmed"));
+                }
             },
             None => accounts
                 .pending
@@ -2099,7 +2214,10 @@ impl Identity {
                 .exchange(&code, &pending.verifier, &accounts.redirect_uri)
             {
                 Ok(c) => c,
-                Err(why) => return Some(refused(&why)),
+                Err(why) => {
+                    crate::production::log("a sign-in's code was not exchanged", &why);
+                    return Some(refused("the provider did not confirm it"));
+                }
             };
         if let Err(why) = check_claims(&claims, &*accounts.provider, &pending.nonce) {
             return Some(refused(&why));
@@ -2128,7 +2246,10 @@ impl Identity {
             .and_then(|()| self.principals.sign_in(&rotated, principal.clone()))
         {
             Ok(opened) => opened,
-            Err(why) => return Some(refused(&format!("the session was not kept: {why}"))),
+            Err(why) => {
+                crate::production::log("a session was not kept", &why);
+                return Some(refused("the session was not kept"));
+            }
         };
         // TRACK SEAM (store-accounts): the deployment told, before the
         // browser is answered.
@@ -2166,13 +2287,11 @@ impl Identity {
         // TRACK SEAM (second-host): no one on any host (ADR-0369); a
         // sign-out not kept is said, and the browser keeps its session.
         if let Err(why) = self.principals.sign_out(session) {
+            crate::production::log("a sign-out was not kept", &why);
             return Reply::page(
                 503,
                 "Sign-out not completed",
-                &format!(
-                    "<p role=\"alert\">Sign-out was not completed: {}.</p>",
-                    escape(&why)
-                ),
+                "<p role=\"alert\">Sign-out was not completed.</p>",
             );
         }
         let rotated = new_session_id();
@@ -2533,6 +2652,7 @@ impl Reply {
             400 => "Bad Request",
             401 => "Unauthorized",
             403 => "Forbidden",
+            404 => "Not Found",
             405 => "Method Not Allowed",
             409 => "Conflict",
             _ => "",
@@ -3057,6 +3177,11 @@ pub(crate) mod tests {
             ("https://kiokun.com/", "https://kiokun.com"),
             ("http://127.0.0.1:3143", "http://127.0.0.1:3143"),
             ("http://[::1]:3000", "http://[::1]:3000"),
+            ("https://[::1]", "https://[::1]"),
+            (
+                "https://a_b.xn--wgv71a.example",
+                "https://a_b.xn--wgv71a.example",
+            ),
         ] {
             assert_eq!(
                 Deployment::origin_checked(given).as_deref(),
@@ -3072,6 +3197,15 @@ pub(crate) mod tests {
             "https://kiokun.com?a=1",
             "https://kiokun.com#top",
             "https://user:pass@kiokun.com",
+            "https://kio kun.com",
+            "https://kiokun.com:notaport",
+            "https://kiokun.com:",
+            "https://kiokun.com:99999",
+            "https://kiokun.com:+443",
+            "https://:443",
+            "https://[kiokun.com]",
+            "https://[::1]443",
+            "https://日本.example",
         ] {
             assert!(Deployment::origin_checked(refused).is_err(), "{refused}");
         }
@@ -3261,11 +3395,20 @@ pub(crate) mod tests {
             assert!(unkeyed.expect("stated").cookies().is_err());
         }
         assert!(read(&with(&key[..42])).is_err());
-        let garbled = Deployment::stated(3143, |_| Err(VarError::NotUnicode("k".into())));
-        assert!(garbled.is_err());
+        for garbled in ["PW_DEPLOYMENT", "PW_ORIGIN", "PW_SESSION_KEYS"] {
+            let stated = Deployment::stated(3143, |name| {
+                Err(match name == garbled {
+                    true => VarError::NotUnicode("k".into()),
+                    false => VarError::NotPresent,
+                })
+            });
+            assert!(stated.is_err(), "{garbled}");
+        }
         let here = read(&[]).expect("stated");
         assert!(here.development && here.origin == "http://127.0.0.1:3143");
-        assert!(read(&[("PW_DEPLOYMENT", "staging")]).is_err());
+        for unknown in ["staging", ""] {
+            assert!(read(&[("PW_DEPLOYMENT", unknown)]).is_err(), "`{unknown}`");
+        }
     }
 
     /// **`PW_SESSION_KEYS` is the key that signs, and another it takes**,
@@ -3635,6 +3778,75 @@ mod invocation_tests {
         });
         assert!(p.of("reader").is_none());
         assert_eq!(p.bound_reader("reader"), ReaderIdentity::Anonymous);
+    }
+
+    /// **Where no one signs in, no session is anyone's**: not one a database
+    /// still keeps from a deployment that signed its readers in.
+    #[test]
+    fn a_kept_session_is_no_ones_where_no_one_signs_in() {
+        struct Remembers(Mutex<usize>);
+        impl Kept for Remembers {
+            fn session(
+                &self,
+                _: &[u8],
+                _: &SessionLifetimes,
+            ) -> Result<Option<SessionIdentity>, String> {
+                Ok(Some(SessionIdentity {
+                    principal: Principal::guest("ada"),
+                    epoch: [1; 16],
+                }))
+            }
+            fn inspect(
+                &self,
+                hash: &[u8],
+                life: &SessionLifetimes,
+            ) -> Result<Option<SessionIdentity>, String> {
+                self.session(hash, life)
+            }
+            fn open(&self, _: &[u8], _: &Principal, _: &[u8; 16]) -> Result<(), String> {
+                Ok(())
+            }
+            fn close(&self, _: &[u8]) -> Result<(), String> {
+                *self.0.lock().expect("closed") += 1;
+                Ok(())
+            }
+            fn begin_sign_in(&self, _: &[u8], _: &str, _: &str) -> Result<(), String> {
+                Ok(())
+            }
+            fn take_sign_in(&self, _: &[u8]) -> Result<Option<(String, String, Duration)>, String> {
+                Ok(None)
+            }
+        }
+        let identity = Identity::default();
+        let principals = identity.principals();
+        let remembers = Arc::new(Remembers(Mutex::new(0)));
+        principals.keep_in(remembers.clone());
+        principals.set_accounts(true);
+        let is_someone = |reader: Result<ReaderIdentity, AuthorityError>| {
+            matches!(reader, Ok(ReaderIdentity::Account(_)))
+        };
+        assert!(is_someone(principals.inspect_reader("reader")), "control");
+        assert!(is_someone(principals.admit("reader")), "control");
+
+        let identity = Identity::default();
+        let principals = identity.principals();
+        principals.keep_in(remembers.clone());
+        identity.use_no_sign_in();
+        for reader in [
+            principals.inspect_reader("reader"),
+            principals.admit("reader"),
+        ] {
+            assert!(matches!(reader, Ok(ReaderIdentity::Anonymous)));
+        }
+        let held = identity.requires(
+            "SignedIn",
+            &[],
+            "reader",
+            &std::collections::BTreeMap::new(),
+        );
+        assert_eq!(held, Ok(false));
+        principals.sign_out("reader").expect("signed out");
+        assert_eq!(*remembers.0.lock().expect("closed"), 0, "it is not asked");
     }
 
     #[test]

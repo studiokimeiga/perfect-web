@@ -167,9 +167,7 @@ MUTANTS = [
      '            let _authority = gate.write().expect("session authority gate");\n'
      '            let mut sessions = self.0.sessions.write().expect("principals");\n'),
     ("the runtime's three files are answered before admission (PR #63's exemption)", MAIN,
-     '    let route = path.split(\'?\').next().unwrap_or("/");\n'
      "    let upload_request = server.uploads.claims(method, route);\n",
-     '    let route = path.split(\'?\').next().unwrap_or("/");\n'
      '    if method == "GET"\n'
      "        && matches!(\n"
      "            route,\n"

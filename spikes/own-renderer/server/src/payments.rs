@@ -793,10 +793,7 @@ impl Origin {
         };
         for _ in 0..times {
             if let Err(why) = post(&self.webhook, &body, &header) {
-                eprintln!(
-                    "development payments: the webhook to {}: {why}",
-                    self.webhook
-                );
+                crate::production::log("a development payment's webhook was not answered", &why);
             }
         }
     }

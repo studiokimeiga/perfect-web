@@ -266,8 +266,10 @@ lifecycle and owned Clock actions. What stays open, in order:
 5. **L4, bounded reads** (ADR-0440's fifth prerequisite): merge `ff57edc7`,
    its CI records only (1,370 receipts).
 6. **L5, declared uploads** (its fourth): finish `018fad14`, then merge.
-7. **L6, the deploy rewritten** on master (ADR-0396), from the retained
-   outbox's protocol: since platform 0004 an older generic-table worker
+7. **L6, the deploy rewritten** on master (ADR-0396). Its first part is what
+   production refuses and serves (2026-12-25); to come are staying up (a bound
+   on connections, a clean end, a log of requests) and the packaging. From the
+   retained outbox's protocol: since platform 0004 an older generic-table worker
    beside a newer one is safe, only slower to be heard (it sends no
    NOTIFY), and a deploy still replaces every worker at once.
 8. **L7, the benchmark store on tables**, and the feed: the apps' port,
@@ -427,8 +429,9 @@ guestbook outlives its host in three engines. What stays open, in order:
 3. **L3 to L5**: the platform's prerequisites, bounded reads and declared
    uploads, each numbered after `evidence-fetch`, past ADR-0439; the refusal
    at start of uploads beside declared tables stays until L5's bridge passes.
-4. **L6, a production host** (ADR-0396), rewritten on master: it closes
-   ADR-0397's one open dependency, a production host refusing `/bench/*`.
+4. **L6, a production host** (ADR-0396), rewritten on master: its first part
+   closed ADR-0397's one open dependency, a production host refusing
+   `/bench/*` (2026-12-25).
 5. **What ADR-0397 leaves to the host**: a command run again after a
    serialization failure, for every layer at once; a second host told live
    of the first's commits on this layer, by a tail of its outbox (ADR-0369).

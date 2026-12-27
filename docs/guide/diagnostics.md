@@ -14,7 +14,7 @@ code the compiler can emit, from its registry, `compiler/pw-core/src/codes.rs`.
 - **What the program must hold to**: the registry's own sentence.
 - **ADR**: the decisions its registry entry cites, where it cites one.
 
-234 codes are registered; 108 of them cite an ADR in the registry.
+235 codes are registered; 109 of them cite an ADR in the registry.
 A code whose entry cites none is marked `—`: search `docs/DECISIONS/` for its
 number or its symbol.
 
@@ -361,6 +361,12 @@ number or its symbol.
 | PW6924 | `reference_within_one_owner` | a reference a database holds stays within one owner's rows: an owned table refers to an owned table from its own owner field alone, a table no one owns to no owned table, and an owned table to no table no one owns; a `public` table's rows are every reader's, and it refers and is referred to as a table no one owns | [0384](../DECISIONS/ADR-0384-a-dating-app.md) |
 | PW6925 | `predicate_answered_by_its_body` | a predicate the program gives a body is answered by that body alone: a `requires` naming it sees it where it is written, no page asks it of its reader, and no predicate the deployment answers shares its name | [0384](../DECISIONS/ADR-0384-a-dating-app.md), [0115](../DECISIONS/ADR-0115-a-commands-requires-is-held-before-its-body-runs.md), [0307](../DECISIONS/ADR-0307-a-control-is-shown-where-its-commands-predicates-hold.md) |
 | PW6926 | `required_query_bound_by_a_page` | a query that `requires` a predicate is read by a page's binding alone, `query Q(..)`, where the host asks its reader: no query, command, function, predicate or materialization calls it, binds it or names it, which would run its body unasked | [0384](../DECISIONS/ADR-0384-a-dating-app.md), [0339](../DECISIONS/ADR-0339-a-collaborative-document-app.md) |
+
+## A production host
+
+| Code | Symbol | What the program must hold to | ADR |
+|---|---|---|---|
+| PW7001 | `route_reserved` | a page's route and an upload's paths are the program's own: none is one the platform's host answers itself | [0396](../DECISIONS/ADR-0396-a-production-host.md) |
 
 ## Retired codes
 

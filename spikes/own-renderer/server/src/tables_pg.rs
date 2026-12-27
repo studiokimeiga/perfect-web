@@ -427,7 +427,10 @@ impl DataLayer for TablesPg {
         for (what, done) in swept {
             match done {
                 Ok(n) => full |= n >= SWEPT as u64,
-                Err(e) => eprintln!("pw dev server: the tables' {what} were not swept: {e:?}"),
+                Err(e) => crate::production::log(
+                    &format!("the tables' {what} were not swept"),
+                    &format!("{e:?}"),
+                ),
             }
         }
         // The upload generations no committed row names any more, a bounded
@@ -436,8 +439,9 @@ impl DataLayer for TablesPg {
         if self.tables.host_tables().uploads().is_some() {
             match self.tables.collect_assets(SWEPT) {
                 Ok(n) => full |= n >= SWEPT,
-                Err(e) => eprintln!(
-                    "pw dev server: the tables' upload generations were not collected: {e:?}"
+                Err(e) => crate::production::log(
+                    "the tables' upload generations were not collected",
+                    &format!("{e:?}"),
                 ),
             }
         }
@@ -575,7 +579,7 @@ impl PgStaging<'_> {
                 "a command's session authority is acquired before its transaction begins".into(),
             );
         }
-        if matches!(actor.reader, ReaderIdentity::Guest) {
+        if actor.has_no_session() {
             actor.ensure_local_current()?;
             self.actor = Some(actor.clone());
             return Ok(());
@@ -706,7 +710,7 @@ impl Staged for PgStaging<'_> {
             return Err("command session authority was not acquired".into());
         }
         match &self.actor {
-            Some(actor) if matches!(actor.reader, ReaderIdentity::Guest) => {
+            Some(actor) if actor.has_no_session() => {
                 actor.ensure_local_current().map_err(String::from)
             }
             Some(_) => self
@@ -876,7 +880,7 @@ impl Staged for PgStaging<'_> {
             return self.refused_by(&e, format!("the runs were not scheduled: {e:?}"));
         }
         if let Some(actor) = &self.actor
-            && matches!(actor.reader, ReaderIdentity::Guest)
+            && actor.has_no_session()
             && let Err(e) = actor.ensure_local_current()
         {
             return self.refuse(e.into());
@@ -917,7 +921,7 @@ impl Staged for PgStaging<'_> {
         match delivered(committed.outbox) {
             Ok(outboxed) => Ok(Commit::Applied(outboxed)),
             Err(why) => {
-                eprintln!("pw dev server: the tables' outbox was not read back: {why}");
+                crate::production::log("the tables' outbox was not read back", &why);
                 Ok(Commit::Applied((events.to_vec(), invalidated.to_vec())))
             }
         }

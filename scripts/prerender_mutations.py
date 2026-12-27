@@ -68,7 +68,7 @@ HOST_NAMES = [
     "tests::prerender::a_browser_that_holds_a_representation_is_told_so",
     "tests::prerender::a_gzip_trailers_checksum_is_crc_32",
     "tests::prerender::a_head_is_answered_as_its_get_is",
-    "tests::prerender::a_host_route_keeps_its_place",
+    "tests::prerender::a_page_where_the_development_server_has_a_route_is_the_programs",
     "tests::prerender::a_page_someone_decides_is_as_it_was",
     "tests::prerender::a_page_that_does_not_render_stops_the_host",
     "tests::prerender::a_page_with_no_rows_is_the_same_bytes_as_a_request_would_have_been",
@@ -160,17 +160,9 @@ MUTANTS = [
     ("a marked page is rendered for each request", MAIN,
      '        ("GET", _) if prerendered.is_some() => {\n',
      '        ("GET", _) if false && prerendered.is_some() => {\n'),
-    ("a marked page answers before the host's own routes", MAIN,
-     '    match (method, route) {\n'
-     '        // **A command the compiler built, by its component id**: what a\n',
-     '    if method == "GET"\n'
-     '        && let Some(document) = prerendered\n'
-     '    {\n'
-     '        respond_prerendered(&mut stream, &headers, document);\n'
-     '        return;\n'
-     '    }\n'
-     '    match (method, route) {\n'
-     '        // **A command the compiler built, by its component id**: what a\n'),
+    ("a development server's own route answers before a marked page", MAIN,
+     '        ("GET", "/menu") if routed.is_none() => {\n',
+     '        ("GET", "/menu") => {\n'),
     ("a marked page's request is not admitted", MAIN,
      '        && ((method == "POST" && path.starts_with("/command/")) || route == "/stream")\n',
      '        && ((method == "POST" && path.starts_with("/command/"))\n'
