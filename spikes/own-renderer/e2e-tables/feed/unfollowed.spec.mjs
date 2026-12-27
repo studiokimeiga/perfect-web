@@ -13,15 +13,13 @@ test.use({
 const ready = (page) => page.waitForFunction(() => document.documentElement.dataset.pwReady === "1");
 
 test("an unfollow takes its notification from the open page of who was followed", async ({ browser, page }) => {
-  // A post says whose it is, and so where the page of who wrote it is.
+  // The post says whose it is, and so where the page of who wrote it is.
   const posted = await page.request.post("/command/feed.app.post", {
     headers: { "content-type": "application/json", "pw-interaction": `whose-${Date.now()}` },
     data: ["Who follows me?"],
   });
   expect(posted.status()).toBe(202);
-  await page.goto("/");
-  const mine = page.locator("main > ul > li").filter({ hasText: "Who follows me?" }).first();
-  const profile = await mine.locator("a.handle").getAttribute("href");
+  const profile = `/user/${(await posted.json()).result.value.author.id}`;
   await page.goto("/notifications");
   await ready(page);
   await page.evaluate(() => {

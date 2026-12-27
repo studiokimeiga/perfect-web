@@ -20,18 +20,13 @@ test("a reply too deep in its thread is refused in words, and kept", async ({ br
       data,
     });
     expect(answer.status()).toBe(202);
+    // The post it wrote, by its own id: other specs write to this host too.
+    const wrote = (await answer.json()).result.value.id;
+    expect(wrote).toMatch(/^p\d+$/);
+    return wrote;
   };
-  const newest = async (path) => {
-    const html = await (await other.request.get(path)).text();
-    return [...html.matchAll(/href="\/post\/(p\d+)"/g)].map((found) => found[1]);
-  };
-  await asked("post", ["The first of many"]);
-  let at = (await newest("/"))[0];
-  // The spec has this host to itself, so each answer has the next number.
-  for (let deep = 1; deep <= 60; deep++) {
-    await asked("reply", [at, `Answer ${deep}`]);
-    at = `p${Number(at.slice(1)) + 1}`;
-  }
+  let at = await asked("post", ["The first of many"]);
+  for (let deep = 1; deep <= 60; deep++) at = await asked("reply", [at, `Answer ${deep}`]);
   await other.close();
   await page.goto(`/post/${at}`);
   await expect(page.locator("main")).toContainText("Answer 60");
