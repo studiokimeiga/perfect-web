@@ -274,8 +274,9 @@ lifecycle and owned Clock actions. What stays open, in order:
    retained outbox's protocol: since platform 0004 an older generic-table worker
    beside a newer one is safe, only slower to be heard (it sends no
    NOTIFY), and a deploy still replaces every worker at once.
-8. **L7, the benchmark store on tables**, and the feed: the apps' port,
-   ADR-0440's application modeling.
+8. **L7, the canonical feed and store on tables**: both are ported (2026-12-27; ADR-0456,
+   ADR-0457), beside the hand-written ones. Left: the hand-written layers' removal, with the
+   test controls that go with them, which specs of other things use.
 9. **`PgTables::forget_outbox` has no caller**: done (2026-11-16, ADR-0440
    amended): it is gone with its statement; its test keeps the trimming,
    with the limit's batches; the durable tables' mutant that put L1's

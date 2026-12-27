@@ -4,6 +4,7 @@
 // that is not there is not found.
 import { expect, test } from "@playwright/test";
 import { MUTABLE_PORTS } from "../host-metadata.mjs";
+import { listed, renamed, unlisted } from "./store-desk.mjs";
 
 test.use({
   baseURL: async ({}, use, testInfo) => {
@@ -79,16 +80,13 @@ test("each Add is named by its item, and a rename renames it", async ({ page, re
   try {
     // An `&`, which the patch carries as the document writes it, `&amp;`,
     // and the browser reads as the document would.
-    const renamed = await request.post(
-      "/command/menu?op=rename&id=cortado&name=Cortado%20%26%20Milk",
-    );
-    expect(renamed.ok()).toBe(true);
+    expect(await renamed(request, "cortado", "Cortado & Milk")).toBe(true);
     await expect(
       page.getByRole("button", { name: "Add Cortado & Milk", exact: true }),
     ).toBeVisible();
     await expect(page.getByRole("button", { name: "Add Cortado", exact: true })).toHaveCount(0);
   } finally {
-    await request.post("/command/menu?op=rename&id=cortado&name=Cortado");
+    await renamed(request, "cortado", "Cortado");
   }
 });
 
@@ -104,10 +102,7 @@ test("each item shows its price, and an item inserted arrives with its own", asy
   await ready(page, "/stores/47");
   await expect(page.locator("#menu li")).toContainText(["$3.50", "$4.25", "$4.75"]);
   try {
-    const inserted = await request.post(
-      "/command/menu?op=insert_after&id=flat-white&name=Flat%20White&at=cortado",
-    );
-    expect(inserted.ok()).toBe(true);
+    expect(await listed(request, "flat-white", "Flat White", "cortado")).toBe(true);
     await expect(page.locator("#menu li")).toContainText([
       "$3.50",
       "$4.25",
@@ -116,7 +111,7 @@ test("each item shows its price, and an item inserted arrives with its own", asy
     ]);
     await expect(page.locator("#menu li").nth(2)).toContainText("$4.00");
   } finally {
-    await request.post("/command/menu?op=remove&id=flat-white");
+    await unlisted(request, "flat-white");
   }
 });
 
@@ -148,8 +143,7 @@ test("a change to one store's menu reaches its page, and not another store's (te
   const blue = await opened("/stores/47");
   const harbor = await opened("/stores/48");
   try {
-    const renamed = await request.post("/command/menu?op=rename&id=espresso&name=Espresso%20Doppio");
-    expect(renamed.ok()).toBe(true);
+    expect(await renamed(request, "espresso", "Espresso Doppio")).toBe(true);
     // Store 47's page shows it ...
     await expect(names(blue).first()).toHaveText("Espresso Doppio");
     // ... and store 48's is as it was, and was sent nothing to apply.
@@ -157,6 +151,6 @@ test("a change to one store's menu reaches its page, and not another store's (te
     await expect(names(harbor)).toHaveText(["Drip Coffee", "Matcha Latte", "Blueberry Scone"]);
     expect([loads.get(blue), loads.get(harbor)]).toEqual([1, 1]);
   } finally {
-    await request.post("/command/menu?op=rename&id=espresso&name=Espresso");
+    await renamed(request, "espresso", "Espresso");
   }
 });

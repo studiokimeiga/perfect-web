@@ -28,7 +28,6 @@ import List
 import Stores
 import Menus
 import Recommender
-import Estimates
 import UserCarts.{ UserCart }
 import UserOrders
 import Addresses.{ Address, AddressError, AddressId, AddressLabel, Coverage, Place, PlaceId, address_label }
@@ -56,17 +55,20 @@ import clock.{ minutes, Instant }
 import capability.{ Session, SessionId, User, UserId }
 import Events.{ MenuChanged, InventoryChanged, UserCartChanged, UserOrderChanged, AddressesChanged, StoreChanged }
 // TRACK SEAM (store-hours): each store's hours, and whether it is open.
-import store.hours.{ StoreStatus, StoresOpen, CartHours, hours_of_cart, closing_said }
+import store.hours.{ StoreStatus, StoresOpen, CartHours, closing_said }
+// What an order is held to, and what a checkout chose, in the data.
+import Hours.{ hours_of_cart }
+import Checkouts.{ Chosen, promo_named, parts_of_cart, set_tip, set_promo, set_time }
 // TRACK SEAM (order-total): the order's total, priced from the store's data.
-import store.checkout.{ Priced, Chosen, priced_for, shown_for, promo_for, promo_named, parts_of_cart,
-    promo_said, set_tip, set_promo, negative_tip, dollars_typed, total_charged }
+import store.checkout.{ Priced, priced_for, shown_for, promo_for,
+    promo_said, negative_tip, dollars_typed, total_charged }
 // TRACK SEAM (reviews): a store's ratings and reviews, and the stores of the
 // reader's order to rate.
 import store.reviews.{ StoreRatings, OrderRatings }
 // TRACK SEAM (scheduled-orders): an order placed for a time its reader
 // chooses, offered by its stores' hours and sent to them when it is due.
 import store.scheduled.{ TimesShown, times_shown, checkout_shown, chosen_when, held_to, offered_at,
-    timed_for, set_time, when_scheduled, lead_of, lead_for }
+    timed_for, when_scheduled, lead_of, lead_for }
 
 // Public. Same answer for every reader, so a shared cache is correct and the
 // key is just the store. A change to one store's menu drops that store's kept
@@ -540,17 +542,32 @@ command settle_payment(settled: Settled)
     // Paid, or given up: no order is left to take back (the
     // scheduled-commands track). One waiting still, for a card or the bank,
     // keeps its sweep.
-    if settled_for_good(settled.status) {
+    let status = status_for(UserOrders.awaited(current_user()), settled)
+    if settled_for_good(status) {
         unschedule expire_order(settled.order)
     }
     // TRACK SEAM (scheduled-orders): paid, an order for a time is sent to its
     // stores when it is due, and they are told nothing before.
-    match UserOrders.settle(current_user(), settled.order, settled.status) {
+    match UserOrders.settle(current_user(), settled.order, status) {
         Ok(OrderStatus.Scheduled(s)) => {
             schedule send_to_store(settled.order) at s.sends
             Ok(OrderStatus.Scheduled(s))
         },
         other => other,
+    }
+}
+
+// **What a settled payment says of the order that is awaited**: one given up says nothing
+// where the order awaits another. The provider can hold one that this host was never told
+// of, begun for a press whose answer was lost, and it took back the order that its reader
+// was paying by the other (ADR-0457). One that is paid places it, whichever it is.
+fn status_for(awaited: Option<AwaitedPayment>, settled: Settled) -> PaymentStatus !{} {
+    match awaited {
+        Some(a) => match settled.status {
+            PaymentStatus.Canceled => if a.payment != settled.payment { PaymentStatus.Processing } else { settled.status },
+            _ => settled.status,
+        },
+        None => settled.status,
     }
 }
 

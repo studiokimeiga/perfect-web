@@ -1,0 +1,26 @@
+// What each order was charged, store by store: `domain.PartCharged`, one row each.
+module OrderParts
+import capability.{ UserId }
+import domain.{ StoreId, Money, USD, Rate, FundedBy }
+
+type OrderPart = OrderPart {
+    owner: UserId,
+    order: Int,
+    store: StoreId,
+    at: Int,
+    subtotal: Money<USD>,
+    discount: Money<USD>,
+    funded_by: Option<FundedBy>,
+    delivery: Money<USD>,
+    service: Money<USD>,
+    small_order: Money<USD>,
+    taxable: Money<USD>,
+    tax_rate: Rate,
+    tax: Money<USD>,
+}
+
+table OrderParts
+    row   OrderPart
+    key   owner, order, store
+    order at
+    owned by owner

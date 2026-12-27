@@ -208,8 +208,8 @@ interface store-page-add-to-cart-api {
 }
 
 interface store-page-apply-promo-api {
-    use pw:types/types.{domain-promo-error, store-checkout-chosen};
-    apply-promo: func(arg0: string) -> result<store-checkout-chosen, domain-promo-error>;
+    use pw:types/types.{checkouts-chosen, domain-promo-error};
+    apply-promo: func(arg0: string) -> result<checkouts-chosen, domain-promo-error>;
 }
 
 interface store-page-cancel-order-api {
@@ -268,8 +268,8 @@ interface store-page-remove-from-cart-api {
 }
 
 interface store-page-remove-promo-api {
-    use pw:types/types.{domain-promo-error, store-checkout-chosen};
-    remove-promo: func() -> result<store-checkout-chosen, domain-promo-error>;
+    use pw:types/types.{checkouts-chosen, domain-promo-error};
+    remove-promo: func() -> result<checkouts-chosen, domain-promo-error>;
 }
 
 interface store-page-rename-address-api {
@@ -285,6 +285,11 @@ interface store-page-send-to-store-api {
 interface store-page-settle-payment-api {
     use pw:types/types.{domain-order-error, domain-order-status, payments-settled};
     settle-payment: func(arg0: payments-settled) -> result<domain-order-status, domain-order-error>;
+}
+
+interface store-rate-may-rate-api {
+    use pw:types/types.{domain-store-id};
+    may-rate: func(arg0: domain-store-id) -> bool;
 }
 
 interface store-rate-rate-pageui-api {
@@ -742,6 +747,12 @@ world store-page-settle-payment {
     export store-page-settle-payment-api;
 }
 
+world store-rate-may-rate {
+    import pw:host/principal;
+    import store:data/ratings;
+    export store-rate-may-rate-api;
+}
+
 world store-rate-rate-pageui {
     import pw:host/principal;
     import store-rate-rate-order-api;
@@ -1062,6 +1073,68 @@ package pw:types {
             store: domain-store-id,
             estimate: result<domain-delivery-estimate, domain-estimate-error>,
         }
+        record checkouts-fee-schedule {
+            delivery-fee: domain-money,
+            service-rate: domain-rate,
+            service-min: domain-money,
+            service-max: domain-money,
+            small-order-under: domain-money,
+            small-order-fee: domain-money,
+            tax-rate: domain-rate,
+            tax-delivery: bool,
+            tax-service: bool,
+        }
+        record checkouts-fees-of {
+            store: domain-store-id,
+            fees: checkouts-fee-schedule,
+        }
+        variant checkouts-promo-off {
+            percent-off(domain-rate),
+            amount-off(domain-money),
+        }
+        record checkouts-promo {
+            code: string,
+            store: domain-store-id,
+            off: checkouts-promo-off,
+            min-subtotal: domain-money,
+            expires: clock-instant,
+            funded-by: domain-funded-by,
+        }
+        record checkouts-promo-found {
+            promo: checkouts-promo,
+            used: bool,
+        }
+        record checkouts-cart-part {
+            store: domain-store-id,
+            lines: list<domain-cart-line>,
+        }
+        record checkouts-chosen {
+            tip: domain-tip,
+            promo: option<string>,
+            when: option<clock-instant>,
+        }
+        record hours-weekly-period {
+            weekday: s64,
+            opens: s64,
+            closes: s64,
+        }
+        record hours-special-date {
+            date: s64,
+            closed: bool,
+            opens: s64,
+            closes: s64,
+        }
+        record hours-opening-hours {
+            zone: string,
+            last-order-minutes: s64,
+            weekly: list<hours-weekly-period>,
+            special: list<hours-special-date>,
+        }
+        record hours-opening-hours-of {
+            store: domain-store-id,
+            name: string,
+            hours: hours-opening-hours,
+        }
         type ratings-stars = s64;
         type ratings-comment = string;
         record ratings-ratings-of {
@@ -1096,6 +1169,32 @@ package pw:types {
             items: list<domain-menu-item-id>,
             count: s64,
         }
+        record searches-dish-hit {
+            id: domain-menu-item-id,
+            name: string,
+            description: string,
+            category: string,
+            price: domain-money,
+        }
+        record searches-store-hit {
+            id: domain-store-id,
+            name: string,
+            description: string,
+            cuisine: string,
+            dishes: list<searches-dish-hit>,
+            more-dishes: s64,
+        }
+        record searches-search-found {
+            stores: list<searches-store-hit>,
+            more-stores: s64,
+            chosen: bool,
+            to: string,
+            beyond: s64,
+        }
+        variant searches-search-error {
+            blank,
+            too-long,
+        }
         record user-carts-user-cart {
             lines: list<domain-cart-line>,
         }
@@ -1108,46 +1207,6 @@ package pw:types {
             not-charged,
             charged,
         }
-        record store-checkout-fee-schedule {
-            delivery-fee: domain-money,
-            service-rate: domain-rate,
-            service-min: domain-money,
-            service-max: domain-money,
-            small-order-under: domain-money,
-            small-order-fee: domain-money,
-            tax-rate: domain-rate,
-            tax-delivery: bool,
-            tax-service: bool,
-        }
-        record store-checkout-fees-of {
-            store: domain-store-id,
-            fees: store-checkout-fee-schedule,
-        }
-        variant store-checkout-promo-off {
-            percent-off(domain-rate),
-            amount-off(domain-money),
-        }
-        record store-checkout-promo {
-            code: string,
-            store: domain-store-id,
-            off: store-checkout-promo-off,
-            min-subtotal: domain-money,
-            expires: clock-instant,
-            funded-by: domain-funded-by,
-        }
-        record store-checkout-promo-found {
-            promo: store-checkout-promo,
-            used: bool,
-        }
-        record store-checkout-cart-part {
-            store: domain-store-id,
-            lines: list<domain-cart-line>,
-        }
-        record store-checkout-chosen {
-            tip: domain-tip,
-            promo: option<string>,
-            when: option<clock-instant>,
-        }
         record store-checkout-priced {
             charged: domain-order-charged,
             charges: domain-charges,
@@ -1158,28 +1217,6 @@ package pw:types {
             discount-said: string,
             when: option<clock-instant>,
             when-said: string,
-        }
-        record store-hours-weekly-period {
-            weekday: s64,
-            opens: s64,
-            closes: s64,
-        }
-        record store-hours-special-date {
-            date: s64,
-            closed: bool,
-            opens: s64,
-            closes: s64,
-        }
-        record store-hours-opening-hours {
-            zone: string,
-            last-order-minutes: s64,
-            weekly: list<store-hours-weekly-period>,
-            special: list<store-hours-special-date>,
-        }
-        record store-hours-opening-hours-of {
-            store: domain-store-id,
-            name: string,
-            hours: store-hours-opening-hours,
         }
         record store-hours-open-until {
             until: clock-instant,
@@ -1234,32 +1271,6 @@ package pw:types {
             day: string,
             windows: list<store-scheduled-window>,
         }
-        record store-search-dish-hit {
-            id: domain-menu-item-id,
-            name: string,
-            description: string,
-            category: string,
-            price: domain-money,
-        }
-        record store-search-store-hit {
-            id: domain-store-id,
-            name: string,
-            description: string,
-            cuisine: string,
-            dishes: list<store-search-dish-hit>,
-            more-dishes: s64,
-        }
-        record store-search-search-found {
-            stores: list<store-search-store-hit>,
-            more-stores: s64,
-            chosen: bool,
-            to: string,
-            beyond: s64,
-        }
-        variant store-search-search-error {
-            blank,
-            too-long,
-        }
         record store-search-shown-store {
             id: domain-store-id,
             name: string,
@@ -1267,7 +1278,7 @@ package pw:types {
             cuisine: string,
             open: string,
             rating: string,
-            dishes: list<store-search-dish-hit>,
+            dishes: list<searches-dish-hit>,
             more: string,
         }
         record store-search-search-shown {
@@ -1338,12 +1349,12 @@ package store:data {
         rename: func(arg0: capability-user-id, arg1: addresses-address-id, arg2: addresses-address-label) -> result<list<addresses-address>, addresses-address-error>;
     }
     interface checkout {
-        use pw:types/types.{capability-user-id, clock-instant, domain-tip, store-checkout-cart-part, store-checkout-chosen};
-        chosen: func(arg0: capability-user-id) -> store-checkout-chosen;
-        parts: func(arg0: capability-user-id) -> list<store-checkout-cart-part>;
-        set-promo: func(arg0: capability-user-id, arg1: option<string>) -> store-checkout-chosen;
-        set-time: func(arg0: capability-user-id, arg1: option<clock-instant>) -> store-checkout-chosen;
-        set-tip: func(arg0: capability-user-id, arg1: domain-tip) -> store-checkout-chosen;
+        use pw:types/types.{checkouts-cart-part, checkouts-chosen, capability-user-id, clock-instant, domain-tip};
+        chosen: func(arg0: capability-user-id) -> checkouts-chosen;
+        parts: func(arg0: capability-user-id) -> list<checkouts-cart-part>;
+        set-promo: func(arg0: capability-user-id, arg1: option<string>) -> checkouts-chosen;
+        set-time: func(arg0: capability-user-id, arg1: option<clock-instant>) -> checkouts-chosen;
+        set-tip: func(arg0: capability-user-id, arg1: domain-tip) -> checkouts-chosen;
     }
     interface coverage {
         use pw:types/types.{addresses-coverage, capability-user-id, domain-store-id};
@@ -1351,14 +1362,14 @@ package store:data {
         reaches: func(arg0: domain-store-id, arg1: capability-user-id) -> bool;
     }
     interface fees {
-        use pw:types/types.{domain-store-id, store-checkout-fees-of};
-        for-stores: func(arg0: list<domain-store-id>) -> list<store-checkout-fees-of>;
+        use pw:types/types.{checkouts-fees-of, domain-store-id};
+        for-stores: func(arg0: list<domain-store-id>) -> list<checkouts-fees-of>;
     }
     interface hours {
-        use pw:types/types.{capability-user-id, domain-store-error, domain-store-id, store-hours-opening-hours, store-hours-opening-hours-of};
-        for-cart: func(arg0: capability-user-id) -> list<store-hours-opening-hours-of>;
-        for-store: func(arg0: domain-store-id) -> result<store-hours-opening-hours, domain-store-error>;
-        for-stores: func(arg0: list<domain-store-id>) -> list<store-hours-opening-hours-of>;
+        use pw:types/types.{hours-opening-hours, hours-opening-hours-of, capability-user-id, domain-store-error, domain-store-id};
+        for-cart: func(arg0: capability-user-id) -> list<hours-opening-hours-of>;
+        for-store: func(arg0: domain-store-id) -> result<hours-opening-hours, domain-store-error>;
+        for-stores: func(arg0: list<domain-store-id>) -> list<hours-opening-hours-of>;
     }
     interface menus {
         use pw:types/types.{domain-menu-item-id, domain-menu-section, domain-store-error, domain-store-id};
@@ -1370,8 +1381,8 @@ package store:data {
         %list: func() -> list<addresses-place>;
     }
     interface promos {
-        use pw:types/types.{capability-user-id, store-checkout-promo-found};
-        find: func(arg0: capability-user-id, arg1: string) -> option<store-checkout-promo-found>;
+        use pw:types/types.{checkouts-promo-found, capability-user-id};
+        find: func(arg0: capability-user-id, arg1: string) -> option<checkouts-promo-found>;
     }
     interface ratings {
         use pw:types/types.{ratings-comment, ratings-order-to-rate, ratings-rating-error, ratings-ratings-of, ratings-review, ratings-stars, capability-user-id, domain-store-id};
@@ -1385,8 +1396,8 @@ package store:data {
         for-store: func(arg0: domain-store-id) -> result<list<domain-recommendation>, domain-recommendation-error>;
     }
     interface search {
-        use pw:types/types.{capability-user-id, store-search-search-error, store-search-search-found};
-        find-for: func(arg0: string, arg1: capability-user-id) -> result<store-search-search-found, store-search-search-error>;
+        use pw:types/types.{searches-search-error, searches-search-found, capability-user-id};
+        find-for: func(arg0: string, arg1: capability-user-id) -> result<searches-search-found, searches-search-error>;
     }
     interface stores {
         use pw:types/types.{domain-store, domain-store-error, domain-store-id};

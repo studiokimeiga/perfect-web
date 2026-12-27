@@ -87,6 +87,7 @@ BUILD_SCRIPTS = (
     "run.sh",
     "feed.sh",
     "feed-tables.sh",
+    "store-tables.sh",
     "keyed-store.sh",
     "kiokun-site.sh",
     "baseline-store.sh",

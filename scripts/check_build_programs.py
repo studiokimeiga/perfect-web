@@ -59,6 +59,10 @@ def programs():
         # The feed over tables it declares (ADR-0456), which `feed-tables.sh`
         # builds from the platform's packages.
         ('feed-tables', std + paths('examples/feed-tables/*.pw')),
+        # The store's own pages over tables it declares (ADR-0457), which
+        # `store-tables.sh` builds.
+        ('store-tables', std + paths('examples/domain.pw') + paths('examples/lib/Events.pw')
+            + paths('examples/store/*.pw') + paths('examples/store-tables/*.pw')),
         # What a machine is tried with (ADR-0447): a page of notes, kept.
         ('machine', std + paths('deploy/try/*.pw')),
         ('rules (the program of rule_fixtures.rs)', base + paths('examples/rules/**/*.pw'))]

@@ -1,5 +1,18 @@
 # Known limitations
 
+## The store on its own tables, 2026-12-27 (ADR-0457)
+
+- **It holds 200 stores and 1,000 dishes**, which is what one search of them all is known
+  to bear, with 290 characters said of each dish. Longer texts are bounded by nothing:
+  they are first rows, and enough of them would have a search answered 503.
+- **Nothing changes a store's fees, codes, special dates or delivery range** once its first
+  rows are in.
+- **A search looks for six words**, the first that are not part of another: that is what
+  one call can look for in a full menu.
+- **A dish taken off the menu can be ordered from a cart that holds it.**
+- **A reader's orders before their latest are stored and shown nowhere**, as in the
+  hand-written store.
+
 ## The feed on its own tables, 2026-12-26 (ADR-0456)
 
 - **What a deleted post leaves stays in the database**: its likes, and what answers it,

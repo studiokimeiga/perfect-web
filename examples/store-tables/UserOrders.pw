@@ -1,0 +1,257 @@
+// **A reader's orders**, in their own rows: placed from their cart, awaiting a payment,
+// settled as the provider says, and taken back.
+module UserOrders
+import List
+import CartLines
+import CartLines.{ CartRow }
+import PlacedOrders
+import PlacedOrders.{ PlacedOrder, Stands }
+import OrderItems
+import OrderItems.{ OrderItem }
+import OrderParts
+import OrderParts.{ OrderPart }
+import PromoUses
+import PromoUses.{ PromoUse }
+import Choices
+import ChosenAddresses
+import Shops
+import Distances
+import SavedAddresses
+import Addresses.{ all_reach }
+import Checkouts.{ forget }
+import UserCarts.{ join }
+import domain.{ OrderStatus, OrderError, PromoError, TrackingError, OrderCharged, PartCharged, AwaitedPayment, ScheduledFor, PaymentPage }
+import payments.{ Payment, PaymentStatus }
+import capability.{ User, UserId, id_of, text_of }
+import clock
+import clock.{ Weekday }
+
+// **The reader's latest order**: the one every page and command of theirs is about.
+fn latest(reader: User<UserId>) -> Option<PlacedOrder> !{ database.read<PlacedOrders> } {
+    List.get(PlacedOrders.last_by_owner(reader, 1), 0)
+}
+
+fn status_of(order: PlacedOrder) -> OrderStatus !{} {
+    match order.stands {
+        Awaiting => OrderStatus.AwaitingPayment(PaymentPage { url: order.page }),
+        Placed => OrderStatus.Placed,
+        Preparing => OrderStatus.Preparing,
+        OnTheWay => OrderStatus.OnTheWay,
+        Delivered => OrderStatus.Delivered,
+        Canceled => OrderStatus.Canceled,
+        Scheduled => match order.at {
+            Some(at) => match order.sends {
+                Some(sends) => OrderStatus.Scheduled(ScheduledFor { at: at, sends: sends, day: order.day, time: order.time }),
+                None => OrderStatus.Placed,
+            },
+            None => OrderStatus.Placed,
+        },
+    }
+}
+
+fn current(reader: User<UserId>) -> Result<Option<OrderStatus>, TrackingError> !{ database.read<PlacedOrders> } {
+    match latest(reader) {
+        Some(order) => Ok(Some(status_of(order))),
+        None => Ok(None),
+    }
+}
+
+// **The reader's latest order as it was charged.**
+fn charged(reader: User<UserId>) -> Option<OrderCharged> !{ database.read<PlacedOrders>, database.read<OrderParts> } {
+    match latest(reader) {
+        Some(order) => Some(OrderCharged {
+            parts: List.map(OrderParts.of_owner_order(reader, order.number), p => PartCharged {
+                store: p.store,
+                subtotal: p.subtotal,
+                discount: p.discount,
+                funded_by: p.funded_by,
+                delivery: p.delivery,
+                service: p.service,
+                small_order: p.small_order,
+                taxable: p.taxable,
+                tax_rate: p.tax_rate,
+                tax: p.tax,
+            }),
+            tip: order.tip,
+            total: order.total,
+        }),
+        None => None,
+    }
+}
+
+// **The reader's cart placed as an order that awaits its payment**, as it was charged,
+// with the code it uses and the time it is for. The order's reference, or why not: one
+// awaits its payment already, or is scheduled; the cart is empty; a store of it does not
+// deliver to the address; the code is used.
+fn await_payment(reader: User<UserId>, charged: OrderCharged, promo: Option<String>, time: Option<ScheduledFor>) -> Result<String, OrderError> !{ database.read<PlacedOrders>, database.write<PlacedOrders>, database.write<OrderItems>, database.write<OrderParts>, database.read<PromoUses>, database.write<PromoUses>, database.read<CartLines>, database.write<CartLines>, database.read<ChosenAddresses>, database.write<Choices>, database.read<Shops>, database.read<Distances>, database.read<SavedAddresses> } {
+    let before = latest(reader)
+    let rows = CartLines.of_owner(reader)
+    match refused(reader, before, rows, promo) {
+        Some(why) => Err(why),
+        None => {
+            let number = match before { Some(order) => order.number + 1, None => 1 }
+            let reference = "o-{text_of(id_of(reader))}-{number}"
+            PlacedOrders.put(reader, PlacedOrder {
+                owner: id_of(reader),
+                number: number,
+                reference: reference,
+                stands: Stands.Awaiting,
+                payment: "",
+                page: "",
+                tip: charged.tip,
+                total: charged.total,
+                promo: promo,
+                at: match time { Some(t) => Some(t.at), None => None },
+                sends: match time { Some(t) => Some(t.sends), None => None },
+                day: match time { Some(t) => t.day, None => Weekday.Monday },
+                time: match time { Some(t) => t.time, None => clock.midnight() },
+            })
+            List.fold(rows, 0, (n, row) => {
+                OrderItems.put(reader, OrderItem { owner: row.owner, order: number, item: row.item, at: row.at, store: row.store, name: row.name, quantity: row.quantity, unit_price: row.unit_price })
+                n + 1
+            })
+            List.fold(charged.parts, 0, (n, p) => {
+                OrderParts.put(reader, OrderPart { owner: id_of(reader), order: number, store: p.store, at: n, subtotal: p.subtotal, discount: p.discount, funded_by: p.funded_by, delivery: p.delivery, service: p.service, small_order: p.small_order, taxable: p.taxable, tax_rate: p.tax_rate, tax: p.tax })
+                n + 1
+            })
+            match promo {
+                Some(code) => PromoUses.put(reader, PromoUse { owner: id_of(reader), code: code }),
+                None => (),
+            }
+            CartLines.delete_of_owner(reader)
+            forget(reader)
+            Ok(reference)
+        },
+    }
+}
+
+fn refused(reader: User<UserId>, before: Option<PlacedOrder>, rows: List<CartRow>, promo: Option<String>) -> Option<OrderError> !{ database.read<PromoUses>, database.read<ChosenAddresses>, database.read<Shops>, database.read<Distances>, database.read<SavedAddresses> } {
+    let stands = match before { Some(order) => order.stands, None => Stands.Canceled }
+    let used = match promo {
+        Some(code) => match PromoUses.get(reader, code) { Some(_) => true, None => false },
+        None => false,
+    }
+    match stands {
+        Awaiting => Some(OrderError.AwaitingPayment),
+        Scheduled => Some(OrderError.Scheduled),
+        _ => if List.length(rows) == 0 {
+            Some(OrderError.NothingToOrder)
+        } else if !all_reach(List.map(rows, row => row.store), reader) {
+            Some(OrderError.NoCoverage)
+        } else if used {
+            Some(OrderError.Promo(PromoError.AlreadyUsed))
+        } else {
+            None
+        },
+    }
+}
+
+fn standing(order: PlacedOrder, stands: Stands, payment: String, page: String) -> PlacedOrder !{} {
+    PlacedOrder {
+        owner: order.owner,
+        number: order.number,
+        reference: order.reference,
+        stands: stands,
+        payment: payment,
+        page: page,
+        tip: order.tip,
+        total: order.total,
+        promo: order.promo,
+        at: order.at,
+        sends: order.sends,
+        day: order.day,
+        time: order.time,
+    }
+}
+
+// The reader's latest order written as it now stands, and what a page says of it.
+fn moved(reader: User<UserId>, order: PlacedOrder) -> Result<OrderStatus, OrderError> !{ database.write<PlacedOrders> } {
+    PlacedOrders.put(reader, order)
+    Ok(status_of(order))
+}
+
+fn awaits(order: PlacedOrder, reference: String) -> Bool !{} {
+    match order.stands {
+        Awaiting => order.reference == reference,
+        _ => false,
+    }
+}
+
+// **The payment an order awaits**, and the provider's page for it. Another order's
+// reference changes nothing.
+fn paying(reader: User<UserId>, order: String, payment: Payment) -> Result<OrderStatus, OrderError> !{ database.read<PlacedOrders>, database.write<PlacedOrders> } {
+    match latest(reader) {
+        None => Err(OrderError.NothingToOrder),
+        Some(o) => if awaits(o, order) {
+            moved(reader, standing(o, Stands.Awaiting, payment.id, payment.page))
+        } else {
+            Ok(status_of(o))
+        },
+    }
+}
+
+// **An order settled as the provider says it**: placed, or scheduled where it is for a
+// time; or taken back. One that awaits nothing, or another order's outcome, changes
+// nothing, so an outcome heard twice is heard once.
+fn settle(reader: User<UserId>, order: String, status: PaymentStatus) -> Result<OrderStatus, OrderError> !{ database.read<PlacedOrders>, database.write<PlacedOrders>, database.read<OrderItems>, database.write<PromoUses>, database.read<CartLines>, database.write<CartLines> } {
+    match latest(reader) {
+        None => Err(OrderError.NothingToOrder),
+        Some(o) => if !awaits(o, order) {
+            Ok(status_of(o))
+        } else {
+            match status {
+                PaymentStatus.Succeeded => {
+                    let stands = match o.at { Some(_) => Stands.Scheduled, None => Stands.Placed }
+                    moved(reader, standing(o, stands, "", ""))
+                },
+                PaymentStatus.Canceled => {
+                    given_back(reader, o)
+                    moved(reader, standing(o, Stands.Canceled, "", ""))
+                },
+                _ => Ok(status_of(o)),
+            }
+        },
+    }
+}
+
+// An order's lines back in the cart, beside what it holds now, and its code to use again.
+fn given_back(reader: User<UserId>, order: PlacedOrder) -> () !{ database.read<OrderItems>, database.write<PromoUses>, database.read<CartLines>, database.write<CartLines> } {
+    join(reader, List.map(OrderItems.of_owner_order(reader, order.number), i => CartRow { owner: i.owner, item: i.item, at: i.at, store: i.store, name: i.name, quantity: i.quantity, unit_price: i.unit_price }))
+    match order.promo {
+        Some(code) => PromoUses.delete(reader, code),
+        None => (),
+    }
+}
+
+fn awaited(reader: User<UserId>) -> Option<AwaitedPayment> !{ database.read<PlacedOrders> } {
+    match latest(reader) {
+        Some(o) => if awaits(o, o.reference) { Some(AwaitedPayment { order: o.reference, payment: o.payment }) } else { None },
+        None => None,
+    }
+}
+
+// **A scheduled order sent to its stores**: placed, where it is the one named and is
+// scheduled still.
+fn send(reader: User<UserId>, order: String) -> Result<OrderStatus, OrderError> !{ database.read<PlacedOrders>, database.write<PlacedOrders> } {
+    match latest(reader) {
+        None => Err(OrderError.NothingToOrder),
+        Some(o) => match o.stands {
+            Scheduled => if o.reference == order { moved(reader, standing(o, Stands.Placed, "", "")) } else { Ok(status_of(o)) },
+            _ => Ok(status_of(o)),
+        },
+    }
+}
+
+// **The store moves an order along** (`store.desk`): one that is placed. What awaits its
+// payment, or its time, or was taken back, is not a kitchen's to move.
+fn move_along(reader: User<UserId>, to: Stands) -> Result<OrderStatus, OrderError> !{ database.read<PlacedOrders>, database.write<PlacedOrders> } {
+    match latest(reader) {
+        None => Err(OrderError.NothingToOrder),
+        Some(o) => match o.stands {
+            Awaiting => Err(OrderError.AwaitingPayment),
+            Scheduled => Err(OrderError.Scheduled),
+            Canceled => Err(OrderError.NothingToOrder),
+            _ => moved(reader, standing(o, to, "", "")),
+        },
+    }
+}

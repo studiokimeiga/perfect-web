@@ -1,0 +1,73 @@
+// **A store's opening hours, as its tables hold them.** What they come to, whether a
+// store is open and when it next is, is `store.hours`'.
+module Hours
+import List
+import Shops
+import OpenPeriods
+import SpecialDates
+import CartLines
+import domain.{ StoreId, StoreError, same_store }
+import capability.{ User, UserId }
+
+// **One weekly period**: its ISO weekday (1, Monday, to 7, Sunday), its
+// opening and closing minutes from midnight. A closing not after the opening
+// is the next day's; the same minute, the whole day round.
+type WeeklyPeriod = WeeklyPeriod { weekday: Int, opens: Int, closes: Int }
+
+// **A special date** (days since 1970-01-01 in the store's zone): closed, or
+// open from `opens` to `closes` in place of its weekday's periods.
+type SpecialDate = SpecialDate { date: Int, closed: Bool, opens: Int, closes: Int }
+
+// **A store's hours**: its zone, its cut-off in minutes before a closing,
+// its weekly periods and its special dates. As read, one value with its
+// order: the weekly periods by weekday and opening, the special dates by
+// date, whatever order a set listed them in. Every layer hands them so, and
+// this program relies on it (the integrator's ruling of 2026-10-12).
+type OpeningHours = OpeningHours {
+    zone: String,
+    last_order_minutes: Int,
+    weekly: List<WeeklyPeriod>,
+    special: List<SpecialDate>,
+}
+
+// **A store's hours, with the store** (and its name, where the cart's).
+type OpeningHoursOf = OpeningHoursOf { store: StoreId, name: String, hours: OpeningHours }
+
+fn hours_of(store: StoreId) -> Result<OpeningHours, StoreError> !{ database.read<Shops>, database.read<OpenPeriods>, database.read<SpecialDates> } {
+    match List.get(hours_of_stores([store]), 0) {
+        Some(found) => Ok(found.hours),
+        None => Err(StoreError.NotFound),
+    }
+}
+
+// The hours of each of `stores`, in their order, each table read once for them all.
+fn hours_of_stores(stores: List<StoreId>) -> List<OpeningHoursOf> !{ database.read<Shops>, database.read<OpenPeriods>, database.read<SpecialDates> } {
+    let none: List<OpeningHoursOf> = []
+    let shops = Shops.get_many(stores)
+    let periods = OpenPeriods.of_store_many(stores)
+    let dates = SpecialDates.of_store_many(stores)
+    List.fold(stores, none, (out, store) => match List.find(shops, s => same_store(s.id, store)) {
+        Some(shop) => List.concat(out, [OpeningHoursOf {
+            store: store,
+            name: shop.name,
+            hours: OpeningHours {
+                zone: shop.zone,
+                last_order_minutes: shop.last_order_minutes,
+                weekly: List.map(List.filter(periods, p => same_store(p.store, store)), p => WeeklyPeriod { weekday: p.weekday, opens: p.opens, closes: p.closes }),
+                special: List.map(List.filter(dates, d => same_store(d.store, store)), d => SpecialDate { date: d.date, closed: d.closed, opens: d.opens, closes: d.closes }),
+            },
+        }]),
+        None => out,
+    })
+}
+
+// The hours of each store whose item is in the reader's cart, in the order
+// the cart first lists one.
+fn hours_of_cart(reader: User<UserId>) -> List<OpeningHoursOf> !{ database.read<Shops>, database.read<OpenPeriods>, database.read<SpecialDates>, database.read<CartLines> } {
+    hours_of_stores(each_once(List.map(CartLines.of_owner(reader), line => line.store)))
+}
+
+fn each_once(stores: List<StoreId>) -> List<StoreId> !{} {
+    let none: List<StoreId> = []
+    List.fold(stores, none, (out, store) => if List.any(out, s => same_store(s, store)) { out } else { List.concat(out, [store]) })
+}

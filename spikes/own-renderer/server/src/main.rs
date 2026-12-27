@@ -8305,7 +8305,13 @@ impl Server {
     /// Does `page` speculate on the session's cart? Read from its manifest:
     /// a binding of `store.page.Cart` keyed by `current_session()`, the one
     /// key this server computes, as it computes an event's (ADR-0104).
+    /// None where the layer keeps no such entry (ADR-0457): a cart that the
+    /// program keeps in tables of its own is sent as any other value is, and
+    /// not as this one, whose version no commit's answer then named.
     fn speculates_on_cart(&self, page: &str) -> Option<String> {
+        if !self.session_entry() {
+            return None;
+        }
         self.speculations.get(page)?["bindings"]
             .as_array()?
             .iter()
@@ -12655,7 +12661,7 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
             };
             match ahead.and_then(|ms| u64::try_from(ms).ok()) {
                 Some(ms) => {
-                    server.query_clock.0.advance(ms);
+                    server.query_clock.0.leap(ms);
                     server.timers.changed.notify_all();
                     let now = serde_json::json!({ "now": server.now() });
                     respond_json(&mut stream, 200, &session, fresh, &now.to_string());
@@ -12668,6 +12674,17 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
                     "{\"error\":\"`at` (an instant not passed) or `advance` (milliseconds not below 0)\"}",
                 ),
             }
+        }
+        // **Whose the session is** (ADR-0457): the id an operator's command names a
+        // reader by, which a test of one has no other way to know.
+        ("GET", "/bench/reader") => {
+            let reader = server.identity.principals().with_reader(
+                &session,
+                request_reader.as_ref().expect("browser admission"),
+                || server.owner(&session),
+            );
+            let said = serde_json::json!({ "reader": reader }).to_string();
+            respond_json(&mut stream, 200, &session, fresh, &said)
         }
         ("POST", "/bench/order") => {
             let status = query
@@ -13673,8 +13690,9 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
         }
         ("GET", "/stream") => stream_frames(server, &mut stream, &session, fresh, query),
         // Store 47's page, for E7's measurements. The root is the page that
-        // declares it, the store list (ADR-0192).
-        ("GET", "/StorePage.html") => {
+        // declares it, the store list (ADR-0192). Where the data layer names no such
+        // page, as a program's own tables name none (ADR-0457), it is no address.
+        ("GET", "/StorePage.html") if !server.store_page().is_empty() => {
             // The large-menu case, for E7 gate item 10. A query parameter
             // rather than a second route: the same page, the same renderer,
             // the same runtime — only more items, which is what makes the
@@ -20615,7 +20633,9 @@ public query Store(",
     mod operators;
     // ADR-0456: what a deployment's tables hold before anyone has written.
     mod feed_tables;
+    // ADR-0457: the store over its own tables.
     mod first_rows;
+    mod store_tables;
     // ADR-0455: what a test makes one operation meet.
     mod operation_faults;
     // ADR-0389, amended 2026-11-02: overlapping admissions of one session.

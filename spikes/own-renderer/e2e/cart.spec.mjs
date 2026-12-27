@@ -5,6 +5,7 @@
 import { writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { MUTABLE_PORTS } from "../host-metadata.mjs";
+import { stock } from "./store-desk.mjs";
 
 test.use({
   baseURL: async ({}, use, testInfo) => {
@@ -175,12 +176,12 @@ test("one fewer at one takes the line away, and focus goes to the next line's co
 
 test("a refused add takes its line away again, and says why", async ({ page, request }) => {
   await ready(page);
-  const sold = await request.post("/bench/stock?item=cold-brew&available=false");
-  expect(sold.ok()).toBe(true);
+  const answer = await holding(page, "add_to_cart");
+  await page.getByRole("button", { name: "Add Cold Brew" }).click();
+  await expect(lines(page)).toHaveCount(1);
+  // Sold out between the press and its answer: a page told of it has no Add to press.
+  expect(await stock(request, "cold-brew", false)).toBe(true);
   try {
-    const answer = await holding(page, "add_to_cart");
-    await page.getByRole("button", { name: "Add Cold Brew" }).click();
-    await expect(lines(page)).toHaveCount(1);
     await answer();
     await expect(page.locator("#cart-notice")).toHaveText("That item just sold out.");
     await expect(lines(page)).toHaveCount(0);
@@ -188,7 +189,7 @@ test("a refused add takes its line away again, and says why", async ({ page, req
     await expect(page.locator("#cart-empty")).toBeVisible();
     expect(await refused(page)).toBe(0);
   } finally {
-    await request.post("/bench/stock?item=cold-brew&available=true");
+    await stock(request, "cold-brew", true);
   }
 });
 

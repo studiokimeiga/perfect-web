@@ -994,21 +994,23 @@ fn placing_and_settling_where_payments_are_taken_is_bounded() {
 // ADR-0388: each Clock transaction also consumes its exact queue generation:
 // a locked current-row read and a conditional delete (2). Browser and Payments
 // transactions keep their previous budgets.
+// ADR-0457: `settle_payment` first reads which payment the order awaits (3: the order,
+// its lines and its payment), since one given up takes back only the order that awaits it.
 const AWAITING: &[(&str, u64)] = &[
     ("place_order, taking payments: its transaction", 39),
     (
         "settle_payment, on the provider's word: its transaction",
-        19,
+        22,
     ),
     ("cancel_order: its transaction", 26),
     (
         "settle_payment, on the provider's word of the cancel: its transaction",
-        15,
+        18,
     ),
     ("expire_order, run thirty minutes on: its transaction", 29),
     (
         "settle_payment, on the provider's word of the sweep's cancel: its transaction",
-        15,
+        18,
     ),
     // Track `scheduled-orders`: an order for a time. Its time chosen, held
     // to the windows its cart's stores take an order at when they are told:
@@ -1023,7 +1025,7 @@ const AWAITING: &[(&str, u64)] = &[
     ),
     (
         "settle_payment, on the provider's word, for a time: its transaction",
-        22,
+        25,
     ),
     (
         "send_to_store, run when its preparation is due: its transaction",
@@ -1118,7 +1120,7 @@ fn a_pending_real_payment_webhook_is_not_a_complete_statement_count() {
             );
             // Each with its commit's lock and notify on the outbox (track
             // `second-host`, ADR-0369), as `AWAITING`'s.
-            assert_eq!(finished, [26, 15], "the exact completed transactions");
+            assert_eq!(finished, [26, 18], "the exact completed transactions");
         });
     });
 }
@@ -1307,7 +1309,7 @@ fn sweep_cleanup_and_payment_commit_share_the_same_write_guard() {
             // `second-host`, ADR-0369), as `AWAITING`'s.
             assert_eq!(
                 finished,
-                [29, 15],
+                [29, 18],
                 "the exact completed clock and payment transactions"
             );
             assert_eq!(

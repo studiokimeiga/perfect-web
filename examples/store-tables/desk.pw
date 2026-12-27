@@ -1,0 +1,156 @@
+// **What the store's people do** (ADR-0454), asked on the machine and by no page; and a
+// guest's cart joining their account's as they sign in (ADR-0318).
+module store.desk
+import List
+import CartLines
+import Shops
+import Dishes
+import Dishes.{ Dish }
+import OpenPeriods
+import UserCarts.{ join }
+import UserOrders.{ move_along }
+import PlacedOrders.{ Stands }
+import domain.{ StoreId, MenuItemId, InteractionId, OrderStatus, OrderError, same_store, cents }
+import capability.{ User, UserId }
+import context.{ current_user, previous_user, user_named }
+import Events.{ InventoryChanged, MenuChanged, StoreChanged, UserCartChanged, UserOrderChanged }
+
+type DeskError =
+    | NoSuchDish
+    | NoSuchStore
+    | AlreadyListed
+    | NotAMinute
+
+// **Where a kitchen and a courier have an order.** That it awaits its payment or its
+// time, or was taken back, is said by what does that, with the rest that goes with it.
+type Along =
+    | Preparing
+    | OnTheWay
+    | Delivered
+
+// **A dish sold out, or back.**
+command stock(store: StoreId, item: MenuItemId, available: Bool) -> Result<Bool, DeskError>
+    invoked_by    Operator
+    idempotent_by InteractionId
+    transaction   serializable
+    emits         InventoryChanged(store, item)
+{
+    match Dishes.get(item) {
+        None => Err(DeskError.NoSuchDish),
+        Some(d) => if !same_store(d.store, store) { Err(DeskError.NoSuchDish) } else {
+            Dishes.put(as_listed(d, d.at, d.name, available))
+            Ok(available)
+        },
+    }
+}
+
+fn as_listed(d: Dish, at: Int, name: String, available: Bool) -> Dish !{} {
+    Dish { id: d.id, store: d.store, at: at, name: name, description: d.description, price: d.price, available: available, category: d.category, category_name: d.category_name }
+}
+
+// **A dish given another name.**
+command rename_dish(store: StoreId, item: MenuItemId, name: String) -> Result<String, DeskError>
+    invoked_by    Operator
+    idempotent_by InteractionId
+    transaction   serializable
+    emits         MenuChanged(store)
+{
+    match Dishes.get(item) {
+        None => Err(DeskError.NoSuchDish),
+        Some(d) => if !same_store(d.store, store) { Err(DeskError.NoSuchDish) } else {
+            Dishes.put(as_listed(d, d.at, name, d.available))
+            Ok(name)
+        },
+    }
+}
+
+// **A dish listed after another**, in its category; the ones below move down one.
+command list_dish(store: StoreId, item: MenuItemId, name: String, price: Int, after: MenuItemId) -> Result<Int, DeskError>
+    invoked_by    Operator
+    idempotent_by InteractionId
+    transaction   serializable
+    emits         MenuChanged(store)
+{
+    if List.length(Dishes.get_many([item])) > 0 {
+        return Err(DeskError.AlreadyListed)
+    }
+    match Dishes.get(after) {
+        None => Err(DeskError.NoSuchDish),
+        Some(d) => if !same_store(d.store, store) { Err(DeskError.NoSuchDish) } else {
+            List.fold(Dishes.by_store(store), 0, (n, below) => {
+                if below.at > d.at { Dishes.put(as_listed(below, below.at + 1, below.name, below.available)) } else { () }
+                n + 1
+            })
+            Dishes.put(Dish { id: item, store: store, at: d.at + 1, name: name, description: "", price: cents(price), available: true, category: d.category, category_name: d.category_name })
+            Ok(d.at + 1)
+        },
+    }
+}
+
+// **A dish taken off the menu.**
+command unlist_dish(store: StoreId, item: MenuItemId) -> Result<Bool, DeskError>
+    invoked_by    Operator
+    idempotent_by InteractionId
+    transaction   serializable
+    emits         MenuChanged(store)
+{
+    match Dishes.get(item) {
+        None => Err(DeskError.NoSuchDish),
+        Some(d) => if !same_store(d.store, store) { Err(DeskError.NoSuchDish) } else {
+            Dishes.delete(item)
+            Ok(true)
+        },
+    }
+}
+
+// **A store open from one minute to another each day**; the same minute, the day round.
+command keep_hours(store: StoreId, opens: Int, closes: Int) -> Result<Int, DeskError>
+    invoked_by    Operator
+    idempotent_by InteractionId
+    transaction   serializable
+    emits         StoreChanged(store)
+{
+    if opens < 0 | opens > 1439 | closes < 0 | closes > 1440 {
+        return Err(DeskError.NotAMinute)
+    }
+    match Shops.get(store) {
+        None => Err(DeskError.NoSuchStore),
+        Some(_) => {
+            OpenPeriods.delete_of_store(store)
+            Ok(List.fold([1, 2, 3, 4, 5, 6, 7], 0, (n, day) => {
+                OpenPeriods.put(OpenPeriods.OpenPeriod { store: store, weekday: day, opens: opens, closes: closes })
+                n + 1
+            }))
+        },
+    }
+}
+
+// **A reader's order moved along**, as the kitchen and the courier have it.
+command move_order(reader: UserId, to: Along) -> Result<OrderStatus, OrderError>
+    invoked_by    Operator
+    idempotent_by InteractionId
+    transaction   serializable
+    emits         UserOrderChanged(user_named(reader))
+{
+    move_along(user_named(reader), match to {
+        Preparing => Stands.Preparing,
+        OnTheWay => Stands.OnTheWay,
+        Delivered => Stands.Delivered,
+    })
+}
+
+// **A guest who signs in keeps their cart**: each line joins their account's.
+command keep_cart() -> ()
+    invoked_by    Identity
+    idempotent_by InteractionId
+    transaction   serializable
+    emits         UserCartChanged(current_user())
+{
+    match previous_user() {
+        Some(guest) => {
+            join(current_user(), CartLines.of_owner(guest))
+            CartLines.delete_of_owner(guest)
+        },
+        None => (),
+    }
+}

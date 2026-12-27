@@ -1,0 +1,9 @@
+// What a store suggests: the two dishes its menu lists after its first.
+module Recommender
+import List
+import Dishes
+import domain.{ StoreId, Recommendation, RecommendationError }
+
+fn for_store(id: StoreId) -> Result<List<Recommendation>, RecommendationError> !{ database.read<Dishes> } {
+    Ok(List.map(List.slice(Dishes.by_store(id), 1, 3), dish => Recommendation { id: dish.id, name: dish.name }))
+}

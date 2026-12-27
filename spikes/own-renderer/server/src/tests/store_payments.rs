@@ -291,6 +291,50 @@ fn a_payment_for_an_order_the_reader_has_not_placed_changes_nothing() {
     });
 }
 
+/// **A payment given up that the order does not await leaves it awaiting**, though it was
+/// begun for that order: for a press whose answer was lost (ADR-0457). The order is still
+/// swept where nobody pays. The control: the one that it awaits places it.
+#[test]
+fn another_payment_given_up_for_an_order_leaves_it_awaiting() {
+    paying(|s, _| {
+        let page = placed_awaiting(s);
+        let runs = || s.runs().all_runs().expect("the runs");
+        let sweep = runs();
+        assert_eq!(sweep.len(), 1);
+        let owner = s.owner("a");
+        let order = awaited_reference(s, &owner);
+        let stray = payments::Settled {
+            intent: "pi_dev_stray".into(),
+            order,
+            owner,
+            amount: 1,
+            status: "canceled".into(),
+        };
+        s.settle_payment(&stray).expect("answered");
+        assert_eq!(
+            status_of(s, "a"),
+            Some(("awaiting-payment".to_string(), Some(page.clone())))
+        );
+        assert_eq!(runs().len(), 1, "it is still swept");
+        let paid = pay(&page, "4242424242424242");
+        assert!(paid.contains("Paid."), "{paid}");
+        assert_eq!(status_of(s, "a"), Some(("placed".to_string(), None)));
+        assert!(runs().is_empty());
+    });
+}
+
+/// The reference of the order that `owner` is paying.
+fn awaited_reference(s: &Server, owner: &str) -> String {
+    let answered = s.layer_read("a", "store:data/user-orders#awaited", owner);
+    if let Val::Option(Some(awaited)) = &answered
+        && let Val::Record(fields) = awaited.as_ref()
+        && let Some((_, Val::String(order))) = fields.iter().find(|(name, _)| name == "order")
+    {
+        return order.clone();
+    }
+    panic!("user-orders#awaited answered {answered:?}")
+}
+
 /// **A provider that cannot be reached places nothing**: `place_order`
 /// answers `PaymentUnavailable`, and nothing it wrote is committed: no
 /// order, and the cart as it was. The control: a provider that answers
