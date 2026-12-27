@@ -16,7 +16,7 @@ use std::collections::BTreeSet;
 
 use crate::codes;
 use crate::diagnostics::{Detector, Diagnostic, Related, Repair, Severity};
-use crate::hir::{Attr, AttrValue, Body, Decl, Expr, Hir, Node, Pattern, Span};
+use crate::hir::{Attr, AttrValue, Body, Decl, DeclKind, Expr, Hir, Node, Pattern, Span};
 use pw_syntax::stylesheet;
 
 /// What is wrong in `hir`'s `<style>` elements.
@@ -172,7 +172,7 @@ fn value(
 ) -> Option<Diagnostic> {
     // In a string any text is CSS, `"{x}"` among them, so only a name the
     // program has is taken for one.
-    let bound = names(decl, body);
+    let bound = names(hir, decl, body);
     let quoted = sheet.quoted.iter().filter(|r| {
         stylesheet::names_read(&css[r.start + 1..r.end - 1]).any(|name| bound.contains(name))
     });
@@ -229,10 +229,17 @@ fn value(
     })
 }
 
-/// Every name `decl` binds: its parameters, what its body does, and what its
+/// Every name `decl`'s markup can read a value by: what its module declares
+/// one with and imports, its parameters, what its body binds, and what its
 /// markup's loops and matches do.
-fn names<'h>(decl: &'h Decl, body: &'h Body) -> BTreeSet<&'h str> {
+fn names<'h>(hir: &'h Hir, decl: &'h Decl, body: &'h Body) -> BTreeSet<&'h str> {
     let mut out: BTreeSet<&str> = decl.params.iter().map(|p| p.name.as_str()).collect();
+    for (_, d) in hir.all_decls() {
+        if matches!(d.kind, DeclKind::Fn | DeclKind::Let | DeclKind::Signal) {
+            out.insert(&d.name);
+        }
+        out.extend(d.imports.iter().map(String::as_str));
+    }
     out.extend(body.pats.iter().filter_map(|(_, p, _)| match p {
         Pattern::Bind { name, .. } => Some(name.as_str()),
         _ => None,

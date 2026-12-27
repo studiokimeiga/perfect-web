@@ -18,6 +18,7 @@ use pw_core::lower::lower_file;
 fn page(markup: &str) -> String {
     format!(
         "module t\n\ntype Row = Row {{ id: String, color: String }}\n\n\
+         fn accent() -> String {{\n    \"red\"\n}}\n\n\
          view Chip(tone: String) !{{}} {{\n    <b style={{tone}}>chip</b>\n}}\n\n\
          page P(id: String) {{\n    route \"/p/{{id}}\"\n    cache private\n\n    \
          signal dark: Bool = false\n    signal last: Option<String> = None\n    \
@@ -84,6 +85,10 @@ fn styles(html: &str) -> Vec<String> {
     let mut rest = html;
     while let Some(open) = rest.find("<style") {
         rest = &rest[open..];
+        if !pw_syntax::stylesheet::opens(rest) {
+            rest = &rest["<style".len()..];
+            continue;
+        }
         rest = &rest[rest.find('>').expect("the tag's end") + 1..];
         let end = rest.to_ascii_lowercase().find("</style").expect("its end");
         out.push(rest[..end].to_string());
@@ -168,6 +173,31 @@ fn what_was_written_for_a_value_is_refused_and_not_sent_as_text() {
     assert_eq!(reported("<style>{id}</style><style>{id}</style>").len(), 2);
 }
 
+/// `<style-guide>` is an element of its own, in what a page is sent too: until
+/// ADR-0464 it was sent as `<style guide>`, a stylesheet, and its value in it.
+#[test]
+fn an_element_whose_name_begins_with_style_is_no_stylesheet() {
+    for (markup, sent) in [
+        (
+            "<style-guide>{id}</style-guide>",
+            "<style-guide><!--pw:s0-->7<!--pw:e0--></style-guide>",
+        ),
+        (
+            "<style-guide scoped href=\"/x\"><p>a</p></style-guide>",
+            "<style-guide scoped href=\"/x\"><p>a</p></style-guide>",
+        ),
+        (
+            "<script-list>{id}</script-list>",
+            "<script-list><!--pw:s0-->7<!--pw:e0--></script-list>",
+        ),
+    ] {
+        assert_eq!(reported(markup), Vec::<String>::new(), "{markup}");
+        let html = rendered(markup);
+        assert!(html.contains(sent), "{html}");
+        assert_eq!(styles(&html), Vec::<String>::new(), "{html}");
+    }
+}
+
 /// In a string any text is CSS. A name the program has is taken for the
 /// value, and any other is the text it is.
 #[test]
@@ -183,6 +213,8 @@ fn a_string_that_names_a_value_is_refused() {
         "id ++ row.color",
         "id |> String.trim",
         "if dark",
+        // Its module's own function.
+        "accent()",
     ] {
         let markup = format!(
             "<ul>{{#each rows as row (row.id)}}<li>{{row.id}}</li>{{/each}}</ul>\
@@ -211,6 +243,28 @@ fn a_string_that_names_a_value_is_refused() {
     ] {
         let markup = format!("<style>{css}</style>");
         assert_eq!(reported(&markup), Vec::<String>::new(), "{css}");
+    }
+}
+
+/// What a module declares a value with and what it imports are names a page
+/// reads too.
+#[test]
+fn a_string_that_names_its_modules_is_refused() {
+    let theme = "module theme\n\nfn tone() -> String {\n    \"red\"\n}\n".to_string();
+    for (named, count) in [("{tone()}", 1), ("{gap}", 1), ("{drawer}", 1), ("{t}", 0)] {
+        let src = format!(
+            "module t\n\nimport theme.{{ tone }}\n\nlet gap = \"1px\"\n\n\
+             signal drawer: Bool\n\n\
+             view V() !{{}} {{\n    <style>p::before {{ content: \"{named}\" }}</style>\n}}\n"
+        );
+        let files = [
+            ("theme.pw".to_string(), theme.clone()),
+            ("t.pw".to_string(), src),
+        ];
+        let told = check_sources(&files).into_iter().flat_map(|(_, ds)| ds);
+        let told: Vec<String> = told.map(|d| format!("{} {}", d.code, d.message)).collect();
+        let refused = told.iter().filter(|t| t.starts_with("PW5023 ")).count();
+        assert_eq!((refused, told.len()), (count, count), "{named}: {told:#?}");
     }
 }
 
@@ -276,6 +330,10 @@ fn a_stylesheet_names_no_control() {
         ))
     };
     assert_eq!(label("Find"), Vec::<String>::new());
+    assert_eq!(
+        label("<style-guide>Find</style-guide>"),
+        Vec::<String>::new()
+    );
     let unnamed = label("<style>p { color: red }</style>");
     assert_eq!(unnamed.len(), 1, "{unnamed:#?}");
     assert!(unnamed[0].starts_with("PW5014 "), "{unnamed:#?}");

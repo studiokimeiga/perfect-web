@@ -1667,9 +1667,18 @@ impl<'a> P<'a> {
         let mut void = false;
         // The tag name, which may be dotted for a component: `<store.Card />`.
         if self.at(Kind::Ident) {
-            void = VOID_ELEMENTS.contains(&self.cur_text());
+            // An element's holds its hyphens, `<pay-button>`: until ADR-0464 it
+            // ended at the first, and was sent as `<pay button>`.
+            let name = self.cur_span();
+            let ends = |c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_'));
+            let to = self.src[name.start..].find(ends);
+            let to = to.map_or(self.src.len(), |n| name.start + n);
+            void = VOID_ELEMENTS.contains(&&self.src[name.start..to]);
             self.start(K::Name);
             self.bump();
+            while self.cur_span().end <= to && !self.at_eof() {
+                self.bump();
+            }
             while self.at(Kind::Dot) && self.nth_is(1, Kind::Ident) {
                 self.bump();
                 self.bump();
@@ -1727,9 +1736,11 @@ impl<'a> P<'a> {
                 help: Some(help.to_string()),
             });
         };
+        // Is another `<style>` opened before it, which would then close that one?
+        let unclosed = close.is_none() || sheet.another.is_some();
         // A closing tag of no element that is open, `</stlye>`, was meant for
         // this one, whose text ends there.
-        let meant = sheet.tag.filter(|at| {
+        let meant = sheet.tag.filter(|_| unclosed).filter(|at| {
             let ends = tag_name(&rest[at + 2..]);
             sheet.markup == Some(*at)
                 && !open.iter().any(|o| match o {
@@ -1749,11 +1760,7 @@ impl<'a> P<'a> {
             self.stylesheet_text(at);
             return true;
         }
-        let another = close.is_some_and(|at| {
-            let mut tags = rest[..at].match_indices('<');
-            tags.any(|(n, _)| stylesheet::opens(&rest[n..]))
-        });
-        if close.is_none() || (sheet.tag.is_some() && another) {
+        if unclosed {
             error(
                 tag..start,
                 "`<style>` is not closed".to_string(),
@@ -1763,8 +1770,7 @@ impl<'a> P<'a> {
             self.stylesheet_text(ends.unwrap_or(rest.len()));
             return false;
         }
-        if sheet.tag.is_some() {
-            let at = sheet.markup.unwrap_or_default();
+        if let Some(at) = sheet.markup {
             error(
                 start + at..start + at + 1,
                 "this is markup, and a `<style>` holds CSS alone".to_string(),

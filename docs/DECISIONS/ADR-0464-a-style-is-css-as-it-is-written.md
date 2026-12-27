@@ -25,7 +25,9 @@ one either"). Two more faults were behind it, each unseen because of it:
    HTML reads it. No hole opens in it, so no value of the program can be in a
    stylesheet: not by a rule that looks for one, but because nothing in it is
    read as the program's. `<style-guide>` is an element of its own, and `<Style>`
-   a view.
+   a view. **An element's name holds its hyphens**, as HTML's does: it ended at the
+   first, so `<pay-button>` was sent as `<pay button>`, and `<style-guide>{id}` would
+   have been a stylesheet with a value in it.
 2. **A page is sent it byte for byte.** So the hash the page's policy allows it
    by is of the CSS as written, one hash wherever it is shown, in a loop's rows
    among them. A production build names the files a page's markup links at one
@@ -39,12 +41,15 @@ one either"). Two more faults were behind it, each unseen because of it:
    neither a declaration, a rule nor an at-rule. `--x: {}` is CSS, and so is a
    nested rule.
 4. **In a CSS string any text is CSS**, `"{x}"` among it, so it is refused there
-   only where the braces read a name the program binds: `"{id}"`, and `"{f(id)}"`.
+   only where the braces read a name the page binds, or its module declares or
+   imports: `"{id}"`, and `"{f(id)}"`. An expression that holds a text, `"{f("a")}"`,
+   is two strings to CSS, so what follows a `{` that a string leaves open is read too.
    `"\{id}"` is that text, which CSS reads the same, and the refusal says so.
 5. **A stylesheet that does not end is said once**, where it is wrong (PW0006): a
-   `<style>` with no end, or one misspelt, `</stlye>`; markup in it; a brace that
-   closes nothing or is not closed; and a `</style` in a string, a comment or an
-   address, which ends the element whatever CSS makes of it.
+   `<style>` with no end, or one misspelt, `</stlye>`; markup in it, but for a type
+   where CSS writes one, `@function --half(--x <length>)`; a brace that closes nothing
+   or is not closed; and a `</style` in a string, a comment or an address, which ends
+   the element whatever CSS makes of it.
 6. **What it loads is this origin's** (PW5052): each `url(..)`, `@import` and
    `image-set(..)`, its escapes read as a browser reads them.
 7. **An attribute that nothing here reads is told** (PW5023): `lang="scss"` and its
@@ -93,6 +98,10 @@ escaped as a style.
   says why it stays so.
 - **The braces of a `<script>` still open holes**, so one written with any is
   told of its braces, and not that a template writes no code.
+- **A production build gives a file's address its version**, `/logo.svg?b=...`, in
+  the markup and not in CSS. A selector that reads the whole of one,
+  `img[src="/logo.svg"]`, holds in development alone; `[src^="/logo.svg"]` holds in
+  both.
 - **No property, selector or at-rule is checked.** A misspelt one is a browser's
   to drop, as it is anywhere.
 - **`docs/KNOWN_LIMITATIONS.md` still says that a stylesheet's braces open

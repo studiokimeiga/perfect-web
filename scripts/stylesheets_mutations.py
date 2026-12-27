@@ -49,8 +49,26 @@ MUTANTS = [
     (
         "a `<style>` with no end runs on to a later one's",
         GRAMMAR,
-        "        if close.is_none() || (sheet.tag.is_some() && another) {\n",
-        "        if close.is_none() {\n",
+        "        let unclosed = close.is_none() || sheet.another.is_some();\n",
+        "        let unclosed = close.is_none();\n",
+    ),
+    (
+        "a stray closing tag in a closed `<style>` is taken for its end",
+        GRAMMAR,
+        "sheet.tag.filter(|_| unclosed).filter(|at| {\n",
+        "sheet.tag.filter(|at| {\n",
+    ),
+    (
+        "an element's name ends at its first hyphen",
+        GRAMMAR,
+        "            while self.cur_span().end <= to && !self.at_eof() {\n",
+        "            while false {\n",
+    ),
+    (
+        "an element is void by its name's first word",
+        GRAMMAR,
+        "            void = VOID_ELEMENTS.contains(&&self.src[name.start..to]);\n",
+        "            void = VOID_ELEMENTS.contains(&self.cur_text());\n",
     ),
     (
         "`</stlye>` closes the element around the `<style>`",
@@ -73,8 +91,50 @@ MUTANTS = [
     (
         "markup in a `<style>` is sent as CSS",
         GRAMMAR,
-        "        if sheet.tag.is_some() {\n            let at",
-        "        if false && sheet.tag.is_some() {\n            let at",
+        "        if let Some(at) = sheet.markup {\n",
+        "        if let Some(at) = sheet.markup.filter(|_| false) {\n",
+    ),
+    (
+        "a type in an at-rule or in brackets is markup",
+        CSS,
+        " && (closing || !allowed) {\n",
+        " && (closing || allowed || !allowed) {\n",
+    ),
+    (
+        "an address's brace takes its `)`",
+        CSS,
+        "                            .filter(|r| balanced(&css[(*r).clone()]))\n",
+        "",
+    ),
+    (
+        "a string's `{` that nothing closes names nothing",
+        CSS,
+        "    found.extend(unclosed.filter(|_| !data).map(",
+        "    found.extend(unclosed.filter(|_| false).map(",
+    ),
+    (
+        "a drawing's `{` that nothing closes is a value",
+        CSS,
+        "    found.extend(unclosed.filter(|_| !data).map(",
+        "    found.extend(unclosed.filter(|_| true).map(",
+    ),
+    (
+        "what a module declares is no name of its pages'",
+        RULE,
+        "        if matches!(d.kind, DeclKind::Fn | DeclKind::Let | DeclKind::Signal) {\n",
+        "        if d.kind == DeclKind::Fn {\n",
+    ),
+    (
+        "a module's functions are no names of its pages'",
+        RULE,
+        "        if matches!(d.kind, DeclKind::Fn | DeclKind::Let | DeclKind::Signal) {\n",
+        "        if matches!(d.kind, DeclKind::Let | DeclKind::Signal) {\n",
+    ),
+    (
+        "what a module imports is no name of its pages'",
+        RULE,
+        "        out.extend(d.imports.iter().map(String::as_str));\n",
+        "",
     ),
     (
         "a `</style` in a string ends the text, and the rest is markup",
