@@ -718,6 +718,11 @@
         "mutable:stream"
       ]
     },
+    "styled.spec.mjs": {
+      "roles": [
+        "base"
+      ]
+    },
     "tabs.spec.mjs": {
       "roles": [
         "base"

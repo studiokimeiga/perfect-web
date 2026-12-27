@@ -1,0 +1,23 @@
+// @status: GENERAL
+// @invariant: code_in_markup
+// @dimension: indirect invalid — a loop's binding, in a CSS string, in a view
+//
+// Structurally different from R-128: a view rather than a page, its
+// stylesheet in a loop's row, and the value a field of what the loop binds,
+// written inside a string. Any text is CSS in a string, so the braces are no
+// error of CSS's: it is the program's own name in them that says a value was
+// meant.
+module generality.photo_wall
+
+type Photo = Photo { id: String, caption: String }
+
+view Wall(photos: List<Photo>) !{} {
+    <ul>
+        {#each photos as photo (photo.id)}
+            <li>
+                <style>.photo { background: url("/photos/{photo.id}.jpg") }</style>
+                <p class="photo">{photo.caption}</p>
+            </li>
+        {/each}
+    </ul>
+}

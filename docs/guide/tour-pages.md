@@ -235,6 +235,75 @@ page Note() {
   must go where something answers that method (PW5041): a page answers
   `GET`.
 
+## Styling a page
+
+A `<style>` holds CSS, written as in any HTML page (ADR-0464). What changes
+with a value is a class, and the stylesheet has a rule for each:
+
+```pw
+module shop.opening
+
+page Opening() {
+    route "/opening"
+    cache private
+
+    signal open: Bool = true
+
+    view {
+        <title>Opening hours</title>
+        <style>
+            main > p { color: dimgray }
+            .open { color: darkgreen; font-weight: 700 }
+            @media (min-width: 40rem) { main { padding: 2rem } }
+        </style>
+        <main>
+            <p class={if open { "open" } else { "shut" }}>9 to 5</p>
+            <button type="button" on:press={() => open = !open}>Change</button>
+        </main>
+    }
+}
+```
+
+No value goes into the stylesheet itself: one could restyle the page and
+read out what it shows, and no escaping prevents it. Braces that are no CSS
+are refused:
+
+```pw fails=PW5023
+module shop.accent
+
+page Accent(color: String) {
+    route "/accent/{color}"
+    cache private
+
+    view {
+        <title>Accent</title>
+        <style>
+            h1 { color: {color} }
+        </style>
+        <main>
+            <h1>Accent</h1>
+        </main>
+    }
+}
+```
+
+- An element can be given whole declarations as its `style`, `style={css}`,
+  which is escaped as one. A signal chooses a class, and no `style`.
+- A `<style>` in a view applies to the whole page, not to the view alone.
+- What a stylesheet loads, with `url(..)` or `@import`, is at a path of your
+  own site (PW5052).
+
+Styles that pages share go in a file. A build puts it beside the pages, and a
+page links to it by its name:
+
+```sh
+pw build --dist dist --asset styles/shop.css=shop.css examples/shop/app.pw
+```
+
+```text
+<link rel="stylesheet" href="/shop.css" />
+```
+
 ## Reading data on a page
 
 A page reads queries with `let`. A query that answers a `Result` gives its

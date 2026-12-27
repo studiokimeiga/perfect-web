@@ -2,7 +2,8 @@
 
 Status: accepted under the owner's instruction of 2026-09-26 ("keep working
 until its perfect"). Date: 2026-09-26. Milestone: E10 (charter §7.8, §8.1;
-the architect's escaping ruling of 2026-08-06).
+the architect's escaping ruling of 2026-08-06). Amended by ADR-0464
+(2026-12-27): a `<style>`'s text is CSS, and its braces open no hole.
 
 ## Context
 
@@ -63,3 +64,12 @@ Nothing in the corpus writes any of them. `pw build` refuses them too
   store, kiokun and the accepted corpus check clean.
 - **Mutation controls:** `scripts/code_in_markup_mutations.py`,
   `just e10-code-in-markup`, 10 mutants.
+
+## Amended 2026-12-27: a stylesheet can be written, and still holds no value
+
+ADR-0464 replaces the last item of the decision. A `<style>`'s text is CSS as it
+is written, up to its `</style`, and no hole opens in it, so a static stylesheet
+is accepted and no value can be written into one. What was written for a value,
+`{msg}`, is still refused with PW5023: it is found by reading the text as CSS,
+where such braces are none. The rule is `stylesheets.rs`'s, no longer
+`check.rs`'s, and so is its mutation control.

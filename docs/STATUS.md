@@ -2,6 +2,17 @@
 
 <!-- Charter §3.4 requires exactly these sections. Keep them. -->
 
+**A page's own stylesheet, 2026-12-27** (`wip/styles-in-a-page`, ADR-0464).
+`<style>p { color: red }</style>` was refused at its brace, which opened a
+hole, so no page could hold a stylesheet. Its text is CSS now, as it is
+written, and a page is sent it byte for byte, so its policy allows it by its
+own hash. No value can be in it: what was written for one is still refused
+(PW5023), and so is what it loads from another origin (PW5052). Corpus C38
+holds it, R-128 beside A-065 (53 accepted programs, 113 rejected, every
+charter category covered), with the first generality cases of `code_in_markup`
+(generality 83 / 83). `just e14-stylesheets` is to record it: its browser test
+(`e2e/styled.spec.mjs`) was written and has not been run.
+
 **pleris.dev teaches with the compiler, 2026-12-25** (`wip/site-teaches`,
 ADR-0452, proposed). The home page is one program the compiler refuses, which
 a reader repairs with one word; ten lessons (`docs/guide/learn.md`) build one

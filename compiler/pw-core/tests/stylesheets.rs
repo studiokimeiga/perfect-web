@@ -250,6 +250,10 @@ fn a_style_where_html_reads_markup_holds_none() {
         "<svg><style>@media (width < 9px) { a { } }</style></svg>",
         "<svg><g><style>a { fill: url(\"#a&amp;b\") }</style></g></svg>",
         "<svg><style>a::before { content: \"&#60;\" }</style></svg>",
+        // Each name in any case, as HTML reads it.
+        "<sVG><style>@media (width < 9px) { a { } }</style></sVG>",
+        "<mATH><style>@media (width < 9px) { a { } }</style></mATH>",
+        "<svg><foreignObject><svg><style>@media (width < 9px) { a { } }</style></svg></foreignObject></svg>",
     ] {
         let files = [("t.pw".to_string(), page(markup))];
         let said: Vec<String> = check_program_sources(&files)
@@ -266,6 +270,7 @@ fn a_style_where_html_reads_markup_holds_none() {
     for markup in [
         "<svg><style>g > a { &:hover { fill: red } }</style></svg>",
         "<svg><foreignObject><style>@media (width < 9px) { a { } }</style></foreignObject></svg>",
+        "<svg><foreignobject><style>@media (width < 9px) { a { } }</style></foreignobject></svg>",
         "<svg></svg><style>@media (width < 9px) { a { } }</style>",
     ] {
         assert_eq!(reported(markup), Vec::<String>::new(), "{markup}");

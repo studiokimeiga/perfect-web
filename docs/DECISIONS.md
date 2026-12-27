@@ -3600,3 +3600,11 @@ one before back where it does not serve. A database is copied each night.
   the owner's hand.
 - A production host has its search index before it listens. The first reader of a new
   dictionary had an error page.
+
+**2026-12-27 — a page's own stylesheet.**
+
+[ADR-0464](DECISIONS/ADR-0464-a-style-is-css-as-it-is-written.md):
+`<style>p { color: red }</style>` was refused at its brace, which opened a hole.
+A `<style>`'s text is CSS now, as it is written, and a page is sent it byte for
+byte. No value can be in it; what was written for one, `{css}`, is still refused
+(PW5023), and so is what it loads from another origin (PW5052). Amends ADR-0094.
