@@ -18,7 +18,7 @@ import { checker } from "./client/compiler.mjs";
 import { escapeHtml, highlightPw } from "./client/highlight.mjs";
 import { home } from "./home.mjs";
 import { PAGE_CSS, hashOf, learnLink, learnPages } from "./learn.mjs";
-import { cellsOf, inline, renderMarkdown } from "./markdown.mjs";
+import { cellsOf, inline, renderMarkdown, tableBox } from "./markdown.mjs";
 
 const SITE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(SITE, "..");
@@ -166,7 +166,7 @@ export function summaryOf(html, fallback) {
 }
 
 /** `html` with its tags dropped, again until no tag is left. */
-function withoutTags(html) {
+export function withoutTags(html) {
   let text = html;
   let was;
   do {
@@ -417,19 +417,15 @@ function codesIndex({ active, retired, renumbered }) {
     .map((s) => {
       const rows = active
         .filter((c) => c.section === s)
-        .map((c) => `<tr><td><a href="/e/${c.code}"><code>${c.code}</code></a></td><td><code>${escapeHtml(c.symbol)}</code></td><td>${md(c.rule)}</td></tr>`)
-        .join("\n");
+        .map((c) => `<tr><th scope="row"><a href="/e/${c.code}"><code>${c.code}</code></a></th><td><code>${escapeHtml(c.symbol)}</code></td><td>${md(c.rule)}</td></tr>`);
       const id = s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
       return `<h2 id="${id}">${escapeHtml(s)}</h2>
-<div class="table" tabindex="0"><table class="codes"><thead><tr><th scope="col">Code</th><th scope="col">Symbol</th><th scope="col">What the program must hold to</th></tr></thead><tbody>
-${rows}
-</tbody></table></div>`;
+${tableBox(s, "codes", `<th scope="col">Code</th><th scope="col">Symbol</th><th scope="col">What the program must hold to</th>`, rows)}`;
     })
     .join("\n");
-  const retiredRows = retired.map((r) => `<tr><td><a href="/e/${r.code}"><code>${r.code}</code></a></td><td>${md(r.why)}</td></tr>`).join("\n");
+  const retiredRows = retired.map((r) => `<tr><th scope="row"><a href="/e/${r.code}"><code>${r.code}</code></a></th><td>${md(r.why)}</td></tr>`);
   const oldRows = renumbered
-    .map((r) => `<tr><td><a href="/e/${r.code}"><code>${r.code}</code></a></td><td><a href="/e/${r.now}"><code>${r.now}</code></a></td><td>${md(r.symbol)}</td></tr>`)
-    .join("\n");
+    .map((r) => `<tr><th scope="row"><a href="/e/${r.code}"><code>${r.code}</code></a></th><td><a href="/e/${r.now}"><code>${r.now}</code></a></td><td>${md(r.symbol)}</td></tr>`);
   return {
     path: "/e/",
     title: "Error codes",
@@ -441,14 +437,10 @@ ${rows}
 ${tables}
 <h2 id="retired">Retired codes</h2>
 <p>No longer printed, and never reused.</p>
-<div class="table" tabindex="0"><table class="codes"><thead><tr><th scope="col">Code</th><th scope="col">Why</th></tr></thead><tbody>
-${retiredRows}
-</tbody></table></div>
+${tableBox("Retired codes", "codes", `<th scope="col">Code</th><th scope="col">Why</th>`, retiredRows)}
 <h2 id="old-numbers">Old numbers</h2>
 <p>Numbers the corpus's fixtures wrote before one invariant got one code. The compiler never prints them.</p>
-<div class="table" tabindex="0"><table class="codes"><thead><tr><th scope="col">Old number</th><th scope="col">Now</th><th scope="col">Symbol</th></tr></thead><tbody>
-${oldRows}
-</tbody></table></div>
+${tableBox("Old numbers", "codes", `<th scope="col">Old number</th><th scope="col">Now</th><th scope="col">Symbol</th>`, oldRows)}
 </article>`,
   };
 }
@@ -597,22 +589,20 @@ function verdictRow(label, r, stacks) {
     const v = r.values.find((x) => x.label === s);
     return `<td${ahead.includes(s) ? ' class="best"' : ""}>${v ? escapeHtml(v.shown) : "–"}</td>`;
   });
-  return `<tr><td>${escapeHtml(label)}</td>${cells.join("")}<td>${ahead.length ? escapeHtml(ahead.join(", ")) : "None"}</td></tr>`;
+  return `<tr><th scope="row">${escapeHtml(label)}</th>${cells.join("")}<td>${ahead.length ? escapeHtml(ahead.join(", ")) : "None"}</td></tr>`;
 }
 
-/** A table of the record's rows (`[label, row]`): a column for each stack,
+/** A table of the record's rows (`[label, row]`), by its name: a column for each stack,
  * in the order the record names them, and a last one for who is ahead. */
-function verdictTable(rows) {
+function verdictTable(name, rows) {
   const stacks = [...new Set(rows.flatMap(([, r]) => r.values.map((v) => v.label)))];
   const head = [...stacks, "Ahead"].map((name) => `<th scope="col">${escapeHtml(name)}</th>`).join("");
-  return `<div class="table" tabindex="0"><table class="bench"><thead><tr><th scope="col">Measured</th>${head}</tr></thead><tbody>
-${rows.map(([label, r]) => verdictRow(label, r, stacks)).join("\n")}
-</tbody></table></div>`;
+  return tableBox(name, "bench", `<th scope="col">Measured</th>${head}`, rows.map(([label, r]) => verdictRow(label, r, stacks)));
 }
 
 function benchTable(t, rec) {
   return `<h2>${escapeHtml(t.title)}</h2>
-${verdictTable(t.rows.map(([label, what]) => [label, recordRow(rec, t.app, what)]))}`;
+${verdictTable(t.title, t.rows.map(([label, what]) => [label, recordRow(rec, t.app, what)]))}`;
 }
 
 /** Where a record's numbers come from: the commit measured, the day, the
@@ -674,7 +664,7 @@ export function measured(rec) {
   if (stray) throw new Error(`${RECORD}: a row of an app the site does not name, ${stray.app}`);
   const tables = SPEED.map(
     (t) => `<h2 id="${t.app}">${escapeHtml(t.title)}</h2>
-${verdictTable(rec.rows.filter((r) => r.app === t.app).map((r) => [r.what, r]))}`,
+${verdictTable(t.title, rec.rows.filter((r) => r.app === t.app).map((r) => [r.what, r]))}`,
   );
   const shaped = rec.network ? ` The rows marked slow-4g are shaped as ${escapeHtml(rec.network)}.` : "";
   return {
