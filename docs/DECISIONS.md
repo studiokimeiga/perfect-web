@@ -3706,8 +3706,11 @@ until that is removed.
   without them.
 - An outcome that was not known goes once its commit's record is read. One with no record
   is kept, and there is one at most for each connection the database lost.
-- As many documents wait for their pages as the host takes connections, a minute each.
-- An upload is counted before it is read, and has one deadline.
+- A command waits ten seconds at most for the one before it, 64 of a session and a quarter of
+  the host's connections at once, and never for itself. Past that it is answered early.
+- As many documents wait for their pages as the host takes connections, a minute each, and
+  64 MiB of them.
+- An upload is counted before it is read, has one deadline, and must come at a least pace.
 - A production host is refused the two database adapters written by hand
   (`PW_FEED_DATABASE_URL`, `PW_STORE_DATABASE_URL`): it is given `PW_TABLES_DATABASE_URL`.
 - The proxy holds each address to a share, so the zone's own origin-pull certificate is

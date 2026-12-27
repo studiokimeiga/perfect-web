@@ -1,9 +1,10 @@
 # ADR-0460: what a host keeps for its readers has an end
 
 Status: accepted, 2026-12-27. What was run is under "Tests". Amends ADR-0121 (what a session's commands leave), ADR-0127
-(queries' answers), ADR-0151 (a document's last attempt), ADR-0260 (uploads), ADR-0277
+(queries' answers), ADR-0151 (a document's last attempt), ADR-0305 (how long a command
+waits for the one before it), ADR-0260 (uploads), ADR-0277
 (materializations), ADR-0446 (a host that stays up) and ADR-0447 (the machine). Builds on
-ADR-0173, ADR-0177, ADR-0304, ADR-0305, ADR-0325 and ADR-0443.
+ADR-0173, ADR-0177, ADR-0304, ADR-0325, ADR-0381 and ADR-0443.
 
 ## Context
 
@@ -37,6 +38,37 @@ shown to include went with its last page. A session that never had a page kept t
   command that is idempotent by it: the order keeps each.
 - A session's turns are kept while someone takes or waits for one.
 - A runtime's trace keeps its latest 1,024 events, and twice as many at most.
+
+### A command that waits for the one before it
+
+A page's command names the one its page sent before it, and waits for it (ADR-0305): two
+seconds where it is not here, and for as long as it ran where it was. A request holds its
+connection as it waits, so that needs an end too.
+
+| | value | why |
+|---|---|---|
+| A command that names itself, or whose names lead back to it | answered early at once | it would wait for itself. No page sends one: each names an earlier |
+| The wait for one that is here | 10 s, from when it began | its page gives a send as long (`sendDeadline`, ADR-0381), and then sends it again once those before it are answered: no one is left to hear a later answer |
+| Commands of one session that wait at once | 64 | as many as it keeps the fates of |
+| Commands of all that wait at once | a quarter of the connections (512 of 2,048) | those they wait for need connections, and so do pages |
+
+- **Answered early is what ADR-0305 has**: 409, nothing was run, and the page sends the
+  command again when those before it are answered, naming none. A press is late by that
+  and is not lost. One past the number that may wait is answered so too, and `busy` with
+  it. It is not the 503 that the host's other bounds answer: a page takes that for a press
+  that failed.
+- One whose fate others wait for is not let go of before they hear it.
+- **A client that hangs up does not end its command's wait.** A command is run though its
+  page has gone (ADR-0268), so that the connection is lost says nothing of whether it is
+  wanted. The ten seconds are the bound.
+
+The host's other waits with no time of their own that a request can come to: for the
+first of two sendings of one interaction, for a session's turn, for a command's turn on
+the program's tables, for a query's answer or a materialization that another request is
+making, and for a streamed part whose query declares no time. Each is for work that is
+under way, and none for what another request may send. PostgreSQL's locks are waited for
+5 s, and each call of the program's code has 50 million instructions. How long such a
+thing takes in all has no bound of its own.
 
 ### An outcome that is not known
 
@@ -95,6 +127,13 @@ told of a change by its materialization being kept. So does one that is being ma
   subscribed and ask no more. The oldest goes. If its page is there, it is told to read
   itself again where it stands (ADR-0443, ADR-0445).
 - One that is being rendered or asked for is neither counted nor let go of.
+- **What they show is bounded in bytes too**: 64 MiB of those that wait, and 64 MiB of those
+  whose pages ask no more, with what each address named. A thirtieth each of the smallest
+  machine, of whose 1,945 MiB `MemoryMax` leaves the host 1,654. The oldest go. The latest
+  stays however large, or no page that large could ever subscribe. It is counted near
+  enough, from the texts and values and what holds them, and not from the allocator.
+- What the pages that ask now show is bounded by their connections alone: 1,536 streams, of
+  pages as large as the program makes them.
 
 ### Uploads
 
@@ -108,6 +147,14 @@ An upload is counted against its user's hour before its body is read, as large a
 it is, and at most as an image may be. One that is refused is given back. Until now the
 hour was asked for once the body was read. One that is late is told so (408).
 
+**What has come of it says how long the rest may take**, at that same pace, and not what
+its sender says it holds: one that sends nothing ends after half a minute, and no longer
+after ten. A stall of more than half a minute early on ends an upload that would have come
+in time. And the proxy lets one address send 16 at once, a quarter of all: a user is a
+session where no one has signed in, and those cost nothing to make. Four addresses that
+send at just that pace can still hold every place, and one or two the 128 MiB, for as long
+as the size they said takes.
+
 ### Each reader's share, at the proxy
 
 ADR-0446 left a bound for each address to the proxy, and the proxy had none.
@@ -118,11 +165,21 @@ ADR-0446 left a bound for each address to the proxy, and the proxy had none.
 | `/stream` | 256 | 50 | 500 |
 | `/command/` | (in the 512) | 50 | 500 |
 | `/sign-in`, `/sign-up` | (in the 512) | 2 | 200 |
+| what a page runs and is drawn with | 1,024 | 500 | 5,000 |
+| `/uploads/` | (in the 512), 16 of them sent | (in the 100) | (in the 1,000) |
 
 - They are for a few hundred readers behind one address: a school, an office. A host takes
   1,536 streams, so one address has a sixth of them.
 - Past one the answer is 429. A page asks for its stream again after a pause. A press that
-  is refused is not sent again by itself, and its reader is told that it failed.
+  is refused is not sent again by itself, and its reader is told that it failed. **A page
+  that reads itself again takes a 429 as it takes a 502** (ADR-0443): it asks again, and
+  stays. It was loaded, and a second 429 left the proxy's own page in its place.
+- **A page's files have a share of their own**: the runtime, its table of handlers, what was
+  compiled for the page, and scripts, styles, Wasm and fonts beside it. One that is refused
+  leaves a page that does nothing, and a page may ask for twenty as it opens, so two hundred
+  readers who open one at once were past the thousand. They are the build's, short reads
+  that a browser keeps for as long as the build is the same. A program's page whose own path
+  is one part and ends as a file's does is held to that larger share.
 - **The address is the one Cloudflare says** (`CF-Connecting-IP`), which it writes over
   whatever a reader sent. What connects must show the origin-pull certificate, and the one
   Cloudflare shares among its customers lets another customer's zone in, with that zone's
@@ -179,6 +236,11 @@ ADR-0446 left a bound for each address to the proxy, and the proxy had none.
 
 ## Tests
 
+- A command's waits: `order::tests`, and `tests/production.rs` over HTTP, whose clients wait 8 s
+  and so fail where an answer takes the ten; with controls in
+  `scripts/command_order_mutations.py`.
+- A 429 as a page reads itself again: `e2e/read-again.spec.mjs`, with a control in
+  `scripts/read_again_mutations.py`.
 - `tests::kept_bounded`, `visits::tests`, two of `materializations::tests`, seven of
   `uploads::tests`, `runtime/pw-resource/tests/kept.rs` and
   `a_trace_keeps_its_latest_events`, with `scripts/kept_bounded_mutations.py`:
