@@ -9,7 +9,9 @@ Each control undoes one rule:
   how many wait, and how many are kept for pages that left;
 - of uploads: when one is counted, how many are sent at once and how large, how
   long one has to arrive, and that who spent nothing is forgotten;
-- of a page that changes at each reading of it: that no other page waits.
+- of a page that changes at each reading of it: that no other page waits;
+- of queries' answers: how many are kept and how many bytes, which go first,
+  that none goes while it is read, and what goes with a session.
 
 Strict, as the other controls of this kind: the shared native assertion
 validator (each failing test fails at one `assert` in the named sources), the
@@ -33,8 +35,10 @@ ROOT = Path(__file__).resolve().parent.parent
 SERVER = ROOT / "spikes/own-renderer/server"
 MAIN = SERVER / "src/main.rs"
 VISITS = SERVER / "src/visits.rs"
+MATERIALIZATIONS = SERVER / "src/materializations.rs"
 UPLOADS = SERVER / "src/uploads.rs"
 RESOURCE = ROOT / "runtime/pw-resource/src/lib.rs"
+KEPT = ROOT / "runtime/pw-resource/src/kept.rs"
 
 HOST_NAMES = [
     *(f"tests::kept_bounded::{name}" for name in (
@@ -42,10 +46,13 @@ HOST_NAMES = [
         "a_commands_arguments_are_not_kept",
         "a_document_waits_a_minute_for_its_page",
         "a_page_read_again_keeps_no_other_waiting",
+        "a_page_whose_answers_went_is_told_of_a_change",
+        "a_private_answer_is_kept_while_its_session_is_here",
         "a_reader_with_a_page_is_not_let_go_of",
         "a_session_with_no_page_is_let_go_of",
         "a_sessions_turns_are_kept_while_they_are_taken",
         "an_interaction_is_held_to_its_form",
+        "as_many_answers_are_kept_as_may_be",
         "as_many_documents_are_kept_for_pages_that_left_as_may_be",
         "as_many_documents_wait_for_their_page_as_may",
         "as_many_sessions_are_kept_as_may_be",
@@ -67,6 +74,15 @@ UPLOAD_NAMES = [f"uploads::tests::{name}" for name in (
     "as_many_uploads_are_sent_at_once_as_may_be",
 )]
 TRACE_NAMES = ["a_trace_keeps_its_latest_events"]
+KEPT_NAMES = [
+    "a_change_is_known_of_a_value_that_is_gone",
+    "a_value_that_is_awaited_is_computed_once",
+    "a_value_that_is_read_stays",
+    "only_an_unknown_outcome_is_settled",
+    "past_the_most_the_least_recently_used_go",
+    "what_no_one_was_given_lately_is_forgotten_where_it_is_named",
+    "what_the_values_come_to_is_held_to_the_most_too",
+]
 TEST = ["cargo", "test", "--quiet", "--locked", "-p"]
 EXACT = ["--exact", "--test-threads=1", "--format=pretty"]
 SUITES = {
@@ -85,6 +101,11 @@ SUITES = {
                     *TRACE_NAMES, *EXACT],
         "names": TRACE_NAMES,
         "sources": [ROOT / "runtime/pw-resource/tests/concurrency_regressions.rs"],
+    },
+    "kept": {
+        "command": [*TEST, "pw-resource", "--test", "kept", "--", *KEPT_NAMES, *EXACT],
+        "names": KEPT_NAMES,
+        "sources": [ROOT / "runtime/pw-resource/tests/kept.rs"],
     },
 }
 
@@ -174,6 +195,60 @@ MUTANTS = [
     ("a page read for the last time is not read in its turn", "host", MAIN,
      "(attempt == DOCUMENT_ATTEMPTS).then(|| self.one_at_a_time(session))",
      "(attempt > DOCUMENT_ATTEMPTS).then(|| self.one_at_a_time(session))"),
+    # --- the answers of queries ---------------------------------------------
+    ("any number of values are kept", "kept", KEPT,
+     "self.by.len() > most.entries || self.bytes > most.bytes", "self.bytes > most.bytes"),
+    ("a few values may be of any size", "kept", KEPT,
+     "self.by.len() > most.entries || self.bytes > most.bytes", "self.by.len() > most.entries"),
+    ("no more room is made than one value needs", "kept", KEPT,
+     "self.entries - self.entries / 8", "self.entries"),
+    ("a value that is used again is as old as before", "kept", KEPT,
+     "            one.used = self.uses;\n", ""),
+    ("the latest used go first", "kept", KEPT,
+     "        oldest.sort_by_key(|(used, _)| *used);\n",
+     "        oldest.sort_by_key(|(used, _)| std::cmp::Reverse(*used));\n"),
+    ("a value goes while it is read", "kept", KEPT,
+     "one.used != self.uses && !is_held(key)", "one.used != self.uses || is_held(key)"),
+    ("a value that takes the room for all is kept", "kept", KEPT,
+     "if bytes > self.most.bytes / 8 {", "if bytes > self.most.bytes {"),
+    ("a value that is gone is counted still", "kept", KEPT,
+     "            self.bytes -= one.bytes;\n", "            let _ = one.bytes;\n"),
+    ("values that went together are counted still", "kept", KEPT,
+     "                bytes -= one.bytes;\n", "                bytes -= 0 * one.bytes;\n"),
+    ("a value given since is forgotten", "kept", KEPT,
+     "            one.used_at = now;\n", ""),
+    ("a value is forgotten whoever it is for", "kept", KEPT,
+     "one.used_at <= before && forget(key)", "one.used_at <= before && (forget(key) || true)"),
+    ("a value is forgotten while it is read", "kept", RESOURCE,
+     "            !subscribers.contains_key(key) && !in_flight.contains_key(key) && forget(key)\n",
+     "            !in_flight.contains_key(key) && forget(key)\n"),
+    ("what is asked for is not known to be here", "kept", RESOURCE,
+     "            || st.in_flight.contains_key(key)\n", ""),
+    ("a known outcome is settled as an unknown one", "kept", RESOURCE,
+     ".is_some_and(|c| matches!(c.get(), Some(Err(_))));", ".is_some_and(|c| c.get().is_some());"),
+    ("the host keeps any number of answers", "host", MAIN,
+     "                ANSWERS_AT_MOST,\n",
+     "                pw_resource::Most { entries: usize::MAX, ..ANSWERS_AT_MOST },\n"),
+    ("an answer's texts are not weighed", "host", MATERIALIZATIONS,
+     "        Val::String(text) | Val::Enum(text) => text.len(),\n",
+     "        Val::String(_) | Val::Enum(_) => 0,\n"),
+    ("a private answer of a session that left is kept", "host", MAIN,
+     '            k.key.starts_with("session=") && !theirs(&k.key)\n',
+     '            k.key.starts_with("session=") && theirs(&k.key) && false\n'),
+    ("a reader's private answers go while they are here", "host", MAIN,
+     '            k.key.starts_with("session=") && !theirs(&k.key)\n',
+     '            k.key.starts_with("session=") && (theirs(&k.key) || true)\n'),
+    ("a public answer goes with those who left", "host", MAIN,
+     '            k.key.starts_with("session=") && !theirs(&k.key)\n',
+     '            !theirs(&k.key)\n'),
+    ("one who sends commands is not counted as here", "host", MAIN,
+     '        here.extend(self.visits.lock().expect("visits").sessions());\n', ""),
+    ("until when a value held outlives it", "host", MAIN,
+     "        held.retain(|key, _| self.queries.is_kept(key));\n",
+     "        held.retain(|key, _| self.queries.is_kept(key) || true);\n"),
+    ("until when a kept value holds is forgotten", "host", MAIN,
+     "        held.retain(|key, _| self.queries.is_kept(key));\n",
+     "        held.retain(|key, _| self.queries.is_kept(key) && false);\n"),
     # --- uploads ------------------------------------------------------------
     ("an upload is not counted while it is sent", "uploads", UPLOADS,
      "        state.sending.entry(user.clone()).or_default().push(bytes);\n", ""),

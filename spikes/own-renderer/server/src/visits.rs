@@ -83,6 +83,10 @@ impl Visits {
         self.sessions.contains_key(session)
     }
 
+    pub(crate) fn sessions(&self) -> impl Iterator<Item = String> + '_ {
+        self.sessions.keys().cloned()
+    }
+
     /// Whether more is kept than may be.
     pub(crate) fn is_full(&self) -> bool {
         self.is_past(self.most)

@@ -20,6 +20,24 @@ pub type Kept = BTreeMap<(String, Vec<String>), Vec<Val>>;
 /// values it was given.
 pub type Asked = Option<(String, Vec<Val>)>;
 
+/// **How many bytes `v` takes**, near enough: each part of it, and what its
+/// texts and lists hold (ADR-0460).
+pub fn weight(v: &Val) -> usize {
+    let all = |items: &[Val]| -> usize { items.iter().map(weight).sum() };
+    let some = |v: &Option<Box<Val>>| v.as_deref().map_or(0, weight);
+    let within = match v {
+        Val::String(text) | Val::Enum(text) => text.len(),
+        Val::List(items) | Val::FixedLengthList(items) | Val::Tuple(items) => all(items),
+        Val::Map(pairs) => pairs.iter().map(|(k, v)| weight(k) + weight(v)).sum(),
+        Val::Record(fields) => fields.iter().map(|(n, v)| 24 + n.len() + weight(v)).sum(),
+        Val::Variant(case, payload) => case.len() + some(payload),
+        Val::Option(v) | Val::Result(Ok(v) | Err(v)) => some(v),
+        Val::Flags(names) => names.iter().map(|n| 24 + n.len()).sum(),
+        _ => 0,
+    };
+    std::mem::size_of::<Val>() + within
+}
+
 /// **A value as its entry holds it**: an object of one key, naming the kind
 /// of the value, and what it holds. A handle (a resource, a future, a
 /// stream) is no value an entry can hold, and is refused.

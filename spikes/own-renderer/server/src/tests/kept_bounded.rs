@@ -295,3 +295,99 @@ fn a_page_read_again_keeps_no_other_waiting() {
     let waiting = &table[&("a".to_string(), doc)];
     assert!(!waiting.frames.is_empty(), "what came as it was read last");
 }
+
+/// `key`, read by no page and kept.
+fn keep(s: &Server, key: &pw_resource::Key, answer: Val) {
+    let manifest = pw_resource::Manifest::new(&key.resource).freshness(600_000);
+    let read = s
+        .queries
+        .fetch(&manifest, key, |_| Ok(Arc::new(answer.clone())));
+    assert!(matches!(read, pw_resource::Fetched::Fresh(_)), "{key:?}");
+}
+
+fn a_row(i: usize) -> pw_resource::Key {
+    pw_resource::Key::new("rows", &i.to_string())
+}
+
+/// **As many answers are kept as may be, and as many bytes of them**, whatever
+/// they are asked for.
+#[test]
+fn as_many_answers_are_kept_as_may_be() {
+    let s = rendering_server();
+    for i in 0..ANSWERS_AT_MOST.entries + 100 {
+        keep(&s, &a_row(i), Val::Bool(true));
+    }
+    let stored = s.queries.stored();
+    assert!(stored <= ANSWERS_AT_MOST.entries, "{stored} are kept");
+    let long = Val::List(vec![Val::String("x".repeat(1 << 20))]);
+    for i in 0..70 {
+        keep(
+            &s,
+            &pw_resource::Key::new("long", &i.to_string()),
+            long.clone(),
+        );
+    }
+    let longest = ANSWERS_AT_MOST.bytes >> 20;
+    let stored = s.queries.stored();
+    assert!(stored < longest, "{stored}, of a megabyte or less");
+    assert!(stored > longest / 2, "{stored} of {longest}");
+}
+
+/// **A page is told of a change to what it read, whether or not that is still
+/// kept**, and reads what is so now.
+#[test]
+fn a_page_whose_answers_went_is_told_of_a_change() {
+    let mut s = rendering_server();
+    let few = pw_resource::Most {
+        entries: 8,
+        bytes: 1 << 20,
+    };
+    s.queries = pw_resource::Resources::bounded(s.query_clock.0.clone(), few, |answer| {
+        materializations::weight(answer)
+    });
+    let (_, document) = s.serve_document("reader");
+    for i in 0..50 {
+        keep(&s, &a_row(i), Val::Bool(true));
+    }
+    assert!(s.queries.stored() <= 8, "{} are kept", s.queries.stored());
+    let told = || {
+        let table = s.pending.lock().expect("pending");
+        table[&("reader".to_string(), document)].frames.len()
+    };
+    let before = told();
+    let sent = adds(&s, "reader", "press-1");
+    assert!(sent.contains("\"committed\":true"), "{sent}");
+    assert!(told() > before, "its page is not told");
+    assert_eq!(s.cart_value("reader"), 1);
+}
+
+/// **A private answer goes with its session**: one of a session with no page,
+/// that sent no command, is kept for a minute after its last use. A reader's
+/// stays as long as they do, and so does what is every reader's.
+#[test]
+fn a_private_answer_is_kept_while_its_session_is_here() {
+    let s = rendering_server();
+    let _ = s.serve_document("reader");
+    adds(&s, "sends", "press-1");
+    let of = |session: &str| {
+        let key = format!("session={session}\u{1f}1");
+        pw_resource::Key::new("rows", &key)
+    };
+    let all = [of("reader"), of("sends"), of("left"), a_row(1)];
+    for key in &all {
+        keep(&s, key, Val::Bool(true));
+        // And the instant it holds until.
+        s.held.lock().expect("held").insert(key.clone(), i64::MAX);
+    }
+    let kept = || {
+        let held = s.held.lock().expect("held");
+        all.each_ref()
+            .map(|key| (s.queries.is_kept(key), held.contains_key(key)))
+    };
+    s.let_go();
+    assert_eq!(kept(), [(true, true); 4]);
+    s.query_clock.0.advance(UNCLAIMED_FOR_MS);
+    s.let_go();
+    let (stays, goes) = ((true, true), (false, false));
+    assert_eq!(kept(), [stays, stays, goes, stays]);
+}

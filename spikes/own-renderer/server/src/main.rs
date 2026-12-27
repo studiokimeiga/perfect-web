@@ -1602,6 +1602,19 @@ const INTERACTIONS_PER_SESSION: usize = 64;
 /// **How often a host lets go of what readers who left leave** (ADR-0460).
 const LET_GO_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// **How many answers of queries are kept, and how many bytes of them**
+/// (ADR-0460): one for each of the arguments a query was asked with, and a
+/// visitor chooses those. Past it the least recently used are asked for again.
+const ANSWERS_AT_MOST: pw_resource::Most = pw_resource::Most {
+    entries: 16_384,
+    bytes: 64 << 20,
+};
+
+/// **How long after its last use a private answer is kept for a session that
+/// has no page and sent no command** (ADR-0460): longer than a page is read
+/// for, and nothing else reads it again.
+const UNCLAIMED_FOR_MS: u64 = 60_000;
+
 /// What an interaction was sent with, as it is compared with what it is sent
 /// with again (ADR-0121): a command's arguments are up to 64 KiB, and a
 /// session's last 64 are kept.
@@ -2698,7 +2711,11 @@ impl Server {
             speculations,
             plan,
             plans,
-            queries: pw_resource::Resources::caching(query_clock.clone()),
+            queries: pw_resource::Resources::bounded(
+                query_clock.clone(),
+                ANSWERS_AT_MOST,
+                |answer: &Arc<Val>| materializations::weight(answer),
+            ),
             query_clock: (
                 query_clock,
                 std::time::Instant::now(),
@@ -5384,6 +5401,30 @@ impl Server {
     fn let_go(&self) {
         self.forget_idle_subscribers();
         self.let_go_of_commands(std::time::Instant::now());
+        self.let_go_of_answers();
+    }
+
+    /// **The private answers of sessions the host holds nothing else of**
+    /// (ADR-0460): one that asked for a page it was not given, or read without
+    /// one, is in no table that says when it left. And the instant each value
+    /// held until (ADR-0304), once its value is gone.
+    fn let_go_of_answers(&self) {
+        let mut here: std::collections::BTreeSet<String> = {
+            let queue = self.pending.lock().expect("pending");
+            queue.keys().map(|(session, _)| session.clone()).collect()
+        };
+        here.extend(self.visits.lock().expect("visits").sessions());
+        let theirs = private_entries_of(&here);
+        self.sync_query_clock();
+        // A public answer's key is its arguments, as JSON, and begins with
+        // no session.
+        self.queries.forget_unused(UNCLAIMED_FOR_MS, |k| {
+            k.key.starts_with("session=") && !theirs(&k.key)
+        });
+        // An instant is noted within its read, so what is not kept, read or
+        // asked for here has none to come.
+        let mut held = self.held.lock().expect("held");
+        held.retain(|key, _| self.queries.is_kept(key));
     }
 
     fn let_go_as_time_passes(&self) {
