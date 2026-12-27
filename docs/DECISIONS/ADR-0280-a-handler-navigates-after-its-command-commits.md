@@ -308,3 +308,9 @@ Playwright 1.66.1's Firefox (162) has the Navigation API, and aborts its
 takes presses again there with no change to the runtime, which asks whether the
 API is there and not which browser it is. `navigate.spec.mjs` now expects that
 of both. WebKit 27.2 still aborts nothing, and its page stays leaving.
+
+That left "only once the page is shown again" asked of WebKit alone, where the
+list above has Firefox too, as a reader's older Firefox still is. It has a test
+of its own now, in all three engines, with the Navigation API taken away: the
+stopped page takes no press, and takes one once it is shown again. With `a page
+shown again stays leaving` planted, it fails in each.

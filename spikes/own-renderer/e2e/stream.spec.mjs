@@ -88,6 +88,7 @@ test("a page read again takes what comes after its body, in its place (ADR-0443)
 test("the region fills in place, and what it holds works", async ({ page, request, browserName }) => {
   await recommender(request, "delay=800");
   await opened(page);
+  const pendingOnceStarted = await page.evaluate(() => !!document.querySelector("#pending"));
   await expect(page.locator("#picks li")).toHaveText(["Cortado Pick", "Cold Brew Pick"], {
     useInnerText: true,
   });
@@ -107,8 +108,14 @@ test("the region fills in place, and what it holds works", async ({ page, reques
   });
   expect(region.anchors).toEqual(["pw:s3", "pw:e3"]);
   expect(region.markers).toEqual([]);
-  // By the browser where it can, and by the runtime where it cannot.
-  expect(region.settled).toEqual([{ part: 3, by: fillsItself(browserName) ? "browser" : "runtime" }]);
+  // By the browser where it can, and by the runtime where it cannot. A region
+  // the browser filled before the runtime started is in no record (a machine
+  // slower than the recommender's 800 ms), and the runtime did not fill it.
+  if (fillsItself(browserName) && !pendingOnceStarted) {
+    expect(region.settled.filter((s) => s.by !== "browser")).toEqual([]);
+  } else {
+    expect(region.settled).toEqual([{ part: 3, by: fillsItself(browserName) ? "browser" : "runtime" }]);
+  }
   // A handler in the region is bound once it has settled.
   await page.locator("#picks button").nth(1).click();
   await expect(page.locator("#picked")).toHaveText("Cold Brew");

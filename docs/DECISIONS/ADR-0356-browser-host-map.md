@@ -343,6 +343,10 @@ had moved or were new:
   drops it, as it replaces `--reporter`. A native test and a mutant hold it.
 - `--shuffle` orders the tests after a shard is taken, so what is selected is
   the same in both processes.
+- A reporter may now leave tests out before the run (`preprocess`). The
+  collection runs without the caller's reporters, so one that did would run
+  fewer tests than were planned for: hosts started for nothing, and none
+  missing. None here does.
 
 The native tests' fixtures take their directory's real path: macOS's temporary
 directory is a link, and there the tests failed on 1.58.0 too.

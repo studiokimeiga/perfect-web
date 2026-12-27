@@ -27,13 +27,14 @@ MUTANTS = [
      'error.cause?.message?.startsWith("Error: PW_ASSERTION:")'),
     ('browser/API errors are branded as matcher failures', SELECTOR + '.BrowserAssertions.test_closed_browser_is_not_a_comparison', EXPECT,
      '  if (result && result.name === name && typeof result.pass === "boolean"\n'
-     '      && result.pass === isNot && compared(result) && /^[a-f0-9]{64}$/.test(process.env.PW_ASSERTION_NONCE ?? "")) {',
+     '      && result.pass === isNot && compared(result, waited) && /^[a-f0-9]{64}$/.test(process.env.PW_ASSERTION_NONCE ?? "")) {',
      '  if (/^[a-f0-9]{64}$/.test(process.env.PW_ASSERTION_NONCE ?? "")) {'),
     ('negated comparisons lose native proof', SELECTOR + '.BrowserAssertions.test_native_comparisons_messages_and_negation_produce_proof', EXPECT,
      'result.pass === isNot', 'result.pass === false'),
     ('a matcher its page cut short is taken as a comparison', SELECTOR + '.BrowserAssertions.test_crashed_page_is_not_a_comparison', EXPECT,
-     'const compared = (result) => !Array.isArray(result.log) || result.timeout !== undefined;',
-     'const compared = () => true;'),
+     '(Array.isArray(result.log) && result.timeout !== undefined)', 'Array.isArray(result.log)'),
+    ('a matcher that kept no log of its wait is taken as a comparison', SELECTOR + '.BrowserAssertions.test_a_matcher_that_kept_no_log_is_not_a_comparison', EXPECT,
+     '(Array.isArray(result.log) && result.timeout !== undefined)', '!Array.isArray(result.log) || result.timeout !== undefined'),
     ('native error causes are discarded', SELECTOR + '.BrowserAssertions.test_native_cause_is_preserved_under_proof', EXPECT,
      '{ cause: error.cause }', '{ cause: undefined }'),
     ('poll equality uses ordinary numeric equality', SELECTOR + '.BrowserAssertions.test_poll_preserves_object_is_and_completed_mismatches', EXPECT,
@@ -57,7 +58,7 @@ MUTANTS = [
         ]);
       } finally { clearTimeout(timer); }'''),
 ]
-COUNT = 13
+COUNT = 14
 
 
 def run(selectors, expected, evidence):
@@ -95,7 +96,7 @@ def main():
     watch = mutation_baseline.mutation_bound.start()
     evidence = Path(tempfile.mkdtemp(prefix='pw-browser-proof-controls-'))
     # The ordinary test command deliberately skips browser cases. This explicit
-    # browser campaign freezes and executes all thirteen, never accepts skip credit.
+    # browser campaign freezes and executes all fourteen, never accepts skip credit.
     os.environ['PW_BROWSER_PROOF'] = '1'
     expected = unittest_producer.load([SELECTOR])[2]
     if len(expected) != COUNT:

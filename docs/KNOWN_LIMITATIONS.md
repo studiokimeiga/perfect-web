@@ -1237,6 +1237,12 @@ itself does not prove complete enforcement. Read the per-record status and the
 
 ## Evidence and test coverage
 
+**One browser test fails on a Mac and passes on CI** (2026-12-26):
+`e2e/todomvc.spec.mjs`'s "the edit field is focused as it appears, and is the
+one typed in", in Firefox and WebKit, with Playwright 1.58.0 and 1.66.1 alike.
+It presses `End` to reach the end of the title, which there does not move the
+caret, so the "!" it types lands elsewhere. The page is not at fault.
+
 **What train-10's first verify left in the evidence's harness** (the
 integrator's rulings of 2026-10-17):
 - `e14-refusal` runs as two recipes (`e14-refusal-2`, ADR-0302's

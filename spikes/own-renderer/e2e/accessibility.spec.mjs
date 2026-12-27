@@ -584,12 +584,7 @@ test("at 320 CSS pixels the page reflows, and keeps every rule", async ({ page }
   expect(await audit(page)).toEqual([]);
 });
 
-test("on a phone the page is laid out at the phone's width", async ({
-  browser,
-  browserName,
-  baseURL,
-}) => {
-  test.skip(browserName === "firefox", "Playwright's Firefox lays out no phone's viewport (isMobile)");
+test("on a phone the page is laid out at the phone's width", async ({ browser, baseURL }) => {
   const context = await browser.newContext({
     baseURL,
     viewport: { width: 390, height: 844 },

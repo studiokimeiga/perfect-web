@@ -723,7 +723,7 @@ function loadHandler(identity) {
   // same specifier after a failed load then returns the same rejected promise
   // forever — the network is never touched again and the button is
   // permanently dead. Browsers of late 2026 keep fewer: one that came and
-  // could not be read, and in most one still on its way (A-016). The identity
+  // could not be read, and one still on its way (A-016). The identity
   // still names the module; the counter only makes the failed attempt
   // distinguishable from the next one.
   const attempt = attempts.get(identity) ?? 0;

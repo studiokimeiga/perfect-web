@@ -12,12 +12,14 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 from browser_test_results import parse
 import producer_process
 
-VALID = {'green': 0, 'assertion': 1, 'customMessage': 1, 'not': 1, 'locator': 1,
+VALID = {'green': 0, 'assertion': 1, 'customMessage': 1, 'not': 1, 'locator': 1, 'aria': 1,
          'pollGreen': 0, 'poll': 1, 'pollNaN': 0, 'pollSignedZero': 1, 'pollEarlyTimer': 1, 'cause': 1}
-INVALID = ('closed', 'closedWaiting', 'crashed', 'crashedWaiting', 'twoElements', 'invalidMatcher', 'pollCallback', 'pollAssertCallback', 'pollPending',
+INVALID = ('closed', 'closedWaiting', 'crashed', 'crashedWaiting', 'ariaCrashed', 'urlCrashed', 'urlClosed',
+           'twoElements', 'invalidMatcher', 'pollCallback', 'pollAssertCallback', 'pollPending',
            'pollOptions', 'pollUnsupported', 'before', 'after', 'runtime', 'timeout',
            'setupTimeout', 'skipped', 'retry', 'soft', 'unwrapped')
-BROWSER_MODES = {'closed', 'closedWaiting', 'crashed', 'crashedWaiting', 'twoElements', 'invalidMatcher', 'locator'}
+BROWSER_MODES = {'closed', 'closedWaiting', 'crashed', 'crashedWaiting', 'ariaCrashed', 'urlCrashed', 'urlClosed',
+                 'twoElements', 'invalidMatcher', 'locator', 'aria'}
 
 
 def native(command, cwd, env):
@@ -96,9 +98,12 @@ if (BROWSER_MODES.includes(mode)) {
     await page.setContent(mode === 'twoElements' ? '<p>actual</p><p>actual</p>' : '<p>actual</p>');
     // The page ends before the matcher begins, or while it waits: never at its
     // deadline, which is far past both.
-    const end = () => mode.startsWith('crashed') ? page.goto('chrome://crash').catch(() => {}) : page.close();
-    if (mode === 'closed' || mode === 'crashed') await end();
-    const waiting = expect(mode === 'invalidMatcher' ? 42 : page.locator('p')).toHaveText('expected', {timeout: mode === 'locator' ? 90 : 20000});
+    const end = () => /crashed/i.test(mode) ? page.goto('chrome://crash').catch(() => {}) : page.close();
+    if (/^(closed|crashed)$|(Closed|Crashed)$/.test(mode)) await end();
+    const deadline = {timeout: ['locator', 'aria'].includes(mode) ? 90 : 20000};
+    if (mode.startsWith('aria')) return expect(page.locator('body')).toMatchAriaSnapshot('- heading "expected"', deadline);
+    if (mode.startsWith('url')) return expect(page).toHaveURL(url => url.pathname === '/expected', deadline);
+    const waiting = expect(mode === 'invalidMatcher' ? 42 : page.locator('p')).toHaveText('expected', deadline);
     if (mode.endsWith('Waiting')) { await Promise.race([waiting, new Promise(r => setTimeout(r, 300))]); await end(); }
     await waiting;
   });

@@ -340,12 +340,16 @@ one address:
 |---|---|---|
 | never came, was a 404 or a 503, or was of another type | failed again, not asked for | asked for again |
 | came and could not be parsed | failed again, not asked for | failed again, not asked for |
-| is still on its way | waited for | waited for in Chromium and Firefox; WebKit asked again |
+| is still on its way | waited for | waited for |
 
 Those are Chromium 145, Firefox 146 and WebKit 26.0, then Chromium 161, Firefox
 162 and WebKit 27.2. The HTML Standard now says the first row's second column: a
 fetch that gives no module is removed from the module map. The assumption holds
-for the other two rows, and for all three in a browser from before.
+for the other two rows, and for all three in a browser from before. (This table
+first said that WebKit 27.2 asks again for one still on its way. That is
+Playwright's doing: it does so in a page with any `page.route`, even one that
+matches nothing, and waits as the others do in a page with none. A test that
+routes measures a WebKit no reader has.)
 
 **What this leaves open.** The identity is the path and the attempt counter is
 a query, so an intermediary keying its cache on the full URL sees each retry as

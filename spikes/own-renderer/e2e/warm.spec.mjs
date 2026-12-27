@@ -341,7 +341,8 @@ test("a build that does not warm fetches no handler before a press", async ({ pa
   // nothing of warming, and the page waits for a press.
   const fetched = watch(page);
   await ready(page);
-  // A turn of the browser's idle time, where it has one (WebKit has none).
+  // A turn of the browser's idle time, where it has one (WebKit had none
+  // until Playwright 1.66.1's).
   await page.evaluate(
     () =>
       new Promise((resolve) =>

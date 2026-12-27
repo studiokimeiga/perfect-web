@@ -332,9 +332,8 @@ test("with no margin beside it, the home page's note stays right under its progr
 });
 
 test("under a finger, a program's text is large enough that Safari leaves the page its size", async ({ browser, browserName, baseURL }) => {
-  const phone = { baseURL, viewport: { width: 390, height: 844 }, hasTouch: true };
-  // Playwright's Firefox has a finger and no mobile page.
-  const page = await settled(await browser.newPage(browserName === "firefox" ? phone : { ...phone, isMobile: true }), browserName);
+  const phone = { baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+  const page = await settled(await browser.newPage(phone), browserName);
   await page.goto("/learn/something-that-changes");
   expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
   const sizes = await program(page).locator(".stack > *").evaluateAll((els) => els.map((el) => Number.parseFloat(getComputedStyle(el).fontSize)));

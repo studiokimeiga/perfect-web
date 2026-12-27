@@ -998,3 +998,12 @@ has: `assertion-expect.mjs` now gives it no proof. The same rule refuses a
 locator that names two elements, which is an error in the test. Five native
 cases hold it (closed and crashed, each before the matcher and while it waits,
 and two elements), and a mutant that takes such a result as proof is caught.
+
+The rule first let through a result with no `log` at all, as a comparison of
+values has none. So has a matcher that waited and compared nothing: an ARIA
+snapshot of a crashed page, and a URL asked by a function of a page closed or
+crashed (found by the review of 2026-12-27; no suite under this proof uses
+either). A matcher that waits is now proof only where it has both a `log` and a
+`timeout`. A URL asked by a function has neither even where it did compare, so
+it never is. Three more native cases hold it, one shows an ARIA snapshot's own
+mismatch is still proof, and a mutant with the first rule is caught.
