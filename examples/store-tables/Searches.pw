@@ -111,7 +111,7 @@ fn in_order(rank_a: Int, name_a: String, at_a: Int, rank_b: Int, name_b: String,
 
 // The dishes that match, the best first.
 fn dishes_found(terms: List<String>, dishes: List<Dishes.Dish>) -> List<FoundDish> !{} {
-    let ranked = List.map(dishes, dish => FoundDish { dish: dish, rank: rank(terms, dish.name, dish.category_name, dish.description) })
+    let ranked = List.map(dishes, dish => FoundDish { dish: dish, rank: rank(terms, dish.name, dish.category_name, dish.said) })
     List.sort_by(List.filter(ranked, d => d.rank < 3), (a, b) => in_order(a.rank, a.dish.name, a.dish.at, b.rank, b.dish.name, b.dish.at))
 }
 
@@ -121,7 +121,7 @@ fn stores_found(terms: List<String>, shops: List<Shops.Shop>, dishes: List<Found
     let nothing: Map<StoreId, Int> = Map.empty()
     let best = List.fold(dishes, nothing, (all, d) => if Map.contains(all, d.dish.store) { all } else { Map.insert(all, d.dish.store, d.rank) })
     let found = List.map(shops, shop => {
-        let own = rank(terms, shop.name, shop.cuisine, shop.description)
+        let own = rank(terms, shop.name, shop.cuisine, String.to_lower(shop.description))
         let its = match Map.get(best, shop.id) { Some(r) => r, None => 3 }
         Found { shop: shop, rank: if own < 3 { own } else { 3 + its } }
     })
@@ -130,11 +130,10 @@ fn stores_found(terms: List<String>, shops: List<Shops.Shop>, dishes: List<Found
 
 // **How well the terms match**: 0 where each is in the name, 1 where each is in the name
 // or the second field, 2 where each is in any, and 3 where one is in none. So as well as
-// the worst of them does.
-fn rank(terms: List<String>, name: String, second: String, third: String) -> Int !{} {
+// the worst of them does. The third is in lower case already.
+fn rank(terms: List<String>, name: String, second: String, c: String) -> Int !{} {
     let a = String.to_lower(name)
     let b = String.to_lower(second)
-    let c = String.to_lower(third)
     List.fold(terms, 0, (worst, t) => if worst == 3 | String.contains(a, t) {
         worst
     } else if String.contains(b, t) {

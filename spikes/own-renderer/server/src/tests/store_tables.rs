@@ -556,6 +556,7 @@ fn a_search_finds_the_nearest_name_first() {
     for r in &mut rows {
         if r["row"]["id"] == "matcha" {
             r["row"]["description"] = json!("Not a cortado.");
+            r["row"]["said"] = json!("not a cortado.");
         }
     }
     on_each("storesearch", rows, |s| {
@@ -635,6 +636,25 @@ const OTHER_SCRIPTS: [[&str; 4]; 4] = [
     ],
 ];
 
+/// As a program puts a text in lower case: each letter by itself (ADR-0056).
+fn in_lower_case(text: &str) -> String {
+    text.chars().flat_map(char::to_lowercase).collect()
+}
+
+/// **What is said of a dish is kept in lower case too**, which is what a search reads: one
+/// that says something else is not found by its own words.
+#[test]
+fn a_dish_is_searched_by_what_is_said_of_it() {
+    let rows = first_rows();
+    let dishes: Vec<_> = rows.iter().filter(|r| r["into"] == "Dishes").collect();
+    assert!(!dishes.is_empty());
+    for dish in dishes {
+        let [description, said] = ["description", "said"].map(|of| &dish["row"][of]);
+        let lower = in_lower_case(description.as_str().unwrap_or_default());
+        assert_eq!(said.as_str(), Some(&*lower), "{}", dish["row"]["id"]);
+    }
+}
+
 /// As many stores and dishes as the tables take: 199 of the stores have a dish that says
 /// `first` twenty times over, and then `last`.
 fn the_most(first: &str, last: &str) -> Vec<serde_json::Value> {
@@ -651,17 +671,18 @@ fn the_most(first: &str, last: &str) -> Vec<serde_json::Value> {
             rows.push(json!({ "into": "OpenPeriods", "row": { "store": id, "weekday": weekday, "opens": 0, "closes": 0 } }));
         }
     }
-    for n in 0..994 {
+    for n in 0..244 {
         let mut more = dish.clone();
         more["id"] = json!(format!("d{n}"));
         more["at"] = json!(n + 7);
         let said = format!("{}{last}", first.repeat(20));
+        more["said"] = json!(in_lower_case(&said));
         more["description"] = json!(said);
-        // Half of them one store's, and the rest among the others.
-        more["store"] = if n < 500 {
-            json!("47")
+        // One for each other store, and the rest one store's.
+        more["store"] = if n < 198 {
+            json!(format!("s{n}"))
         } else {
-            json!(format!("s{}", n % 198))
+            json!("47")
         };
         rows.push(json!({ "into": "Dishes", "row": more }));
     }
@@ -727,6 +748,47 @@ fn a_full_menu_in_another_script_is_searched() {
     }
 }
 
+/// **The worst search there is of the most dishes is answered, with a fifth of its
+/// instructions to spare** (ADR-0457): the worst that was found. What is said of each dish
+/// has all but the middle letter of each of six words at every place, and the words
+/// themselves only at its end. A quarter more is said than the 330 letters that the bound is
+/// for, so that what is answered here is, of those, answered with a fifth to spare.
+#[test]
+fn the_worst_search_of_a_full_menu_is_answered() {
+    const LETTERS: usize = 330 * 5 / 4;
+    for (letter, others) in [
+        ("a", "bcdefg"),
+        ("ж", "абвгде"),
+        ("人", "入以介从仕今"),
+        ("𐐨", "𐐩𐐪𐐫𐐬𐐭𐐮"),
+    ] {
+        let words = |beside: usize| -> String {
+            let beside = letter.repeat(beside);
+            let each = others
+                .chars()
+                .map(|other| format!("{beside}{other}{beside}"));
+            each.collect::<Vec<_>>().join(" ")
+        };
+        for last in [words(1), words(2)] {
+            let mut rows = the_most("", "");
+            let said = format!(
+                "{} {last}",
+                letter.repeat(LETTERS - last.chars().count() - 1)
+            );
+            assert_eq!(said.chars().count(), LETTERS);
+            for r in rows.iter_mut().filter(|r| r["into"] == "Dishes") {
+                r["row"]["description"] = json!(said);
+                r["row"]["said"] = json!(said);
+            }
+            on_each("storeworst", rows, |s| {
+                let each = last.bytes().map(|b| format!("%{b:02X}"));
+                let search = format!("/search?q={}", each.collect::<String>());
+                has(s, "a", &search, &["200 stores match", "Espresso"]);
+            });
+        }
+    }
+}
+
 /// **An order is settled by the payment it awaits, and by no other**: neither one given up
 /// nor one paid, though it was begun for the same reference. The provider may hold one,
 /// begun for a press that kept nothing, or whose answer was lost. One that is paid is kept
@@ -786,6 +848,43 @@ fn an_order_is_settled_by_the_payment_it_awaits() {
             assert!(desk_says(&desk, "payment_returned", json!(["pi_paid"])).is_null());
             assert_eq!(strays(&desk), kept[..1]);
         });
+    });
+}
+
+/// **A payment that is paid, and that the store has no room to keep, is named in the log**
+/// (ADR-0457): the provider is answered so that it says so again, and says it to no one
+/// else. Once the store's people have given one back, it is kept.
+#[test]
+fn a_stray_payment_that_is_not_kept_is_logged() {
+    let mut rows = first_rows();
+    for n in 0..1000 {
+        let row = json!({ "payment": format!("pi_{n:04}"), "order": "o-1-1" });
+        rows.push(json!({ "into": "StrayPayments", "row": row }));
+    }
+    static HEARD: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    on_each("storefull", rows, |s| {
+        let desk = Asked::of(s);
+        let of = HEARD.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let payment = format!("pi_one_more_{of}");
+        let hears = |status: &str| s.settle_payment(&settled(s, "a", &payment, "o-1-1", status));
+        let logged = || -> Vec<String> {
+            let lines = crate::production::logged();
+            let its = lines.iter().filter(|line| line.contains(&payment));
+            its.cloned().collect()
+        };
+        // One that is not paid is no one's to give back.
+        hears("processing").asserted("heard");
+        assert_eq!(logged(), [String::new(); 0]);
+        assert!(hears("succeeded").is_err(), "it is said again");
+        let said = format!(
+            "the payment {payment} is paid, and nothing is known to be kept of it: \
+             its provider is to say so again"
+        );
+        assert_eq!(logged(), [said]);
+        assert!(desk_says(&desk, "payment_returned", json!(["pi_0000"])).is_null());
+        hears("succeeded").asserted("kept");
+        assert!(strays(&desk).iter().any(|(kept, _)| *kept == payment));
+        assert_eq!(logged().len(), 1);
     });
 }
 

@@ -50,7 +50,7 @@ command stock(store: StoreId, item: MenuItemId, available: Bool) -> Result<Bool,
 }
 
 fn as_listed(d: Dish, at: Int, name: String, available: Bool) -> Dish !{} {
-    Dish { id: d.id, store: d.store, at: at, name: name, description: d.description, price: d.price, available: available, category: d.category, category_name: d.category_name }
+    Dish { id: d.id, store: d.store, at: at, name: name, description: d.description, said: d.said, price: d.price, available: available, category: d.category, category_name: d.category_name }
 }
 
 // **A dish given another name.**
@@ -90,7 +90,7 @@ command list_dish(store: StoreId, item: MenuItemId, name: String, price: Int, af
                 if below.at > d.at { Dishes.put(as_listed(below, below.at + 1, below.name, below.available)) } else { () }
                 n + 1
             })
-            Dishes.put(Dish { id: item, store: store, at: d.at + 1, name: name, description: "", price: cents(price), available: true, category: d.category, category_name: d.category_name })
+            Dishes.put(Dish { id: item, store: store, at: d.at + 1, name: name, description: "", said: "", price: cents(price), available: true, category: d.category, category_name: d.category_name })
             Ok(d.at + 1)
         },
     }
