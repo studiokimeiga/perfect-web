@@ -719,24 +719,56 @@ on `Staged::conflicted` said that a browser's client ran it again.
 conflicted. Today that is this one alone.
 
 - **Only a run known to have kept nothing.** A conflict is noted where a
-  statement failed before the commit, or where the database answered the
+  statement failed before the commit, the lock on the session's row and the
+  last look at the session among them, or where the database answered the
   commit with its rollback and no record holds the interaction. A commit whose
   answer was lost is reconciled from the record, as before, and never run
   again.
 - **Under the same interaction**, inside its reservation: the same press sent
-  again meanwhile waits for the last run's answer. A payment begun is asked
-  for under the same key, so the provider answers with the one it has.
+  again meanwhile waits for the last run's answer.
+- **The interaction's record is asked** after each run that did not commit,
+  once one has conflicted. The same press may reach two hosts. Where the other
+  commits it between two runs here, the next run reads that commit's rows and
+  can answer a declared error, though the press committed: the record's answer
+  is given instead. It is asked after the run, which covers what a look before
+  it cannot: a run waits for its session's lock, and the other host may commit
+  while it does. A press that did not conflict is not looked up again, so two
+  hosts answering one press at once can still differ there, as before.
 - **Four runs at most** (`pw_table_postgres::ATTEMPTS`), then the refusal as
   before. Each is a transaction of its own that takes the session's authority
   again.
 
+- **Each rerun is a line of the log**, as a lifecycle's is: the command's name
+  and which attempt, nothing a reader wrote and nothing of the database's.
+
 **What stays refused at the first conflict**: a command that declares no
 `idempotent_by`, which has no interaction to be run again under; and what an
-operator asks. A payment whose amount changed between two runs is refused by
-the provider, as one key names one amount.
+operator asks.
 
-**Held by** three tests of `tests::tables_pg` (`a_press_that_conflicted_is_
+**A payment provider's side of a run is not undone.** What a run asked of the
+provider stands though the run kept nothing, as it did when a conflict was
+answered refused.
+
+- *A payment begun.* Its key at the provider is the order and the interaction.
+  Where the next run names the same order and amount, it is given the same
+  payment. The store numbers an order from the reader's latest
+  (`UserOrders.await_payment`), so where another order of theirs committed
+  between the runs, the next run names another order and begins a second
+  payment. The first is left unpaid at the provider: no order here names it,
+  and no reader is shown its page. Pressing again left the same. The same
+  order with another amount is refused by the provider, and the press with it.
+- *A payment canceled.* The provider says so by its webhook, which may settle
+  the order between the runs: canceled, its lines back in the cart. The next
+  run then finds no order awaiting payment, and the store answers
+  `NotAwaitingPayment`, though the order was canceled as the reader asked.
+  Their page is sent the canceled order. This press has no record, as its own
+  runs kept nothing, so the rule above does not mend it.
+
+**Held by** five tests of `tests::tables_pg` (`a_press_that_conflicted_is_
 run_again_under_its_interaction`, `a_press_that_conflicts_each_time_is_run_
-four_times`, `a_press_refused_without_a_conflict_is_run_once`) and three
-mutants in `durable_tables_mutations.py`. Written without a build: neither the
+four_times`, `a_press_refused_without_a_conflict_is_run_once`, `a_press_that_
+committed_elsewhere_between_two_runs_is_answered_committed`, `a_press_whose_
+session_met_a_write_is_run_again`) and five mutants in
+`durable_tables_mutations.py`. No test holds a conflict met by the last look at
+the session. Written without a build: neither the
 change nor its tests have been compiled or run.

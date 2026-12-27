@@ -318,16 +318,26 @@ MUTANTS = [
      "            if attempt > LIFECYCLE_ATTEMPTS {\n"),
     # So is a press's command (ADR-0397, amended 2026-12-27).
     ("a press that conflicted is not run again", MAIN,
-     "                || !data::take_conflicted(component_id)\n",
-     "                || !data::take_conflicted(component_id)\n                || true\n"),
+     "            let conflicted = data::take_conflicted(component_id);\n",
+     "            let conflicted = data::take_conflicted(component_id) && false;\n"),
     ("a press is run again whatever refused it", MAIN,
-     "                || !data::take_conflicted(component_id)\n",
-     ""),
+     "            let conflicted = data::take_conflicted(component_id);\n",
+     "            let conflicted = data::take_conflicted(component_id) || true;\n"),
     ("a press is run once more than the layer's attempts", MAIN,
-     "                || attempt == pw_table_postgres::ATTEMPTS\n",
-     "                || attempt > pw_table_postgres::ATTEMPTS\n"),
+     "            if !conflicted || attempt == pw_table_postgres::ATTEMPTS {\n",
+     "            if !conflicted || attempt > pw_table_postgres::ATTEMPTS {\n"),
+    ("a press that committed on another host is answered as its own run ended", MAIN,
+     "            if let Some(recorded) = self.recorded_elsewhere(record) {\n",
+     "            if let Some(recorded) = self.recorded_elsewhere(record).filter(|_| false) {\n"),
+    ("a conflict met at the session's row is not noted", LAYER,
+     "                self.conflicted = matches!(e, pw_table_postgres::Error::Serialization(_));\n"
+     "                format!(",
+     "                self.conflicted = false;\n"
+     "                format!("),
     ("a statement's conflict is not noted for the lifecycle", MAIN,
+     "                Err(why) => {\n"
      "                    data::note_conflicted(component_id, staging.conflicted());\n",
+     "                Err(why) => {\n"
      "                    data::note_conflicted(component_id, false);\n"),
     ("a commit's conflict is not noted for the lifecycle", MAIN,
      "                        data::note_conflicted(component_id, conflicted);\n",

@@ -1789,8 +1789,7 @@ fn a_commit_the_database_rolled_back_is_answered_refused() {
 }
 
 /// A guestbook's host on a schema of its own, Ada signed in on session `a`,
-/// each entry's commit counted by a sequence (which no rollback takes back)
-/// and refused with SQLSTATE `errcode` where `refused` holds of its count.
+/// its commits counted ([`count_commits`]).
 fn refusing_commits(
     url: &str,
     what: &str,
@@ -1801,6 +1800,14 @@ fn refusing_commits(
     let schema = Schema::new(url, what);
     let s = serve(&out, &schema);
     s.identity.signed_in_for_test("a", "u-ada", "Ada");
+    count_commits(&schema, refused, errcode);
+    (dir, s, schema)
+}
+
+/// Each commit that adds or removes an entry counted by a sequence, which no
+/// rollback takes back, and refused with SQLSTATE `errcode` where `refused`
+/// holds of its count, `n`.
+fn count_commits(schema: &Schema, refused: &str, errcode: &str) {
     schema
         .sql(&format!(
             "CREATE SEQUENCE commits START 1; \
@@ -1808,14 +1815,13 @@ fn refusing_commits(
              $$ DECLARE n bigint := nextval(quote_ident(TG_TABLE_SCHEMA) || '.commits'); \
              BEGIN IF {refused} THEN RAISE EXCEPTION 'fixture refuses commit %', n \
              USING ERRCODE = '{errcode}'; END IF; RETURN NULL; END $$; \
-             CREATE CONSTRAINT TRIGGER counted AFTER INSERT ON \"Entries\" \
+             CREATE CONSTRAINT TRIGGER counted AFTER INSERT OR DELETE ON \"Entries\" \
              DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION counted();"
         ))
         .asserted("a trigger counting the commits");
-    (dir, s, schema)
 }
 
-/// How many times an entry's commit was tried ([`refusing_commits`]).
+/// How many commits were tried ([`count_commits`]).
 fn commits(schema: &Schema) -> Vec<String> {
     schema.texts("SELECT last_value::text FROM commits")
 }
@@ -1860,6 +1866,74 @@ fn a_press_refused_without_a_conflict_is_run_once() {
     assert!(!refused.committed, "{refused:?}");
     assert_eq!(commits(&schema), ["1"]);
     assert_eq!(schema.count(ENTRIES), "0");
+}
+
+/// **A press that committed on another host between two runs is answered
+/// committed** (the review of 2026-12-27). It reaches two hosts: the first's
+/// run meets a conflict, and the second removes the entry as the first's next
+/// run begins, past any look at the records before it. That run finds no
+/// entry, and its own answer would be the declared `NotFound`.
+#[test]
+fn a_press_that_committed_elsewhere_between_two_runs_is_answered_committed() {
+    let Some(url) = database() else { return };
+    let (_dir, out) = guestbook();
+    let schema = Schema::new(&url, "elsewhere");
+    let (a, b) = pair(&out, &schema);
+    assert!(sign(&a, "owner", "Once", "i-1").committed);
+    // The first commit counted is the first host's removal, refused.
+    count_commits(&schema, "n = 1", "40001");
+    let other = Arc::new(std::sync::Mutex::new(None));
+    let seen = Arc::clone(&other);
+    *a.before_command_authority.lock().asserted("the hook") = Some(Box::new(move |s: &Server| {
+        // The first run's, which leaves one for the second.
+        *s.before_command_authority.lock().asserted("the hook") = Some(Box::new(move |_| {
+            *seen.lock().asserted("what it saw") = Some(remove(&b, "owner", 1, "i-2"));
+        }));
+    }));
+    let answered = remove(&a, "owner", 1, "i-2");
+    let elsewhere = other.lock().asserted("what it saw").take();
+    assert!(
+        elsewhere
+            .as_ref()
+            .is_some_and(|e| e.committed && answered.committed && e.result == answered.result),
+        "answered {answered:?}, and on the other host {elsewhere:?}"
+    );
+    assert_eq!(commits(&schema), ["2"]);
+    assert_eq!(schema.count(ENTRIES), "0");
+    let said = "command guestbook.book.remove could not be serialized (attempt 1 of 4); \
+                running it again";
+    assert!(crate::production::logged().iter().any(|line| line == said));
+}
+
+/// **A press whose session met another's write is run again** (the review of
+/// 2026-12-27): the session's row, which its command locks first, is written
+/// by another transaction while the command waits for it, and the database
+/// answers 40001 before anything of the command has run.
+#[test]
+fn a_press_whose_session_met_a_write_is_run_again() {
+    let Some(url) = database() else { return };
+    let (_dir, s, schema) = refusing_commits(&url, "session", "false", "40001");
+    let mut writer = schema.client().asserted("another writer");
+    writer
+        .batch_execute("BEGIN; UPDATE pw_sessions SET seen = seen")
+        .asserted("the session's row written");
+    let (waited, landed) = std::thread::scope(|scope| {
+        let pressed = scope.spawn(|| sign(&s, "a", "Once", "i-1"));
+        while !pressed.is_finished() && !schema.waits_for_a_row() {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let waited = !pressed.is_finished();
+        let committed = writer.batch_execute("COMMIT");
+        let landed = pressed
+            .join()
+            .unwrap_or_else(|failed| std::panic::resume_unwind(failed));
+        committed.asserted("the write committed");
+        (waited, landed)
+    });
+    assert!(waited, "the press waited for its session's row");
+    assert!(landed.committed, "{landed:?}");
+    assert_eq!(commits(&schema), ["1"], "the first run reached no commit");
+    assert_eq!(schema.count(ENTRIES), "1");
 }
 
 /// **The sessions past their lifetimes and the sign-ins past theirs are

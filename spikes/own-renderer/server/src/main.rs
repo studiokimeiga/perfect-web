@@ -3755,7 +3755,10 @@ impl Server {
             };
             let mut staging = self.data.begin_for(session, self.work_of(component_id));
             if let Some(actor) = &actor {
-                staging.authorize(actor)?;
+                // Met a conflict here, it has read and written nothing yet.
+                staging.authorize(actor).inspect_err(|_| {
+                    data::note_conflicted(component_id, staging.conflicted());
+                })?;
             }
             // Whose payments it is for, held first (ADR-0453): the one it
             // settles, or those of the guest it signs in.
@@ -3857,7 +3860,10 @@ impl Server {
             };
             let result = out.first().map(answer_json);
             if let [Val::Result(Err(_))] = out.as_slice() {
-                staging.revalidate()?;
+                // A declared error commits nothing, so neither does this.
+                staging.revalidate().inspect_err(|_| {
+                    data::note_conflicted(component_id, staging.conflicted());
+                })?;
                 if let Some(actor) = actor.as_ref().filter(|actor| actor.is_local()) {
                     actor.ensure_local_current()?;
                 }
@@ -4965,6 +4971,13 @@ impl Server {
     /// kept nothing is noted as a conflict: one that may have committed is
     /// answered as it ended. An identity's lifecycle is run again by its own
     /// caller (`Server::identity_answer`), which reads the note.
+    ///
+    /// **Once a run has conflicted, the interaction's record is asked after
+    /// each that did not commit**: the same press may have reached another
+    /// host, and committed there between two runs. The next run then reads
+    /// that commit's rows, and would answer a press that committed with a
+    /// declared error. Asked after the run and not only before it: a run waits
+    /// for its session's lock, and the other host commits while it does.
     fn command_serialized(
         &self,
         component_id: &str,
@@ -4985,17 +4998,45 @@ impl Server {
                 Some(record),
                 None,
             );
-            if run.is_ok()
-                || self.identity_lifecycle(component_id)
-                || !data::take_conflicted(component_id)
-                || attempt == pw_table_postgres::ATTEMPTS
+            if self.identity_lifecycle(component_id)
+                || matches!(&run, Ok(CommandOutcome::Answered(answer)) if answer.committed)
             {
                 return run;
             }
+            let conflicted = data::take_conflicted(component_id);
+            if attempt == 1 && !conflicted {
+                return run;
+            }
+            if let Some(recorded) = self.recorded_elsewhere(record) {
+                let _ = identity::take_refusal();
+                return Ok(recorded);
+            }
+            if !conflicted || attempt == pw_table_postgres::ATTEMPTS {
+                return run;
+            }
+            production::say(&format!(
+                "command {component_id} could not be serialized (attempt {attempt} of {}); \
+                 running it again",
+                pw_table_postgres::ATTEMPTS
+            ));
             // What a predicate said in a run that kept nothing goes with it.
             let _ = identity::take_refusal();
             attempt += 1;
         }
+    }
+
+    /// **What the interaction's record answers**, where one holds it for this
+    /// very request; unknown where the records cannot be read.
+    fn recorded_elsewhere(&self, (key, sent): (&str, &str)) -> Option<CommandOutcome> {
+        let decoded = match self.recalled_interaction(key) {
+            Ok(Some((first, answer))) if first == sent => Answered::from_browser_receipt(&answer),
+            Ok(_) => return None,
+            Err(why) => Err(why),
+        };
+        Some(match decoded {
+            Ok(answer) => CommandOutcome::Answered(answer),
+            Err(why) => CommandOutcome::Uncertain(why),
+        })
     }
 
     fn receipt_keys(

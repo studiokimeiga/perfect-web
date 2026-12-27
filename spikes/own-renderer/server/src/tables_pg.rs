@@ -616,7 +616,11 @@ impl PgStaging<'_> {
             .layer
             .tables
             .begin_fenced_for(fence, self.work)
-            .map_err(|e| format!("session authority changed before commit: {e:?}"))?;
+            .map_err(|e| {
+                // Said here, as no command is open to say it.
+                self.conflicted = matches!(e, pw_table_postgres::Error::Serialization(_));
+                format!("session authority changed before commit: {e:?}")
+            })?;
         *self.turn.get_mut() = Turn::Open(command);
         self.actor = Some(actor.clone());
         Ok(())
@@ -731,7 +735,9 @@ impl Staged for PgStaging<'_> {
     }
 
     /// A command that writes nothing, or answers a declared error, is held
-    /// to its reader's session again, in its transaction.
+    /// to its reader's session again, in its transaction. Where the database
+    /// could not serialize that, its `COMMIT` was never sent: it is known to
+    /// have kept nothing.
     fn revalidate(&mut self) -> Result<(), String> {
         if self.authorization == Authorization::Failed {
             return Err("command session authority was not acquired".into());
@@ -740,10 +746,13 @@ impl Staged for PgStaging<'_> {
             Some(actor) if actor.has_no_session() => {
                 actor.ensure_local_current().map_err(String::from)
             }
-            Some(_) => self
-                .command()?
-                .revalidate()
-                .map_err(|e| format!("session authority changed before commit: {e:?}")),
+            Some(_) => {
+                let held = self.command()?.revalidate();
+                if let Err(pw_table_postgres::Error::Serialization(_)) = &held {
+                    self.refused = true;
+                }
+                held.map_err(|e| format!("session authority changed before commit: {e:?}"))
+            }
             None => Ok(()),
         }
     }
