@@ -135,7 +135,7 @@ its reader does something in it.** That a load began says neither.
 
 ## Acceptance
 
-- **`e2e/page-stays.spec.mjs`**, 57 tests, three of them for Chromium alone, one for
+- **`e2e/page-stays.spec.mjs`**, 58 tests, three of them for Chromium alone, one for
   WebKit, and one not for Chromium: a
   file, a page to keep by either word, and nothing, each leaving the page as it was;
   what the browser alone knows to be a file; a text, which is shown; links of the
@@ -148,7 +148,7 @@ its reader does something in it.** That a load began says neither.
   page's leaving cut off; what the page is told on its way out, over both transports;
   a page read again to recover, in place or whole; and a layout's link that has a
   press, before, while and after the next page's runtime loads.
-- **`scripts/page_stays_mutations.py`**, 51 mutants, each killed.
+- **`scripts/page_stays_mutations.py`**, 53 mutants, each killed.
 
 A host of the test's own answers for the links: Chromium and WebKit ask for a file to
 keep past `page.route`.

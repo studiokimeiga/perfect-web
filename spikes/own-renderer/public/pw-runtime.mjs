@@ -78,9 +78,9 @@ let alonePage = null;
  */
 const life = new AbortController();
 
-/** What this runtime's handlers listen under: past its life, until the next
- * document's runtime takes over, so that what `|prevent` holds stays held, and
- * ended where that one did not load. */
+/** What this runtime's handlers listen under: past its life, so that what
+ * `|prevent` holds stays held until the next document's runtime has bound its
+ * own, or did not load or start (`__pwPresses`, the last one's). */
 const presses = new AbortController();
 
 // --- addressing ----------------------------------------------------------
@@ -6125,6 +6125,7 @@ async function attach() {
   if (PW_KEPT) await readDevice();
 
   bindEvents();
+  window.__pwPresses?.abort();
   booted = true;
   // A dialog the server rendered at a signal's first value is shown as one
   // the browser renders is (ADR-0141).
@@ -7002,6 +7003,7 @@ function handOver() {
   // What its renderer holds let go: this module stays in the module map
   // (the first press's review), and nothing here renders again.
   renderer.letGo();
+  window.__pwPresses = presses;
   // At this runtime's delivery, where it has one (ADR-0399).
   const next = delivered("/pw-runtime.mjs");
   import(`${next}${next.includes("?") ? "&" : "?"}document=${window.__pwSoftNavigations}`).catch((e) => {
@@ -7081,4 +7083,5 @@ attach().catch((e) => {
   // runtime that failed to boot leaves an inert page, which is a page that
   // works for reading and does nothing surprising.
   document.documentElement.dataset.pwReady = "failed";
+  window.__pwPresses?.abort();
 });

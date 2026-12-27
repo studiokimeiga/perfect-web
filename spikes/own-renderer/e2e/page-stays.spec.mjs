@@ -1048,7 +1048,7 @@ test("a layout's link that has a press is followed where the next page did not s
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your cart");
 });
 
-test("a layout's link that has a press is not followed while the next page starts", async ({ page, front }) => {
+test("a layout's link that has a press is not followed while the next page starts, and is by one that gives it none", async ({ page, front }) => {
   await storeWithPressedLink(page, front);
   const { until, open } = gate();
   await page.route(/\/pw-runtime\.mjs\?(.*&)?document=1\b/, async (route) => {
@@ -1064,4 +1064,22 @@ test("a layout's link that has a press is not followed while the next page start
   await ready(page);
   await expect(page).toHaveURL(`${front.at}/`);
   expect(await left(page)).toBe(0);
+  await page.locator("#header-cart").click();
+  await expect(page).toHaveURL(/\/cart$/);
+});
+
+test("a layout's link that has a press is followed where the next page did not start", async ({ page, front }) => {
+  await storeWithPressedLink(page, front);
+  await page.evaluate(() => {
+    const mark = performance.mark.bind(performance);
+    performance.mark = (name, ...rest) => {
+      if (name === "pw:activate:start") throw new Error("a runtime that does not start");
+      return mark(name, ...rest);
+    };
+  });
+  await page.locator('header a[href="/"]').click();
+  await expect(page.locator("html")).toHaveAttribute("data-pw-ready", "failed");
+  await page.locator("#header-cart").click();
+  await expect(page).toHaveURL(/\/cart$/);
+  await ready(page);
 });
