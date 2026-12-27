@@ -78,6 +78,13 @@ let alonePage = null;
  */
 const life = new AbortController();
 
+/** What this runtime's handlers listen under: past its life, so that what
+ * `|prevent` holds stays held until the next document's runtime has bound its
+ * own, or did not load or start. */
+const presses = new AbortController();
+/** The last runtime's, read now: this one may hand over before it has bound. */
+const pressesBefore = window.__pwPresses;
+
 // --- addressing ----------------------------------------------------------
 //
 // Architect ruling, 2026-08-06:
@@ -5830,9 +5837,9 @@ function bindEvent(template, part) {
   if (!binding) return;
   const { event, listens, modifiers } = binding;
   const fresh = binding.owners.filter((el) => claim(el, part.id));
-  // Ended with this document's life: a layout's element outlives it, and a link
-  // that `|prevent` holds would go nowhere where no runtime came after.
-  for (const el of fresh) el.addEventListener(listens, (e) => acted(part, event, modifiers, el, e), { signal: life.signal });
+  // A layout's element outlives the document, and a link that `|prevent` holds
+  // would go nowhere where no runtime came after.
+  for (const el of fresh) el.addEventListener(listens, (e) => acted(part, event, modifiers, el, e), { signal: presses.signal });
   if (fresh.length > 0) {
     const { named, owners, addresses } = binding;
     REPORT: log.push(`attached ${named} to ${owners.length} instance(s): ${addresses.join(" ")}`);
@@ -6158,6 +6165,7 @@ async function attach() {
   if (PW_KEPT) await readDevice();
 
   bindEvents();
+  pressesBefore?.abort();
   booted = true;
   // A dialog the server rendered at a signal's first value is shown as one
   // the browser renders is (ADR-0141).
@@ -7035,11 +7043,13 @@ function handOver() {
   // What its renderer holds let go: this module stays in the module map
   // (the first press's review), and nothing here renders again.
   renderer.letGo();
+  window.__pwPresses = presses;
   // At this runtime's delivery, where it has one (ADR-0399).
   const next = delivered("/pw-runtime.mjs");
   import(`${next}${next.includes("?") ? "&" : "?"}document=${window.__pwSoftNavigations}`).catch((e) => {
     REPORT: log.push(`the next runtime did not load: ${e}`);
     reportError(e);
+    presses.abort();
     showAgain();
   });
 }
@@ -7062,7 +7072,8 @@ if (!window.__pwUnloadWatched) {
   });
   addEventListener("pageshow", () => (window.__pwUnloading = 0));
 }
-addEventListener(
+// A page that talks to no server is owed none, and stops nothing it loads.
+if (PW_SERVER) addEventListener(
   "beforeunload",
   () => {
     loadsOwed = asksForOwed;
@@ -7113,4 +7124,5 @@ attach().catch((e) => {
   // runtime that failed to boot leaves an inert page, which is a page that
   // works for reading and does nothing surprising.
   document.documentElement.dataset.pwReady = "failed";
+  pressesBefore?.abort();
 });
