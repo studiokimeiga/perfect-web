@@ -673,6 +673,10 @@ fn a_production_deployment_is_refused_for_every_reason_at_once() {
             "PW_STORE_DATABASE_URL",
             "postgresql://u:hidden@db.example/x",
         ),
+        (
+            "PW_TABLES_DATABASE_URL",
+            "postgresql://u:hidden@db.example/x",
+        ),
         ("PW_IDENTITY", "guest"),
         ("PW_SESSION_IDLE", "soon"),
         ("PW_PAYMENTS", "dev"),
@@ -687,6 +691,7 @@ fn a_production_deployment_is_refused_for_every_reason_at_once() {
         "PW_ORIGIN",
         "PW_FEED_TRANSACTIONS",
         "PW_STORE_DATABASE_URL",
+        "PW_TABLES_DATABASE_URL is no database on this machine",
         "the guest identity model",
         "PW_SESSION_IDLE",
         "development payment provider",
@@ -728,6 +733,29 @@ fn a_database_is_on_this_machine_or_refused() {
     }
 }
 
+/// The two adapters written by hand are not a production deployment's
+/// (ADR-0460): whichever is named is refused, the setting to use said and no
+/// address, and the same database is taken for the program's tables.
+#[test]
+fn a_database_for_an_adapter_written_by_hand_is_refused() {
+    let program = packaged();
+    let here = "postgresql://u:hidden@localhost/x";
+    let [feed, store] = ["PW_FEED_DATABASE_URL", "PW_STORE_DATABASE_URL"];
+    for names in [&[feed][..], &[store], &[feed, store]] {
+        let said: Vec<_> = names.iter().map(|name| (*name, here)).collect();
+        let reasons = refused(&program, &said);
+        is_for(&reasons, names);
+        for why in &reasons {
+            assert!(why.contains("use PW_TABLES_DATABASE_URL"), "{why}");
+            assert!(
+                !why.contains("hidden") && !why.contains("localhost"),
+                "{why}"
+            );
+        }
+    }
+    is_for(&refused(&program, &[("PW_TABLES_DATABASE_URL", here)]), &[]);
+}
+
 /// A command that keeps nothing itself, and has another run later.
 const SCHEDULES: &str = "module t\n\nimport clock.{ minutes }\n\n\
 opaque type InteractionId = String\n\n\
@@ -736,7 +764,8 @@ idempotent_by InteractionId\n{\n    Ok(1)\n}\n\n\
 command remind_later(order: String) -> Result<Int, String> !{ clock.schedule }\n    \
 requires Anyone\n{\n    schedule remind(order) after minutes(30)\n    Ok(1)\n}\n";
 
-/// What a program keeps is somewhere that outlives the process, and there.
+/// What a program keeps is somewhere that outlives the process, and there. One
+/// kept by an adapter written by hand has no such place in production.
 #[test]
 fn a_program_is_refused_where_what_it_keeps_would_be_lost() {
     let store = served_from(|app| app.to_string(), None);
@@ -766,15 +795,27 @@ fn a_program_is_refused_where_what_it_keeps_would_be_lost() {
             names.iter().copied().chain(sent).collect()
         };
         let names: Vec<&str> = database.into_iter().chain(places.iter().copied()).collect();
-        is_for(&refused(&program, &[]), &and_sent(&names));
+        let reasons = refused(&program, &[]);
+        is_for(&reasons, &and_sent(&names));
+        let by_hand = database.filter(|name| *name != "PW_TABLES_DATABASE_URL");
+        if by_hand.is_some() {
+            assert!(reasons[0].contains("declares tables"), "{reasons:?}");
+        }
+        let and_still = |names: &[&'static str]| -> Vec<&'static str> {
+            and_sent(&[by_hand.as_slice(), names].concat())
+        };
+        let database = database.filter(|_| by_hand.is_none());
         let database = database.map(|name| (name, "host=localhost"));
         let at = |place: &'static str| -> Vec<(&str, &str)> {
             let places = places.iter().map(|name| (*name, place));
             database.into_iter().chain(places).collect()
         };
-        is_for(&refused(&program, &at("/no/such/place")), &and_sent(places));
+        is_for(
+            &refused(&program, &at("/no/such/place")),
+            &and_still(places),
+        );
         let here: &'static str = Box::leak(here.to_string().into_boxed_str());
-        is_for(&refused(&program, &at(here)), &and_sent(&[]));
+        is_for(&refused(&program, &at(here)), &and_still(&[]));
     }
 }
 
@@ -883,7 +924,7 @@ fn a_dictionary_that_schedules_is_refused() {
         ("KIOKUN_DATA", here),
         ("KIOKUN_APP", here),
         ("KIOKUN_CACHE", here),
-        ("PW_STORE_DATABASE_URL", "host=localhost"),
+        ("PW_TABLES_DATABASE_URL", "host=localhost"),
     ];
     is_for(&refused(&program, &said), &["it schedules runs"]);
 }

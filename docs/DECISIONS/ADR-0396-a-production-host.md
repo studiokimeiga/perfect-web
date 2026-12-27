@@ -38,8 +38,9 @@ outgrown, what `master` still lacked.
      (`PW_IDENTITY`, `PW_PAYMENTS`, a session's life, the render seats, an
      upload's limits), or is no text, which had counted as one not said;
    - its program keeps something and its place is not said. That is a database
-     for the feed's, the store's or its declared tables, and for the runs it
-     schedules. It is a directory that exists for uploads (`PW_BLOB_DIR`) and
+     for its declared tables, `PW_TABLES_DATABASE_URL`. The adapters written by
+     hand for the feed and the store are refused, and so is a program that
+     needs one (ADR-0460, 2026-12-27). It is a directory that exists for uploads (`PW_BLOB_DIR`) and
      for the dictionary (`KIOKUN_DATA`, `KIOKUN_APP`, `KIOKUN_CACHE`);
    - it takes uploads and signs no one in. Only a reader who is signed in may
      send one, so none would ever be taken;

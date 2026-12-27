@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""ADR-0460: what one reader may ask of the proxy in front of a host, and as whom
-a copy of its database is put back.
+"""ADR-0460: what one reader may ask of the proxy in front of a host, as whom a
+copy of its database is put back, and which database a machine is set up with.
 
 Each control undoes one limit of `deploy/machine/nginx.conf`, or who it is held
-to, or the user of `backup.sh`'s restore, and `scripts/tests/test_machine_scripts.py`
-must then fail at an assertion of its own. That nginx holds to what the file says, only
+to, the user of `backup.sh`'s restore, or a refusal of `setup.sh`'s, and
+`scripts/tests/test_machine_scripts.py` must then fail at an assertion of its own. That nginx holds to what the file says, only
 `deploy/try-machine.sh` shows, on a machine of GitHub's.
 
 The unmutated baseline must pass, and the file is restored and checked by digest
@@ -21,9 +21,10 @@ import mutation_source
 ROOT = Path(__file__).resolve().parent.parent
 NGINX = ROOT / "deploy/machine/nginx.conf"
 BACKUP = ROOT / "deploy/machine/backup.sh"
-TESTS = [sys.executable, "-m", "unittest", "test_machine_scripts.Proxy",
+SETUP = ROOT / "deploy/machine/setup.sh"
+TESTS = [sys.executable, "-m", "unittest", "test_machine_scripts.Proxy", "test_machine_scripts.Setup",
          "test_machine_scripts.Backup.test_one_is_put_back_as_the_programs_own_user"]
-HOW_MANY = 6
+HOW_MANY = 9
 
 # (what, file, anchor, replacement)
 MUTANTS = [
@@ -50,6 +51,17 @@ MUTANTS = [
      "zone=pleris_signed burst=200", "zone=pleris_signed burst=20"),
     ("a copy is put back as the database's own user", BACKUP,
      "runuser -u pleris -- pg_restore", "runuser -u postgres -- pg_restore"),
+    ("an adapter written by hand is set up", SETUP,
+     '    "--database PW_STORE_DATABASE_URL") by_hand PW_STORE_DATABASE_URL; exit 2 ;;\n',
+     '    "--database PW_STORE_DATABASE_URL") DATABASES+=("$2"); shift 2 ;;\n'),
+    ("one that the settings name is left there", SETUP,
+     "for name in PW_STORE_DATABASE_URL PW_FEED_DATABASE_URL; do", "for name in PW_STORE_DATABASE_URL; do"),
+    ("one that the secrets name is left there", SETUP,
+     '"^$name=." "$SETTINGS" "$SECRETS"', '"^$name=." "$SETTINGS"'),
+    ("the address that the settings name is said", SETUP,
+     '    by_hand "$name"\n', '    by_hand "$(grep -hs "^$name=." "$SETTINGS" "$SECRETS")"\n'),
+    ("a machine set up before forgets its database", SETUP,
+     '; then DATABASES+=(PW_TABLES_DATABASE_URL); fi', '; then :; fi'),
 ]
 
 
@@ -67,7 +79,7 @@ def run_tests():
 
 
 def digest():
-    return hashlib.sha256(NGINX.read_bytes() + BACKUP.read_bytes()).hexdigest()
+    return hashlib.sha256(NGINX.read_bytes() + BACKUP.read_bytes() + SETUP.read_bytes()).hexdigest()
 
 
 def main():

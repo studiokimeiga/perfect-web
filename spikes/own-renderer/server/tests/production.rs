@@ -301,6 +301,17 @@ fn a_deployment_that_must_not_start_says_every_reason_and_ends() {
         "{said:?}"
     );
 
+    // Nor one of an adapter written by hand, though it is here (ADR-0460).
+    for name in ["PW_FEED_DATABASE_URL", "PW_STORE_DATABASE_URL"] {
+        let said = refused(&packaged, &but(name, "postgresql://u:hidden@localhost/x"));
+        assert!(
+            matches!(&said[..], [why] if why.contains(name)
+                && why.contains("use PW_TABLES_DATABASE_URL")
+                && !why.contains("hidden")),
+            "{said:?}"
+        );
+    }
+
     for (name, value, why) in [
         ("PW_SESSION_KEYS", "", "PW_SESSION_KEYS"),
         ("PW_IDENTITY", "", "guest identity"),
@@ -319,15 +330,15 @@ fn a_deployment_that_must_not_start_says_every_reason_and_ends() {
 }
 
 /// Whoever watches it, or sends it a reader, finds no one there until its
-/// database has answered.
+/// database has answered: that of the tables it declares, which it is given.
 #[test]
 fn a_deployment_does_not_listen_until_its_database_has_answered() {
-    let (_dir, build) = built(true);
+    let (_dir, build) = built_of(&NOTES, Vec::new(), true);
     let database = TcpListener::bind(("127.0.0.1", 0)).expect("a database");
     let at = database.local_addr().expect("its address").port();
     let url = format!("host=127.0.0.1 port={at} user=u dbname=x sslmode=disable");
     let port = free_port();
-    let child = command(&build, port, &but("PW_STORE_DATABASE_URL", &url)).spawn();
+    let child = command(&build, port, &but("PW_TABLES_DATABASE_URL", &url)).spawn();
     let mut deployed = Deployed {
         child: child.expect("it runs"),
         port,

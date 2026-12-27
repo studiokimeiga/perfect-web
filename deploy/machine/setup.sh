@@ -17,10 +17,16 @@ set -euo pipefail
 DOMAIN="${1:?usage: setup.sh DOMAIN [--database NAME]...}"
 shift
 DATABASES=()
+# What a production host does not start with (ADR-0460), whoever names it.
+by_hand() {
+  echo "setup.sh: $1 is for development and tests, and no production host starts with it:" \
+    "use PW_TABLES_DATABASE_URL, for tables the program declares" >&2
+}
 while [ "$#" -gt 0 ]; do
   case "$1 ${2:-}" in
-    "--database PW_TABLES_DATABASE_URL" | "--database PW_STORE_DATABASE_URL" | "--database PW_FEED_DATABASE_URL")
-      DATABASES+=("$2"); shift 2 ;;
+    "--database PW_TABLES_DATABASE_URL") DATABASES+=("$2"); shift 2 ;;
+    "--database PW_STORE_DATABASE_URL") by_hand PW_STORE_DATABASE_URL; exit 2 ;;
+    "--database PW_FEED_DATABASE_URL") by_hand PW_FEED_DATABASE_URL; exit 2 ;;
     *) echo "setup.sh: \`$1 ${2:-}\` is nothing it knows" >&2; exit 2 ;;
   esac
 done
@@ -35,11 +41,14 @@ SETTINGS=/etc/pleris/settings.env
 SECRETS=/etc/pleris/secrets.env
 # There while the program may still run under the name it had before.
 MOVED=/etc/pleris/.moved
-if [ -f "$SETTINGS" ]; then
-  while read -r name; do
-    DATABASES+=("$name")
-  done < <(sed -nE 's/^(PW_(TABLES|STORE|FEED)_DATABASE_URL)=.*/\1/p' "$SETTINGS")
-fi
+for name in PW_STORE_DATABASE_URL PW_FEED_DATABASE_URL; do
+  if grep -Eqs "^$name=." "$SETTINGS" "$SECRETS"; then
+    by_hand "$name"
+    echo "setup.sh: take it out of /etc/pleris. Nothing has changed, and what it kept is where it was" >&2
+    exit 1
+  fi
+done
+if grep -qs '^PW_TABLES_DATABASE_URL=' "$SETTINGS"; then DATABASES+=(PW_TABLES_DATABASE_URL); fi
 export DEBIAN_FRONTEND=noninteractive
 
 echo "== what it runs on"

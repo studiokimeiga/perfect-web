@@ -148,10 +148,16 @@ ADR-0446 left a bound for each address to the proxy, and the proxy had none.
 - **The two adapters written by hand** (`PW_FEED_DATABASE_URL`, `PW_STORE_DATABASE_URL`)
   do not tell a commit the database refused from one it did not answer, so there an
   outcome is not known after a refusal too: where another host's commit is in conflict, or
-  a session ends as its command does, and that number has no bound. **A production host
-  is given `PW_TABLES_DATABASE_URL`, and neither of these two**: the program's tables
-  (ADR-0457) have the adapter that tells them apart. Nothing refuses the other two at
-  start. `deploy/machine/setup.sh` takes their names still.
+  a session ends as its command does, and that number has no bound. **So a production host
+  does not start where either is set** (ADR-0396's refusals), and says to use
+  `PW_TABLES_DATABASE_URL`: the program's tables (ADR-0457) have the adapter that tells
+  them apart. `deploy/machine/setup.sh` refuses both names too, as it is run and in the
+  machine's settings. Neither says an address. Development hosts, tests and measurements
+  keep both adapters. What follows from it: a program on the feed's or the store's data
+  written by hand, and one that schedules runs and declares no tables, has no production
+  deployment. One that declares none and signs its readers in starts, and its sessions and
+  its commands' records end with the process: that was what `PW_STORE_DATABASE_URL` kept
+  for it.
 - **A command that panics** leaves an outcome that is not known, and is a defect.
 - **Many commands at once, past the most.** At more than about 500 sessions' first
   commands a second, one that committed nothing may be let go of before its page stops
@@ -180,6 +186,10 @@ ADR-0446 left a bound for each address to the proxy, and the proxy had none.
   pass, 2026-12-27. **The host's are not built and not run yet, nor is any mutant**;
   `just e14-kept-bounded` writes their evidence.
 - `scripts/tests/test_machine_scripts.py`, with `scripts/machine_limits_mutations.py`: run,
-  2026-12-27. They read what `nginx.conf` says, and play `pg_restore`.
+  2026-12-27. They read what `nginx.conf` says, play `pg_restore`, and run `setup.sh` as
+  far as the first package it would install.
+- That a production host is refused the adapters written by hand, and starts with its
+  tables' database: `tests::production_host` and `tests/production.rs`, with four new controls
+  in `scripts/production_host_mutations.py`. **Not built and not run yet.**
 - That nginx holds to it, and that a copy is put back by `pleris`, `deploy/try-machine.sh`
   tries on a machine of GitHub's: not run yet.

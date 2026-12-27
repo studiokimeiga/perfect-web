@@ -1,5 +1,6 @@
 """`deploy/machine/switch.sh` and `backup.sh` (ADR-0447), run whole in a folder
-of their own, with a program for each of the machine's that they call.
+of their own, with a program for each of the machine's that they call; and
+`setup.sh`, as far as the first thing it would install.
 
 What the scripts do on a real machine, `deploy/try-machine.sh` tries on one of
 GitHub's. Here is what is hard to bring about there: a disk that is full at a
@@ -25,6 +26,7 @@ A, B, C, D, E = (letter * 40 for letter in "abcde")
 # starts, and is started again), or `mute` (it runs, and never says it serves).
 STUBS = {
     "id": '[ "${1:-}" = -un ] && echo "${AS:-postgres}" || echo 0',
+    "apt-get": 'echo "apt-get $*" >> "$TRIED/asked"; [ "$1" != install ]',
     "flock": '[ -z "${BUSY:-}" ]',
     "systemctl": """
         echo "$*" >> "$TRIED/asked"
@@ -369,6 +371,59 @@ class Backup(Machine):
         self.assertEqual(child.returncode, 0, said)
         self.assertNotIn("nothing has changed", said)
         self.assertIn("put back; what was there is the database pleris_until_", said)
+
+
+class Setup(Machine):
+    """Which databases a machine is set up with (ADR-0460). It ends where it would
+    install something: `apt-get` does not."""
+
+    HERE = "postgresql://u:hidden@localhost/x"
+
+    def setUp(self):
+        super().setUp()
+        self.etc = self.at / "etc"
+        self.etc.mkdir()
+        (self.at / "os-release").write_text('ID=ubuntu\nVERSION_ID="26.04"\n')
+        script = (MACHINE / "setup.sh").read_text()
+        for there, here in (("/etc/pleris/", f"{self.etc}/"), ("/etc/os-release", self.at / "os-release")):
+            script = script.replace(there, str(here))
+        (self.at / "setup.sh").write_text(script)
+
+    def installs(self):
+        return [line for line in (self.at / "asked").read_text().splitlines() if "install" in line]
+
+    def test_an_adapter_written_by_hand_is_not_set_up(self):
+        for name in ("PW_STORE_DATABASE_URL", "PW_FEED_DATABASE_URL"):
+            with self.subTest(name):
+                code, said = self.run_script("setup.sh", "a.example", "--database", name)
+                self.assertEqual(code, 2, said)
+                self.assertIn(f"{name} is for development", said)
+                self.assertIn("use PW_TABLES_DATABASE_URL", said)
+                self.assertEqual((self.at / "asked").read_text(), "")
+
+    def test_nor_where_the_machines_settings_name_one(self):
+        for name in ("PW_STORE_DATABASE_URL", "PW_FEED_DATABASE_URL"):
+            for file in ("settings.env", "secrets.env"):
+                with self.subTest(name, file=file):
+                    (self.etc / file).write_text(f"PORT=8080\n{name}={self.HERE}\n")
+                    code, said = self.run_script("setup.sh", "a.example")
+                    (self.etc / file).unlink()
+                    self.assertEqual(code, 1, said)
+                    self.assertIn(f"{name} is for development", said)
+                    self.assertIn("use PW_TABLES_DATABASE_URL", said)
+                    self.assertNotIn("hidden", said)
+                    self.assertEqual((self.at / "asked").read_text(), "")
+
+    def test_the_database_of_a_programs_tables_is(self):
+        """Named as it is run, or in the settings of a machine set up before."""
+        self.run_script("setup.sh", "a.example", "--database", "PW_TABLES_DATABASE_URL")
+        (self.etc / "settings.env").write_text(f"PW_TABLES_DATABASE_URL={self.HERE}\n")
+        self.run_script("setup.sh", "a.example")
+        # One said to be empty is not said, to a host.
+        (self.etc / "settings.env").write_text("PW_STORE_DATABASE_URL=\n")
+        self.run_script("setup.sh", "a.example")
+        installs = self.installs()
+        self.assertEqual(["postgresql-18" in line for line in installs], [True, True, False], installs)
 
 
 class Proxy(unittest.TestCase):
