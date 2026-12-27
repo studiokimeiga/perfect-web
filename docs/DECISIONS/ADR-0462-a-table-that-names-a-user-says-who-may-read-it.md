@@ -1,7 +1,7 @@
 # ADR-0462: a table that names a user says who may read it
 
-Status: proposed 2026-12-27. Milestone E14 (charter §7.8, §9.2). Amends ADR-0395
-(ruling 5), whose "Not claimed" left this open.
+Status: accepted 2026-12-27, the owner's choice of the same day. Milestone E14 (charter
+§7.8, §9.2). Amends ADR-0395 (ruling 5), whose "Not claimed" left this open.
 
 ## Context
 
@@ -36,7 +36,8 @@ who *writes*. This asks who *reads*, and only where a reader writes too.
    user, says which of two things is true:
    - `owned by <field>`, in the place of `written by anyone`: each row is its user's, who
      alone reads and writes it (ADR-0395);
-   - `public table`: every reader reads every row, on purpose.
+   - `public table`: no row is one user's alone, on purpose. Any query may show them, and one
+     that shows them to some readers only says so itself, with `requires`.
 2. **A row names a user wherever it holds a `capability.UserId`**: a field, an argument
    (`Option<UserId>`), a field of a record it holds, a case's payload, or the program's own
    name for one (`opaque type MemberId = UserId`).
@@ -70,6 +71,12 @@ The guestbook, the lessons and the reference apps were right already.
 
 ## Limits
 
+- **A table some readers read has no word of its own.** Reports that a reader files and a
+  moderator reads are not one user's alone, so the table is a `public table`, which reads
+  oddly of it. What keeps other readers out is the query's `requires Moderator`, and a second
+  query without one is not refused. A table that names who reads it, by a predicate every
+  query of it then has to require, would close that. So with rows that are only counted.
+- **A type that takes a `UserId` and never holds it** is read as naming a user.
 - **A table only the platform writes is asked nothing**: a payment provider's rows, or an
   import's. No reader's command could write a row it owned, so `owned by` is no answer, and
   `public table` would often be false. A query can still show such rows to anyone.
@@ -81,8 +88,17 @@ The guestbook, the lessons and the reference apps were right already.
 
 ## Tests
 
-`compiler/pw-core/tests/table_owners.rs`, five cases: the forgotten owner and both answers,
-a user in each place a row can hold one, the rules it stays silent beside, a table only the
-platform writes, and that the word changes nothing generated. R-127 and A-064 in the corpus
-(C37), and the pair `examples/generality/who_may_read/`. Eight mutants in
+`compiler/pw-core/tests/table_owners.rs`, seven cases: the forgotten owner and both answers,
+a user in each place a row can hold one, what each repair says to write, a table a guarded
+query reads, the rules it stays silent beside, a table only the platform writes, and that the
+word changes nothing generated. R-127 and A-064 in the corpus
+(C37), and the pair `examples/generality/who_may_read/`. Eleven mutants in
 `scripts/row_ownership_mutations.py`.
+
+## Reviewed
+
+2026-12-27, before the branch was pushed, by an agent that had not seen it. It found the
+first message untrue of a table only a guarded query reads ("any reader's request reads every
+row"), and its second repair false of one ("if every reader may read every row"); a repair that
+left a `bounded` an owned table refuses (PW0368); and one that asked for an owner's field a row
+already had, after another that named a user. Each is repaired, with a test and a mutant.

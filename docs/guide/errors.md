@@ -373,9 +373,9 @@ reads it.
 
 ## When nothing is wrong and it cannot be built
 
-PW6601 is a limit of the compiler, and not a mistake of yours: the program
-breaks no rule, and nothing can build it yet. `pw check` and `pw build` both
-say so (ADR-0361). The last section of
+PW6601 says that nothing can build the program yet. Most often that is a limit
+of the compiler, and not a mistake of yours. It is also what you see where a
+body is still `todo`. `pw check` and `pw build` both say so (ADR-0361). The last section of
 [part 3](tour-pages.md#what-cannot-be-built-yet) shows what they refuse
 today.
 

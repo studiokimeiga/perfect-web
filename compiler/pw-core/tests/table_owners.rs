@@ -1331,10 +1331,18 @@ fn pw6920_an_owned_table_is_not_written_by_anyone_too() {
 /// `Topics` with a user in its row, `field` holding them, its head and its
 /// clauses as given, written by a reader's command.
 fn topics_naming(head: &str, types: &str, field: &str, clauses: &str) -> Vec<(String, String)> {
+    topics_told(head, types, field, clauses)
+        .into_iter()
+        .map(|d| (d.code.to_string(), d.message))
+        .collect()
+}
+
+/// The whole of what is said of [`topics_naming`]'s table, repairs too.
+fn topics_told(head: &str, types: &str, field: &str, clauses: &str) -> Vec<Diagnostic> {
     let topics = format!(
         "module Topics\n\nimport capability.{{ UserId }}\nimport context.{{ Account }}\n\n{types}opaque type TopicId = String\n\ntype Topic = Topic {{ id: TopicId, {field}, title: String }}\n\n{head} Topics\n    row     Topic\n    key     id\n{clauses}"
     );
-    found(&[
+    diagnostics(&[
         ("Topics.pw", topics.as_str()),
         ("TopicData.pw", TOPIC_DATA),
         ("app.pw", TOPICS_APP),
@@ -1400,6 +1408,98 @@ fn pw6927_a_user_is_found_wherever_a_row_holds_them() {
             "{field}: {said:#?}"
         );
     }
+}
+
+/// What each repair says to write is what the table needs: the owner is a
+/// field that holds one user, wherever it stands among the others that name
+/// some, and an owned table states no bound (PW0368).
+#[test]
+fn pw6927_says_what_to_write_for_the_table_it_is_told_of() {
+    let anyone = "    written by anyone\n";
+    let repairs = |field: &str, clauses: &str| {
+        let told = topics_told("table", "", field, clauses);
+        let [d] = told.as_slice() else {
+            panic!("{field}: {told:#?}");
+        };
+        assert_eq!(d.code, "PW6927");
+        (
+            d.message.clone(),
+            d.repairs
+                .iter()
+                .map(|r| r.description.clone())
+                .collect::<Vec<_>>(),
+        )
+    };
+    let (_, own) = repairs("author: UserId", anyone);
+    assert_eq!(own.len(), 2, "{own:#?}");
+    assert!(
+        own[0].starts_with(
+            "declare `owned by author` in the place of `written by anyone`, its key led by \
+             `author`: "
+        ),
+        "{own:#?}"
+    );
+    assert!(
+        own[1].starts_with("or write `public table Topics`"),
+        "{own:#?}"
+    );
+    let (_, bounded) = repairs("author: UserId", &format!("    bounded 100\n{anyone}"));
+    assert!(
+        bounded[0].contains("its key led by `author` and its `bounded` left out: "),
+        "{bounded:#?}"
+    );
+    // The author is found past a field that names a user and owns nothing.
+    let (message, late) = repairs("done: Option<UserId>, author: UserId", anyone);
+    assert!(message.contains("names a user in `author`"), "{message}");
+    assert!(
+        late[0].starts_with("declare `owned by author`"),
+        "{late:#?}"
+    );
+    // Where no field is one user's id, the row needs one.
+    let (message, nested) = repairs("done: Option<UserId>", anyone);
+    assert!(message.contains("names a user in `done`"), "{message}");
+    assert!(
+        nested[0].starts_with("hold each row's owner in a field of its own"),
+        "{nested:#?}"
+    );
+}
+
+/// Reports a reader files and a moderator alone reads: no row is its
+/// writer's alone, and not every reader is shown one. Nothing said of the
+/// table may be false of it, and `public table` is its answer: the table
+/// leaves it to its queries, and the query says `requires`.
+#[test]
+fn pw6927_says_nothing_untrue_of_a_table_a_guarded_query_reads() {
+    let reports = |head: &str| {
+        format!(
+            "module Reports\n\nimport capability.{{ UserId, id_of }}\nimport context.{{ current_user }}\n\nopaque type ReportId = String\n\ntype Report = Report {{ id: ReportId, by: UserId, text: String }}\n\n{head} Reports\n    row     Report\n    key     id\n    bounded 100\n    written by anyone\n\nsource ReportData\n    holds        Reports\n    transactions serializable\n    reads        strong\n    changes      none\n\npredicate Moderator()\n    says \"Only a moderator reads the reports.\"\n\npublic query Filed() -> List<Report>\n    requires    Moderator\n    cache       private\n    freshness   60.seconds\n    consistency strong\n{{\n    Reports.all()\n}}\n\ncommand file(id: ReportId, text: String) -> ()\n    requires    Anyone\n    transaction serializable\n    invalidates Filed()\n{{\n    Reports.put(Report {{ id: id, by: id_of(current_user()), text: text }})\n}}\n"
+        )
+    };
+    let told = diagnostics(&[("Reports.pw", &reports("table"))]);
+    let [d] = told.as_slice() else {
+        panic!("{told:#?}");
+    };
+    assert_eq!(d.code, "PW6927");
+    assert_eq!(
+        d.message,
+        "`Reports` names a user in `by`, and does not say who may read it: a query may show any \
+         of its rows to any reader"
+    );
+    assert!(
+        d.repairs[1].description.contains(
+            "a query that shows them to some readers alone says so itself, with `requires`"
+        ),
+        "{:#?}",
+        d.repairs
+    );
+    for said in d.repairs.iter().map(|r| r.description.as_str()).chain([
+        d.message.as_str(),
+        d.explanation.as_deref().unwrap_or_default(),
+    ]) {
+        assert!(!said.contains("every reader may read every row"), "{said}");
+        assert!(!said.contains("request reads every row"), "{said}");
+    }
+    assert_clean(&[("Reports.pw", &reports("public table"))]);
 }
 
 #[test]

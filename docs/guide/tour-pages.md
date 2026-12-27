@@ -347,8 +347,8 @@ page About() {
 A program can break no rule and still ask for something the compiler does
 not know how to build. `pw check` says so with PW6601, and so does
 `pw build`: both ask the same questions of a program, so one that checks
-clean builds (ADR-0361). Here is what they refuse today, beside a program
-that builds.
+clean builds (ADR-0361). Here is what they refuse today. Beside it are
+programs that build, and one that is refused for a rule it does break.
 
 A `<title>` cannot read a signal, because the browser does not render the
 title again (ADR-0137):

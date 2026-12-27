@@ -5,7 +5,7 @@
 // @milestone: 14
 //
 // ADR-0462, beside R-127: a wiki's pages name whoever edited them last, are
-// written by any reader and read by every reader, and the table says both,
+// written by any reader and is no one reader's alone, and the table says both,
 // `written by anyone` and `public table`. No one owns a page, so `owned by`
 // would be false: the next editor is another user.
 

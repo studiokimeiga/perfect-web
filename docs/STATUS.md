@@ -2,6 +2,14 @@
 
 <!-- Charter §3.4 requires exactly these sections. Keep them. -->
 
+**What a newcomer asked, 2026-12-27** (`wip/newcomers-questions`, ADR-0462).
+pleris.dev was read as a doubtful stranger reads it. A page of notes whose
+`owned by` was forgotten checked clean once its table said `written by
+anyone`, and showed every reader everyone's notes: a table a reader writes
+whose rows name a user now says `owned by` or `public table` (PW6927, corpus
+C37, generality 83/83). Pages that were no longer true are corrected, and
+`docs/guide/questions.md` answers what is asked first.
+
 **pleris.dev teaches with the compiler, 2026-12-25** (`wip/site-teaches`,
 ADR-0452, proposed). The home page is one program the compiler refuses, which
 a reader repairs with one word; ten lessons (`docs/guide/learn.md`) build one

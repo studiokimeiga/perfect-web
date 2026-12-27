@@ -87,8 +87,9 @@ command keep(note: Note) -> Result<(), Note>
   as every reader's, written by its owner (ADR-0395). The
   [tutorial](tutorial.md)'s entries are owned by their author.
 - A table `written by anyone` whose rows name a user, by a `UserId`
-  anywhere in them, says who may read it too (PW6927): `public table`, if
-  every reader may read every row, and `owned by` if not (ADR-0462).
+  anywhere in them, says who may read it too (PW6927): `owned by`, if each
+  row is its user's alone, and `public table` if not (ADR-0462). A query that
+  shows a public table's rows to some readers only says so with `requires`.
 - The functions are `Notes.get(id)`, `Notes.get_many(ids)`, `Notes.all()`,
   `Notes.insert(note)` (refused, answering the row that holds its key),
   `Notes.put(note)` and `Notes.delete(id)`; an `index` adds reads by other

@@ -1,12 +1,12 @@
 # The bug museum
 
-Bugs that shipped, or that a framework's own documentation warns of, each
-reproduced so that it can be seen to happen. Every exhibit has two halves
+Bugs that shipped, or that documentation warns of, each reproduced so that it can be seen to happen. Every exhibit has two halves
 ([ADR-0342](../../docs/DECISIONS/ADR-0342-the-claim-measured.md)):
 
 - **The bug, happening** in Next.js or in SvelteKit: the same small store, with
-  the bug put in, built and served, and a browser test that passes when the bug
-  is there. The usual repair is then made, and the same test has to fail.
+  the bug put in (G01's was there already), built and served, and a browser test
+  that passes when the bug is there. The usual repair is then made, and the same
+  test has to fail.
 - **What Pleris does** with the same change to the same store: the compiler
   refuses it, by the code named here, or a test shows that it cannot happen.
 
@@ -22,7 +22,7 @@ An exhibit's `exhibit.json` says where the bug is written of, with a date and a
 link, how it is reproduced, and why the change to the Pleris store is the same
 one. Each bug is shown in one framework, and nothing is claimed of the others:
 most of these can be written in any of them. Pleris missed H07 when the museum
-first ran, and the check that refuses it now was written because of that.
+first ran. A check that was being written at the time refuses it now (ADR-0340).
 
 The exhibits are run by `just e14-museum`, and the last recorded run is
 [docs/evidence/E14/museum.txt](../../docs/evidence/E14/museum.txt).

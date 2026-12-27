@@ -16,23 +16,24 @@ and they need nothing installed.
 Not for one that people depend on. There is no release, you would be among
 the first to meet its bugs, and [things you may count on](why.md#what-it-does-not-do-yet)
 are missing. It is worth your time if you want to see what a compiler can
-catch once a program says whose its data is.
+catch once a program says whose data it holds.
 
 ## Who makes it?
 
 One person, with AI. Claude, Anthropic's model, writes most of the code, and
-the commits it wrote say so. So the project trusts no code for how it looks:
-each rule has tests, the tests are checked by breaking the rule on purpose,
-and every decision is written down with its reasons. Nobody outside the
-project has audited it.
+most commits name the model that wrote them. So no code is trusted because it
+looks right: the rules have tests, scripts break the compiler on purpose to
+see that the tests notice, and decisions are written down with their reasons.
+Nobody outside the project has audited it.
 
 It is free, under the MIT or the Apache-2.0 license, whichever suits you.
 
 ## What does it do that my framework does not?
 
-It checks one thing everywhere. You say once that a note belongs to its
-author. The compiler then holds every query, cache, page and form to that,
-before anything runs.
+You say once that a note belongs to its author. The compiler then checks the
+queries, caches, pages and forms that use it, all against that one line. It
+does not follow a note that a command copies into another table
+([what is missing](why.md#what-it-does-not-do-yet)).
 
 Others do parts of it, and do them well:
 
@@ -88,10 +89,10 @@ server stops. Or in PostgreSQL, which you name when you start the server. It
 is kept in ordinary tables there, a column for each field, so you can read it
 without Pleris. No other database works yet.
 
-When you change a table that has data in it, give the compiler the record it
-wrote of the tables you released. It compares the two, and a change that would
-lose data does not compile until you say what becomes of it, on a line that
-starts with `migrate` (PW0366).
+Each build writes down its tables, in `build/schema.lock`. Keep the one you
+released, and give it to the next check with `--schema-lock schema.lock`. A
+change that would lose data is then refused until you say what becomes of it,
+on a line that starts with `migrate` (PW0366).
 
 ## Can my app call another service, or send email?
 
@@ -110,8 +111,8 @@ from the lessons too.
 ## Why must I write `invalidates`, if the compiler knows what I left out?
 
 So that you can read, in the command itself, what it makes out of date. The
-compiler could fill in the simple cases and may do so one day (ADR-0007). For
-now you write it, and it tells you when you forget.
+compiler tells you when you forget. It could fill in the simple cases later,
+but the written line is what it would be held to (ADR-0007).
 
 ## What happens if somebody clicks twice?
 
@@ -123,14 +124,14 @@ that one."
 
 ## Does a page work without JavaScript?
 
-You can read it. A page arrives as finished HTML. Its buttons need the
-script, which is small and which Pleris writes for you.
+You can read it, since a page arrives as finished HTML, and a plain search
+form works. A button that changes something needs the script, which Pleris
+writes for you.
 
 ## Where does it run?
 
 On one Linux server, which the project has [scripts to set up](../../deploy/README.md).
-Real sign-in does not work there yet, so today that means a site anyone can
-read. It does not run on an edge network or as static files.
+Nobody can sign in to an app there yet. It does not run on an edge network or as static files.
 
 ## When will it be released?
 

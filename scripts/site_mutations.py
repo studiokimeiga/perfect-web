@@ -58,7 +58,8 @@ READ = "a table is named and so is each of its rows, and a drawn page is there t
 MISSED = "/measured names the changes Pleris's own checker misses, as many as the head-to-head counts"
 ADDS = "/measured says how many of its wins are about the add its tables leave out"
 VERSIONS = "/measured names the versions the other stores were built with, each exact, and says nothing it does not know"
-NAMED = {MISSED, ADDS, VERSIONS, SAID, READ, STANDING, TABLES, EVERY, CHECKED, WIN, EDIT, REFUSED, PAINTED, ADDED, MUSEUM, DRAWN, WORKED, STOPPED, CAPTION}
+THEN = "the versions named are those of the commit measured, not of the one the site is built from"
+NAMED = {THEN, MISSED, ADDS, VERSIONS, SAID, READ, STANDING, TABLES, EVERY, CHECKED, WIN, EDIT, REFUSED, PAINTED, ADDED, MUSEUM, DRAWN, WORKED, STOPPED, CAPTION}
 
 # (what is undone, file, anchor, replacement); each one's witness test is in
 # WITNESSES.
@@ -75,6 +76,12 @@ MUTANTS = [
         BUILD,
         """r.what.startsWith('interaction "add"') && r.verdict === "win")""",
         """r.what.startsWith('interaction "add"') && r.verdict !== "loss")""",
+    ),
+    (
+        "the versions are read where the site is built from",
+        BUILD,
+        'git("show", `${commit}:benchmarks',
+        'git("show", `HEAD:benchmarks',
     ),
     (
         "a range is given as the version measured",
@@ -231,6 +238,7 @@ WITNESSES = {
     "a change Pleris's checker misses is not named": MISSED,
     "the misses named need not be as many as the record counts": MISSED,
     "the ties about the store's add are counted among its wins": ADDS,
+    "the versions are read where the site is built from": THEN,
     "a range is given as the version measured": VERSIONS,
     "the longer store's own lines are said to be all of it": WIN,
     "a run the instrument refused is shown": CHECKED,

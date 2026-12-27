@@ -13,7 +13,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { PAGE_STYLE_HASH, SPEED, STYLE_HASH, build, checked, compiler, measured, missed, speed, standing, summaryOf, versionsSaid, withoutTags } from "./build.mjs";
+import { PAGE_STYLE_HASH, SPEED, STYLE_HASH, build, checked, compiler, measured, missed, speed, standing, storesAt, summaryOf, versionsSaid, withoutTags } from "./build.mjs";
 import { captionOf, keptCaption } from "./client/caption.mjs";
 import { edited } from "./client/edit.mjs";
 import { escapeHtml, highlightPw, paint } from "./client/highlight.mjs";
@@ -445,7 +445,7 @@ test("/measured names the changes Pleris's own checker misses, as many as the he
 test("/measured says how many of its wins are about the add its tables leave out", () => {
   const won = RECORD.rows.filter((r) => r.app === "store" && r.verdict === "win" && r.what.includes('interaction "add"')).length;
   assert.ok(won > 0);
-  assert.ok(speed(shown()).includes(`${won} of the rows Pleris is ahead in are about that add.`));
+  assert.ok(speed(shown()).includes(`Of the rows Pleris is ahead in, ${won} are about that add.`));
 });
 
 test("/measured names the versions the other stores were built with, each exact, and says nothing it does not know", () => {
@@ -457,6 +457,24 @@ test("/measured names the versions the other stores were built with, each exact,
   assert.doesNotMatch(speed({ ...shown(), stores: null }), /null|The other stores were/);
   assert.throws(() => versionsSaid({ ...next, react: "^19.3.0" }, svelte), /no exact version of react/);
   assert.throws(() => versionsSaid(next, { svelte: "5.57.1" }), /no exact version of @sveltejs\/kit/);
+});
+
+test("the versions named are those of the commit measured, not of the one the site is built from", () => {
+  const asked = [];
+  const files = {
+    "abc123:benchmarks/baselines/next-react/package.json": { dependencies: { next: "16.4.1", react: "19.3.0" } },
+    "abc123:benchmarks/baselines/sveltekit/package.json": { devDependencies: { "@sveltejs/kit": "2.70.3", svelte: "5.57.1" } },
+  };
+  const newer = { dependencies: { next: "99.0.0", react: "99.0.0", "@sveltejs/kit": "99.0.0", svelte: "99.0.0" } };
+  const git = (shallow) => (...args) => {
+    asked.push(args.join(" "));
+    return args[0] === "rev-parse" ? shallow : JSON.stringify(files[args[1]] ?? newer);
+  };
+  assert.equal(storesAt("abc123", git("false")), "The other stores were Next.js 16.4.1 with React 19.3.0, and SvelteKit 2.70.3 with Svelte 5.57.1.");
+  // A shallow clone does not hold that commit, so nothing is asked of it.
+  asked.length = 0;
+  assert.equal(storesAt("abc123", git("true")), null);
+  assert.deepEqual(asked, ["rev-parse --is-shallow-repository"]);
 });
 
 test("the standing the home page states is the whole record's: rows ahead, and rows behind", () => {

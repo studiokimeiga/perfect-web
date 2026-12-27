@@ -480,7 +480,7 @@ function record() {
  * their own `package.json`: the versions there now may be newer. A shallow
  * clone (CI's) may not hold that commit, and its page then names none; any
  * other clone has to. */
-function storesAt(commit, git) {
+export function storesAt(commit, git) {
   if (git("rev-parse", "--is-shallow-repository") === "true") return null;
   const used = (store) => {
     const { dependencies, devDependencies } = JSON.parse(git("show", `${commit}:benchmarks/baselines/${store}/package.json`));
@@ -664,13 +664,13 @@ export function missed(rec, table = readFileSync(join(ROOT, UNSAFE), "utf8")) {
 export function speed(rec) {
   return `<p class="sub">Three apps against their rivals, by the project's own instrument, on one PC. A time is Chromium's, the median of ${rec.runs} runs; a server's number is the median of ${rec.serverRuns}. Slow 4G is Lighthouse's slow-phone profile, which also slows the CPU four times. A marked number is the instrument's verdict, and the last column names it: Pleris, ahead of both; each framework ahead of Pleris; or none, when neither holds.</p>
 ${SPEED.map((t) => benchTable(t, rec)).join("\n")}
-<h2 id="missed">What its own checker misses</h2>
-<p>The store’s table counts twelve changes, each written the wrong way on purpose. Pleris’s compiler lets these through, and only a test finds them:</p>
+<h2 id="missed">What Pleris’s own checker misses</h2>
+<p>The store’s table counts twelve changes, each written the wrong way on purpose. Pleris’s compiler lets these through, and only a test finds them (<a href="${BLOB}/${UNSAFE}">the record of all twelve</a>):</p>
 <ul>
 ${missed(rec).map((what) => `<li>${escapeHtml(what[0].toUpperCase() + what.slice(1))}.</li>`).join("\n")}
 </ul>
 <h2 id="where-from">Where the numbers come from</h2>
-<p class="note-text">${provenance(rec)} Field performance is not claimed. An idle Pleris page asks for its live updates, which the other two stores do not have. The store's add is left out: Pleris's store shows it before the server answers, and the other two, as their shared contract wrote them, wait for the server. ${addsWon(rec)} of the rows Pleris is ahead in are about that add.${rec.stores ? ` ${rec.stores}` : ""} <a href="/measured/every-row">Every row the instrument measures</a>, in three browsers.</p>`;
+<p class="note-text">${provenance(rec)} Field performance is not claimed. An idle Pleris page asks for its live updates, which the other two stores do not have. The store's add is left out: Pleris's store shows it before the server answers, and the other two, as their shared contract wrote them, wait for the server. Of the rows Pleris is ahead in, ${addsWon(rec)} are about that add.${rec.stores ? ` ${rec.stores}` : ""} <a href="/measured/every-row">Every row the instrument measures</a>, in three browsers.</p>`;
 }
 
 /** **How the checks are checked**, counted when the site is built: the
