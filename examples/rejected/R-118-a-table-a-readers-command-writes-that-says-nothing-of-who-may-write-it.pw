@@ -5,7 +5,7 @@
 // @invariant: who_may_write
 // @charter: §7.8, §9.2
 // @milestone: 14
-// @expect-error: `Errands` is written by a command any reader's request runs, and says nothing of who may write its rows
+// @expect-error: `Errands` is written at any reader's request, and says nothing of who may write its rows
 //
 // L2 (ADR-0395, ruling 5; ADR-0407's amendment): a command a reader can
 // run is a request away, and its arguments are the request's, so

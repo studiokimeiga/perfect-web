@@ -702,6 +702,20 @@ pub fn provider_user(issuer: &str, sub: &str) -> String {
     format!("{BY_PROVIDER}{}", hex(&digest[..16]))
 }
 
+/// Whether what a provider gives as a username or a name is an address or a
+/// telephone number of its reader's: some do (Microsoft Entra's username may
+/// be any of the three), and either is what other readers are shown. An `@` is
+/// one however wide, and a number may be written with words beside it.
+fn is_an_address(name: &str) -> bool {
+    let name = name.trim_start();
+    name.contains(['@', '\u{fe6b}', '\u{ff20}'])
+        || name.starts_with(['+', '\u{ff0b}'])
+        || name
+            .get(..4)
+            .is_some_and(|scheme| scheme.eq_ignore_ascii_case("tel:"))
+        || !name.chars().any(char::is_alphabetic)
+}
+
 /// **What a user no provider names is shown as**: the first ten digits of
 /// its id, as the feed shows an author it knows no profile of
 /// (`feed::user_record`).
@@ -790,13 +804,13 @@ struct PrincipalsInner {
     lifetimes: RwLock<SessionLifetimes>,
     /// **The platform's record of accounts** (track `data-path`, the
     /// integrator's ruling 2 of 2026-11-02): each user a sign-in here signed
-    /// in to an account, by their id, and the name their provider last gave
+    /// in to an account, by their id, as their provider last vouched for
     /// them. Kept past a sign-out: the account is still theirs. No guest is
     /// in it (no sign-in opens one), and no session the platform opens on a
     /// reader's behalf ([`Principals::on_behalf`] signs no one in). What
     /// `context.account_of` answers a command the platform runs on a
-    /// reader's behalf ([`Principals::account_name`]).
-    account_names: RwLock<HashMap<String, String>>,
+    /// reader's behalf ([`Principals::account`]).
+    accounts_known: RwLock<HashMap<String, Principal>>,
 }
 
 /// **A session's principal as this host holds it**, and when it was opened
@@ -1261,12 +1275,12 @@ impl Principals {
     }
 
     /// **The account `user` signed in to, as the platform records it**
-    /// (track `data-path`): the name their provider last gave them; none
-    /// where no sign-in here signed them in to one, a guest's id and a
-    /// signed-out reader's among them.
-    pub(crate) fn account_name(&self, user: &str) -> Option<String> {
+    /// (track `data-path`): the name and the handle their provider last gave
+    /// them; none where no sign-in here signed them in to one, a guest's id
+    /// and a signed-out reader's among them.
+    pub(crate) fn account(&self, user: &str) -> Option<Principal> {
         self.0
-            .account_names
+            .accounts_known
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .get(user)
@@ -1277,10 +1291,10 @@ impl Principals {
     /// just vouched for it.
     fn record_account(&self, principal: &Principal) {
         self.0
-            .account_names
+            .accounts_known
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(principal.user.clone(), principal.name.clone());
+            .insert(principal.user.clone(), principal.clone());
     }
 
     fn open(&self, session: &str, principal: Principal) {
@@ -2386,7 +2400,7 @@ impl Identity {
         // One its provider gives no name is shown by its id here: every
         // reader sees it, and what the provider calls the account is not
         // theirs to know.
-        let said = |name: Option<String>| name.filter(|name| !name.trim().is_empty());
+        let said = |name: Option<String>| name.filter(|name| !is_an_address(name));
         let handle = said(claims.preferred_username).unwrap_or_else(|| shown(&user));
         let principal = Principal {
             name: said(claims.name).unwrap_or_else(|| handle.clone()),

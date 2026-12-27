@@ -352,7 +352,8 @@ and what changed:
    program importing a hand-written layer's operation beside its tables; T1
    routes several layers in one host, ADR-0338 5.1); no row's field of a
    handle's type (PW6901 again, correction 2); no `upload` (note b).
-7. **The reader's account, the platform's** (amended by correction 1):
+7. **The reader's account, the platform's** (amended by correction 1, and by
+   ADR-0451, which adds its `handle`):
    `context.account_of(User<UserId>) -> Option<Account>`, `Account { id:
    UserId, name: String }` (`pw:host/principal#account`): the id the
    reader's handle names (what ADR-0384's H1 calls `id_of`, built early)

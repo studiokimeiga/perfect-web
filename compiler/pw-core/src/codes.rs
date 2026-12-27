@@ -1081,11 +1081,12 @@ codes! {
     // L2 (ADR-0395, ruling 5; ADR-0407's amendment, after PR #91's
     // `who_may_change`, and ADR-0384's PW6920): a command a reader can run
     // is a request away, and its arguments are the request's, so a table it
-    // writes, itself, through what it calls, or through a command the clock
-    // runs on its behalf, says who may write its rows. Until L2 a table that
-    // said nothing was anyone's to change.
+    // writes, itself, through what it calls, or through a command the
+    // platform runs on its behalf (the clock's, and since ADR-0451 a
+    // payment's, and what runs as they sign in), says who may write its
+    // rows. Until L2 a table that said nothing was anyone's to change.
     WHO_MAY_WRITE = "PW6920" / who_may_write / 1, DataPath,
-        "a table a command a reader can run writes, itself, through what it calls or through a command it schedules, says who may write its rows, once: `owned by <field>`, each row its owner's alone, or `written by anyone`";
+        "a table a command a reader can run writes, or one that runs as they sign in, itself, through what it calls, or through a command it schedules or one that answers a payment it begins, says who may write its rows, once: `owned by <field>`, each row its owner's alone, or `written by anyone`";
     // The review of the track (ADR-0384's H1), finding 1: a database checks
     // a reference across every row of both tables, whoever owns them.
     REFERENCE_WITHIN_ONE_OWNER = "PW6924" / reference_within_one_owner / 1, DataPath,

@@ -28,6 +28,12 @@ pub(super) fn paying_with(
     test: impl FnOnce(&Served, &payments::Origin),
 ) {
     let s = served_from_patches_in("examples", change, &[]);
+    paying_at(&s, |origin| test(&s, origin));
+}
+
+/// **`s` taking payments from the development provider** while `test` runs,
+/// as [`paying`] says, whatever program it serves.
+pub(super) fn paying_at(s: &Server, test: impl FnOnce(&payments::Origin)) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind");
     let port = listener.local_addr().expect("address").port();
     let provider_port = TcpListener::bind(("127.0.0.1", 0))
@@ -46,11 +52,11 @@ pub(super) fn paying_with(
                     break;
                 }
                 if let Ok(stream) = stream {
-                    handle(&s, stream);
+                    handle(s, stream);
                 }
             }
         });
-        let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| test(&s, &origin)));
+        let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| test(&origin)));
         done.store(true, std::sync::atomic::Ordering::SeqCst);
         // The listener's last connection, so it sees it is done.
         let _ = TcpStream::connect(("127.0.0.1", port));
