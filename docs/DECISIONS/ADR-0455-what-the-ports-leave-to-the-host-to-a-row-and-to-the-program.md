@@ -27,6 +27,11 @@ far a store is from an address (G11), and one searches the menu (G12).
      The next reader of a shared one may be another session, whose read keeps it again.
    - **A key that no component of the build calls is refused.** A fault that nothing
      could meet would let a test pass for the wrong reason.
+     So is one that a predicate alone reads, a delay past ten seconds, and `times=0`.
+   - **A command that is held holds its turn.** A host runs one command at a time, so
+     while one session's is slow or held, every other session's command waits behind it,
+     as behind any slow one. A hold ends by itself after ten seconds, and the operation
+     then goes on as if it had been let go.
    - **A production host has no such route** (ADR-0396), so there nothing is planted, and
      a session with nothing planted is handed its operations as they are.
    - What the connection, the clock and the materializer do for a test is the host's
@@ -79,6 +84,6 @@ the first that was refused 2,600. A read of 9,000 rows without a search is answe
 
 ## Tests
 
-`tests::operation_faults`, six cases, five of them on memory and on PostgreSQL, and
+`tests::operation_faults`, seven cases, six of them on memory and on PostgreSQL, and
 `it_has_nothing_of_the_development_servers`. `scripts/operation_faults_mutations.py`
-undoes nine rules, one at a time. Evidence: `docs/evidence/E14/operation-faults.txt`.
+undoes twelve rules, one at a time. Evidence: `docs/evidence/E14/operation-faults.txt`.

@@ -14,6 +14,7 @@ import Stock.{ Thing }
 import Stock
 import Wants.{ Want }
 import Wants
+import Goods
 opaque type InteractionId = String
 event StockChanged(item: String)
 event WantChanged(owner: UserId)
@@ -54,8 +55,13 @@ command stock(item: String, left: Int) -> Result<Int, String>
     Stock.put(Thing { item: item, left: left })
     Ok(left)
 }
+predicate Tradable(item: String)
+    says "No one trades in that."
+{
+    Goods.count_by_kind(item) == 0
+}
 command want(item: String) -> Result<Int, String>
-    requires      Anyone
+    requires      Tradable(item)
     idempotent_by InteractionId
     transaction   serializable
     emits         WantChanged(id_of(current_user()))
@@ -84,7 +90,17 @@ user page Mine() {
 }
 "#;
 
-const TABLES: [(&str, &str); 3] = [
+const TABLES: [(&str, &str); 4] = [
+    (
+        "Goods.pw",
+        r#"module Goods
+type Good = Good { item: String, kind: String }
+table Goods
+    row     Good
+    key     item
+    index   by_kind on kind
+"#,
+    ),
     (
         "Stock.pw",
         r#"module Stock
@@ -111,8 +127,9 @@ table Wants
         r#"module StallData
 import Stock
 import Wants
+import Goods
 source StallData
-    holds        Stock, Wants
+    holds        Stock, Wants, Goods
     transactions serializable
     reads        strong
     changes      none
@@ -123,6 +140,8 @@ source StallData
 
 const STOCK_READ: &str = "pw:tables/stock#get";
 const STOCK_WRITE: &str = "pw:tables/stock#put";
+/// What a predicate alone reads, which no component's own call meets.
+const ASKED_ONLY: &str = "pw:tables/goods#count_by_kind";
 const WANTS_READ: &str = "pw:tables/wants#get";
 
 fn built() -> (tempfile::TempDir, std::path::PathBuf) {
@@ -276,7 +295,10 @@ fn a_fault_that_nothing_could_meet_is_refused() {
         ("", "fail", "no component of this build"),
         (STOCK_READ, "break", "`how` is"),
         (STOCK_READ, "delay=soon", "milliseconds"),
+        (STOCK_READ, "delay=10001", "at most"),
         (STOCK_READ, "fail&times=some", "`times` is"),
+        (STOCK_READ, "fail&times=0", "`times` is"),
+        (ASKED_ONLY, "fail", "no component of this build"),
     ] {
         let said = planted(&s, "a", operation, how);
         assert!(
@@ -286,4 +308,26 @@ fn a_fault_that_nothing_could_meet_is_refused() {
         assert!(said.contains(why), "{operation} {how}: {said}");
     }
     assert!(!s.faults.any("a"), "nothing was planted");
+}
+
+/// **A command that is held holds its turn**: another session's waits behind it, and
+/// goes on once it is let go. Neither is lost.
+#[test]
+fn a_held_command_holds_its_turn() {
+    on_each("faultturn", |s| {
+        plants(s, "a", STOCK_WRITE, "hold");
+        std::thread::scope(|scope| {
+            let held = scope.spawn(|| stocks(s, "a", 3, "i-1"));
+            std::thread::sleep(Duration::from_millis(300));
+            let (sent, answered) = std::sync::mpsc::channel();
+            scope.spawn(move || sent.send(commits(&stocks(s, "b", 5, "i-2"))));
+            let early = answered.recv_timeout(Duration::from_millis(400));
+            assert!(early.is_err(), "it waits its turn: {early:?}");
+            plants(s, "a", STOCK_WRITE, "release");
+            assert!(held.join().is_ok_and(|ran| commits(&ran)));
+            let late = answered.recv_timeout(Duration::from_secs(5));
+            assert_eq!(late, Ok(true), "and has it");
+        });
+        assert_eq!(shows(s, "/shelf/tea", "c"), "5");
+    });
 }

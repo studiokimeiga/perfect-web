@@ -33,6 +33,7 @@ TESTS = SERVER / "src/tests/operation_faults.rs"
 
 NAMES = [
     "tests::operation_faults::a_fault_that_nothing_could_meet_is_refused",
+    "tests::operation_faults::a_held_command_holds_its_turn",
     "tests::operation_faults::a_read_fails_for_the_session_that_asked_and_as_often",
     "tests::operation_faults::a_write_that_fails_commits_nothing",
     "tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go",
@@ -70,6 +71,12 @@ MUTANTS = [
      "server.queries.expire(component)", "server.queries.invalidate(component)"),
     ("what no component calls is planted", "host", FAULTS,
      "    if importing.is_empty() {\n", "    if false {\n"),
+    ("what a predicate alone calls is planted", "host", FAULTS,
+     "        .filter(|c| c.exports.iter().all(|e| e.kind != \"predicate\"))\n", ""),
+    ("one that is met no times is planted", "host", FAULTS,
+     "            Ok(0) | Err(_) =>", "            Err(_) =>"),
+    ("a delay has no end", "host", FAULTS,
+     "            if ms > LONGEST_MS {\n", "            if false {\n"),
 ]
 
 
