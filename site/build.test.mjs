@@ -13,12 +13,12 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { PAGE_STYLE_HASH, SPEED, STYLE_HASH, build, checked, compiler, measured, speed, standing, summaryOf } from "./build.mjs";
+import { PAGE_STYLE_HASH, SPEED, STYLE_HASH, build, checked, compiler, measured, speed, standing, summaryOf, withoutTags } from "./build.mjs";
 import { captionOf, keptCaption } from "./client/caption.mjs";
 import { edited } from "./client/edit.mjs";
 import { escapeHtml, highlightPw, paint } from "./client/highlight.mjs";
 import { HERO, museum, winAndLoss } from "./home.mjs";
-import { PAGE_POLICY, learnLink, lessonsOf, newLines, pageFrame } from "./learn.mjs";
+import { PAGE_POLICY, learnLink, lessonsOf, linesSaid, newLines, pageFrame } from "./learn.mjs";
 import { inline, renderMarkdown } from "./markdown.mjs";
 
 /** The head-to-head's record, as the site reads it. The tests of what the
@@ -58,12 +58,13 @@ test("code keeps its text, a backtick in it too", () => {
   assert.equal(inline("a `*b*` c"), "a <code>*b*</code> c");
 });
 
-test("a table: an escaped pipe, alignment as a class, a cell rewritten", () => {
-  const { html } = renderMarkdown("| A | B |\n|---|--:|\n| `\\|` | x |", {
+test("a table: its heading's name, a head for each row, an escaped pipe, alignment as a class, a cell rewritten", () => {
+  const { html } = renderMarkdown("## Ports & hosts\n\n| A | B |\n|---|--:|\n| `\\|` | x |", {
     cell: (c, column) => (column === 0 ? `[${c}]` : c),
   });
   assert.match(html, /<th scope="col">A<\/th><th scope="col" class="align-right">B<\/th>/);
-  assert.match(html, /<td>\[<code>\|<\/code>\]<\/td><td class="align-right">x<\/td>/);
+  assert.match(html, /<tr><th scope="row">\[<code>\|<\/code>\]<\/th><td class="align-right">x<\/td><\/tr>/);
+  assert.match(html, /<div class="table" role="region" aria-label="Ports &amp; hosts" tabindex="0"><table aria-label="Ports &amp; hosts">/);
 });
 
 test("lists: ordered, tight, nested, with lines that continue an item", () => {
@@ -152,6 +153,12 @@ test("a lesson's new lines are those the earlier program most like it does not h
   assert.deepEqual(marked("p\nq\nr", ["p\nq", "a\nb\nc"]), [2]);
 });
 
+test("a lesson's new lines are said by their numbers, those that follow one another together", () => {
+  assert.equal(linesSaid([2]), "line 3");
+  assert.equal(linesSaid([2, 3]), "lines 3 to 4");
+  assert.equal(linesSaid([16, 2, 7, 14, 15]), "lines 3, 8 and 15 to 17");
+});
+
 test("each of the lessons' mistakes is refused here as `pw check` refuses it: the same code, the same words", async () => {
   const check = await compiler();
   const { lessons } = lessonsOf(readFileSync(new URL("../docs/guide/learn.md", import.meta.url), "utf8"));
@@ -171,6 +178,12 @@ test("each of the lessons' mistakes is refused here as `pw check` refuses it: th
   assert.ok(mistakes >= 12, `${mistakes} mistakes`);
 });
 
+test("the tab's icon is the color of the mark on the page", () => {
+  const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
+  const [, blue] = /--blue: (#\w+);/.exec(read("./style.css"));
+  assert.ok(read("./static/favicon.svg").includes(`<rect width="32" height="32" rx="8" fill="${blue}"/>`));
+});
+
 test("a page's description is its first paragraph's text, each entity read once", () => {
   // `&amp;lt;` is the text `&lt;`: read twice, it would be `<`.
   const html = "<h1>T</h1>\n<p>A <code>&amp;lt;b&amp;gt;</code> tag &amp; <em>more</em>.</p>";
@@ -183,6 +196,7 @@ test("the whole site: every page and code, a script where it teaches and nowhere
   t.after(() => rmSync(out, { recursive: true, force: true }));
   const { written, catalog } = await build(out);
   assertEveryPage(written, catalog);
+  assertReadAloud(written);
   for (const [path, html] of written) assertPage(path, html, written, out);
   for (const file of ["client/editor.mjs", "client/pleris.wasm"]) assert.ok(existsSync(join(out, file)), file);
   const headers = readFileSync(join(out, "_headers"), "utf8");
@@ -198,14 +212,16 @@ test("the whole site: every page and code, a script where it teaches and nowhere
   // The home page opens on a program the compiler refuses, says so in the
   // compiler's words, and offers the edit that repairs it.
   const homePage = written.get("/");
+  // The owner's own words (2026-11-06, and again 2026-12-26): theirs to change.
+  assert.ok(homePage.includes("<h1>Building the perfect web framework.</h1>"));
   assert.match(homePage, /Does not compile<\/span>/);
   assert.match(homePage, /<code>MyNotes<\/code> is User&lt;UserId&gt; and declares a shared cache/);
   assert.ok(homePage.includes(`href="/e/${HERO.code}"`));
   assert.ok(homePage.includes(`data-edit="${escapeHtml(HERO.repair)}"`));
   // The note stands beside the line it is about: the stylesheet has that
   // line's place.
-  const [, at] = /class="note bad (at-\d+)"/.exec(homePage);
-  assert.ok(homePage.includes(`.${at} { margin-top:`), `the stylesheet places no note at ${at}`);
+  const [, at] = /class="note bad at-(\d+)"/.exec(homePage);
+  assert.ok(homePage.includes(`.at-${at} { --at: calc(var(--bar) + ${at} * var(--lh)); }`), `the stylesheet places no note at line ${at}`);
   // It states where Pleris stands over the whole record, and the record's
   // every row has a page (the tests below hold both to it).
   assert.ok(homePage.includes(standing(shown())), "the home page states no standing, or another");
@@ -400,6 +416,13 @@ test("the standing the home page states is the whole record's: rows ahead, and r
   );
 });
 
+test("a table is named and so is each of its rows, and a drawn page is there to be read", () => {
+  assertNamedTables("/measured", speed(shown()));
+  assertNamedTables("/measured/every-row", measured(shown()).body);
+  // `inert` would keep a screen reader out of it with the Tab key.
+  assert.match(pageFrame({ html: "<p>One</p>", given: [] }, 100, "A page", {}), / sandbox tabindex="-1"><\/iframe>/);
+});
+
 test("/measured's tables are the record's rows, under the page's names, each marked as the instrument judged it", () => {
   const tables = tablesOf(speed(shown()));
   assert.equal(tables.length, SPEED.length);
@@ -430,10 +453,10 @@ test("a record the instrument refused, one measured on a changed tree, or a loss
 /** A page's tables: each one's head, and its rows' cells, each cell's text
  * and whether it is marked. */
 function tablesOf(html) {
-  const tables = html.matchAll(/<table class="bench"><thead><tr>(.*?)<\/tr><\/thead><tbody>\n([\s\S]*?)\n<\/tbody>/g);
+  const tables = html.matchAll(/<table class="bench" aria-label="[^"]+">\n<thead><tr>(.*?)<\/tr><\/thead>\n<tbody>\n([\s\S]*?)\n<\/tbody>/g);
   return [...tables].map(([, head, body]) => ({
     head: [...head.matchAll(/<th scope="col">(.*?)<\/th>/g)].map(([, h]) => h),
-    rows: body.split("\n").map((tr) => [...tr.matchAll(/<td( class="best")?>(.*?)<\/td>/g)].map(([, best, text]) => ({ text, marked: Boolean(best) }))),
+    rows: body.split("\n").map((tr) => [...tr.matchAll(/<t[dh](?: scope="row")?( class="best")?>(.*?)<\/t[dh]>/g)].map(([, best, text]) => ({ text, marked: Boolean(best) }))),
   }));
 }
 
@@ -452,6 +475,30 @@ function assertTable(table, rows) {
     ];
   });
   assert.deepEqual(table.rows, expected);
+}
+
+/** A table has a name and each of its rows a head, which a screen reader says
+ * where the eye has them from their place. */
+function assertNamedTables(path, html) {
+  for (const [table] of html.matchAll(/<table[\s\S]*?<\/table>/g)) {
+    assert.match(table, /^<table[^>]* aria-label="[^"]+"/, `${path}: a table with no name`);
+    for (const row of table.split("<tbody>")[1].match(/<tr>[\s\S]*?<\/tr>/g)) assert.match(row, /^<tr><th scope="row"/, `${path}: a row with no head`);
+  }
+}
+
+/** Two links of `html` that go to two places are heard as two. */
+function assertLinksTold(html) {
+  const links = [...html.matchAll(/<a [^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)].map(([, to, said]) => [withoutTags(said), to]);
+  for (const [said, to] of links) assert.deepEqual([...new Set(links.filter(([s]) => s === said).map(([, t]) => t))], [to], `"${said}" is two links`);
+}
+
+/** What the eye has from a color or a place, said in the pages' words. */
+function assertReadAloud(written) {
+  for (const [path, html] of written) assertNamedTables(path, html);
+  const main = written.get("/").split("<main")[1];
+  assertLinksTold(main);
+  assert.match(main, /<span class="unseen">Line \d+: <\/span><code>MyNotes<\/code> is User/);
+  assert.match(written.get("/learn/something-that-changes"), /New in this step<span class="unseen"> on lines \d/);
 }
 
 /** Each page of the guide, the site's own, and one for every code. */

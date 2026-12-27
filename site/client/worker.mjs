@@ -21,7 +21,7 @@ async function ready() {
 }
 
 /** What the compiler says of a program, or why it says nothing. */
-async function answerTo(source, lesson) {
+async function askedOnce(source, lesson) {
   try {
     if (!check) await ready();
   } catch {
@@ -34,6 +34,15 @@ async function answerTo(source, lesson) {
     check = null;
     return { failed: "stopped" };
   }
+}
+
+/** The same, and **a check that stops part way is made once more**, by a new
+ * instance. WebKit on Linux stops about one first check in 400, where the
+ * program gives it no cause, and the same check made again answers
+ * (ADR-0452). A program that does stop the compiler stops it both times. */
+async function answerTo(source, lesson) {
+  const said = await askedOnce(source, lesson);
+  return said.failed === "stopped" ? askedOnce(source, lesson) : said;
 }
 
 self.onmessage = async ({ origin, data: { id, source, lesson } }) => {
