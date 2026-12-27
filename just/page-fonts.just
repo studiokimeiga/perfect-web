@@ -7,6 +7,7 @@
 # it, in three engines, and its controls; and the mutation controls.
 e14-page-fonts:
     @python3 scripts/make_blocks_font.py --check
+    @BUILD_ONLY=1 bash spikes/own-renderer/run.sh > /dev/null
     @bash spikes/own-renderer/lettering.sh > /dev/null
     @cargo build --quiet --locked -p pw-dev-server
     @mkdir -p docs/evidence/E14
