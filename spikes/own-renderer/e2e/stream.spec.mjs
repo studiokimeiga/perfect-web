@@ -10,8 +10,8 @@
 // - a failure the recommender declares, and one of the host's, show apart,
 //   and a query past its budget ends the response when its budget is spent;
 // - with JavaScript off, a browser without the platform's out-of-order
-//   streaming keeps the placeholder. Chrome 150 and later fills it, which the
-//   last test shows where the host has Chrome installed.
+//   streaming keeps the placeholder, and one with it fills the region. The
+//   last two tests show that of the host's Chrome, where it is installed.
 //
 // The recommender is one per server, so this suite has a server per engine.
 import { chromium, expect, test } from "@playwright/test";
@@ -25,6 +25,13 @@ test.use({
   },
 });
 test.describe.configure({ mode: "serial" });
+
+/** Does this engine fill a region itself, by the platform's out-of-order
+ * streaming? Of Playwright 1.66.1's, Chromium 161 does, and Firefox 162 and
+ * WebKit 27.2 do not (none of 1.58.0's did). Written down rather than asked of
+ * the page, so that an engine that begins to is noticed: the runtime's own
+ * filling is then tested by one engine fewer. */
+const fillsItself = (browserName) => browserName === "chromium";
 
 /** Set the recommender: how long it takes, and how it fails. */
 async function recommender(request, query = "") {
@@ -78,7 +85,7 @@ test("a page read again takes what comes after its body, in its place (ADR-0443)
   expect(listened, "a page that nothing changes asks for no changes").toEqual([]);
 });
 
-test("the region fills in place, and what it holds works", async ({ page, request }) => {
+test("the region fills in place, and what it holds works", async ({ page, request, browserName }) => {
   await recommender(request, "delay=800");
   await opened(page);
   await expect(page.locator("#picks li")).toHaveText(["Cortado Pick", "Cold Brew Pick"], {
@@ -100,9 +107,8 @@ test("the region fills in place, and what it holds works", async ({ page, reques
   });
   expect(region.anchors).toEqual(["pw:s3", "pw:e3"]);
   expect(region.markers).toEqual([]);
-  // Playwright's engines have no out-of-order streaming: the runtime filled
-  // the region in each.
-  expect(region.settled).toEqual([{ part: 3, by: "runtime" }]);
+  // By the browser where it can, and by the runtime where it cannot.
+  expect(region.settled).toEqual([{ part: 3, by: fillsItself(browserName) ? "browser" : "runtime" }]);
   // A handler in the region is bound once it has settled.
   await page.locator("#picks button").nth(1).click();
   await expect(page.locator("#picked")).toHaveText("Cold Brew");
@@ -133,6 +139,7 @@ test("a query past its budget ends the response when its budget is spent", async
 
 test("with JavaScript off, the placeholder stays where the platform cannot fill it", async ({
   browser,
+  browserName,
   request,
   baseURL,
 }) => {
@@ -141,11 +148,17 @@ test("with JavaScript off, the placeholder stays where the platform cannot fill 
   const page = await context.newPage();
   await page.goto(PAGE);
   await expect(page.locator("h1")).toHaveText("Blue Bottle");
-  await expect(page.locator("#pending")).toHaveText("Finding recommendations");
-  // The arm arrived, and waits inert in its template.
-  expect(await page.locator("template").evaluate((t) => t.content.textContent)).toContain(
-    "Cold Brew",
-  );
+  if (fillsItself(browserName)) {
+    await expect(page.locator("#picks li")).toHaveCount(2);
+    await expect(page.locator("#pending")).toHaveCount(0);
+    await expect(page.locator("template")).toHaveCount(0);
+  } else {
+    await expect(page.locator("#pending")).toHaveText("Finding recommendations");
+    // The arm arrived, and waits inert in its template.
+    expect(await page.locator("template").evaluate((t) => t.content.textContent)).toContain(
+      "Cold Brew",
+    );
+  }
   await context.close();
 });
 

@@ -300,3 +300,11 @@ passed). Nothing PR #63 changed causes it.
   2026-10-18 (what in the server's traffic trips WebKitGTK) would cover
   every case; until then, a test that navigates right after a navigation
   is the pattern to look for.
+
+## Amended, 2026-12-26: Firefox says a navigation stopped
+
+Playwright 1.66.1's Firefox (162) has the Navigation API, and aborts its
+`navigate` event's signal when a load is stopped, as Chromium does. So the page
+takes presses again there with no change to the runtime, which asks whether the
+API is there and not which browser it is. `navigate.spec.mjs` now expects that
+of both. WebKit 27.2 still aborts nothing, and its page stays leaving.

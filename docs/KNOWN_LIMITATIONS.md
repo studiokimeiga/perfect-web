@@ -959,8 +959,9 @@ awaited in order. What remains:
   press (no prefetch on hover). The document a page left lingers on the
   host until it is forgotten as idle (120 s). A whole load the user stops
   lets the page take presses again only where the browser says it stopped
-  (Chromium's Navigation API): Firefox 146 has none, and WebKit 26.0's
-  aborts nothing, so there the page stays leaving until it is loaded again.
+  (Chromium's Navigation API, and Firefox 162's): Firefox 146 has none, and
+  WebKit's, 27.2's too, aborts nothing, so there the page stays leaving until
+  it is loaded again.
   A press that never answers holds the navigation as long as the browser
   waits for it.
 - **WebKitGTK's network process can crash when a navigation cancels a

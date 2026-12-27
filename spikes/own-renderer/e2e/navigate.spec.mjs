@@ -262,10 +262,10 @@ test("a navigation stopped takes presses again where the browser says it stopped
   expect(new URL(page.url()).pathname).toBe("/cart");
   await page.locator("#clear-cart").click();
   await page.waitForTimeout(300);
-  // Which engines say a navigation stopped, as probed on 2026-10-08:
-  // Chromium aborts the `navigate` event's signal; Firefox 146 has no
-  // Navigation API; WebKit 26.0's fires the event and aborts nothing.
-  if (browserName === "chromium") {
+  // Which engines say a navigation stopped: Chromium and, as of Playwright
+  // 1.66.1's, Firefox 162 abort the `navigate` event's signal (Firefox 146 had
+  // no Navigation API); WebKit's fires the event and aborts nothing.
+  if (browserName !== "webkit") {
     // Told it stopped: the press is taken.
     expect(cleared).toHaveLength(1);
   } else {

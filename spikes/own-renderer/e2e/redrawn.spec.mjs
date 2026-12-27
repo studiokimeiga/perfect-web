@@ -568,6 +568,8 @@ test("rows of another value than the page holds are not taken for each other", a
   for (const list of ["#lines", "#packing", "#shelf"]) expect(await mixedUp(page, list), list).toEqual([]);
   // It reads itself again once its press is answered, and goes on.
   go();
+  // Waited for: the press shows three rows before it is answered.
+  await page.waitForFunction(() => window.__pw.takenAt > 0);
   await expect(page.locator("#lines > li")).toHaveCount(3);
   await expect(page.locator("#packing > li")).toHaveCount(3);
   for (const list of ["#lines", "#packing", "#shelf"]) expect(await mixedUp(page, list), list).toEqual([]);

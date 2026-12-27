@@ -203,3 +203,18 @@ Two findings along the way:
   refused.
 - **A page with a stream and a `let` is the store's route's** in the
   development server. Any other page may read queries only through streams.
+
+## 2026-12-26: Playwright's Chromium fills a region itself
+
+Playwright 1.66.1's Chromium (161) has the platform's out-of-order streaming;
+its Firefox (162) and WebKit (27.2) do not. `stream.spec.mjs` says which does:
+
+- the region is reported settled by the browser in Chromium, and by the
+  runtime in the other two;
+- with JavaScript off, Chromium fills the region, and the other two keep the
+  placeholder.
+
+`scripts/streams_mutations.py` ran its runtime mutants in Chromium alone,
+because nothing but the runtime filled a region there. In 161 the mutant "a
+patch the browser left is not applied" would survive that. It now runs in
+Chromium and Firefox, one engine of each kind.

@@ -22,8 +22,10 @@ Each mutant undoes one part:
 A rule or typer mutant must fail `streams.rs`; an IR or plan mutant
 `stream_plan.rs`; a renderer mutant `pw-render`'s `streams.rs`; a server
 mutant the server's tests, or the browser's spec where only a browser can
-see it; a runtime mutant the browser's spec, in Chromium, whose Playwright
-build has no out-of-order streaming of its own.
+see it; a runtime mutant the browser's spec. That runs in Chromium, which
+fills a region itself, and in Firefox, where the runtime does: until Playwright
+1.66.1 Chromium's build did not, and ran alone. With it alone now, a patch the
+runtime does not apply would survive.
 
 Run from the repository root after `BUILD_ONLY=1 bash spikes/own-renderer/
 run.sh`; `just e14-streams` records the output. The source is restored after
@@ -257,7 +259,7 @@ CARGO = {
 }
 BROWSER = [
     "pnpm", "exec", "playwright", "test", "e2e/stream.spec.mjs",
-    "--project=chromium", "--reporter=line",
+    "--project=chromium", "--project=firefox", "--reporter=line",
 ]
 DEV_SERVER = ["cargo", "build", "--quiet", "--locked", "-p", "pw-dev-server"]
 
