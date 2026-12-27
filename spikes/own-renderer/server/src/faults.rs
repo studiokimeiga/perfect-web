@@ -1,6 +1,7 @@
 //! **What a test makes a program's operations meet** (ADR-0455): one operation
 //! by its key (`pw:tables/carts#get`), failing, slow or held, for the session
-//! that asked for it and no other.
+//! that asked for it and no other. A command held part way holds its turn too, so
+//! the commands of others wait behind it, ten seconds at most, as behind any slow one.
 //!
 //! The host's, around the operations it hands a component, and no adapter's: the
 //! memory and PostgreSQL adapters are met alike, and neither has a branch that
@@ -16,6 +17,9 @@ use std::time::Duration;
 
 use crate::data::Ops;
 use crate::{Gate, Server, percent_decoded};
+
+/// The longest delay, which is as long as a [`Gate`] holds.
+const LONGEST_MS: u64 = 10_000;
 
 /// What a call meets.
 #[derive(Debug, Clone)]
@@ -127,6 +131,8 @@ pub(crate) fn bench(server: &Server, session: &str, query: &str) -> Result<(), S
     let importing: Vec<&str> = server
         .contracts
         .iter()
+        // A predicate's own reads are not met (`Faults::met`), so none counts.
+        .filter(|c| c.exports.iter().all(|e| e.kind != "predicate"))
         .filter(|c| c.imports.iter().any(|i| i.key() == key))
         .map(|c| c.component_id.as_str())
         .collect();
@@ -139,7 +145,10 @@ pub(crate) fn bench(server: &Server, session: &str, query: &str) -> Result<(), S
         ("fail", _) => Some(How::Fail),
         ("hold", _) => Some(How::Hold(Arc::default())),
         (_, Some(ms)) => {
-            let ms = ms.parse().map_err(|_| "`delay=` is milliseconds")?;
+            let ms: u64 = ms.parse().map_err(|_| "`delay=` is milliseconds")?;
+            if ms > LONGEST_MS {
+                return Err(format!("`delay=` is at most {LONGEST_MS} milliseconds"));
+            }
             Some(How::Delay(Duration::from_millis(ms)))
         }
         _ => return Err("`how` is `fail`, `delay=MS`, `hold` or `release`".into()),
@@ -147,11 +156,10 @@ pub(crate) fn bench(server: &Server, session: &str, query: &str) -> Result<(), S
     let left = match read("times").as_deref() {
         None => Some(1),
         Some("every") => None,
-        Some(times) => Some(
-            times
-                .parse()
-                .map_err(|_| "`times` is a number, or `every`")?,
-        ),
+        Some(times) => match times.parse() {
+            Ok(0) | Err(_) => return Err("`times` is a number from 1, or `every`".into()),
+            Ok(times) => Some(times),
+        },
     };
     let reads_again = planted.is_some();
     server
