@@ -237,6 +237,10 @@ codes! {
     // most languages read `a | (b & c)` (W9's finding, track store-hours).
     LOGICAL_MIXED = "PW0031" / logical_mixed / 1, Syntax,
         "`|` and `&` mixed in one chain are parenthesized: neither binds tighter";
+    // ADR-0467: `if p == P { x: 1 } { .. }` was a record and its body, and
+    // `if m == Calm { }` was a record and no body.
+    RECORD_IN_HEAD = "PW0032" / record_in_head / 1, Syntax,
+        "a record in the head of an `if`, a `for` or a `match` is written in parentheses";
     NO_PROGRESS = "PW0099" / no_progress / 1, Syntax, "the parser made no progress";
 
     // --- name resolution (PW002x) -----------------------------------------

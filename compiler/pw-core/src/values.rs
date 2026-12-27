@@ -542,6 +542,12 @@ const FIELD_UNDECLARED: &str = "a field its type declares";
 const FIELD_ONCE: &str = "each field once";
 /// A fields relation's expectation for a field left out.
 const FIELD_GIVEN: &str = "every field its type declares";
+/// A record of a type that is none (ADR-0467).
+const FIELD_NONE: &str = "a type with fields";
+/// A record of a case, which holds nothing, and one of a case that holds
+/// values, in their order.
+const FIELD_CASE: &str = "the case alone";
+const FIELD_CASE_OF: &str = "the case and its values";
 
 /// A member relation's expectation when the member is an opaque type's
 /// representation, read outside the module that declares the type.
@@ -1812,6 +1818,7 @@ impl<'a> Typer<'a> {
             Expr::Record {
                 name: Some(record),
                 fields,
+                ..
             } => {
                 let field = fields.iter().find(|f| f.value == Some(e))?;
                 self.field_type(record, &field.name)
@@ -3299,10 +3306,38 @@ impl<'a> Typer<'a> {
         };
         let Expr::Record {
             name: Some(name),
+            name_span,
             fields,
         } = self.body.expr(id)
         else {
             return unknown;
+        };
+        // **A type nothing declares, and one with no fields** (ADR-0467).
+        // Each was a value of no known type here, and the backend was the
+        // first to refuse it, where it built the declaration at all.
+        let told = |kind, target: String, expected: String, actual: String| Solved {
+            result: Ty::Unknown,
+            relations: vec![ValueRelation {
+                declaration: self.decl.name.clone(),
+                kind,
+                span: name_span.clone(),
+                target,
+                index: None,
+                outcome: Outcome::Disagree { expected, actual },
+                declared_at: None,
+                boundary: (
+                    self.decl.name_span.clone(),
+                    format!("in the declaration of `{}`", self.decl.name),
+                ),
+            }],
+        };
+        let no_fields = || {
+            told(
+                RelationKind::Fields,
+                name.clone(),
+                FIELD_NONE.to_string(),
+                String::new(),
+            )
         };
         let found = match name.contains('.') {
             true => self.ws.resolve_path_in(self.at, Namespace::Type, name),
@@ -3310,10 +3345,34 @@ impl<'a> Typer<'a> {
         };
         let def = match found {
             Resolution::Local(d) | Resolution::Imported { def: d, .. } => d,
-            _ => return unknown,
+            _ if crate::resolved::is_provided(name) => return no_fields(),
+            // An import that failed says so itself, as for a written type.
+            _ if owned_by_a_failed_import(self.ws, self.at, name) => return unknown,
+            _ => {
+                if let Some((of, case)) = case_owners(self.sigs, self.ws, self.at, name).first() {
+                    let holds = self
+                        .sigs
+                        .type_decl(*of)
+                        .and_then(|t| t.variants.as_ref()?.get(*case))
+                        .is_some_and(|(_, holds)| !holds.is_empty());
+                    let written = if holds { FIELD_CASE_OF } else { FIELD_CASE };
+                    return told(
+                        RelationKind::Fields,
+                        name.clone(),
+                        written.to_string(),
+                        self.declared_name(*of),
+                    );
+                }
+                return told(
+                    RelationKind::Annotation,
+                    "this record".to_string(),
+                    why_unresolved(self.ws, self.at, name, name),
+                    name.clone(),
+                );
+            }
         };
         let Some(declared) = self.sigs.type_decl(def).and_then(|f| f.record.as_ref()) else {
-            return unknown;
+            return no_fields();
         };
         let mut s = Subst::default();
         let mut relations = Vec::new();
@@ -5775,6 +5834,12 @@ pub fn diagnostics(relations: &[ValueRelation], at: UnitId) -> Vec<Diagnostic> {
                 match expected.as_str() {
                     FIELD_UNDECLARED => format!("`{}` has no field `{actual}`", r.target),
                     FIELD_ONCE => format!("`{}` is given its field `{actual}` twice", r.target),
+                    FIELD_NONE => {
+                        format!("`{}` has no fields, and is built by no record", r.target)
+                    }
+                    FIELD_CASE | FIELD_CASE_OF => {
+                        format!("`{}` is a case of `{actual}`, and has no fields", r.target)
+                    }
                     _ => format!("`{}` is built without its field `{actual}`", r.target),
                 },
                 r.span.clone(),
@@ -5787,6 +5852,15 @@ pub fn diagnostics(relations: &[ValueRelation], at: UnitId) -> Vec<Diagnostic> {
             .repair(match expected.as_str() {
                 FIELD_UNDECLARED => format!("remove `{actual}`, or declare it on `{}`", r.target),
                 FIELD_ONCE => format!("give `{actual}` once"),
+                FIELD_CASE => format!("write `{}` alone", r.target),
+                FIELD_CASE_OF => format!(
+                    "write `{}(..)`, with what it holds in the order it is declared",
+                    r.target
+                ),
+                FIELD_NONE => format!(
+                    "build a `{}` as it is declared, or name a type declared with fields",
+                    r.target
+                ),
                 _ => format!("give `{actual}` a value"),
             }),
             RelationKind::Annotation => Diagnostic::error(

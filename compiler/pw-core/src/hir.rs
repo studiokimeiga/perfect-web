@@ -1065,8 +1065,12 @@ pub enum Expr {
         body: ExprId,
     },
     Record {
-        /// `None` for a bare `{ a: 1 }` with no type name in front.
+        /// `None` for a labelled statement, `transform: e`: a record is
+        /// opened by its type's name, or by a path to it (ADR-0467).
         name: Option<String>,
+        /// Where the name is written, and the statement's label where there
+        /// is none.
+        name_span: Span,
         fields: Vec<FieldInit>,
     },
     List {

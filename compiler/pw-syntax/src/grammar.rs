@@ -468,6 +468,9 @@ struct P<'a> {
     /// standalone parse reads a hole or a clause's value, which ends in the
     /// middle of its file.
     end: String,
+    /// In the head of an `if`, a `for` or a `match`, outside any brackets of
+    /// its own: a `{` there opens the body, and not a record (ADR-0467).
+    in_head: bool,
 }
 
 impl<'a> P<'a> {
@@ -481,7 +484,16 @@ impl<'a> P<'a> {
             fuel: 0,
             pending_vis: None,
             end: "end of file".to_string(),
+            in_head: false,
         }
+    }
+
+    /// Reads what `read` reads as a head, or as what brackets hold, and then
+    /// goes on as before.
+    fn headed(&mut self, in_head: bool, read: impl FnOnce(&mut Self)) {
+        let outside = std::mem::replace(&mut self.in_head, in_head);
+        read(self);
+        self.in_head = outside;
     }
 
     /// A standalone parse of text whose end is `end` (ADR-0237).
@@ -1193,6 +1205,8 @@ impl<'a> P<'a> {
     }
 
     fn expr_lhs(&mut self, cp: rowan::Checkpoint) {
+        // Where the operand is a name, which a `.` may go on from.
+        let mut path = None;
         match self.cur() {
             Kind::Int | Kind::Float | Kind::Str | Kind::UnterminatedStr => {
                 // A string's escapes and holes are the language's (ADR-0049):
@@ -1242,6 +1256,7 @@ impl<'a> P<'a> {
                 // form the lambda grammar below describes never parsed.
                 let cp = self.b.checkpoint();
                 self.bump();
+                let outside = std::mem::replace(&mut self.in_head, false);
                 let mut tuple = false;
                 if !self.at(Kind::RParen) {
                     self.expr(0);
@@ -1265,6 +1280,7 @@ impl<'a> P<'a> {
                          the language has no tuple value",
                     );
                 }
+                self.in_head = outside;
                 self.b
                     .start_at(cp, if tuple { K::TupleExpr } else { K::ParenExpr });
                 self.finish();
@@ -1276,7 +1292,7 @@ impl<'a> P<'a> {
                     if self.at(Kind::RBracket) || self.at_eof() {
                         break;
                     }
-                    self.expr(0);
+                    self.headed(false, |p| p.expr(0));
                     if !self.eat(Kind::Comma) {
                         break;
                     }
@@ -1291,11 +1307,11 @@ impl<'a> P<'a> {
                     || self.nth_is(1, Kind::Slash)
                     || self.nth_is(1, Kind::Colon) =>
             {
-                self.template_region()
+                self.headed(false, Self::template_region)
             }
             Kind::LBrace => self.block_expr(),
             // HTML-like markup in a view or component body.
-            Kind::LAngle => self.template_region(),
+            Kind::LAngle => self.headed(false, Self::template_region),
             Kind::Underscore => {
                 self.start(K::NameExpr);
                 self.bump();
@@ -1352,6 +1368,7 @@ impl<'a> P<'a> {
                 // access, and it must not pretend to. `postfix` gives every
                 // `.ident` the same shape and name resolution folds the
                 // leading segments that turn out to be a module path.
+                path = Some(self.cur_span());
                 self.start(K::NameExpr);
                 self.bump();
                 self.finish();
@@ -1380,16 +1397,18 @@ impl<'a> P<'a> {
                 return;
             }
         }
-        self.postfix(cp);
+        self.postfix(cp, path);
     }
 
     /// Field access and calls, left-associatively: `a.b(c).d`.
     ///
     /// `cp` marks the position *before* the receiver was emitted, so each
     /// postfix step wraps everything to its left. Same trap as `expr`.
-    fn postfix(&mut self, cp: rowan::Checkpoint) {
+    /// `path` is the receiver's text while it is names and dots alone.
+    fn postfix(&mut self, cp: rowan::Checkpoint, mut path: Option<Span>) {
         loop {
             if self.at(Kind::Dot) && self.nth_is(1, Kind::Ident) {
+                path = path.map(|p| p.start..self.nth(1).span.end);
                 self.b.start_at(cp, K::FieldExpr);
                 self.bump();
                 self.bump();
@@ -1397,10 +1416,21 @@ impl<'a> P<'a> {
                 continue;
             }
             // `Store { id: .. }` and `store.Inner { .. }` — a record literal.
-            // Guarded by `record_body_ahead` so `if x { .. }` is unaffected.
-            if self.record_body_ahead() {
+            if let Some(name) = path.take_if(|p| self.at_record_of(p)) {
+                if self.in_head {
+                    self.errors.push(SyntaxError {
+                        code: "PW0032",
+                        message: format!(
+                            "a record in the head of an `if`, a `for` or a `match` is written in \
+                             parentheses: a `{{` after `{}` opens the body",
+                            &self.src[name.clone()]
+                        ),
+                        help: Some(format!("write `({} {{ .. }})`", &self.src[name.clone()])),
+                        span: name,
+                    });
+                }
                 self.b.start_at(cp, K::RecordExpr);
-                self.record_fields();
+                self.headed(false, Self::record_fields);
                 self.finish();
                 continue;
             }
@@ -1410,6 +1440,7 @@ impl<'a> P<'a> {
             // 2026-09-26 they parsed as one call, `g(n)()`, which a checker
             // refused as a name that does not resolve (ADR-0083).
             if self.at(Kind::LParen) && !self.newline_ahead() {
+                path = None;
                 self.b.start_at(cp, K::CallExpr);
                 self.start(K::ArgList);
                 self.bump();
@@ -1426,7 +1457,7 @@ impl<'a> P<'a> {
                         self.bump();
                         self.bump();
                     }
-                    self.expr(0);
+                    self.headed(false, |p| p.expr(0));
                     if !self.eat(Kind::Comma) {
                         break;
                     }
@@ -1442,6 +1473,7 @@ impl<'a> P<'a> {
                 // `?` propagation, a node of its own so the operand is a
                 // child: the operator changes both the value and the control
                 // flow, and a token no node owns tells no analysis either.
+                path = None;
                 self.b.start_at(cp, K::TryExpr);
                 self.bump();
                 self.finish();
@@ -1451,31 +1483,102 @@ impl<'a> P<'a> {
         }
     }
 
-    /// Does the brace ahead look like `{ field: ..` or `{}` rather than a block?
-    fn record_body_ahead(&self) -> bool {
-        if !self.at(Kind::LBrace) {
-            return false;
-        }
-        self.nth_is(1, Kind::RBrace) || (self.nth_is(1, Kind::Ident) && self.nth_is(2, Kind::Colon))
+    /// **Does a `{` here open a record of the type `path` names?** (ADR-0467,
+    /// ADR-0195's ruling 1.) A type's name begins with a capital, and nothing
+    /// else before a `{` is a record's: `f(x) { }` is a call and a block.
+    ///
+    /// In a head the `{` is the body's, `if mood == Calm { .. }`. A record
+    /// written there all the same reads as one and has the body's `{` after
+    /// it.
+    fn at_record_of(&self, path: &Span) -> bool {
+        let name = &self.src[path.clone()];
+        let name = name.rsplit('.').next().unwrap_or(name).trim_start();
+        self.at(Kind::LBrace)
+            && name.starts_with(char::is_uppercase)
+            && (!self.in_head || self.record_then_a_body())
     }
 
-    fn record_fields(&mut self) {
-        self.bump(); // `{`
-        loop {
-            if self.at(Kind::RBrace) || self.at_eof() {
-                break;
+    /// The `{` here holds what a record's does, and another opens on the line
+    /// it is closed on.
+    fn record_then_a_body(&self) -> bool {
+        let field = self.nth_is(1, Kind::Ident)
+            && (self.nth_is(2, Kind::Colon)
+                || self.nth_is(2, Kind::Comma)
+                || self.nth_is(2, Kind::RBrace));
+        if !field && !self.nth_is(1, Kind::RBrace) {
+            return false;
+        }
+        let mut depth = 0usize;
+        let mut closed = false;
+        for t in &self.toks[self.pos..] {
+            match t.kind {
+                k if k.is_trivia() => {
+                    if closed && self.src[t.span.clone()].contains('\n') {
+                        return false;
+                    }
+                }
+                _ if closed => return t.kind == Kind::LBrace,
+                Kind::LBrace => depth += 1,
+                Kind::RBrace => {
+                    depth -= 1;
+                    closed = depth == 0;
+                }
+                _ => {}
             }
+        }
+        false
+    }
+
+    /// `{ age: 1, name }`: each of its fields, by name, with its value or
+    /// alone, which is the value of that name. What is no field is told once,
+    /// and what follows it to the record's `}` is read past.
+    fn record_fields(&mut self) {
+        let errors = self.errors.len();
+        self.bump(); // `{`
+        while !self.at(Kind::RBrace) && !self.at_eof() {
             self.start(K::Field);
-            self.name("a field name");
-            if self.eat(Kind::Colon) {
+            let named = self.name("a record's field, `name: value`");
+            let valued = named && self.eat(Kind::Colon);
+            if valued {
                 self.expr(0);
             }
             self.finish();
-            if !self.eat(Kind::Comma) {
-                break;
+            if self.eat(Kind::Comma) {
+                continue;
             }
+            let another = self.at(Kind::Ident)
+                && (self.nth_is(1, Kind::Colon)
+                    || self.nth_is(1, Kind::Comma)
+                    || self.nth_is(1, Kind::RBrace));
+            if self.errors.len() > errors || self.at(Kind::RBrace) || self.at_eof() {
+            } else if another {
+                self.error_help(
+                    "PW0001",
+                    "a record's fields are separated by `,`",
+                    format!("write `,` before `{}`", self.cur_text()),
+                );
+            } else if !valued {
+                let found = self.found();
+                self.error(
+                    "PW0001",
+                    format!("expected `:` after the name of a record's field, found {found}"),
+                );
+            }
+            break;
         }
-        if !self.eat(Kind::RBrace) {
+        if self.errors.len() > errors {
+            // One of its fields is refused: past the rest, to its own `}`.
+            let mut depth = 0usize;
+            while !self.at_eof() && (depth > 0 || !self.at(Kind::RBrace)) {
+                match self.cur() {
+                    Kind::LBrace => depth += 1,
+                    Kind::RBrace => depth -= 1,
+                    _ => {}
+                }
+                self.bump();
+            }
+            self.eat(Kind::RBrace);
+        } else if !self.eat(Kind::RBrace) {
             self.error("PW0012", "unclosed record literal, expected `}`");
         }
     }
@@ -1914,6 +2017,10 @@ impl<'a> P<'a> {
     /// what a `.pw` program means is one parser (E6F), and this is the same
     /// lesson inside a single file.
     fn block_expr_with(&mut self, policies_first: bool) {
+        self.headed(false, |p| p.block_of(policies_first));
+    }
+
+    fn block_of(&mut self, policies_first: bool) {
         self.start(K::BlockExpr);
         self.bump(); // `{`
         if policies_first {
@@ -2308,7 +2415,7 @@ impl<'a> P<'a> {
     fn if_expr(&mut self) {
         self.start(K::IfExpr);
         self.bump(); // if
-        self.expr(0);
+        self.headed(true, |p| p.expr(0));
         if self.at(Kind::LBrace) {
             self.block_expr();
         }
@@ -2317,9 +2424,9 @@ impl<'a> P<'a> {
             self.bump();
             if is_else && self.at_kw("if") {
                 self.bump();
-                self.expr(0);
+                self.headed(true, |p| p.expr(0));
             } else if !is_else {
-                self.expr(0);
+                self.headed(true, |p| p.expr(0));
             }
             if self.at(Kind::LBrace) {
                 self.block_expr();
@@ -2347,7 +2454,7 @@ impl<'a> P<'a> {
         } else {
             self.error("PW0018", "expected `in` after the loop binding");
         }
-        self.expr(0);
+        self.headed(true, |p| p.expr(0));
         if self.at(Kind::LBrace) {
             self.block_expr();
         }
@@ -2357,7 +2464,7 @@ impl<'a> P<'a> {
     fn match_expr(&mut self) {
         self.start(K::MatchExpr);
         self.bump(); // match
-        self.expr(0);
+        self.headed(true, |p| p.expr(0));
         if self.eat(Kind::LBrace) {
             let mut guard = 0;
             while !self.at(Kind::RBrace) && !self.at_eof() {
@@ -2373,7 +2480,7 @@ impl<'a> P<'a> {
                 // word, which is how `=> return Ok(())` became an arm whose
                 // pattern was `Ok(())` (below).
                 if self.expect(Kind::FatArrow, "after a match arm's pattern") {
-                    self.arm_body();
+                    self.headed(false, Self::arm_body);
                 }
                 self.finish();
                 self.eat(Kind::Comma);

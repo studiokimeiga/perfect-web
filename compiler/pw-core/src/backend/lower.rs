@@ -2489,6 +2489,7 @@ impl<'a> Lower<'a> {
             Expr::Record {
                 name: Some(name),
                 fields,
+                ..
             } => self.record(body, name, fields, expected, span),
             Expr::List { items } => self.list(body, items, expected, span),
             // **A read in a materialization's body** (ADR-0277).
