@@ -141,7 +141,7 @@ source StallData
 const STOCK_READ: &str = "pw:tables/stock#get";
 const STOCK_WRITE: &str = "pw:tables/stock#put";
 /// What a predicate alone reads, which no component's own call meets.
-const ASKED_ONLY: &str = "pw:tables/goods#count_by_kind";
+const ASKED_ONLY: &str = "pw:tables/goods#count-by-kind";
 const WANTS_READ: &str = "pw:tables/wants#get";
 
 fn built() -> (tempfile::TempDir, std::path::PathBuf) {
