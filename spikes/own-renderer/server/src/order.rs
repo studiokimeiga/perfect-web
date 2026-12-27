@@ -14,8 +14,14 @@
 //! again once the one before it is answered. One that names a command
 //! answered early is answered early too: what follows a command never runs
 //! before it.
+//!
+//! **Every wait ends** (ADR-0460). One whose names lead back to it would wait
+//! for itself, and is answered early at once; one that waits for a command
+//! that runs is answered early after [`RUNS`]; and past so many that wait, of
+//! one session ([`SESSION_WAITS`]) and of the host ([`Order::among`]), the next
+//! is answered [`Turn::Busy`] rather than hold its connection.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -26,8 +32,20 @@ use std::time::{Duration, Instant};
 pub const WAIT: Duration = Duration::from_secs(2);
 
 /// How many commands' fates one session keeps, as many as it keeps outcomes
-/// (ADR-0121). One still here is never let go: it is a request in flight.
+/// (ADR-0121). One still here is never let go: it is a request in flight. Nor
+/// is one that a command waits for (ADR-0460).
 const KEPT: usize = 64;
+
+/// **How long a command waits for the one it names once that one is here**
+/// (ADR-0460), from when it began to wait: as long as its page waits for an
+/// answer (`sendDeadline`, ADR-0381). Past it the page has given this send up,
+/// and sends the command again once those before it are answered, naming none:
+/// nobody is left to hear what a longer wait would end in.
+pub const RUNS: Duration = Duration::from_secs(10);
+
+/// **How many commands of one session wait at a time** (ADR-0460): as many as
+/// it keeps the fates of.
+const SESSION_WAITS: usize = KEPT;
 
 /// What became of a command the server was sent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,13 +64,89 @@ enum Fate {
 pub enum Turn {
     Run,
     Early,
+    /// As many wait as may (ADR-0460): it is not waited for, and runs nothing.
+    Busy,
 }
 
-/// Each session's commands, by interaction, the latest change last.
+/// **A command that waits for the one it names** (ADR-0460).
+struct Waits {
+    number: u64,
+    /// Its own interaction, where it has one: what another may name.
+    interaction: Option<String>,
+    after: String,
+}
+
+/// What the commands are known by.
+#[derive(Default)]
+struct Commands {
+    /// Each session's commands, by interaction, the latest change last.
+    fates: BTreeMap<String, VecDeque<(String, Fate)>>,
+    /// Each session's that wait, and how many they are of all sessions.
+    waiting: BTreeMap<String, Vec<Waits>>,
+    waiting_in_all: usize,
+    next: u64,
+}
+
+impl Commands {
+    fn fate(&self, session: &str, interaction: &str) -> Option<Fate> {
+        (self.fates.get(session))
+            .and_then(|kept| kept.iter().find(|(i, _)| i == interaction))
+            .map(|(_, fate)| *fate)
+    }
+
+    /// **Would `interaction`, waiting for `after`, wait for itself?** It does
+    /// where `after` is itself, or waits for one that leads to it. A request
+    /// closes a ring only as it begins to wait, so it is asked once, then.
+    fn leads_back(&self, session: &str, interaction: &str, after: &str) -> bool {
+        let waiting = self.waiting.get(session).map_or(&[][..], Vec::as_slice);
+        let mut seen = BTreeSet::from([after]);
+        let mut next = vec![after];
+        while let Some(one) = next.pop() {
+            if one == interaction {
+                return true;
+            }
+            let named = waiting
+                .iter()
+                .filter(|w| w.interaction.as_deref() == Some(one))
+                .map(|w| w.after.as_str());
+            next.extend(named.filter(|name| seen.insert(name)));
+        }
+        false
+    }
+
+    fn begins_to_wait(&mut self, session: &str, interaction: Option<&str>, after: &str) -> u64 {
+        let number = self.next;
+        self.next += 1;
+        self.waiting_in_all += 1;
+        let waiting = self.waiting.entry(session.to_string()).or_default();
+        waiting.push(Waits {
+            number,
+            interaction: interaction.map(str::to_string),
+            after: after.to_string(),
+        });
+        number
+    }
+
+    fn waits_no_more(&mut self, session: &str, number: u64) {
+        self.waiting_in_all -= 1;
+        if let Some(waiting) = self.waiting.get_mut(session) {
+            waiting.retain(|w| w.number != number);
+            if waiting.is_empty() {
+                self.waiting.remove(session);
+            }
+        }
+    }
+}
+
+/// Each session's commands, and which of them wait.
 pub struct Order {
-    fates: Mutex<BTreeMap<String, VecDeque<(String, Fate)>>>,
+    commands: Mutex<Commands>,
     changed: Condvar,
+    /// How long one waits for a command that is not here, and in all.
     wait: Duration,
+    runs: Duration,
+    /// How many wait at a time, of all sessions.
+    host_waits: usize,
     /// How many times a command has begun to wait for the one it names: a
     /// test hears that one waits (and that another does not) from this, where
     /// "has not returned yet" is a silence a slow machine makes too.
@@ -74,13 +168,24 @@ impl Order {
     /// An order whose commands wait `wait` for the one they name to arrive.
     pub fn waiting(wait: Duration) -> Order {
         Order {
-            fates: Mutex::new(BTreeMap::new()),
+            commands: Mutex::default(),
             changed: Condvar::new(),
             wait,
+            runs: wait.max(RUNS),
+            host_waits: crate::connections::AT_MOST / 4,
             #[cfg(test)]
             waits: std::sync::atomic::AtomicUsize::new(0),
             #[cfg(test)]
             waits_for_arrival: std::sync::atomic::AtomicUsize::new(0),
+        }
+    }
+
+    /// **In a host that holds `connections`** (ADR-0460), a quarter of them may
+    /// wait here: the commands they wait for need connections of their own.
+    pub fn among(self, connections: usize) -> Order {
+        Order {
+            host_waits: connections / 4,
+            ..self
         }
     }
 
@@ -112,69 +217,87 @@ impl Order {
     }
 
     /// Once `after`, the command `session`'s page sent before this one, has
-    /// run: [`Turn::Run`]. [`Turn::Early`] where it was answered early, or
-    /// did not arrive within the wait.
-    pub fn follow(&self, session: &str, after: &str) -> Turn {
-        let deadline = Instant::now() + self.wait;
-        let mut fates = self.fates.lock().expect("order");
-        loop {
-            let fate = fates
-                .get(session)
-                .and_then(|kept| kept.iter().find(|(i, _)| i == after))
-                .map(|(_, fate)| *fate);
-            match fate {
-                Some(Fate::Answered) => return Turn::Run,
-                Some(Fate::Early) => return Turn::Early,
-                // Running, or waiting for its own: either ends.
-                Some(Fate::Here) => {
-                    #[cfg(test)]
-                    self.waits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    fates = self.changed.wait(fates).expect("order")
-                }
-                None => {
-                    let now = Instant::now();
-                    if now >= deadline {
-                        return Turn::Early;
-                    }
-                    // Told first, so that a test which has heard the wait
-                    // begin hears what it is for too.
-                    #[cfg(test)]
-                    {
-                        self.waits_for_arrival
-                            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                        self.waits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    }
-                    fates = self
-                        .changed
-                        .wait_timeout(fates, deadline - now)
-                        .expect("order")
-                        .0;
-                }
-            }
+    /// run: [`Turn::Run`]. [`Turn::Early`] where it was answered early, did not
+    /// arrive within the wait or end within [`RUNS`], or waits for this one
+    /// itself, `interaction`. [`Turn::Busy`] where as many wait as may.
+    pub fn follow(&self, session: &str, interaction: Option<&str>, after: &str) -> Turn {
+        let began = Instant::now();
+        let deadline = began + self.wait;
+        let mut commands = self.commands.lock().expect("order");
+        match commands.fate(session, after) {
+            Some(Fate::Answered) => return Turn::Run,
+            Some(Fate::Early) => return Turn::Early,
+            Some(Fate::Here) | None => {}
         }
+        if interaction.is_some_and(|own| commands.leads_back(session, own, after)) {
+            return Turn::Early;
+        }
+        let of_session = commands.waiting.get(session).map_or(0, Vec::len);
+        if of_session >= SESSION_WAITS || commands.waiting_in_all >= self.host_waits {
+            return Turn::Busy;
+        }
+        let number = commands.begins_to_wait(session, interaction, after);
+        let turn = loop {
+            let now = Instant::now();
+            // Running, or waiting for its own; or not here.
+            let until = match commands.fate(session, after) {
+                Some(Fate::Answered) => break Turn::Run,
+                Some(Fate::Early) => break Turn::Early,
+                Some(Fate::Here) => began + self.runs,
+                None => deadline,
+            };
+            if now >= until {
+                break Turn::Early;
+            }
+            // Told first, so that a test which has heard the wait begin hears
+            // what it is for too.
+            #[cfg(test)]
+            {
+                let missing = usize::from(commands.fate(session, after).is_none());
+                self.waits_for_arrival
+                    .fetch_add(missing, std::sync::atomic::Ordering::SeqCst);
+                self.waits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+            commands = self
+                .changed
+                .wait_timeout(commands, until - now)
+                .expect("order")
+                .0;
+        };
+        commands.waits_no_more(session, number);
+        turn
     }
 
     /// How many of `session`'s commands it keeps.
     pub fn kept(&self, session: &str) -> usize {
-        let fates = self.fates.lock().expect("order");
-        fates.get(session).map_or(0, VecDeque::len)
+        let commands = self.commands.lock().expect("order");
+        commands.fates.get(session).map_or(0, VecDeque::len)
     }
 
     /// A session forgotten, its commands' fates with it.
     pub fn forget(&self, session: &str) {
-        self.fates.lock().expect("order").remove(session);
+        let mut commands = self.commands.lock().expect("order");
+        commands.fates.remove(session);
     }
 
     fn set(&self, session: &str, interaction: &str, fate: Option<Fate>) {
         {
-            let mut fates = self.fates.lock().expect("order");
+            let mut commands = self.commands.lock().expect("order");
+            let Commands { fates, waiting, .. } = &mut *commands;
+            // One that a command waits for stays too, until it was heard.
+            let named = |i: &String| {
+                (waiting.get(session)).is_some_and(|all| all.iter().any(|w| w.after == *i))
+            };
             let kept = fates.entry(session.to_string()).or_default();
             kept.retain(|(i, _)| i != interaction);
             if let Some(fate) = fate {
                 kept.push_back((interaction.to_string(), fate));
             }
             while kept.len() > KEPT {
-                match kept.iter().position(|(_, fate)| *fate != Fate::Here) {
+                match kept
+                    .iter()
+                    .position(|(i, fate)| *fate != Fate::Here && !named(i))
+                {
                     Some(oldest) => {
                         kept.remove(oldest);
                     }
@@ -243,7 +366,7 @@ mod tests {
     fn a_command_whose_named_one_was_answered_runs() {
         let order = Order::waiting(SHORT);
         drop(order.arrive("s", "one"));
-        assert_eq!(order.follow("s", "one"), Turn::Run);
+        assert_eq!(order.follow("s", None, "one"), Turn::Run);
     }
 
     #[test]
@@ -255,7 +378,7 @@ mod tests {
             let (order, ran) = (order.clone(), ran.clone());
             std::thread::spawn(move || {
                 let arrival = order.arrive("s", "two");
-                assert_eq!(order.follow("s", "one"), Turn::Run);
+                assert_eq!(order.follow("s", None, "one"), Turn::Run);
                 ran.lock().unwrap().push("two");
                 drop(arrival);
             })
@@ -278,7 +401,7 @@ mod tests {
         let (told, answer) = std::sync::mpsc::channel();
         {
             let order = order.clone();
-            std::thread::spawn(move || told.send(order.follow("s", "lost")));
+            std::thread::spawn(move || told.send(order.follow("s", None, "lost")));
         }
         // Watched from here: a wait with no end fails, and does not hang
         // (for as long as a hang is told by, not for as long as the wait
@@ -296,7 +419,7 @@ mod tests {
     fn a_command_whose_named_one_was_answered_early_is_answered_early() {
         let order = Order::waiting(Duration::from_secs(5));
         order.arrive("s", "one").early();
-        assert_eq!(order.follow("s", "one"), Turn::Early);
+        assert_eq!(order.follow("s", None, "one"), Turn::Early);
         assert_eq!(order.waits(), 0, "answered at once, without waiting");
     }
 
@@ -306,7 +429,7 @@ mod tests {
         order.arrive("s", "one").vanish();
         let follower = {
             let order = order.clone();
-            std::thread::spawn(move || order.follow("s", "one"))
+            std::thread::spawn(move || order.follow("s", None, "one"))
         };
         // Its page sends it again, and it runs.
         until_waits(&order, 1);
@@ -318,7 +441,7 @@ mod tests {
     fn another_sessions_command_of_the_same_name_is_not_the_one_named() {
         let order = Order::waiting(SHORT);
         drop(order.arrive("other", "one"));
-        assert_eq!(order.follow("s", "one"), Turn::Early);
+        assert_eq!(order.follow("s", None, "one"), Turn::Early);
     }
 
     #[test]
@@ -329,12 +452,15 @@ mod tests {
             drop(order.arrive("s", &format!("i{i}")));
         }
         // The oldest answered went; the one in flight stayed, and is waited for.
-        assert_eq!(order.follow("s", "i0"), Turn::Early);
-        assert_eq!(order.follow("s", &format!("i{}", KEPT * 2 - 1)), Turn::Run);
+        assert_eq!(order.follow("s", None, "i0"), Turn::Early);
+        assert_eq!(
+            order.follow("s", None, &format!("i{}", KEPT * 2 - 1)),
+            Turn::Run
+        );
         let waited = order.waits();
         let missing = order.waits_for_arrival();
         let waiting = std::thread::scope(|scope| {
-            let follower = scope.spawn(|| order.follow("s", "first"));
+            let follower = scope.spawn(|| order.follow("s", None, "first"));
             until_waits(&order, waited + 1);
             // It found the command in flight, and waits for it as long as it
             // runs. One let go of while it ran would be waited for as one
@@ -358,6 +484,166 @@ mod tests {
         let order = Order::waiting(SHORT);
         drop(order.arrive("s", "one"));
         order.forget("s");
-        assert_eq!(order.follow("s", "one"), Turn::Early);
+        assert_eq!(order.follow("s", None, "one"), Turn::Early);
+    }
+
+    /// What `ask` answers, watched from here: a wait with no end fails its
+    /// test, and does not hang it.
+    fn told(order: &Arc<Order>, ask: impl FnOnce(&Order) -> Turn + Send + 'static) -> Told {
+        let (told, answer) = std::sync::mpsc::channel();
+        let order = order.clone();
+        std::thread::spawn(move || told.send(ask(&order)));
+        Told(answer)
+    }
+
+    struct Told(std::sync::mpsc::Receiver<Turn>);
+
+    impl Told {
+        fn turn(&self) -> Turn {
+            (self.0.recv_timeout(MUST_HAPPEN)).expect("a wait that ends")
+        }
+    }
+
+    /// `own`, here and waiting for `after`, as its request does it.
+    fn sent(order: &Arc<Order>, own: &str, after: &str) -> Told {
+        let (own, after) = (own.to_string(), after.to_string());
+        told(order, move |order| {
+            let arrival = order.arrive("s", &own);
+            let turn = order.follow("s", Some(&own), &after);
+            if turn != Turn::Run {
+                arrival.early();
+            }
+            turn
+        })
+    }
+
+    /// An order none of whose deadlines a test reaches.
+    fn patient() -> Arc<Order> {
+        Arc::new(Order::waiting(Duration::from_secs(60)))
+    }
+
+    /// **A command that names itself is answered early at once.**
+    #[test]
+    fn a_command_that_names_itself_is_answered_early() {
+        let order = patient();
+        assert_eq!(sent(&order, "one", "one").turn(), Turn::Early);
+        assert_eq!(order.waits(), 0, "it never waits");
+    }
+
+    /// **So is one whose names lead back to it**, and those that waited for it
+    /// with it, however many they are and whichever came first.
+    #[test]
+    fn commands_that_wait_for_each_other_are_answered_early() {
+        for many in [2, 3, 7] {
+            let order = patient();
+            let name = |i: usize| format!("i{}", i % many);
+            let mut ring = Vec::new();
+            for i in 0..many - 1 {
+                ring.push(sent(&order, &name(i), &name(i + 1)));
+                until_waits(&order, i + 1);
+            }
+            ring.push(sent(&order, &name(many - 1), &name(0)));
+            for one in &ring {
+                assert_eq!(one.turn(), Turn::Early, "a ring of {many}");
+            }
+            // And one of no ring that waits for one of it.
+            assert_eq!(sent(&order, "after", "i0").turn(), Turn::Early);
+        }
+    }
+
+    /// **A line is no ring**, the last here first, nor is a command sent twice:
+    /// each runs, after the one it names.
+    #[test]
+    fn a_line_of_commands_runs_in_its_order() {
+        let order = patient();
+        let ran = Arc::new(Mutex::new(Vec::new()));
+        let mut line = Vec::new();
+        for i in (1..20).rev() {
+            let ran = ran.clone();
+            line.push(told(&order, move |order| {
+                let arrival = order.arrive("s", &format!("i{i}"));
+                let turn = order.follow("s", Some(&format!("i{i}")), &format!("i{}", i - 1));
+                ran.lock().unwrap().push(i);
+                drop(arrival);
+                turn
+            }));
+            until_waits(&order, line.len());
+        }
+        let again = told(&order, |order| order.follow("s", Some("i19"), "i18"));
+        until_waits(&order, 20);
+        drop(order.arrive("s", "i0"));
+        for one in line.iter().chain([&again]) {
+            assert_eq!(one.turn(), Turn::Run);
+        }
+        assert_eq!(*ran.lock().unwrap(), (1..20).collect::<Vec<_>>());
+        let commands = order.commands.lock().unwrap();
+        assert!(commands.waiting.is_empty() && commands.waiting_in_all == 0);
+    }
+
+    /// **The wait for one that runs ends too**, later than the wait for one
+    /// that is not here.
+    #[test]
+    fn a_command_does_not_wait_for_ever_for_one_that_runs() {
+        assert_eq!(Order::default().runs, RUNS);
+        let order = Arc::new(Order {
+            runs: SHORT * 2,
+            ..Order::waiting(SHORT)
+        });
+        let _runs = order.arrive("s", "one");
+        let started = Instant::now();
+        assert_eq!(sent(&order, "two", "one").turn(), Turn::Early);
+        let waited = started.elapsed();
+        assert!(waited >= SHORT * 2, "answered early after {waited:?}");
+    }
+
+    /// **As many of a session wait as may**, and the next is told so at once;
+    /// another session's waits meanwhile, and a place is free again once its
+    /// command's wait has ended.
+    #[test]
+    fn as_many_commands_of_a_session_wait_as_may() {
+        let order = patient();
+        let first = order.arrive("s", "first");
+        let waiting: Vec<Told> = (0..SESSION_WAITS)
+            .map(|i| sent(&order, &format!("w{i}"), "first"))
+            .collect();
+        until_waits(&order, SESSION_WAITS);
+        assert_eq!(sent(&order, "over", "first").turn(), Turn::Busy);
+        let another = order.arrive("other", "first");
+        let others = told(&order, |order| order.follow("other", None, "first"));
+        until_waits(&order, SESSION_WAITS + 1);
+        drop(another);
+        assert_eq!(others.turn(), Turn::Run);
+        drop(first);
+        for one in &waiting {
+            assert_eq!(one.turn(), Turn::Run);
+        }
+        let _second = order.arrive("s", "second");
+        let _waits = sent(&order, "again", "second");
+        until_waits(&order, SESSION_WAITS + 2);
+    }
+
+    /// **As many of the host's wait as may**, a quarter of its connections; one
+    /// that need not wait runs meanwhile.
+    #[test]
+    fn as_many_commands_of_all_wait_as_may() {
+        assert_eq!(Order::default().host_waits, 512);
+        let order = Arc::new(Order::waiting(Duration::from_secs(60)).among(12));
+        let waiting: Vec<Told> = (0..3)
+            .map(|i| {
+                told(&order, move |order| {
+                    order.follow(&format!("s{i}"), None, "one")
+                })
+            })
+            .collect();
+        until_waits(&order, 3);
+        let over = told(&order, |order| order.follow("s", None, "one"));
+        assert_eq!(over.turn(), Turn::Busy);
+        drop(order.arrive("s", "one"));
+        let runs = told(&order, |order| order.follow("s", None, "one"));
+        assert_eq!(runs.turn(), Turn::Run);
+        drop(order.arrive("s0", "one"));
+        assert_eq!(waiting[0].turn(), Turn::Run);
+        let _in_its_place = told(&order, |order| order.follow("s", None, "two"));
+        until_waits(&order, 4);
     }
 }

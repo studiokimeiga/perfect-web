@@ -159,3 +159,11 @@ at its deadline while the command it names is unanswered was held for it, not
 lost: as an early answer is, it is sent again once each command sent before
 it is answered or has failed, naming none, and is no resend of the `retry`
 clause's.
+
+## Amended by ADR-0460 (2026-12-27)
+
+Decision 2's "as long as it takes" is ten seconds from when the wait began,
+as long as a page gives each send (ADR-0381). A command that names itself, or
+whose names lead back to it, is answered early at once. And so many wait at a
+time, of a session and of the host: one past them is answered early too, with
+`"busy": true`. An honest page sees at most a press that is sent again.

@@ -862,6 +862,76 @@ fn an_operator_asks_a_host_for_a_command() {
     assert_eq!(status, Some(2), "{why}");
 }
 
+/// A command of [`NOTES`] sent as a page sends one, `own` its interaction and
+/// `after` the one it names, `cookie` its session's. An answer is waited for
+/// less long than a command may wait for one that runs (10 s), so that one
+/// answered no sooner than that fails.
+fn pressed(at: &Deployed, cookie: &str, own: &str, after: Option<&str>) -> TcpStream {
+    let note = format!("[{{\"id\":\"{own}\",\"text\":\"{own}\"}}]");
+    let after = after.map_or(String::new(), |one| format!("Pw-After: {one}\r\n"));
+    let stream = at.asked(&format!(
+        "POST /command/notes.app.leave HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\
+         Sec-Fetch-Site: same-origin\r\nContent-Type: application/json\r\n{cookie}\
+         Pw-Interaction: {own}\r\n{after}Content-Length: {}\r\n\r\n{note}",
+        note.len()
+    ));
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(8)));
+    stream
+}
+
+/// **Commands that wait for each other are all answered, at once** (ADR-0460),
+/// and their session's next press runs.
+#[test]
+fn commands_that_name_each_other_are_answered() {
+    let (_built, build) = built_of(&NOTES, Vec::new(), false);
+    let serves = Deployed::start(&build, &[]);
+    let (head, _) = serves.get("/");
+    let session = (head.lines())
+        .filter_map(|line| line.strip_prefix("set-cookie: "))
+        .find(|line| line.contains("session="))
+        .and_then(|line| line.split(';').next());
+    let cookie = format!("Cookie: {}\r\n", session.expect("its session"));
+    for many in 1..=3 {
+        let name = |i: usize| format!("ring-{many}-{}", i % many);
+        let sent: Vec<TcpStream> = (0..many)
+            .map(|i| pressed(&serves, &cookie, &name(i), Some(&name(i + 1))))
+            .collect();
+        for mut one in sent {
+            let said = rest(&mut one);
+            assert!(said.starts_with("HTTP/1.1 409"), "of {many}: `{said}`");
+            assert!(said.contains("\"early\":true"), "of {many}: {said}");
+        }
+    }
+    // A page's quick presses, the later here first.
+    let mut second = pressed(&serves, &cookie, "second", Some("first"));
+    let said = rest(&mut pressed(&serves, &cookie, "first", None));
+    assert!(said.starts_with("HTTP/1.1 202"), "{said}");
+    let said = rest(&mut second);
+    assert!(said.starts_with("HTTP/1.1 202"), "{said}");
+}
+
+/// **A quarter of a deployment's connections may wait for a command that has
+/// not come** (ADR-0460); the next is told so, and a press that waits for none
+/// runs meanwhile.
+#[test]
+fn a_deployment_keeps_connections_for_the_commands_that_run() {
+    let (_built, build) = built_of(&NOTES, Vec::new(), false);
+    let serves = Deployed::start(&build, &[("PW_CONNECTIONS", "8")]);
+    // Each of a session of its own, as none says one.
+    let waits: Vec<TcpStream> = (0..3)
+        .map(|i| pressed(&serves, "", &format!("waits-{i}"), Some("lost")))
+        .collect();
+    let said = rest(&mut pressed(&serves, "", "runs", None));
+    assert!(said.starts_with("HTTP/1.1 202"), "{said}");
+    let said: Vec<String> = waits.into_iter().map(|mut one| rest(&mut one)).collect();
+    assert!(
+        said.iter().all(|one| one.starts_with("HTTP/1.1 409")),
+        "{said:?}"
+    );
+    let busy = said.iter().filter(|one| one.contains("\"busy\":true"));
+    assert_eq!(busy.count(), 1, "{said:?}");
+}
+
 /// A deployment takes none where it names no socket, and does not start where
 /// another user could come to the one it names.
 #[test]

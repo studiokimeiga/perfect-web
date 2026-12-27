@@ -11793,6 +11793,7 @@ fn main() {
             Ok(mut s) => {
                 s.production = !deployment.development;
                 s.connections = Arc::new(connections::Connections::new(connections));
+                s.order = order::Order::default().among(connections);
                 Arc::new(s)
             }
             Err(e) => {
@@ -12901,13 +12902,20 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
                 // answered early, running nothing, where it does not come.
                 if kept.is_none()
                     && let Some(after) = header("pw-after")
-                    && server.order.follow(&session, &after) == order::Turn::Early
+                    && let turn @ (order::Turn::Early | order::Turn::Busy) =
+                        server.order.follow(&session, interaction.as_deref(), &after)
                 {
                     if let Some(arrival) = arrival {
                         arrival.early();
                     }
-                    let early =
+                    // Past as many as may wait it is answered so too (ADR-0460),
+                    // which loses nothing: its page sends it again, once those
+                    // before it are answered.
+                    let mut early =
                         serde_json::json!({ "committed": false, "early": true, "after": after });
+                    if turn == order::Turn::Busy {
+                        early["busy"] = true.into();
+                    }
                     respond_json(&mut stream, 409, &session, fresh, &early.to_string());
                     return;
                 }
@@ -19595,17 +19603,17 @@ public query Store(",
         let body = serde_json::json!([shown("cortado"), 1]).to_string();
         let added = posted(&s, &format!("/command/{ADD}"), session, "press-1", &body);
         assert!(added.contains("\"committed\":true"), "{added}");
-        assert_eq!(s.order.follow(session, "press-1"), order::Turn::Run);
+        assert_eq!(s.order.follow(session, None, "press-1"), order::Turn::Run);
         let long_ago = std::time::Instant::now() - IDLE - std::time::Duration::from_secs(1);
         for w in s.pending.lock().unwrap().values_mut() {
             w.seen = long_ago;
         }
         // Its page may still send the last again (ADR-0460), and then not.
         s.let_go_of_readers();
-        assert_eq!(s.order.follow(session, "press-1"), order::Turn::Run);
+        assert_eq!(s.order.follow(session, None, "press-1"), order::Turn::Run);
         s.visits.lock().unwrap().age(visits::KEPT_FOR);
         s.let_go_of_readers();
-        assert_eq!(s.order.follow(session, "press-1"), order::Turn::Early);
+        assert_eq!(s.order.follow(session, None, "press-1"), order::Turn::Early);
     }
 
     /// **One that follows a command whose connection closed before it ran

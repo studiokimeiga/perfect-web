@@ -8,14 +8,16 @@ Each mutant undoes one piece:
   the wait not waited, or never ended; a command closed unrun, or answered
   early, taken for one that ran; another session's command taken for the
   one named; one in flight let go past the bound; a session forgotten that
-  keeps its commands' order; an early answer that is no refusal;
+  keeps its commands' order; an early answer that is no refusal; and the end
+  of every wait (ADR-0460): commands that wait for themselves, one that runs
+  waited for with no end, any number that wait, a place not given back;
 - the runtime's: a command that names none before it, or the first and not
   the latest; an early answer taken for a failure; one sent again at once,
   or naming the one before it again; a command kept unanswered after its
   answer; one whose answer never settles what waits for it.
 
 The server's must fail its tests (`order::`, and the command route's over
-HTTP); the runtime's, `e2e/command-order.spec.mjs` in Chromium. Run from the
+HTTP), or the deployed host's (`tests/production.rs`); the runtime's, `e2e/command-order.spec.mjs` in Chromium. Run from the
 repository root; `just e14-command-order` records the output. The source is
 restored after every mutant, whatever happens.
 """
@@ -47,44 +49,39 @@ MUTANTS = [
         "one whose named one never came runs, past the wait",
         "server",
         ORDER,
-        "                    if now >= deadline {\n"
-        "                        return Turn::Early;\n",
-        "                    if now >= deadline {\n"
-        "                        return Turn::Run;\n",
+        # Re-anchored by ADR-0460: one deadline for each thing waited for.
+        "            if now >= until {\n"
+        "                break Turn::Early;\n",
+        "            if now >= until {\n"
+        "                break Turn::Run;\n",
     ),
     (
         "one whose named one was answered early runs",
         "server",
         ORDER,
-        "                Some(Fate::Early) => return Turn::Early,\n",
-        "                Some(Fate::Early) => return Turn::Run,\n",
+        "            Some(Fate::Early) => return Turn::Early,\n",
+        "            Some(Fate::Early) => return Turn::Run,\n",
     ),
     (
         "one whose named one is still running runs",
         "server",
         ORDER,
-        # Re-anchored by track `flake-hunt`: the wait counts itself for a test
-        # (`Order::waits`), in a block.
-        "                Some(Fate::Here) => {\n"
-        "                    #[cfg(test)]\n"
-        "                    self.waits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);\n"
-        '                    fates = self.changed.wait(fates).expect("order")\n'
-        "                }\n",
-        "                Some(Fate::Here) => return Turn::Run,\n",
+        "                Some(Fate::Here) => began + self.runs,\n",
+        "                Some(Fate::Here) => break Turn::Run,\n",
     ),
     (
         "the wait for the named one is not waited",
         "server",
         ORDER,
-        "        let deadline = Instant::now() + self.wait;\n",
-        "        let deadline = Instant::now();\n",
+        "        let deadline = began + self.wait;\n",
+        "        let deadline = began;\n",
     ),
     (
         "the wait for the named one has no end",
         "server",
         ORDER,
-        "                    if now >= deadline {\n",
-        "                    if now >= deadline + Duration::from_secs(30) {\n",
+        "        let deadline = began + self.wait;\n",
+        "        let deadline = began + self.wait + Duration::from_secs(30);\n",
     ),
     (
         "a command answered early is taken for one that ran",
@@ -106,25 +103,124 @@ MUTANTS = [
         "another session's command is taken for the one named",
         "server",
         ORDER,
-        "                .get(session)\n"
-        "                .and_then(|kept| kept.iter().find(|(i, _)| i == after))\n",
-        "                .values()\n"
-        "                .flat_map(|kept| kept.iter())\n"
-        "                .find(|(i, _)| i == after)\n",
+        "        (self.fates.get(session))\n"
+        "            .and_then(|kept| kept.iter().find(|(i, _)| i == interaction))\n",
+        "        let _ = session;\n"
+        "        (self.fates.values().flatten())\n"
+        "            .find(|(i, _)| i == interaction)\n",
     ),
     (
         "a command in flight is let go past the bound",
         "server",
         ORDER,
-        "                match kept.iter().position(|(_, fate)| *fate != Fate::Here) {\n",
-        "                match kept.iter().position(|_| true) {\n",
+        "                    .position(|(i, fate)| *fate != Fate::Here && !named(i))\n",
+        "                    .position(|(i, _)| !named(i))\n",
+    ),
+    (
+        "one that others wait for is let go before they hear of it",
+        "server",
+        ORDER,
+        "                    .position(|(i, fate)| *fate != Fate::Here && !named(i))\n",
+        "                    .position(|(i, fate)| *fate != Fate::Here && (true || !named(i)))\n",
+    ),
+    # --- every wait ends (ADR-0460) -----------------------------------------
+    (
+        "a command waits for itself",
+        "server",
+        ORDER,
+        "            if one == interaction {\n",
+        "            if one == interaction && one != after {\n",
+    ),
+    (
+        "commands wait for each other",
+        "server",
+        ORDER,
+        "            next.extend(named.filter(|name| seen.insert(name)));\n",
+        "            let _ = named.filter(|name| seen.insert(name)).count();\n",
+    ),
+    (
+        "only two that wait for each other are found",
+        "server",
+        ORDER,
+        "            next.extend(named.filter(|name| seen.insert(name)));\n",
+        "            next.extend(named.filter(|name| *name == interaction && seen.insert(name)));\n",
+    ),
+    (
+        "any command that waits for one that waits is taken for a ring",
+        "server",
+        ORDER,
+        "            if one == interaction {\n",
+        "            if one == interaction || one != after {\n",
+    ),
+    (
+        "one that runs is waited for with no end",
+        "server",
+        ORDER,
+        "                Some(Fate::Here) => began + self.runs,\n",
+        "                Some(Fate::Here) => now + self.runs,\n",
+    ),
+    (
+        "one that runs is waited for no longer than one that is not here",
+        "server",
+        ORDER,
+        "                Some(Fate::Here) => began + self.runs,\n",
+        "                Some(Fate::Here) => deadline,\n",
+    ),
+    (
+        "any number of a session's commands wait",
+        "server",
+        ORDER,
+        "of_session >= SESSION_WAITS || commands",
+        "commands",
+    ),
+    (
+        "any number of the host's commands wait",
+        "server",
+        ORDER,
+        " || commands.waiting_in_all >= self.host_waits {",
+        " {",
+    ),
+    (
+        "a place is not given back in its session",
+        "server",
+        ORDER,
+        "            waiting.retain(|w| w.number != number);\n",
+        "",
+    ),
+    (
+        "a place is not given back in the host",
+        "server",
+        ORDER,
+        "        self.waiting_in_all -= 1;\n",
+        "",
+    ),
+    (
+        "a deployment's order does not know its connections",
+        "process",
+        SERVER,
+        "order::Order::default().among(connections);",
+        "order::Order::default();",
+    ),
+    (
+        "one past those that may wait is run",
+        "process",
+        SERVER,
+        "let turn @ (order::Turn::Early | order::Turn::Busy) =",
+        "let turn @ order::Turn::Early =",
+    ),
+    (
+        "one is not known by its own name",
+        "process",
+        SERVER,
+        ".follow(&session, interaction.as_deref(), &after)",
+        ".follow(&session, None, &after)",
     ),
     (
         "a session forgotten keeps its commands' fates",
         "server",
         ORDER,
-        '        self.fates.lock().expect("order").remove(session);\n',
-        "        let _ = session;\n",
+        "        commands.fates.remove(session);\n",
+        "        let _ = (&mut commands, session);\n",
     ),
     (
         "a session forgotten for idleness keeps its commands' order",
@@ -204,6 +300,12 @@ CARGO = {
         "cargo", "test", "--quiet", "--locked", "-p", "pw-dev-server", "--",
         "order::", "a_pages_command", "a_session_forgotten_takes_its_commands_order",
     ],
+    # The host as it is deployed, over HTTP.
+    "process": [
+        "cargo", "test", "--quiet", "--locked", "-p", "pw-dev-server", "--test",
+        "production", "--", "commands_that_name_each_other_are_answered",
+        "a_deployment_keeps_connections_for_the_commands_that_run",
+    ],
 }
 BROWSER = ["e2e/command-order.spec.mjs", "--project=chromium"]
 
@@ -268,15 +370,19 @@ def browser_tests(_suite="browser"):
     return passed + failed > 0, passed, failed
 
 
-SUITES = {"server": cargo_tests, "browser": browser_tests}
+SUITES = {"server": cargo_tests, "process": cargo_tests, "browser": browser_tests}
 
 
 def main():
+    # `--suites server,process` runs those alone, as a partial run says it is.
+    chosen = sys.argv[2].split(",") if sys.argv[1:2] == ["--suites"] else [*SUITES]
+    mutants = [m for m in MUTANTS if m[1] in chosen]
     import mutation_baseline  # keeps what each command says, for a red baseline
     # Stopped from outside, the source is still restored: SIGTERM raises
     # here, and the `finally` below runs.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
-    for suite, run in SUITES.items():
+    for suite in chosen:
+        run = SUITES[suite]
         built, passed, failed = run(suite)
         print(f"baseline ({suite}): {passed} passed, {failed} failed", flush=True)
         if not built or failed or not passed:
@@ -285,7 +391,7 @@ def main():
             return 1
 
     survivors = 0
-    for what, suite, path, anchor, replacement in MUTANTS:
+    for what, suite, path, anchor, replacement in mutants:
         original = path.read_text()
         if original.count(anchor) != 1:
             print(f"{what}: ANCHOR NOT FOUND EXACTLY ONCE in {path.name}")
@@ -305,9 +411,11 @@ def main():
             survivors += 1
         print(f"{what} [{suite}]: {verdict}", flush=True)
     # The page and the server are built again from the restored source.
-    browser_tests()
+    if "browser" in chosen:
+        browser_tests()
 
-    print(f"{len(MUTANTS) - survivors} of {len(MUTANTS)} mutants killed")
+    left = f" (of {len(MUTANTS)}: {', '.join(chosen)} alone)" if mutants != MUTANTS else ""
+    print(f"{len(mutants) - survivors} of {len(mutants)} mutants killed{left}")
     return 1 if survivors else 0
 
 
