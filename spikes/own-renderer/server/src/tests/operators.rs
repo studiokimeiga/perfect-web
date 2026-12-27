@@ -195,7 +195,7 @@ fn a_directory() -> tempfile::TempDir {
     dir
 }
 
-fn shows(server: &Server, path: &str, session: &str) -> String {
+pub(super) fn shows(server: &Server, path: &str, session: &str) -> String {
     let page: String = fetched_as(server, path, Some(session))
         .into_iter()
         .map(|(_, part)| part)

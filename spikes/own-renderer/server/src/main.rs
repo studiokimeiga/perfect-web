@@ -979,6 +979,7 @@ mod blob;
 mod connections;
 // ADR-0454: what an operator asks of the host, on its own machine.
 mod data;
+mod faults;
 mod feed;
 mod feed_pg;
 mod operator;
@@ -1456,6 +1457,9 @@ struct Server {
     /// command's connection is dropped, and when its subscriptions are cut
     /// off. A test sets them through `/bench/drop` and `/bench/reconnect`.
     connection_faults: Mutex<BTreeMap<String, ConnectionFaults>>,
+    /// **What a test makes each session's operations meet** (ADR-0455), set
+    /// through `/bench/fault`.
+    faults: Arc<faults::Faults>,
     /// **The sessions whose next regeneration fails** (charter §15.5's
     /// materializer failure, ADR-0176), once each. A test sets one through
     /// `/bench/materializer`.
@@ -2599,6 +2603,7 @@ impl Server {
             #[cfg(test)]
             table_maps: Mutex::new(Vec::new()),
             connection_faults: Mutex::new(BTreeMap::new()),
+            faults: Arc::default(),
             materializer_faults: Mutex::new(std::collections::BTreeSet::new()),
             keyed: Mutex::new(BTreeMap::new()),
             menu_rendered_from: Mutex::new(BTreeMap::new()),
@@ -3415,13 +3420,24 @@ impl Server {
                 error
             }
         };
+        // What a test makes this session's calls meet (ADR-0455).
+        let met;
+        let host = if self.faults.any(session) {
+            met = self.faults.met(session, host.clone());
+            &met
+        } else {
+            host
+        };
+        let own = self
+            .faults
+            .met(session, tables.functions(contract, &granted)?);
         let results = match self.data.tables() {
             // TRACK SEAM (tables): **a program's tables link through the gate
             // alone** (track `data-path`), each component's host map holding
             // the platform's operations and its own admitted functions.
             Some(manifest) => {
                 let mut linked = host.clone();
-                linked.extend(tables.functions(contract, &granted)?);
+                linked.extend(own);
                 #[cfg(test)]
                 self.table_maps.lock().expect("table maps").push((
                     component_id.to_string(),
@@ -3458,7 +3474,7 @@ impl Server {
                 let manifest = pw_host::tables::Manifest::from_json(r#"{"tables":[]}"#)?;
                 let call = TableCall {
                     manifest: &manifest,
-                    body: tables.functions(contract, &granted)?,
+                    body: own,
                     source: tables,
                 };
                 prepared
@@ -13125,6 +13141,14 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
                 .evict_where(|k| private_entry_belongs_to(&k.key, &session));
             respond_json(&mut stream, 200, &session, fresh, "{}");
         }
+        // **One operation, failing, slow or held** (ADR-0455): this session's.
+        ("POST", "/bench/fault") => match faults::bench(server, &session, query) {
+            Ok(()) => respond_json(&mut stream, 200, &session, fresh, "{}"),
+            Err(why) => {
+                let said = serde_json::json!({ "error": why }).to_string();
+                respond_json(&mut stream, 400, &session, fresh, &said);
+            }
+        },
         // **A one-shot network error** (charter §15.5, ADR-0175): this
         // session's next command connection is closed with no answer,
         // before the command runs (`at=before`) or after it has committed
@@ -20587,6 +20611,8 @@ public query Store(",
     mod production_host;
     // ADR-0454: an operator's commands, asked for at the host's socket.
     mod operators;
+    // ADR-0455: what a test makes one operation meet.
+    mod operation_faults;
     // ADR-0389, amended 2026-11-02: overlapping admissions of one session.
     mod session_overlap;
     // The longer-holds ADR: a subscription held until something happens.

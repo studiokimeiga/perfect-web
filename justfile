@@ -98,6 +98,7 @@ import 'just/sign-in-oidc.just'
 import 'just/payer-rows.just'
 import 'just/guests-work.just'
 import 'just/operator.just'
+import 'just/operation-faults.just'
 
 default:
     @just --list

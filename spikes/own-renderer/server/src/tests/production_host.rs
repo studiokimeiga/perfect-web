@@ -298,6 +298,7 @@ fn it_has_nothing_of_the_development_servers() {
     }
     for path in [
         "/bench/clock?advance=1",
+        "/bench/fault?operation=pw:host/session%23read&how=fail",
         "/command/menu",
         "/command/none",
         "/payments/webhook",
