@@ -67,6 +67,27 @@ mapfile -t THEIRS < <(dpkg-query -W -f '${db:Status-Status} ${Package}\n' 'postg
 [ "${#THEIRS[@]}" = 0 ] || sudo DEBIAN_FRONTEND=noninteractive apt-get purge -y -q "${THEIRS[@]}" > /dev/null
 sudo sh -c 'rm -rf /etc/nginx /etc/postgresql /var/lib/postgresql; grep -rl postgresql.org /etc/apt/sources.list.d | xargs -r rm -f'
 ok "without ${THEIRS[*]:-anything of theirs}"
+# Some of GitHub's have a program of GitHub's own at port 443 of a loopback
+# address, which is part of how they reach the network and is left alone. The
+# proxy asks for the port at every address, so there it is told of the
+# machine's own only. No rented machine has one: `setup.sh` is as it is.
+HELD="$(ss -Hltn 'sport = :443' | awk '{print $4}' | tr '\n' ' ')"
+at_its_own_address() {
+  local out="$WORK/its-own-$(basename "$1")"
+  rm -rf other && mkdir other
+  tar -xzf "$1" -C other
+  sed -i "s/listen 443 ssl/listen $ADDRESS:443 ssl/" other/machine/nginx.conf
+  [ "$(grep -c "listen $ADDRESS:443 ssl" other/machine/nginx.conf)" = 2 ] || return 1
+  tar -C other -czf "$out" .
+  rm -rf other
+  echo "$out"
+}
+if [ -n "$HELD" ]; then
+  tr ' ' '\n' <<< "${HELD% }" | grep -qv '^127\.' && fail "port 443 is held at $HELD, not at loopback addresses alone"
+  NOTES="$(at_its_own_address "$NOTES")"
+  KIOKUN="$(at_its_own_address "$KIOKUN")"
+  ok "GitHub's own program is at ${HELD% }: the proxy takes $ADDRESS alone"
+fi
 
 step "a machine set up"
 mkdir release && tar -xzf "$NOTES" -C release
@@ -162,8 +183,9 @@ sudo ip addr add 10.99.0.1/24 dev to-other
 sudo ip link set to-other up
 sudo ip -n other addr add 10.99.0.2/24 dev eth0
 sudo ip -n other link set eth0 up
+sudo ip -n other route add default via 10.99.0.1
 reached() { timeout 3 bash -c "exec 3<> /dev/tcp/$ADDRESS/$1" 2> /dev/null; }
-reached_from_afar() { sudo ip netns exec other timeout 3 bash -c "exec 3<> /dev/tcp/10.99.0.1/$1" 2> /dev/null; }
+reached_from_afar() { sudo ip netns exec other timeout 3 bash -c "exec 3<> /dev/tcp/$ADDRESS/$1" 2> /dev/null; }
 python3 -m http.server 9999 --bind 0.0.0.0 > /dev/null 2>&1 &
 OPEN=$!
 for _ in $(seq 20); do reached 9999 && break; sleep 0.5; done

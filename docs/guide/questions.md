@@ -130,8 +130,16 @@ writes for you.
 ## Where does it run?
 
 On one Linux server, which the project has [scripts to set up](../../deploy/README.md).
-Nobody can sign in to an app there yet, so it treats every reader alike. It
-does not run on an edge network or as static files.
+It does not run on an edge network or as static files.
+
+## Can people sign in?
+
+Yes, through a provider that speaks OpenID Connect, as Google does (ADR-0450).
+You register your app with the provider and put
+[four settings](../../deploy/README.md) on the server. This is new, and no
+one has signed in through Google with it yet.
+On your own machine a stand-in provider does the job, with nothing to
+register.
 
 ## When will it be released?
 

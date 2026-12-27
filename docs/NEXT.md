@@ -2525,15 +2525,11 @@ E14 comes before E11-E13. Its plan, controls and task list are
             command caused what; and error messages read by a fresh reader;
           - **the production path**: a deployment, a container image or a
             host target; observability (charter §10.5: causal traces carrying
-            the semantic ids); a real sign-in provider, **Google** (the
+            the semantic ids); ~~a real sign-in provider, **Google** (the
             owner's choice, relayed 2026-10-08), through a generic OIDC
-            relying party behind ADR-0258's `identity::Provider`: discovery,
-            the JWKS fetched and cached, and the ID token's signature,
-            issuer, audience, expiry and nonce checked, with PKCE as built;
-            tested in CI against a local fake provider, no real account in
-            any test; Google's specifics (its discovery URL, its issuer's
-            forms, the `hd` and `email_verified` claims) verified against
-            Google's own Identity documentation. Then migrations across live
+            relying party behind ADR-0258's `identity::Provider`~~ (ADR-0450,
+            `just e14-sign-in-oidc`: `PW_IDENTITY=oidc`; the client at Google,
+            and a first sign-in through it, are the owner's). Then migrations across live
             deploys, secrets management, rate limiting and backups; then
             E11, E12 and E15;
           - **trust**: mechanised proofs of the core privacy and affine

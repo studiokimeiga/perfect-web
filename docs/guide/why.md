@@ -310,8 +310,9 @@ Pleris is a research project, and these are true today (2026-12-27):
   not object: each table says for itself whose its rows are (ADR-0129). A
   table only the platform writes, such as a payment provider's, is not asked
   who may read it either (ADR-0462).
-- **Sign-in is a development provider** on this machine (ADR-0258). There is
-  no adapter for a real OpenID Connect provider yet.
+- **Sign-in through a real provider is new.** On your machine it is a
+  development provider (ADR-0258). A deployment names an OpenID Connect
+  provider (ADR-0450), and no one has signed in through Google with it yet.
 - **One server in production.** Two servers on one database do tell each
   other's open pages of a change (ADR-0369, ADR-0440), and tests hold them to
   it, but the production setup is one machine (ADR-0447).

@@ -116,7 +116,7 @@ MUTANTS = [
     ("two hosts may share an offset", "fast", OFFSETS, METADATA,
      "if (seen.has(offset)) fail(", "if (false) fail("),
     ("a provider need not be a dependency", "fast", PROVIDERS, METADATA,
-     'if (role.provider !== undefined && (typeof role.provider !== "string" || !role.depends?.includes(role.provider))) fail(',
+     'if (role[other] !== undefined && (typeof role[other] !== "string" || !role.depends?.includes(role[other]))) fail(',
      "if (false) fail("),
     ("a test's hosts leave out their providers", "fast", PROVIDERS, METADATA,
      "for (const dependency of registry.roles[role].depends ?? []) closure.add(dependency);",
