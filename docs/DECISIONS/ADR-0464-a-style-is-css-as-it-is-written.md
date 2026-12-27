@@ -87,10 +87,13 @@ escaped as a style.
 - **A custom property's value may be any braces, and what holds neither a
   declaration nor a rule is refused**: `--x: {word}`, `--gap: {1px}`,
   `--list: {1, 2, 3}` and `--x: a {b}` are CSS. Nothing tells the first from a
-  value, and the rest are refused with it. No property of CSS's own reads one.
+  value, and the rest are refused with it, as a `<` in one's braces is. No property
+  of CSS's own reads one.
 - **A string is told of a name it has by chance**: `content: "{the id of it}"`, on a
   page that binds `id`. `\{` says that it is text. In a `data:` address only
   `{name}` and `{a.b}` are, since a drawing there has braces of its own.
+- **An expression that begins with a text is not told of in a string**:
+  `content: "{"a" ++ id}"` is a string that ends at its brace.
 - **`<STYLE>` is no `<style>`**: a name that begins with a capital is a view's
   (ADR-0072), and what it holds is read as any view's.
 - **A `data:` image is refused in a `<style>`**, and allowed in a stylesheet file

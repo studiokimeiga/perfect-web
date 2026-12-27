@@ -37,14 +37,14 @@ MUTANTS = [
     (
         "a brace in a stylesheet opens a hole",
         GRAMMAR,
-        "                    if style && !self_closing {\n",
-        "                    if false && style && !self_closing {\n",
+        "                    if stylesheet::is_style(name) && !self_closing {\n",
+        "                    if false && !self_closing {\n",
     ),
     (
-        "`<style-guide>` holds a stylesheet",
+        "`<style-guide>` is a stylesheet",
         GRAMMAR,
-        "            && !self.src[name.span.end..].starts_with(['-', '.'])\n",
-        "",
+        "                    if stylesheet::is_style(name) && !self_closing {\n",
+        "                    if stylesheet::is_style(name.split('-').next().unwrap_or(name)) && !self_closing {\n",
     ),
     (
         "a `<style>` with no end runs on to a later one's",
@@ -67,8 +67,8 @@ MUTANTS = [
     (
         "an element is void by its name's first word",
         GRAMMAR,
-        "            void = VOID_ELEMENTS.contains(&&self.src[name.start..to]);\n",
-        "            void = VOID_ELEMENTS.contains(&self.cur_text());\n",
+        "        let mut self_closing = VOID_ELEMENTS.contains(&name);\n",
+        "        let mut self_closing = VOID_ELEMENTS.contains(&name.split('-').next().unwrap_or(name));\n",
     ),
     (
         "`</stlye>` closes the element around the `<style>`",
