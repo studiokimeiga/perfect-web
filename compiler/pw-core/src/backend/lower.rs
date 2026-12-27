@@ -150,6 +150,19 @@ impl<'a> Checked<'a> {
             privacy: std::rc::Rc::clone(&self.privacy),
         }
     }
+    /// The same proof, of the program without its tests (ADR-0465): each
+    /// other declaration is what was checked, by the same id.
+    pub(crate) fn of_what_is_built<'b>(self, hirs: &'b [&'b Hir]) -> Checked<'b>
+    where
+        'a: 'b,
+    {
+        Checked {
+            cx: Context { hirs, ..self.cx },
+            units: self.units,
+            pages: self.pages,
+            privacy: self.privacy,
+        }
+    }
     pub(crate) fn privacy(&self) -> &crate::check::PrivacyFacts {
         &self.privacy
     }
@@ -953,6 +966,54 @@ pub fn pure_expr_of(
     )
 }
 
+/// **A type in a message, as the program writes it**: `Option<Line>`, never as
+/// this compiler holds it.
+pub(crate) fn written<'t>(sigs: &Signatures, ty: impl Into<Option<&'t Type>>) -> String {
+    fn name(sigs: &Signatures, ty: &Type) -> String {
+        let all = |types: &[Type]| {
+            let names: Vec<_> = types.iter().map(|t| name(sigs, t)).collect();
+            names.join(", ")
+        };
+        let of = |head: &str, types: &[Type]| match types {
+            [] => head.to_string(),
+            types => format!("{head}<{}>", all(types)),
+        };
+        match ty {
+            Type::Int => "Int".to_string(),
+            Type::Float => "Float".to_string(),
+            Type::Bool => "Bool".to_string(),
+            Type::Str => "String".to_string(),
+            Type::Unit => "()".to_string(),
+            Type::Nominal(def, args) => {
+                let path = sigs.path_of(*def).unwrap_or("a type of the program's");
+                of(path.rsplit('.').next().unwrap_or(path), args)
+            }
+            Type::Result(a, b) => format!("Result<{}, {}>", name(sigs, a), name(sigs, b)),
+            Type::Option(a) => format!("Option<{}>", name(sigs, a)),
+            Type::List(a) => format!("List<{}>", name(sigs, a)),
+            Type::Map(a, b) => format!("Map<{}, {}>", name(sigs, a), name(sigs, b)),
+            Type::Set(a) => format!("Set<{}>", name(sigs, a)),
+            Type::Function(params, result) => {
+                format!("fn({}) -> {}", all(params), name(sigs, result))
+            }
+        }
+    }
+    match ty.into() {
+        Some(ty) => format!("`{}`", name(sigs, ty)),
+        None => "a value of no known type".to_string(),
+    }
+}
+
+/// [`written`], for each of several.
+fn written_all(sigs: &Signatures, types: &[Type]) -> String {
+    let names: Vec<_> = types.iter().map(|t| written(sigs, t)).collect();
+    names.join(", ")
+}
+
+/// What is refused of a comparison this backend does not compile: of two
+/// options, two records, two lists.
+pub(crate) const UNCOMPARED: &str = "an operator on a value of this type";
+
 /// What is refused of a `None`, an `Ok(..)` or a `[]` that nothing gives a
 /// type. A test's `expect` says of these two what to write instead (ADR-0465).
 const UNTYPED_CASE: &str = "a variant whose type nothing here fixes";
@@ -982,14 +1043,15 @@ impl Expected {
 
 /// **A test's body as a function that answers nothing** (ADR-0465): what a
 /// command's body is compiled as, whose every `expect` reports to the host
-/// what it found.
+/// what it found. Beside a refusal, the callee whose body it is in, if it is
+/// in one.
 pub(crate) fn test(
     cx: &Context<'_>,
     unit: usize,
     decl_id: crate::hir::DeclId,
     span: Span,
-) -> Lowering<(Function, Vec<Expected>)> {
-    let lowered = lifted(
+) -> (Lowering<(Function, Vec<Expected>)>, Option<DefId>) {
+    let (lowered, refused_in) = lifted(
         cx,
         unit,
         decl_id,
@@ -1011,7 +1073,8 @@ pub(crate) fn test(
             }))
         },
     );
-    lowered.map(|(function, found)| (function, found.unwrap_or_default()))
+    let lowered = lowered.map(|(function, found)| (function, found.unwrap_or_default()));
+    (lowered, refused_in)
 }
 
 /// A pure function of `inputs`, whose result `result` computes from them.
@@ -1024,10 +1087,12 @@ fn pure<'a>(
     span: Span,
     result: impl FnOnce(&mut Lower<'_>, &Body, &[ValueId]) -> Lowering<ValueId>,
 ) -> Lowering<Function> {
-    lifted(cx, unit, decl_id, inputs, export, span, result).map(|(function, _)| function)
+    let (lowered, _) = lifted(cx, unit, decl_id, inputs, export, span, result);
+    lowered.map(|(function, _)| function)
 }
 
-/// [`pure`], and what a test's body expects, where it is one.
+/// [`pure`], and what a test's body expects, where it is one; and beside a
+/// refusal, the callee whose body it is in.
 fn lifted<'a>(
     cx: &'a Context<'a>,
     unit: usize,
@@ -1036,20 +1101,21 @@ fn lifted<'a>(
     export: &str,
     span: Span,
     result: impl FnOnce(&mut Lower<'_>, &Body, &[ValueId]) -> Lowering<ValueId>,
-) -> Lowering<(Function, Option<Vec<Expected>>)> {
+) -> (Lowering<(Function, Option<Vec<Expected>>)>, Option<DefId>) {
+    let blocked = |why: String| {
+        let span = span.clone();
+        (Lowering::Blocked { why, span }, None)
+    };
     let hir = cx.hirs[unit];
     let decl = hir.decl(decl_id);
     let Some(def) = decl_def(cx, unit, decl) else {
-        return Lowering::Blocked {
-            why: format!("`{}` has no resolved identity", decl.name),
-            span,
-        };
+        return blocked(format!("`{}` has no resolved identity", decl.name));
     };
     let Some(body_id) = decl.body else {
-        return Lowering::Blocked {
-            why: format!("`{}` has no body to read the expression from", decl.name),
-            span,
-        };
+        return blocked(format!(
+            "`{}` has no body to read the expression from",
+            decl.name
+        ));
     };
     let body = hir.body(body_id);
     let internal = RefCell::new(Internal::default());
@@ -1082,7 +1148,10 @@ fn lifted<'a>(
     let given: Vec<ValueId> = params.iter().map(|(v, _)| *v).collect();
     let result = match result(&mut f, body, &given) {
         Lowering::Lowered(v) => v,
-        other => return other.map(|_| unreachable!()),
+        other => {
+            let refused_in = internal.borrow().refused_in;
+            return (other.map(|_| unreachable!()), refused_in);
+        }
     };
     let ret = f.types.get(&result).cloned().unwrap_or(Type::Unit);
     let instrs = std::mem::take(&mut f.instrs);
@@ -1108,7 +1177,7 @@ fn lifted<'a>(
             .map(|c| c.expect("every closure slot is filled when its code lowers"))
             .collect(),
     };
-    Lowering::Lowered((function, test))
+    (Lowering::Lowered((function, test)), None)
 }
 
 /// **A computed part's function** (ADR-0226, ruling 0073-a): its expression,
@@ -1262,6 +1331,26 @@ struct Internal {
     /// The export is a test's body (ADR-0465): what it expects, in the order
     /// lowered.
     test: Option<Vec<Expected>>,
+    /// The declaration whose body holds what was refused, where that is not
+    /// the export's own: a refusal's span is of its file.
+    refused_in: Option<DefId>,
+}
+
+/// Lower a callee's body, by `lower`, and keep whose body a refusal is in: the
+/// innermost, since a callee of its own said so first.
+fn in_the_body_of<T>(
+    internal: &RefCell<Internal>,
+    callee: DefId,
+    lower: impl FnOnce() -> Lowering<T>,
+) -> Lowering<T> {
+    let before = internal.borrow_mut().refused_in.take();
+    let lowered = lower();
+    let mut internal = internal.borrow_mut();
+    internal.refused_in = match lowered.is_lowered() {
+        true => before,
+        false => internal.refused_in.or(Some(callee)),
+    };
+    lowered
 }
 
 /// **One declaration, compiled beside the export that reaches it**, at the
@@ -1341,16 +1430,17 @@ fn lower_internal(
     };
     f.ret = ret.clone();
     let body = cx.hirs[def.unit].body(body_id);
-    let result = match f.expr(body, body.root, Some(&ret)) {
+    let result = match in_the_body_of(internal, def, || f.expr(body, body.root, Some(&ret))) {
         Lowering::Lowered(v) => v,
         other => return other.map(|_| unreachable!()),
     };
     if f.types.get(&result) != Some(&ret) {
         return Lowering::Blocked {
             why: format!(
-                "`{}` produces a {:?} and declares {ret:?}",
+                "`{}` produces {} and declares {}",
                 decl.name,
-                f.types.get(&result)
+                written(cx.sigs, f.types.get(&result)),
+                written(cx.sigs, &ret)
             ),
             span,
         };
@@ -1425,8 +1515,9 @@ fn lower_closure(
     if f.types.get(&result) != Some(&ret) {
         return Lowering::Blocked {
             why: format!(
-                "a lambda produces a {:?} where a {ret:?} is its result",
-                f.types.get(&result)
+                "a lambda produces {} where {} is its result",
+                written(cx.sigs, f.types.get(&result)),
+                written(cx.sigs, &ret)
             ),
             span,
         };
@@ -1895,7 +1986,8 @@ fn ty_resolved_with(
                             construct: "a map or set keyed by a type other than Int, String or Bool",
                             span: span.clone(),
                             reason: format!(
-                                "a {other:?} key has no order the backends share (ADR-0248)"
+                                "a key of {} has no order the backends share (ADR-0248)",
+                                written(sigs, &other)
                             ),
                         };
                     }
@@ -2561,7 +2653,12 @@ impl<'a> Lower<'a> {
                     }
                 }
                 None => Lowering::Blocked {
-                    why: format!("`{n}` is not bound here"),
+                    why: match self.cx.ws.resolve_in(self.unit, Namespace::Term, n) {
+                        Resolution::Local(_) | Resolution::Imported { .. } => {
+                            format!("`{n}` is a function, and nothing here takes one")
+                        }
+                        _ => format!("`{n}` is not bound here"),
+                    },
                     span,
                 },
             },
@@ -2767,7 +2864,11 @@ impl<'a> Lower<'a> {
         match self.types.get(&v) {
             Some(t) if t == want => Lowering::Lowered(v),
             other => Lowering::Blocked {
-                why: format!("a {want:?} is needed here and this is {other:?}"),
+                why: format!(
+                    "{} is needed here, and this is {}",
+                    written(self.cx.sigs, want),
+                    written(self.cx.sigs, other)
+                ),
                 span,
             },
         }
@@ -2924,8 +3025,10 @@ impl<'a> Lower<'a> {
             // ADR-0043). This is reached by operands it could not type.
             return Lowering::Blocked {
                 why: format!(
-                    "`{op:?}` on a {lt:?} and a {}: the operands differ in type",
-                    rt.map_or("value of no type".to_string(), |t| format!("{t:?}"))
+                    "`{}` on {} and {}: the operands differ in type",
+                    op.symbol(),
+                    written(self.cx.sigs, &lt),
+                    written(self.cx.sigs, rt.as_ref())
                 ),
                 span,
             };
@@ -2952,9 +3055,9 @@ impl<'a> Lower<'a> {
             ) => Type::Bool,
             (op, t) => {
                 return Lowering::Unsupported {
-                    construct: "an operator on a value of this type",
+                    construct: UNCOMPARED,
                     span,
-                    reason: format!("`{op:?}` on a {t:?}"),
+                    reason: format!("`{}` on {}", op.symbol(), written(self.cx.sigs, t)),
                 };
             }
         };
@@ -2994,7 +3097,7 @@ impl<'a> Lower<'a> {
                 return Lowering::Unsupported {
                     construct: "`-` on a value that is not a number",
                     span,
-                    reason: format!("the operand is {other:?}"),
+                    reason: format!("the operand is {}", written(self.cx.sigs, other)),
                 };
             }
         };
@@ -3041,7 +3144,11 @@ impl<'a> Lower<'a> {
             (Some(a), _) if diverges(&els) => a,
             (a, b) => {
                 return Lowering::Blocked {
-                    why: format!("the branches produce {a:?} and {b:?}"),
+                    why: format!(
+                        "the branches produce {} and {}",
+                        written(self.cx.sigs, a.as_ref()),
+                        written(self.cx.sigs, b.as_ref())
+                    ),
                     span,
                 };
             }
@@ -3131,8 +3238,9 @@ impl<'a> Lower<'a> {
                                 construct: "an interpolated value of this type",
                                 span: body.expr_span(parts[i]),
                                 reason: format!(
-                                    "{other:?} has no text form here; a `Float`'s \
-                                     formatting is not decided"
+                                    "{} has no text form here; a `Float`'s \
+                                     formatting is not decided",
+                                    written(self.cx.sigs, other)
                                 ),
                             };
                         }
@@ -3290,8 +3398,9 @@ impl<'a> Lower<'a> {
                     Given::Value(v) => {
                         return Lowering::Blocked {
                             why: format!(
-                                "a {:?} where a {want:?} is the field",
-                                self.types.get(&v)
+                                "{} where {} is the field",
+                                written(self.cx.sigs, self.types.get(&v)),
+                                written(self.cx.sigs, &want)
                             ),
                             span: span.clone(),
                         };
@@ -3396,7 +3505,11 @@ impl<'a> Lower<'a> {
                 (Some(e), Some(t)) if *e == t => {}
                 (e, t) => {
                     return Lowering::Blocked {
-                        why: format!("a list of {e:?} holds a {t:?}"),
+                        why: format!(
+                            "a list of {} holds {}",
+                            written(self.cx.sigs, e.as_ref()),
+                            written(self.cx.sigs, t.as_ref())
+                        ),
                         span,
                     };
                 }
@@ -3553,8 +3666,8 @@ impl<'a> Lower<'a> {
         let Some(Type::List(element)) = self.types.get(&list).cloned() else {
             return Lowering::Blocked {
                 why: format!(
-                    "`{kind:?}` over {:?}, which is not a list",
-                    self.types.get(&list)
+                    "a list function over {}, which is not a list",
+                    written(self.cx.sigs, self.types.get(&list))
                 ),
                 span,
             };
@@ -3571,7 +3684,7 @@ impl<'a> Lower<'a> {
             (_, [f]) => (None, f),
             _ => {
                 return Lowering::Blocked {
-                    why: format!("`{kind:?}` takes a list and a function"),
+                    why: "a list function takes a list and a function".to_string(),
                     span,
                 };
             }
@@ -3624,11 +3737,14 @@ impl<'a> Lower<'a> {
                 other => return other.map(|_| unreachable!()),
             };
         let produced = self.types.get(&region.value).cloned();
+        let cx = self.cx;
         let need = |t: Type| -> Result<(), String> {
             match &produced {
                 Some(p) if *p == t => Ok(()),
                 other => Err(format!(
-                    "the function produces {other:?} where {t:?} is needed"
+                    "the function produces {} where {} is needed",
+                    written(cx.sigs, other.as_ref()),
+                    written(cx.sigs, &t)
                 )),
             }
         };
@@ -3756,9 +3872,16 @@ impl<'a> Lower<'a> {
                 [Some(Type::Str)],
             ) => Type::Str,
             (I::FloatFromInt, [Some(Type::Int)]) => Type::Float,
-            (op, types) => {
+            (_, types) => {
                 return Lowering::Blocked {
-                    why: format!("`{op:?}` receives {types:?}"),
+                    why: format!(
+                        "a function of the language's own receives {}",
+                        types
+                            .iter()
+                            .map(|t| written(self.cx.sigs, t.as_ref()))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
                     span,
                 };
             }
@@ -3835,7 +3958,11 @@ impl<'a> Lower<'a> {
                 };
                 if ps.as_slice() != params {
                     return Lowering::Blocked {
-                        why: format!("`{n}` takes {ps:?}, and is given {params:?}"),
+                        why: format!(
+                            "`{n}` takes {}, and is given {}",
+                            written_all(self.cx.sigs, &ps),
+                            written_all(self.cx.sigs, params)
+                        ),
                         span,
                     };
                 }
@@ -3888,7 +4015,8 @@ impl<'a> Lower<'a> {
                         None => {
                             return Lowering::Blocked {
                                 why: format!(
-                                    "`{path}` is passed where a function of {params:?} is"
+                                    "`{path}` is passed where a function of {} is",
+                                    written_all(self.cx.sigs, params)
                                 ),
                                 span,
                             };
@@ -3900,7 +4028,10 @@ impl<'a> Lower<'a> {
                     };
                     if cases.get(index).map(|(_, fields)| fields.as_slice()) != Some(params) {
                         return Lowering::Blocked {
-                            why: format!("`{path}` is passed where a function of {params:?} is"),
+                            why: format!(
+                                "`{path}` is passed where a function of {} is",
+                                written_all(self.cx.sigs, params)
+                            ),
                             span,
                         };
                     }
@@ -4040,8 +4171,10 @@ impl<'a> Lower<'a> {
             if !instantiate(self.cx.sigs, declared, &actual, &mut subst) {
                 return Lowering::Blocked {
                     why: format!(
-                        "`{}` receives a {actual:?} as `{}`, declared `{declared}`",
-                        decl.name, p.name
+                        "`{}` receives {} as `{}`, declared `{declared}`",
+                        decl.name,
+                        written(self.cx.sigs, &actual),
+                        p.name
                     ),
                     span,
                 };
@@ -4131,7 +4264,8 @@ impl<'a> Lower<'a> {
         );
         self.unit = callee.unit;
         self.inlining.push(callee);
-        let out = self.expr(body, body.root, Some(&ret));
+        let internal = self.internal;
+        let out = in_the_body_of(internal, callee, || self.expr(body, body.root, Some(&ret)));
         self.inlining.pop();
         (self.locals, self.unit, self.subst) = caller;
         let v = match out {
@@ -4141,7 +4275,12 @@ impl<'a> Lower<'a> {
         match self.types.get(&v) {
             Some(t) if *t == ret => Lowering::Lowered(v),
             other => Lowering::Blocked {
-                why: format!("`{}` produces a {other:?} and declares {ret:?}", decl.name),
+                why: format!(
+                    "`{}` produces {} and declares {}",
+                    decl.name,
+                    written(self.cx.sigs, other),
+                    written(self.cx.sigs, &ret)
+                ),
                 span,
             },
         }
@@ -4270,7 +4409,10 @@ impl<'a> Lower<'a> {
         };
         if ps != fields || *r != ty {
             return Lowering::Blocked {
-                why: format!("the case is not a {:?}", Type::Function(ps, r)),
+                why: format!(
+                    "the case is not {}",
+                    written(self.cx.sigs, &Type::Function(ps, r))
+                ),
                 span,
             };
         }
@@ -4557,7 +4699,10 @@ impl<'a> Lower<'a> {
         let returns = sig.returns.as_ref().and_then(TypeResolution::resolved);
         if !fits || !returns.is_some_and(|d| instantiate(self.cx.sigs, d, &r, &mut subst)) {
             return Lowering::Blocked {
-                why: format!("`{path}` is not a {:?}", Type::Function(ps, r)),
+                why: format!(
+                    "`{path}` is not {}",
+                    written(self.cx.sigs, &Type::Function(ps, r))
+                ),
                 span,
             };
         }
@@ -4626,7 +4771,11 @@ impl<'a> Lower<'a> {
         for (v, p) in lowered.iter().zip(params) {
             if self.types.get(v) != Some(p) {
                 return Lowering::Blocked {
-                    why: format!("a function taking {p:?} is given a {:?}", self.types.get(v)),
+                    why: format!(
+                        "a function taking {} is given {}",
+                        written(self.cx.sigs, p),
+                        written(self.cx.sigs, self.types.get(v))
+                    ),
                     span,
                 };
             }
@@ -4671,8 +4820,9 @@ impl<'a> Lower<'a> {
         if self.types.get(&v) != Some(&ret) {
             return Lowering::Blocked {
                 why: format!(
-                    "`return` gives a {:?}, and the function returns {ret:?}",
-                    self.types.get(&v)
+                    "`return` gives {}, and the function returns {}",
+                    written(self.cx.sigs, self.types.get(&v)),
+                    written(self.cx.sigs, &ret)
                 ),
                 span,
             };
@@ -4760,8 +4910,9 @@ impl<'a> Lower<'a> {
             if self.types.get(&v) != Some(&ty) {
                 return Lowering::Blocked {
                     why: format!(
-                        "the signal `{n}` holds a {ty:?}, and is assigned a {:?}",
-                        self.types.get(&v)
+                        "the signal `{n}` holds {}, and is assigned {}",
+                        written(self.cx.sigs, &ty),
+                        written(self.cx.sigs, self.types.get(&v))
                     ),
                     span,
                 };
@@ -4802,8 +4953,9 @@ impl<'a> Lower<'a> {
         if self.types.get(&v) != Some(&ty) {
             return Lowering::Blocked {
                 why: format!(
-                    "`{n}` holds a {ty:?}, and is assigned a {:?}",
-                    self.types.get(&v)
+                    "`{n}` holds {}, and is assigned {}",
+                    written(self.cx.sigs, &ty),
+                    written(self.cx.sigs, self.types.get(&v))
                 ),
                 span,
             };
@@ -4961,7 +5113,9 @@ impl<'a> Lower<'a> {
             _ => {
                 return Lowering::Blocked {
                     why: format!(
-                        "`?` on a {vt:?} in a function returning {ret:?}; the checker refuses it"
+                        "`?` on {} in a function returning {}; the checker refuses it",
+                        written(self.cx.sigs, vt.as_ref()),
+                        written(self.cx.sigs, &ret)
                     ),
                     span,
                 };
@@ -5040,8 +5194,9 @@ impl<'a> Lower<'a> {
         {
             return Lowering::Blocked {
                 why: format!(
-                    "a binding written `{t:?}` is initialised with a {:?}",
-                    self.types.get(&v)
+                    "a binding written {} is initialised with {}",
+                    written(self.cx.sigs, t),
+                    written(self.cx.sigs, self.types.get(&v))
                 ),
                 span,
             };
@@ -5292,7 +5447,9 @@ impl<'a> Lower<'a> {
                         construct: "a match over something other than a variant",
                         span,
                         reason: match other {
-                            Some(t) => format!("the scrutinee's type is {t:?}"),
+                            Some(t) => {
+                                format!("the scrutinee's type is {}", written(self.cx.sigs, &t))
+                            }
                             None => "the scrutinee's type is not known here".to_string(),
                         },
                     };
@@ -5324,11 +5481,11 @@ impl<'a> Lower<'a> {
                         .to_string(),
                 };
             }
-            if let Some(i) = indices.iter().find(|i| taken.contains(i)) {
+            if indices.iter().any(|i| taken.contains(i)) {
                 return Lowering::Unsupported {
                     construct: "a case matched twice",
                     span,
-                    reason: format!("`{:?}` has two arms; the second can never run", cases[*i].0),
+                    reason: "one case has two arms; the second can never run".to_string(),
                 };
             }
             taken.extend(indices.iter().copied());
@@ -5384,7 +5541,11 @@ impl<'a> Lower<'a> {
                 (None, Some(t)) => ty = Some(t),
                 (Some(t), Some(v)) if *t != v => {
                     return Lowering::Blocked {
-                        why: format!("the arms produce {t:?} and {v:?}"),
+                        why: format!(
+                            "the arms produce {} and {}",
+                            written(self.cx.sigs, t),
+                            written(self.cx.sigs, &v)
+                        ),
                         span,
                     };
                 }
@@ -5672,7 +5833,7 @@ impl<'a> Lower<'a> {
                 let Some((cases, declared)) = self.variant_cases(ty, span) else {
                     return refused(
                         "a pattern this backend does not lower",
-                        format!("`{path}(..)` against a {ty:?}"),
+                        format!("`{path}(..)` against {}", written(self.cx.sigs, ty)),
                     );
                 };
                 let Some(i) = self.case_index(path, &cases, declared) else {
@@ -5714,7 +5875,10 @@ impl<'a> Lower<'a> {
                 match value {
                     Some(v) => Lowering::Lowered(TreePat::Lit(v)),
                     None => Lowering::Blocked {
-                        why: format!("a literal pattern against a {ty:?}; the checker refuses it"),
+                        why: format!(
+                            "a literal pattern against {}; the checker refuses it",
+                            written(self.cx.sigs, ty)
+                        ),
                         span: span.clone(),
                     },
                 }
@@ -5957,7 +6121,7 @@ impl<'a> Lower<'a> {
         Lowering::Unsupported {
             construct: "a pattern this backend does not lower",
             span: span.clone(),
-            reason: format!("a pattern that tests a {ty:?}"),
+            reason: format!("a pattern that tests {}", written(self.cx.sigs, &ty)),
         }
     }
 
@@ -5998,7 +6162,11 @@ impl<'a> Lower<'a> {
                     (None, Some(t)) => *ty = Some(t),
                     (Some(t), Some(v)) if *t != v => {
                         return Lowering::Blocked {
-                            why: format!("the arms produce {t:?} and {v:?}"),
+                            why: format!(
+                                "the arms produce {} and {}",
+                                written(self.cx.sigs, t),
+                                written(self.cx.sigs, &v)
+                            ),
                             span: span.clone(),
                         };
                     }
@@ -6372,20 +6540,15 @@ impl<'a> Lower<'a> {
             for (i, v) in lowered.iter().enumerate() {
                 let t = self.types.get(v).cloned().unwrap_or(Type::Unit);
                 if !sendable(self.cx, &t) {
-                    let named = match &t {
-                        Type::Nominal(def, _) => crate::resolve::declaration(self.cx.hirs, *def)
-                            .map(|d| d.name.clone())
-                            .unwrap_or_else(|| format!("{t:?}")),
-                        other => format!("{other:?}"),
-                    };
                     return Lowering::Unsupported {
                         construct: "a command parameter a browser cannot send",
                         span,
                         reason: format!(
-                            "argument {} of `{path}` is `{named}`; a handler sends primitives, \
+                            "argument {} of `{path}` is {}; a handler sends primitives, \
                              opaque types over them, and lists, records and cases of what it \
                              sends, each field named in snake case",
-                            i + 1
+                            i + 1,
+                            self::written(self.cx.sigs, &t)
                         ),
                     };
                 }

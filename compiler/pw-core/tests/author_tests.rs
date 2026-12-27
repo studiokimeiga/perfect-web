@@ -183,7 +183,10 @@ fn a_test_has_no_answer_to_leave_with() {
             "{src}"
         );
     }
-    for body in ["return", "expect one() == 1\n    if one() == 1 {\n        return\n    }"] {
+    for body in [
+        "return",
+        "expect one() == 1\n    if one() == 1 {\n        return\n    }",
+    ] {
         let src = with(&format!(
             "test \"one\" {{\n    expect one() == 1\n    {body}\n}}\n"
         ));

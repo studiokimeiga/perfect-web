@@ -398,11 +398,21 @@ shop/prices.pw
   one. A run that found no test ends with 2.
 - A test that stops, never ends, or reaches no `expect` is told as that. It is
   not a pass.
+- An `ok` line may end with the line of an `expect` that was not reached. It is
+  in a branch, an arm or a loop this run did not enter, and the pass says
+  nothing of it.
+- What a test may use is counted for the whole test, not for each `expect`, and
+  is what one call on your app's server may use. One that needs more is told as
+  stopped.
 - A test must expect something (PW7101), in its own braces (PW7102), under a
   name no other test of its module has (PW7103).
+- Each `expect` is on a line of its own, with one comparison (PW7105). A test
+  declares no function (PW7104) and answers nothing: a `total(cart) == 1200`
+  with no `expect` before it is refused (PW7106).
 - `pw build` leaves every test out.
 
 A test runs your functions as your app's server would run them. It cannot reach
-a table, the signed-in user, the clock, a query, a command or a page yet: one
-that does is told as `NOT RUN`. Put what you want to test in a function that is
-given what it needs (ADR-0465).
+a table, the signed-in user, the clock, the log, a query or a predicate yet: one
+that does is told as `NOT RUN`, and says what it reached. A command, a view or a
+page in a test is an error that `pw check` tells. Put what you want to test in a
+function that is given what it needs (ADR-0465).

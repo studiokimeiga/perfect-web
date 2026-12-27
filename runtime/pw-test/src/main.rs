@@ -56,7 +56,7 @@ fn tell(dir: &std::path::Path, suite: &Suite, only: Option<&str>) -> u8 {
     if picked.is_empty() {
         println!(
             "no test's name has \"{}\" in it, of {}, so nothing was checked",
-            only.unwrap_or_default(),
+            on_its_line(only.unwrap_or_default()),
             counted(suite.tests.len(), "test")
         );
         return 2;
@@ -66,14 +66,14 @@ fn tell(dir: &std::path::Path, suite: &Suite, only: Option<&str>) -> u8 {
     for test in &picked {
         if test.file != file {
             file = &test.file;
-            println!("{}", near(file));
+            println!("{}", on_its_line(&near(file)));
         }
         let outcome = run::run(dir, test);
-        if outcome == Outcome::Passed {
+        if matches!(outcome, Outcome::Passed { .. }) {
             passed += 1;
         }
         for line in told(test, &outcome) {
-            println!("{line}");
+            println!("{}", on_its_line(&line));
         }
     }
     println!();
@@ -99,7 +99,8 @@ fn tell(dir: &std::path::Path, suite: &Suite, only: Option<&str>) -> u8 {
 /// One test's lines.
 fn told(test: &Test, outcome: &Outcome) -> Vec<String> {
     let heading = |word: &str| format!("  {word:<8}{}", test.name);
-    let at = |line: usize| format!("{}:{line}", near(&test.file));
+    let of = |file: &str, line: usize| format!("{}:{line}", near(file));
+    let at = |line: usize| of(&test.file, line);
     let misses = |missed: &[Missed]| {
         let mut out = Vec::new();
         for m in missed {
@@ -128,7 +129,18 @@ fn told(test: &Test, outcome: &Outcome) -> Vec<String> {
         out
     };
     match outcome {
-        Outcome::Passed => vec![heading("ok")],
+        Outcome::Passed { unreached } => {
+            let mut out = heading("ok");
+            out.push_str(&match unreached.as_slice() {
+                [] => String::new(),
+                [line] => format!(" (line {line}'s `expect` not reached)"),
+                many => {
+                    let lines: Vec<_> = many.iter().map(usize::to_string).collect();
+                    format!(" (lines {}: `expect` not reached)", lines.join(", "))
+                }
+            });
+            vec![out]
+        }
         Outcome::Failed(missed) => {
             let mut out = vec![heading("FAILED")];
             out.extend(misses(missed));
@@ -155,9 +167,9 @@ fn told(test: &Test, outcome: &Outcome) -> Vec<String> {
                 at(test.line)
             ),
         ],
-        Outcome::NotRun { line, why } => vec![
+        Outcome::NotRun { file, line, why } => vec![
             heading("NOT RUN"),
-            format!("            {}  {why}", at(*line)),
+            format!("            {}  {why}", of(file, *line)),
         ],
     }
 }
@@ -174,6 +186,18 @@ fn stopped(why: &str) -> String {
             .to_string(),
         words => format!("the program stopped: {words}"),
     }
+}
+
+/// **One line, whatever is in it**: a test's name, and what it expects, are
+/// the program's own text, and a line break or a terminal's code there would
+/// print a line this did not say.
+fn on_its_line(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            c if c.is_control() => c.escape_default().to_string(),
+            c => c.to_string(),
+        })
+        .collect()
 }
 
 /// A path as a person in this directory writes it.

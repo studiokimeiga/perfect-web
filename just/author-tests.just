@@ -14,7 +14,7 @@ e14-author-tests:
        echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' ':(exclude)spikes/own-renderer/store-ir.json' || echo ' + uncommitted changes')"; \
        echo "rust: $(rustc --version)"; echo; \
        echo "== the words, read (compiler/pw-syntax/src/grammar.rs)"; echo; \
-       cargo test --locked -p pw-syntax --lib test 2>&1 | grep -E '^(test .*(a_test|test_and_expect|named_test|an_expect)|test result)|panicked at'; \
+       cargo test --locked -p pw-syntax --lib test 2>&1 | grep -E '^(test .*(a_test|test_and_expect|named_test|named_expect|an_expect)|test result)|panicked at'; \
        echo; echo "== the rules, PW71xx (compiler/pw-core/tests/author_tests.rs)"; echo; \
        cargo test --locked -p pw-core --test author_tests 2>&1 | grep -E '^(test |test result)|panicked at'; \
        echo; echo "== the runner (runtime/pw-test)"; echo; \

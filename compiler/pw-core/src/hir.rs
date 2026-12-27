@@ -754,6 +754,24 @@ pub struct Body {
 pub const BOUND_EVENT: &str = "event~bound";
 
 impl Body {
+    /// A body of no statement.
+    fn empty(owner: DeclId) -> Body {
+        let mut exprs = Arena::new();
+        let root = ExprId(exprs.alloc(Expr::Block { stmts: Vec::new() }, 0..0));
+        Body {
+            owner,
+            exprs,
+            pats: Arena::new(),
+            types: Arena::new(),
+            nodes: Arena::new(),
+            root,
+            signals: Default::default(),
+            param_types: Default::default(),
+            bound: Default::default(),
+            provides: Default::default(),
+        }
+    }
+
     pub fn expr(&self, id: ExprId) -> &Expr {
         self.exprs
             .get(id.index())
@@ -1428,6 +1446,8 @@ pub struct Hir {
     pub generated: std::collections::BTreeMap<DeclId, crate::tables::Generated>,
     /// Upload resource declarations synthesized by the same lowering pass.
     pub generated_uploads: std::collections::BTreeMap<DeclId, crate::uploads::Generated>,
+    /// The tests [`Hir::without_tests`] left out, which no walk comes to.
+    left_out: std::collections::BTreeSet<DeclId>,
 }
 
 impl Hir {
@@ -1471,7 +1491,41 @@ impl Hir {
 
     /// Every declaration, nested ones included.
     pub fn all_decls(&self) -> impl Iterator<Item = (DeclId, &Decl)> {
-        self.decls.iter().map(|(i, d, _)| (DeclId(i as u32), d))
+        self.decls
+            .iter()
+            .map(|(i, d, _)| (DeclId(i as u32), d))
+            .filter(|(id, _)| !self.left_out.contains(id))
+    }
+
+    /// **This file as a build has it** (ADR-0465): without its tests, and so
+    /// without what is written in one, a handler or a signal. `None` where it
+    /// has none, and is that already.
+    ///
+    /// Every other declaration keeps its id, so what a check found of this
+    /// file holds of that one.
+    pub fn without_tests(&self) -> Option<Hir> {
+        let tests: std::collections::BTreeSet<DeclId> = self
+            .all_decls()
+            .filter(|(_, d)| d.kind == DeclKind::Test)
+            .map(|(id, _)| id)
+            .collect();
+        if tests.is_empty() {
+            return None;
+        }
+        let mut left = self.clone();
+        for i in 0..left.modules.len() {
+            if let Some(m) = left.modules.get_mut(i) {
+                m.decls.retain(|d| !tests.contains(d));
+            }
+        }
+        for id in &tests {
+            let body = left.decl(*id).body.map(BodyId::index);
+            if let Some(body) = body.and_then(|b| left.bodies.get_mut(b)) {
+                *body = Body::empty(*id);
+            }
+        }
+        left.left_out = tests;
+        Some(left)
     }
 }
 

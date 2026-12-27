@@ -478,6 +478,35 @@ struct P<'a> {
     end: String,
 }
 
+/// Where the bracket at `open` closes in `toks`, if it does.
+fn closing(toks: &[&Token], open: usize) -> Option<usize> {
+    let mut depth = 0i32;
+    for (i, t) in toks.iter().enumerate().skip(open) {
+        match t.kind {
+            Kind::LParen | Kind::LBracket | Kind::LBrace => depth += 1,
+            Kind::RParen | Kind::RBracket | Kind::RBrace => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 {
+            return Some(i);
+        }
+    }
+    None
+}
+
+/// The first `kind` in `toks` that no bracket of theirs holds.
+fn outside_brackets(toks: &[&Token], kind: Kind) -> Option<usize> {
+    let mut depth = 0i32;
+    toks.iter().position(|t| {
+        match t.kind {
+            Kind::LParen | Kind::LBracket | Kind::LBrace => depth += 1,
+            Kind::RParen | Kind::RBracket | Kind::RBrace => depth -= 1,
+            _ => {}
+        }
+        depth == 0 && t.kind == kind
+    })
+}
+
 impl<'a> P<'a> {
     fn new(src: &'a str) -> Self {
         Self {
@@ -577,6 +606,17 @@ impl<'a> P<'a> {
     }
     fn nth_is(&self, n: usize, k: Kind) -> bool {
         self.nth(n).kind == k
+    }
+
+    /// **Does the `n`th token from here begin a declaration?** One of
+    /// [`DECL_STARTERS`], and `test` only before its sentence (ADR-0465): a
+    /// field, a parameter or a clause's value named `test` is a name.
+    fn begins_a_declaration(&self, n: usize) -> bool {
+        let word = self.nth(n);
+        let text = &self.src[word.span.clone()];
+        word.kind == Kind::Ident
+            && DECL_STARTERS.contains(&text)
+            && (text != "test" || self.nth_is(n + 1, Kind::Str))
     }
 
     /// Is there a line break between the last consumed token and the next
@@ -1971,7 +2011,25 @@ impl<'a> P<'a> {
             // declaration, not an expression. `fn(` with no name is still a
             // lambda. The nested-declaration set is deliberately this small:
             // it grows when a corpus file needs it, not on speculation.
-            if self.at_kw("fn") && self.nth_is(1, Kind::Ident) {
+            // A test declares nothing, and is declared in nothing (ADR-0465):
+            // either would be a declaration of the module from in a body.
+            let test = self.at_kw("test") && self.nth_is(1, Kind::Str) && !self.nth_starts_line(1);
+            let expects = self.in_test && self.at_kw("expect");
+            if test || (self.in_test && self.at_a_declaration()) {
+                let (message, help) = match test {
+                    true => (
+                        "a `test` is written inside no other declaration",
+                        "write it at the top level of the file, beside what it is about",
+                    ),
+                    false => (
+                        "a test declares nothing: this would be the whole module's",
+                        "write it beside the test, outside the test's braces",
+                    ),
+                };
+                self.error_help("PW7104", message, help);
+                self.eat_trivia();
+                self.decl();
+            } else if self.at_kw("fn") && self.nth_is(1, Kind::Ident) {
                 self.eat_trivia();
                 self.decl();
             } else if self.at(Kind::Ident)
@@ -1990,6 +2048,9 @@ impl<'a> P<'a> {
                 self.finish();
             } else {
                 self.expr(0);
+                if expects {
+                    self.expect_followed(before);
+                }
             }
             takes = match self.one_word(before) {
                 Some("return") => Takes::One,
@@ -2200,15 +2261,22 @@ impl<'a> P<'a> {
     /// **Does an `expect` begin here?** (ADR-0465). In a test it always does.
     /// Anywhere else `expect` is a name, except where what follows on its
     /// line could follow no name: that is an `expect` out of its place, which
-    /// [`P::expect_stmt`] says rather than "separate two statements".
+    /// [`P::expect_stmt`] says rather than "separate two statements". The
+    /// words that do follow a value on its line are `as`, and those that head
+    /// a statement's own clause.
     fn at_expect(&self) -> bool {
-        self.at_kw("expect")
-            && (self.in_test
-                || (!self.nth_starts_line(1)
-                    && matches!(
-                        self.nth(1).kind,
-                        Kind::Ident | Kind::Str | Kind::Int | Kind::Float
-                    )))
+        if !self.at_kw("expect") {
+            return false;
+        }
+        let next = &self.src[self.nth(1).span.clone()];
+        self.in_test
+            || (!self.nth_starts_line(1)
+                && matches!(
+                    self.nth(1).kind,
+                    Kind::Ident | Kind::Str | Kind::Int | Kind::Float
+                )
+                && next != "as"
+                && !STMT_CLAUSE_KEYWORDS.contains(&next))
     }
 
     /// `expect e` (ADR-0465): the keyword and what the test holds to be so.
@@ -2222,8 +2290,216 @@ impl<'a> P<'a> {
         }
         self.start(K::LetStmt);
         self.bump(); // expect
+        let (from, told) = (self.pos, self.errors.len());
         self.expr(0);
+        if self.in_test
+            && let Some(error) = self.expect_miswritten(from)
+        {
+            // One mistake: what the grammar said of the same words is it too.
+            self.errors.truncate(told);
+            self.errors.push(error);
+        }
         self.finish();
+    }
+
+    /// The tokens read since `from`, but for the space between them.
+    fn read_since(&self, from: usize) -> Vec<&Token> {
+        self.toks[from..self.pos]
+            .iter()
+            .filter(|t| !t.kind.is_trivia())
+            .collect()
+    }
+
+    /// `toks` as they are written, where that is one line: what a message
+    /// repeats to the author.
+    fn on_one_line(&self, toks: &[&Token]) -> Option<&'a str> {
+        let (first, last) = (toks.first()?, toks.last()?);
+        let text = &self.src[first.span.start..last.span.end];
+        (!text.contains('\n')).then_some(text)
+    }
+
+    /// **An `expect` written as another language writes one** (ADR-0465):
+    /// `expect(a).toBe(b)`, `expect(a, b)`, `expect a = b`, `expect { a }`.
+    /// Each reads as something else here, or as nothing, so each is told by
+    /// the comparison it means.
+    fn expect_miswritten(&self, from: usize) -> Option<SyntaxError> {
+        let toks = self.read_since(from);
+        let error = |at: &Token, message: &str, help: String| {
+            Some(SyntaxError {
+                code: "PW7105",
+                message: message.to_string(),
+                span: at.span.clone(),
+                help: Some(help),
+            })
+        };
+        let closes = |open: usize| closing(&toks, open);
+        let first = *toks.first()?;
+
+        if first.kind == Kind::LBrace {
+            let held = &toks[1..closes(0)?];
+            let one = !held.iter().any(|t| t.kind == Kind::Semi)
+                && held
+                    .first()
+                    .is_some_and(|t| self.src[t.span.clone()] != *"let");
+            return error(
+                first,
+                "an `expect` is followed by what should hold, with no braces",
+                match self.on_one_line(held).filter(|_| one) {
+                    Some(text) => format!("write `expect {text}`"),
+                    None => "write `expect` before what should hold, and what comes before \
+                             that on lines of its own"
+                        .to_string(),
+                },
+            );
+        }
+
+        // `expect(a).toBe(b)`, and any other `.to..(..)`.
+        let matcher = toks.windows(3).position(|t| {
+            let word = self.src[t[1].span.clone()].strip_prefix("to");
+            t[0].kind == Kind::Dot
+                && word.is_some_and(|w| w.starts_with(|c: char| c.is_ascii_uppercase()))
+                && t[2].kind == Kind::LParen
+        });
+        if let Some(dot) = matcher
+            && first.kind == Kind::LParen
+        {
+            let word = &self.src[toks[dot + 1].span.clone()];
+            let value = (closes(0)? + 1 == dot).then(|| self.on_one_line(&toks[1..dot - 1]));
+            let to = self.on_one_line(&toks[dot + 3..closes(dot + 2)?]);
+            return error(
+                toks[dot + 1],
+                &format!("`expect` takes what should hold, and has no `.{word}(..)`"),
+                match (word, value.flatten(), to) {
+                    ("toBe" | "toEqual", Some(value), Some(to)) => {
+                        format!("write `expect {value} == {to}`")
+                    }
+                    _ => "write what should hold as the language does: `expect a == b`, or \
+                          anything else that is a `Bool`"
+                        .to_string(),
+                },
+            );
+        }
+
+        // `expect(a, b)`: the language has no value of two.
+        if first.kind == Kind::LParen && closes(0)? == toks.len() - 1 {
+            let held = &toks[1..toks.len() - 1];
+            if let Some(comma) = outside_brackets(held, Kind::Comma) {
+                return error(
+                    first,
+                    "an `expect` says one thing, which holds or does not",
+                    self.said_twice(&held[..comma], &held[comma + 1..]),
+                );
+            }
+        }
+
+        // `expect a = b`, in parentheses too; `f(n = 1)` gives an argument by
+        // its name.
+        let mut open: Vec<bool> = Vec::new();
+        for (i, t) in toks.iter().enumerate() {
+            match t.kind {
+                Kind::LParen => {
+                    let called = i > 0
+                        && matches!(
+                            toks[i - 1].kind,
+                            Kind::Ident | Kind::RParen | Kind::RBracket | Kind::RAngle
+                        );
+                    open.push(!called);
+                }
+                Kind::LBracket | Kind::LBrace => open.push(false),
+                Kind::RParen | Kind::RBracket | Kind::RBrace => {
+                    open.pop();
+                }
+                Kind::Eq if open.iter().all(|group| *group) => {
+                    let (before, after) = (
+                        self.on_one_line(&toks[..i]),
+                        self.on_one_line(&toks[i + 1..]),
+                    );
+                    return error(
+                        t,
+                        "`=` gives a name its value, and compares nothing",
+                        match (before, after) {
+                            (Some(a), Some(b)) => format!("write `==`: `expect {a} == {b}`"),
+                            _ => "write `==`".to_string(),
+                        },
+                    );
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// What to write instead of an `expect` of two things, `first` and
+    /// `second`: the second is a message, or another `expect`, or what the
+    /// first should equal.
+    fn said_twice(&self, first: &[&Token], second: &[&Token]) -> String {
+        let compares = first.first().is_some_and(|t| t.kind == Kind::Bang)
+            || [Kind::Cmp, Kind::LAngle, Kind::RAngle, Kind::Amp, Kind::Pipe]
+                .iter()
+                .any(|k| outside_brackets(first, *k).is_some());
+        let second = &second[..outside_brackets(second, Kind::Comma).unwrap_or(second.len())];
+        if compares && matches!(second, [t] if t.kind == Kind::Str) {
+            return "an `expect` takes no message: say it above, in a comment, `// ..`".to_string();
+        }
+        match (self.on_one_line(first), self.on_one_line(second)) {
+            (_, Some(second)) if compares => {
+                format!("write `expect {second}` on a line of its own")
+            }
+            (Some(first), Some(second)) => format!(
+                "write `expect {first} == {second}` where the two should be equal, or an \
+                 `expect` for each, on a line of its own"
+            ),
+            _ => "write an `expect` for each, on a line of its own".to_string(),
+        }
+    }
+
+    /// **An `expect` is the last thing on its line** (ADR-0465), but for the
+    /// comma of a match's arm, which is the match's. What followed one in a
+    /// block was a statement whose value is dropped, so `expect a == b, a ==
+    /// c` passed whatever `c` was. `from` is where the `expect` began.
+    fn expect_followed(&mut self, from: usize) {
+        let comma = self.at(Kind::Comma);
+        if !comma && !(self.at(Kind::Str) && !self.newline_ahead()) {
+            return;
+        }
+        let span = self.cur_span();
+        let expects = |p: &Self, n: usize| p.src[p.nth(n).span.clone()] == *"expect";
+        let last = self.nth_starts_line(1) || matches!(self.nth(1).kind, Kind::RBrace | Kind::Eof);
+        let help = if comma && last {
+            "leave the comma out".to_string()
+        } else if comma && expects(self, 1) {
+            "write each `expect` on a line of its own, with no comma".to_string()
+        } else {
+            let to = self.pos;
+            if comma {
+                self.bump();
+            }
+            let second = self.pos;
+            self.expr(0);
+            let help = {
+                let first: Vec<&Token> = self.toks[from..to]
+                    .iter()
+                    .filter(|t| !t.kind.is_trivia())
+                    .skip(1) // expect
+                    .collect();
+                self.said_twice(&first, &self.read_since(second))
+            };
+            // The rest of a list of them is the same mistake.
+            while self.at(Kind::Comma) && !self.nth_starts_line(1) && !expects(self, 1) {
+                self.bump();
+                if !self.at_expression() {
+                    break;
+                }
+                self.expr(0);
+            }
+            help
+        };
+        self.errors.push(SyntaxError {
+            code: "PW7105",
+            message: "an `expect` says one thing, which holds or does not".to_string(),
+            span,
+            help: Some(help),
+        });
     }
 
     /// **`test "a sentence" { .. }`** (ADR-0465): its name is a sentence, as
@@ -2242,17 +2518,74 @@ impl<'a> P<'a> {
                 help: Some("say what should be so: `test \"an empty note is refused\"`".into()),
             });
         }
-        self.bump(); // its name
-        if self.at(Kind::LBrace) {
-            let outer = std::mem::replace(&mut self.in_test, true);
-            self.body();
-            self.in_test = outer;
-        } else {
+        let name = self.cur_text();
+        self.bump();
+        if !self.at(Kind::LBrace) {
+            // What stands between the two is one mistake, and the body after
+            // it on the line is read as the body it is.
             self.error_help(
                 "PW0001",
                 format!("expected `{{`, a test's body, found {}", self.found()),
-                "write what it expects in braces: `test \"..\" { expect .. }`",
+                format!("write what it expects in braces: `test {name} {{ expect .. }}`"),
             );
+            if self.at(Kind::Bang) {
+                self.effect_row();
+            }
+            self.to_a_brace_on_this_line();
+            if !self.at(Kind::LBrace) {
+                self.recover();
+            }
+        }
+        self.test_body();
+        self.finish();
+    }
+
+    /// A test's braces, where `expect` is a keyword.
+    fn test_body(&mut self) {
+        let outer = std::mem::replace(&mut self.in_test, true);
+        self.body();
+        self.in_test = outer;
+    }
+
+    fn to_a_brace_on_this_line(&mut self) {
+        while !self.at_eof() && !self.at(Kind::LBrace) && !self.newline_ahead() {
+            self.bump();
+        }
+    }
+
+    /// **A test with no string for its name** (ADR-0465): `test 'one' {`,
+    /// `test one_is_one {`, `test("one", () => {`. Told once, by the name it
+    /// means, and its body read as a test's.
+    fn misnamed_test(&mut self) {
+        self.start(K::TestDecl);
+        self.bump(); // test
+        let at = self.cur_span();
+        let called = self.at(Kind::LParen);
+        let from = self.pos;
+        self.to_a_brace_on_this_line();
+        let written = self.read_since(from);
+        let name = match written.iter().find(|t| t.kind == Kind::Str) {
+            Some(t) => self.src[t.span.clone()].trim_matches('"').to_string(),
+            None => self
+                .on_one_line(&written)
+                .unwrap_or_default()
+                .trim_matches(['\'', '`', '(', ')', ' '])
+                .replace('_', " "),
+        };
+        let name = match name.trim() {
+            "" => "what should be so",
+            name => name,
+        };
+        self.errors.push(SyntaxError {
+            code: "PW7103",
+            message: "a test is named by a plain sentence, in double quotes".into(),
+            span: at,
+            help: Some(format!("write `test \"{name}\" {{ expect .. }}`")),
+        });
+        self.test_body();
+        if called {
+            self.eat(Kind::RParen);
+            self.eat(Kind::Semi);
         }
         self.finish();
     }
@@ -2608,7 +2941,7 @@ impl<'a> P<'a> {
         // same lesson as `measure` being both a phase keyword and a callable
         // name — `docs/RISK_QUEUE.md` — arriving from the other direction.
         if POLICY_KEYWORDS.contains(&head)
-            || DECL_STARTERS.contains(&head)
+            || self.begins_a_declaration(0)
             || STMT_KEYWORDS.contains(&head)
             || UI_NOUNS.contains(&head)
             || EXPR_KEYWORDS.contains(&head)
@@ -2622,6 +2955,10 @@ impl<'a> P<'a> {
         // as the function's clauses. No program had written one there: the
         // feed's queries said `private`, which is reserved.
         if self.at_visibility() {
+            return false;
+        }
+        // Nor is an `expect`, after a declaration a test has no place for.
+        if self.in_test && head == "expect" {
             return false;
         }
         // A value must follow, on this line. An operator is not one: `a + b`
@@ -2681,6 +3018,42 @@ impl<'a> P<'a> {
             && (self.cur_text() != "private" || self.private_heads_a_clause())
     }
 
+    /// **Does a declaration begin here**, where a statement could? One of
+    /// [`DECL_STARTERS`] before the name it declares, on its line. A `query`
+    /// or a `command` is one only where an answer's type follows its
+    /// parameters: `query Latest(10)` in a body reads it. `let` and `signal`
+    /// are a body's own.
+    fn at_a_declaration(&self) -> bool {
+        let vis = usize::from(self.at_visibility());
+        let word = &self.src[self.nth(vis).span.clone()];
+        let named = self.nth_is(vis + 1, Kind::Ident)
+            && !self.nth_starts_line(vis + 1)
+            && self.src[self.nth(vis + 1).span.clone()] != *"as";
+        if !named || !self.begins_a_declaration(vis) || matches!(word, "let" | "test") {
+            return false;
+        }
+        if vis == 1 || !STMT_KEYWORDS.contains(&word) {
+            return true;
+        }
+        let mut after = vis + 2;
+        if self.nth_is(after, Kind::LParen) {
+            let mut depth = 0i32;
+            loop {
+                match self.nth(after).kind {
+                    Kind::LParen => depth += 1,
+                    Kind::RParen => depth -= 1,
+                    Kind::Eof => return false,
+                    _ => {}
+                }
+                after += 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+        }
+        self.nth_is(after, Kind::Arrow)
+    }
+
     /// Is the token after this one a name, on this one's line?
     fn a_name_follows_on_its_line(&self) -> bool {
         self.nth_is(1, Kind::Ident) && !self.nth_starts_line(1)
@@ -2696,12 +3069,7 @@ impl<'a> P<'a> {
             return false;
         }
         let next = &self.src[self.nth(1).span.clone()];
-        // `test` begins a declaration only before its sentence (ADR-0465), so
-        // a field named `test` is a field.
-        if next == "test" && self.nth(2).kind != Kind::Str {
-            return true;
-        }
-        if DECL_STARTERS.contains(&next) || UI_NOUNS.contains(&next) {
+        if self.begins_a_declaration(1) || UI_NOUNS.contains(&next) {
             return false;
         }
         // `user` is a visibility only where a declaration's word follows it
@@ -2844,7 +3212,7 @@ impl<'a> P<'a> {
                     && k == Kind::Ident
                     && self.newline_ahead()
                     && (POLICY_KEYWORDS.contains(&self.cur_text())
-                        || DECL_STARTERS.contains(&self.cur_text())
+                        || self.begins_a_declaration(0)
                         // A STATEMENT ends this clause too. Needed from
                         // 2026-08-11, when UI declarations began writing their
                         // policies inside their braces: `placement browser`
@@ -3095,8 +3463,16 @@ impl<'a> P<'a> {
             return true;
         }
 
-        if self.at_kw("test") && self.nth_is(1, Kind::Str) {
-            self.test_decl();
+        if self.at_kw("test") {
+            match self.nth(1).kind {
+                Kind::Str => self.test_decl(),
+                Kind::Ident | Kind::LParen | Kind::LBrace | Kind::Unknown
+                    if !self.nth_starts_line(1) =>
+                {
+                    self.misnamed_test()
+                }
+                _ => return false,
+            }
             return true;
         }
 
@@ -3286,7 +3662,7 @@ impl<'a> P<'a> {
 
     fn recover(&mut self) {
         while !self.at_eof() {
-            if self.at(Kind::Ident) && DECL_STARTERS.contains(&self.cur_text()) {
+            if self.begins_a_declaration(0) {
                 return;
             }
             if self.at(Kind::LBrace) {
@@ -5184,7 +5560,8 @@ mod tests {
         }
         // Where it begins no declaration, it is a clause no one knows, as
         // another word is; and it is no place to read on from after an error.
-        let clause = |word: &str| format!("module Runs\ntable Runs\n    row     Run\n    {word} 3\n");
+        let clause =
+            |word: &str| format!("module Runs\ntable Runs\n    row     Run\n    {word} 3\n");
         assert_eq!(refusals(&clause("tesx")), ["PW0005"]);
         assert_eq!(refusals(&clause("test")), ["PW0005"]);
         assert_eq!(
@@ -5244,11 +5621,13 @@ mod tests {
         // Finding 14: it was "two statements on one line".
         let test = "test \"one\" {\n        expect 1 == 1\n    }\n";
         for src in [
-            format!("module m\ncomponent Row(a: Int) {{\n    {test}    view {{\n        <li>{{a}}</li>\n    }}\n}}\n"),
+            format!(
+                "module m\ncomponent Row(a: Int) {{\n    {test}    view {{\n        <li>{{a}}</li>\n    }}\n}}\n"
+            ),
             format!("module m\nfn one() -> Int !{{}} {{\n    {test}    1\n}}\n"),
             format!("module m\ntest \"outer\" {{\n    {test}}}\n"),
         ] {
-            told_once(&src, "PW7104", "test", "at the top of the file");
+            told_once(&src, "PW7104", "test", "at the top level of the file");
         }
     }
 
@@ -5290,14 +5669,30 @@ mod tests {
         for (body, at, help) in [
             ("expect one() == 1, one() == 2", ",", "`expect one() == 2`"),
             ("expect one() == 1, false", ",", "`expect false`"),
-            ("expect one() == 1, expect one() == 2", ",", "a line of its own"),
+            (
+                "expect one() == 1, expect one() == 2",
+                ",",
+                "a line of its own",
+            ),
             ("expect one() == 1, \"one is one\"", ",", "`// ..`"),
-            ("expect one() == 1 \"one is one\"", "\"one is one\"", "`// ..`"),
+            (
+                "expect one() == 1 \"one is one\"",
+                "\"one is one\"",
+                "`// ..`",
+            ),
             ("expect one(), 1", ",", "`expect one() == 1`"),
             ("expect one() == 1,", ",", "leave the comma out"),
             ("expect 1 == 1, 1 == 2, 3 == 4", ",", "`expect 1 == 2`"),
-            ("if true {\n        expect 1 == 1, 1 == 2\n    }", ",", "`expect 1 == 2`"),
-            ("match Some(1) {\n        Some(n) => { expect n == 1, n == 2 },\n        None => (),\n    }", ",", "`expect n == 2`"),
+            (
+                "if true {\n        expect 1 == 1, 1 == 2\n    }",
+                ",",
+                "`expect 1 == 2`",
+            ),
+            (
+                "match Some(1) {\n        Some(n) => { expect n == 1, n == 2 },\n        None => (),\n    }",
+                ",",
+                "`expect n == 2`",
+            ),
         ] {
             told_once(&test(body), "PW7105", at, help);
         }
@@ -5323,8 +5718,8 @@ mod tests {
             ("expect(one(), 1)", "(", "`expect one() == 1`"),
             ("expect(one()).toBe(1)", "toBe", "`expect one() == 1`"),
             ("expect(one()).toEqual(1)", "toEqual", "`expect one() == 1`"),
-            ("expect(one()).not.toBe(1)", "not", "`expect one() != 1`"),
-            ("expect(done()).toBeTruthy()", "toBeTruthy", "`expect done()`"),
+            ("expect(one()).not.toBe(1)", "toBe", "`expect a == b`"),
+            ("expect(done()).toBeTruthy()", "toBeTruthy", "a `Bool`"),
         ] {
             told_once(&test(body), "PW7105", at, help);
         }

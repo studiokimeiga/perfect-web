@@ -46,6 +46,13 @@ pub fn lower_file(src: &str, root: &SyntaxNode) -> Hir {
     lo.hir
 }
 
+/// [`lower_file`], for what makes some part of a build: without the file's
+/// tests, which no build has (ADR-0465).
+pub fn lower_for_a_build(src: &str, root: &SyntaxNode) -> Hir {
+    let hir = lower_file(src, root);
+    hir.without_tests().unwrap_or(hir)
+}
+
 struct Lowerer<'a> {
     hir: Hir,
     src: &'a str,

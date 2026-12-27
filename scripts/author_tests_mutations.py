@@ -8,9 +8,11 @@ Each mutant undoes one thing `pw test` must never get wrong:
   no test, of words no name has, of a refused program, or of a runner that did
   not finish;
 - what a failure says is so: the line, what came, what should have, how often;
-- a test expects something, in its own body, under a name of its own;
+- a test expects something, in its own body, under a name of its own, and drops
+  no `Bool` it works out;
+- a test that performs an effect, or reaches a query or a predicate, is not run;
 - `test` and `expect` stay names wherever a program uses them as names;
-- a build has nothing of a test.
+- a build has nothing of a test, nor of what is written in one.
 
 Every one must fail a test of its package's, named in `SUITES`. One that does
 not build shows nothing, and is told as INVALID and counted with the survivors.
@@ -34,7 +36,9 @@ TESTING = ROOT / "compiler/pw-core/src/testing.rs"
 LOWER = ROOT / "compiler/pw-core/src/backend/lower.rs"
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
 VALUES = ROOT / "compiler/pw-core/src/values.rs"
-CONTRACT = ROOT / "compiler/pw-core/src/contract.rs"
+PROGRAM = ROOT / "compiler/pw-core/src/program.rs"
+HIR = ROOT / "compiler/pw-core/src/hir.rs"
+HIR_LOWER = ROOT / "compiler/pw-core/src/lower.rs"
 GRAMMAR = ROOT / "compiler/pw-syntax/src/grammar.rs"
 
 RUNNER = ["-p", "pw-test"]
@@ -54,7 +58,9 @@ SUITES = {
     LOWER: [BINARY],
     CHECK: [RULES],
     VALUES: [RULES],
-    CONTRACT: [BINARY],
+    PROGRAM: [RULES, BINARY],
+    HIR: [RULES, BINARY],
+    HIR_LOWER: [BINARY],
     GRAMMAR: [PARSER],
 }
 
@@ -63,21 +69,30 @@ MUTANTS = [
     # --- what is a pass ----------------------------------------------------
     ("a failing test is reported as passing", RUN,
      "        Ok(()) if !missed.is_empty() => Outcome::Failed(missed),\n",
-     "        Ok(()) if !missed.is_empty() => Outcome::Passed,\n"),
+     "        Ok(()) if !missed.is_empty() => Outcome::Passed { unreached: Vec::new() },\n"),
     ("a test that stopped is reported as passing", RUN,
      "        Err(why) => Outcome::Stopped {\n",
-     "        Err(_) if true => Outcome::Passed,\n        Err(why) => Outcome::Stopped {\n"),
+     "        Err(_) if true => Outcome::Passed { unreached: Vec::new() },\n"
+     "        Err(why) => Outcome::Stopped {\n"),
     ("a test that reached no `expect` is reported as passing", RUN,
      "        Ok(()) if found.reached.is_empty() => Outcome::CheckedNothing,\n",
      ""),
     ("a test that could not be compiled is reported as passing", RUN,
      "        return Outcome::NotRun {\n"
+     "            file: refused.file.clone(),\n"
      "            line: refused.line,\n"
      "            why: refused.why.clone(),\n"
      "        };\n",
-     "        let _ = refused;\n        return Outcome::Passed;\n"),
+     "        let _ = refused;\n        return Outcome::Passed { unreached: Vec::new() };\n"),
+    ("an `expect` that was not reached is not said", RUN,
+     "        .filter(|e| !reached.contains(&e.at))\n",
+     "        .filter(|_| false)\n"),
+    ("one `expect` compiled twice is said to be unreached", RUN,
+     "        .filter(|e| !reached.contains(&e.at))\n",
+     "        .enumerate()\n        .filter(|(n, _)| !found.reached.contains_key(n))\n"
+     "        .map(|(_, e)| e)\n"),
     ("any outcome is counted a pass", TELL,
-     "        if outcome == Outcome::Passed {\n",
+     "        if matches!(outcome, Outcome::Passed { .. }) {\n",
      "        if true {\n"),
     # --- how a run ends ----------------------------------------------------
     ("no tests ran is a success", TELL,
@@ -156,9 +171,28 @@ MUTANTS = [
     ("a line is told as the one after it", TESTING,
      "    1 + src.as_bytes()[..at.min(src.len())]\n",
      "    2 + src.as_bytes()[..at.min(src.len())]\n"),
-    ("a query a test reads is not refused in a person's words", TESTING,
-     "    if let Some(query) = query_read(hir, id) {\n",
-     "    if let Some(query) = query_read(hir, id).filter(|_| false) {\n"),
+    ("a miss is told on the lines its name has", TELL,
+     "            c if c.is_control() => c.escape_default().to_string(),\n",
+     ""),
+    # --- what a test is not given ------------------------------------------
+    ("a test that performs an effect is run", TESTING,
+     "    let source = performed.sources.iter().min_by_key(|s| s.span.start)?;\n",
+     "    let source = performed.sources.iter().min_by_key(|s| s.span.start).filter(|_| false)?;\n"),
+    ("a query is run as a function", TESTING,
+     "                DeclKind::Query => format!(\n",
+     "                DeclKind::Query if false => format!(\n"),
+    ("a predicate is not told as one", TESTING,
+     "                DeclKind::Predicate => format!(\n",
+     "                DeclKind::Predicate if false => format!(\n"),
+    ("a query a function reads is not seen", TESTING,
+     "                    left.extend(named(cx, inference, reached).into_iter().map(|(_, d)| d));\n",
+     ""),
+    ("what a function cannot do is told of the test's file", TESTING,
+     "        at: Some((reached.map_or(unit, |def| def.unit), span)),\n",
+     "        at: Some((unit, span)),\n"),
+    ("a run compares what it cannot be handed", TESTING,
+     "            Type::Unit => \"a `()` has no form a component can hand its host\".into(),\n",
+     "            Type::Unit if false => \"\".into(),\n"),
     ("a side with no type of its own is not told where to go", LOWER,
      "                        construct: UNTYPED_CASE | UNTYPED_LIST,\n",
      "                        construct: UNTYPED_CASE,\n"),
@@ -171,7 +205,7 @@ MUTANTS = [
      "                    }\n                }\n                (Some(op.clone()), ty)\n"),
     # --- the rules ---------------------------------------------------------
     ("no rule of tests is asked", CHECK,
-     "            out.extend(crate::testing::check(&u.hir));\n",
+     "            out.extend(crate::testing::check(&u.hir, i, workspace, sigs));\n",
      ""),
     ("a test that expects nothing is taken", TESTING,
      "        if is_test && expects == 0 {\n",
@@ -182,6 +216,18 @@ MUTANTS = [
     ("two tests of one name are taken", TESTING,
      "            if let Some(first) = named.get(&(module, decl.name.as_str())) {\n",
      "            if let Some(first) = named.get(&(module, decl.name.as_str())).filter(|_| false) {\n"),
+    ("a `Bool` a test drops is taken", TESTING,
+     "    for e in dropped(body) {\n",
+     "    for e in dropped(body).into_iter().filter(|_| false) {\n"),
+    ("a `Bool` dropped before a block's end is taken", TESTING,
+     "            each(body, before, &mut out);\n",
+     "            each(body, &before[..0], &mut out);\n"),
+    ("a `return` in a test is taken", TESTING,
+     '            Expr::Name(n) if n == "return" => tell(\n',
+     '            Expr::Name(n) if n == "return" && false => tell(\n'),
+    ("a `?` in a test is taken", TESTING,
+     "            Expr::Try { .. } => tell(\n",
+     "            Expr::Try { .. } if false => tell(\n"),
     ("a value left uncompared is taken", VALUES,
      "            Expr::Keyword { keyword, args, .. } if keyword == crate::testing::EXPECT => {\n",
      "            Expr::Keyword { keyword, args, .. } if false && keyword == crate::testing::EXPECT => {\n"),
@@ -192,18 +238,40 @@ MUTANTS = [
     ("what follows a test is still in it", GRAMMAR,
      "            self.in_test = outer;\n",
      "            let _ = outer;\n"),
-    ("a private field named `test` is refused", GRAMMAR,
-     '        if next == "test" && self.nth(2).kind != Kind::Str {\n',
-     "        if false {\n"),
+    ("`test` begins a declaration wherever it is written", GRAMMAR,
+     '            && (text != "test" || self.nth_is(n + 1, Kind::Str))\n',
+     ""),
+    ("a value named `expect` is no value before `as`", GRAMMAR,
+     '                && next != "as"\n',
+     ""),
+    ("a value named `expect` is no value before a clause", GRAMMAR,
+     "                && !STMT_CLAUSE_KEYWORDS.contains(&next))\n",
+     "                && !next.is_empty())\n"),
+    ("what follows an `expect` on its line is dropped", GRAMMAR,
+     "                    self.expect_followed(before);\n",
+     ""),
+    ("a test may declare what its module then has", GRAMMAR,
+     "            if test || (self.in_test && self.at_a_declaration()) {\n",
+     "            if test {\n"),
+    ("a test may be in a function", GRAMMAR,
+     "            if test || (self.in_test && self.at_a_declaration()) {\n",
+     "            if self.in_test && self.at_a_declaration() {\n"),
+    ("`expect a = b` is taken", GRAMMAR,
+     "                Kind::Eq if open.iter().all(|group| *group) => {\n",
+     "                Kind::Eq if false && open.iter().all(|group| *group) => {\n"),
     ("a test may be named by nothing, or by a value", GRAMMAR,
      "        if plain.is_none_or(|name| name.trim().is_empty()) {\n",
      "        if false && plain.is_none_or(|name| name.trim().is_empty()) {\n"),
     # --- what ships --------------------------------------------------------
-    ("a build has the program's tests", CONTRACT,
-     '        DeclKind::View => "view",\n        _ => return None,\n    })\n}\n\n'
-     "/// **What a call's or a function value's path names",
-     '        DeclKind::View | DeclKind::Test => "view",\n        _ => return None,\n    })\n}\n\n'
-     "/// **What a call's or a function value's path names"),
+    ("a build is made of the program with its tests", PROGRAM,
+     "        .map(|u| u.hir.without_tests().filter(|_| tests == Tests::Left))\n",
+     "        .map(|u| u.hir.without_tests().filter(|_| false && tests == Tests::Left))\n"),
+    ("a part of a build is made of a file with its tests", HIR_LOWER,
+     "    hir.without_tests().unwrap_or(hir)\n",
+     "    hir\n"),
+    ("what a test holds is in what is built", HIR,
+     "                *body = Body::empty(*id);\n",
+     "                let _ = (body, Body::empty(*id));\n"),
 ]
 
 

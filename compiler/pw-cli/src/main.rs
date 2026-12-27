@@ -516,7 +516,7 @@ fn emit_koka_command(paths: &[&String]) -> ExitCode {
             eprintln!("pw: {path} does not parse; nothing emitted");
             return ExitCode::FAILURE;
         }
-        let hir = pw_core::lower::lower_file(&src, &parsed.green);
+        let hir = pw_core::lower::lower_for_a_build(&src, &parsed.green);
         let module = hir
             .modules
             .iter()
@@ -565,7 +565,7 @@ fn emit_marko_command(paths: &[&String], out_dir: Option<String>) -> ExitCode {
             eprintln!("pw: {path} does not parse; nothing emitted");
             return ExitCode::FAILURE;
         }
-        let hir = pw_core::lower::lower_file(&src, &parsed.green);
+        let hir = pw_core::lower::lower_for_a_build(&src, &parsed.green);
         units.push((path, hir));
     }
     // Each name a module declares a signal, as each file resolves it
@@ -640,7 +640,7 @@ fn emit_manifest_command(paths: &[&String]) -> ExitCode {
             eprintln!("pw: {path} does not parse; nothing emitted");
             return ExitCode::FAILURE;
         }
-        let hir = pw_core::lower::lower_file(&src, &parsed.green);
+        let hir = pw_core::lower::lower_for_a_build(&src, &parsed.green);
         let built = pw_core::manifest::build(&hir);
         for u in &built.unparsed {
             eprintln!(
@@ -687,7 +687,7 @@ fn emit_template_command(paths: &[&String], plain: bool) -> ExitCode {
             eprintln!("pw: {path} does not parse; nothing emitted");
             return ExitCode::FAILURE;
         }
-        hirs.push(pw_core::lower::lower_file(&src, &parsed.green));
+        hirs.push(pw_core::lower::lower_for_a_build(&src, &parsed.green));
         sources.push(src);
     }
     let refs: Vec<&pw_core::hir::Hir> = hirs.iter().collect();
@@ -790,7 +790,7 @@ fn emit_wit_command(paths: &[&String]) -> ExitCode {
             eprintln!("pw: {path} does not parse; nothing emitted");
             return ExitCode::FAILURE;
         }
-        hirs.push(pw_core::lower::lower_file(&src, &parsed.green));
+        hirs.push(pw_core::lower::lower_for_a_build(&src, &parsed.green));
     }
     let refs: Vec<&pw_core::hir::Hir> = hirs.iter().collect();
     let ws = pw_core::resolve::Workspace::build(&refs);
@@ -823,7 +823,7 @@ fn emit_contracts_command(paths: &[&String], plain: bool) -> ExitCode {
             eprintln!("pw: {path} does not parse; nothing emitted");
             return ExitCode::FAILURE;
         }
-        hirs.push(pw_core::lower::lower_file(&src, &parsed.green));
+        hirs.push(pw_core::lower::lower_for_a_build(&src, &parsed.green));
     }
     let refs: Vec<&pw_core::hir::Hir> = hirs.iter().collect();
     let ws = pw_core::resolve::Workspace::build(&refs);
@@ -894,7 +894,7 @@ fn emit_graph_command(paths: &[&String], plain: bool) -> ExitCode {
             eprintln!("pw: {path} does not parse; nothing emitted");
             return ExitCode::FAILURE;
         }
-        hirs.push(pw_core::lower::lower_file(&src, &parsed.green));
+        hirs.push(pw_core::lower::lower_for_a_build(&src, &parsed.green));
     }
     let refs: Vec<&pw_core::hir::Hir> = hirs.iter().collect();
     let ws = pw_core::resolve::Workspace::build(&refs);

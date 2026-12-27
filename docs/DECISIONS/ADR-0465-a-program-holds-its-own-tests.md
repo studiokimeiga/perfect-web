@@ -35,7 +35,8 @@ pages is decided here, and built later.
 
 2. **`test` and `expect` stay names.** `test` begins a declaration only where a
    string follows it, and `expect` is a word of the language only between a
-   test's braces. A function, a field or a value may have either name.
+   test's braces. A function, a field or a value may have either name, on a
+   clause's next line and before `as` too.
 
 3. **`expect` takes one `Bool`, and the run reads how it was made.** Where it is
    `a == b`, or any other comparison, a miss says what came and what should
@@ -43,13 +44,25 @@ pages is decided here, and built later.
    of words for comparing (`toBe`, `assertEquals`): the language's own are
    checked by types already.
 
-4. **Three rules, each an error where it is written** (`pw check` says them too):
+4. **Six rules, each an error where it is written** (`pw check` says them too):
    - a test expects something (PW7101). One that expects nothing passes
      whatever the program does;
    - `expect` is in a test's own body (PW7102): not outside a test, and not in a
      function the test makes, which may run many times or never;
    - a test is named by a plain sentence, one no other test of its module has
-     (PW7103). A run names each test, and `--only` picks by name.
+     (PW7103). A run names each test, and `--only` picks by name;
+   - a test is written at the top level of its file, and declares nothing
+     (PW7104). A `fn` with a name, in a body, is a declaration of the whole
+     module: one in a test would be in the build;
+   - an `expect` says one thing, on a line of its own (PW7105). `expect a == b,
+     "why"` and `expect a == b, a == c` are refused, since what followed the
+     comma was dropped and the test passed. So are the ways other languages
+     write one, `expect a = b`, `expect(a, b)`, `expect(a).toBe(b)` and
+     `expect { a }`, each with the comparison to write;
+   - a test answers nothing (PW7106). A `Bool` it works out and drops is most
+     likely an `expect` somebody forgot, so it is refused. `let _ =` says that
+     it is meant. A `return` or a `?` would leave the test with what is after it
+     untried, so it has neither.
 
 5. **`pw test <app path>` runs them.** It checks the program first, whole: a
    test of a program that is refused would be of some other program. Then it
@@ -59,11 +72,11 @@ pages is decided here, and built later.
 
    | Told as | What happened |
    |---|---|
-   | `ok` | it ran to its end, reached an `expect`, and missed none |
+   | `ok` | it ran to its end, reached an `expect`, and missed none. An `expect` it did not reach is told beside it, by its line: this run says nothing of that one |
    | `FAILED` | an `expect` did not hold. Each that did not is told, not the first alone |
    | `STOPPED` | the program stopped: a division by zero, calls nested too deep, or no end within what an app's host lets one call do. What it had missed before is told too |
    | `NOTHING` | it ran to its end and reached no `expect`: a loop over nothing, a branch not taken |
-   | `NOT RUN` | it could not be compiled, or it reaches what a test is not given yet |
+   | `NOT RUN` | it could not be compiled, or it reaches what a test is not given yet (decision 12) |
 
 7. **A run that checked nothing is no success.**
 
@@ -89,16 +102,31 @@ pages is decided here, and built later.
    end of `pw-test` that is not 0, 1 or 2 is a run that did not finish, and is
    never a pass.
 
-10. **A test is in no build.** `pw build` makes nothing for one: no component,
-    contract, interface or page names it, and no option puts one in. A test's
-    component also asks for a capability, `test.report`, that only `pw-test`
-    grants. If one did reach a server, the server would not admit it.
+10. **A test is in no build.** It is checked with its program. Then, in the one
+    place where a program that checks becomes one that is built
+    (`program::with_preparation`), every test is left out, with whatever is
+    written in it: a handler, a signal, markup. So nothing that makes a page, a
+    component or a contract is given a test to pass by, and no option puts one
+    in. The `pw emit-..` commands that read one file by itself read it by
+    `lower::lower_for_a_build`, which leaves the same out. A test's component
+    also asks for a capability, `test.report`, that only `pw-test` grants, so
+    the server's list of what it grants does not admit one.
 
 11. **`expect` is a call to the host.** Each one hands the host both sides, and
     the host compares them, for `==` and `!=`, and writes them as the program
     does: `Card { title: "hi", shape: Box(2, 3) }`. An ordering is the program's
     own answer, since the host has no order for a type. So a component that
-    stops half way has still said what it found before.
+    stops half way has still said what it found before. What cannot be handed
+    to a host cannot be compared by one (Limits).
+
+12. **A test that performs an effect is not run.** The platform's functions are
+    declared with a body that stands for the host's, and compiled into a test
+    that body answered: `clock.now()` was 0, and a line of the log went nowhere.
+    So `pw test` asks what the checker inferred the test to perform. If that is
+    anything, the test is `NOT RUN`, and says which effect and by what. A query
+    and a predicate are not run either, called, read by `query` or reached
+    through a function: the host asks things before it runs one, and a test's
+    host would not have.
 
 ## What a run prints
 
@@ -213,8 +241,10 @@ beside the tests, which is why the runner takes a directory and not a file.
 
 ## Limits
 
-- **Pure functions only.** No table, reader, query, command, clock or page.
-  Each is `NOT RUN`, by name.
+- **Pure functions only.** No table, reader, query, predicate, clock or log:
+  each is `NOT RUN`, by name. A command, a view or a page named in a test is
+  refused by `pw check`, as it is in any function that is not a page's, and
+  then no test of the program runs.
 - **A function the browser runs is tested as the server would run it.** The two
   backends share one lowering, and the project holds them to the same answers
   (`pw-conformance/tests/javascript.rs`). An author's test does not run the
@@ -228,12 +258,25 @@ beside the tests, which is why the runner takes a directory and not a file.
   `Err(..)` on its left, and the run says to write that side on the right.
   `expect found(x) == None` runs.
 - **`==` compares more in an `expect` than in a function.** The host compares
-  two values of any type. The backend compares numbers, strings and the like
-  (ADR-0043), so `found(x) == None` in a function's own body does not compile
-  yet. An author who moves a comparison out of a test meets that.
+  records, cases, lists and options, which the backend does not (ADR-0043). So
+  `found(x) == None` in a function's own body does not compile yet, and an
+  author who moves a comparison out of a test meets that. The run names the
+  function and its line, in its own file.
+- **Some values cannot be compared at all yet**: a function; a `()`, alone or
+  held, as in `Ok(())`; a record of no fields; and a value of a declared type
+  that is given another, `Held<Int>`. An `expect` of one is `NOT RUN`, and says
+  which.
+- **An `expect` that was not reached does not fail a test** that reached
+  another. The `ok` line says it, and the count of passes does not. An arm of
+  two cases, `Box(1, _) | Dot => expect ..`, holds one `expect`, which either
+  case reaches.
+- **The checker reads a test with the program.** A handler written in one is
+  held to the rules of handlers, and a test can so refuse a program that would
+  build without it. Nothing it holds can make a program pass.
 - **A long value that differs in one place is shown whole.** Nothing points at
   the place.
-- Tests run one after another, in one process. No time is told.
+- Tests run one after another, in one process. No time is told. What a call may
+  use is one amount for the whole test, not for each `expect`.
 - The limits of a call are written twice, in the server and in `pw-test`. A test
   holds them equal.
 - `pw-test` must be a file beside `pw`. Where it is not, the run says how to
@@ -262,11 +305,13 @@ beside the tests, which is why the runner takes a directory and not a file.
 - `compiler/pw-core/tests/author_tests.rs`: each rule, and beside it a program
   it leaves alone.
 - `runtime/pw-test`'s own tests: when two values are the same, how each is
-  written, and that a test is given what the server gives a call.
+  written, that a test is given what the server gives a call, and that a node
+  with the server's grants does not admit a test's component.
 - `compiler/pw-cli/tests/author_tests.rs`, through the two binaries: every
-  outcome and every exit code, with what it prints; a build of the guestbook
-  with tests and without, byte for byte the same; and that a run leaves nothing
-  behind.
+  outcome and every exit code, with what it prints; a build of the guestbook,
+  and what each `pw emit-..` makes of it, byte for byte the same with tests and
+  without, the tests holding a handler, a signal, markup, a query, a loop and a
+  function value; and that a run leaves nothing behind.
 - `scripts/author_tests_mutations.py`: 41 mutants, among them "a failing test is
   reported as passing" and "no tests ran is a success".
 - `examples/tested`, an app with tests beside its code.

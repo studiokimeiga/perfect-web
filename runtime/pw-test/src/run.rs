@@ -1,7 +1,7 @@
 //! One test, run: its component, admitted and called as a component of the
 //! app is, and what it found.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -15,7 +15,9 @@ use crate::shown::{same, shown};
 /// is one the program was not held to what the test says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
-    Passed,
+    /// Every `expect` it reached held; the lines of those it did not reach,
+    /// which this run says nothing about.
+    Passed { unreached: Vec<usize> },
     /// At least one `expect` did not hold; each that did not.
     Failed(Vec<Missed>),
     /// The program stopped before the test's end, and what it had missed.
@@ -28,8 +30,10 @@ pub enum Outcome {
     /// It ran to its end and reached no `expect`: a loop over nothing, a
     /// branch not taken.
     CheckedNothing,
-    /// It could not be run: the backend refused it, or its host did.
+    /// It could not be run: the backend refused it, or its host did. The
+    /// line may be in another file, of a function it reaches.
     NotRun {
+        file: String,
         line: usize,
         why: String,
     },
@@ -72,6 +76,7 @@ struct Found {
 pub fn run(dir: &Path, test: &Test) -> Outcome {
     if let Some(refused) = &test.refused {
         return Outcome::NotRun {
+            file: refused.file.clone(),
             line: refused.line,
             why: refused.why.clone(),
         };
@@ -81,6 +86,7 @@ pub fn run(dir: &Path, test: &Test) -> Outcome {
         Ok(answer) => answer,
         Err(why) => {
             return Outcome::NotRun {
+                file: test.file.clone(),
                 line: test.line,
                 why,
             };
@@ -116,8 +122,23 @@ fn outcome(test: &Test, answer: Result<(), String>, found: &Found) -> Outcome {
         },
         Ok(()) if !missed.is_empty() => Outcome::Failed(missed),
         Ok(()) if found.reached.is_empty() => Outcome::CheckedNothing,
-        Ok(()) => Outcome::Passed,
+        Ok(()) => Outcome::Passed {
+            unreached: unreached(test, found),
+        },
     }
+}
+
+/// The line of each `expect` no run of the test came to. One that is compiled
+/// for each of a pattern's cases was reached if any of them was.
+fn unreached(test: &Test, found: &Found) -> Vec<usize> {
+    let reached: BTreeSet<usize> = found.reached.keys().map(|n| test.expects[*n].at).collect();
+    let left: BTreeSet<(usize, usize)> = test
+        .expects
+        .iter()
+        .filter(|e| !reached.contains(&e.at))
+        .map(|e| (e.at, e.line))
+        .collect();
+    left.into_iter().map(|(_, line)| line).collect()
 }
 
 /// **Call the test's component**, admitted on a node that grants a test what
@@ -192,8 +213,9 @@ fn expects(test: &Test, found: &Arc<Mutex<Found>>) -> BTreeMap<String, HostFn> {
         .collect()
 }
 
-/// **Does it hold?** `==` and `!=` are of two values of any type and are
-/// compared here; an ordering, and a `Bool`, are the program's own answer.
+/// **Does it hold?** `==` and `!=` are of two values of any type a component
+/// can hand its host, and are compared here; an ordering, and a `Bool`, are
+/// the program's own answer.
 fn holds(e: &Expectation, given: &[Val]) -> Result<bool, String> {
     match (e.compares.as_deref(), given) {
         (Some("=="), [came, wanted]) => Ok(same(came, wanted)),
@@ -208,6 +230,71 @@ fn holds(e: &Expectation, given: &[Val]) -> Result<bool, String> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use pw_host::Refusal;
+
+    /// **An app's server admits no test** (ADR-0465, decision 10): what a test
+    /// reports by is a capability of its own, and the server's list of what it
+    /// grants, read here from its source, has it nowhere.
+    #[test]
+    fn a_server_does_not_admit_a_tests_component() {
+        let files = [(
+            "sums.pw".to_string(),
+            "module sums\n\ntest \"one\" {\n    expect 1 == 1\n}\n".to_string(),
+        )];
+        let suite = pw_core::testing::compile(&files).expect("it compiles");
+        let dir = std::env::temp_dir().join(format!("pw-test-admission-{}", std::process::id()));
+        suite.write(&dir).expect("it is written");
+        let bytes = std::fs::read(dir.join(&suite.tests[0].component)).expect("a component");
+        let _ = std::fs::remove_dir_all(&dir);
+        let imports = Prepared::compile(&bytes).expect("a component").imports();
+        let contract = serde_json::to_string(&[&suite.tests[0].contract]).expect("a contract");
+        let contract = ComponentContract::from_json(&contract).expect("a contract");
+
+        let server = "spikes/own-renderer/server/src/";
+        let mut grants = strings(
+            &format!("{server}main.rs"),
+            &["\nfn topology_for(", "grants: ["],
+        );
+        grants.extend(strings(
+            &format!("{server}feed.rs"),
+            &["const GRANTS: ", " = &["],
+        ));
+        assert!(grants.iter().any(|g| g == "session.read"), "{grants:?}");
+        let node = serde_json::json!({
+            "nodes": [{ "name": "dev-origin", "world": "origin", "grants": grants }]
+        });
+        let topology = Topology::from_json(&node.to_string()).expect("a topology");
+        assert_eq!(
+            pw_host::admit(&contract[0], &topology, "dev-origin", &imports).refusals(),
+            [Refusal::Ungranted {
+                node: "dev-origin".to_string(),
+                capability: CAPABILITY.to_string(),
+            }]
+        );
+    }
+
+    /// Each string of the list that follows `openings`, one after the other,
+    /// in a source, its comments aside.
+    fn strings(file: &str, openings: &[&str]) -> Vec<String> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let source = std::fs::read_to_string(root.join(file)).expect("a source");
+        let code: Vec<&str> = source
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect();
+        let code = code.join("\n");
+        let list = openings.iter().fold(code.as_str(), |rest, opening| {
+            rest.split_once(opening).expect("it is there").1
+        });
+        let list = list.split(']').next().expect("its end");
+        list.split('"')
+            .skip(1)
+            .step_by(2)
+            .map(str::to_string)
+            .collect()
+    }
+
     /// What follows `opening` in a file of the repository, to the end of that
     /// block, with no white space.
     fn block(file: &str, opening: &str) -> String {

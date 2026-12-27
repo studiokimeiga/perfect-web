@@ -1308,7 +1308,7 @@ pub fn enclosing_callbacks<'c>(
 }
 
 /// A callee's dotted path as written.
-fn path_of(body: &Body, id: ExprId) -> String {
+pub(crate) fn path_of(body: &Body, id: ExprId) -> String {
     match body.expr(id) {
         Expr::Name(n) => n.clone(),
         Expr::Field { base, name } => {

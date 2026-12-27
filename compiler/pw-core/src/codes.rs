@@ -1126,6 +1126,18 @@ codes! {
     // A run names each test, and `--only` picks by name (ADR-0465).
     TEST_NAMED = "PW7103" / test_named / 1, Testing,
         "a `test` is named by a plain sentence, one no other test of its module has";
+    // What a test's braces declared was its module's, and would ship
+    // (ADR-0465).
+    TEST_DECLARES = "PW7104" / test_declares_nothing / 1, Testing,
+        "a `test` is written inside no other declaration, and declares nothing";
+    // What followed an `expect` on its line was dropped, and the test passed
+    // (ADR-0465).
+    EXPECT_SAYS_ONE = "PW7105" / expect_says_one / 1, Testing,
+        "an `expect` says one thing, which holds or does not, on a line of its own";
+    // A `Bool` a test drops is one it was meant to hold the program to
+    // (ADR-0465).
+    TEST_ANSWERS_NOTHING = "PW7106" / test_answers_nothing / 1, Testing,
+        "a `test` answers nothing: it drops no `Bool` it works out, and has no `return` and no `?`";
 }
 
 /// Codes that were registered, are no longer emitted, and whose numbers must
