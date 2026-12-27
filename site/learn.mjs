@@ -114,16 +114,20 @@ export const hashOf = (css) => `sha256-${createHash("sha256").update(css).digest
 export const PAGE_POLICY = `default-src 'none'; style-src '${hashOf(PAGE_CSS)}'`;
 
 /** A program's page, drawn: what a server first sends, in a frame that runs
- * nothing, loads nothing and takes no press; and what it was given. */
+ * nothing, loads nothing and takes no press; and what it was given. A screen
+ * reader reads it, which `inert` would keep it from: the Tab key passes it by
+ * (`tabindex`), and the stylesheet lets no press through. */
 export function pageFrame(page, height, label, given) {
   const doc = `<!doctype html><html lang="en"><meta http-equiv="Content-Security-Policy" content="${PAGE_POLICY}"><style>${PAGE_CSS}</style>${page.html}`;
-  return `<figure class="page"><iframe title="${escapeHtml(label)}" srcdoc="${escapeHtml(doc)}" height="${height}" sandbox inert></iframe><figcaption>${inline(captionOf(given, page))}</figcaption></figure>`;
+  return `<figure class="page"><iframe title="${escapeHtml(label)}" srcdoc="${escapeHtml(doc)}" height="${height}" sandbox tabindex="-1"></iframe><figcaption>${inline(captionOf(given, page))}</figcaption></figure>`;
 }
 
-/** A finding, as the note beside its line. */
-export function noteOf(f) {
+/** A finding, as the note beside its line: `line`, counted from 0, where it
+ * stands beside one, is said to a reader who does not see which. */
+export function noteOf(f, line) {
+  const at = line === undefined ? "" : `<span class="unseen">Line ${line + 1}: </span>`;
   const help = f.help.length ? `<p class="fix">${inline(`To fix it, ${f.help[0]}.`)}</p>` : "";
-  return `<p class="says">${inline(f.message)}</p>${help}<p class="code"><a href="/e/${f.code}">${f.code}</a></p>`;
+  return `<p class="says">${at}${inline(f.message)}</p>${help}<p class="code"><a href="/e/${f.code}">${f.code}</a></p>`;
 }
 
 /** **A program, open to change** (`client/editor.mjs`): the sheet it is on,
@@ -132,7 +136,7 @@ export function programFigure({ id, program, lines, marks, note, state, given, h
   const [verdict, says] = state.ok ? ["good", "Compiles"] : ["bad", "Does not compile"];
   return `<div class="program"${attributes} id="${id}" data-program="${escapeHtml(label)}"${holds ? ` data-holds="${escapeHtml(holds)}"` : ""}${given ? ` data-given="${escapeHtml(JSON.stringify(given))}"` : ""}>
 <div class="sheet">
-<div class="bar"><span class="file">Notes.pw</span>${legend}<button type="button" class="quiet" data-back hidden>Put it back</button><span class="state ${verdict}" data-state role="status">${says}</span></div>
+<div class="bar"><span class="file">Notes.pw</span>${legend}<button type="button" class="quiet" data-back hidden>Put it back</button><span class="state ${verdict}" data-state>${says}</span></div>
 <div class="scroll"><div class="stack"><pre tabindex="0"><code data-code>${paint(program, { lines, marks })}</code></pre></div></div>
 </div>
 <div class="margin">
@@ -202,6 +206,27 @@ function drawnLesson(lesson, check) {
   return { ...added, page: said.page };
 }
 
+/** Numbers in order, those that follow one another as one run: its first and
+ * its last. */
+function runsOf(numbers) {
+  const runs = [];
+  for (const n of numbers) {
+    const last = runs.at(-1);
+    if (last?.[1] === n - 1) last[1] = n;
+    else runs.push([n, n]);
+  }
+  return runs;
+}
+
+const LIST = new Intl.ListFormat("en-GB", { type: "conjunction" });
+
+/** Lines by their numbers, as a reader who does not see them marked is told:
+ * "lines 3, 7 and 13 to 15". `lines` counts from 0. */
+export function linesSaid(lines) {
+  const runs = runsOf(lines.map((l) => l + 1).sort((a, b) => a - b));
+  return `${lines.length === 1 ? "line" : "lines"} ${LIST.format(runs.map(([a, b]) => (a === b ? `${a}` : `${a} to ${b}`)))}`;
+}
+
 function lessonProgram(lesson, i, { lessons, check }) {
   const { given, height, page } = drawnLesson(lesson, check);
   const lines = newLines(lesson.program, lessons.slice(0, i).map((l) => l.program));
@@ -212,7 +237,7 @@ function lessonProgram(lesson, i, { lessons, check }) {
     lines,
     state: { ok: true },
     note: { kind: "note", html: `<p data-live hidden>Change anything. The compiler runs in this page and answers here.</p>` },
-    legend: lines.size ? `<span class="legend">New in this step</span>` : "",
+    legend: lines.size ? `<span class="legend">New in this step<span class="unseen"> on ${linesSaid([...lines.keys()])}</span></span>` : "",
     given,
     page: pageFrame(page, height, `The page this program makes: ${lesson.title}`, given),
   });

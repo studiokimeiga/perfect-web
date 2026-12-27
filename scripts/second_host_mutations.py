@@ -367,7 +367,7 @@ MUTANTS = [
         "hosts",
         SERVER,
         '        let admitted = if fresh {\n            Ok(principals.bound_reader(&session))\n        } else {\n            principals.admit(&session)\n        };\n',
-        '        let admitted = Ok::<_, String>(principals.bound_reader(&session));\n',
+        '        let admitted = Ok::<_, identity::AuthorityError>(principals.bound_reader(&session));\n',
     ),
     (
         "a request reads its session twice",
