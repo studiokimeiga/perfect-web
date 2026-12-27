@@ -424,6 +424,22 @@ const sped = (page) =>
     performance.now = () => now() * 60;
   });
 
+/** Over a minute goes by in the page's own time, its timers aside, in the second
+ * after it is first about to be left, and never two, however slow this machine
+ * is: where a page is `sped`, two seconds in which nothing moves are those two
+ * minutes. In the page, as Chromium has a test wait for a load. */
+const minutePassesOnceLeft = (page) =>
+  page.evaluate(() => {
+    const now = performance.now.bind(performance);
+    let by = 0;
+    performance.now = () => now() + by;
+    const passes = (ms) => () => (by += ms);
+    addEventListener("beforeunload", () => {
+      setTimeout(passes(45_000), 300);
+      setTimeout(passes(20_000), 1000);
+    }, { once: true });
+  });
+
 /** `/export` once the browser may have it, and how often it asked. */
 function slowly(front, answer) {
   const { until, open } = gate();
@@ -560,8 +576,8 @@ for (const [what, answer] of [
       await until();
       return committed(route);
     });
-    await sped(page);
     await page.evaluate(link);
+    await minutePassesOnceLeft(page);
     // The page waits for the order, and then asks what the link is.
     await page.evaluate(() => {
       window.__press();
@@ -570,7 +586,7 @@ for (const [what, answer] of [
     await expect.poll(() => sent.times).toBe(1);
     await page.waitForTimeout(500);
     commit();
-    await page.waitForTimeout(700);
+    await page.waitForTimeout(1200);
     expect(sent.times, "no second order").toBe(1);
     slow.open();
     open();
