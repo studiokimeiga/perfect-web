@@ -1,4 +1,5 @@
 module FeedTables
+import PostImage
 import People
 import Posts
 import Likes
@@ -6,7 +7,7 @@ import Follows
 import Messages
 import Marks
 source FeedTables
-    holds        People, Posts, Likes, Follows, Messages, Marks
+    holds        PostImage, People, Posts, Likes, Follows, Messages, Marks
     transactions serializable
     reads        strong
     changes      none

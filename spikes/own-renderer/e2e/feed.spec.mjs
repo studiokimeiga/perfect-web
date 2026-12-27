@@ -182,7 +182,7 @@ test("the home page shows the timeline, and a thread its replies", async ({ page
   await home(page);
   await expect(post(page, "Hello, feed.")).toHaveCount(1);
   // As deep as they go (ADR-0203): a reply, and the reply to it.
-  await page.goto("/post/p1");
+  await page.goto("/post/p-9");
   const thread = page.locator("main");
   await expect(thread).toContainText("Hello, feed.");
   await expect(thread).toContainText("Hello, Ada.");
@@ -276,9 +276,9 @@ test("a condition is computed: a draft too long, and a thread with no reply", as
   await draft.fill("x".repeat(280));
   await expect(page.locator("#over")).toHaveCount(0);
   expect(await unreloaded(page)).toBe(true);
-  await page.goto("/post/p3");
+  await page.goto("/post/p-7");
   await expect(page.locator("#quiet")).toHaveText("No replies yet.");
-  await page.goto("/post/p1");
+  await page.goto("/post/p-9");
   await expect(page.locator("#counts")).toContainText("1 reply");
   await expect(page.locator("#quiet")).toHaveCount(0);
 });
@@ -289,13 +289,13 @@ test("a thread's counts are computed by the host, and a like's reaches it", asyn
   // With scripts off: the host computed them into the page.
   const off = await browser.newContext({ javaScriptEnabled: false });
   const still = await off.newPage();
-  await still.goto("/post/p3");
+  await still.goto("/post/p-7");
   await expect(still.locator("#counts")).toHaveText("0 replies · 1 like");
   await off.close();
   const [a, b] = [await browser.newContext(), await browser.newContext()];
   const [liker, reader] = [await a.newPage(), await b.newPage()];
   await home(liker);
-  await reader.goto("/post/p1");
+  await reader.goto("/post/p-9");
   await reader.waitForFunction(() => document.documentElement.dataset.pwReady === "1");
   await reader.evaluate(() => {
     window.__unreloaded = true;

@@ -5,6 +5,7 @@ import String
 import capability.{ User, UserId, id_of, text_of }
 import context
 import context.{ account_of, current_user }
+import PostImage
 import People
 import Posts
 import Likes
@@ -32,6 +33,22 @@ fn post_numbered(id: String) -> Option<Posts.Post> !{ database.read<Posts> } {
     match number(id) {
         Some(n) => Posts.by_id(n),
         None => None,
+    }
+}
+
+// **Whether a post is there to see**: it is, and so is every post it answers.
+fn stands(row: Posts.Post) -> Bool !{ database.read<Posts> } {
+    row.first | stands_in(Posts.by_root(row.root), row)
+}
+
+fn stands_in(rows: List<Posts.Post>, row: Posts.Post) -> Bool !{} {
+    if row.first {
+        true
+    } else {
+        match List.find(rows, r => r.id == row.answers) {
+            Some(above) => stands_in(rows, above),
+            None => false,
+        }
     }
 }
 
@@ -70,13 +87,14 @@ fn known(id: UserId) -> Bool !{ database.read<People>, database.read<Posts>, dat
     }
 }
 
-fn written(text: String, answered: Option<Posts.Post>) -> Posts.Post !{ session.read, database.allocate<Posts>, database.write<Posts>, database.write<People> } {
+// A post, and with it the image it keeps, in words too.
+fn written(text: String, answered: Option<Posts.Post>, image: Option<PostImage.Ref>, alt: String) -> Posts.Post !{ session.read, database.allocate<Posts>, database.write<Posts>, database.write<People> } {
     introduced()
     let id = next()
     let me = id_of(current_user())
     let row = match answered {
-        Some(to) => Posts.Post { author: me, id: id, text: text, first: false, opener: no_one(), root: to.root, answers: to.id, answered: if to.author == me { no_one() } else { to.author } },
-        None => Posts.Post { author: me, id: id, text: text, first: true, opener: me, root: id, answers: 0, answered: no_one() },
+        Some(to) => Posts.Post { author: me, id: id, text: text, first: false, opener: no_one(), root: to.root, answers: to.id, answered: if to.author == me { no_one() } else { to.author }, image: image, alt: alt },
+        None => Posts.Post { author: me, id: id, text: text, first: true, opener: me, root: id, answers: 0, answered: no_one(), image: image, alt: alt },
     }
     let _ = Posts.put(current_user(), row)
     row
@@ -110,11 +128,35 @@ fn read_to(reader: User<UserId>, with: UserId) -> Int !{ database.read<Marks> } 
     match Marks.get(reader, with) { Some(mark) => mark.at, None => 0 }
 }
 
-// What others did that a reader has yet to read of: likes, replies and follows.
+// **What others did that names a reader**: a like of a post of theirs, a reply to
+// one, a follow; and whether what it tells of is still there to see.
+type Kind = | Liked | Replied | Followed
+type Notice = Notice { at: Int, actor: UserId, kind: Kind, post: Option<Int>, stands: Bool }
+
+// The newest first. One is gone with the post it is of, with the post that answers,
+// and with the thread it is in.
+fn notices(me: UserId, limit: Int) -> List<Notice> !{ database.read<Posts>, database.read<Likes>, database.read<Follows> } {
+    let likes = Likes.last_by_told(me, limit)
+    let replies = Posts.last_by_answered(me, limit)
+    let follows = Follows.last_by_followee(me, limit)
+    let liked = Posts.by_id_many(List.map(likes, l => l.post))
+    let above = Posts.by_id_many(List.concat(List.concat(List.map(replies, r => r.answers), List.map(replies, r => r.root)), List.map(liked, p => p.root)))
+    let of_likes = List.map(likes, l => Notice { at: l.at, actor: l.liker, kind: Liked, post: Some(l.post), stands: List.any(liked, p => p.id == l.post & there(above, p.root)) })
+    let of_replies = List.map(replies, r => Notice { at: r.id, actor: r.author, kind: Replied, post: Some(r.id), stands: there(above, r.answers) & there(above, r.root) })
+    let of_follows = List.map(follows, w => Notice { at: w.at, actor: w.follower, kind: Followed, post: None, stands: true })
+    List.sort_by(List.concat(of_likes, List.concat(of_replies, of_follows)), (a, b) => b.at - a.at)
+}
+
+fn there(posts: List<Posts.Post>, id: Int) -> Bool !{} {
+    List.any(posts, p => p.id == id)
+}
+
+// What a reader has yet to read of, less what is gone among the newest hundred.
 fn untold(reader: User<UserId>) -> Int !{ database.read<Marks>, database.read<Likes>, database.read<Posts>, database.read<Follows> } {
     let to = read_to(reader, no_one())
     let me = id_of(reader)
-    Likes.count_after_by_told(me, to) + Posts.count_after_by_answered(me, to) + Follows.count_after_by_followee(me, to)
+    let all = Likes.count_after_by_told(me, to) + Posts.count_after_by_answered(me, to) + Follows.count_after_by_followee(me, to)
+    if all == 0 { 0 } else { all - List.length(List.filter(notices(me, 100), n => n.at > to & !n.stands)) }
 }
 
 // A reader's messages from `with` that they have yet to read.

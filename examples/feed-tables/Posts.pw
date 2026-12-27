@@ -3,6 +3,7 @@
 // none, and no one of a reply, so a reader's timeline takes no reply up.
 module Posts
 import capability.{ UserId }
+import PostImage
 
 type Post = Post {
     author: UserId,
@@ -13,6 +14,8 @@ type Post = Post {
     root: Int,
     answers: Int,
     answered: UserId,
+    image: Option<PostImage.Ref>,
+    alt: String,
 }
 
 public table Posts
@@ -21,6 +24,7 @@ public table Posts
     order    id
     owned    by author
     sequence shared
+    asset    image from PostImage
     unique   by_id on id
     index    by_first on first
     index    by_author on author
