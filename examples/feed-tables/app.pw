@@ -237,7 +237,7 @@ user query Timeline(reader: capability.User<UserId>, limit: Int) -> List<Item>
     on_key_change  cancel
     timeout        2.seconds
 {
-    items(List.reverse(Posts.last_by_first(true, limit)), capability.id_of(reader))
+    items(Posts.last_by_first(true, limit), capability.id_of(reader))
 }
 
 // **The timeline of those you follow** (ADR-0257): their posts and your

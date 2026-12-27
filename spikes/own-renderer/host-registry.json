@@ -20,6 +20,10 @@
       "dist": "dist-feed",
       "prerequisite": "feed.sh"
     },
+    "feed-tables": {
+      "dist": "dist-feed-tables",
+      "prerequisite": "feed-tables.sh"
+    },
     "kiokun": {
       "dist": "dist-kiokun",
       "prerequisite": "kiokun-site.sh"

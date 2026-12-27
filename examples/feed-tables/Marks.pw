@@ -6,6 +6,6 @@ import capability.{ UserId }
 type Mark = Mark { reader: UserId, with: UserId, at: Int }
 
 table Marks
-    row     Mark
-    key     reader, with
-    owned   by reader
+    row   Mark
+    key   reader, with
+    owned by reader

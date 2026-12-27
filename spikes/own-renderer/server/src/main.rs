@@ -20614,6 +20614,7 @@ public query Store(",
     // ADR-0454: an operator's commands, asked for at the host's socket.
     mod operators;
     // ADR-0456: what a deployment's tables hold before anyone has written.
+    mod feed_tables;
     mod first_rows;
     // ADR-0455: what a test makes one operation meet.
     mod operation_faults;

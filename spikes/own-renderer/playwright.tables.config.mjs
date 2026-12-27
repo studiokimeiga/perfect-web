@@ -11,28 +11,32 @@
 //     stop one host while a test runs.
 // PW_E2E_TABLES_APP=owned selects the same owned-row spec used in memory,
 // with its own build and ports; the default guestbook selection is unchanged.
+// PW_E2E_TABLES_APP=feed runs the feed's five specs as the main suite does, on its
+// roles' own ports, each host with a schema of its own (ADR-0456), or in memory where
+// no database is named.
 // Needs the selected app's build, the development server
 // (`cargo build -p pw-dev-server`) and PW_TABLES_DATABASE_URL, a throwaway
 // database; `just e14-durable-tables` runs it.
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
-import { ENGINES, GUESTBOOK_PORTS, OWNED_PORTS, buildProblem } from "./host-metadata.mjs";
+import { ENGINES, GUESTBOOK_PORTS, OWNED_PORTS, buildProblem, portsForRole } from "./host-metadata.mjs";
 import { ownedCommand } from "./host-plan.mjs";
-import { schemaOf } from "./e2e-tables/schemas.mjs";
+import { FEED_ROLES, schemaOf } from "./e2e-tables/schemas.mjs";
 
 const ROOT = fileURLToPath(new URL(".", import.meta.url));
 const DATABASE = process.env.PW_TABLES_DATABASE_URL ?? "";
 const APP = process.env.PW_E2E_TABLES_APP ?? "guestbook";
-if (!["guestbook", "owned"].includes(APP)) throw new Error(`unknown tables app: ${APP}`);
+if (!["guestbook", "owned", "feed"].includes(APP)) throw new Error(`unknown tables app: ${APP}`);
+const DIST = APP === "feed" ? "feed-tables" : APP;
 const PORTS = APP === "owned" ? OWNED_PORTS : GUESTBOOK_PORTS;
-if (!DATABASE) {
+if (!DATABASE && APP !== "feed") {
   throw new Error("PW_TABLES_DATABASE_URL is not set: tables on PostgreSQL need a throwaway database");
 }
 // The guestbook's build, held as the main suite holds it (ADR-0161,
 // ADR-0166): built, with the runtime the repository has, from the sources it
 // records. A stale build is refused here rather than served.
-const problem = buildProblem(APP, ROOT);
+const problem = buildProblem(DIST, ROOT);
 if (problem) throw new Error(problem);
 
 // **This run's schemas**, one per engine: named once, in the process that
@@ -42,12 +46,27 @@ if (problem) throw new Error(problem);
 process.env.PW_E2E_TABLES_RUN ??= `${Date.now()}`;
 
 const target = resolve(ROOT, "../../", process.env.CARGO_TARGET_DIR ?? "target", "debug");
-const webServer = ENGINES.map((engine) => ({
-  command: ownedCommand([resolve(target, "pw-dev-server"), `dist-${APP}`]),
+const FIRST_ROWS = resolve(ROOT, "../../examples/feed-tables/first-rows.json");
+// Each host: whose ports and schema it has, and what is its role's alone.
+const HOSTS = APP === "feed"
+  ? FEED_ROLES.flatMap((role) => ENGINES.map((engine) => ({
+    engine,
+    port: portsForRole(role)[engine],
+    schema: schemaOf(engine, role),
+    env: {
+      PW_TABLES_FIRST_ROWS: FIRST_ROWS,
+      PW_IDENTITY: ["feed", "uploads"].includes(role) ? undefined : "dev-accounts",
+      PW_BLOB_DIR: `dist-feed-tables/blobs-${portsForRole(role)[engine]}`,
+    },
+  })))
+  : ENGINES.map((engine) => ({ engine, port: PORTS[engine], schema: schemaOf(engine), env: {} }));
+const webServer = HOSTS.map(({ port, schema, env }) => ({
+  command: ownedCommand([resolve(target, "pw-dev-server"), `dist-${DIST}`]),
   env: {
-    PORT: String(PORTS[engine]),
+    PORT: String(port),
     PW_TABLES_DATABASE_URL: DATABASE,
-    PW_TABLES_SCHEMA: schemaOf(engine),
+    PW_TABLES_SCHEMA: DATABASE ? schema : undefined,
+    PW_TABLES_FIRST_ROWS: undefined,
     PW_IDENTITY: "dev-accounts",
     PW_FEED_DATABASE_URL: "",
     PW_STORE_DATABASE_URL: "",
@@ -56,15 +75,17 @@ const webServer = ENGINES.map((engine) => ({
     PW_BLOB_DIR: undefined,
     PW_PAYMENTS: undefined,
     PW_PAYMENTS_PORT: undefined,
+    ...env,
   },
-  port: PORTS[engine],
+  port,
   reuseExistingServer: false,
   timeout: 60_000,
 }));
 
 export default defineConfig({
   testDir: ".",
-  testMatch: APP === "owned" ? ["e2e/owned-rows.spec.mjs"] : ["e2e/guestbook.spec.mjs", "e2e-tables/*.spec.mjs"],
+  testMatch: APP === "feed" ? FEED_ROLES.map((role) => `e2e/${role}.spec.mjs`)
+    : APP === "owned" ? ["e2e/owned-rows.spec.mjs"] : ["e2e/guestbook.spec.mjs", "e2e-tables/*.spec.mjs"],
   forbidOnly: true,
   fullyParallel: false,
   workers: ENGINES.length,
