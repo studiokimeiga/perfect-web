@@ -47,7 +47,7 @@ its reader does something in it.** That a load began says neither.
      owed waits a minute for that and is then loaded.
    - **Its own load is never ended by the page that waits for it.** That it was asked
      for is known as the runtime asks, and not by `beforeunload` alone, which Safari on
-     an iPhone does not send (MDN's compatibility data, 2026-12-27). Until a review
+     an iPhone does not send (MDN's compatibility data, 2026-12-26). Until a review
      found it, such a page was asked for again each second, and never came where it
      took longer.
    - Where the runtime read its answer and it is a page, it is waited for however long
@@ -78,9 +78,10 @@ its reader does something in it.** That a load began says neither.
     the press never ended.
 11. **The interactive route's activation is bounded at 76 KiB** (ADR-0188's gate item
     7b, as ADR-0439 amended it). The development host sends the runtime as it is
-    written, its comments in it: 75,592 bytes with Brotli, of which this decision is
-    2,046. Minified and without its reports it went from 28,883 to 29,502 (`esbuild`,
-    2026-12-26).
+    written, its comments in it: 75,627 bytes with Brotli, of which this decision is
+    2,081. Minified and without its reports it went from 28,883 to 29,502 (`esbuild`,
+    2026-12-27). A page that talks to no server (ADR-0413) is owed nothing, and does
+    not hear its own leaving: its runtime has none of this but a mark.
 
 ## Not chosen
 
