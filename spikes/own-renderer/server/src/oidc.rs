@@ -300,14 +300,6 @@ impl Written {
 }
 
 impl Key {
-    /// Whether a token of `alg` may be signed by one of its kind.
-    fn is_for(&self, alg: &str) -> bool {
-        matches!(
-            (self, alg),
-            (Key::Rsa { .. }, "RS256") | (Key::P256(_), "ES256")
-        )
-    }
-
     /// Whether this key signed `signed`, by the algorithm its token names:
     /// the key's own kind decides, never the token alone.
     fn signed(&self, alg: &str, signed: &[u8], by: &[u8]) -> bool {
@@ -467,8 +459,11 @@ struct Refused {
 // The provider
 // ---------------------------------------------------------------------------
 
-/// A provider's keys, each by the name it is given.
-type Keys = Vec<(Option<String>, Key)>;
+/// A provider's keys, each by the name it is given, and where they were read.
+struct Keys {
+    at: String,
+    each: Vec<(Option<String>, Key)>,
+}
 
 /// What a token says by a key that is none of its provider's.
 const UNKNOWN: Why = Why::Is("a token names a key its provider does not publish");
@@ -598,15 +593,22 @@ impl Oidc {
     /// whether one did. It is among those kept; or among those read again,
     /// where it is not there or did not sign it: a provider changes its keys,
     /// and may give the new one the old one's name, or none. None is believed
-    /// past the time the provider gave it.
+    /// past the time the provider gave it, or once it says that its keys are
+    /// at another address.
     fn signed(&self, at: &Endpoints, head: &Head, by: impl Fn(&Key) -> bool) -> Result<(), Why> {
-        let is_signed = |keys: &Keys| match found(keys, head) {
-            Some(key) if by(key) => Ok(()),
-            Some(_) => Err(Why::Is("a token was not signed by its provider's key")),
-            None => Err(UNKNOWN),
+        let is_signed = |keys: &Keys| {
+            let mut named = named(&keys.each, head).peekable();
+            if named.peek().is_none() {
+                Err(UNKNOWN)
+            } else if named.any(&by) {
+                Ok(())
+            } else {
+                Err(Why::Is("a token was not signed by its provider's key"))
+            }
         };
         let mut kept = self.keys.lock().expect("the provider's keys");
-        if let Some(read) = kept.read.as_ref().filter(|read| read.is_kept()) {
+        let is_its = |read: &&Read<Keys>| read.is_kept() && read.what.at == at.keys;
+        if let Some(read) = kept.read.as_ref().filter(is_its) {
             let signed = is_signed(&read.what);
             if signed.is_ok() || read.is_new() {
                 return signed;
@@ -772,25 +774,25 @@ fn published(at: &Endpoints) -> Result<Read<Keys>, Why> {
     const WHAT: &str = "the provider's keys";
     let answer = got(&at.client, &at.keys, WHAT)?;
     let published: Published = read_as(answer.body(), WHAT)?;
-    let keys = published
+    let each = published
         .keys
         .into_iter()
         .filter_map(|key| serde_json::from_value::<Written>(key).ok())
         .filter_map(|written| Some((written.kid.clone(), written.key()?)))
         .collect();
-    Ok(Read::new(keys, &answer))
+    let at = at.keys.clone();
+    Ok(Read::new(Keys { at, each }, &answer))
 }
 
-/// The key a token's head names among `keys`: of two of one name, the one of
-/// the kind it says (RFC 7517 §4.5). Where it names none, the only one.
-fn found<'a>(keys: &'a [(Option<String>, Key)], head: &Head) -> Option<&'a Key> {
+/// The keys a token's head names among `keys`: names should differ, and need
+/// not (RFC 7517 §4.5). Where it names none, the only one there is.
+fn named<'a>(keys: &'a [(Option<String>, Key)], head: &'a Head) -> impl Iterator<Item = &'a Key> {
     let is_named = |name: &Option<String>| match head.kid {
         Some(_) => *name == head.kid,
         None => keys.len() == 1,
     };
-    let mut named = keys.iter().filter(|(name, _)| is_named(name));
-    let of_its_kind = named.clone().find(|(_, key)| key.is_for(&head.alg));
-    of_its_kind.or(named.next()).map(|(_, key)| key)
+    let named = keys.iter().filter(move |(name, _)| is_named(name));
+    named.map(|(_, key)| key)
 }
 
 /// Why a code was not exchanged: an error the protocol names, or its status.
