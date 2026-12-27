@@ -54,7 +54,9 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version-file: .nvmrc
-          cache: ${{ github.event_name != 'workflow_dispatch' && 'pnpm' || '' }}
+          # Left out, it would cache for the manager `package.json` names, a
+          # release's build too.
+          package-manager-cache: false
       # The packer (esbuild), as the lock file names it.
       - run: pnpm install --frozen-lockfile --filter "./spikes/own-renderer"
       - name: Two releases

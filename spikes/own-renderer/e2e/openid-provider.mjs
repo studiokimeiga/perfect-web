@@ -53,12 +53,13 @@ export async function openIdProvider(issuer) {
     const signed = `${written(HEAD)}.${written(claims)}`;
     return `${signed}.${sign("RSA-SHA256", Buffer.from(signed), privateKey).toString("base64url")}`;
   };
+  const isClient = (form) =>
+    form.get("client_id") === OPENID_CLIENT.id && form.get("client_secret") === OPENID_CLIENT.secret;
   const exchange = (form) => {
     const request = issued.get(form.get("code"));
     issued.delete(form.get("code"));
     const proof = createHash("sha256").update(form.get("code_verifier") ?? "").digest("base64url");
-    const isClient = form.get("client_id") === OPENID_CLIENT.id && form.get("client_secret") === OPENID_CLIENT.secret;
-    if (!isClient) return [401, { error: "invalid_client" }];
+    if (!isClient(form)) return [401, { error: "invalid_client" }];
     if (proof !== request?.get("code_challenge")) return [400, { error: "invalid_grant" }];
     return [200, { token_type: "Bearer", access_token: "unused", id_token: token(request.get("nonce")) }];
   };
