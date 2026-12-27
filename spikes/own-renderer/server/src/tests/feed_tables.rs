@@ -163,6 +163,9 @@ fn a_mark_reads_what_came_before_it_and_no_more() {
         assert!(shown(s, "a", "/notifications").contains("2 unread"));
         did(s, "a", "mark_read", &[]);
         assert!(shown(s, "a", "/notifications").contains("0 unread"));
+        // A like pressed again is the like it was, and is not told of again.
+        did(s, "b", "like", &[json!(post)]);
+        assert!(shown(s, "a", "/notifications").contains("0 unread"));
         did(s, "b", "reply", &[json!(post), json!("Later")]);
         assert!(shown(s, "a", "/notifications").contains("1 unread"));
     });

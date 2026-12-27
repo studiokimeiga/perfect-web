@@ -3671,3 +3671,16 @@ that only the host's own user, and root, can come to. No port, no route, no pass
 - How far a store is from a place is a seeded row. The language gets no square root.
 - A search is the program's own, over a table it reads whole. It is refused somewhere
   above 2,400 rows, by the instructions one call is given.
+
+**2026-12-26 — the feed on tables of its own.**
+
+[ADR-0456](DECISIONS/ADR-0456-the-feed-on-tables-of-its-own.md): `examples/feed-tables`
+is the feed page for page over tables it declares, beside the hand-written one until that
+is removed.
+- One sequence orders everything, so one mark says what is unread. A person likes a post
+  once. Notifications are read from what they tell of.
+- A deployment's first rows are a file it names (`PW_TABLES_FIRST_ROWS`), put in once in
+  a database's life.
+- Deleting a post hides what answers it, which stays its writers' until G3.
+- A record literal is held to the type it names, by a path too; one that no type has is
+  PW0021.

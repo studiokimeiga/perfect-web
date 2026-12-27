@@ -1,5 +1,13 @@
 # Known limitations
 
+## The feed on its own tables, 2026-12-26 (ADR-0456)
+
+- **Replies under a deleted post stay in the database.** No page shows them, and none
+  can be answered or liked. Their writers cannot reach them to delete them either.
+- **A notification can outlive its place**: where only a post in the middle of a thread
+  was deleted, a reply further down is still told of, and its link says that there is
+  no such post.
+
 ## Searching a table, 2026-12-26 (ADR-0455)
 
 - **There is no index of text.** A program searches a table by reading it whole and

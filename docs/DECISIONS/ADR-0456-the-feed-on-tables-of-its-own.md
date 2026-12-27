@@ -38,10 +38,34 @@ PostgreSQL. A program's tables (ADR-0440) are meant to be all it needs.
   lowered. `pw check` held its fields to nothing and gave its value no type; only
   `pw build` refused it. The path is kept, and the record is checked.
 - `Note { .. }`, of a type nothing declares, passed wherever nothing read its
-  value. It is PW0021.
+  value. It is PW0021. The rule reads names that open with a capital: `cleanup { }`,
+  a clause whose block is empty, is parsed as a record too.
+
+## Images, and deleting
+
+10. **The command decides about an attached image, not the page.** `post` refuses
+    where the session attached one, since it wants its words (`Undescribed`);
+    `post_image` takes them.
+11. **A post is its author's to delete, and its row goes with the image it kept.**
+    What answers it is other people's and stays stored: no command may delete
+    another's row until deletes cross owners (G3). No page shows it. A reply is
+    shown, answered or liked only where every post above it still is.
+12. **A notification goes with what it tells of**: the post, the post that
+    answers, or the thread's first post.
+
+## Held by
+
+`just e14-feed-tables`: the host's tests on memory and on PostgreSQL, the feed's
+five browser specs on both, and planted faults. The specs are the feed's own. Only
+the addresses of its first posts differ (`e2e/feed-first.mjs`).
+
+The first server test of order found the home page listing its oldest post first,
+which 129 browser tests had passed over. `posts_are_listed_newest_first` holds it.
 
 ## Not yet
 
-- Images, and deleting a post with its replies, which waits for deletes across
-  owners (G3).
-- The feed's specs on it, its scale, and the removal of the hand-written layers.
+- Replies under a deleted post stay in the database, out of sight, until G3.
+- A notification of a reply whose middle ancestor alone was deleted is still
+  listed, and its link says that there is no such post.
+- The feed at scale, and the removal of the hand-written layers. More than 70 files
+  name the hand-written feed, so that is a change of its own.

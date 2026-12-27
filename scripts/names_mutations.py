@@ -79,12 +79,12 @@ MUTANTS = [
         """                let body = *body;
                 self.scoped(names, |w| w.expr(body));
             }
-            Expr::Record { fields, .. } => {""",
+            Expr::Record { name, fields } => {""",
         """                let body = *body;
                 self.bind(names);
                 self.expr(body);
             }
-            Expr::Record { fields, .. } => {""",
+            Expr::Record { name, fields } => {""",
     ),
     (
         "a record shorthand is not read",

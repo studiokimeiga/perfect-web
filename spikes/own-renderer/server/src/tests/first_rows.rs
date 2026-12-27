@@ -154,3 +154,19 @@ fn a_file_that_says_nothing_or_too_much_is_refused() {
     let missing = FirstRows::at(std::path::Path::new("/nowhere/first.json"));
     assert!(missing.is_err_and(|why| why.contains("/nowhere/first.json")));
 }
+
+/// **A program with no tables has no first rows**: a file that names some is a
+/// deployment's mistake, said at the start.
+#[test]
+fn a_program_with_no_tables_refuses_them() {
+    let page = "module plain\npublic page Plain {\n    route     \"/\"\n    placement origin\n    view { <title>Plain</title><main><p>Plain</p></main> }\n}\n";
+    let (_dir, out) = super::tables::built(&[], &[("plain.pw", page)]);
+    let said = layer(&out, None, Some(&read(TEA)));
+    assert!(said.is_err_and(|why| why.contains("declares no tables")));
+    let schema = super::tables_pg::database()
+        .map(|url| super::tables_pg::Schema::new(&url, "firstnone").database());
+    if schema.is_some() {
+        let said = layer(&out, schema.as_ref(), Some(&read(TEA)));
+        assert!(said.is_err_and(|why| why.contains("declares no tables")));
+    }
+}
