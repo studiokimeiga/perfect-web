@@ -52,13 +52,23 @@ DRAWN = "a drawn page loads nothing but its one style: no address a program name
 WORKED = "a program that is changed is drawn as it then is: its first values, and what its page works out of them"
 STOPPED = "a function that takes more than its server would allow draws no page, and the next one is drawn"
 CAPTION = "a drawn page's caption says what that page was given, and nothing it was not"
-NAMED = {STANDING, TABLES, EVERY, CHECKED, WIN, EDIT, REFUSED, PAINTED, ADDED, MUSEUM, DRAWN, WORKED, STOPPED, CAPTION}
+SAID = "a lesson's new lines are said by their numbers, those that follow one another together"
+READ = "a table is named and so is each of its rows, and a drawn page is there to be read"
+NAMED = {SAID, READ, STANDING, TABLES, EVERY, CHECKED, WIN, EDIT, REFUSED, PAINTED, ADDED, MUSEUM, DRAWN, WORKED, STOPPED, CAPTION}
 
 # (what is undone, file, anchor, replacement); each one's witness test is in
 # WITNESSES.
 MUTANTS = [
     ("a run the instrument refused is shown", BUILD, "  if (rec.problems.length) throw", "  if (false) throw"),
     ("a run on a changed tree is shown", BUILD, "  if (rec.dirty) throw", "  if (false) throw"),
+    ("a drawn page is kept from a screen reader", LEARN, 'sandbox tabindex="-1">', "sandbox inert>"),
+    (
+        "a row of the record has no head",
+        BUILD,
+        '`<tr><th scope="row">${escapeHtml(label)}</th>',
+        "`<tr><td>${escapeHtml(label)}</td>",
+    ),
+    ("lines that follow one another are said apart", LEARN, "if (last?.[1] === n - 1) last[1] = n;", "if (false) last[1] = n;"),
     (
         "a loss that names no stack is shown",
         BUILD,
@@ -191,6 +201,9 @@ MUTANTS = [
 WITNESSES = {
     "a run the instrument refused is shown": CHECKED,
     "a run on a changed tree is shown": CHECKED,
+    "a drawn page is kept from a screen reader": READ,
+    "a row of the record has no head": READ,
+    "lines that follow one another are said apart": SAID,
     "a loss that names no stack is shown": CHECKED,
     "a cell shows another stack's value": TABLES,
     "a stack ahead of Pleris is not marked": TABLES,

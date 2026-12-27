@@ -136,15 +136,18 @@ function hero(check) {
     state: { ok: false },
     note: {
       kind: `note bad at-${line}`,
-      html: `${noteOf(finding)}<p data-live hidden><button type="button" class="button" data-edit="${escapeHtml(HERO.repair)}" data-fix hidden>Make it private</button></p>`,
+      html: `${noteOf(finding, line)}<p data-live hidden><button type="button" class="button" data-edit="${escapeHtml(HERO.repair)}" data-fix hidden>Make it private</button></p>`,
     },
     holds: "It compiles. `MyNotes` is kept for one reader at a time.",
   });
 }
 
 function report(r) {
+  // Seven links say "Try it": what each tries is said to a reader who hears
+  // them in a list, away from what stands around them.
+  const tries = r.at.split("#")[1].replaceAll("-", " ");
   return `<li><blockquote><p>${escapeHtml(r.said)}</p></blockquote>
-<div><pre tabindex="0"><code>${paint(r.line)}</code></pre><p>${escapeHtml(r.closed)} <a href="${r.at}">Try it</a></p></div></li>`;
+<div><pre tabindex="0"><code>${paint(r.line)}</code></pre><p>${escapeHtml(r.closed)} <a href="${r.at}">Try it<span class="unseen">: ${tries}</span></a></p></div></li>`;
 }
 
 export function home({ check, rec, standing, app, repo }) {
@@ -152,8 +155,8 @@ export function home({ check, rec, standing, app, repo }) {
   const drawn = check(app, { program: app, given });
   if (!drawn.page) throw new Error("examples/notes does not draw its page on the home page");
   const body = `<section class="hero">
-<h1>Your code never says whose data it is.</h1>
-<p class="lead">So nothing can check it. Pleris is a language for web apps in which it does, and the compiler checks every query, cache and page against it.</p>
+<h1>Building the perfect web framework.</h1>
+<p class="lead">Most code never says whose data it is, so nothing can check it. Pleris is a language for web apps in which it does, and the compiler checks every query, cache and page against it.</p>
 </section>
 ${hero(check)}
 <p class="under">One word is wrong in this program: <code>shared</code>. It puts one person’s notes in the cache that answers everybody. <span data-live hidden>This is the compiler itself, running in your browser, so change anything.</span></p>
