@@ -607,8 +607,9 @@ codes! {
         "a declared type has a finite value: one that contains itself has a way to be built without itself";
     // ADR-0197 (ADR-0195, ruling 2): a pattern tells a case from a binding by
     // its capital, as Haskell, OCaml and Elm do.
-    CASE_NAME_CAPITALIZED = "PW0625" / case_name_capitalized / 1, Types,
-        "a sum type's case is named with a capital letter, so a pattern tells it from a binding";
+    // Revision 2, ADR-0467: and a record from a block by its type's.
+    CASE_NAME_CAPITALIZED = "PW0625" / case_name_capitalized / 2, Types,
+        "a type and a sum type's case are named with a capital letter, so a record is told from a block and a pattern's case from a binding";
     // ADR-0214 (ADR-0210's urgent defect 8): `browser.value` read a
     // `LayoutSnapshot`, and in `browser` `.value` named both it and the
     // representation.

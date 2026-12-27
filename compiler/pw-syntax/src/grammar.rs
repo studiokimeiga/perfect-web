@@ -229,7 +229,8 @@ pub enum PatternKind {
 /// case, and any other, `_x` among them, binds. So a misspelt case, `Circel`,
 /// is a case its type lacks, refused, and never a binding that matches
 /// everything. A case is declared with an uppercase name for the same reason
-/// (PW0625).
+/// (PW0625), and a type, since a `{` after its name opens a record by the
+/// same letter (ADR-0467).
 pub fn pattern_kind(name: &str) -> PatternKind {
     match name.as_bytes().first() {
         Some(b'A'..=b'Z') => PatternKind::Case,
@@ -1307,11 +1308,11 @@ impl<'a> P<'a> {
                     || self.nth_is(1, Kind::Slash)
                     || self.nth_is(1, Kind::Colon) =>
             {
-                self.headed(false, Self::template_region)
+                self.template_region()
             }
             Kind::LBrace => self.block_expr(),
             // HTML-like markup in a view or component body.
-            Kind::LAngle => self.headed(false, Self::template_region),
+            Kind::LAngle => self.template_region(),
             Kind::Underscore => {
                 self.start(K::NameExpr);
                 self.bump();
@@ -1494,7 +1495,7 @@ impl<'a> P<'a> {
         let name = &self.src[path.clone()];
         let name = name.rsplit('.').next().unwrap_or(name).trim_start();
         self.at(Kind::LBrace)
-            && name.starts_with(char::is_uppercase)
+            && pattern_kind(name) == PatternKind::Case
             && (!self.in_head || self.record_then_a_body())
     }
 
@@ -2252,7 +2253,7 @@ impl<'a> P<'a> {
                     self.bump();
                     self.bump();
                 }
-                self.expr(0);
+                self.headed(false, |p| p.expr(0));
                 if !self.eat(Kind::Comma) {
                     break;
                 }

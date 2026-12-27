@@ -47,6 +47,8 @@ opaque type Tag = String
 
 fn g(a: Int) -> Bool { a > 1 }
 
+fn h(d: Dog) -> Int { d.age }
+
 ";
 
 /// One thing said of a program.
@@ -128,6 +130,8 @@ fn what_stands_before_braces_is_checked() {
     refused("[nosuch] { }", &[("PW0021", "nosuch")]);
     refused("let d = foo(a) { }", &[("PW0021", "foo(a)")]);
     clean("g(a) { }");
+    // A record built by its values in order is a call, and no record's head.
+    clean("Dog(1, \"Rex\") { }");
 }
 
 /// A record's type is a name like any other, told where it is written.
@@ -227,9 +231,27 @@ fn a_head_holds_a_record_in_parentheses() {
         "let ds = [Dog { age: 1, name }]\n    \
          for d in List.concat(ds, [Dog { age: 2, name }]) { g(d.age) }",
     );
+    clean("if h(Dog { age: 1, name }) == 1 { g(a) }");
+    clean("if (Dog { age: 1, name }).age == 1 { g(a) }");
     // Nor in the body, or in an arm.
     clean("let d = if g(a) { Dog { age: 1, name } } else { Dog { age: 2, name } }");
     clean("let d = match a { 1 => Dog { age: 1, name }, _ => Dog { age: 2, name } }");
+    // And a head's own body, or its own arm, is not the head.
+    clean(
+        "let n = match if g(a) { Dog { age: 1, name } } else { Dog { age: 2, name } } \
+         { d => d.age }",
+    );
+    clean(
+        "let n = match match a { 1 => Dog { age: 1, name }, _ => Dog { age: 2, name } } \
+         { d => d.age }",
+    );
+    // One a record holds is not told too.
+    let s = once("if g(a) == Kennel { dog: Dog { age: 1, name } } { g(1) }");
+    assert_eq!(
+        (s.code.as_str(), s.at.as_str()),
+        ("PW0032", "Kennel"),
+        "{s:#?}"
+    );
     for body in [
         "let d = Dog { age: 1, name }\n    let b = if d == Dog { age: 1, name } { 1 } else { 2 }",
         "let d = Dog { age: 1, name }\n    let b = if g(a) { 1 } else if d == Dog { age: 1, name } { 1 } else { 2 }",
@@ -309,4 +331,18 @@ fn a_comma_left_out_is_told_as_that() {
         assert_eq!(s.help, format!("write `,` before `{at}`"));
     }
     clean("let d = Dog {\n        age: 1,\n        name,\n    }");
+}
+
+/// A type whose import failed is told by its import, once.
+#[test]
+fn a_type_whose_import_failed_is_told_by_its_import() {
+    let mut all = std_files();
+    let src = "module t\n\nimport kennel.{ Puppy }\n\nfn f() -> Int {\n    let p = Puppy { age: 1 }\n    1\n}\n";
+    all.push(("t.pw".to_string(), src.to_string()));
+    let codes: Vec<String> = check_sources(&all)
+        .into_iter()
+        .flat_map(|(_, ds)| ds)
+        .map(|d| d.code.to_string())
+        .collect();
+    assert_eq!(codes, ["PW0020"]);
 }

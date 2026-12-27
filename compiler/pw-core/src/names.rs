@@ -102,15 +102,14 @@ pub fn check(workspace: &Workspace, hirs: &[&Hir], unit: UnitId, src: &str) -> N
     // An `import` is a declaration too, and binds nothing by its name: a
     // module path through it is resolved below, member by member.
     //
-    // **A name is a value's** (ADR-0467): of this file's declarations, the
-    // terms and the predicates are bound to one. A type, a view or a table
-    // named alone was bound as they are until 2026-12-27, and `h(Dog)`
-    // checked.
+    // **A name is a value's** (ADR-0467): of this file's declarations, only
+    // the terms are bound to one. A type, a view or a table named alone was
+    // bound as they are until 2026-12-27, and `h(Dog)` checked.
     let mut declared: BTreeSet<String> = BTreeSet::new();
     let mut no_values: BTreeMap<String, DefId> = BTreeMap::new();
     for (id, d) in hir.all_decls() {
         match Namespace::of(d.kind) {
-            Some(Namespace::Term | Namespace::Predicate) => {
+            Some(Namespace::Term) => {
                 declared.insert(d.name.clone());
             }
             None if d.kind == DeclKind::Other => {
