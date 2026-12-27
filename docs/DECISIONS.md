@@ -3617,6 +3617,22 @@ A table any reader writes, whose rows name a user, says `public table` or `owned
 (PW6927, amends ADR-0395). A forgotten owner, answered with `written by anyone`, had
 shown every reader everyone's notes, and nothing said so.
 
+**2026-12-27 — a page's own stylesheet.**
+
+[ADR-0464](DECISIONS/ADR-0464-a-style-is-css-as-it-is-written.md):
+`<style>p { color: red }</style>` was refused at its brace, which opened a hole.
+A `<style>`'s text is CSS now, as it is written, and a page is sent it byte for
+byte. No value can be in it; what was written for one, `{css}`, is still refused
+(PW5023), and so is what it loads from another origin (PW5052). Amends ADR-0094.
+
+**2026-12-27 — a page in a font of its own.**
+
+[ADR-0466](DECISIONS/ADR-0466-a-page-may-load-a-font-its-own-build-ships.md):
+A build could ship a font and no page of it could load one: the policy named no
+source for a font, and nothing but a browser's console said so. A build that ships
+a `.woff2` or a `.woff` now gives its pages `font-src 'self'`; every other build's
+policy is as it was. Amends ADR-0333.
+
 **2026-12-27 — a record is opened by its type's name.**
 
 [ADR-0467](DECISIONS/ADR-0467-a-record-is-opened-by-its-types-name.md):

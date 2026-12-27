@@ -2492,6 +2492,7 @@ impl Server {
             needs.styles.insert(device::UNSCRIPTED.to_string());
         }
         needs.data_images = stylesheets_draw_with_data(&dist);
+        needs.fonts = ships_a_font(&dist);
         // TRACK SEAM (second-host): its pages numbered in its instance.
         let first_page = hosts::first_page(data.instance());
         // How its files are named on the wire (ADR-0399).
@@ -15388,6 +15389,17 @@ fn draws_with_data(css: &str) -> bool {
     })
 }
 
+/// **Whether a build ships a font** (ADR-0466): a file beside its documents
+/// that this host serves as one ([`type_of`]). What it says of a build, the
+/// policy of its pages allows.
+fn ships_a_font(dist: &std::path::Path) -> bool {
+    std::fs::read_dir(dist)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|entry| type_of(&entry.path()).is_some_and(|mime| mime.starts_with("font/")))
+}
+
 /// How much of a page's stylesheets may be part of its document, as Brotli
 /// sends them (ADR-0415).
 const INLINE_AT_MOST: usize = 4 * 1024;
@@ -15606,7 +15618,9 @@ impl Delivery {
     /// versioned build named the file there too (the first press's review).
     /// Text cannot open a tag, its `<` escaped, and within a tag an
     /// attribute's value escapes `"` (`&quot;`): there only markup writes the
-    /// quoted address this replaces.
+    /// quoted address this replaces. A `<style>`'s text is the one that is sent
+    /// as it is (ADR-0464), a tag in a comment or a string of it too, and the
+    /// page's policy allows it by its hash: nothing is named in it.
     fn name_files(&self, document: String) -> String {
         if self.version.is_none() || self.files.is_empty() {
             return document;
@@ -15619,6 +15633,12 @@ impl Delivery {
             let (tag, after) = from.split_at(from.find('>').map_or(from.len(), |at| at + 1));
             self.name_in(tag, &mut named);
             rest = after;
+            if opens_a_style(tag) {
+                let ends = rest.to_ascii_lowercase().find("</style");
+                let (css, after) = rest.split_at(ends.unwrap_or(rest.len()));
+                named.push_str(css);
+                rest = after;
+            }
         }
         named.push_str(rest);
         named
@@ -15746,6 +15766,14 @@ impl Delivery {
             "public, no-cache"
         }
     }
+}
+
+/// Is `tag` a `<style>`'s opening tag? HTML reads its name in any case, and
+/// `<style-guide>` is an element of its own.
+fn opens_a_style(tag: &str) -> bool {
+    let name = tag.get(1..6).unwrap_or_default();
+    name.eq_ignore_ascii_case("style")
+        && tag[6..].starts_with(|c: char| c.is_ascii_whitespace() || matches!(c, '>' | '/'))
 }
 
 /// **Its text**, which a document's policy allows by its hash (`csp`).
@@ -21143,6 +21171,45 @@ public query Store(",
             "public, no-cache"
         );
         assert_eq!(delivery.cache_policy(""), "public, no-cache");
+    }
+
+    /// **A `<style>`'s text is delivered as it is written** (ADR-0464),
+    /// whatever its comments and strings hold: the page's policy allows it by
+    /// its hash. The addresses after it are still named.
+    #[test]
+    fn a_production_build_names_no_file_in_a_stylesheet() {
+        let dir = tempfile::tempdir().expect("a directory");
+        for (file, bytes) in [
+            ("delivery.json", "{\"warm\": true, \"versioned\": true}\n"),
+            ("pw-runtime.mjs", "export {};\n"),
+            ("app.css", "p{}"),
+        ] {
+            std::fs::write(dir.path().join(file), bytes).expect("written");
+        }
+        let delivery = Delivery::of(dir.path(), &dir.path().join("build"), "b1");
+        let version = delivery.version.clone().expect("a delivery id");
+        let css = "/* was <link rel=\"stylesheet\" href=\"/app.css\"> */ ul > li {} \
+                   p::before { content: '<img src=\"/app.css\">' }";
+        for (open, close) in [
+            ("<style>", "</style>"),
+            ("<style media=\"print\">", "</STYLE>"),
+            ("<sTyLe\n>", "</style>"),
+        ] {
+            let page = |href: &str| {
+                format!(
+                    "<head>\n{BOOT}</head><body>{open}{css}{close}\
+                     <style-guide><img src=\"{href}\"></style-guide>\n{RUNTIME}\n</body>"
+                )
+            };
+            let delivered = delivery.deliver(page("/app.css"));
+            let named = page(&format!("/app.css?b={version}"));
+            let body = |html: &str| {
+                let from = html.find("<body>").expect("a body");
+                let to = html.rfind("</style-guide>").expect("its element");
+                html[from..to].to_string()
+            };
+            assert_eq!(body(&delivered), body(&named), "{open}");
+        }
     }
 
     /// **The delivery id is the build's and its files'**: the same for the

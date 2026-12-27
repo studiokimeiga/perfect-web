@@ -2,6 +2,26 @@
 
 <!-- Charter §3.4 requires exactly these sections. Keep them. -->
 
+**A page's own stylesheet, 2026-12-27** (`wip/styles-in-a-page`, ADR-0464).
+`<style>p { color: red }</style>` was refused at its brace, which opened a
+hole, so no page could hold a stylesheet. Its text is CSS now, as it is
+written, and a page is sent it byte for byte, so its policy allows it by its
+own hash. No value can be in it: what was written for one is still refused
+(PW5023), and so is what it loads from another origin (PW5052). Corpus C38
+holds it, R-128 beside A-065 (54 accepted programs, 114 rejected, every
+charter category covered), with the first generality cases of `code_in_markup`
+(generality 84 / 84). `just e14-stylesheets` records it
+(`docs/evidence/E14/stylesheets.txt`), its browser test in three engines among
+it.
+
+**A page in a font of its own, 2026-12-27** (`wip/styles-in-a-page`, ADR-0466).
+A build that ships a `.woff2` or a `.woff` gives its pages `font-src 'self'`,
+and any other build's policy is as it was. Until now no page could load a font,
+from a stylesheet file or from a `<style>`, and only a browser's console said
+so. `just e14-page-fonts` records it (`docs/evidence/E14/page-fonts.txt`), its
+browser test on `examples/lettering`, whose font a script here makes, in three
+engines.
+
 **What a newcomer asked, 2026-12-27** (`wip/newcomers-questions`, ADR-0462).
 pleris.dev was read as a doubtful stranger reads it. A page of notes whose
 `owned by` was forgotten checked clean once its table said `written by

@@ -253,7 +253,7 @@ fn computed(tag: &str, attribute: &str, decl: &str) -> String {
     )
 }
 
-fn diagnostic(
+pub(crate) fn diagnostic(
     hir: &Hir,
     decl_id: crate::hir::DeclId,
     decl: &str,

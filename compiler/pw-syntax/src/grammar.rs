@@ -20,6 +20,7 @@
 
 use crate::kind::{SyntaxKind as K, SyntaxNode};
 use crate::lexer::{Kind, Span, Token, lex};
+use crate::stylesheet::{self, Open as CssOpen};
 use crate::tree::TreeBuilder;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -444,11 +445,17 @@ enum Takes {
     Rest,
 }
 
+/// The name at the start of a tag's text, after its `<` or its `</`.
+fn tag_name(tag: &str) -> &str {
+    let ends = |c: char| c.is_ascii_whitespace() || matches!(c, '>' | '/' | '<');
+    &tag[..tag.find(ends).unwrap_or(tag.len())]
+}
+
 /// What a template region holds open, waiting to be finished.
 #[derive(PartialEq)]
 enum Open {
-    /// An element, until its close tag.
-    Element,
+    /// An element, until its close tag; and where its opening one begins.
+    Element(usize),
     /// A `{#..}` block, until its `{/..}`, or its element's close tag.
     Block,
 }
@@ -1730,7 +1737,7 @@ impl<'a> P<'a> {
                     }
                     self.eat(Kind::RAngle);
                     self.finish(); // CloseTag
-                    if open.last() == Some(&Open::Element) {
+                    if matches!(open.last(), Some(Open::Element(_))) {
                         open.pop();
                         self.finish(); // Element
                     }
@@ -1744,12 +1751,17 @@ impl<'a> P<'a> {
                 Kind::LAngle => {
                     depth += 1;
                     self.start(K::Element);
-                    let self_closing = self.open_tag();
+                    let tag = self.cur_span().start;
+                    let style = self.at_style();
+                    let mut self_closing = self.open_tag();
+                    if style && !self_closing {
+                        self_closing = !self.stylesheet(tag, &open);
+                    }
                     if self_closing {
                         depth -= 1;
                         self.finish(); // Element
                     } else {
-                        open.push(Open::Element);
+                        open.push(Open::Element(tag));
                     }
                     if depth <= 0 {
                         if self.sibling_on_line() {
@@ -1835,6 +1847,146 @@ impl<'a> P<'a> {
         self.eat(Kind::RAngle);
         self.finish(); // OpenTag
         self_closing || void
+    }
+
+    /// Does a `<style>` begin here? `<style-guide>` is an element of its own.
+    fn at_style(&self) -> bool {
+        let name = self.nth(1);
+        name.kind == Kind::Ident
+            && stylesheet::is_style(&self.src[name.span.clone()])
+            && !self.src[name.span.end..].starts_with(['-', '.'])
+    }
+
+    /// **A `<style>`'s text is CSS, as it is written** (ADR-0464): one token
+    /// up to its `</style`, as HTML reads it, whose braces open no hole. Until
+    /// 2026-12-27 it was read as markup's, so `<style>p { color: red }</style>`
+    /// was refused at its `:`, and no program could hold a stylesheet.
+    ///
+    /// Its opening tag began at `tag`, and has just been read. Returns whether
+    /// a `</style` follows the text. Where none does, or CSS ends before it,
+    /// the text ends where the markup goes on, so the file after it is read,
+    /// and what is wrong is said once.
+    fn stylesheet(&mut self, tag: usize, open: &[Open]) -> bool {
+        let start = self.toks[self.pos].span.start;
+        if !self.src[tag..start].ends_with('>') {
+            return true; // the tag itself has no end
+        }
+        let rest = &self.src[start..];
+        let mut close = stylesheet::end(rest);
+        let sheet = stylesheet::read(&rest[..close.unwrap_or(rest.len())]);
+        let mut error = |span: Span, message: String, help: &str| {
+            self.errors.push(SyntaxError {
+                code: "PW0006",
+                message,
+                span,
+                help: Some(help.to_string()),
+            });
+        };
+        // A closing tag of no element that is open, `</stlye>`, was meant for
+        // this one, whose text ends there.
+        let meant = sheet.tag.filter(|at| {
+            let ends = tag_name(&rest[at + 2..]);
+            sheet.markup == Some(*at)
+                && !open.iter().any(|o| match o {
+                    Open::Element(from) => {
+                        tag_name(&self.src[from + 1..]).eq_ignore_ascii_case(ends)
+                    }
+                    Open::Block => false,
+                })
+        });
+        if let Some(at) = meant {
+            let to = rest[at..].find('>').map_or(rest.len(), |n| at + n + 1);
+            error(
+                start + at..start + to,
+                format!("`{}` does not close the `<style>`", &rest[at..to]),
+                "write `</style>`",
+            );
+            self.stylesheet_text(at);
+            return true;
+        }
+        let another = close.is_some_and(|at| {
+            let mut tags = rest[..at].match_indices('<');
+            tags.any(|(n, _)| stylesheet::opens(&rest[n..]))
+        });
+        if close.is_none() || (sheet.tag.is_some() && another) {
+            error(
+                tag..start,
+                "`<style>` is not closed".to_string(),
+                "close it with `</style>`",
+            );
+            let ends = [sheet.markup, sheet.stray].into_iter().flatten().min();
+            self.stylesheet_text(ends.unwrap_or(rest.len()));
+            return false;
+        }
+        if sheet.tag.is_some() {
+            let at = sheet.markup.unwrap_or_default();
+            error(
+                start + at..start + at + 1,
+                "this is markup, and a `<style>` holds CSS alone".to_string(),
+                "write it after the `</style>`",
+            );
+            self.stylesheet_text(close.unwrap_or(rest.len()));
+            return true;
+        }
+        let at = close.unwrap_or_default();
+        if let Some(stray) = sheet.stray {
+            error(
+                start + stray..start + stray + 1,
+                "this `}` closes nothing in the `<style>`".to_string(),
+                "take it out; or, if the CSS ends before it, close the `<style>` there with \
+                 `</style>`",
+            );
+        } else if let Some((open, from)) = sheet.open {
+            let (inside, help) = match open {
+                CssOpen::Block => {
+                    error(
+                        start + from..start + from + 1,
+                        "this `{` in the `<style>` is not closed".to_string(),
+                        "close it with `}` before the `</style>`",
+                    );
+                    ("", "")
+                }
+                CssOpen::Comment => ("comment", "close the comment before it with `*/`"),
+                CssOpen::String => (
+                    "string",
+                    "close the string before it, or write it `<\\/style`, which CSS reads the same",
+                ),
+                CssOpen::Address => (
+                    "address",
+                    "close the `url(` before it, or write its `<` as `%3C`",
+                ),
+            };
+            if !inside.is_empty() {
+                error(
+                    start + at..start + at + "</style".len(),
+                    format!("`</style` ends the `<style>` here, inside a CSS {inside}"),
+                    help,
+                );
+                // The one after it is the one that was meant to.
+                let next = at + "</style".len();
+                close = stylesheet::end(&rest[next..]).map_or(close, |n| Some(next + n));
+            }
+        }
+        self.stylesheet_text(close.unwrap_or(rest.len()));
+        true
+    }
+
+    /// The next `len` bytes, one text: nothing, where a `<style>` is empty.
+    fn stylesheet_text(&mut self, len: usize) {
+        if len == 0 {
+            return;
+        }
+        let start = self.toks[self.pos].span.start;
+        self.read_again(
+            self.pos,
+            Token {
+                kind: Kind::MarkupText,
+                span: start..start + len,
+            },
+        );
+        self.start_keeping_trivia(K::Text);
+        self.bump();
+        self.finish();
     }
 
     /// `class="x"`, `on:press={handler}`, `style:width={w}`, `disabled`.
