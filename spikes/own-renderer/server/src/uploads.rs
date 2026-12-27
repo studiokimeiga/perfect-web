@@ -216,17 +216,22 @@ impl Drop for Sending<'_> {
     }
 }
 
-/// **A request's body, read until `deadline`** (ADR-0460): each read waits
-/// only for what is left of it.
+/// **A request's body, read `within` this long of when it `began`** (ADR-0460):
+/// each read waits only for what is left of it. And no longer than what has
+/// `arrived` may take ([`arrives_within`]): one that says it is large and sends
+/// little has half a minute, not the ten that so large a one may have.
 struct Arriving<'a> {
     reader: &'a mut dyn BufRead,
     stream: &'a super::Conn,
-    deadline: Instant,
+    began: Instant,
+    within: Duration,
+    arrived: u64,
 }
 
 impl Arriving<'_> {
     fn waits_what_is_left(&self) -> std::io::Result<()> {
-        let left = self.deadline.saturating_duration_since(Instant::now());
+        let within = self.within.min(arrives_within(self.arrived));
+        let left = within.saturating_sub(self.began.elapsed());
         if left.is_zero() {
             return Err(std::io::ErrorKind::TimedOut.into());
         }
@@ -237,7 +242,9 @@ impl Arriving<'_> {
 impl Read for Arriving<'_> {
     fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
         self.waits_what_is_left()?;
-        self.reader.read(into)
+        let read = self.reader.read(into)?;
+        self.arrived += read as u64;
+        Ok(read)
     }
 }
 
@@ -248,6 +255,7 @@ impl BufRead for Arriving<'_> {
     }
 
     fn consume(&mut self, read: usize) {
+        self.arrived += read as u64;
         self.reader.consume(read);
     }
 }
@@ -580,7 +588,9 @@ impl Uploads {
         let mut arriving = Arriving {
             reader: &mut *reader,
             stream: &*stream,
-            deadline: Instant::now() + within,
+            began: Instant::now(),
+            within,
+            arrived: 0,
         };
         let answer = match &self.shared {
             Some(shared) => shared.answer(method, route, headers, session, fresh, &mut arriving),
@@ -594,7 +604,9 @@ impl Uploads {
             let rest = Arriving {
                 reader,
                 stream: &*stream,
-                deadline: Instant::now() + DRAINED_WITHIN,
+                began: Instant::now(),
+                within: DRAINED_WITHIN,
+                arrived: 0,
             };
             let _ = std::io::copy(&mut rest.take(answer.unread), &mut std::io::sink());
         }
@@ -2673,6 +2685,46 @@ pub(crate) mod tests {
         assert!(late.starts_with("HTTP/1.1 408"), "{late}");
         let slow = sent_slowly(Duration::from_secs(60), pause);
         assert!(slow.starts_with("HTTP/1.1 303"), "{slow}");
+    }
+
+    /// **What has come of an upload says how long the rest may take**, and not
+    /// what its sender says of it: one that sent nothing in half a minute ends,
+    /// and one at a poor connection's pace goes on.
+    #[test]
+    fn an_upload_that_sends_little_does_not_hold_its_place() {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("bind");
+        let sender = std::net::TcpStream::connect(listener.local_addr().expect("address"));
+        let stream = crate::Conn::of(listener.accept().expect("accept").0);
+        let minute_ago = Instant::now().checked_sub(Duration::from_secs(60));
+        let Some(began) = minute_ago else {
+            return;
+        };
+        let sent = vec![1; 2 * 1024 * 1024];
+        // Of what came in the first minute, whether the next is waited for.
+        let goes_on = |arrived: usize, buffered: bool| {
+            let mut reader = &sent[..];
+            let mut arriving = Arriving {
+                reader: &mut reader,
+                stream: &stream,
+                began: Instant::now(),
+                within: Duration::from_secs(600),
+                arrived: 0,
+            };
+            if buffered {
+                arriving.fill_buf().expect("read");
+                arriving.consume(arrived);
+            } else {
+                let mut into = vec![0; arrived];
+                arriving.read_exact(&mut into).expect("read");
+            }
+            arriving.began = began;
+            arriving.read(&mut [0]).is_ok()
+        };
+        for buffered in [true, false] {
+            assert!(!goes_on(0, buffered) && !goes_on(512 * 1024, buffered));
+            assert!(goes_on(1024 * 1024, buffered));
+        }
+        drop(sender);
     }
 
     /// **A larger upload has longer**, at a poor connection's pace, and none

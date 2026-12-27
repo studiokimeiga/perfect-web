@@ -218,6 +218,76 @@ fn as_many_documents_are_kept_for_pages_that_left_as_may_be() {
     assert_eq!(queue.len(), 10);
 }
 
+/// **What the documents of pages that do not ask show is bounded in bytes too**,
+/// the oldest let go of first. The latest stays, however large; so does each
+/// whose page asks.
+#[test]
+fn what_documents_show_is_bounded_in_bytes() {
+    let now = std::time::Instant::now();
+    let ago = |seconds| now - std::time::Duration::from_secs(seconds);
+    let left = |shows: &[usize], asked: bool, named: usize| {
+        let mut queue: BTreeMap<Doc, Subscriber> = BTreeMap::new();
+        for (i, shows) in (1..).zip(shows) {
+            let one = Subscriber {
+                seen: ago(100 - i),
+                served: true,
+                asked,
+                shows: *shows,
+                named,
+                ..Subscriber::at(i)
+            };
+            queue.insert(("s".to_string(), i), one);
+            let asks = Subscriber {
+                seen: now,
+                served: true,
+                asked: true,
+                shows: DOCUMENT_BYTES,
+                ..Subscriber::at(100 + i)
+            };
+            queue.insert(("asks".to_string(), i), asks);
+        }
+        forget_past(&mut queue, now, 100);
+        let asks = documents_of(&queue, "asks").len();
+        assert_eq!(asks, shows.len());
+        (documents_of(&queue, "s").iter())
+            .map(|(_, i)| *i)
+            .collect::<Vec<_>>()
+    };
+    let half = DOCUMENT_BYTES / 2;
+    for asked in [false, true] {
+        assert_eq!(left(&[half, half], asked, 0), [1, 2]);
+        assert_eq!(left(&[half, half], asked, 1), [2]);
+        assert_eq!(left(&[half, 1, half], asked, 0), [2, 3]);
+        assert_eq!(left(&[1, DOCUMENT_BYTES, 1], asked, 0), [3]);
+        assert_eq!(left(&[1, 1, DOCUMENT_BYTES + 1], asked, 0), [3]);
+    }
+}
+
+/// **What a document shows is weighed as it is served, and as it is told of a
+/// change**, with what its address says.
+#[test]
+fn a_document_is_weighed_with_what_it_shows() {
+    let s = rendering_server();
+    let (_, read) = s.serve_document("reader");
+    let doc = ("reader".to_string(), read);
+    let weighed = || s.pending.lock().expect("pending")[&doc].shows;
+    let shows = || s.shown.lock().expect("shown")[&doc].weight();
+    let texts = || -> usize {
+        let shown = s.shown.lock().expect("shown");
+        shown[&doc].texts.values().map(String::len).sum()
+    };
+    let first = weighed();
+    assert!(first == shows() && first > texts(), "{first}");
+    let named: usize = (s.params_of(&doc).iter())
+        .map(|(k, v)| 96 + k.len() + v.len())
+        .sum();
+    assert_eq!(s.pending.lock().expect("pending")[&doc].named, named);
+    let added = adds(&s, "reader", "press-1");
+    assert!(added.starts_with("HTTP/1.1 202"), "{added}");
+    assert!(shows() != first, "its cart is another");
+    assert_eq!(weighed(), shows());
+}
+
 /// **A document waits a minute for its page**, and two for one that subscribed
 /// and stopped, or for its rendering.
 #[test]

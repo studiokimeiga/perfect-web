@@ -135,6 +135,10 @@ struct Subscriber {
     served: bool,
     /// A page of it has subscribed.
     asked: bool,
+    /// How many bytes what it shows takes, and what its address named
+    /// (ADR-0460).
+    shows: usize,
+    named: usize,
 }
 
 /// How many notes a document's trail keeps.
@@ -268,6 +272,8 @@ impl Subscriber {
             stale: false,
             served: false,
             asked: false,
+            shows: 0,
+            named: 0,
         }
     }
 
@@ -625,7 +631,13 @@ fn forget_idle(
     (idle, gone)
 }
 
-/// **Forget the documents past `most`** (ADR-0460), as [`forget_idle`] says
+/// **How many bytes the documents kept for a page that does not ask hold, of
+/// what they show** (ADR-0460): of those whose page has not subscribed yet, and
+/// as many of those whose page asks no more. A thirtieth of the smallest
+/// machine each, as what commands leave.
+const DOCUMENT_BYTES: usize = 64 * 1024 * 1024;
+
+/// **Forget the documents past `most`, or past [`DOCUMENT_BYTES`]** (ADR-0460), as [`forget_idle`] says
 /// them: `most` of those whose page has not subscribed yet, and `most` of
 /// those whose page did and asks no more. The oldest go, each to be read again
 /// by its page if it is there (ADR-0443). One that a page asks for now is
@@ -637,15 +649,27 @@ fn forget_past(
     most: usize,
 ) -> (Vec<Doc>, Vec<String>) {
     let past = |is_one: &dyn Fn(&Subscriber) -> bool| -> Vec<Doc> {
-        let mut them: Vec<(std::time::Instant, &Doc)> = (queue.iter())
+        let mut them: Vec<(std::time::Instant, &Doc, usize)> = (queue.iter())
             .filter(|(_, w)| is_one(w))
-            .map(|(doc, w)| (w.seen, doc))
+            .map(|(doc, w)| (w.seen, doc, w.shows + w.named))
             .collect();
-        let over = them.len().saturating_sub(most);
-        if over > 0 {
+        let mut bytes: usize = them.iter().map(|(_, _, holds)| holds).sum();
+        let mut over = them.len().saturating_sub(most);
+        if over > 0 || bytes > DOCUMENT_BYTES {
             them.sort();
         }
-        them[..over].iter().map(|(_, doc)| (*doc).clone()).collect()
+        bytes -= them[..over]
+            .iter()
+            .map(|(_, _, holds)| holds)
+            .sum::<usize>();
+        // The latest stays, however large: its page is about to subscribe.
+        while bytes > DOCUMENT_BYTES && over + 1 < them.len() {
+            bytes -= them[over].2;
+            over += 1;
+        }
+        (them[..over].iter())
+            .map(|(_, doc, _)| (*doc).clone())
+            .collect()
     };
     let mut over = past(&|w| w.served && !w.asked);
     over.extend(past(&|w| w.asked && !w.live(now)));
@@ -769,6 +793,67 @@ struct Shown {
     /// The version of the session's entry when a document's read began, which
     /// is no later than what was read.
     cart_version: u64,
+}
+
+impl Shown {
+    /// **How many bytes it takes**, near enough (ADR-0460): its texts, and what
+    /// holds each.
+    fn weight(&self) -> usize {
+        let text = |t: &String| 48 + t.len();
+        let maybe = |t: &Option<String>| t.as_ref().map_or(48, text);
+        let texts: usize = self
+            .texts
+            .values()
+            .chain(self.blocks.values())
+            .map(text)
+            .sum();
+        let lists: usize = (self.lists.iter())
+            .map(|(name, items)| text(name) + items.iter().map(value_weight).sum::<usize>())
+            .sum();
+        let attributes: usize = (self.attributes.values())
+            .map(|(name, value)| text(name) + maybe(value))
+            .sum();
+        let captures: usize = self.captures.values().map(maybe).sum();
+        let title = self.title.as_ref().map_or(0, |(_, title)| text(title));
+        let bindings: usize = (self.bindings.iter().flat_map(|all| all.iter()))
+            .map(|(name, value)| text(name) + crate::materializations::weight(value))
+            .sum();
+        let speculated: usize = (self.speculated.iter())
+            .map(|(name, value)| text(name) + json_weight(value))
+            .sum();
+        let cart = self.cart.as_ref().map_or(0, json_weight);
+        std::mem::size_of::<Shown>()
+            + (texts + lists + attributes + captures)
+            + (title + bindings + speculated + cart)
+    }
+}
+
+/// How many bytes `value` takes, near enough.
+fn value_weight(value: &Value) -> usize {
+    let within = match value {
+        Value::Text(text) => text.len(),
+        Value::Bool(_) | Value::Int(_) => 0,
+        Value::List(items) => items.iter().map(value_weight).sum(),
+        Value::Record(fields) => (fields.iter())
+            .map(|(name, value)| 24 + name.len() + value_weight(value))
+            .sum(),
+        Value::Raw { html, capability } => html.len() + capability.len(),
+        Value::Variant { case, payload } => case.len() + payload.as_deref().map_or(0, value_weight),
+    };
+    std::mem::size_of::<Value>() + within
+}
+
+fn json_weight(value: &serde_json::Value) -> usize {
+    use serde_json::Value as Json;
+    let within = match value {
+        Json::Null | Json::Bool(_) | Json::Number(_) => 0,
+        Json::String(text) => text.len(),
+        Json::Array(items) => items.iter().map(json_weight).sum(),
+        Json::Object(fields) => (fields.iter())
+            .map(|(name, value)| 24 + name.len() + json_weight(value))
+            .sum(),
+    };
+    std::mem::size_of::<Json>() + within
 }
 
 /// **The recommender the store's data layer reaches** (ADR-0148): what
@@ -7884,6 +7969,7 @@ impl Server {
             // two batches, and a command committed in between gave the frame
             // a value later than its version.
             let now = Arc::new(now);
+            let shows = now.weight();
             // **Derived outside the table** (ADR-0296): against what the
             // document shows, read in a moment of its own, and pushed only
             // if the document still shows it; else derived again. Until
@@ -7939,6 +8025,9 @@ impl Server {
                 let (patches, speculated) = match (derived, &current) {
                     (Some(Ok(patches)), Some(was)) => {
                         let speculated = self.speculated_frames(&doc, &page, was, &now, &applied, owed);
+                        if let Some(waiting) = queue.get_mut(&doc) {
+                            waiting.shows = shows;
+                        }
                         shown.insert(doc.clone(), now.clone());
                         (patches, speculated)
                     }
@@ -8665,6 +8754,11 @@ impl Server {
         waiting.frames.clear();
         waiting.behind = false;
         waiting.served = true;
+        waiting.shows = shown.weight();
+        // As its address says them, of which a request may hold 32 KiB.
+        waiting.named = (self.params.lock().expect("params").get(doc)).map_or(0, |all| {
+            all.iter().map(|(k, v)| 96 + k.len() + v.len()).sum()
+        });
         waiting.seen = Subscriber::asked_at();
         // What it speculates on, as it was read (ADR-0222).
         let entries = self.speculated_entries(doc, &self.page_of(doc), &shown);
@@ -9750,6 +9844,7 @@ impl Server {
             .get(&(session.to_string(), self.identity.principals().receipt_reader(session).to_string()))
             .map(|q| q.iter().cloned().collect()).unwrap_or_default();
         let now = Arc::new(now);
+        let shows = now.weight();
         // **Derived outside the table** (ADR-0296), as a telling is: against
         // what the document shows, read in a moment of its own, and applied
         // only if it still shows it; the last attempt is derived inside.
@@ -9816,6 +9911,7 @@ impl Server {
             "read {binding} #{seq} applied {} ms after it was asked, its value read in {fetched_ms} ms, attempt {attempt}",
             begun.elapsed().as_millis()
         ));
+        waiting.shows = shows;
         waiting.push(StreamFrame::ResourceChanged {
             protocol: CURRENT,
             entry: entry.clone(),
