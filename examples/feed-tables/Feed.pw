@@ -97,8 +97,14 @@ fn unnamed(id: UserId) -> People.Person !{} {
     People.Person { id: id, handle: "@{shown}", name: name }
 }
 
-fn person_in(people: List<People.Person>, id: UserId) -> People.Person !{} {
-    match List.find(people, (p) => p.id == id) {
+// Of each of `ids`, the names they have now, each read once for a whole page.
+fn people_of(ids: List<UserId>) -> Map<String, People.Person> !{ database.read<People> } {
+    let found = People.get_many(ids)
+    Map.from_lists(List.map(found, p => text_of(p.id)), found)
+}
+
+fn person_in(people: Map<String, People.Person>, id: UserId) -> People.Person !{} {
+    match Map.get(people, text_of(id)) {
         Some(person) => person,
         None => unnamed(id),
     }
@@ -158,12 +164,13 @@ fn read_to(reader: User<UserId>, with: UserId) -> Int !{ database.read<Marks> } 
 type Kind = | Liked | Replied | Followed
 type Notice = Notice { at: Int, actor: UserId, kind: Kind, post: Option<Int>, stands: Bool }
 
-// The newest first, `limit` of each kind at most: of posts that are there, by the
-// tables' own windows. One is gone too where the first post of its thread is.
-fn notices(me: UserId, limit: Int) -> List<Notice> !{ database.read<Posts>, database.read<Likes>, database.read<Follows> } {
-    let likes = Posts.last_likes_by_author(me, limit)
-    let answers = Posts.last_answers_by_author(me, limit)
-    let follows = Follows.last_by_followee(me, limit)
+// The newest first, of the newest 300 of each kind: of posts that are there, by the
+// tables' own windows. One is gone too where the first post of its thread is, and so
+// the list is made of the 300 that are counted, never of the few a page shows.
+fn notices(me: UserId) -> List<Notice> !{ database.read<Posts>, database.read<Likes>, database.read<Follows> } {
+    let likes = Posts.last_likes_by_author(me, 300)
+    let answers = Posts.last_answers_by_author(me, 300)
+    let follows = Follows.last_by_followee(me, 300)
     let liked = Posts.by_id_many(List.map(likes, l => l.post))
     let roots = Posts.by_id_many(List.concat(List.map(answers, r => r.root), List.map(liked, p => p.root)))
     let there = Map.from_lists(List.map(roots, p => p.id), List.map(roots, p => p.id))
@@ -178,7 +185,7 @@ fn notices(me: UserId, limit: Int) -> List<Notice> !{ database.read<Posts>, data
 // What a reader has yet to read of, counted no further than 300 of each kind.
 fn untold(reader: User<UserId>) -> Int !{ database.read<Marks>, database.read<Likes>, database.read<Posts>, database.read<Follows> } {
     let to = read_to(reader, no_one())
-    List.length(List.filter(notices(id_of(reader), 300), n => n.at > to))
+    List.length(List.filter(notices(id_of(reader)), n => n.at > to))
 }
 
 // A reader's messages from `with` that they have yet to read.
@@ -227,7 +234,7 @@ fn read_from(with: UserId) -> () !{ session.read, database.read<Messages>, datab
 
 // Every notification of the reader's, read.
 fn read_notices() -> () !{ session.read, database.read<Marks>, database.write<Marks>, database.read<Likes>, database.read<Posts>, database.read<Follows> } {
-    match List.get(notices(id_of(current_user()), 300), 0) {
+    match List.get(notices(id_of(current_user())), 0) {
         Some(newest) => read_up_to(no_one(), newest.at),
         None => (),
     }
@@ -256,15 +263,26 @@ type Heard = Heard { other: UserId, at: Int, said: String }
 fn heard(reader: User<UserId>) -> List<Heard> !{ database.read<Talks> } {
     let to = List.map(Talks.last_by_sender(reader, 200), t => Heard { other: t.receiver, at: t.last, said: t.said })
     let from = List.map(Talks.last_by_receiver(reader, 200), t => Heard { other: t.sender, at: t.last, said: t.said })
-    let mine = List.filter(to, a => !List.any(from, b => b.other == a.other & b.at > a.at))
-    let theirs = List.filter(from, b => !List.any(to, a => a.other == b.other & a.at > b.at))
+    let wrote = last_of(to)
+    let had = last_of(from)
+    let mine = List.filter(to, a => last_in(had, a.other) < a.at)
+    let theirs = List.filter(from, b => last_in(wrote, b.other) < b.at)
     List.sort_by(List.concat(mine, theirs), (a, b) => b.at - a.at)
+}
+
+fn last_of(all: List<Heard>) -> Map<String, Int> !{} {
+    Map.from_lists(List.map(all, h => text_of(h.other)), List.map(all, h => h.at))
+}
+
+fn last_in(all: Map<String, Int>, other: UserId) -> Int !{} {
+    match Map.get(all, text_of(other)) { Some(at) => at, None => 0 }
 }
 
 // How many messages a reader has yet to read from each of `others`, read once.
 fn unread_of(reader: User<UserId>, others: List<UserId>) -> List<Messages.MessagesReceiverSenderAfterCount> !{ database.read<Marks>, database.read<Messages> } {
     let marks = Marks.get_many(reader, others)
-    Messages.count_after_by_receiver_sender_many(reader, List.map(others, o => Messages.MessagesSenderAfter { sender: o, after: match List.find(marks, m => m.with == o) { Some(m) => m.at, None => 0 } }))
+    let read = Map.from_lists(List.map(marks, m => text_of(m.with)), List.map(marks, m => m.at))
+    Messages.count_after_by_receiver_sender_many(reader, List.map(others, o => Messages.MessagesSenderAfter { sender: o, after: last_in(read, o) }))
 }
 
 // How many in all, from the 300 people last heard from.

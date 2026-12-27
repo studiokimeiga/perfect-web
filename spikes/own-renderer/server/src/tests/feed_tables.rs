@@ -263,6 +263,65 @@ fn a_deleted_posts_likes_take_no_ones_place() {
         let text = shown(s, "a", "/notifications");
         assert!(text.contains("1 unread"), "{text}");
         assert!(text.contains("liked your post"), "{text}");
+        // Nor do those of an answer whose thread another reader took away.
+        did(s, "c", "post", &[json!("Another's")]);
+        let anothers = newest(s, "c");
+        did(s, "a", "reply", &[json!(anothers), json!("Liked by many")]);
+        let answer = linked(s, "a", &format!("/post/{anothers}"));
+        let answer = answer.into_iter().find(|id| *id != anothers);
+        for n in 0..25 {
+            did(s, &format!("reader-{n}"), "like", &[json!(answer)]);
+        }
+        did(s, "c", "delete", &[json!(anothers)]);
+        let text = shown(s, "a", "/notifications");
+        assert!(text.contains("1 unread"), "{text}");
+        assert!(text.contains("liked your post"), "{text}");
+    });
+}
+
+/// **What a page counts and lists has room**: the most that each may hold is shown,
+/// and a page that shows one is still made.
+#[test]
+fn the_most_a_page_holds_is_shown() {
+    on_each("feedmost", |s| {
+        did(s, "a", "post", &[json!("Liked by all")]);
+        // Another's page, since one of their own is read again after each command.
+        let post = newest(s, "b");
+        let me = user(s, "a");
+        // Two hundred written to, as many others heard from, and 300 of each kind.
+        for n in 0..300 {
+            let other = format!("reader-{n}");
+            did(s, &other, "like", &[json!(post)]);
+            did(s, &other, "reply", &[json!(post), json!("An answer")]);
+            did(s, &other, "follow", &[json!(me)]);
+        }
+        for n in 0..200 {
+            let writer = format!("writer-{n}");
+            did(s, &writer, "post", &[json!("One of many")]);
+            did(s, "a", "follow", &[json!(user(s, &writer))]);
+            did(s, &writer, "send", &[json!(me), json!("To you")]);
+            let to = user(s, &format!("reader-{n}"));
+            did(s, "a", "send", &[json!(to), json!("From me")]);
+        }
+        assert!(shown(s, "a", "/notifications").contains("900 unread"));
+        assert!(shown(s, "a", "/").contains("900 unread"));
+        let text = shown(s, "a", "/messages");
+        assert!(text.contains("200 unread messages"), "{text}");
+        assert_eq!(text.matches("From me").count(), 200, "{text}");
+        assert_eq!(text.matches("To you").count(), 200, "{text}");
+        // And a timeline as far as anyone reads it.
+        for n in 0..800 {
+            let writer = format!("writer-{}", n % 200);
+            did(s, &writer, "post", &[json!("One of many")]);
+        }
+        shown(s, "a", "/");
+        let doc = latest(&s.pending.lock().asserted("pages"), "a");
+        let key = BTreeMap::from([("shown".to_string(), json!(1000))]);
+        let read = s.read_keyed("a", "feed", 1, doc.1, &key, &|| false);
+        assert!(matches!(read, Ok(KeyOutcome::Applied)), "a longer list");
+        let sent = super::notifications::told(s, &doc);
+        let more = sent.matches("One of many").count();
+        assert!(more >= 980, "the rest of them: {more}");
     });
 }
 

@@ -129,8 +129,8 @@ type Viewer = Viewer { account: Bool, name: String }
 // Posts as a timeline shows them: who wrote each, by the names they have now, and
 // how many like it, each read once for the whole list.
 fn items(rows: List<Posts.Post>, reader: UserId) -> List<Item> !{ database.read<People>, database.read<Likes> } {
-    let people = People.get_many(List.map(rows, r => r.author))
-    let likes = Likes.count_by_post_many(List.map(rows, r => r.id))
+    let people = Feed.people_of(List.map(rows, r => r.author))
+    let likes = likes_of(rows)
     List.map(rows, r => Item {
         id: PostId("p{r.id}"),
         author: shown(people, r.author),
@@ -141,16 +141,13 @@ fn items(rows: List<Posts.Post>, reader: UserId) -> List<Item> !{ database.read<
     })
 }
 
-fn shown(people: List<People.Person>, id: UserId) -> User !{} {
+fn shown(people: Map<String, People.Person>, id: UserId) -> User !{} {
     let person = Feed.person_in(people, id)
     User { id: id, handle: person.handle, name: person.name }
 }
 
 fn shown_one(id: UserId) -> User !{ database.read<People> } {
-    match People.get(id) {
-        Some(person) => shown([person], id),
-        None => shown([], id),
-    }
+    shown(Feed.people_of([id]), id)
 }
 
 // A post's image, none or one.
@@ -161,8 +158,14 @@ fn images(row: Posts.Post) -> List<Image> !{} {
     }
 }
 
-fn count_of(likes: List<Likes.LikesPostCount>, post: Int) -> Int !{} {
-    match List.find(likes, c => c.key == post) { Some(c) => c.count, None => 0 }
+// How many like each post, by its number, read once for a whole page.
+fn likes_of(rows: List<Posts.Post>) -> Map<Int, Int> !{ database.read<Likes> } {
+    let counts = Likes.count_by_post_many(List.map(rows, r => r.id))
+    Map.from_lists(List.map(counts, c => c.key), List.map(counts, c => c.count))
+}
+
+fn count_of(likes: Map<Int, Int>, post: Int) -> Int !{} {
+    match Map.get(likes, post) { Some(count) => count, None => 0 }
 }
 
 // What answers each post of a thread, by its number, each with what answers it in turn.
@@ -176,12 +179,11 @@ fn answers_of(all: Map<Int, List<Post>>, post: Int) -> List<Post> !{} {
 }
 
 fn in_thread(row: Posts.Post, people: Map<String, People.Person>, likes: Map<Int, Int>, all: Map<Int, List<Post>>) -> Post !{} {
-    let person = match Map.get(people, capability.text_of(row.author)) { Some(p) => p, None => Feed.unnamed(row.author) }
     Post {
         id: PostId("p{row.id}"),
-        author: User { id: row.author, handle: person.handle, name: person.name },
+        author: shown(people, row.author),
         text: row.text,
-        likes: match Map.get(likes, row.id) { Some(n) => n, None => 0 },
+        likes: count_of(likes, row.id),
         replies: answers_of(all, row.id),
         images: images(row),
     }
@@ -192,10 +194,8 @@ fn thread(id: PostId) -> Result<Post, FeedError> !{ database.read<People>, datab
         Some(row) => {
             let rows = Posts.by_root(row.root)
             if Feed.stands_in(rows, row) {
-                let known = People.get_many(List.map(rows, r => r.author))
-                let counts = Likes.count_by_post_many(List.map(rows, r => r.id))
-                let people = Map.from_lists(List.map(known, p => capability.text_of(p.id)), known)
-                let likes = Map.from_lists(List.map(counts, c => c.key), List.map(counts, c => c.count))
+                let people = Feed.people_of(List.map(rows, r => r.author))
+                let likes = likes_of(rows)
                 Ok(in_thread(row, people, likes, answers(rows, people, likes)))
             } else {
                 Err(FeedError.NotFound)
@@ -214,7 +214,7 @@ fn answered(row: Posts.Post) -> Post !{ database.read<People>, database.read<Lik
 fn profile(id: UserId) -> Result<Profile, FeedError> !{ database.read<People>, database.read<Posts>, database.read<Likes>, database.read<Follows> } {
     if Feed.known(id) {
         let rows = Posts.last_by_opener(id, 20)
-        let likes = Likes.count_by_post_many(List.map(rows, r => r.id))
+        let likes = likes_of(rows)
         Ok(Profile {
             user: shown_one(id),
             followers: Follows.count_by_followee(id),
@@ -890,8 +890,8 @@ user query Notifications(reader: capability.User<UserId>, limit: Int) -> List<No
     timeout        2.seconds
 {
     let to = Feed.read_to(reader, Feed.no_one())
-    let newest = List.take(Feed.notices(capability.id_of(reader), limit), limit)
-    let people = People.get_many(List.map(newest, n => n.actor))
+    let newest = List.take(Feed.notices(capability.id_of(reader)), limit)
+    let people = Feed.people_of(List.map(newest, n => n.actor))
     List.map(newest, n => Notification {
         id: NotificationId("n{n.at}"),
         actor: shown(people, n.actor),
@@ -1034,7 +1034,7 @@ fn conversation(reader: capability.User<UserId>, with: UserId, limit: Int) -> Re
     if List.length(rows) == 0 & !Feed.known(with) {
         Err(FeedError.NotFound)
     } else {
-        let people = People.get_many([with, me])
+        let people = Feed.people_of([with, me])
         let to = Feed.read_to(reader, with)
         Ok(Conversation {
             with: shown(people, with),
@@ -1078,12 +1078,13 @@ user query Conversations(reader: capability.User<UserId>) -> List<ConversationIt
     timeout        2.seconds
 {
     let talks = Feed.heard(reader)
-    let people = People.get_many(List.map(talks, t => t.other))
-    let unread = Feed.unread_of(reader, List.map(talks, t => t.other))
+    let people = Feed.people_of(List.map(talks, t => t.other))
+    let counts = Feed.unread_of(reader, List.map(talks, t => t.other))
+    let unread = Map.from_lists(List.map(counts, u => capability.text_of(u.key.sender)), List.map(counts, u => u.count))
     List.map(talks, t => ConversationItem {
         with: shown(people, t.other),
         last: t.said,
-        unread: match List.find(unread, u => u.key.sender == t.other) { Some(u) => u.count, None => 0 },
+        unread: match Map.get(unread, capability.text_of(t.other)) { Some(n) => n, None => 0 },
     })
 }
 
