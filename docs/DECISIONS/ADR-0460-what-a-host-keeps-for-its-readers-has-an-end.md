@@ -1,7 +1,6 @@
 # ADR-0460: what a host keeps for its readers has an end
 
-Status: accepted, 2026-12-27. **Its tests of the host are written and not yet run**: what
-was run is under "Tests". Amends ADR-0121 (what a session's commands leave), ADR-0127
+Status: accepted, 2026-12-27. What was run is under "Tests". Amends ADR-0121 (what a session's commands leave), ADR-0127
 (queries' answers), ADR-0151 (a document's last attempt), ADR-0260 (uploads), ADR-0277
 (materializations), ADR-0446 (a host that stays up) and ADR-0447 (the machine). Builds on
 ADR-0173, ADR-0177, ADR-0304, ADR-0305, ADR-0325 and ADR-0443.
@@ -182,14 +181,14 @@ ADR-0446 left a bound for each address to the proxy, and the proxy had none.
 
 - `tests::kept_bounded`, `visits::tests`, two of `materializations::tests`, seven of
   `uploads::tests`, `runtime/pw-resource/tests/kept.rs` and
-  `a_trace_keeps_its_latest_events`, with `scripts/kept_bounded_mutations.py`. `pw-resource`'s
-  pass, 2026-12-27. **The host's are not built and not run yet, nor is any mutant**;
-  `just e14-kept-bounded` writes their evidence.
+  `a_trace_keeps_its_latest_events`, with `scripts/kept_bounded_mutations.py`:
+  83 of its 83 controls found, 2026-12-27 (`just e14-kept-bounded`,
+  `docs/evidence/E14/kept-bounded.txt`).
 - `scripts/tests/test_machine_scripts.py`, with `scripts/machine_limits_mutations.py`: run,
   2026-12-27. They read what `nginx.conf` says, play `pg_restore`, and run `setup.sh` as
   far as the first package it would install.
 - That a production host is refused the adapters written by hand, and starts with its
   tables' database: `tests::production_host` and `tests/production.rs`, with four new controls
-  in `scripts/production_host_mutations.py`. **Not built and not run yet.**
+  in `scripts/production_host_mutations.py`, whose 111 were all found, 2026-12-27.
 - That nginx holds to it, and that a copy is put back by `pleris`, `deploy/try-machine.sh`
   tries on a machine of GitHub's: not run yet.
