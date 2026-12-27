@@ -22,10 +22,9 @@ far a store is from an address (G11), and one searches the menu (G12).
    test takes.
    - **For one session.** `/bench/store?fail=next` fails the next reader, whoever it is,
      and so one test's fault was another's.
-   - **What is kept is read again**, since a kept value reaches no operation: the
-     session's own values are dropped, and a shared one is expired, so it is still there
-     for a query that falls back to it. The next reader of a shared one may be another
-     session, whose read keeps it again.
+   - **What is kept is read again**, since a kept value reaches no operation. It is
+     expired and not forgotten, so it is still there for a query that falls back to it.
+     The next reader of a shared one may be another session, whose read keeps it again.
    - **A key that no component of the build calls is refused.** A fault that nothing
      could meet would let a test pass for the wrong reason.
    - **A production host has no such route** (ADR-0396), so there nothing is planted, and
@@ -82,4 +81,4 @@ the first that was refused 2,600. A read of 9,000 rows without a search is answe
 
 `tests::operation_faults`, six cases, five of them on memory and on PostgreSQL, and
 `it_has_nothing_of_the_development_servers`. `scripts/operation_faults_mutations.py`
-undoes ten rules, one at a time. Evidence: `docs/evidence/E14/operation-faults.txt`.
+undoes nine rules, one at a time. Evidence: `docs/evidence/E14/operation-faults.txt`.

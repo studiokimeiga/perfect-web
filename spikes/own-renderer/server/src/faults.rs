@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::data::Ops;
-use crate::{Gate, Server, percent_decoded, private_entry_belongs_to};
+use crate::{Gate, Server, percent_decoded};
 
 /// What a call meets.
 #[derive(Debug, Clone)]
@@ -161,9 +161,6 @@ pub(crate) fn bench(server: &Server, session: &str, query: &str) -> Result<(), S
         for component in importing {
             server.queries.expire(component);
         }
-        server
-            .queries
-            .evict_where(|k| private_entry_belongs_to(&k.key, session));
     }
     Ok(())
 }

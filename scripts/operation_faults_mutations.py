@@ -68,9 +68,6 @@ MUTANTS = [
      "            server.queries.expire(component);\n", "            let _ = component;\n"),
     ("a kept value is forgotten", "host", FAULTS,
      "server.queries.expire(component)", "server.queries.invalidate(component)"),
-    ("a reader's own kept value is not read again", "host", FAULTS,
-     "private_entry_belongs_to(&k.key, session)",
-     "private_entry_belongs_to(&k.key, session) && false"),
     ("what no component calls is planted", "host", FAULTS,
      "    if importing.is_empty() {\n", "    if false {\n"),
 ]
