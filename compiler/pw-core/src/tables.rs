@@ -2260,6 +2260,82 @@ const OWNED: &str = "An owned table's rows are its owner's (ADR-0384): `owned by
      makes (ADR-0263), so no program reads another's rows by naming an id; each write takes its \
      owner's handle, and the host holds the row's owner to it.";
 
+const WHO_MAY_READ_WHY: &str = "Any reader's request reads every row of a table no one owns \
+     (ADR-0462), so a row that names a user is shown to whoever asks. That is right for a public \
+     comment and wrong for a private note, and the two are written alike: a forgotten `owned by` \
+     looked like a choice. So a table any reader writes whose rows name a user says which it is. \
+     `owned by <field>` gives each row to the user it names, who alone reads and writes it \
+     (ADR-0395). `public table` says, on purpose, that every reader reads every row.";
+
+/// **Does a type hold a user's id**, wherever it sits (ADR-0462): the type
+/// itself, an argument (`Option<UserId>`), a record's field, a case's
+/// payload, an opaque type's representation.
+fn names_a_user(sigs: &Signatures, ty: &ResolvedType, seen: &mut BTreeSet<DefId>) -> bool {
+    if principal_id(sigs, ty) || ty.args().iter().any(|a| names_a_user(sigs, a, seen)) {
+        return true;
+    }
+    ty.def_id().is_some_and(|def| {
+        seen.insert(def)
+            && crate::check::declared_parts(sigs, def)
+                .into_iter()
+                .any(|part| names_a_user(sigs, part, seen))
+    })
+}
+
+/// **A table any reader writes, whose rows name a user, says who may read
+/// it** (ADR-0462, PW6927). Asked where `written by anyone` is said: a table
+/// that says nothing of its writers is PW6920's, whose first answer, `owned
+/// by`, answers this too; and one only the platform writes is asked nothing,
+/// since no reader's command could write a row it owned. A handle in a row is
+/// PW6901's; a word that is not `public`, a `shares with` and a `private` of
+/// a table no one owns are PW0370's and PW0369's, whose repair is its owner.
+fn who_may_read(
+    sigs: &Signatures,
+    t: &Table,
+    fields: &[(String, Option<ResolvedType>)],
+) -> Option<Diagnostic> {
+    let written = t.written.as_ref().filter(|_| !t.public)?;
+    let (field, ty) = fields.iter().find_map(|(name, ty)| {
+        let ty = ty.as_ref()?;
+        let handle = crate::check::handle_in(sigs, ty, &mut BTreeSet::new());
+        (handle.is_none() && names_a_user(sigs, ty, &mut BTreeSet::new())).then_some((name, ty))
+    })?;
+    let mut d = refusal(
+        codes::WHO_MAY_READ,
+        "readers_unstated",
+        Severity::Error,
+        format!(
+            "`{}` names a user in `{field}`, and does not say who may read it: any reader's \
+             request reads every row",
+            t.name
+        ),
+        t.span.clone(),
+        vec![Related::new(
+            written.span.clone(),
+            "`written by anyone` says who writes its rows, and not who reads them",
+        )],
+        WHO_MAY_READ_WHY,
+        match principal_id(sigs, ty) {
+            true => format!(
+                "declare `owned by {field}` in the place of `written by anyone`, its key led by \
+                 `{field}`: each user reads and writes their own rows alone"
+            ),
+            false => "hold each row's owner in a field of its own, a `capability.UserId`, and \
+                      declare `owned by` it in the place of `written by anyone`: each user reads \
+                      and writes their own rows alone"
+                .to_string(),
+        },
+    );
+    d.repairs.push(Repair {
+        description: format!(
+            "or write `public table {}`, if every reader may read every row",
+            t.name
+        ),
+        replacement: None,
+    });
+    Some(d)
+}
+
 const READ_BY_ITS_READER: &str = "An owned table is read by its reader alone (ADR-0384): each \
      read takes the reader's handle in the place of the field it leads with, its owner or one it \
      shares with, so a read that leads with any other field, or reads it whole, would answer \
@@ -2385,6 +2461,10 @@ fn ownership(
                 &p.span,
                 "state whose its rows are, `owned by <field>`",
             ));
+        }
+        // Asked where nothing above says its owner is missing already.
+        if out.is_empty() {
+            out.extend(who_may_read(sigs, t, fields));
         }
         return out;
     };

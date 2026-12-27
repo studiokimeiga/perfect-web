@@ -3600,3 +3600,10 @@ one before back where it does not serve. A database is copied each night.
   the owner's hand.
 - A production host has its search index before it listens. The first reader of a new
   dictionary had an error page.
+
+**2026-12-27 — a table that names a user says who may read it.**
+
+[ADR-0462](DECISIONS/ADR-0462-a-table-that-names-a-user-says-who-may-read-it.md):
+A table any reader writes, whose rows name a user, says `public table` or `owned by`
+(PW6927, amends ADR-0395). A forgotten owner, answered with `written by anyone`, had
+shown every reader everyone's notes, and nothing said so.

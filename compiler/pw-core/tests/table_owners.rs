@@ -1328,6 +1328,140 @@ fn pw6920_an_owned_table_is_not_written_by_anyone_too() {
     );
 }
 
+/// `Topics` with a user in its row, `field` holding them, its head and its
+/// clauses as given, written by a reader's command.
+fn topics_naming(head: &str, types: &str, field: &str, clauses: &str) -> Vec<(String, String)> {
+    let topics = format!(
+        "module Topics\n\nimport capability.{{ UserId }}\nimport context.{{ Account }}\n\n{types}opaque type TopicId = String\n\ntype Topic = Topic {{ id: TopicId, {field}, title: String }}\n\n{head} Topics\n    row     Topic\n    key     id\n{clauses}"
+    );
+    found(&[
+        ("Topics.pw", topics.as_str()),
+        ("TopicData.pw", TOPIC_DATA),
+        ("app.pw", TOPICS_APP),
+    ])
+}
+
+const TOPIC_DATA: &str = "module TopicData\n\nimport Topics\n\nsource TopicData\n    holds        Topics\n    transactions serializable\n    reads        strong\n    changes      none\n    sets         one_call\n";
+
+/// ADR-0462, found by a stranger's reading of pleris.dev: a table of notes
+/// whose `owned by` was forgotten checked clean once it said `written by
+/// anyone`, and showed every reader everyone's notes.
+#[test]
+fn pw6927_a_table_that_names_a_user_says_who_may_read_its_rows() {
+    let anyone = "    written by anyone\n";
+    let got = topics_naming("table", "", "author: UserId", anyone);
+    assert_eq!(got.len(), 1, "{got:#?}");
+    assert!(
+        got[0].0 == "PW6927"
+            && got[0]
+                .1
+                .contains("`Topics` names a user in `author`, and does not say who may read it"),
+        "{got:#?}"
+    );
+    // Both answers check clean: every reader reads it, said on purpose, and
+    // each row its owner's, whose key its owner leads.
+    assert_eq!(
+        topics_naming("public table", "", "author: UserId", anyone),
+        []
+    );
+    assert_clean(&[("app.pw", &fixture("app.pw"))]);
+    // The neighbour: a table whose rows name no user is asked nothing.
+    assert_eq!(topics_naming("table", "", "day: Int", anyone), []);
+}
+
+#[test]
+fn pw6927_a_user_is_found_wherever_a_row_holds_them() {
+    let anyone = "    written by anyone\n";
+    for (types, field) in [
+        ("", "seen: Option<UserId>"),
+        ("", "likes: List<UserId>"),
+        ("", "account: Account"),
+        ("opaque type MemberId = UserId\n\n", "member: MemberId"),
+        ("type By = Guest | Member(UserId)\n\n", "by: By"),
+        (
+            "type Stamp = Stamp { by: UserId, day: Int }\n\n",
+            "stamp: Stamp",
+        ),
+        (
+            "type Stamp = Stamp { by: UserId, day: Int }\ntype Kept = Kept { last: Option<Stamp> }\n\n",
+            "kept: Kept",
+        ),
+    ] {
+        let name = field.split(':').next().unwrap_or_default();
+        let got = topics_naming("table", types, field, anyone);
+        assert!(
+            got.iter()
+                .any(|(c, m)| c == "PW6927" && m.contains(&format!("names a user in `{name}`"))),
+            "{field}: {got:#?}"
+        );
+        let said = topics_naming("public table", types, field, anyone);
+        assert!(
+            !said.iter().any(|(c, _)| c == "PW6927"),
+            "{field}: {said:#?}"
+        );
+    }
+}
+
+#[test]
+fn pw6927_is_told_alone_where_another_rule_asks_the_same() {
+    let codes = |got: Vec<(String, String)>| got.into_iter().map(|(c, _)| c).collect::<Vec<_>>();
+    let anyone = "    written by anyone\n";
+    // Nothing said of who writes it: PW6920 asks, and its first answer,
+    // `owned by`, answers who reads it too.
+    assert_eq!(
+        codes(topics_naming("table", "", "author: UserId", "")),
+        ["PW6920"]
+    );
+    // A handle in a row is PW6901's.
+    let handle = topics_naming("table", "", "author: capability.User<UserId>", anyone);
+    assert!(
+        handle.iter().any(|(c, _)| c == "PW6901") && !handle.iter().any(|(c, _)| c == "PW6927"),
+        "{handle:#?}"
+    );
+    // A word that is not `public` is PW0370's, whose repairs are the same two.
+    assert_eq!(
+        codes(topics_naming("private table", "", "author: UserId", anyone)),
+        ["PW0370"]
+    );
+    // So is a table that shares its rows, or keeps a field of them private,
+    // and forgets whose they are: each repair is its owner.
+    for (clause, code) in [
+        ("    shares with author\n", "PW0370"),
+        ("    private title\n", "PW0369"),
+    ] {
+        let got = topics_naming("table", "", "author: UserId", &format!("{clause}{anyone}"));
+        assert_eq!(codes(got), [code]);
+    }
+}
+
+#[test]
+fn pw6927_asks_nothing_of_a_table_only_the_platform_writes() {
+    // Stated as a limit in ADR-0462: no reader writes it, so it cannot be
+    // `owned by` anyone, and the one answer left would not always be true.
+    let clocked = "module topics.app\n\nimport Topics.{ Topic }\nimport Topics\n\nopaque type InteractionId = String\n\ncommand add(topic: Topic) -> Result<(), Topic>\n    invoked_by    Clock\n    idempotent_by InteractionId\n    transaction   serializable\n{\n    Topics.insert(topic)\n}\n";
+    let topics = TOPICS
+        .replacen(
+            "module Topics\n",
+            "module Topics\n\nimport capability.{ UserId }\n",
+            1,
+        )
+        .replacen("title: String", "author: UserId, title: String", 1);
+    let got = found(&[
+        ("Topics.pw", topics.as_str()),
+        ("TopicData.pw", TOPIC_DATA),
+        ("app.pw", clocked),
+    ]);
+    assert_eq!(got, []);
+}
+
+#[test]
+fn a_public_table_no_one_owns_gives_what_a_table_does() {
+    let plain = format!("{TOPICS}    bounded 100\n    written by anyone\n");
+    let public = plain.replacen("\ntable Topics", "\npublic table Topics", 1);
+    assert_ne!(plain, public);
+    assert_eq!(generated_in(&plain), generated_in(&public));
+}
+
 #[test]
 fn written_is_read_as_its_grammar_says() {
     for (clause, says) in [
