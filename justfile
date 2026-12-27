@@ -4961,6 +4961,30 @@ e14-speculated-rows:
      } > docs/evidence/E14/speculated-rows.txt
     @grep -E "^test result|passed|mutants killed|panicked at" docs/evidence/E14/speculated-rows.txt
 
+# ADR-0464: a `<style>` is CSS, as it is written. The parser's reading of it,
+# what the checker refuses in it and what the renderer sends, the host's hash
+# of it, a page's own stylesheet in three engines, and the mutation controls.
+e14-stylesheets:
+    @BUILD_ONLY=1 bash spikes/own-renderer/run.sh > /dev/null
+    @cargo build --quiet --locked -p pw-dev-server
+    @{ echo "ADR-0464 - a <style> is CSS, as it is written"; echo; \
+       echo "produced by: just e14-stylesheets"; \
+       echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' ':(exclude)spikes/own-renderer/store-ir.json' || echo ' + uncommitted changes')"; \
+       echo "rust: $(rustc --version)"; \
+       echo "playwright: $(cd spikes/own-renderer && pnpm exec playwright --version)"; echo; \
+       echo "== the text, read as CSS (compiler/pw-syntax/tests/stylesheets.rs)"; echo; \
+       cargo test --locked -p pw-syntax --test stylesheets 2>&1 | grep -E '^(test |test result)|panicked at'; \
+       echo; echo "== what is refused, and what is sent (compiler/pw-core/tests/stylesheets.rs)"; echo; \
+       cargo test --locked -p pw-core --test stylesheets 2>&1 | grep -E '^(test |test result)|panicked at'; \
+       echo; echo "== the host's policy (spikes/own-renderer/server/src/csp.rs)"; echo; \
+       cargo test --locked -p pw-dev-server csp:: 2>&1 | grep -E '^(test |test result)|panicked at'; \
+       echo; echo "== the browser (e2e/styled.spec.mjs), three engines"; echo; \
+       bash scripts/run_suite.sh -- pnpm exec playwright test e2e/styled.spec.mjs --reporter=line; \
+       echo; echo "== mutation controls (scripts/stylesheets_mutations.py)"; echo; \
+       CARGO_INCREMENTAL=0 python3 scripts/stylesheets_mutations.py; \
+     } > docs/evidence/E14/stylesheets.txt
+    @grep -E "^test result|passed|mutants killed|panicked at" docs/evidence/E14/stylesheets.txt
+
 # ADR-0236: a speculation on the entry a page's parameter keys (ruling
 # 0122-d). The compiler's tests, the server's, the feed in three engines, and
 # the mutation controls.

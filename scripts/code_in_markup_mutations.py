@@ -2,10 +2,11 @@
 """Mutation controls for ADR-0094: a template writes no code.
 
 Each mutant undoes one piece: running the rule, each of the places it
-refuses (a script, a stylesheet a value writes into, an inline handler, a
-script URL or a scheme a value writes, a `srcdoc`), reading a URL as a
-browser does, and keeping the `on:` directive apart from an inline handler.
-The tests in `code_in_markup.rs` must then fail.
+refuses (a script, an inline handler, a script URL or a scheme a value
+writes, a `srcdoc`), reading a URL as a browser does, and keeping the `on:`
+directive apart from an inline handler. The tests in `code_in_markup.rs` must
+then fail. A value written into a stylesheet is `stylesheets_mutations.py`'s
+(ADR-0464).
 
 Run from the repository root; `just e10-code-in-markup` records the output.
 The source is restored after every mutant, whatever happens.
@@ -32,12 +33,6 @@ MUTANTS = [
         CHECK,
         "            if tag == \"script\" {",
         "            if false && tag == \"script\" {",
-    ),
-    (
-        "a stylesheet holds a value",
-        CHECK,
-        "            if tag == \"style\"\n",
-        "            if false && tag == \"style\"\n",
     ),
     (
         "an inline handler is written",

@@ -144,7 +144,8 @@ fn what_was_written_for_a_value_is_refused_and_not_sent_as_text() {
     // Two are one defect, said at the first, and beside the second.
     let markup = "<style>p { color: {id}; margin: {gap} }</style>";
     let both = found(markup);
-    let [d] = &both[..] else { panic!("{both:#?}") };
+    assert_eq!(both.len(), 1, "{both:#?}");
+    let d = &both[0];
     let src = page(markup);
     assert_eq!(&src[d.primary_span.clone()], "{id}");
     assert_eq!(&src[d.related[0].span.clone()], "{gap}");
@@ -228,7 +229,8 @@ fn a_stylesheet_loads_from_its_pages_origin() {
     // A `data:` image is one a page is allowed only by a stylesheet file, and
     // the refusal says so.
     let data = found("<style>p { background: url(data:image/png;base64,AA==) }</style>");
-    let [d] = &data[..] else { panic!("{data:#?}") };
+    assert_eq!(data.len(), 1, "{data:#?}");
+    let d = &data[0];
     assert_eq!(format!("{} {}", d.code, d.message), refused("data:"));
     assert_eq!(d.repairs.len(), 2);
     for css in [
