@@ -1678,7 +1678,7 @@ impl<'a> P<'a> {
             while self.cur_span().end <= to && !self.at_eof() {
                 self.bump();
             }
-            while self.at(Kind::Dot) && self.nth_is(1, Kind::Ident) {
+            while self.name_goes_on(Kind::Dot) {
                 self.bump();
                 self.bump();
             }
@@ -1832,24 +1832,34 @@ impl<'a> P<'a> {
         self.finish();
     }
 
+    /// Does a tag's or an attribute's name go on, with `joint` and a word? HTML
+    /// ends a name at a space, so its parts touch: until ADR-0464 they need
+    /// not, and `<script .x>` and `x- onclick=".."` were read as other names,
+    /// which no rule asks about, and sent as code.
+    fn name_goes_on(&self, joint: Kind) -> bool {
+        let next =
+            |n: usize, kind: Kind| self.toks.get(self.pos + n).is_some_and(|t| t.kind == kind);
+        next(0, joint) && next(1, Kind::Ident)
+    }
+
     /// `class="x"`, `on:press={handler}`, `style:width={w}`, `disabled`.
     fn attribute(&mut self) {
         self.start(K::Attr);
         self.start(K::AttrName);
         self.bump();
         // A namespaced attribute: `on:press`, `style:width`.
-        while self.at(Kind::Colon) && self.nth_is(1, Kind::Ident) {
+        while self.name_goes_on(Kind::Colon) {
             self.bump();
             self.bump();
         }
         // `aria-label` lexes as three tokens; the name is all of them.
-        while self.at(Kind::Minus) && self.nth_is(1, Kind::Ident) {
+        while self.name_goes_on(Kind::Minus) {
             self.bump();
             self.bump();
         }
         // An event's modifiers, `on:submit|prevent` (ADR-0131): part of the
         // name, so the attribute is one attribute and not three.
-        while self.at(Kind::Pipe) && self.nth_is(1, Kind::Ident) {
+        while self.name_goes_on(Kind::Pipe) {
             self.bump();
             self.bump();
         }

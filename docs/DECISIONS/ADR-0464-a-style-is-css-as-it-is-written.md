@@ -27,7 +27,9 @@ one either"). Two more faults were behind it, each unseen because of it:
    read as the program's. `<style-guide>` is an element of its own, and `<Style>`
    a view. **An element's name holds its hyphens**, as HTML's does: it ended at the
    first, so `<pay-button>` was sent as `<pay button>`, and `<style-guide>{id}` would
-   have been a stylesheet with a value in it.
+   have been a stylesheet with a value in it. **And a name's parts touch**, an
+   element's and an attribute's: a space ends it, as in HTML. `<script .x>` and
+   `<button x- onclick={id}>` were read as names no rule asks about, and sent as code.
 2. **A page is sent it byte for byte.** So the hash the page's policy allows it
    by is of the CSS as written, one hash wherever it is shown, in a loop's rows
    among them. A production build names the files a page's markup links at one

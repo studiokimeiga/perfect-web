@@ -65,6 +65,12 @@ MUTANTS = [
         "            while false {\n",
     ),
     (
+        "an element's name goes on at a dot after a space",
+        GRAMMAR,
+        "            while self.name_goes_on(Kind::Dot) {\n",
+        "            while self.at(Kind::Dot) && self.nth_is(1, Kind::Ident) {\n",
+    ),
+    (
         "an element is void by its name's first word",
         GRAMMAR,
         "        let mut self_closing = VOID_ELEMENTS.contains(&name);\n",

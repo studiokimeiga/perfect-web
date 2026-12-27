@@ -384,9 +384,9 @@ fn an_elements_name_holds_its_hyphens() {
 fn no_spelling_of_a_style_holds_a_value() {
     let mut styles = 0;
     for after in [
-        "", ".", ".1", ". ", ".-x", "..x", ".=x", "-", "--", "->", "-x", "_", "1", ":", ":x", "/x",
-        "\n", "\"", "'x'", "=", "=x", " =", ">", "<", "{css}", " {css}", "/*x*/", "\u{e9}",
-        "-\u{e9}",
+        "", " .x", "\n.x", " //\n.x", ". x", ".", ".1", ". ", ".-x", "..x", ".=x", "-", "--", "->",
+        "-x", "_", "1", ":", ":x", "/x", "\n", "\"", "'x'", "=", "=x", " =", ">", "<", "{css}",
+        " {css}", "/*x*/", "\u{e9}", "-\u{e9}",
     ] {
         for name in ["style", "sTyLe"] {
             for close in [format!("{name}{after}"), name.to_string()] {
