@@ -107,10 +107,11 @@ pages is decided here, and built later.
     (`program::with_preparation`), every test is left out, with whatever is
     written in it: a handler, a signal, markup. So nothing that makes a page, a
     component or a contract is given a test to pass by, and no option puts one
-    in. The `pw emit-..` commands that read one file by itself read it by
-    `lower::lower_for_a_build`, which leaves the same out. A test's component
-    also asks for a capability, `test.report`, that only `pw-test` grants, so
-    the server's list of what it grants does not admit one.
+    in. The `pw emit-..` commands that print a part of a build without going
+    through that place read each file by `lower::lower_for_a_build`, which leaves
+    the same out. A test's component also asks for a capability, `test.report`,
+    that only `pw-test` grants, so the server's list of what it grants does not
+    admit one.
 
 11. **`expect` is a call to the host.** Each one hands the host both sides, and
     the host compares them, for `==` and `!=`, and writes them as the program
@@ -120,8 +121,8 @@ pages is decided here, and built later.
     to a host cannot be compared by one (Limits).
 
 12. **A test that performs an effect is not run.** The platform's functions are
-    declared with a body that stands for the host's, and compiled into a test
-    that body answered: `clock.now()` was 0, and a line of the log went nowhere.
+    declared with a body that stands for the host's. Compiled into a test, that
+    body answered: `clock.now()` was 0, and a line of the log went nowhere.
     So `pw test` asks what the checker inferred the test to perform. If that is
     anything, the test is `NOT RUN`, and says which effect and by what. A query
     and a predicate are not run either, called, read by `query` or reached
@@ -255,10 +256,10 @@ beside the tests, which is why the runner takes a directory and not a file.
 ## Limits
 
 - **Pure functions only.** No table, reader, query, predicate, clock or log:
-  each is `NOT RUN`, by name. A command, a view, a page or a query that `requires` a
-  predicate, named in a test, is refused by `pw check` as it is in any function,
-  and then no test of the program runs. Markup in a test compiles to nothing, so
-  one that holds some is `NOT RUN`.
+  each is `NOT RUN`, by name. A command, a view, a page or a query that
+  `requires` a predicate, named in a test, is refused by `pw check` as it is in
+  any function, and then no test of the program runs. Markup in a function does
+  not compile, so a test that holds some is `NOT RUN`.
 - **A function the browser runs is tested as the server would run it.** The two
   backends share one lowering, and the project holds them to the same answers
   (`pw-conformance/tests/javascript.rs`). An author's test does not run the
@@ -286,7 +287,7 @@ beside the tests, which is why the runner takes a directory and not a file.
   case reaches.
 - **The checker reads a test with the program.** A handler written in one is
   held to the rules of handlers, and a test can so refuse a program that would
-  build without it. Nothing it holds can make a program pass.
+  build without it.
 - **A long value that differs in one place is shown whole.** Nothing points at
   the place. Characters that take no room, a zero-width space among them, are
   printed as they are, so two strings may look the same and differ. A control
