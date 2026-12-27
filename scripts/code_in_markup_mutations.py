@@ -19,6 +19,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
+GRAMMAR = ROOT / "compiler/pw-syntax/src/grammar.rs"
 
 # (what is undone, file, anchor, replacement)
 MUTANTS = [
@@ -75,6 +76,18 @@ MUTANTS = [
         CHECK,
         "                if name == \"srcdoc\" {",
         "                if false && name == \"srcdoc\" {",
+    ),
+    (
+        "a name goes on after a space",
+        GRAMMAR,
+        "        next(0, joint) && next(1, Kind::Ident)\n",
+        "        next(0, joint) && next(1, Kind::Ident) || self.at(joint) && self.nth_is(1, Kind::Ident)\n",
+    ),
+    (
+        "an attribute's name goes on past a hyphen and a space",
+        GRAMMAR,
+        "        while self.name_goes_on(Kind::Minus) {\n",
+        "        while self.at(Kind::Minus) && self.nth_is(1, Kind::Ident) {\n",
     ),
 ]
 
