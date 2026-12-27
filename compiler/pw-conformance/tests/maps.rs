@@ -577,6 +577,10 @@ fn a_map_keyed_by_a_bool_or_an_opaque_type_answers_as_a_btreemap_does() {
 /// itself with it. Until 2026-12-26 the build refused each, as another type than its own.
 #[test]
 fn a_helper_is_given_a_map_or_a_set() {
+    for id in ["m.Climbed", "m.Held"] {
+        let built = pw_core::backend::component::compile(&units(&[("m.pw", PROGRAM)]), id);
+        assert!(built.is_ok(), "{id}: {:?}", built.err());
+    }
     let ints = |xs: &[i64]| Val::List(xs.iter().map(|x| Val::S64(*x)).collect());
     let climbed = compiled("m.Climbed");
     for (at, by) in [(5, 3), (4, 2), (9, 0)] {

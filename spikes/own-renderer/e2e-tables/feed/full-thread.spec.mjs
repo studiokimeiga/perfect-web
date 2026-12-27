@@ -13,9 +13,10 @@ test.use({
 
 test("a reply too deep in its thread is refused in words, and kept", async ({ browser, page }) => {
   const other = await browser.newContext();
+  let presses = 0;
   const asked = async (command, data) => {
     const answer = await other.request.post(`/command/feed.app.${command}`, {
-      headers: { "content-type": "application/json", "pw-interaction": `${command}-${Date.now()}-${Math.random()}` },
+      headers: { "content-type": "application/json", "pw-interaction": `${command}-${Date.now()}-${++presses}` },
       data,
     });
     expect(answer.status()).toBe(202);
