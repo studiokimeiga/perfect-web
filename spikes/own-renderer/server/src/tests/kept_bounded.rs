@@ -439,3 +439,76 @@ fn as_many_materializations_are_kept_as_may_be() {
         "{told:?}"
     );
 }
+
+/// An outcome that is not known, of an interaction whose record would be `key`.
+fn unknown(s: &Server, session: &str, key: &str) {
+    let lost = || Err(pw_resource::CommandError::OutcomeUnknown);
+    let _ = s.commands.try_command_result(key, lost);
+    s.unsettled.lock().expect("unsettled").push_back(Unsettled {
+        outcome: key.to_string(),
+        session: session.to_string(),
+        record: key.to_string(),
+    });
+}
+
+/// The record a commit writes of `key`.
+fn recorded(s: &Server, key: &str) {
+    let at = u64::try_from(s.now()).expect("after the epoch");
+    let kept = s.materializer.command(|tx| {
+        pw_materialize::Materializer::record_interaction(tx, key, "[]", "{}", at)?;
+        Ok::<_, String>(Vec::new())
+    });
+    assert!(kept.is_ok(), "{kept:?}");
+}
+
+/// Whether `key`'s outcome is one that is not known.
+fn is_unknown(s: &Server, key: &str) -> bool {
+    matches!(s.commands.command_result(key), Some(Err(_)))
+}
+
+/// **An outcome that is not known is kept until its record is read**, and never
+/// let go of while its session sends a command, which may be the same.
+#[test]
+fn an_unknown_outcome_is_kept_until_its_record_is_read() {
+    let s = rendering_server();
+    unknown(&s, "lost", "one");
+    unknown(&s, "lost", "other");
+    s.let_go();
+    s.let_go();
+    assert!(is_unknown(&s, "one") && is_unknown(&s, "other"));
+    recorded(&s, "one");
+    let under_way = s.visiting("lost");
+    s.let_go();
+    assert!(is_unknown(&s, "one"), "its session sends one");
+    drop(under_way);
+    s.let_go();
+    assert!(!is_unknown(&s, "one"));
+    // The other has no record: nothing says that it did not commit.
+    assert!(is_unknown(&s, "other"));
+    let left = s.unsettled.lock().expect("unsettled").len();
+    assert_eq!(left, 1);
+}
+
+/// **A command whose outcome was not known runs once**, before it is settled
+/// and after.
+#[test]
+fn a_command_whose_outcome_is_settled_is_not_run_again() {
+    let s = rendering_server();
+    let key = identity::interaction_key("lost", ADD, "press-1");
+    // Its interaction is recorded as it commits, by another host's word of it.
+    *s.before_commit.lock().expect("the hook") =
+        Some(Box::new(move |s: &Server| recorded(s, &key)));
+    let sent = adds(&s, "lost", "press-1");
+    assert!(!sent.contains("\"committed\":true"), "{sent}");
+    assert_eq!(s.unsettled.lock().expect("unsettled").len(), 1);
+    s.let_go();
+    assert_eq!(s.unsettled.lock().expect("unsettled").len(), 0);
+    assert_eq!((s.commands.commands_held(), kept(&s, "lost").0), (0, 0));
+    let again = adds(&s, "lost", "press-1");
+    assert!(!again.contains("\"committed\":true"), "{again}");
+    assert_eq!(s.cart_value("lost"), 0);
+    // And another is no one's but its own.
+    let next = adds(&s, "lost", "press-2");
+    assert!(next.contains("\"committed\":true"), "{next}");
+    assert_eq!(s.cart_value("lost"), 1);
+}

@@ -13,7 +13,9 @@ Each control undoes one rule:
 - of queries' answers: how many are kept and how many bytes, which go first,
   that none goes while it is read, and what goes with a session;
 - of materializations: the same, and that one a page reads or that is being
-  made stays.
+  made stays;
+- of outcomes that are not known: that each goes once its record is read, and
+  neither before nor while its session sends a command.
 
 Strict, as the other controls of this kind: the shared native assertion
 validator (each failing test fails at one `assert` in the named sources), the
@@ -45,6 +47,7 @@ KEPT = ROOT / "runtime/pw-resource/src/kept.rs"
 HOST_NAMES = [
     *(f"tests::kept_bounded::{name}" for name in (
         "a_command_under_way_keeps_its_session",
+        "a_command_whose_outcome_is_settled_is_not_run_again",
         "a_commands_arguments_are_not_kept",
         "a_document_waits_a_minute_for_its_page",
         "a_page_read_again_keeps_no_other_waiting",
@@ -54,6 +57,7 @@ HOST_NAMES = [
         "a_session_with_no_page_is_let_go_of",
         "a_sessions_turns_are_kept_while_they_are_taken",
         "an_interaction_is_held_to_its_form",
+        "an_unknown_outcome_is_kept_until_its_record_is_read",
         "as_many_answers_are_kept_as_may_be",
         "as_many_documents_are_kept_for_pages_that_left_as_may_be",
         "as_many_documents_wait_for_their_page_as_may",
@@ -280,6 +284,21 @@ MUTANTS = [
     ("one that is gone is served still", "host", MAIN,
      "            self.materializer.evict(&Self::key_named(&name));\n",
      "            let _ = Self::key_named(&name);\n"),
+    # --- outcomes that are not known ----------------------------------------
+    ("an outcome that is not known is not asked after", "host", MAIN,
+     "                    all.push_back(unsettled);\n", "                    let _ = (&mut all, unsettled);\n"),
+    ("an outcome with a record is kept", "host", MAIN,
+     "                    self.commands.settle_command(&one.outcome);\n", ""),
+    ("an outcome let go of is known as one that is held", "host", MAIN,
+     "                        queue.retain(|(key, _)| *key != one.outcome);\n",
+     "                        queue.retain(|(key, _)| *key != one.outcome || true);\n"),
+    ("an outcome with no record goes", "host", MAIN,
+     "if matches!(recorded, Ok(Some(_))) {", "if matches!(recorded, Ok(_)) {"),
+    ("an outcome goes while its session sends a command", "host", MAIN,
+     "if !visits.is_under_way(&one.session) {",
+     "if !visits.is_under_way(&one.session) || visits.holds(&one.session) {"),
+    ("an outcome is asked after once", "host", MAIN,
+     "            all.push_back(one);\n", "            let _ = (&mut all, one);\n"),
     # --- uploads ------------------------------------------------------------
     ("an upload is not counted while it is sent", "uploads", UPLOADS,
      "        state.sending.entry(user.clone()).or_default().push(bytes);\n", ""),

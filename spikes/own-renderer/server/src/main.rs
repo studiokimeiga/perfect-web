@@ -1555,6 +1555,9 @@ struct Server {
     /// each with the digest of the arguments it was first sent with
     /// ([`sent_digest`]): they are compared, and never read.
     interactions: Mutex<BTreeMap<String, std::collections::VecDeque<(String, String)>>>,
+    /// **The outcomes that are not known** (ADR-0460), each until the record
+    /// its commit wrote is read.
+    unsettled: Mutex<std::collections::VecDeque<Unsettled>>,
     /// **The host's wall clock at start** (ADR-0304), in milliseconds since
     /// the epoch: [`Server::now`] is it and the query clock since.
     epoch: i64,
@@ -1601,6 +1604,9 @@ const INTERACTIONS_PER_SESSION: usize = 64;
 
 /// **How often a host lets go of what readers who left leave** (ADR-0460).
 const LET_GO_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// How many outcomes that are not known are asked after at once.
+const SETTLED_AT_ONCE: usize = 16;
 
 /// **How many answers of queries are kept, and how many bytes of them**
 /// (ADR-0460): one for each of the arguments a query was asked with, and a
@@ -1790,6 +1796,16 @@ struct Turns {
     /// The next ticket, and the one being served.
     tickets: Mutex<(u64, u64)>,
     served: std::sync::Condvar,
+}
+
+/// A command that was sent to its commit and has no answer
+/// ([`Server::settle_outcomes`]).
+struct Unsettled {
+    /// Its reservation, which keeps it from running again.
+    outcome: String,
+    session: String,
+    /// The key its commit records it by.
+    record: String,
 }
 
 /// A session's command under way ([`Server::visiting`]).
@@ -2744,6 +2760,7 @@ impl Server {
             commands: pw_resource::Resources::new(pw_resource::Clock::new()),
             visits: Mutex::new(visits::Visits::new(visits::AT_MOST)),
             interactions: Mutex::new(BTreeMap::new()),
+            unsettled: Mutex::default(),
             epoch: wall_millis(),
             zones: Arc::new(pw_time::Database::system()),
             held: Mutex::new(std::collections::HashMap::new()),
@@ -5084,7 +5101,16 @@ impl Server {
                     None,
                 ))
                 .map(|answer| answer.kept())
-                .map_err(|_| pw_resource::CommandError::OutcomeUnknown)
+                .map_err(|_| {
+                    let unsettled = Unsettled {
+                        outcome: cache_key.clone(),
+                        session: session.to_string(),
+                        record: key.clone(),
+                    };
+                    let mut all = self.unsettled.lock().expect("unsettled");
+                    all.push_back(unsettled);
+                    pw_resource::CommandError::OutcomeUnknown
+                })
             })
             .map_err(|e| format!("interaction `{id}`'s outcome is unknown: {e:?}"))?;
         Answered::from_kept(&outcome)
@@ -5419,7 +5445,46 @@ impl Server {
     fn let_go(&self) {
         self.forget_idle_subscribers();
         self.let_go_of_commands(std::time::Instant::now());
+        self.settle_outcomes();
         self.let_go_of_answers();
+    }
+
+    /// **The outcomes that were not known, and have a record** (ADR-0460): it
+    /// is what a command sent again is answered by, whoever keeps what in
+    /// memory, so its reservation is let go of.
+    ///
+    /// One with no record is kept, for as long as the host runs. Its commit may
+    /// be under way in the database still, and to let go of it could run the
+    /// command twice.
+    fn settle_outcomes(&self) {
+        let waiting = self.unsettled.lock().expect("unsettled").len();
+        for _ in 0..waiting.min(SETTLED_AT_ONCE) {
+            let next = self.unsettled.lock().expect("unsettled").pop_front();
+            let Some(one) = next else { return };
+            let recorded = self.recalled_interaction(&one.record);
+            if matches!(recorded, Ok(Some(_))) {
+                // Not while its session sends one: that may have looked for the
+                // record before there was any, and be about to run. One that
+                // begins after this finds it.
+                let visits = self.visits.lock().expect("visits");
+                if !visits.is_under_way(&one.session) {
+                    self.commands.settle_command(&one.outcome);
+                    // Nor is it known as one this host holds: its page is
+                    // answered by the record too (`Server::kept_answer`).
+                    let mut held = self.interactions.lock().expect("interactions");
+                    if let Some(queue) = held.get_mut(&one.session) {
+                        queue.retain(|(key, _)| *key != one.outcome);
+                    }
+                    continue;
+                }
+            }
+            // Behind the others, which are asked after next.
+            let mut all = self.unsettled.lock().expect("unsettled");
+            all.push_back(one);
+            if recorded.is_err() {
+                return;
+            }
+        }
     }
 
     /// **The private answers of sessions the host holds nothing else of**

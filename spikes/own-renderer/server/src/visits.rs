@@ -83,6 +83,12 @@ impl Visits {
         self.sessions.contains_key(session)
     }
 
+    /// Whether `session` has a command that is not answered yet.
+    pub(crate) fn is_under_way(&self, session: &str) -> bool {
+        let visit = self.sessions.get(session);
+        visit.is_some_and(|visit| visit.under_way != 0)
+    }
+
     pub(crate) fn sessions(&self) -> impl Iterator<Item = String> + '_ {
         self.sessions.keys().cloned()
     }
