@@ -148,8 +148,10 @@ ADR-0446 left a bound for each address to the proxy, and the proxy had none.
 - **The two adapters written by hand** (`PW_FEED_DATABASE_URL`, `PW_STORE_DATABASE_URL`)
   do not tell a commit the database refused from one it did not answer, so there an
   outcome is not known after a refusal too: where another host's commit is in conflict, or
-  a session ends as its command does. What strangers are served keeps its rows in the
-  program's tables (ADR-0457), whose adapter tells them apart.
+  a session ends as its command does, and that number has no bound. **A production host
+  is given `PW_TABLES_DATABASE_URL`, and neither of these two**: the program's tables
+  (ADR-0457) have the adapter that tells them apart. Nothing refuses the other two at
+  start. `deploy/machine/setup.sh` takes their names still.
 - **A command that panics** leaves an outcome that is not known, and is a defect.
 - **Many commands at once, past the most.** At more than about 500 sessions' first
   commands a second, one that committed nothing may be let go of before its page stops
@@ -174,8 +176,9 @@ ADR-0446 left a bound for each address to the proxy, and the proxy had none.
 
 - `tests::kept_bounded`, `visits::tests`, two of `materializations::tests`, seven of
   `uploads::tests`, `runtime/pw-resource/tests/kept.rs` and
-  `a_trace_keeps_its_latest_events`, with `scripts/kept_bounded_mutations.py`. **Not built
-  and not run yet**; `just e14-kept-bounded` writes their evidence.
+  `a_trace_keeps_its_latest_events`, with `scripts/kept_bounded_mutations.py`. `pw-resource`'s
+  pass, 2026-12-27. **The host's are not built and not run yet, nor is any mutant**;
+  `just e14-kept-bounded` writes their evidence.
 - `scripts/tests/test_machine_scripts.py`, with `scripts/machine_limits_mutations.py`: run,
   2026-12-27. They read what `nginx.conf` says, and play `pg_restore`.
 - That nginx holds to it, and that a copy is put back by `pleris`, `deploy/try-machine.sh`
