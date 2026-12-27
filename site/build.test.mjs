@@ -198,14 +198,16 @@ test("the whole site: every page and code, a script where it teaches and nowhere
   // The home page opens on a program the compiler refuses, says so in the
   // compiler's words, and offers the edit that repairs it.
   const homePage = written.get("/");
+  // The owner's own words (2026-11-06, and again 2026-12-26): theirs to change.
+  assert.ok(homePage.includes("<h1>Building the perfect web framework.</h1>"));
   assert.match(homePage, /Does not compile<\/span>/);
   assert.match(homePage, /<code>MyNotes<\/code> is User&lt;UserId&gt; and declares a shared cache/);
   assert.ok(homePage.includes(`href="/e/${HERO.code}"`));
   assert.ok(homePage.includes(`data-edit="${escapeHtml(HERO.repair)}"`));
   // The note stands beside the line it is about: the stylesheet has that
   // line's place.
-  const [, at] = /class="note bad (at-\d+)"/.exec(homePage);
-  assert.ok(homePage.includes(`.${at} { margin-top:`), `the stylesheet places no note at ${at}`);
+  const [, at] = /class="note bad at-(\d+)"/.exec(homePage);
+  assert.ok(homePage.includes(`.at-${at} { --at: calc(var(--bar) + ${at} * var(--lh)); }`), `the stylesheet places no note at line ${at}`);
   // It states where Pleris stands over the whole record, and the record's
   // every row has a page (the tests below hold both to it).
   assert.ok(homePage.includes(standing(shown())), "the home page states no standing, or another");

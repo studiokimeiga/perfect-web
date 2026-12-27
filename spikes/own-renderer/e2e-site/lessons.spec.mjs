@@ -268,6 +268,42 @@ test("on a phone, a lesson's note stands over its program, and no page is wider 
   expect((await note(page).boundingBox()).y).toBeLessThan(sheet.y);
 });
 
+/** How far under a program's sheet its note begins. */
+const under = (page) =>
+  program(page).evaluate((root) => {
+    const [sheet, said] = [".sheet", "[data-note]"].map((s) => root.querySelector(s).getBoundingClientRect());
+    return Math.round(said.top - sheet.bottom);
+  });
+
+test("with no margin beside it, the home page's note stays right under its program", async ({ page }) => {
+  for (const width of [390, 900]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/");
+    const given = await under(page);
+    expect(given).toBeGreaterThanOrEqual(0);
+    expect(given).toBeLessThan(40);
+    await page.getByRole("button", { name: "Make it private" }).click();
+    await expect(state(page)).toHaveText("Compiles");
+    expect(await under(page), `${width}, repaired`).toBe(given);
+    await field(page).fill((await field(page).inputValue()).replace("cache private", "cache nowhere"));
+    await expect(state(page)).toHaveText("Does not compile");
+    expect(await under(page), `${width}, refused`).toBe(given);
+  }
+});
+
+test("under a finger, a program's text is large enough that Safari leaves the page its size", async ({ browser, browserName, baseURL }) => {
+  const phone = { baseURL, viewport: { width: 390, height: 844 }, hasTouch: true };
+  // Playwright's Firefox has no mobile page, and its pointer is always fine.
+  const finger = browserName !== "firefox";
+  const page = await browser.newPage(finger ? { ...phone, isMobile: true } : phone);
+  await page.goto("/learn/something-that-changes");
+  expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(finger);
+  const sizes = await program(page).locator(".stack > *").evaluateAll((els) => els.map((el) => Number.parseFloat(getComputedStyle(el).fontSize)));
+  // The text and the field over it, letter over letter.
+  expect(sizes).toEqual(finger ? [16, 16] : [14, 14]);
+  await page.close();
+});
+
 /** The page, scrolled to `top` by its reader. */
 const scrolled = (page, top) =>
   page.evaluate((to) => {

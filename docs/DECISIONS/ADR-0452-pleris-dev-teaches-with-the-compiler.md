@@ -30,7 +30,10 @@ from, and an unrelated snippet for each.
 
 ## Decision
 
-1. **The home page is one program, refused, and one word that repairs it.** The
+1. **The home page is one program, refused, and one word that repairs it.** Over
+   it stands the owner's headline, "Building the perfect web framework." The
+   rebuild had put a line about the program in its place, unasked and unsaid,
+   and the owner put theirs back (2026-12-26). The
    compiler's note stands beside the line it is about, with the button that
    makes the repair. Then the same mistake in a framework the reader knows,
    seven bug reports each beside the line of Pleris that rules it out, the
@@ -123,8 +126,9 @@ from, and an unrelated snippet for each.
   that follows the program and that says, once a check has taken half a
   second, whose page it is, a slow program that no other but the last waits
   for, what is said of the home page's repair said of no other program, a page
-  that stays where its reader has it, a lesson with no script, and no page
-  wider than a phone;
+  that stays where its reader has it, a lesson with no script, no page wider
+  than a phone, and there a note right under its program and a field that
+  Safari does not enlarge the page for;
 - twenty-three mutants (`scripts/site_mutations.py`), each killed by the test it
   names.
 
@@ -177,12 +181,21 @@ Its last reading, of `02a26127`, could make no page false past the half second
 a check is given. It found the note beside a program standing through a slow
 check, as the caption had. The note now says that the program is being checked.
 
+Safari itself, tried once the site was out (2026-12-26), found two faults on a
+phone. The note's place beside its line was set as a margin whatever the
+width, so at less than 960px a press on the home page put the compiler's
+answer 333px under the program, in every browser; the test of a phone pressed
+a button in a lesson alone, where a rule undid it. And an iPhone enlarged the
+page at a tap into a program, whose text was under 16px. The place is now
+given to the layouts that have a margin, and under a finger the text is 16px.
+
 ## Not claimed
 
 - That undo steps are the same everywhere. Chromium and Firefox take back a
   button's change and then the reader's own typing. WebKit, as the tests drive
   it, may take both back as one step, or stop after the first, as it does in a
-  `<textarea>` with no script. Safari itself was not tried.
+  `<textarea>` with no script. In Safari 27.0.1 one undo took back a button's
+  change; typing and then a button was not tried there.
 - That it teaches better. No reader has been timed or asked. The survey gives
   reasons to expect it, and nothing here measures it.
 - That the drawn page is the app: it is the first page the server would send,
