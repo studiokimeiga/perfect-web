@@ -474,30 +474,33 @@ fn an_account_with_no_name_is_not_shown_by_its_providers_sub() {
         assert_eq!(principal.handle, format!("@{shown}"), "{none}");
         assert_eq!(principal.name, shown, "{none}");
     }
-    // Nor by an address or a telephone number, which some give as a username.
-    // Control: a username is the handle, digits in it and all.
-    for (forge, handle) in [
-        (
-            (|claims| claims.preferred_username = Some("ada@example.com".into()))
-                as fn(&mut Claims),
-            format!("@{shown}"),
-        ),
-        (
-            |claims| claims.preferred_username = Some("+1 555 0100".into()),
-            format!("@{shown}"),
-        ),
-        (
-            |claims| claims.preferred_username = Some("ada-1815".into()),
-            "@ada-1815".to_string(),
-        ),
+    static SAID: std::sync::Mutex<&str> = std::sync::Mutex::new("");
+    // Nor by an address or a telephone number, which some give as a username,
+    // or as a name. Control: a username is the handle, digits in it and all.
+    for (said, is_shown) in [
+        ("ada@example.com", false),
+        ("ada\u{ff20}example.com", false),
+        ("+1 555 0100", false),
+        ("+1 555 0100 ext 2", false),
+        ("Tel:15550100", false),
+        ("555 0100", false),
+        ("ada-1815", true),
+        ("tel", true),
+        ("\u{e9}l\u{e9}a", true),
     ] {
         let provider = Arc::new(TestProvider::default());
-        *provider.forge.lock().expect("forge") = Some(forge);
+        *SAID.lock().expect("said") = said;
+        *provider.forge.lock().expect("forge") = Some(|claims| {
+            let said = *SAID.lock().expect("said");
+            claims.preferred_username = Some(said.into());
+            claims.name = Some(said.into());
+        });
         let s = feed_with(provider.clone());
         let session = signed_in(&s, &provider, "s-came", "104532");
         let principal = s.identity.principals().of(&session).expect("signed in");
-        assert_eq!(principal.handle, handle);
-        assert_eq!(principal.name, "Name of 104532");
+        let name = if is_shown { said } else { shown };
+        assert_eq!(principal.handle, format!("@{name}"), "{said}");
+        assert_eq!(principal.name, name, "{said}");
     }
     // And the feed shows one whose names it was never given the same, as no
     // guest; a guest as one.

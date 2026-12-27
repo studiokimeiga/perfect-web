@@ -702,11 +702,18 @@ pub fn provider_user(issuer: &str, sub: &str) -> String {
     format!("{BY_PROVIDER}{}", hex(&digest[..16]))
 }
 
-/// Whether what a provider gives as a username is an address or a telephone
-/// number of its reader's: some do (Microsoft Entra's may be any of the three),
-/// and a handle is what other readers are shown.
+/// Whether what a provider gives as a username or a name is an address or a
+/// telephone number of its reader's: some do (Microsoft Entra's username may
+/// be any of the three), and either is what other readers are shown. An `@` is
+/// one however wide, and a number may be written with words beside it.
 fn is_an_address(name: &str) -> bool {
-    name.contains('@') || !name.chars().any(char::is_alphabetic)
+    let name = name.trim_start();
+    name.contains(['@', '\u{fe6b}', '\u{ff20}'])
+        || name.starts_with(['+', '\u{ff0b}'])
+        || name
+            .get(..4)
+            .is_some_and(|scheme| scheme.eq_ignore_ascii_case("tel:"))
+        || !name.chars().any(char::is_alphabetic)
 }
 
 /// **What a user no provider names is shown as**: the first ten digits of
@@ -2393,10 +2400,8 @@ impl Identity {
         // One its provider gives no name is shown by its id here: every
         // reader sees it, and what the provider calls the account is not
         // theirs to know.
-        let said = |name: Option<String>| name.filter(|name| !name.trim().is_empty());
-        let handle = said(claims.preferred_username)
-            .filter(|name| !is_an_address(name))
-            .unwrap_or_else(|| shown(&user));
+        let said = |name: Option<String>| name.filter(|name| !is_an_address(name));
+        let handle = said(claims.preferred_username).unwrap_or_else(|| shown(&user));
         let principal = Principal {
             name: said(claims.name).unwrap_or_else(|| handle.clone()),
             handle: format!("@{handle}"),

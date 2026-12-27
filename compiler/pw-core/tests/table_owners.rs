@@ -1355,6 +1355,15 @@ command record(order: String) -> ()
     Receipts.put(Receipt { id: order, payment: "later" })
 }
 
+command again(order: String) -> ()
+    invoked_by    Clock
+    idempotent_by InteractionId
+    transaction   serializable
+{
+    schedule again(order) after minutes(1)
+    schedule record(order) after minutes(1)
+}
+
 command joined() -> Bool
     invoked_by    Identity
     idempotent_by InteractionId
@@ -1439,6 +1448,13 @@ fn pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write() {
             format!("{begun} which leads to `record`, which {writes}"),
             "begin(order, 500)",
         ),
+        // Through one more, which schedules itself too.
+        (
+            BEGINS,
+            "schedule again(outcome.order) after minutes(1)",
+            format!("{begun} which leads to `record`, which {writes}"),
+            "begin(order, 500)",
+        ),
     ] {
         let app = receipts(begins, settles, "true");
         let got = told_of_receipts(&app, "");
@@ -1476,6 +1492,13 @@ fn pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write() {
                  reader's behalf, {signs_in}"
             ),
             "begin(\"kept\", 500)",
+        ),
+        (
+            "schedule record(\"kept\") after minutes(1)\n    true",
+            format!(
+                "`joined` schedules `record`, which writes it on its reader's behalf, {signs_in}"
+            ),
+            "schedule record(\"kept\") after minutes(1)",
         ),
     ] {
         let app = receipts("true", PUTS, joins);

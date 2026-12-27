@@ -90,6 +90,10 @@ MUTANTS = [
      "    let mut out: Vec<(DefId, Span, OnBehalf)> = scheduled_by(hirs, ws, unit, decl)\n"
      "        .into_iter()\n"
      '        .filter(|_| decl.policy("invoked_by").is_none_or(|by| by.value.trim() != "Payments"))\n'),
+    ("a way of more than two commands is not followed", "rule", TABLES,
+     "                            .into_iter()\n                            .map(|(d, ..)| d),\n",
+     "                            .into_iter()\n                            .filter(|_| seen.len() < 2)\n"
+     "                            .map(|(d, ..)| d),\n"),
     ("the first on the way is told as the one that writes", "rule", TABLES,
      "                        behalf: Some((how, name(first), writer)),\n",
      "                        behalf: Some((how, name(first), name(first))),\n"),
@@ -115,11 +119,17 @@ MUTANTS = [
      "            .insert(principal.user.clone(), principal.clone());\n",
      "            .insert(principal.user.clone(), Principal { handle: String::new(), "
      "..principal.clone() });\n"),
-    ("an address is a handle", "host", IDENTITY,
-     "            .filter(|name| !is_an_address(name))\n", ""),
+    ("an address is a handle, and a name", "host", IDENTITY,
+     "name.filter(|name| !is_an_address(name));", "name.filter(|name| !name.trim().is_empty());"),
+    ("an address is a name", "host", IDENTITY,
+     "            name: said(claims.name).unwrap_or_else(|| handle.clone()),\n",
+     "            name: claims.name.filter(|name| !name.trim().is_empty())"
+     ".unwrap_or_else(|| handle.clone()),\n"),
     ("a telephone number is a handle", "host", IDENTITY,
-     "    name.contains('@') || !name.chars().any(char::is_alphabetic)\n",
-     "    name.contains('@')\n"),
+     "        || !name.chars().any(char::is_alphabetic)\n",
+     "        || name.trim().is_empty()\n"),
+    ("one with a word beside it is a handle", "host", IDENTITY,
+     "        || name.starts_with(['+', '\\u{ff0b}'])\n", ""),
     ("a reader's behalf is answered no account", "host", NOTES,
      "        return recorded;\n", "        return None;\n"),
 ]
