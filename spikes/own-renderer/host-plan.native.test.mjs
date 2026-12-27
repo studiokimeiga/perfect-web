@@ -447,11 +447,11 @@ test("native pinned IPC disconnect invokes its controlled runner close then reap
     // A worker of ours, started by Playwright's own process runner as its
     // `lib/worker/workerProcessEntry.js` starts its.
     const entry = join(root, "controlled-worker.cjs");
-    writeFileSync(entry, `const{appendFileSync}=require("node:fs");const log=phase=>appendFileSync(${JSON.stringify(events)},JSON.stringify({phase,pid:process.pid,ipc:process.connected})+"\\n");process.once("exit",()=>log("exit"));require(${JSON.stringify(testRequire.resolve("playwright/lib/common"))}).startProcessRunner(()=>{log("created");return{async gracefullyClose(){log("close")}}});`);
+    writeFileSync(entry, `const{appendFileSync}=require("node:fs");const log=phase=>appendFileSync(${JSON.stringify(events)},JSON.stringify({phase,pid:process.pid,ipc:process.connected})+"\\n");process.once("exit",()=>log("exit"));require(process.argv[2]).startProcessRunner(()=>{log("created");return{async gracefullyClose(){log("close")}}});`);
     const { fork } = await import("node:child_process");
     const env = { ...process.env, PWTEST_FORCE_EXIT_TIMEOUT: "2000" };
     delete env.NODE_OPTIONS; delete env.NODE_TEST_CONTEXT;
-    child = fork(entry, [], { cwd: root, env, detached: false, execArgv: [], stdio: ["ignore", descriptor, descriptor, "ipc"] });
+    child = fork(entry, [testRequire.resolve("playwright/lib/common")], { cwd: root, env, detached: false, execArgv: [], stdio: ["ignore", descriptor, descriptor, "ipc"] });
     let timedOut = false;
     const outcome = await new Promise((accept, reject) => {
       child.once("error", reject);
