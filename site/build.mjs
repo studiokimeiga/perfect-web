@@ -166,7 +166,7 @@ export function summaryOf(html, fallback) {
 }
 
 /** `html` with its tags dropped, again until no tag is left. */
-function withoutTags(html) {
+export function withoutTags(html) {
   let text = html;
   let was;
   do {

@@ -13,7 +13,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { PAGE_STYLE_HASH, SPEED, STYLE_HASH, build, checked, compiler, measured, speed, standing, summaryOf } from "./build.mjs";
+import { PAGE_STYLE_HASH, SPEED, STYLE_HASH, build, checked, compiler, measured, speed, standing, summaryOf, withoutTags } from "./build.mjs";
 import { captionOf, keptCaption } from "./client/caption.mjs";
 import { edited } from "./client/edit.mjs";
 import { escapeHtml, highlightPw, paint } from "./client/highlight.mjs";
@@ -488,7 +488,7 @@ function assertNamedTables(path, html) {
 
 /** Two links of `html` that go to two places are heard as two. */
 function assertLinksTold(html) {
-  const links = [...html.matchAll(/<a [^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)].map(([, to, said]) => [said.replace(/<[^>]*>/g, ""), to]);
+  const links = [...html.matchAll(/<a [^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)].map(([, to, said]) => [withoutTags(said), to]);
   for (const [said, to] of links) assert.deepEqual([...new Set(links.filter(([s]) => s === said).map(([, t]) => t))], [to], `"${said}" is two links`);
 }
 
