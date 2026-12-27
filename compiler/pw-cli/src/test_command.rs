@@ -105,11 +105,16 @@ fn asked(args: &[String]) -> Result<Asked<'_>, String> {
     Ok(asked)
 }
 
-/// **The app's sources**, each path with what it holds: the one place this
-/// command finds them, by the one way `pw` has of reading an app
-/// (`app_sources_of`). An app's project file (ADR-0459) is to be read here.
+/// **Which files are the app**: the one place this command asks, of the one
+/// way `pw` has of finding them. An app's project file (ADR-0459) is to be read
+/// by what this calls, and by nothing here.
+fn files(paths: &[&String]) -> Result<Vec<String>, String> {
+    crate::app_sources_of(paths)
+}
+
+/// The app's sources, each path with what it holds.
 fn sources(paths: &[&String]) -> Result<Vec<(String, String)>, String> {
-    crate::app_sources_of(paths)?
+    files(paths)?
         .into_iter()
         .map(|path| match std::fs::read_to_string(&path) {
             Ok(source) => Ok((path, source)),

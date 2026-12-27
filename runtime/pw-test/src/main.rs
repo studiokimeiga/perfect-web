@@ -87,7 +87,10 @@ fn tell(dir: &std::path::Path, suite: &Suite, only: Option<&str>) -> u8 {
             0
         }
         missed => {
-            println!("{missed} of {} did not pass{left}", counted(picked.len(), "test"));
+            println!(
+                "{missed} of {} did not pass{left}",
+                counted(picked.len(), "test")
+            );
             1
         }
     }
@@ -136,6 +139,10 @@ fn told(test: &Test, outcome: &Outcome) -> Vec<String> {
             out.extend(misses(missed));
             out.push(format!("            {}  {}", at(test.line), stopped(why)));
             out.push(match after {
+                // One it missed it did not pass, though it reached it.
+                Some(line) if missed.iter().any(|m| m.line == *line) => {
+                    format!("              it had reached line {line}'s `expect`")
+                }
                 Some(line) => format!("              it had passed line {line}'s `expect`"),
                 None => "              it had reached no `expect`".to_string(),
             });

@@ -3600,3 +3600,18 @@ one before back where it does not serve. A database is copied each night.
   the owner's hand.
 - A production host has its search index before it listens. The first reader of a new
   dictionary had an error page.
+
+**2026-12-27 — a program holds its own tests.**
+
+[ADR-0465](DECISIONS/ADR-0465-a-program-holds-its-own-tests.md) (proposed):
+`test "a name is trimmed" { expect tidy("  Ada ") == "Ada" }` is a declaration
+beside the code it is about, and `pw test` runs each. A miss says the line, what
+came and what should have.
+- It runs on what production runs: a component, on the engine that serves the
+  app, within what the server gives one call. The engine is in `pw-test`, a file
+  beside `pw`, which still links none.
+- A test that fails, stops, never ends, reaches no `expect` or cannot be run is
+  told as that, and never as a pass. A run of no test ends with 2.
+- No build has a test in it.
+- Pure functions only, so far. Tables, readers and pages are given by the host of
+  tests later, and what is written today does not change.

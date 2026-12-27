@@ -354,3 +354,49 @@ The store's real module also takes a part of an amount only at a named
 `Rate` and `Rounding` (`HalfUp`, `HalfEven`, ..).
 
 Time is in [part 2](tour-server.md#time).
+
+## Tests
+
+A test is written beside the code it is about. Its name says what should be
+so, and each `expect` is one thing that must hold:
+
+```pw
+module shop.prices
+
+fn shown(cents: Int) -> String !{} {
+    "${cents / 100}.{cents % 100}"
+}
+
+test "a price has two digits after its point" {
+    expect shown(450) == "$4.50"
+    expect shown(405) == "$4.05"
+}
+```
+
+Run an app's tests by its directory, or only those with some words in their
+names:
+
+```sh
+pw test shop
+pw test shop --only "a price"
+```
+
+`shown` has a mistake in it, and the run says where, what came and what should
+have:
+
+```text
+TODO (ADR-0465): what this run prints, copied from a real one.
+```
+
+- `pw test` ends with 0 only when every test it ran passed, and it ran at least
+  one. A run that found no test ends with 2.
+- A test that stops, never ends, or reaches no `expect` is told as that. It is
+  not a pass.
+- A test must expect something (PW7101), in its own braces (PW7102), under a
+  name no other test of its module has (PW7103).
+- `pw build` leaves every test out.
+
+A test runs your functions as your app's server would run them. It cannot reach
+a table, the signed-in user, the clock, a query, a command or a page yet: one
+that does is told as `NOT RUN`. Put what you want to test in a function that is
+given what it needs (ADR-0465).

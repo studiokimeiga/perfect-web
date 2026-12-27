@@ -2696,6 +2696,11 @@ impl<'a> P<'a> {
             return false;
         }
         let next = &self.src[self.nth(1).span.clone()];
+        // `test` begins a declaration only before its sentence (ADR-0465), so
+        // a field named `test` is a field.
+        if next == "test" && self.nth(2).kind != Kind::Str {
+            return true;
+        }
         if DECL_STARTERS.contains(&next) || UI_NOUNS.contains(&next) {
             return false;
         }
@@ -5030,5 +5035,79 @@ mod tests {
         assert_eq!(p.errors.len(), 1, "{:?}", p.errors);
         assert_eq!(p.errors[0].code, "PW0016");
         assert_eq!(&src[p.errors[0].span.clone()], "more");
+    }
+
+    /// The codes a source is refused with, in order.
+    fn refusals(src: &str) -> Vec<&'static str> {
+        let p = parse_tree(src);
+        assert_lossless(src, &p);
+        p.errors.iter().map(|e| e.code).collect()
+    }
+
+    #[test]
+    fn a_test_is_a_declaration_of_its_own() {
+        // ADR-0465: its sentence, then a body, each `expect` a statement.
+        let src = "module m\n\nfn one() -> Int !{} { 1 }\n\ntest \"one is one\" {\n    let n = one()\n    expect n == 1\n    expect n < 2\n}\n\nfn two() -> Int !{} { 2 }\n";
+        let p = parse_ok(src);
+        assert_lossless(src, &p);
+        assert_eq!(
+            texts(&p, K::TestDecl),
+            ["test \"one is one\" {\n    let n = one()\n    expect n == 1\n    expect n < 2\n}"]
+        );
+        assert_eq!(texts(&p, K::FnDecl).len(), 2, "what follows it is read");
+    }
+
+    #[test]
+    fn test_and_expect_name_whatever_a_program_likes() {
+        // ADR-0465: `test` is a keyword only before a string where a
+        // declaration begins, and `expect` only within a test. A function
+        // after a test is outside it again.
+        for src in [
+            "module m\nfn test(expect: Int) -> Int !{} {\n    let test = expect + 1\n    test\n}\n",
+            "module m\nfn f(expect: Int) -> Int !{} {\n    expect\n}\n",
+            "module m\nfn f(expect: fn(Int) -> Int) -> Int !{} {\n    expect(1)\n}\n",
+            "module m\ntype Test = Test { test: Int, expect: Int }\n",
+            "module m\ntest \"a\" { expect 1 == 1 }\nfn f(expect: Int) -> Int !{} {\n    expect\n}\n",
+        ] {
+            let p = parse_ok(src);
+            assert_lossless(src, &p);
+        }
+    }
+
+    #[test]
+    fn a_tables_private_field_may_be_named_test() {
+        // `private` before a declaration's word is its visibility, and
+        // `test` is such a word only before a sentence (ADR-0465).
+        let named = |field: &str| {
+            format!(
+                "module Runs\n\ntype Run = Run {{ id: Int, author: String, {field}: String }}\n\ntable Runs\n    row     Run\n    key     author, id\n    owned   by author\n    private {field}\n"
+            )
+        };
+        assert_eq!(refusals(&named("words")), [] as [&str; 0], "the control");
+        assert_eq!(refusals(&named("test")), [] as [&str; 0]);
+    }
+
+    #[test]
+    fn a_test_is_named_by_a_plain_sentence() {
+        let test = |name: &str| format!("module m\ntest {name} {{ expect 1 == 1 }}\n");
+        assert_eq!(refusals(&test("\"one is one\"")), [] as [&str; 0]);
+        assert_eq!(refusals(&test("\"\"")), ["PW7103"]);
+        assert_eq!(refusals(&test("\"  \"")), ["PW7103"]);
+        assert_eq!(refusals(&test("\"one is {one}\"")), ["PW7103"]);
+        // A brace the sentence escapes is a character of it.
+        assert_eq!(refusals(&test("\"a \\{ is kept\"")), [] as [&str; 0]);
+    }
+
+    #[test]
+    fn an_expect_outside_a_test_is_said_to_be_one() {
+        let src = "module m\nfn f(n: Int) -> Int !{} {\n    expect n == 1\n    n\n}\n";
+        assert_eq!(refusals(src), ["PW7102"]);
+    }
+
+    #[test]
+    fn a_test_with_no_body_is_refused_once_and_the_file_goes_on() {
+        let src = "module m\ntest \"one\"\nfn f() -> Int !{} { 1 }\n";
+        assert_eq!(refusals(src), ["PW0001"]);
+        assert_eq!(texts(&parse_tree(src), K::FnDecl).len(), 1);
     }
 }

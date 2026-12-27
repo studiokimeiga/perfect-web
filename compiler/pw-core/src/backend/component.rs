@@ -597,8 +597,12 @@ pub(crate) fn compile_test(
         Encoding::Encoded(component) => component,
         refused => return Err(refused.to_string()),
     };
-    audit_in(&component.bytes, &resolve, package, &world.name)
-        .map_err(|wrong| format!("the artifact disagrees with its world: {}", wrong.join("; ")))?;
+    audit_in(&component.bytes, &resolve, package, &world.name).map_err(|wrong| {
+        format!(
+            "the artifact disagrees with its world: {}",
+            wrong.join("; ")
+        )
+    })?;
     Ok(component)
 }
 

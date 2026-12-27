@@ -279,8 +279,8 @@ impl Suite {
 
     /// Read back what [`Suite::write`] wrote.
     pub fn read(dir: &std::path::Path) -> Result<Suite, String> {
-        let text =
-            std::fs::read_to_string(dir.join("tests.json")).map_err(|e| format!("tests.json: {e}"))?;
+        let text = std::fs::read_to_string(dir.join("tests.json"))
+            .map_err(|e| format!("tests.json: {e}"))?;
         serde_json::from_str(&text).map_err(|e| format!("tests.json: {e}"))
     }
 }
@@ -413,9 +413,20 @@ fn compiled(
         .iter()
         .map(|g| (g.callable.id.clone(), g.interface.clone()))
         .collect();
-    let (wit, world) =
-        crate::wit::test_package(cx.hirs, cx.ws, cx.sigs, &component_id, declaration, &interfaces)
-            .map_err(|e| (format!("what it reports has no form at a boundary: {e}"), None))?;
+    let (wit, world) = crate::wit::test_package(
+        cx.hirs,
+        cx.ws,
+        cx.sigs,
+        &component_id,
+        declaration,
+        &interfaces,
+    )
+    .map_err(|e| {
+        (
+            format!("what it reports has no form at a boundary: {e}"),
+            None,
+        )
+    })?;
     let contract = contract(&component_id, &given);
     let mut program = crate::backend::lower::program_of(cx, vec![function]);
     program.imports = given.into_iter().map(|g| g.callable).collect();
@@ -606,9 +617,7 @@ impl Types<'_> {
             // A function's value is refused where it is expected.
             Type::Unit | Type::Function(..) => Shown::Unit,
             Type::Option(a) => Shown::Option(Box::new(self.shown(a))),
-            Type::Result(a, b) => {
-                Shown::Result(Box::new(self.shown(a)), Box::new(self.shown(b)))
-            }
+            Type::Result(a, b) => Shown::Result(Box::new(self.shown(a)), Box::new(self.shown(b))),
             Type::List(a) => Shown::List(Box::new(self.shown(a))),
             Type::Map(a, b) => Shown::Map(Box::new(self.shown(a)), Box::new(self.shown(b))),
             Type::Set(a) => Shown::Set(Box::new(self.shown(a))),

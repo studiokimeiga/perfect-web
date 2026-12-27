@@ -29,7 +29,10 @@ pub enum Outcome {
     /// branch not taken.
     CheckedNothing,
     /// It could not be run: the backend refused it, or its host did.
-    NotRun { line: usize, why: String },
+    NotRun {
+        line: usize,
+        why: String,
+    },
 }
 
 /// One `expect` that did not hold.
@@ -118,7 +121,8 @@ fn outcome(test: &Test, answer: Result<(), String>, found: &Found) -> Outcome {
 }
 
 /// **Call the test's component**, admitted on a node that grants a test what
-/// it reports by and nothing else. The outer refusal is a test that could not begin; the inner, one that stopped.
+/// it reports by and nothing else. The outer refusal is a test that could not
+/// begin; the inner, one that stopped.
 fn called(
     dir: &Path,
     test: &Test,
@@ -199,5 +203,35 @@ fn holds(e: &Expectation, given: &[Val]) -> Result<bool, String> {
             "an `expect` reported {} values, which is not what it compares",
             given.len()
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// What follows `opening` in a file of the repository, to the end of that
+    /// block, with no white space.
+    fn block(file: &str, opening: &str) -> String {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let source = std::fs::read_to_string(root.join(file)).expect("a source");
+        let after = source.split(opening).nth(1).expect("it is there");
+        // Its answer's type, then its body's value: the second is the limits.
+        let block = after.split("Limits {").nth(2).expect("the limits");
+        let block = block.split('}').next().expect("its end");
+        block.chars().filter(|c| !c.is_whitespace()).collect()
+    }
+
+    /// The two are written apart, since a host of tests links no server. One
+    /// changed alone would let a test pass that the app cannot do.
+    #[test]
+    fn a_test_is_given_what_the_server_gives_a_call() {
+        let here = block("runtime/pw-test/src/run.rs", "\nfn limits() ->");
+        assert!(here.contains("fuel:Some("), "{here}");
+        assert_eq!(
+            here,
+            block(
+                "spikes/own-renderer/server/src/main.rs",
+                "    fn invocation_limits() ->"
+            )
+        );
     }
 }

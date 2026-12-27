@@ -1755,7 +1755,9 @@ fn run() -> ExitCode {
         );
         eprintln!();
         eprintln!("  check          parse and report diagnostics");
-        eprintln!("  test           run the tests an app declares, each `test \"..\" {{ expect .. }}`");
+        eprintln!(
+            "  test           run the tests an app declares, each `test \"..\" {{ expect .. }}`"
+        );
         eprintln!("  explain        print types, effects, privacy and derived placement");
         eprintln!("  fmt            rewrite files canonically; --check reports instead");
         eprintln!("  emit-koka      print Koka for the pure subset (ADR-0015)");

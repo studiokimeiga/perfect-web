@@ -1114,8 +1114,11 @@ codes! {
     // refused where it is written rather than counted among what passed.
     TEST_EXPECTS = "PW7101" / test_expects / 1, Testing,
         "a `test` says at least one thing it expects";
+    // A run tells of each `expect` by its line, so none is in a function,
+    // which may run many times or never (ADR-0465).
     EXPECT_IN_A_TEST = "PW7102" / expect_in_a_test / 1, Testing,
         "`expect` is written in a `test`, and in no function the test makes";
+    // A run names each test, and `--only` picks by name (ADR-0465).
     TEST_NAMED = "PW7103" / test_named / 1, Testing,
         "a `test` is named by a plain sentence, one no other test of its module has";
 }

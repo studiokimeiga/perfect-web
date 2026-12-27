@@ -7,7 +7,8 @@ use pw_host::engine::Val;
 /// of any type: a `Float` as IEEE 754 has it, so one that is not a number is
 /// the same as nothing, itself included.
 pub fn same(a: &Val, b: &Val) -> bool {
-    let each = |a: &[Val], b: &[Val]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b));
+    let each =
+        |a: &[Val], b: &[Val]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b));
     let held = |a: &Option<Box<Val>>, b: &Option<Box<Val>>| match (a, b) {
         (None, None) => true,
         (Some(a), Some(b)) => same(a, b),
@@ -17,10 +18,7 @@ pub fn same(a: &Val, b: &Val) -> bool {
         (Val::Float64(a), Val::Float64(b)) => a == b,
         (Val::List(a), Val::List(b)) | (Val::Tuple(a), Val::Tuple(b)) => each(a, b),
         (Val::Record(a), Val::Record(b)) => {
-            a.len() == b.len()
-                && a.iter()
-                    .zip(b)
-                    .all(|((n, a), (m, b))| n == m && same(a, b))
+            a.len() == b.len() && a.iter().zip(b).all(|((n, a), (m, b))| n == m && same(a, b))
         }
         (Val::Variant(n, a), Val::Variant(m, b)) => n == m && held(a, b),
         (Val::Option(a), Val::Option(b)) => held(a, b),
@@ -32,8 +30,9 @@ pub fn same(a: &Val, b: &Val) -> bool {
 }
 
 /// **`value`, as the program writes one of its type.** A value whose shape is
-/// not the type's (one that contains itself crosses as its nodes, ADR-0194)
-/// is shown as the component gave it, rather than guessed at.
+/// not the type's is shown as it came, rather than guessed at. One that
+/// contains itself is nested again by the engine (ADR-0194), and is written as
+/// any other.
 pub fn shown(value: &Val, as_: &Shown, types: &[Declared]) -> String {
     written(value, as_, types).unwrap_or_else(|| format!("{value:?}"))
 }
@@ -130,4 +129,113 @@ fn quoted(s: &str) -> String {
     }
     out.push('"');
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn point() -> [Declared; 2] {
+        [
+            Declared::Record {
+                name: "Point".into(),
+                fields: vec![("x".into(), Shown::Int), ("on".into(), Shown::Bool)],
+            },
+            Declared::Sum {
+                name: "Shape".into(),
+                cases: vec![
+                    ("Dot".into(), vec![]),
+                    ("At".into(), vec![Shown::Declared(0)]),
+                    ("Box".into(), vec![Shown::Int, Shown::Int]),
+                ],
+            },
+        ]
+    }
+
+    fn at(x: i64) -> Val {
+        Val::Record(vec![
+            ("x".into(), Val::S64(x)),
+            ("on".into(), Val::Bool(true)),
+        ])
+    }
+
+    #[test]
+    fn values_are_the_same_where_every_part_is() {
+        let shape = |case: &str, v: Option<Val>| Val::Variant(case.into(), v.map(Box::new));
+        assert!(same(&at(1), &at(1)));
+        assert!(!same(&at(1), &at(2)));
+        assert!(same(&shape("at", Some(at(1))), &shape("at", Some(at(1)))));
+        assert!(!same(&shape("at", Some(at(1))), &shape("at", Some(at(2)))));
+        assert!(!same(&shape("dot", None), &shape("at", Some(at(1)))));
+        // A list is not another it begins.
+        let one = Val::List(vec![Val::S64(1)]);
+        assert!(!same(&one, &Val::List(vec![Val::S64(1), Val::S64(2)])));
+        assert!(!same(&one, &Val::List(vec![])));
+        // Nor is an answer the refusal that carries the same.
+        let answered = Val::Result(Ok(Some(Box::new(Val::S64(1)))));
+        let refused = Val::Result(Err(Some(Box::new(Val::S64(1)))));
+        assert!(same(&answered, &answered) && same(&refused, &refused));
+        assert!(!same(&answered, &refused));
+    }
+
+    /// As the program's `==` has it, within a value too.
+    #[test]
+    fn what_is_not_a_number_is_the_same_as_nothing() {
+        let nan = Val::Float64(f64::NAN);
+        assert!(!same(&nan, &nan));
+        let held = Val::Option(Some(Box::new(nan)));
+        assert!(!same(&held, &held));
+        assert!(same(&Val::Float64(0.0), &Val::Float64(-0.0)));
+    }
+
+    #[test]
+    fn a_value_is_written_as_the_program_writes_it() {
+        let types = point();
+        let shape = Shown::Declared(1);
+        let written = |v: &Val, s: &Shown| shown(v, s, &types);
+        assert_eq!(
+            written(&Val::Variant("at".into(), Some(Box::new(at(3)))), &shape),
+            "At(Point { x: 3, on: true })"
+        );
+        assert_eq!(written(&Val::Variant("dot".into(), None), &shape), "Dot");
+        let sides = Val::Tuple(vec![Val::S64(2), Val::S64(3)]);
+        assert_eq!(
+            written(&Val::Variant("box".into(), Some(Box::new(sides))), &shape),
+            "Box(2, 3)"
+        );
+        // A Float has its point, so it is not read as an Int.
+        assert_eq!(written(&Val::Float64(1.0), &Shown::Float), "1.0");
+        let ok = Val::Result(Ok(None));
+        assert_eq!(
+            written(
+                &ok,
+                &Shown::Result(Box::new(Shown::Unit), Box::new(Shown::Int))
+            ),
+            "Ok(())"
+        );
+    }
+
+    /// Two strings that differ look as if they do.
+    #[test]
+    fn a_strings_ends_lines_and_braces_are_seen() {
+        let text = |s: &str| shown(&Val::String(s.into()), &Shown::String, &[]);
+        assert_eq!(text("hi "), "\"hi \"");
+        assert_eq!(text("a\nb\t\"c\" \\"), r#""a\nb\t\"c\" \\""#);
+        assert_eq!(text("{n}"), r#""\{n\}""#);
+        assert_eq!(text("\u{7}"), r#""\u{7}""#);
+    }
+
+    /// Never guessed at, and never left out.
+    #[test]
+    fn a_value_not_of_its_types_shape_is_shown_as_it_came() {
+        let types = point();
+        for (value, as_) in [
+            (Val::S64(1), Shown::String),
+            (Val::Record(vec![]), Shown::Declared(0)),
+            (Val::Variant("ring".into(), None), Shown::Declared(1)),
+            (Val::S64(1), Shown::Declared(9)),
+        ] {
+            assert_eq!(shown(&value, &as_, &types), format!("{value:?}"));
+        }
+    }
 }
