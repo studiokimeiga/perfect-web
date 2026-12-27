@@ -381,6 +381,12 @@ MUTANTS = [
         "  if (false) {\n",
     ),
     (
+        "a page that its proxy refuses for now is loaded",
+        RUNTIME,
+        "  if (![429, 502, 503, 504].includes(response.status)) return null;\n",
+        "  if (![502, 503, 504].includes(response.status)) return null;\n",
+    ),
+    (
         "a page is read at its first keys",
         MAIN,
         "                .insert(doc.clone(), Keyed::at(keys));\n",

@@ -544,6 +544,18 @@ test("a host that is long away, and then cannot read the page once, keeps it", a
   await expect(page.locator("#draft")).toHaveValue("half");
 });
 
+test("a page that its proxy refuses for now is asked for again", async ({ page }) => {
+  await listening(page, 0);
+  await page.locator("#draft").fill("half");
+  // As nginx answers whoever is past a limit of its own (ADR-0460).
+  const refusal = { status: 429, contentType: "text/html", body: "<h1>429 Too Many Requests</h1>" };
+  const asked = await answered(page, (route, times) => (times <= 2 ? route.fulfill(refusal) : route.fallback()));
+  await told(page);
+  await tookIt(page);
+  expect(asked.times).toBe(3);
+  await expect(page.locator("#draft")).toHaveValue("half");
+});
+
 test("a page its host cannot read is loaded, and says so", async ({ page }) => {
   await listening(page, 0);
   const asked = await answered(page, async (route) => {

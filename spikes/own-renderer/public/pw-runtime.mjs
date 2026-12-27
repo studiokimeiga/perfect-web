@@ -5169,7 +5169,7 @@ const whole = (text) => (text.includes("</html>") ? text : REFUSED);
  * this one's, it may be busy, and where it is not, or for any other reason,
  * the page is loaded, and says why. */
 function whyNone(response) {
-  if (![502, 503, 504].includes(response.status)) return null;
+  if (![429, 502, 503, 504].includes(response.status)) return null;
   const mark = response.headers.get("pw-mark");
   if (mark === null) return NOT_THERE;
   return mark === parts.mark ? REFUSED : null;
