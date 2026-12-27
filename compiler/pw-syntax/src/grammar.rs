@@ -2531,7 +2531,7 @@ impl<'a> P<'a> {
             if self.at(Kind::Bang) {
                 self.effect_row();
             }
-            self.to_a_brace_on_this_line();
+            self.skip_to_a_brace_on_this_line();
             if !self.at(Kind::LBrace) {
                 self.recover();
             }
@@ -2547,7 +2547,7 @@ impl<'a> P<'a> {
         self.in_test = outer;
     }
 
-    fn to_a_brace_on_this_line(&mut self) {
+    fn skip_to_a_brace_on_this_line(&mut self) {
         while !self.at_eof() && !self.at(Kind::LBrace) && !self.newline_ahead() {
             self.bump();
         }
@@ -2562,7 +2562,7 @@ impl<'a> P<'a> {
         let at = self.cur_span();
         let called = self.at(Kind::LParen);
         let from = self.pos;
-        self.to_a_brace_on_this_line();
+        self.skip_to_a_brace_on_this_line();
         let written = self.read_since(from);
         let name = match written.iter().find(|t| t.kind == Kind::Str) {
             Some(t) => self.src[t.span.clone()].trim_matches('"').to_string(),
@@ -2948,6 +2948,10 @@ impl<'a> P<'a> {
         {
             return false;
         }
+        // Nor is an `expect`, after a declaration a test has no place for.
+        if self.in_test && head == "expect" {
+            return false;
+        }
         // **`user` before a declaration's keyword begins the declaration**
         // (ADR-0318's contextual visibility; ADR-0324): until 2026-10-12, after
         // a declaration with no body, `fn owner(..) host ".."`, it was read as
@@ -2955,10 +2959,6 @@ impl<'a> P<'a> {
         // as the function's clauses. No program had written one there: the
         // feed's queries said `private`, which is reserved.
         if self.at_visibility() {
-            return false;
-        }
-        // Nor is an `expect`, after a declaration a test has no place for.
-        if self.in_test && head == "expect" {
             return false;
         }
         // A value must follow, on this line. An operator is not one: `a + b`

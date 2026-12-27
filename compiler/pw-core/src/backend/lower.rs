@@ -1091,6 +1091,9 @@ fn pure<'a>(
     lowered.map(|(function, _)| function)
 }
 
+/// A function, and what it expects, where it is a test's body.
+type Lifted = (Function, Option<Vec<Expected>>);
+
 /// [`pure`], and what a test's body expects, where it is one; and beside a
 /// refusal, the callee whose body it is in.
 fn lifted<'a>(
@@ -1101,7 +1104,7 @@ fn lifted<'a>(
     export: &str,
     span: Span,
     result: impl FnOnce(&mut Lower<'_>, &Body, &[ValueId]) -> Lowering<ValueId>,
-) -> (Lowering<(Function, Option<Vec<Expected>>)>, Option<DefId>) {
+) -> (Lowering<Lifted>, Option<DefId>) {
     let blocked = |why: String| {
         let span = span.clone();
         (Lowering::Blocked { why, span }, None)

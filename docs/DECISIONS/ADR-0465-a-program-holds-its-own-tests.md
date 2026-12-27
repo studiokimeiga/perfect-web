@@ -152,11 +152,24 @@ No test by those words (exit 2):
 no test's name has "zzz" in it, of 7 tests, so nothing was checked
 ```
 
-A table, reached from a test of the guestbook (exit 1):
+A pass that did not come to one of its `expect`s, and a function that calls what
+does not compile (exit 1):
 
 ```text
-  NOT RUN a table is reached
-            book.pw:146  it reaches `pw:tables/entries#all`, which a test is not given: a test runs the program's own functions, and has no table, no signed-in user and no clock
+  ok      one of two (line 23's `expect` not reached)
+  NOT RUN same
+            w.pw:17  in `same`, which the test reaches: `==` on `Option<Int>` does not compile outside an `expect` yet: `match` on it
+```
+
+A table, a query and the clock, each reached from a test (exit 1):
+
+```text
+  NOT RUN a table
+            book.pw:147  it performs `database.read<Entries>`: `Entries.all` performs it. A test has no table, no signed-in user, no clock and no log: give a function the value it needs, and test that
+  NOT RUN a query
+            book.pw:155  it reads the query `Latest`, and a test runs none yet: move what it computes into a function, and test that
+  NOT RUN the clock
+            e.pw:12  it performs `clock.read`: `clock.now` performs it. A test has no table, no signed-in user, no clock and no log: give a function the value it needs, and test that
 ```
 
 `pw test examples/tested`, whose tests all pass (exit 0):
@@ -242,9 +255,10 @@ beside the tests, which is why the runner takes a directory and not a file.
 ## Limits
 
 - **Pure functions only.** No table, reader, query, predicate, clock or log:
-  each is `NOT RUN`, by name. A command, a view or a page named in a test is
-  refused by `pw check`, as it is in any function that is not a page's, and
-  then no test of the program runs.
+  each is `NOT RUN`, by name. A command, a view, a page or a query that `requires` a
+  predicate, named in a test, is refused by `pw check` as it is in any function,
+  and then no test of the program runs. Markup in a test compiles to nothing, so
+  one that holds some is `NOT RUN`.
 - **A function the browser runs is tested as the server would run it.** The two
   backends share one lowering, and the project holds them to the same answers
   (`pw-conformance/tests/javascript.rs`). An author's test does not run the
@@ -274,7 +288,10 @@ beside the tests, which is why the runner takes a directory and not a file.
   held to the rules of handlers, and a test can so refuse a program that would
   build without it. Nothing it holds can make a program pass.
 - **A long value that differs in one place is shown whole.** Nothing points at
-  the place.
+  the place. Characters that take no room, a zero-width space among them, are
+  printed as they are, so two strings may look the same and differ. A control
+  character, in a value or in a test's name, is printed escaped: no name prints
+  a line of its own.
 - Tests run one after another, in one process. No time is told. What a call may
   use is one amount for the whole test, not for each `expect`.
 - The limits of a call are written twice, in the server and in `pw-test`. A test
@@ -312,8 +329,9 @@ beside the tests, which is why the runner takes a directory and not a file.
   and what each `pw emit-..` makes of it, byte for byte the same with tests and
   without, the tests holding a handler, a signal, markup, a query, a loop and a
   function value; and that a run leaves nothing behind.
-- `scripts/author_tests_mutations.py`: 41 mutants, among them "a failing test is
-  reported as passing" and "no tests ran is a success".
+- `scripts/author_tests_mutations.py`: 61 mutants, among them "a failing test is
+  reported as passing", "no tests ran is a success" and "a build is made of the
+  program with its tests".
 - `examples/tested`, an app with tests beside its code.
 
 `just e14-author-tests` runs all of it and records it in
