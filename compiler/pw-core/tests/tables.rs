@@ -529,7 +529,11 @@ fn its_imports_are_the_platforms_and_its_program_builds() {
         ));
     }
     let build = pw_core::build::build(&units(&files));
-    assert!(build.is_ok(), "the fixture builds: {:?}", build.as_ref().err());
+    assert!(
+        build.is_ok(),
+        "the fixture builds: {:?}",
+        build.as_ref().err()
+    );
     let build = build.expect("it builds");
     assert!(build.refusals().is_empty(), "{:?}", build.refusals());
     let built: Vec<&str> = build
@@ -588,7 +592,11 @@ fn tables_json_states_each_table_its_functions_and_their_order() {
     )
     .expect("a lock");
     let build = pw_core::build::build_with(&units(&files), Some(&lock));
-    assert!(build.is_ok(), "the fixture builds: {:?}", build.as_ref().err());
+    assert!(
+        build.is_ok(),
+        "the fixture builds: {:?}",
+        build.as_ref().err()
+    );
     let build = build.expect("it builds");
     let json = serde_json::to_value(&build.tables).expect("json");
     // Its schema is the one released: nothing to migrate.
