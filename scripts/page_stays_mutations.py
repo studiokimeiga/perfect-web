@@ -403,14 +403,14 @@ MUTANTS = [
         "a layout's link is held once the next runtime has bound its own",
         "chromium",
         RUNTIME,
-        "  bindEvents();\n  window.__pwPresses?.abort();\n",
+        "  bindEvents();\n  pressesBefore?.abort();\n",
         "  bindEvents();\n",
     ),
     (
         "a layout's link is held where the next runtime did not start",
         "chromium",
         RUNTIME,
-        "  document.documentElement.dataset.pwReady = \"failed\";\n  window.__pwPresses?.abort();\n",
+        "  document.documentElement.dataset.pwReady = \"failed\";\n  pressesBefore?.abort();\n",
         "  document.documentElement.dataset.pwReady = \"failed\";\n",
     ),
     (

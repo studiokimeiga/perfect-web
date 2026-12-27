@@ -80,8 +80,10 @@ const life = new AbortController();
 
 /** What this runtime's handlers listen under: past its life, so that what
  * `|prevent` holds stays held until the next document's runtime has bound its
- * own, or did not load or start (`__pwPresses`, the last one's). */
+ * own, or did not load or start. */
 const presses = new AbortController();
+/** The last runtime's, read now: this one may hand over before it has bound. */
+const pressesBefore = window.__pwPresses;
 
 // --- addressing ----------------------------------------------------------
 //
@@ -6125,7 +6127,7 @@ async function attach() {
   if (PW_KEPT) await readDevice();
 
   bindEvents();
-  window.__pwPresses?.abort();
+  pressesBefore?.abort();
   booted = true;
   // A dialog the server rendered at a signal's first value is shown as one
   // the browser renders is (ADR-0141).
@@ -7083,5 +7085,5 @@ attach().catch((e) => {
   // runtime that failed to boot leaves an inert page, which is a page that
   // works for reading and does nothing surprising.
   document.documentElement.dataset.pwReady = "failed";
-  window.__pwPresses?.abort();
+  pressesBefore?.abort();
 });
