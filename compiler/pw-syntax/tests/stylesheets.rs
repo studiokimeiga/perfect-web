@@ -94,6 +94,8 @@ fn ordinary_css_holds_no_value() {
         "p { width: calc(1px } q { color: red }",
         "@media (width < 40rem) { p { color: red } }",
         "@function --half(--x <length>) { result: calc(var(--x) / 2) }",
+        // An address with a brace of its own, and its rule's after it.
+        "p { background: url(/a{b.png) } q { color: red }",
     ] {
         assert_eq!(holes(css), Vec::<&str>::new(), "{css}");
     }
@@ -174,8 +176,15 @@ fn a_name_in_a_strings_braces_is_noted() {
     for held in ["{f(id)}", "{a ++ b}", "{a |> f}", "{a b}", "{if a}"] {
         assert_eq!(quoted(&format!("p {{ content: '{held}' }}")), [held]);
     }
+    // One that holds a text, as Pleris writes it: to CSS its string ends there.
+    assert_eq!(quoted("p { content: \"{f(id, \"a\")}\" }"), ["{f(id, \""]);
+    assert_eq!(
+        quoted("p { background: url(\"/{if dark { \"a\" } else { \"b\" }}.png\") }"),
+        ["{if dark { \""]
+    );
     for css in [
         "p { content: \"{\" }",
+        "p { content: \"{\" attr(id) \"}\" }",
         "p { content: \"{}\" }",
         "p { content: \"{ }\" }",
         "p { content: \"{1}\" }",
@@ -187,6 +196,7 @@ fn a_name_in_a_strings_braces_is_noted() {
         "p { content: \"\\\"\\{f(id)}\" }",
         // A drawing's own stylesheet.
         "p { background: url(\"data:image/svg+xml,<style>a{fill:red}b{x y}</style>\") }",
+        "p { background: url(\"data:image/svg+xml,<style>a{fill\") }",
         "p { content: \"} {\" }",
         "/* '{css}' */",
     ] {
@@ -277,8 +287,11 @@ fn any_text_is_read_to_its_end() {
                 addresses,
                 ..
             } = stylesheet::read(text);
-            for r in holes.into_iter().chain(quoted) {
+            for r in holes {
                 assert!(text[r.clone()].starts_with('{') && text[r].ends_with('}'));
+            }
+            for r in quoted {
+                assert!(text[r.clone()].starts_with('{') && text[r].ends_with(['}', '"']));
             }
             for (r, _) in addresses {
                 assert!(text.get(r).is_some());
@@ -319,6 +332,49 @@ fn a_styles_text_is_one_text_as_it_is_written() {
         let p = parse_tree(&page(markup));
         assert!(p.ok(), "{markup}\n{:?}", p.errors);
         assert_eq!(inside(&p.green), [Vec::new()], "{markup}");
+    }
+}
+
+/// Where CSS may write a `<`, no tag begins.
+#[test]
+fn a_type_in_css_is_no_markup() {
+    for css in [
+        "@function --half(--x <length>) returns <length> { result: 1px }",
+        "p { width: attr(data-w type(<length>)) }",
+        "p { --syntax: <length> }",
+        "@media (width <style) { }",
+    ] {
+        let sheet = stylesheet::read(css);
+        assert_eq!((sheet.markup, sheet.another), (None, None), "{css}");
+    }
+}
+
+/// An element's name holds its hyphens. Until ADR-0464 it ended at the first,
+/// so `<style-guide>` was sent as a `<style>`.
+#[test]
+fn an_elements_name_holds_its_hyphens() {
+    for (tag, name) in [
+        ("<style-guide>a</style-guide>", "style-guide"),
+        ("<my-card class=\"x\">a</my-card>", "my-card"),
+        ("<my-card-2>a</my-card-2>", "my-card-2"),
+        ("<my--card_a>a</my--card_a>", "my--card_a"),
+        // No void element, and so it has a closing tag.
+        ("<br-x>a</br-x>", "br-x"),
+        ("<map-pin />", "map-pin"),
+        // Controls: a name with none, and a hyphen that is no name's.
+        ("<card class=\"x\">a</card>", "card"),
+        ("<card -x>a</card>", "card"),
+        ("<h1>a</h1>", "h1"),
+    ] {
+        let src = page(tag);
+        let p = parse_tree(&src);
+        assert!(p.ok(), "{tag}\n{:?}", p.errors);
+        assert_eq!(tree_text(&p.green), src);
+        let element = p.green.descendants().find(|n| n.to_string() == tag);
+        assert!(element.is_some(), "{tag}: one element");
+        let open = element.and_then(|e| e.children().find(|c| c.kind() == K::OpenTag));
+        let named = open.and_then(|o| o.children().find(|c| c.kind() == K::Name));
+        assert_eq!(named.map(|n| n.text().to_string()).as_deref(), Some(name));
     }
 }
 
@@ -400,6 +456,21 @@ fn a_style_that_does_not_end_is_said_once() {
             "<p><style>p {} </p> q {}</style></p>",
             ("this is markup, and a `<style>` holds CSS alone", "</p> q"),
         ),
+        // In one that is closed it was meant for nothing: writing `</style>` in
+        // its place would leave two.
+        (
+            "<style>p {} </b> q {}</style>",
+            ("this is markup, and a `<style>` holds CSS alone", "</b> q"),
+        ),
+        // One tag alone, and a `<style>` that a comment names opens none.
+        (
+            "<style><link rel=\"stylesheet\" href=\"/app.css\"></style>",
+            ("this is markup, and a `<style>` holds CSS alone", "<link"),
+        ),
+        (
+            "<style>/* like <style> */ p {} <br> q {}</style>",
+            ("this is markup, and a `<style>` holds CSS alone", "<br>"),
+        ),
         (
             "<style>p {} }</style>",
             ("this `}` closes nothing in the `<style>`", "}</style>"),
@@ -443,13 +514,18 @@ fn a_style_that_does_not_end_is_said_once() {
         let mut elements = p.green.descendants().filter(|n| n.kind() == K::Element);
         assert!(elements.any(|n| n.to_string() == "<p>next</p>"), "{src}");
     }
-    // The last thing in a page, with no tag after it.
-    let src = "view V() !{} {\n    <style>p { color: red }\n}\n\nview W() !{} {\n    <p>w</p>\n}\n";
-    let p = parse_tree(src);
-    assert_eq!(p.errors.len(), 1, "{:?}", p.errors);
-    assert_eq!(p.errors[0].message, "`<style>` is not closed");
-    let views = p.green.children().filter(|n| n.kind() == K::UiDecl);
-    assert_eq!(views.count(), 2);
+    // The last thing in a page, with no tag after it; and another's `<style>`
+    // further on.
+    for next in ["<p>w</p>", "<div><style>q {}</style></div>"] {
+        let src = format!(
+            "view V() !{{}} {{\n    <style>p {{ color: red }}\n}}\n\nview W() !{{}} {{\n    {next}\n}}\n"
+        );
+        let p = parse_tree(&src);
+        assert_eq!(p.errors.len(), 1, "{:?}", p.errors);
+        assert_eq!(p.errors[0].message, "`<style>` is not closed");
+        let views = p.green.children().filter(|n| n.kind() == K::UiDecl);
+        assert_eq!(views.count(), 2);
+    }
     // Escaped, as its help says, a string may hold it.
     let src = page("<style>p::before { content: \"<\\/style>\" }</style>");
     assert!(parse_tree(&src).ok());

@@ -57,9 +57,12 @@ pub struct Sheet {
     /// The first closing tag, `</x`, outside strings, comments and
     /// addresses, where no CSS has one: markup the text ran into.
     pub tag: Option<usize>,
-    /// The first tag there, opening or closing. An opening one alone may be
-    /// CSS: `@function --half(--x <length>)`.
+    /// The first tag there, opening or closing. An opening one may be CSS in
+    /// brackets, an at-rule or a custom property, and is not told there:
+    /// `@function --half(--x <length>) returns <length>`.
     pub markup: Option<usize>,
+    /// The first `<style>` there: the one this is the text of has no end.
+    pub another: Option<usize>,
 }
 
 /// What a stylesheet's text can end inside of.
@@ -311,7 +314,9 @@ pub fn read(css: &str) -> Sheet {
                         // A value's own `)`, `url(/x/{f(id)}.png)`, ends no
                         // address: it is refused whole, and said once.
                         b'{' if !data => braces_in(css, to..line_end(b, to))
+                            .0
                             .first()
+                            .filter(|r| balanced(&css[(*r).clone()]))
                             .map_or(to + 1, |r| r.end),
                         _ => to + 1,
                     };
@@ -322,7 +327,7 @@ pub fn read(css: &str) -> Sheet {
                 }
                 let address = unescaped(css[from..to].trim());
                 if !data {
-                    sheet.holes.extend(braces_in(css, from..to));
+                    sheet.holes.extend(braces_in(css, from..to).0);
                 }
                 if fetches {
                     sheet.addresses.push((from..to, address));
@@ -333,10 +338,14 @@ pub fn read(css: &str) -> Sheet {
                 if c == b'<' {
                     let closing = b.get(i + 1) == Some(&b'/');
                     let name = b.get(i + 1 + usize::from(closing));
-                    if name.is_some_and(u8::is_ascii_alphabetic) {
+                    let allowed = top.function.is_some()
+                        || matches!(top.item, Item::At { .. } | Item::Value { custom: true, .. });
+                    if name.is_some_and(u8::is_ascii_alphabetic) && (closing || !allowed) {
                         sheet.markup.get_or_insert(i);
                         if closing {
                             sheet.tag.get_or_insert(i);
+                        } else if opens(&css[i..]) {
+                            sheet.another.get_or_insert(i);
                         }
                     }
                 }
@@ -464,8 +473,9 @@ fn is_data(address: &str) -> bool {
         .is_some_and(|scheme| scheme.eq_ignore_ascii_case("data:"))
 }
 
-/// Each `{..}` in `range`, but for one whose `{` is escaped.
-fn braces_in(css: &str, range: Range<usize>) -> Vec<Range<usize>> {
+/// Each `{..}` in `range`, but for one whose `{` is escaped; and the `{` that
+/// no `}` there closes.
+fn braces_in(css: &str, range: Range<usize>) -> (Vec<Range<usize>>, Option<usize>) {
     let mut out = Vec::new();
     let mut at = range.start;
     while let Some(open) = css[at..range.end].find(['{', '\\']).map(|n| at + n) {
@@ -475,24 +485,41 @@ fn braces_in(css: &str, range: Range<usize>) -> Vec<Range<usize>> {
             continue;
         }
         let Some(close) = css[open..range.end].find('}').map(|n| open + n) else {
-            break;
+            return (out, Some(open));
         };
         out.push(open..close + 1);
         at = close + 1;
     }
-    out
+    (out, None)
 }
 
-/// Each `{..}` in the string `range` that reads a name. In a `data:` address
-/// braces are most often its own text's, a drawing's `{fill:red}`, so there
-/// only `{name}` and `{a.b}` are.
+/// Does `text` close no `(` but its own?
+fn balanced(text: &str) -> bool {
+    let mut open = 0usize;
+    text.bytes().all(|c| match c {
+        b'(' => {
+            open += 1;
+            true
+        }
+        b')' => open.checked_sub(1).map(|n| open = n).is_some(),
+        _ => true,
+    })
+}
+
+/// Each `{..}` in the string `range` that reads a name, and what follows a `{`
+/// that nothing there closes: `"{f(id, "a")}"` is two strings to CSS. In a
+/// `data:` address braces are most often its own text's, a drawing's
+/// `{fill:red}`, so there only `{name}` and `{a.b}` are.
 fn values_in_braces(css: &str, range: Range<usize>) -> Vec<Range<usize>> {
     let path = |held: &str| {
         let mut parts = held.trim().split('.');
         parts.all(|p| names_read(p).next() == Some(p))
     };
     let data = is_data(&css[range.clone()]);
-    let mut found = braces_in(css, range);
+    let end = range.end;
+    let (mut found, unclosed) = braces_in(css, range);
+    // The quote that ends the string stands where its `}` would.
+    found.extend(unclosed.filter(|_| !data).map(|open| open..end + 1));
     found.retain(|r| {
         let held = &css[r.start + 1..r.end - 1];
         match data {
