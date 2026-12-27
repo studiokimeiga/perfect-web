@@ -1,0 +1,11 @@
+# Each night (ADR-0447), and at the next start where the machine was off.
+[Unit]
+Description=A copy of the Pleris database, each night
+
+[Timer]
+OnCalendar=*-*-* 03:20:00 UTC
+RandomizedDelaySec=10m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

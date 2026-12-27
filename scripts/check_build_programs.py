@@ -56,6 +56,8 @@ def programs():
         # The app the guide's lessons end with (ADR-0452), which `notes.sh`
         # builds for the browser suite from the platform's packages.
         ('notes', std + paths('examples/notes/*.pw')),
+        # What a machine is tried with (ADR-0447): a page of notes, kept.
+        ('machine', std + paths('deploy/try/*.pw')),
         ('rules (the program of rule_fixtures.rs)', base + paths('examples/rules/**/*.pw'))]
     for group in ['counter', 'guestbook', 'hello-static', 'koka', 'render', 'streamed']:
         out.append((group, base + paths(f'examples/{group}/*.pw')))

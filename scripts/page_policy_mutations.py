@@ -286,8 +286,8 @@ MUTANTS = [
         "a streamed document is sent no policy",
         SERVER_TESTS,
         SERVER,
-        "             {build}{delivery}{policy}connection: close\\r\\n\\r\\n\"\n",
-        "             {build}{delivery}connection: close\\r\\n\\r\\n\"\n",
+        "             {build}{delivery}{policy}{AS_IT_IS_SAID}connection: close\\r\\n\\r\\n\"\n",
+        "             {build}{delivery}{AS_IT_IS_SAID}connection: close\\r\\n\\r\\n\"\n",
     ),
     (
         "a document is sent the bare policy",
