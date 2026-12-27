@@ -251,6 +251,15 @@ fn after() -> Int !{} { 2 }
             assert_eq!(d.name, written.decl(id).name);
             assert_eq!(d.body, written.decl(id).body);
         }
+        // Nor by the bodies themselves: what a test held is in none of them.
+        let left: Vec<_> = hir.all_decls().map(|(id, _)| id).collect();
+        let of_a_test = |hir: &pw_core::hir::Hir| -> usize {
+            let bodies = hir.bodies.iter().map(|(_, body, _)| body);
+            let others = bodies.filter(|body| !left.contains(&body.owner));
+            others.map(|body| body.walk().len() - 1).sum()
+        };
+        assert!(of_a_test(written) > 0, "the control: the test's body");
+        assert_eq!(of_a_test(hir), 0);
         let handlers = |hir: &pw_core::hir::Hir| {
             pw_core::resume_artifacts::located(&src, hir, checked.context().sigs, "").len()
         };
