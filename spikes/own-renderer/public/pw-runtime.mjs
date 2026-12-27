@@ -5492,7 +5492,11 @@ let watching = null;
 function leaveFor(url, reload = false) {
   watching?.abort();
   watching = new AbortController();
-  asksForOwed = url === owed;
+  // Known from here, and not by `beforeunload` alone, which an iPhone's browser
+  // does not send: the page owed was asked for again each second, and each
+  // asking ended the one before.
+  asksForOwed = loadsOwed = url === owed;
+  window.__pwUnloading = performance.now();
   // A navigation stopped, by the user or `window.stop()`, leaves the page
   // where it was, and it takes presses again: where the browser says so.
   // The Navigation API's `navigate` event fires for this one too, and its
@@ -6777,6 +6781,8 @@ function loadWhole(url, how, chosen = false) {
 let owing;
 function loadOwed(after = 0) {
   clearTimeout(owing);
+  // Its reader came back meanwhile, and it is owed no more.
+  if (!owed) return;
   if (life.signal.aborted) return;
   if (after || isLeft()) owing = setTimeout(loadOwed, 1000);
   else if (loadsOwed) {
@@ -6884,6 +6890,8 @@ async function softNavigate(url, how, mine, chosen = false) {
   // The later choice is the one shown: over a page the browser is loading,
   // which may come yet, only by its loading this one.
   if (chosen && isLeft()) return giveToBrowser(url, how, false);
+  // Nor does the page owed come while this one is read: it waits again after.
+  clearTimeout(owing);
   if (chosen) window.__pwUnloading = 0;
   else owe(url);
   pending?.abort();

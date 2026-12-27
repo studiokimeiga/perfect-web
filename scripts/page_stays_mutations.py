@@ -29,6 +29,28 @@ STAGED = SPIKE / "dist/pw-runtime.mjs"
 # (what, engine, file, anchor, replacement)
 MUTANTS = [
     (
+        "that the page owed is asked for is known by `beforeunload` alone",
+        "webkit",
+        RUNTIME,
+        "  asksForOwed = loadsOwed = url === owed;\n"
+        "  window.__pwUnloading = performance.now();\n",
+        "  asksForOwed = url === owed;\n",
+    ),
+    (
+        "one that is owed no more is gone to",
+        "chromium",
+        RUNTIME,
+        "  if (!owed) return;\n",
+        "",
+    ),
+    (
+        "the page owed comes while a link's is read",
+        "chromium",
+        RUNTIME,
+        "  clearTimeout(owing);\n  if (chosen) window.__pwUnloading = 0;\n",
+        "  if (chosen) window.__pwUnloading = 0;\n",
+    ),
+    (
         "a press that the page's leaving cut off is waited for, for good",
         "webkit",
         RUNTIME,

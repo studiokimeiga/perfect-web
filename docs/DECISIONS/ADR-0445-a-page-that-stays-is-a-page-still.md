@@ -45,7 +45,11 @@ its reader does something in it.** That a load began says neither.
    layout as well.
    - Where the browser began to load something else since, which may be a page, the one
      owed waits a minute for that and is then loaded.
-   - **Its own load is never ended by the page that waits for it.**
+   - **Its own load is never ended by the page that waits for it.** That it was asked
+     for is known as the runtime asks, and not by `beforeunload` alone, which Safari on
+     an iPhone does not send (MDN's compatibility data, 2026-12-26). Until a review
+     found it, such a page was asked for again each second, and never came where it
+     took longer.
    - Where the runtime read its answer and it is a page, it is waited for however long
      it takes.
    - Where the answer says that it is nothing, or a file to keep, that is what the
@@ -74,8 +78,8 @@ its reader does something in it.** That a load began says neither.
     the press never ended.
 11. **The interactive route's activation is bounded at 76 KiB** (ADR-0188's gate item
     7b, as ADR-0439 amended it). The development host sends the runtime as it is
-    written, its comments in it: 75,209 bytes with Brotli, of which this decision is
-    1,727. Minified and without its reports it went from 28,846 to 29,446 (`esbuild`,
+    written, its comments in it: 75,389 bytes with Brotli, of which this decision is
+    1,843. Minified and without its reports it went from 28,846 to 29,446 (`esbuild`,
     2026-12-26).
 
 ## Not chosen
@@ -90,6 +94,11 @@ its reader does something in it.** That a load began says neither.
 
 ## Limits
 
+- **Where the browser sends no `beforeunload`**, as on an iPhone, the page does not
+  know that the browser is loading a link of its own. So one owed, or one read again,
+  may be loaded over it. Not tried on an iPhone: the tests keep the event from the page.
+- **Firefox has had no Navigation API as measured here** (146). A later one that has it
+  is taken for Chromium by it, and of the pairs above only its own tests can say.
 - **A page may be held for up to a minute** before it goes to an order's page: where
   its reader had the browser load something else as that page came, and it was no page.
   And for two, where what its press went to was no page and only the browser knows that:
@@ -126,7 +135,7 @@ its reader does something in it.** That a load began says neither.
 
 ## Acceptance
 
-- **`e2e/page-stays.spec.mjs`**, 51 tests, three of them for Chromium alone, one for
+- **`e2e/page-stays.spec.mjs`**, 54 tests, three of them for Chromium alone, one for
   WebKit, and one not for Chromium: a
   file, a page to keep by either word, and nothing, each leaving the page as it was;
   what the browser alone knows to be a file; a text, which is shown; links of the
@@ -134,10 +143,11 @@ its reader does something in it.** That a load began says neither.
   end; an order sent once, whatever its page's answer and whatever is followed as it
   comes or before it is answered; a page that owes an order's and goes there, with a
   layout or none, and waits for a slow one; a press that goes to no page; one its
-  reader came back to, which does not; the later of two choices; a press that the
+  reader came back to, which does not; the later of two choices, just
+  before the page owed is gone to among them; a browser that does not say that it leaves; a press that the
   page's leaving cut off; what the page is told on its way out, over both transports;
   and a page read again to recover, in place or whole.
-- **`scripts/page_stays_mutations.py`**, 46 mutants, each killed.
+- **`scripts/page_stays_mutations.py`**, 49 mutants, each killed.
 
 A host of the test's own answers for the links: Chromium and WebKit ask for a file to
 keep past `page.route`.
