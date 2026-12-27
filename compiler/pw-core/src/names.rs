@@ -287,6 +287,22 @@ impl Walk<'_> {
         }
     }
 
+    /// **The type a record literal names**: a type this file sees, by its name
+    /// or by a path to it.
+    fn built(&mut self, name: &str, record: Span) {
+        use crate::resolve::Namespace;
+        let found = match name.contains('.') {
+            true => self
+                .workspace
+                .resolve_path_in(self.unit, Namespace::Type, name),
+            false => self.workspace.resolve_in(self.unit, Namespace::Type, name),
+        };
+        if matches!(found, Resolution::Unresolved) && !self.constructors.contains_key(name) {
+            let at = record.start..record.start + name.len();
+            self.found.push((at, name.to_string()));
+        }
+    }
+
     fn pattern_names(&self, p: crate::hir::PatternId, out: &mut BTreeSet<String>) {
         match self.body.pat(p) {
             Pattern::Bind { name, .. } => {
@@ -417,7 +433,13 @@ impl Walk<'_> {
                 let body = *body;
                 self.scoped(names, |w| w.expr(body));
             }
-            Expr::Record { fields, .. } => {
+            Expr::Record { name, fields } => {
+                // The type it builds is a use (ADR-0456): `Note { id: 1 }`,
+                // of a type nothing declares, checked until 2026-12-26 where
+                // nothing read its value.
+                if let Some(name) = name {
+                    self.built(name, self.body.expr_span(id));
+                }
                 for f in fields.clone() {
                     match f.value {
                         Some(v) => self.expr(v),

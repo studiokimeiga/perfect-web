@@ -239,7 +239,37 @@ fn handle_named(written: &str) -> Option<&'static str> {
     None
 }
 
+/// **The contracts of the build in `build`**, where they import its tables.
+pub(crate) fn contracts_with_tables(
+    build: &std::path::Path,
+) -> Result<Option<Vec<ComponentContract>>, String> {
+    let path = build.join("contracts.json");
+    let contracts = std::fs::read_to_string(&path)
+        .map_err(|e| format!("{}: {e}", path.display()))
+        .and_then(|text| {
+            ComponentContract::from_json(&text).map_err(|e| format!("contracts.json: {e}"))
+        })?;
+    Ok(imports_tables(&contracts).then_some(contracts))
+}
+
 impl TablesLayer {
+    /// The layer for the build in `build`, or none where its contracts import
+    /// no tables, as `TablesPg::for_build`.
+    pub(crate) fn for_build(build: &std::path::Path) -> Result<Option<TablesLayer>, String> {
+        match contracts_with_tables(build)? {
+            Some(contracts) => TablesLayer::from_build(build, &contracts).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// The deployment's first rows, once in this memory's life (ADR-0456).
+    pub(crate) fn first_rows(
+        &self,
+        first: &crate::first_rows::FirstRows,
+    ) -> Result<bool, String> {
+        first.put(self.tables.host_tables(), |rows| self.tables.seed_once(rows))
+    }
+
     /// **The layer for a build whose contracts import its tables**: its
     /// `tables.json`, held whole, in a memory adapter of its own. Refused
     /// where the build's tables may not be served ([`servable`]: no tables

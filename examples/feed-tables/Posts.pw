@@ -1,0 +1,29 @@
+// The posts, replies among them. A reply keeps the post it answers, that post's
+// author, who is told of it, and the first post of its thread. `opener` is the author of one that answers
+// none, and no one of a reply, so a reader's timeline takes no reply up.
+module Posts
+import capability.{ UserId }
+
+type Post = Post {
+    author: UserId,
+    id: Int,
+    text: String,
+    first: Bool,
+    opener: UserId,
+    root: Int,
+    answers: Int,
+    answered: UserId,
+}
+
+public table Posts
+    row      Post
+    key      author, id
+    order    id
+    owned    by author
+    sequence shared
+    unique   by_id on id
+    index    by_first on first
+    index    by_author on author
+    index    by_opener on opener
+    index    by_root on root
+    index    by_answered on answered

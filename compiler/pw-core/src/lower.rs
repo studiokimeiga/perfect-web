@@ -1295,9 +1295,12 @@ impl Lowerer<'_> {
             }
 
             K::RecordExpr => {
+                // The type, by its name or by a path to it (`Posts.Post { .. }`):
+                // until 2026-12-26 a path was dropped, and nothing held the
+                // fields to a type (ADR-0456).
                 let name = node
                     .children()
-                    .find(|c| c.kind() == K::NameExpr)
+                    .find(|c| matches!(c.kind(), K::NameExpr | K::FieldExpr))
                     .map(|n| n.text().to_string().trim().to_string());
                 let fields = node
                     .children()

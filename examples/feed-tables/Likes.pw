@@ -1,0 +1,13 @@
+// Who likes what: once each. Who is told of it is kept with it: its author, or no one.
+module Likes
+import capability.{ UserId }
+
+type Like = Like { liker: UserId, post: Int, told: UserId, at: Int }
+
+public table Likes
+    row     Like
+    key     liker, post
+    order   at
+    owned   by liker
+    index   by_post on post
+    index   by_told on told

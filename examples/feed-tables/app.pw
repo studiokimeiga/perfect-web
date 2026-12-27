@@ -1,0 +1,1070 @@
+// @corpus: reference
+// @id: FEED-TABLES
+// @category: the feed, over the tables it declares (ADR-0456)
+// @milestone: E14
+//
+// The feed of `examples/feed`, page for page, with no line of Rust of its own: its
+// data is its tables' (`People.pw` and the rest beside it). Made from that program,
+// and to take its place.
+
+module feed.app
+
+import List
+import String
+import context.{ account_of, current_user }
+import capability.{ UserId }
+import capability
+import Feed
+import People
+import Posts
+import Likes
+import Follows
+import Messages
+import Marks
+
+opaque type PostId = String
+
+opaque type InteractionId = String
+
+// **A post's text** (ADR-0225): something, and at most 280 characters,
+// each a code point as `String.length` counts it. Every construction is
+// shown to hold it at build, and the host holds a browser's to it.
+opaque type PostText = String where String.length(value) >= 1 & String.length(value) <= 280
+
+// **A draft as a post's text, or none** (ADR-0225): the program's own
+// checked constructor, as ADR-0179 asks.
+fn post_text(draft: String) -> Option<PostText> !{} {
+    if String.length(draft) >= 1 & String.length(draft) <= 280 {
+        Some(PostText(draft))
+    } else {
+        None
+    }
+}
+
+type User = User { id: UserId, handle: String, name: String }
+
+type Post = Post {
+    id: PostId,
+    author: User,
+    text: String,
+    likes: Int,
+    replies: List<Post>,
+}
+
+// **A post as a timeline shows it** (ADR-0222): who wrote it, what it says,
+// and its likes. Its replies are its thread's.
+type Item = Item {
+    id: PostId,
+    author: User,
+    text: String,
+    likes: Int,
+    // Whether the reader wrote it (track `identity`): the timeline is
+    // private, and a post its author may delete shows a Delete button.
+    mine: Bool,
+}
+
+// --- Track `uploads` (ADR-0260): an image on a post. -----------------------
+
+// **A post as its author's page lists it** (ADR-0257): what it says and its
+// likes. Its author is the page's.
+type Authored = Authored { id: PostId, text: String, likes: Int }
+
+// **A user's page** (ADR-0257): who they are, how many follow them and how
+// many they follow, and their newest posts. Every reader's: what the reader
+// is to them is the reader's own, `Relation`.
+type Profile = Profile {
+    user: User,
+    followers: Int,
+    following: Int,
+    posts: List<Authored>,
+}
+
+// **What the reader is to a user** (ADR-0257): the user, one who follows
+// them, or one who does not.
+type Relation =
+    | Yourself
+    | Following
+    | NotFollowing
+
+type FeedError =
+    | Unavailable
+    | NotFound
+
+event Posted(author: UserId)
+
+event Liked(post: PostId)
+
+event Followed(follower: UserId, followee: UserId)
+
+event Unfollowed(follower: UserId, followee: UserId)
+
+type Viewer = Viewer { account: Bool, name: String }
+
+// Posts as a timeline shows them: who wrote each, by the names they have now, and
+// how many like it, each read once for the whole list.
+fn items(rows: List<Posts.Post>, reader: UserId) -> List<Item> !{ database.read<People>, database.read<Likes> } {
+    let people = People.get_many(List.map(rows, r => r.author))
+    let likes = Likes.count_by_post_many(List.map(rows, r => r.id))
+    List.map(rows, r => Item {
+        id: PostId("p{r.id}"),
+        author: shown(people, r.author),
+        text: r.text,
+        likes: count_of(likes, r.id),
+        mine: r.author == reader,
+    })
+}
+
+fn shown(people: List<People.Person>, id: UserId) -> User !{} {
+    let person = Feed.person_in(people, id)
+    User { id: id, handle: person.handle, name: person.name }
+}
+
+fn shown_one(id: UserId) -> User !{ database.read<People> } {
+    match People.get(id) {
+        Some(person) => shown([person], id),
+        None => shown([], id),
+    }
+}
+
+fn count_of(likes: List<Likes.LikesPostCount>, post: Int) -> Int !{} {
+    match List.find(likes, c => c.key == post) { Some(c) => c.count, None => 0 }
+}
+
+// A post of a thread and what answers it, as deep as it goes.
+fn branch(rows: List<Posts.Post>, people: List<People.Person>, likes: List<Likes.LikesPostCount>, row: Posts.Post) -> Post !{} {
+    let answers = List.filter(rows, r => r.answers == row.id)
+    Post {
+        id: PostId("p{row.id}"),
+        author: shown(people, row.author),
+        text: row.text,
+        likes: count_of(likes, row.id),
+        replies: List.map(answers, r => branch(rows, people, likes, r)),
+    }
+}
+
+fn thread(id: PostId) -> Result<Post, FeedError> !{ database.read<People>, database.read<Posts>, database.read<Likes> } {
+    match Feed.post_numbered(id.value) {
+        Some(row) => {
+            let rows = Posts.by_root(row.root)
+            let people = People.get_many(List.map(rows, r => r.author))
+            let likes = Likes.count_by_post_many(List.map(rows, r => r.id))
+            Ok(branch(rows, people, likes, row))
+        },
+        None => Err(NotFound),
+    }
+}
+
+// A post just written, or liked, as its command answers it.
+fn answered(row: Posts.Post) -> Post !{ database.read<People>, database.read<Likes> } {
+    Post { id: PostId("p{row.id}"), author: shown_one(row.author), text: row.text, likes: Likes.count_by_post(row.id), replies: [] }
+}
+
+// How many of someone's posts their page lists, newest first, replies left out.
+fn profile(id: UserId) -> Result<Profile, FeedError> !{ database.read<People>, database.read<Posts>, database.read<Likes>, database.read<Follows> } {
+    if Feed.known(id) {
+        let rows = Posts.last_by_opener(id, 20)
+        let likes = Likes.count_by_post_many(List.map(rows, r => r.id))
+        Ok(Profile {
+            user: shown_one(id),
+            followers: Follows.count_by_followee(id),
+            following: Follows.count_by_follower(id),
+            posts: List.map(rows, r => Authored { id: PostId("p{r.id}"), text: r.text, likes: count_of(likes, r.id) }),
+        })
+    } else {
+        Err(NotFound)
+    }
+}
+
+// The reader: whether they are signed in to an account, and their name.
+user query Me(reader: capability.User<UserId>) -> Viewer
+    freshness     0.seconds
+    consistency   read_your_writes
+    cache         private
+    key           reader
+    concurrency   one_per_key
+    on_key_change cancel
+    timeout       2.seconds
+{
+    match account_of(reader) {
+        Some(account) => Viewer { account: true, name: account.name },
+        None => Viewer { account: false, name: Feed.unnamed(capability.id_of(reader)).name },
+    }
+}
+
+user query Timeline(reader: capability.User<UserId>, limit: Int) -> List<Item>
+    freshness      0.seconds
+    consistency    read_your_writes
+    cache          private
+    key            reader, limit
+    invalidates_on Posted(_), Liked(_)
+    concurrency    one_per_key
+    on_key_change  cancel
+    timeout        2.seconds
+{
+    items(List.reverse(Posts.last_by_first(true, limit)), capability.id_of(reader))
+}
+
+// **The timeline of those you follow** (ADR-0257): their posts and your
+// own, newest first, read as the home timeline is. A follow or an unfollow
+// drops it, by its own `invalidates`.
+user query FollowingTimeline(reader: capability.User<UserId>, limit: Int) -> List<Item>
+    freshness      0.seconds
+    consistency    read_your_writes
+    cache          private
+    key            reader, limit
+    invalidates_on Posted(_), Liked(_)
+    concurrency    one_per_key
+    on_key_change  cancel
+    timeout        2.seconds
+{
+    let mine = Posts.last_by_opener(capability.id_of(reader), limit)
+    let theirs = Follows.last_posts_by_follower(capability.id_of(reader), limit)
+    let newest = List.sort_by(List.concat(mine, theirs), (a, b) => b.id - a.id)
+    items(List.take(newest, limit), capability.id_of(reader))
+}
+
+// **A user's page** (ADR-0257), every reader's: its counts change when
+// someone follows them or they follow someone, and its posts when they post
+// or one is liked.
+public query Profile(id: UserId) -> Result<Profile, FeedError>
+    freshness      5.seconds
+    consistency    snapshot
+    cache          shared
+    key            id
+    invalidates_on Followed(_, id), Unfollowed(_, id), Followed(id, _),
+        Unfollowed(id, _), Posted(id), Liked(_)
+    concurrency    one_per_key
+    on_key_change  cancel
+    timeout        2.seconds
+{
+    profile(id)
+}
+
+// **What the reader is to a user** (ADR-0257): the reader's own.
+user query Relation(reader: capability.User<UserId>, user: UserId) -> Relation
+    freshness     0.seconds
+    consistency   read_your_writes
+    cache         private
+    key           reader, user
+    concurrency   one_per_key
+    on_key_change cancel
+    timeout       2.seconds
+{
+    if capability.id_of(reader) == user {
+        Yourself
+    } else {
+        match Follows.get(capability.id_of(reader), user) { Some(_) => Following, None => NotFollowing }
+    }
+}
+
+public query Thread(id: PostId) -> Result<Post, FeedError>
+    freshness      5.seconds
+    consistency    snapshot
+    cache          shared
+    key            id
+    invalidates_on Liked(id), Posted(_)
+    concurrency    one_per_key
+    on_key_change  cancel
+    timeout        2.seconds
+{
+    thread(id)
+}
+
+// **What a reader is told when a predicate refuses a press** (ADR-0302):
+// each in the feed's words, said where the press was. What each means is the
+// deployment's (ADR-0115); none says what the predicate read.
+predicate SignedIn
+    says "Sign in to post, reply, like or follow."
+
+predicate MayMessage(to: UserId)
+    says "You can't send this person a message."
+{
+    Feed.may_message(current_user(), to)
+}
+
+command post(text: PostText) -> Result<Post, FeedError>
+    requires      SignedIn
+    idempotent_by InteractionId
+    emits         Posted(capability.id_of(current_user()))
+    invalidates   Notifications(current_user(), _), Unread(current_user()),
+        Conversation(current_user(), _, _), Conversations(current_user())
+    optimistic    Timeline(current_user(), _) as feed => pending(feed, text)
+{
+    Ok(answered(Feed.written(text.value, None)))
+}
+
+// **A reply** (ADR-0231): a post, in its thread and in no timeline. The
+// thread page passes its `id`, the page's parameter, which keys the thread it
+// shows, so a reply is shown there before the server answers (ADR-0236,
+// ruling 0122-d).
+command reply(to: PostId, text: PostText) -> Result<Post, FeedError>
+    requires      SignedIn
+    idempotent_by InteractionId
+    emits         Posted(capability.id_of(current_user())), Notified(owner(to))
+    invalidates   Conversation(current_user(), _, _), Conversations(current_user())
+    optimistic    Thread(to) as thread => replied(thread, text)
+{
+    match Feed.post_numbered(to.value) {
+        Some(row) => Ok(answered(Feed.written(text.value, Some(row)))),
+        None => Err(NotFound),
+    }
+}
+
+// **A reply shown before the server answers** (ADR-0236): last among the
+// thread's replies, by "You", keyed apart from every other pending one.
+fn replied(thread: Post, text: PostText) -> Post !{} {
+    let you = User { id: UserId("you"), handle: "@you", name: "You" }
+    let id = PostId("pending-reply-{List.length(thread.replies)}")
+    let mine = Post { id: id, author: you, text: text.value, likes: 0, replies: [] }
+    Post {
+        id: thread.id,
+        author: thread.author,
+        text: thread.text,
+        likes: thread.likes,
+        replies: List.concat(thread.replies, [mine]),
+    }
+}
+
+// **A post shown before the server answers** (ADR-0222): first in the
+// timeline, by "You", keyed apart from every other pending one.
+fn pending(feed: List<Item>, text: PostText) -> List<Item> !{} {
+    let you = User { id: UserId("you"), handle: "@you", name: "You" }
+    let id = PostId("pending-{List.length(feed)}")
+    List.concat([Item { id: id, author: you, text: text.value, likes: 0, mine: true }], feed)
+}
+
+// **A row shown before the server answers waits** (ADR-0275): its id is one
+// the page made, `pending()`'s or `replied()`'s, which no server has, so
+// nothing on the timeline's row acts or links until the server's row stands
+// in its place. A like pressed on one found no such post (ADR-0274). A reply
+// shown before the server answers still links to itself: the thread's
+// replies are a view that contains itself, which computes no value in its
+// template yet (ruling 0073-a).
+fn waits(id: PostId) -> Bool !{} {
+    String.starts_with(id.value, "pending-")
+}
+
+// **A count, in words** (ADR-0226): "1 reply", "3 likes". The thread
+// page computes its counts with it, in the template.
+fn counted(n: Int, one: String, many: String) -> String !{} {
+    if n == 1 {
+        "1 {one}"
+    } else {
+        "{n} {many}"
+    }
+}
+
+command like(post: PostId) -> Result<Post, FeedError>
+    requires      SignedIn
+    idempotent_by InteractionId
+    emits         Liked(post), Notified(owner(post))
+    invalidates   Conversation(current_user(), _, _), Conversations(current_user())
+    optimistic    Timeline(current_user(), _) as feed => liked(feed, post),
+        FollowingTimeline(current_user(), _) as feed => liked(feed, post),
+        Thread(post) as thread => liked_thread(thread, post)
+{
+    match Feed.post_numbered(post.value) {
+        Some(row) => {
+            Feed.liked(row)
+            Ok(answered(row))
+        },
+        None => Err(NotFound),
+    }
+}
+
+// **Following someone** (ADR-0257): their posts in your following timeline
+// from now on, and one more follower on their page. Shown before the server
+// answers: the button, and the count.
+command follow(user: UserId) -> Result<UserId, FeedError>
+    requires      SignedIn
+    idempotent_by InteractionId
+    emits         Followed(capability.id_of(current_user()), user)
+    invalidates   FollowingTimeline(current_user(), _), Relation(current_user(), user),
+        Timeline(current_user(), _), Conversations(current_user())
+    optimistic    Relation(current_user(), user) as now => followed(now),
+        Profile(user) as person => counted_follower(person, 1)
+{
+    if user == capability.id_of(current_user()) | !Feed.known(user) {
+        Err(NotFound)
+    } else {
+        Feed.followed(user)
+        Ok(user)
+    }
+}
+
+// **Following someone no more** (ADR-0257).
+command unfollow(user: UserId) -> Result<UserId, FeedError>
+    requires      SignedIn
+    idempotent_by InteractionId
+    emits         Unfollowed(capability.id_of(current_user()), user)
+    invalidates   FollowingTimeline(current_user(), _), Relation(current_user(), user),
+        Notifications(_, _), Unread(_)
+    optimistic    Relation(current_user(), user) as now => unfollowed(now),
+        Profile(user) as person => counted_follower(person, -1)
+{
+    if Feed.known(user) {
+        Follows.delete(current_user(), user)
+        Ok(user)
+    } else {
+        Err(NotFound)
+    }
+}
+
+// **A follow, shown before the server answers** (ADR-0257): the reader
+// follows them, unless they are the reader.
+fn followed(now: Relation) -> Relation !{} {
+    match now {
+        Yourself => Yourself,
+        _ => Following,
+    }
+}
+
+// **An unfollow, shown before the server answers** (ADR-0257).
+fn unfollowed(now: Relation) -> Relation !{} {
+    match now {
+        Yourself => Yourself,
+        _ => NotFollowing,
+    }
+}
+
+// **A page's follower count, by `by`** (ADR-0257).
+fn counted_follower(person: Profile, by: Int) -> Profile !{} {
+    Profile {
+        user: person.user,
+        followers: person.followers + by,
+        following: person.following,
+        posts: person.posts,
+    }
+}
+
+// **A like on the thread page, shown before the server answers**
+// (ADR-0238): the thread's count one more, where the thread is the post.
+fn liked_thread(thread: Post, post: PostId) -> Post !{} {
+    if thread.id == post {
+        Post {
+            id: thread.id,
+            author: thread.author,
+            text: thread.text,
+            likes: thread.likes + 1,
+            replies: thread.replies,
+        }
+    } else {
+        thread
+    }
+}
+
+// **A like shown before the server answers** (ADR-0228): the post's count
+// one more, in the timeline the page shows.
+fn liked(feed: List<Item>, post: PostId) -> List<Item> !{} {
+    List.map(feed, (i) => if i.id == post {
+        Item { id: i.id, author: i.author, text: i.text, likes: i.likes + 1, mine: i.mine }
+    } else {
+        i
+    })
+}
+
+user page Home() {
+    route     "/"
+    placement origin
+    cache     private
+
+    signal shown: Int = 20
+    signal draft: String = ""
+    let feed = query Timeline(current_user(), shown)
+    let me = query Me(current_user())
+    let waiting = query Unread(current_user()) // Track `notifications`.
+    let unread_dms = query UnreadMessages(current_user()) // Track `messages`.
+
+    view {
+        <title>Home</title>
+        <main>
+            <h1>Home</h1>
+            <nav aria-label="Timelines"><a href="/" aria-current="page">Everyone</a> <a href="/following">Following</a></nav>
+            {#if SignedIn}
+            <p id="me">Signed in as {me.name}</p>
+            <p id="unread"><a href="/notifications">Notifications: {waiting} unread</a></p>
+            <p id="dm-unread"><a href="/messages">Messages: {unread_dms} unread</a></p>
+            {#if me.account}<form method="post" action="/sign-out"><button type="submit">Sign out</button></form>{/if}
+            {:else}
+            <p id="signed-out" role="status">Sign in to post, reply or like.</p>
+            <form method="get" action="/sign-in"><button type="submit">Sign in</button></form>
+            <form method="get" action="/sign-up"><button type="submit">Sign up</button></form>
+            {/if}
+            <!-- A signed-in reader's (ADR-0302): a reader signed out is given no
+                 composer to be refused at. Hidden, not in a block: a bound draft in
+                 a block a query decides is not rendered again (ADR-0137), as the
+                 conversation's composer is (ADR-0279). -->
+            <form hidden={!SignedIn} on:submit|prevent={() => match post_text(draft) {
+                Some(text) => match post(text) {
+                        Ok(_) => draft = "",
+                        Err(_) => draft = draft,
+                    },
+                None => draft = draft,
+            }}>
+                <label>What's happening? <textarea bind:value={draft}></textarea></label>
+                <p id="left">{280 - String.length(draft)} left</p>
+                {#if String.length(draft) > 280}<p id="over" role="alert">Too long to post.</p>{/if}
+                <button type="submit" disabled={String.length(draft) == 0 | String.length(draft) > 280}>Post</button>
+            </form>
+            <ul>
+                {#each feed as p (p.id)}
+                    <li>
+                        {#if waits(p.id)}
+                            <a class="author">{p.author.name}</a>
+                            <a class="handle">{p.author.handle}</a>
+                        {:else}
+                            <a class="author" href="/post/{p.id}">{p.author.name}</a>
+                            <a class="handle" href="/user/{p.author.id}">{p.author.handle}</a>
+                        {/if}
+                        <p>{p.text}</p>
+                        {#if SignedIn}<button type="button" disabled={waits(p.id)} on:press={resumable(captures = { p }) => match like(p.id) {
+                            Ok(_) => draft = draft,
+                            Err(_) => draft = draft,
+                        }}>Like</button>{/if}
+                        <span class="likes">{counted(p.likes, "like", "likes")}</span>
+                    </li>
+                {/each}
+            </ul>
+            <button type="button" on:press={() => shown = shown + 20}>Load more</button>
+        </main>
+    }
+}
+
+// A post and its replies, each a post with its own, as deep as they go
+// (ADR-0203: a view that contains itself).
+view Replies(post: Post) {
+    <article>
+        <p><a href="/post/{post.id}">{post.author.name}</a></p>
+        <p>{post.text}</p>
+        <ul>
+            {#each post.replies as reply (reply.id)}
+                <li><Replies post={reply} /></li>
+            {/each}
+        </ul>
+    </article>
+}
+
+page PostPage(id: PostId) {
+    route        "/post/{id}"
+    not_found_on FeedError.NotFound
+    placement    origin
+    cache        private
+
+    signal answer: String = ""
+    let thread = query Thread(id)
+
+    view {
+        <title>Post</title>
+        <main>
+            <Replies post={thread} />
+            <p id="counts">{counted(List.length(thread.replies), "reply", "replies")} · {counted(thread.likes, "like", "likes")}</p>
+            {#if SignedIn}<button id="like" type="button" on:press={resumable(captures = { id }) => match like(id) {
+                Ok(_) => answer = answer,
+                Err(_) => answer = answer,
+            }}>Like</button>{/if}
+            {#if List.length(thread.replies) == 0}<p id="quiet">No replies yet.</p>{/if}
+            <form hidden={!SignedIn} on:submit|prevent={resumable(captures = { id }) => match post_text(answer) {
+                Some(text) => match reply(id, text) {
+                    Ok(_) => answer = "",
+                    Err(_) => answer = answer,
+                },
+                None => answer = answer,
+            }}>
+                <label>Your reply <textarea bind:value={answer}></textarea></label>
+                <button type="submit" disabled={String.length(answer) == 0 | String.length(answer) > 280}>Reply</button>
+            </form>
+        </main>
+    }
+}
+
+// **The timeline of those you follow** (ADR-0257): their posts and your own.
+user page FollowingPage() {
+    route     "/following"
+    placement origin
+    cache     private
+
+    signal shown: Int = 20
+    let feed = query FollowingTimeline(current_user(), shown)
+
+    view {
+        <title>Following</title>
+        <main>
+            <h1>Following</h1>
+            <nav aria-label="Timelines"><a href="/">Everyone</a> <a href="/following" aria-current="page">Following</a></nav>
+            {#if List.length(feed) == 0}<p id="nobody">Follow someone to see their posts here.</p>{/if}
+            <ul>
+                {#each feed as item (item.id)}
+                    <li>
+                        <a class="author" href="/post/{item.id}">{item.author.name}</a>
+                        <a class="handle" href="/user/{item.author.id}">{item.author.handle}</a>
+                        <p>{item.text}</p>
+                        {#if SignedIn}<button type="button" on:press={resumable(captures = { item }) => match like(item.id) {
+                            Ok(_) => shown = shown,
+                            Err(_) => shown = shown,
+                        }}>Like</button>{/if}
+                        <span class="likes">{counted(item.likes, "like", "likes")}</span>
+                    </li>
+                {/each}
+            </ul>
+            <button type="button" on:press={() => shown = shown + 20}>Load more</button>
+        </main>
+    }
+}
+
+// **A user's page** (ADR-0257): who they are, who follows them and whom they
+// follow, a Follow or an Unfollow for the reader, and their newest posts.
+user page ProfilePage(id: UserId) {
+    route        "/user/{id}"
+    not_found_on FeedError.NotFound
+    placement    origin
+    cache        private
+
+    signal pressed: Int = 0
+    let person = query Profile(id)
+    let relation = query Relation(current_user(), id)
+
+    view {
+        <title>Profile</title>
+        <main>
+            <h1>{person.user.name}</h1>
+            <p id="handle">{person.user.handle}</p>
+            <p id="follow-counts">{counted(person.followers, "follower", "followers")} · {person.following} following</p>
+            {#match relation}
+                {:Yourself}
+                    <p id="you">This is you.</p>
+                {:Following}
+                    {#if SignedIn}<button id="unfollow" type="button" on:press={resumable(captures = { id }) => match unfollow(id) {
+                        Ok(_) => pressed = pressed + 1,
+                        Err(_) => pressed = pressed,
+                    }}>Unfollow</button>{/if}
+                {:NotFollowing}
+                    {#if SignedIn}<button id="follow" type="button" on:press={resumable(captures = { id }) => match follow(id) {
+                        Ok(_) => pressed = pressed + 1,
+                        Err(_) => pressed = pressed,
+                    }}>Follow</button>{/if}
+            {/match}
+            <p id="message-them"><a href="/messages/{id}">Message</a></p>
+            <ul>
+                {#each person.posts as post (post.id)}
+                    <li>
+                        <a href="/post/{post.id}">{post.text}</a>
+                        <span class="likes">{counted(post.likes, "like", "likes")}</span>
+                    </li>
+                {/each}
+            </ul>
+        </main>
+    }
+}
+
+// --- Track `notifications` (ADR-0274): what others do that involves you. ---
+
+// **A notification's id**: the layer's, never one a deleted one had.
+opaque type NotificationId = String
+
+// **What someone did that involves you**: liked a post of yours, replied to
+// one, or followed you.
+type Act =
+    | LikedYourPost
+    | RepliedToYourPost
+    | FollowedYou
+
+// **A notification** (track `notifications`): who did what, the post it is
+// about (the post liked, or the reply written; none for a follow), and
+// whether you have read it. Its user's alone.
+type Notification = Notification {
+    id: NotificationId,
+    actor: User,
+    act: Act,
+    posts: List<PostId>,
+    unread: Bool,
+}
+
+// What someone did, in the feed's order.
+type Told = Told { at: Int, actor: UserId, act: Act, posts: List<PostId> }
+
+// **Something happened that involves `user`**: a like or a reply to a post
+// of theirs. A follow tells them by `Followed`'s followee.
+event Notified(user: UserId)
+
+// Who wrote a post, an id that grants nothing; no one for a post that is not there.
+fn owner(post: PostId) -> UserId !{ database.read<Posts> } {
+    match Feed.post_numbered(post.value) { Some(row) => row.author, None => Feed.no_one() }
+}
+
+// **The reader's notifications** (track `notifications`): private to their
+// user, by cache and by session. A like or a reply to one of their posts,
+// and a follow of them, drops the entries at that user in each of their
+// sessions, and their open pages are told; a deleted post takes its
+// notifications with it, whoever's they were.
+user query Notifications(reader: capability.User<UserId>, limit: Int) -> List<Notification>
+    freshness      0.seconds
+    consistency    read_your_writes
+    cache          private
+    key            reader, limit
+    invalidates_on Notified(reader), Followed(_, reader)
+    concurrency    one_per_key
+    on_key_change  cancel
+    timeout        2.seconds
+{
+    let me = capability.id_of(reader)
+    let to = Feed.read_to(reader, Feed.no_one())
+    let likes = List.map(Likes.last_by_told(me, limit), l => Told { at: l.at, actor: l.liker, act: LikedYourPost, posts: [PostId("p{l.post}")] })
+    let replies = List.map(Posts.last_by_answered(me, limit), r => Told { at: r.id, actor: r.author, act: RepliedToYourPost, posts: [PostId("p{r.id}")] })
+    let follows = List.map(Follows.last_by_followee(me, limit), f => Told { at: f.at, actor: f.follower, act: FollowedYou, posts: [] })
+    let all = List.sort_by(List.concat(likes, List.concat(replies, follows)), (a, b) => b.at - a.at)
+    let newest = List.take(all, limit)
+    let people = People.get_many(List.map(newest, t => t.actor))
+    List.map(newest, t => Notification { id: NotificationId("n{t.at}"), actor: shown(people, t.actor), act: t.act, posts: t.posts, unread: t.at > to })
+}
+
+// **How many of the reader's notifications are unread**, on each page that
+// shows its reader, live.
+user query Unread(reader: capability.User<UserId>) -> Int
+    freshness      0.seconds
+    consistency    read_your_writes
+    cache          private
+    key            reader
+    invalidates_on Notified(reader), Followed(_, reader)
+    concurrency    one_per_key
+    on_key_change  cancel
+    timeout        2.seconds
+{
+    Feed.untold(reader)
+}
+
+// **Your notifications, read**: the count and the list of each of your
+// sessions read again. None unread, shown before the server answers.
+command mark_read() -> Result<Int, FeedError>
+    requires      SignedIn
+    idempotent_by InteractionId
+    invalidates   Notifications(current_user(), _), Unread(current_user()),
+        Conversation(current_user(), _, _), Conversations(current_user()), UnreadMessages(current_user())
+    optimistic    Unread(current_user()) as n => none_unread(n)
+{
+    let unread = Feed.untold(current_user())
+    Feed.read_up_to(Feed.no_one())
+    Ok(unread)
+}
+
+// **None unread**, shown before the server answers.
+fn none_unread(n: Int) -> Int !{} {
+    0
+}
+
+// **What a notification says someone did.**
+fn described(act: Act) -> String !{} {
+    match act {
+        LikedYourPost => "liked your post",
+        RepliedToYourPost => "replied to your post",
+        FollowedYou => "followed you",
+    }
+}
+
+// **What others did that involves you** (track `notifications`): newest
+// first, a page at a time, and Mark all read.
+user page NotificationsPage() {
+    route     "/notifications"
+    placement origin
+    cache     private
+
+    signal listed: Int = 20
+    let notes = query Notifications(current_user(), listed)
+    let unread = query Unread(current_user())
+
+    view {
+        <title>Notifications</title>
+        <main>
+            <h1>Notifications</h1>
+            <nav aria-label="Timelines"><a href="/">Everyone</a> <a href="/following">Following</a></nav>
+            <p id="unread-here" role="status">{counted(unread, "unread", "unread")}</p>
+            {#if SignedIn}<button id="mark-read" type="button" on:press={() => match mark_read() {
+                Ok(_) => listed = listed,
+                Err(_) => listed = listed,
+            }}>Mark all read</button>{/if}
+            {#if List.length(notes) == 0}<p id="no-notifications">Nothing yet: a like or a reply to a post of yours, or a follow, is shown here.</p>{/if}
+            <ul id="notifications">
+                {#each notes as note (note.id)}
+                    <li class="notification">
+                        <a class="actor" href="/user/{note.actor.id}">{note.actor.name}</a>
+                        <span class="act">{described(note.act)}</span>
+                        {#each note.posts as about (about)}<a class="about" href="/post/{about}">See it</a>{/each}
+                        {#if note.unread}<span class="new">New</span>{/if}
+                    </li>
+                {/each}
+            </ul>
+            <button id="more-notifications" type="button" on:press={() => listed = listed + 20}>Load more</button>
+        </main>
+    }
+}
+
+// --- end of track `notifications`. ------------------------------------------
+
+// --- Track `messages` (ADR-0279): direct messages. ---------------------------
+
+// **A message's id**: the layer's, never one another message had.
+opaque type MessageId = String
+
+// **A message's text**: something, and at most 10,000 characters, each a
+// code point as `String.length` counts it. Every construction is shown to
+// hold it at build, and the host holds a browser's to it.
+opaque type MessageText = String where String.length(value) >= 1 & String.length(value) <= 10_000
+
+// **A draft as a message's text, or none**, as `post_text` is a post's.
+fn message_text(draft: String) -> Option<MessageText> !{} {
+    if String.length(draft) >= 1 & String.length(draft) <= 10_000 {
+        Some(MessageText(draft))
+    } else {
+        None
+    }
+}
+
+// **A message, as its reader sees it**: who sent it, what it says, and
+// whether the reader has yet to read it. Never a post, and it notifies no
+// one.
+type Message = Message { id: MessageId, from: User, text: String, unread: Bool }
+
+// **A conversation, read from one side** (track `messages`): the other
+// user, the reader as the feed shows them, the newest messages between them
+// oldest first, whether the reader may not send (`closed`: the other neither
+// follows them nor has messaged them, or is them), and whether the other is
+// the reader. Its reader's alone: the other reads the same rows as their own.
+type Conversation = Conversation {
+    with: User,
+    me: User,
+    messages: List<Message>,
+    closed: Bool,
+    yourself: Bool,
+}
+
+// **A conversation as the reader's list shows it**: the other user, the
+// last message, and how many from them the reader has yet to read.
+type ConversationItem = ConversationItem { with: User, last: String, unread: Int }
+
+// **`from` sent `to` a message.** Both their sessions are told, each through
+// a parameter of its own (ADR-0270): no third user's entry is dropped.
+event Messaged(from: UserId, to: UserId)
+
+fn conversation(reader: capability.User<UserId>, with: UserId, limit: Int) -> Result<Conversation, FeedError> !{ database.read<People>, database.read<Posts>, database.read<Likes>, database.read<Follows>, database.read<Messages>, database.read<Marks> } {
+    let me = capability.id_of(reader)
+    let rows = Feed.between(reader, with, limit)
+    if List.length(rows) == 0 & !Feed.known(with) {
+        Err(NotFound)
+    } else {
+        let people = People.get_many([with, me])
+        let to = Feed.read_to(reader, with)
+        Ok(Conversation {
+            with: shown(people, with),
+            me: shown(people, me),
+            messages: List.map(rows, m => Message { id: MessageId("m{m.id}"), from: shown(people, m.sender), text: m.text, unread: m.sender == with & m.id > to }),
+            closed: !Feed.may_message(reader, with),
+            yourself: with == me,
+        })
+    }
+}
+
+// **The reader's conversation with `with`** (track `messages`): private to
+// the reader, by cache and by session, keyed by the reader's handle and the
+// other's id. A message either sends the other drops it in each of the
+// reader's sessions; and whether the reader may send is read again when the
+// other follows or unfollows them, or messages them.
+user query Conversation(reader: capability.User<UserId>, with: UserId, limit: Int) -> Result<Conversation, FeedError>
+    freshness      0.seconds
+    consistency    read_your_writes
+    cache          private
+    key            reader, with, limit
+    invalidates_on Messaged(reader, with), Messaged(with, reader), Followed(with, reader),
+        Unfollowed(with, reader)
+    concurrency    one_per_key
+    on_key_change  cancel
+    timeout        2.seconds
+{
+    conversation(reader, with, limit)
+}
+
+// **The reader's conversations**, newest first: a message the reader sends
+// or is sent drops it in each of their sessions.
+user query Conversations(reader: capability.User<UserId>) -> List<ConversationItem>
+    freshness      0.seconds
+    consistency    read_your_writes
+    cache          private
+    key            reader
+    invalidates_on Messaged(reader, _), Messaged(_, reader)
+    concurrency    one_per_key
+    on_key_change  cancel
+    timeout        2.seconds
+{
+    let me = capability.id_of(reader)
+    let rows = Feed.newest_messages(reader, 200)
+    let others = Feed.others_in(rows, me)
+    let people = People.get_many(others)
+    let unread = Feed.unread_of(reader, others)
+    List.map(others, o => ConversationItem {
+        with: shown(people, o),
+        last: match List.find(rows, m => Feed.other_in(m, me) == o) { Some(m) => m.text, None => "" },
+        unread: match List.find(unread, u => u.key.sender == o) { Some(u) => u.count, None => 0 },
+    })
+}
+
+// **How many messages the reader has yet to read**, on each page that shows
+// its reader, live.
+user query UnreadMessages(reader: capability.User<UserId>) -> Int
+    freshness      0.seconds
+    consistency    read_your_writes
+    cache          private
+    key            reader
+    invalidates_on Messaged(reader, _), Messaged(_, reader)
+    concurrency    one_per_key
+    on_key_change  cancel
+    timeout        2.seconds
+{
+    let me = capability.id_of(reader)
+    let from = Feed.others_in(Messages.last_by_receiver(reader, 200), me)
+    List.fold(Feed.unread_of(reader, from), 0, (n, u) => n + u.count)
+}
+
+// **A message to `to`** (track `messages`): only where `to` follows the
+// sender or has messaged them before, and never to oneself: `MayMessage(to)`
+// is the deployment's predicate, evaluated in the command's transaction
+// before the body runs. Shown before the server answers, last in the
+// conversation.
+command send(to: UserId, text: MessageText) -> Result<Message, FeedError>
+    requires      SignedIn, MayMessage(to)
+    idempotent_by InteractionId
+    emits         Messaged(capability.id_of(current_user()), to)
+    invalidates   Timeline(current_user(), _), FollowingTimeline(current_user(), _),
+        Notifications(current_user(), _), Unread(current_user())
+    optimistic    Conversation(current_user(), to, _) as talk => sent(talk, text)
+{
+    let id = Feed.sent(to, text.value)
+    Ok(Message { id: MessageId("m{id}"), from: shown_one(capability.id_of(current_user())), text: text.value, unread: false })
+}
+
+// **The reader's conversation with `with`, read**: the conversation, the
+// list and the count of each of the reader's sessions read again.
+command read_conversation(with: UserId) -> Result<Int, FeedError>
+    requires      SignedIn
+    idempotent_by InteractionId
+    invalidates   Conversation(current_user(), with, _), Conversations(current_user()),
+        UnreadMessages(current_user()), Notifications(current_user(), _), Unread(current_user())
+{
+    let unread = Feed.unread_from(current_user(), with)
+    Feed.read_up_to(with)
+    Ok(unread)
+}
+
+// **A message shown before the server answers** (ADR-0222): last in the
+// conversation, from the reader, keyed by an id the page made.
+fn sent(talk: Conversation, text: MessageText) -> Conversation !{} {
+    let id = MessageId("pending-{List.length(talk.messages)}")
+    let mine = Message { id: id, from: talk.me, text: text.value, unread: false }
+    Conversation {
+        with: talk.with,
+        me: talk.me,
+        messages: List.concat(talk.messages, [mine]),
+        closed: talk.closed,
+        yourself: talk.yourself,
+    }
+}
+
+// **A message shown before the server answers waits** (ADR-0275): its id is
+// the page's, which no server has, so nothing on it links until the
+// server's row stands in its place. By the timeline's own rule, `waits`.
+fn message_waits(id: MessageId) -> Bool !{} {
+    waits(PostId(id.value))
+}
+
+// **Why the reader may not send**, where they may not.
+fn why_not(talk: Conversation) -> String !{} {
+    if talk.yourself {
+        "You cannot message yourself."
+    } else {
+        "You can message {talk.with.name} once they follow you, or once they have messaged you."
+    }
+}
+
+// **The reader's conversations** (track `messages`): newest first, each
+// with its last message and how many are unread.
+user page MessagesPage() {
+    route     "/messages"
+    placement origin
+    cache     private
+
+    let talks = query Conversations(current_user())
+    let dm_count = query UnreadMessages(current_user())
+
+    view {
+        <title>Messages</title>
+        <main>
+            <h1>Messages</h1>
+            <nav aria-label="Timelines"><a href="/">Everyone</a> <a href="/following">Following</a></nav>
+            <p id="dm-unread-here" role="status">{counted(dm_count, "unread message", "unread messages")}</p>
+            {#if List.length(talks) == 0}<p id="no-conversations">No messages yet: open someone's page, and Message them.</p>{/if}
+            <ul id="conversations">
+                {#each talks as talk (talk.with.id)}
+                    <li class="conversation">
+                        <a class="with" href="/messages/{talk.with.id}">{talk.with.name}</a>
+                        <span class="last">{talk.last}</span>
+                        {#if talk.unread > 0}<span class="dm-new">{talk.unread} unread</span>{/if}
+                    </li>
+                {/each}
+            </ul>
+        </main>
+    }
+}
+
+// **A conversation, from the reader's side** (track `messages`): its
+// messages oldest first, Mark read, and a composer where the reader may
+// send; where they may not, why.
+user page ConversationPage(with: UserId) {
+    route        "/messages/{with}"
+    not_found_on FeedError.NotFound
+    placement    origin
+    cache        private
+
+    signal earlier: Int = 50
+    signal message_draft: String = ""
+    let talk = query Conversation(current_user(), with, earlier)
+    let me = query Me(current_user())
+
+    view {
+        <title>Conversation</title>
+        <main>
+            <h1>{talk.with.name}</h1>
+            <nav aria-label="Messages"><a href="/messages">All messages</a> <a href="/user/{with}">Their page</a></nav>
+            <button id="earlier-messages" type="button" on:press={() => earlier = earlier + 50}>Load earlier</button>
+            {#if List.length(talk.messages) == 0}<p id="no-messages">No messages yet.</p>{/if}
+            <ol id="messages">
+                {#each talk.messages as m (m.id)}
+                    <li class="message">
+                        {#if message_waits(m.id)}
+                            <span class="from">{m.from.name}</span>
+                            <span class="sending">Sending</span>
+                        {:else}
+                            <a class="from" href="/user/{m.from.id}">{m.from.name}</a>
+                        {/if}
+                        <p class="text">{m.text}</p>
+                        {#if m.unread}<span class="dm-new">New</span>{/if}
+                    </li>
+                {/each}
+            </ol>
+            {#if SignedIn}<button id="mark-conversation-read" type="button" on:press={resumable(captures = { with }) => match read_conversation(with) {
+                Ok(_) => earlier = earlier,
+                Err(_) => earlier = earlier,
+            }}>Mark read</button>{/if}
+            <div hidden={!SignedIn}><form id="composer" hidden={talk.closed} on:submit|prevent={resumable(captures = { with }) => match message_text(message_draft) {
+                Some(text) => match send(with, text) {
+                    Ok(_) => message_draft = "",
+                    Err(_) => message_draft = message_draft,
+                },
+                None => message_draft = message_draft,
+            }}>
+                <label>Your message <textarea bind:value={message_draft}></textarea></label>
+                <button type="submit" disabled={String.length(message_draft) == 0 | String.length(message_draft) > 10_000}>Send</button>
+            </form></div>
+            {#if talk.closed}<p id="may-not-send" role="status">{why_not(talk)}</p>{/if}
+            {#if SignedIn}{:else}<p id="sign-in-to-send" role="status">Sign in to send messages.</p>{/if}
+        </main>
+    }
+}
+
+// --- end of track `messages`. -----------------------------------------------

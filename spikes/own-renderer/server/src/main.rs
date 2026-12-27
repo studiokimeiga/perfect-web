@@ -982,6 +982,7 @@ mod data;
 mod faults;
 mod feed;
 mod feed_pg;
+mod first_rows;
 mod operator;
 // The parallel tracks' modules (ADR-0253, docs/PARALLEL.md): each reached
 // from this file only at the seams marked `TRACK SEAM`.
@@ -11368,18 +11369,15 @@ fn main() {
     // The layer over it, where the program declares tables (data-path's
     // seam takes the layer); a program that declares none is served as
     // before, the database unused.
-    let tables_layer = match &tables {
-        Some(database) => {
-            match tables_pg::TablesPg::for_build(std::path::Path::new(&build), database) {
-                Ok(layer) => layer.map(|layer| Arc::new(layer) as Arc<dyn data::DataLayer>),
-                Err(e) => {
-                    eprintln!("pw dev server: {e}");
-                    std::process::exit(1);
-                }
-            }
-        }
-        None => None,
-    };
+    // What the deployment's tables hold first (ADR-0456), in either.
+    let tables_layer = first_rows::FirstRows::from_env()
+        .and_then(|first| {
+            first_rows::layer(std::path::Path::new(&build), tables.as_ref(), first.as_ref())
+        })
+        .unwrap_or_else(|e| {
+            eprintln!("pw dev server: {e}");
+            std::process::exit(1);
+        });
     let server =
         match Server::from_build_served(dist.into(), build.into(), feed, store, tables_layer) {
             Ok(mut s) => {
@@ -20611,6 +20609,8 @@ public query Store(",
     mod production_host;
     // ADR-0454: an operator's commands, asked for at the host's socket.
     mod operators;
+    // ADR-0456: what a deployment's tables hold before anyone has written.
+    mod first_rows;
     // ADR-0455: what a test makes one operation meet.
     mod operation_faults;
     // ADR-0389, amended 2026-11-02: overlapping admissions of one session.
