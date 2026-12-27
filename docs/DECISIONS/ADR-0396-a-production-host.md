@@ -98,8 +98,8 @@ possible (ADR-0369) and needs a private network with TLS to its database first.
 Nothing is rented, no address is made and nothing is moved without the owner's
 word for each.
 
-This is the first of three parts. The second keeps it up: a bound on open
-connections, an end that finishes what is under way, and a log of requests. The
+This is the first of three parts. The second keeps it up (ADR-0446): a bound on
+open connections, an end that finishes what is under way, and a log of requests. The
 third packages it: the proxy, the service, the database's backups, a release and
 its way back.
 
@@ -140,8 +140,6 @@ its way back.
   served by a development server, tells whoever asks for the page.
 - **A file whose type is not known here is not sent**, a JSON file among them.
   The host cannot tell a program's own from what the compiler wrote beside it.
-- A connection holds a thread, and nothing bounds how many are open. That is the
-  second part's.
 - The style that only the store's page needs is still on every page that is
   rendered for a request.
 

@@ -50,7 +50,6 @@ use crate::blob::{BlobKey, BlobStore, LocalBlobs, MemoryBlobs};
 use sniff::{Kind, Measured, Unreadable};
 use std::collections::BTreeMap;
 use std::io::{BufRead, Read, Write};
-use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -433,13 +432,19 @@ impl Uploads {
     /// to a declaration's route, a session's own lease shown under it, and a
     /// committed image under the path it is served at.
     pub fn claims(&self, method: &str, route: &str) -> bool {
-        let Some(shared) = &self.shared else {
-            return false;
-        };
-        shared.declared.iter().any(|d| match method {
-            "POST" => route == d.route,
-            "GET" | "HEAD" => under(route, &d.serves).is_some() || under(route, &d.route).is_some(),
-            _ => false,
+        self.declared_at(method, route).is_some()
+    }
+
+    /// The declared path a request this module claims is at or under.
+    pub fn declared_at(&self, method: &str, route: &str) -> Option<&str> {
+        let declared = &self.shared.as_ref()?.declared;
+        declared.iter().find_map(|d| match method {
+            "POST" => (route == d.route).then_some(d.route.as_str()),
+            "GET" | "HEAD" => [&d.serves, &d.route]
+                .into_iter()
+                .find(|at| under(route, at).is_some())
+                .map(String::as_str),
+            _ => None,
         })
     }
 
@@ -454,7 +459,7 @@ impl Uploads {
         session: &str,
         fresh: bool,
         reader: &mut dyn BufRead,
-        stream: &mut TcpStream,
+        stream: &mut super::Conn,
     ) {
         let _ = stream.set_read_timeout(Some(READ_TIMEOUT));
         let answer = match &self.shared {

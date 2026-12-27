@@ -1,0 +1,1460 @@
+ADR-0446 - a host takes what it can hold, and ends when it is told
+
+produced by: just e14-host-stays-up
+commit: 0d1d7716ec220b413b9033271d6496c7f48c7618
+rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
+
+== what it counts and waits for (tests::host_stays_up::)
+
+test tests::host_stays_up::a_thread_that_panics ... ignored, run by a_panic_says_where_it_was_and_not_what_it_said
+test tests::host_stays_up::how_many_it_takes_is_a_number_a_process_can_hold ... ok
+test tests::host_stays_up::subscriptions_leave_room_for_a_press ... ok
+test tests::host_stays_up::kept_connections_leave_room_for_a_press ... ok
+test tests::host_stays_up::a_host_takes_as_many_as_it_says ... ok
+test tests::host_stays_up::a_panic_says_where_it_was_and_not_what_it_said ... ok
+test tests::host_stays_up::a_host_waits_for_what_it_is_answering ... ok
+test tests::host_stays_up::a_host_that_stops_wakes_what_waits ... ok
+test tests::host_stays_up::a_host_that_stops_begins_no_scheduled_run ... ok
+test tests::host_stays_up::an_answer_nobody_takes_ends ... ok
+test result: ok. 9 passed; 0 failed; 1 ignored; 0 measured; 1316 filtered out; finished in 1.96s
+
+== the binary as a process (spikes/own-renderer/server/tests/production.rs)
+
+test a_deployment_is_refused_a_setting_that_is_no_text ... ok
+test a_deployment_stated_whole_serves_its_program_alone ... ok
+test a_deployment_asks_for_the_files_its_connections_need ... ok
+test a_deployment_says_what_it_answered_and_not_to_whom ... ok
+test a_development_server_is_refused_at_a_public_origin ... ok
+test a_deployment_that_must_not_start_says_every_reason_and_ends ... ok
+test a_deployment_does_not_listen_until_its_database_has_answered ... ok
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... ok
+test a_deployment_names_what_it_sends_with_its_own_key ... ok
+test a_deployment_whose_log_nothing_takes_goes_on ... ok
+test a_deployment_told_twice_ends_at_once ... ok
+test a_deployment_takes_as_many_connections_as_it_says ... ok
+test a_deployment_told_to_stop_ends ... ok
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.83s
+
+== mutation controls (scripts/host_stays_up_mutations.py)
+
+
+running 9 tests
+test tests::host_stays_up::a_host_takes_as_many_as_it_says ... ok
+test tests::host_stays_up::a_host_that_stops_begins_no_scheduled_run ... ok
+test tests::host_stays_up::a_host_that_stops_wakes_what_waits ... ok
+test tests::host_stays_up::a_host_waits_for_what_it_is_answering ... ok
+test tests::host_stays_up::a_panic_says_where_it_was_and_not_what_it_said ... ok
+test tests::host_stays_up::an_answer_nobody_takes_ends ... ok
+test tests::host_stays_up::how_many_it_takes_is_a_number_a_process_can_hold ... ok
+test tests::host_stays_up::kept_connections_leave_room_for_a_press ... ok
+test tests::host_stays_up::subscriptions_leave_room_for_a_press ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 1317 filtered out; finished in 3.49s
+
+
+
+running 8 tests
+test a_deployment_asks_for_the_files_its_connections_need ... ok
+test a_deployment_says_what_it_answered_and_not_to_whom ... ok
+test a_deployment_takes_as_many_connections_as_it_says ... ok
+test a_deployment_that_must_not_start_says_every_reason_and_ends ... ok
+test a_deployment_told_to_stop_ends ... ok
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... ok
+test a_deployment_told_twice_ends_at_once ... ok
+test a_deployment_whose_log_nothing_takes_goes_on ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 13.85s
+
+
+
+running 9 tests
+test tests::host_stays_up::a_host_takes_as_many_as_it_says ... FAILED
+test tests::host_stays_up::a_host_that_stops_begins_no_scheduled_run ... ok
+test tests::host_stays_up::a_host_that_stops_wakes_what_waits ... ok
+test tests::host_stays_up::a_host_waits_for_what_it_is_answering ... ok
+test tests::host_stays_up::a_panic_says_where_it_was_and_not_what_it_said ... ok
+test tests::host_stays_up::an_answer_nobody_takes_ends ... ok
+test tests::host_stays_up::how_many_it_takes_is_a_number_a_process_can_hold ... ok
+test tests::host_stays_up::kept_connections_leave_room_for_a_press ... ok
+test tests::host_stays_up::subscriptions_leave_room_for_a_press ... ok
+
+failures:
+
+---- tests::host_stays_up::a_host_takes_as_many_as_it_says stdout ----
+
+thread 'tests::host_stays_up::a_host_takes_as_many_as_it_says' (14939727) panicked at spikes/own-renderer/server/src/tests/host_stays_up.rs:27:5:
+assertion `left == right` failed
+  left: (5, 5)
+ right: (4, 4)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::host_stays_up::a_host_takes_as_many_as_it_says
+
+test result: FAILED. 8 passed; 1 failed; 0 ignored; 0 measured; 1317 filtered out; finished in 3.42s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+one more is taken than it says: KILLED (1 of 9 tests fail)
+
+running 9 tests
+test tests::host_stays_up::a_host_takes_as_many_as_it_says ... FAILED
+test tests::host_stays_up::a_host_that_stops_begins_no_scheduled_run ... ok
+test tests::host_stays_up::a_host_that_stops_wakes_what_waits ... ok
+test tests::host_stays_up::a_host_waits_for_what_it_is_answering ... FAILED
+test tests::host_stays_up::a_panic_says_where_it_was_and_not_what_it_said ... ok
+test tests::host_stays_up::an_answer_nobody_takes_ends ... ok
+test tests::host_stays_up::how_many_it_takes_is_a_number_a_process_can_hold ... ok
+test tests::host_stays_up::kept_connections_leave_room_for_a_press ... ok
+test tests::host_stays_up::subscriptions_leave_room_for_a_press ... ok
+
+failures:
+
+---- tests::host_stays_up::a_host_takes_as_many_as_it_says stdout ----
+
+thread 'tests::host_stays_up::a_host_takes_as_many_as_it_says' (14944575) panicked at spikes/own-renderer/server/src/tests/host_stays_up.rs:33:5:
+assertion `left == right` failed
+  left: 4
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::host_stays_up::a_host_waits_for_what_it_is_answering stdout ----
+
+thread 'tests::host_stays_up::a_host_waits_for_what_it_is_answering' (14945226) panicked at spikes/own-renderer/server/src/tests/host_stays_up.rs:72:9:
+assertion `left == right` failed
+  left: 1
+ right: 0
+
+
+failures:
+    tests::host_stays_up::a_host_takes_as_many_as_it_says
+    tests::host_stays_up::a_host_waits_for_what_it_is_answering
+
+test result: FAILED. 7 passed; 2 failed; 0 ignored; 0 measured; 1317 filtered out; finished in 63.44s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a place is not given back: KILLED (2 of 9 tests fail)
+
+running 9 tests
+test tests::host_stays_up::a_host_takes_as_many_as_it_says ... ok
+test tests::host_stays_up::a_host_that_stops_begins_no_scheduled_run ... ok
+test tests::host_stays_up::a_host_that_stops_wakes_what_waits ... ok
+test tests::host_stays_up::a_host_waits_for_what_it_is_answering ... FAILED
+test tests::host_stays_up::a_panic_says_where_it_was_and_not_what_it_said ... ok
+test tests::host_stays_up::an_answer_nobody_takes_ends ... ok
+test tests::host_stays_up::how_many_it_takes_is_a_number_a_process_can_hold ... ok
+test tests::host_stays_up::kept_connections_leave_room_for_a_press ... ok
+test tests::host_stays_up::subscriptions_leave_room_for_a_press ... ok
+
+failures:
+
+---- tests::host_stays_up::a_host_waits_for_what_it_is_answering stdout ----
+
+thread 'tests::host_stays_up::a_host_waits_for_what_it_is_answering' (14954528) panicked at spikes/own-renderer/server/src/tests/host_stays_up.rs:73:9:
+told at once
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::host_stays_up::a_host_waits_for_what_it_is_answering
+
+test result: FAILED. 8 passed; 1 failed; 0 ignored; 0 measured; 1317 filtered out; finished in 63.19s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+nobody hears that one closed: KILLED (1 of 9 tests fail)
+warning: unused variable: `lately`
+   --> spikes/own-renderer/server/src/connections.rs:111:13
+    |
+111 |         let lately = |said: Instant| said.elapsed() < Duration::from_secs(60);
+    |             ^^^^^^ help: if this is intentional, prefix it with an underscore: `_lately`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+
+running 9 tests
+test tests::host_stays_up::a_host_takes_as_many_as_it_says ... FAILED
+test tests::host_stays_up::a_host_that_stops_begins_no_scheduled_run ... ok
+test tests::host_stays_up::a_host_that_stops_wakes_what_waits ... ok
+test tests::host_stays_up::a_host_waits_for_what_it_is_answering ... ok
+test tests::host_stays_up::a_panic_says_where_it_was_and_not_what_it_said ... ok
+test tests::host_stays_up::an_answer_nobody_takes_ends ... ok
+test tests::host_stays_up::how_many_it_takes_is_a_number_a_process_can_hold ... ok
+test tests::host_stays_up::kept_connections_leave_room_for_a_press ... ok
+test tests::host_stays_up::subscriptions_leave_room_for_a_press ... ok
+
+failures:
+
+---- tests::host_stays_up::a_host_takes_as_many_as_it_says stdout ----
+
+thread 'tests::host_stays_up::a_host_takes_as_many_as_it_says' (14962064) panicked at spikes/own-renderer/server/src/tests/host_stays_up.rs:31:5:
+assertion `left == right` failed
+  left: Some(1)
+ right: None
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::host_stays_up::a_host_takes_as_many_as_it_says
+
+test result: FAILED. 8 passed; 1 failed; 0 ignored; 0 measured; 1317 filtered out; finished in 3.26s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+how many were turned away is said for each: KILLED (1 of 9 tests fail)
+
+running 9 tests
+test tests::host_stays_up::a_host_takes_as_many_as_it_says ... FAILED
+test tests::host_stays_up::a_host_that_stops_begins_no_scheduled_run ... ok
+test tests::host_stays_up::a_host_that_stops_wakes_what_waits ... ok
+test tests::host_stays_up::a_host_waits_for_what_it_is_answering ... ok
+test tests::host_stays_up::a_panic_says_where_it_was_and_not_what_it_said ... ok
+test tests::host_stays_up::an_answer_nobody_takes_ends ... ok
+test tests::host_stays_up::how_many_it_takes_is_a_number_a_process_can_hold ... ok
+test tests::host_stays_up::kept_connections_leave_room_for_a_press ... ok
+test tests::host_stays_up::subscriptions_leave_room_for_a_press ... ok
+
+failures:
+
+---- tests::host_stays_up::a_host_takes_as_many_as_it_says stdout ----
+
+thread 'tests::host_stays_up::a_host_takes_as_many_as_it_says' (14964531) panicked at spikes/own-renderer/server/src/tests/host_stays_up.rs:29:5:
+assertion `left == right` failed
+  left: None
+ right: Some(12)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::host_stays_up::a_host_takes_as_many_as_it_says
+
+test result: FAILED. 8 passed; 1 failed; 0 ignored; 0 measured; 1317 filtered out; finished in 3.50s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+those turned away are not counted: KILLED (1 of 9 tests fail)
+
+running 9 tests
+test tests::host_stays_up::a_host_takes_as_many_as_it_says ... ok
+test tests::host_stays_up::a_host_that_stops_begins_no_scheduled_run ... ok
+test tests::host_stays_up::a_host_that_stops_wakes_what_waits ... ok
+test tests::host_stays_up::a_host_waits_for_what_it_is_answering ... ok
+test tests::host_stays_up::a_panic_says_where_it_was_and_not_what_it_said ... ok
+test tests::host_stays_up::an_answer_nobody_takes_ends ... ok
+test tests::host_stays_up::how_many_it_takes_is_a_number_a_process_can_hold ... ok
+test tests::host_stays_up::kept_connections_leave_room_for_a_press ... ok
+test tests::host_stays_up::subscriptions_leave_room_for_a_press ... FAILED
+
+failures:
+
+---- tests::host_stays_up::subscriptions_leave_room_for_a_press stdout ----
+
+thread 'tests::host_stays_up::subscriptions_leave_room_for_a_press' (14967306) panicked at spikes/own-renderer/server/src/tests/host_stays_up.rs:42:5:
+assertion failed: connections.hold().is_none()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::host_stays_up::subscriptions_leave_room_for_a_press
+
+test result: FAILED. 8 passed; 1 failed; 0 ignored; 0 measured; 1317 filtered out; finished in 3.27s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a subscription leaves no room: KILLED (1 of 9 tests fail)
+warning: field `0` is never read
+   --> spikes/own-renderer/server/src/connections.rs:150:28
+    |
+150 | pub(crate) struct Held<'a>(&'a Connections);
+    |                   ----     ^^^^^^^^^^^^^^^
+    |                   |
+    |                   field in this struct
+    |
+    = help: consider removing this field
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+
+running 9 tests
+test tests::host_stays_up::a_host_takes_as_many_as_it_says ... ok
+test tests::host_stays_up::a_host_that_stops_begins_no_scheduled_run ... ok
+test tests::host_stays_up::a_host_that_stops_wakes_what_waits ... ok
+test tests::host_stays_up::a_host_waits_for_what_it_is_answering ... ok
+test tests::host_stays_up::a_panic_says_where_it_was_and_not_what_it_said ... ok
+test tests::host_stays_up::an_answer_nobody_takes_ends ... ok
+test tests::host_stays_up::how_many_it_takes_is_a_number_a_process_can_hold ... ok
+test tests::host_stays_up::kept_connections_leave_room_for_a_press ... ok
+test tests::host_stays_up::subscriptions_leave_room_for_a_press ... FAILED
+
+failures:
+
+---- tests::host_stays_up::subscriptions_leave_room_for_a_press stdout ----
+
+thread 'tests::host_stays_up::subscriptions_leave_room_for_a_press' (14968688) panicked at spikes/own-renderer/server/src/tests/host_stays_up.rs:44:5:
+assertion failed: connections.hold().is_some()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::host_stays_up::subscriptions_leave_room_for_a_press
+
+test result: FAILED. 8 passed; 1 failed; 0 ignored; 0 measured; 1317 filtered out; finished in 3.30s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a subscription's place is not given back: KILLED (1 of 9 tests fail)
+
+running 9 tests
+test tests::host_stays_up::a_host_takes_as_many_as_it_says ... ok
+test tests::host_stays_up::a_host_that_stops_begins_no_scheduled_run ... ok
+test tests::host_stays_up::a_host_that_stops_wakes_what_waits ... ok
+test tests::host_stays_up::a_host_waits_for_what_it_is_answering ... ok
+test tests::host_stays_up::a_panic_says_where_it_was_and_not_what_it_said ... ok
+test tests::host_stays_up::an_answer_nobody_takes_ends ... ok
+test tests::host_stays_up::how_many_it_takes_is_a_number_a_process_can_hold ... ok
+test tests::host_stays_up::kept_connections_leave_room_for_a_press ... FAILED
+test tests::host_stays_up::subscriptions_leave_room_for_a_press ... ok
+
+failures:
+
+---- tests::host_stays_up::kept_connections_leave_room_for_a_press stdout ----
+
+thread 'tests::host_stays_up::kept_connections_leave_room_for_a_press' (14970880) panicked at spikes/own-renderer/server/src/tests/host_stays_up.rs:55:5:
+one more than an eighth
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::host_stays_up::kept_connections_leave_room_for_a_press
+
+test result: FAILED. 8 passed; 1 failed; 0 ignored; 0 measured; 1317 filtered out; finished in 3.39s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+kept connections leave no room: KILLED (1 of 9 tests fail)
+
+running 9 tests
+test tests::host_stays_up::a_host_takes_as_many_as_it_says ... ok
+test tests::host_stays_up::a_host_that_stops_begins_no_scheduled_run ... ok
+test tests::host_stays_up::a_host_that_stops_wakes_what_waits ... ok
+test tests::host_stays_up::a_host_waits_for_what_it_is_answering ... ok
+test tests::host_stays_up::a_panic_says_where_it_was_and_not_what_it_said ... ok
+test tests::host_stays_up::an_answer_nobody_takes_ends ... ok
+test tests::host_stays_up::how_many_it_takes_is_a_number_a_process_can_hold ... ok
+test tests::host_stays_up::kept_connections_leave_room_for_a_press ... FAILED
+test tests::host_stays_up::subscriptions_leave_room_for_a_press ... ok
+
+failures:
+
+---- tests::host_stays_up::kept_connections_leave_room_for_a_press stdout ----
+
+thread 'tests::host_stays_up::kept_connections_leave_room_for_a_press' (14972946) panicked at spikes/own-renderer/server/src/tests/host_stays_up.rs:55:5:
+one more than an eighth
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::host_stays_up::kept_connections_leave_room_for_a_press
+
+test result: FAILED. 8 passed; 1 failed; 0 ignored; 0 measured; 1317 filtered out; finished in 3.25s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+kept connections and subscriptions are all it takes: KILLED (1 of 9 tests fail)
+warning: unused variable: `at_most`
+  --> spikes/own-renderer/server/src/connections.rs:91:35
+   |
+91 |     pub(crate) fn may_keep(&self, at_most: usize) -> bool {
+   |                                   ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_at_most`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+
+running 9 tests
+test tests::host_stays_up::a_host_takes_as_many_as_it_says ... ok
+test tests::host_stays_up::a_host_that_stops_begins_no_scheduled_run ... ok
+test tests::host_stays_up::a_host_that_stops_wakes_what_waits ... ok
+test tests::host_stays_up::a_host_waits_for_what_it_is_answering ... ok
+test tests::host_stays_up::a_panic_says_where_it_was_and_not_what_it_said ... ok
+test tests::host_stays_up::an_answer_nobody_takes_ends ... ok
+test tests::host_stays_up::how_many_it_takes_is_a_number_a_process_can_hold ... ok
+test tests::host_stays_up::kept_connections_leave_room_for_a_press ... FAILED
+test tests::host_stays_up::subscriptions_leave_room_for_a_press ... ok
+
+failures:
+
+---- tests::host_stays_up::kept_connections_leave_room_for_a_press stdout ----
+
+thread 'tests::host_stays_up::kept_connections_leave_room_for_a_press' (14976261) panicked at spikes/own-renderer/server/src/tests/host_stays_up.rs:53:5:
+as few as its caller says
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::host_stays_up::kept_connections_leave_room_for_a_press
+
+test result: FAILED. 8 passed; 1 failed; 0 ignored; 0 measured; 1317 filtered out; finished in 3.57s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+kept connections are as many as an eighth of what it takes: KILLED (1 of 9 tests fail)
+
+running 9 tests
+test tests::host_stays_up::a_host_takes_as_many_as_it_says ... ok
+test tests::host_stays_up::a_host_that_stops_begins_no_scheduled_run ... ok
+test tests::host_stays_up::a_host_that_stops_wakes_what_waits ... ok
+test tests::host_stays_up::a_host_waits_for_what_it_is_answering ... ok
+test tests::host_stays_up::a_panic_says_where_it_was_and_not_what_it_said ... ok
+test tests::host_stays_up::an_answer_nobody_takes_ends ... ok
+test tests::host_stays_up::how_many_it_takes_is_a_number_a_process_can_hold ... FAILED
+test tests::host_stays_up::kept_connections_leave_room_for_a_press ... ok
+test tests::host_stays_up::subscriptions_leave_room_for_a_press ... ok
+
+failures:
+
+---- tests::host_stays_up::how_many_it_takes_is_a_number_a_process_can_hold stdout ----
+
+thread 'tests::host_stays_up::how_many_it_takes_is_a_number_a_process_can_hold' (14977976) panicked at spikes/own-renderer/server/src/tests/host_stays_up.rs:85:9:
+3: Ok(3)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::host_stays_up::how_many_it_takes_is_a_number_a_process_can_hold
+
+test result: FAILED. 8 passed; 1 failed; 0 ignored; 0 measured; 1317 filtered out; finished in 3.11s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a deployment may take none: KILLED (1 of 9 tests fail)
+
+running 9 tests
+test tests::host_stays_up::a_host_takes_as_many_as_it_says ... ok
+test tests::host_stays_up::a_host_that_stops_begins_no_scheduled_run ... ok
+test tests::host_stays_up::a_host_that_stops_wakes_what_waits ... ok
+test tests::host_stays_up::a_host_waits_for_what_it_is_answering ... ok
+test tests::host_stays_up::a_panic_says_where_it_was_and_not_what_it_said ... ok
+test tests::host_stays_up::an_answer_nobody_takes_ends ... ok
+test tests::host_stays_up::how_many_it_takes_is_a_number_a_process_can_hold ... FAILED
+test tests::host_stays_up::kept_connections_leave_room_for_a_press ... ok
+test tests::host_stays_up::subscriptions_leave_room_for_a_press ... ok
+
+failures:
+
+---- tests::host_stays_up::how_many_it_takes_is_a_number_a_process_can_hold stdout ----
+
+thread 'tests::host_stays_up::how_many_it_takes_is_a_number_a_process_can_hold' (14978301) panicked at spikes/own-renderer/server/src/tests/host_stays_up.rs:85:9:
+65537: Ok(65537)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::host_stays_up::how_many_it_takes_is_a_number_a_process_can_hold
+
+test result: FAILED. 8 passed; 1 failed; 0 ignored; 0 measured; 1317 filtered out; finished in 3.11s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a deployment may take any number: KILLED (1 of 9 tests fail)
+
+running 8 tests
+test a_deployment_asks_for_the_files_its_connections_need ... ok
+test a_deployment_says_what_it_answered_and_not_to_whom ... ok
+test a_deployment_takes_as_many_connections_as_it_says ... FAILED
+test a_deployment_that_must_not_start_says_every_reason_and_ends ... ok
+test a_deployment_told_to_stop_ends ... ok
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... ok
+test a_deployment_told_twice_ends_at_once ... ok
+test a_deployment_whose_log_nothing_takes_goes_on ... ok
+
+failures:
+
+---- a_deployment_takes_as_many_connections_as_it_says stdout ----
+
+thread 'a_deployment_takes_as_many_connections_as_it_says' (14978636) panicked at spikes/own-renderer/server/tests/production.rs:423:5:
+HTTP/1.1 200 OK
+content-type: application/x-ndjson
+cache-control: private, no-store
+set-cookie: __Host-pw-session=s-66d50d9d9ad7cbda0efdc73308450606.xFwk8LD5ucB_skZgQrlTu5pHfev8Y0ltV3lloOD-gS4; Path=/; HttpOnly; SameSite=Lax; Secure
+connection: close
+
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_deployment_takes_as_many_connections_as_it_says
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 12.66s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+what it says it takes is not what it takes: KILLED (1 of 8 tests fail)
+warning: unused import: `Write`
+  --> spikes/own-renderer/server/src/connections.rs:16:21
+   |
+16 | use std::io::{Read, Write};
+   |                     ^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+
+running 8 tests
+test a_deployment_asks_for_the_files_its_connections_need ... ok
+test a_deployment_says_what_it_answered_and_not_to_whom ... ok
+test a_deployment_takes_as_many_connections_as_it_says ... FAILED
+test a_deployment_that_must_not_start_says_every_reason_and_ends ... ok
+test a_deployment_told_to_stop_ends ... ok
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... ok
+test a_deployment_told_twice_ends_at_once ... ok
+test a_deployment_whose_log_nothing_takes_goes_on ... ok
+
+failures:
+
+---- a_deployment_takes_as_many_connections_as_it_says stdout ----
+
+thread 'a_deployment_takes_as_many_connections_as_it_says' (14979658) panicked at spikes/own-renderer/server/tests/production.rs:439:5:
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_deployment_takes_as_many_connections_as_it_says
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 13.00s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+one past the most is told nothing: KILLED (1 of 8 tests fail)
+
+running 8 tests
+test a_deployment_asks_for_the_files_its_connections_need ... ok
+test a_deployment_says_what_it_answered_and_not_to_whom ... ok
+test a_deployment_takes_as_many_connections_as_it_says ... FAILED
+test a_deployment_that_must_not_start_says_every_reason_and_ends ... ok
+test a_deployment_told_to_stop_ends ... ok
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... ok
+test a_deployment_told_twice_ends_at_once ... ok
+test a_deployment_whose_log_nothing_takes_goes_on ... ok
+
+failures:
+
+---- a_deployment_takes_as_many_connections_as_it_says stdout ----
+
+thread 'a_deployment_takes_as_many_connections_as_it_says' (14980457) panicked at spikes/own-renderer/server/tests/production.rs:423:5:
+HTTP/1.1 200 OK
+content-type: application/x-ndjson
+cache-control: private, no-store
+set-cookie: __Host-pw-session=s-a547f1b39fa7f4f1f379070d586b3098.aPipnWysjk57DT7ZhzHWbSHM6HI42hWeEcWYQTk1D_w; Path=/; HttpOnly; SameSite=Lax; Secure
+connection: close
+
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_deployment_takes_as_many_connections_as_it_says
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 12.59s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+a subscription past its share is held: KILLED (1 of 8 tests fail)
+
+running 8 tests
+test a_deployment_asks_for_the_files_its_connections_need ... ok
+test a_deployment_says_what_it_answered_and_not_to_whom ... ok
+test a_deployment_takes_as_many_connections_as_it_says ... FAILED
+test a_deployment_that_must_not_start_says_every_reason_and_ends ... ok
+test a_deployment_told_to_stop_ends ... ok
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... ok
+test a_deployment_told_twice_ends_at_once ... ok
+test a_deployment_whose_log_nothing_takes_goes_on ... ok
+
+failures:
+
+---- a_deployment_takes_as_many_connections_as_it_says stdout ----
+
+thread 'a_deployment_takes_as_many_connections_as_it_says' (14981374) panicked at spikes/own-renderer/server/tests/production.rs:452:5:
+assertion `left == right` failed: said once a minute: ["pw dev server: GET /stream: 503, 0 ms", "pw dev server: GET /: 200, 0 ms", "pw dev server: GET /: 200, 0 ms", "pw dev server: POST /sign-out: not answered, 1035 ms", "pw dev server: told to stop: finishing what it is answering", "pw dev server: stopped"]
+  left: 0
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_deployment_takes_as_many_connections_as_it_says
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 13.73s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+that it is full is not said: KILLED (1 of 8 tests fail)
+
+running 8 tests
+test a_deployment_asks_for_the_files_its_connections_need ... FAILED
+test a_deployment_says_what_it_answered_and_not_to_whom ... ok
+test a_deployment_takes_as_many_connections_as_it_says ... ok
+test a_deployment_that_must_not_start_says_every_reason_and_ends ... ok
+test a_deployment_told_to_stop_ends ... ok
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... ok
+test a_deployment_told_twice_ends_at_once ... ok
+test a_deployment_whose_log_nothing_takes_goes_on ... ok
+
+failures:
+
+---- a_deployment_asks_for_the_files_its_connections_need stdout ----
+
+thread 'a_deployment_asks_for_the_files_its_connections_need' (14981912) panicked at spikes/own-renderer/server/tests/production.rs:122:5:
+assertion `left == right` failed: 
+  left: None
+ right: Some(1)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_deployment_asks_for_the_files_its_connections_need
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 32.36s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+the files it needs are not asked for: KILLED (1 of 8 tests fail)
+
+running 8 tests
+test a_deployment_asks_for_the_files_its_connections_need ... FAILED
+test a_deployment_says_what_it_answered_and_not_to_whom ... ok
+test a_deployment_takes_as_many_connections_as_it_says ... ok
+test a_deployment_that_must_not_start_says_every_reason_and_ends ... ok
+test a_deployment_told_to_stop_ends ... ok
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... ok
+test a_deployment_told_twice_ends_at_once ... ok
+test a_deployment_whose_log_nothing_takes_goes_on ... ok
+
+failures:
+
+---- a_deployment_asks_for_the_files_its_connections_need stdout ----
+
+thread 'a_deployment_asks_for_the_files_its_connections_need' (14982711) panicked at spikes/own-renderer/server/tests/production.rs:493:5:
+false
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_deployment_asks_for_the_files_its_connections_need
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 13.66s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+the files it needs are not taken: KILLED (1 of 8 tests fail)
+
+running 9 tests
+test tests::host_stays_up::a_host_takes_as_many_as_it_says ... ok
+test tests::host_stays_up::a_host_that_stops_begins_no_scheduled_run ... ok
+test tests::host_stays_up::a_host_that_stops_wakes_what_waits ... ok
+test tests::host_stays_up::a_host_waits_for_what_it_is_answering ... ok
+test tests::host_stays_up::a_panic_says_where_it_was_and_not_what_it_said ... ok
+test tests::host_stays_up::an_answer_nobody_takes_ends ... FAILED
+test tests::host_stays_up::how_many_it_takes_is_a_number_a_process_can_hold ... ok
+test tests::host_stays_up::kept_connections_leave_room_for_a_press ... ok
+test tests::host_stays_up::subscriptions_leave_room_for_a_press ... ok
+
+failures:
+
+---- tests::host_stays_up::an_answer_nobody_takes_ends stdout ----
+
+thread 'tests::host_stays_up::an_answer_nobody_takes_ends' (14983588) panicked at spikes/own-renderer/server/src/tests/host_stays_up.rs:119:5:
+it waited for a reader who takes nothing
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::host_stays_up::an_answer_nobody_takes_ends
+
+test result: FAILED. 8 passed; 1 failed; 0 ignored; 0 measured; 1317 filtered out; finished in 12.37s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a write waits for ever: KILLED (1 of 9 tests fail)
+
+running 8 tests
+test a_deployment_asks_for_the_files_its_connections_need ... ok
+test a_deployment_says_what_it_answered_and_not_to_whom ... ok
+test a_deployment_takes_as_many_connections_as_it_says ... ok
+test a_deployment_that_must_not_start_says_every_reason_and_ends ... ok
+test a_deployment_told_to_stop_ends ... FAILED
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... FAILED
+test a_deployment_told_twice_ends_at_once ... ok
+test a_deployment_whose_log_nothing_takes_goes_on ... ok
+
+failures:
+
+---- a_deployment_told_to_stop_ends stdout ----
+
+thread 'a_deployment_told_to_stop_ends' (14984145) panicked at spikes/own-renderer/server/tests/production.rs:635:5:
+assertion `left == right` failed: []
+  left: None
+ right: Some(0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- a_deployment_told_to_stop_finishes_what_it_is_answering stdout ----
+
+thread 'a_deployment_told_to_stop_finishes_what_it_is_answering' (14984192) panicked at spikes/own-renderer/server/tests/production.rs:595:5:
+
+
+
+failures:
+    a_deployment_told_to_stop_ends
+    a_deployment_told_to_stop_finishes_what_it_is_answering
+
+test result: FAILED. 6 passed; 2 failed; 0 ignored; 0 measured; 5 filtered out; finished in 5.68s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+it is not told to stop: KILLED (2 of 8 tests fail)
+warning: constant `STOP_WITHIN` is never used
+  --> spikes/own-renderer/server/src/connections.rs:35:18
+   |
+35 | pub(crate) const STOP_WITHIN: Duration = Duration::from_secs(8);
+   |                  ^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+
+running 8 tests
+test a_deployment_asks_for_the_files_its_connections_need ... ok
+test a_deployment_says_what_it_answered_and_not_to_whom ... ok
+test a_deployment_takes_as_many_connections_as_it_says ... ok
+test a_deployment_that_must_not_start_says_every_reason_and_ends ... ok
+test a_deployment_told_to_stop_ends ... ok
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... FAILED
+test a_deployment_told_twice_ends_at_once ... FAILED
+test a_deployment_whose_log_nothing_takes_goes_on ... ok
+
+failures:
+
+---- a_deployment_told_to_stop_finishes_what_it_is_answering stdout ----
+
+thread 'a_deployment_told_to_stop_finishes_what_it_is_answering' (14984778) panicked at spikes/own-renderer/server/tests/production.rs:604:5:
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- a_deployment_told_twice_ends_at_once stdout ----
+
+thread 'a_deployment_told_twice_ends_at_once' (14984829) panicked at spikes/own-renderer/server/tests/production.rs:653:5:
+assertion `left == right` failed: ["pw dev server: told to stop: finishing what it is answering", "pw dev server: stopped, with 1 connections cut off"]
+  left: None
+ right: Some(15)
+
+
+failures:
+    a_deployment_told_to_stop_finishes_what_it_is_answering
+    a_deployment_told_twice_ends_at_once
+
+test result: FAILED. 6 passed; 2 failed; 0 ignored; 0 measured; 5 filtered out; finished in 5.66s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+it does not wait for what it is answering: KILLED (2 of 8 tests fail)
+
+running 8 tests
+test a_deployment_asks_for_the_files_its_connections_need ... ok
+test a_deployment_says_what_it_answered_and_not_to_whom ... ok
+test a_deployment_takes_as_many_connections_as_it_says ... ok
+test a_deployment_that_must_not_start_says_every_reason_and_ends ... ok
+test a_deployment_told_to_stop_ends ... FAILED
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... ok
+test a_deployment_told_twice_ends_at_once ... ok
+test a_deployment_whose_log_nothing_takes_goes_on ... ok
+
+failures:
+
+---- a_deployment_told_to_stop_ends stdout ----
+
+thread 'a_deployment_told_to_stop_ends' (14985464) panicked at spikes/own-renderer/server/tests/production.rs:176:13:
+it has not ended in 9.5s
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_deployment_told_to_stop_ends
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 15.16s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+it waits for ever: KILLED (1 of 8 tests fail)
+
+running 8 tests
+test a_deployment_asks_for_the_files_its_connections_need ... ok
+test a_deployment_says_what_it_answered_and_not_to_whom ... ok
+test a_deployment_takes_as_many_connections_as_it_says ... ok
+test a_deployment_that_must_not_start_says_every_reason_and_ends ... ok
+test a_deployment_told_to_stop_ends ... ok
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... FAILED
+test a_deployment_told_twice_ends_at_once ... ok
+test a_deployment_whose_log_nothing_takes_goes_on ... ok
+
+failures:
+
+---- a_deployment_told_to_stop_finishes_what_it_is_answering stdout ----
+
+thread 'a_deployment_told_to_stop_finishes_what_it_is_answering' (14986484) panicked at spikes/own-renderer/server/tests/production.rs:600:5:
+at once
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_deployment_told_to_stop_finishes_what_it_is_answering
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 21.66s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+a kept connection is waited for: KILLED (1 of 8 tests fail)
+
+running 8 tests
+test a_deployment_asks_for_the_files_its_connections_need ... ok
+test a_deployment_says_what_it_answered_and_not_to_whom ... ok
+test a_deployment_takes_as_many_connections_as_it_says ... ok
+test a_deployment_that_must_not_start_says_every_reason_and_ends ... ok
+test a_deployment_told_to_stop_ends ... ok
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... FAILED
+test a_deployment_told_twice_ends_at_once ... ok
+test a_deployment_whose_log_nothing_takes_goes_on ... ok
+
+failures:
+
+---- a_deployment_told_to_stop_finishes_what_it_is_answering stdout ----
+
+thread 'a_deployment_told_to_stop_finishes_what_it_is_answering' (14987375) panicked at spikes/own-renderer/server/tests/production.rs:600:5:
+at once
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_deployment_told_to_stop_finishes_what_it_is_answering
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 21.66s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+a stream is waited for: KILLED (1 of 8 tests fail)
+
+running 8 tests
+test a_deployment_asks_for_the_files_its_connections_need ... ok
+test a_deployment_says_what_it_answered_and_not_to_whom ... ok
+test a_deployment_takes_as_many_connections_as_it_says ... ok
+test a_deployment_that_must_not_start_says_every_reason_and_ends ... ok
+test a_deployment_told_to_stop_ends ... ok
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... FAILED
+test a_deployment_told_twice_ends_at_once ... ok
+test a_deployment_whose_log_nothing_takes_goes_on ... ok
+
+failures:
+
+---- a_deployment_told_to_stop_finishes_what_it_is_answering stdout ----
+
+thread 'a_deployment_told_to_stop_finishes_what_it_is_answering' (14988189) panicked at spikes/own-renderer/server/tests/production.rs:595:5:
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_deployment_told_to_stop_finishes_what_it_is_answering
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 21.63s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+a long poll is waited for: KILLED (1 of 8 tests fail)
+
+running 9 tests
+test tests::host_stays_up::a_host_takes_as_many_as_it_says ... ok
+test tests::host_stays_up::a_host_that_stops_begins_no_scheduled_run ... ok
+test tests::host_stays_up::a_host_that_stops_wakes_what_waits ... FAILED
+test tests::host_stays_up::a_host_waits_for_what_it_is_answering ... ok
+test tests::host_stays_up::a_panic_says_where_it_was_and_not_what_it_said ... ok
+test tests::host_stays_up::an_answer_nobody_takes_ends ... ok
+test tests::host_stays_up::how_many_it_takes_is_a_number_a_process_can_hold ... ok
+test tests::host_stays_up::kept_connections_leave_room_for_a_press ... ok
+test tests::host_stays_up::subscriptions_leave_room_for_a_press ... ok
+
+failures:
+
+---- tests::host_stays_up::a_host_that_stops_wakes_what_waits stdout ----
+pw dev server: told to stop: finishing what it is answering
+
+thread 'tests::host_stays_up::a_host_that_stops_wakes_what_waits' (14991886) panicked at spikes/own-renderer/server/src/tests/host_stays_up.rs:146:5:
+2.006126666s
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::host_stays_up::a_host_that_stops_wakes_what_waits
+
+test result: FAILED. 8 passed; 1 failed; 0 ignored; 0 measured; 1317 filtered out; finished in 5.06s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+those that wait are not woken: KILLED (1 of 9 tests fail)
+warning: function `wake` is never used
+   --> spikes/own-renderer/server/src/connections.rs:284:15
+    |
+284 | pub(crate) fn wake(port: u16) {
+    |               ^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+
+running 8 tests
+test a_deployment_asks_for_the_files_its_connections_need ... ok
+test a_deployment_says_what_it_answered_and_not_to_whom ... FAILED
+test a_deployment_takes_as_many_connections_as_it_says ... FAILED
+test a_deployment_that_must_not_start_says_every_reason_and_ends ... ok
+test a_deployment_told_to_stop_ends ... FAILED
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... ok
+test a_deployment_told_twice_ends_at_once ... ok
+test a_deployment_whose_log_nothing_takes_goes_on ... ok
+
+failures:
+
+---- a_deployment_says_what_it_answered_and_not_to_whom stdout ----
+
+thread 'a_deployment_says_what_it_answered_and_not_to_whom' (14994514) panicked at spikes/own-renderer/server/tests/production.rs:176:13:
+it has not ended in 20s
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- a_deployment_takes_as_many_connections_as_it_says stdout ----
+
+thread 'a_deployment_takes_as_many_connections_as_it_says' (14995516) panicked at spikes/own-renderer/server/tests/production.rs:176:13:
+it has not ended in 20s
+
+---- a_deployment_told_to_stop_ends stdout ----
+
+thread 'a_deployment_told_to_stop_ends' (14996639) panicked at spikes/own-renderer/server/tests/production.rs:176:13:
+it has not ended in 9.5s
+
+
+failures:
+    a_deployment_says_what_it_answered_and_not_to_whom
+    a_deployment_takes_as_many_connections_as_it_says
+    a_deployment_told_to_stop_ends
+
+test result: FAILED. 5 passed; 3 failed; 0 ignored; 0 measured; 5 filtered out; finished in 57.47s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+it goes on taking them: KILLED (3 of 8 tests fail)
+
+running 8 tests
+test a_deployment_asks_for_the_files_its_connections_need ... ok
+test a_deployment_says_what_it_answered_and_not_to_whom ... ok
+test a_deployment_takes_as_many_connections_as_it_says ... ok
+test a_deployment_that_must_not_start_says_every_reason_and_ends ... ok
+test a_deployment_told_to_stop_ends ... ok
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... FAILED
+test a_deployment_told_twice_ends_at_once ... ok
+test a_deployment_whose_log_nothing_takes_goes_on ... ok
+
+failures:
+
+---- a_deployment_told_to_stop_finishes_what_it_is_answering stdout ----
+
+thread 'a_deployment_told_to_stop_finishes_what_it_is_answering' (15001002) panicked at spikes/own-renderer/server/tests/production.rs:604:5:
+HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+content-length: 1493
+x-content-type-options: nosniff
+cache-control: public, no-cache
+etag: "jj9g5yUqQ8CbzXBhEHO3Tw"
+vary: accept-encoding
+pw-build: b9ee1ae699873fc42
+pw-delivery: 54920b7e3637af61
+content-security-policy: default-src 'none'; script-src 'self' 'sha256-vz389lNuB1ONWJ2ZjHagv1HEySAhhPd8B/Bi8+DRy+U='; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'
+connection: keep-alive
+keep-alive: timeout=75
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home</title>
+<link rel="modulepreload" href="/pw-runtime.mjs?b=54920b7e3637af61">
+<link rel="preload" href="/pw-handlers?b=54920b7e3637af61" as="fetch" crossorigin>
+</head>
+<body>
+<!--pw:s0--><!--pw:s0@wUu1BrQU_DZAJWWi--><p><!--pw:s1-->1<!--pw:e1--></p><!--pw:e0@wUu1BrQU_DZAJWWi--><!--pw:s0@MDxO6BP7OvYjLTeR--><p><!--pw:s1-->2<!--pw:e1--></p><!--pw:e0@MDxO6BP7OvYjLTeR--><!--pw:e0-->
+<div role="status" class="pw-announcer"></div>
+<script type="application/json" id="pw-parts">{"blocks":{"0":{"binding":"n","body":[{"chunk":"static","value":"\u003cp>"},{"chunk":"dynamic","value":{"context":"text","id":1,"part":"text","value":"n"}},{"chunk":"static","value":"\u003c/p>"}],"collection":"rows","id":0,"key":"","part":"each"}},"cursor":0,"listens":false,"live":[{"kind":"each","part":0,"path":"rows","reads":["rows"],"signal":"rows"}],"parts":[{"anchor":"range","id":0,"kind":"each","value":"rows"},{"anchor":"range","id":1,"kind":"text","value":"n"},{"anchor":"document","id":2,"kind":"title","value":""}],"resume":{"abi":"1","build":"b9ee1ae699873fc42","capture":"","captures":"","construct":"region","document":"18dadc149ebea9af","handler":"","handlers":{},"scheme":"2","scope":"public"},"schema":"18dadc149ebea9af","signals":{"rows":[1,2]},"template":"t.Home~ui"}</script>
+<script>import("/pw-runtime.mjs?b=54920b7e3637af61")</script>
+</body>
+</html>
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_deployment_told_to_stop_finishes_what_it_is_answering
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 13.64s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+what it answers as it ends is kept: KILLED (1 of 8 tests fail)
+
+running 9 tests
+test tests::host_stays_up::a_host_takes_as_many_as_it_says ... ok
+test tests::host_stays_up::a_host_that_stops_begins_no_scheduled_run ... FAILED
+test tests::host_stays_up::a_host_that_stops_wakes_what_waits ... ok
+test tests::host_stays_up::a_host_waits_for_what_it_is_answering ... ok
+test tests::host_stays_up::a_panic_says_where_it_was_and_not_what_it_said ... ok
+test tests::host_stays_up::an_answer_nobody_takes_ends ... ok
+test tests::host_stays_up::how_many_it_takes_is_a_number_a_process_can_hold ... ok
+test tests::host_stays_up::kept_connections_leave_room_for_a_press ... ok
+test tests::host_stays_up::subscriptions_leave_room_for_a_press ... ok
+
+failures:
+
+---- tests::host_stays_up::a_host_that_stops_begins_no_scheduled_run stdout ----
+
+thread 'tests::host_stays_up::a_host_that_stops_begins_no_scheduled_run' (15001662) panicked at spikes/own-renderer/server/src/tests/host_stays_up.rs:159:5:
+it goes on running what is due
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::host_stays_up::a_host_that_stops_begins_no_scheduled_run
+
+test result: FAILED. 8 passed; 1 failed; 0 ignored; 0 measured; 1317 filtered out; finished in 13.05s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a scheduled run is begun as it ends: KILLED (1 of 9 tests fail)
+
+running 8 tests
+test a_deployment_asks_for_the_files_its_connections_need ... ok
+test a_deployment_says_what_it_answered_and_not_to_whom ... ok
+test a_deployment_takes_as_many_connections_as_it_says ... ok
+test a_deployment_that_must_not_start_says_every_reason_and_ends ... ok
+test a_deployment_told_to_stop_ends ... ok
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... ok
+test a_deployment_told_twice_ends_at_once ... FAILED
+test a_deployment_whose_log_nothing_takes_goes_on ... ok
+
+failures:
+
+---- a_deployment_told_twice_ends_at_once stdout ----
+
+thread 'a_deployment_told_twice_ends_at_once' (15003190) panicked at spikes/own-renderer/server/tests/production.rs:176:13:
+it has not ended in 3s
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_deployment_told_twice_ends_at_once
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 16.63s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+told twice, it goes on: KILLED (1 of 8 tests fail)
+
+running 8 tests
+test a_deployment_asks_for_the_files_its_connections_need ... ok
+test a_deployment_says_what_it_answered_and_not_to_whom ... ok
+test a_deployment_takes_as_many_connections_as_it_says ... ok
+test a_deployment_that_must_not_start_says_every_reason_and_ends ... ok
+test a_deployment_told_to_stop_ends ... FAILED
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... ok
+test a_deployment_told_twice_ends_at_once ... ok
+test a_deployment_whose_log_nothing_takes_goes_on ... ok
+
+failures:
+
+---- a_deployment_told_to_stop_ends stdout ----
+
+thread 'a_deployment_told_to_stop_ends' (15007155) panicked at spikes/own-renderer/server/tests/production.rs:635:5:
+assertion `left == right` failed: []
+  left: None
+ right: Some(0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_deployment_told_to_stop_ends
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 5.61s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+an interrupt is not heard: KILLED (1 of 8 tests fail)
+
+running 8 tests
+test a_deployment_asks_for_the_files_its_connections_need ... ok
+test a_deployment_says_what_it_answered_and_not_to_whom ... ok
+test a_deployment_takes_as_many_connections_as_it_says ... ok
+test a_deployment_that_must_not_start_says_every_reason_and_ends ... ok
+test a_deployment_told_to_stop_ends ... FAILED
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... ok
+test a_deployment_told_twice_ends_at_once ... ok
+test a_deployment_whose_log_nothing_takes_goes_on ... ok
+
+failures:
+
+---- a_deployment_told_to_stop_ends stdout ----
+
+thread 'a_deployment_told_to_stop_ends' (15007930) panicked at spikes/own-renderer/server/tests/production.rs:637:5:
+["pw dev server: told to stop: finishing what it is answering", "pw dev server: stopped"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_deployment_told_to_stop_ends
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 13.73s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+how many it cut off is not said: KILLED (1 of 8 tests fail)
+
+running 8 tests
+test a_deployment_asks_for_the_files_its_connections_need ... ok
+test a_deployment_says_what_it_answered_and_not_to_whom ... FAILED
+test a_deployment_takes_as_many_connections_as_it_says ... ok
+test a_deployment_that_must_not_start_says_every_reason_and_ends ... ok
+test a_deployment_told_to_stop_ends ... ok
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... ok
+test a_deployment_told_twice_ends_at_once ... ok
+test a_deployment_whose_log_nothing_takes_goes_on ... ok
+
+failures:
+
+---- a_deployment_says_what_it_answered_and_not_to_whom stdout ----
+
+thread 'a_deployment_says_what_it_answered_and_not_to_whom' (15008799) panicked at spikes/own-renderer/server/tests/production.rs:537:5:
+assertion `left == right` failed: ["pw dev server: GET /one/canary: 200, 1 ms", "pw dev server: HEAD /: 200, 0 ms", "pw dev server: GET a route it does not have: 404, 0 ms", "pw dev server: another method, a route it does not have: 404, 0 ms", "pw dev server: POST a route it does not have: 404, 0 ms", "pw dev server: GET /bundle/: 404, 0 ms", "pw dev server: GET /pw-handlers: 200, 0 ms", "pw dev server: GET /: 200, 0 ms", "pw dev server: a request it could not read: 431, 0 ms", "pw dev server: GET /: 200, 0 ms", "pw dev server: GET a route it does not have: 404, 0 ms", "pw dev server: told to stop: finishing what it is answering", "pw dev server: stopped"]
+  left: ["GET /one/canary: 200", "HEAD /: 200", "GET a route it does not have: 404", "another method, a route it does not have: 404", "POST a route it does not have: 404", "GET /bundle/: 404", "GET /pw-handlers: 200", "GET /: 200", "a request it could not read: 431", "GET /: 200", "GET a route it does not have: 404"]
+ right: ["GET /one/{id}: 200", "HEAD /: 200", "GET a route it does not have: 404", "another method, a route it does not have: 404", "POST a route it does not have: 404", "GET /bundle/: 404", "GET /pw-handlers: 200", "GET /: 200", "a request it could not read: 431", "GET /: 200", "GET a route it does not have: 404"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_deployment_says_what_it_answered_and_not_to_whom
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 13.68s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+a page's address is in the log: KILLED (1 of 8 tests fail)
+
+running 8 tests
+test a_deployment_asks_for_the_files_its_connections_need ... ok
+test a_deployment_says_what_it_answered_and_not_to_whom ... FAILED
+test a_deployment_takes_as_many_connections_as_it_says ... ok
+test a_deployment_that_must_not_start_says_every_reason_and_ends ... ok
+test a_deployment_told_to_stop_ends ... ok
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... ok
+test a_deployment_told_twice_ends_at_once ... ok
+test a_deployment_whose_log_nothing_takes_goes_on ... ok
+
+failures:
+
+---- a_deployment_says_what_it_answered_and_not_to_whom stdout ----
+
+thread 'a_deployment_says_what_it_answered_and_not_to_whom' (15010338) panicked at spikes/own-renderer/server/tests/production.rs:537:5:
+assertion `left == right` failed: ["pw dev server: GET /one/{id}: 200, 1 ms", "pw dev server: HEAD /: 200, 0 ms", "pw dev server: GET /canary: 404, 0 ms", "pw dev server: another method, /canary: 404, 0 ms", "pw dev server: POST /command/canary: 404, 0 ms", "pw dev server: GET /bundle/: 404, 0 ms", "pw dev server: GET /pw-handlers: 200, 0 ms", "pw dev server: GET /: 200, 0 ms", "pw dev server: a request it could not read: 431, 0 ms", "pw dev server: GET /: 200, 0 ms", "pw dev server: GET /canary: 404, 0 ms", "pw dev server: told to stop: finishing what it is answering", "pw dev server: stopped"]
+  left: ["GET /one/{id}: 200", "HEAD /: 200", "GET /canary: 404", "another method, /canary: 404", "POST /command/canary: 404", "GET /bundle/: 404", "GET /pw-handlers: 200", "GET /: 200", "a request it could not read: 431", "GET /: 200", "GET /canary: 404"]
+ right: ["GET /one/{id}: 200", "HEAD /: 200", "GET a route it does not have: 404", "another method, a route it does not have: 404", "POST a route it does not have: 404", "GET /bundle/: 404", "GET /pw-handlers: 200", "GET /: 200", "a request it could not read: 431", "GET /: 200", "GET a route it does not have: 404"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_deployment_says_what_it_answered_and_not_to_whom
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 13.63s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+an address it does not have is in the log: KILLED (1 of 8 tests fail)
+
+running 8 tests
+test a_deployment_asks_for_the_files_its_connections_need ... ok
+test a_deployment_says_what_it_answered_and_not_to_whom ... FAILED
+test a_deployment_takes_as_many_connections_as_it_says ... ok
+test a_deployment_that_must_not_start_says_every_reason_and_ends ... ok
+test a_deployment_told_to_stop_ends ... ok
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... ok
+test a_deployment_told_twice_ends_at_once ... ok
+test a_deployment_whose_log_nothing_takes_goes_on ... ok
+
+failures:
+
+---- a_deployment_says_what_it_answered_and_not_to_whom stdout ----
+
+thread 'a_deployment_says_what_it_answered_and_not_to_whom' (15011127) panicked at spikes/own-renderer/server/tests/production.rs:537:5:
+assertion `left == right` failed: ["pw dev server: GET /one/{id}: 200, 0 ms", "pw dev server: HEAD /: 200, 0 ms", "pw dev server: GET a route it does not have: 404, 0 ms", "pw dev server: another method, a route it does not have: 404, 0 ms", "pw dev server: POST a route it does not have: 404, 0 ms", "pw dev server: GET /bundle/canary.mjs: 404, 0 ms", "pw dev server: GET /pw-handlers: 200, 0 ms", "pw dev server: GET /: 200, 0 ms", "pw dev server: a request it could not read: 431, 0 ms", "pw dev server: GET /: 200, 0 ms", "pw dev server: GET a route it does not have: 404, 0 ms", "pw dev server: told to stop: finishing what it is answering", "pw dev server: stopped"]
+  left: ["GET /one/{id}: 200", "HEAD /: 200", "GET a route it does not have: 404", "another method, a route it does not have: 404", "POST a route it does not have: 404", "GET /bundle/canary.mjs: 404", "GET /pw-handlers: 200", "GET /: 200", "a request it could not read: 431", "GET /: 200", "GET a route it does not have: 404"]
+ right: ["GET /one/{id}: 200", "HEAD /: 200", "GET a route it does not have: 404", "another method, a route it does not have: 404", "POST a route it does not have: 404", "GET /bundle/: 404", "GET /pw-handlers: 200", "GET /: 200", "a request it could not read: 431", "GET /: 200", "GET a route it does not have: 404"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_deployment_says_what_it_answered_and_not_to_whom
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 13.68s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+a module's name is in the log: KILLED (1 of 8 tests fail)
+
+running 8 tests
+test a_deployment_asks_for_the_files_its_connections_need ... ok
+test a_deployment_says_what_it_answered_and_not_to_whom ... FAILED
+test a_deployment_takes_as_many_connections_as_it_says ... ok
+test a_deployment_that_must_not_start_says_every_reason_and_ends ... ok
+test a_deployment_told_to_stop_ends ... ok
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... ok
+test a_deployment_told_twice_ends_at_once ... ok
+test a_deployment_whose_log_nothing_takes_goes_on ... ok
+
+failures:
+
+---- a_deployment_says_what_it_answered_and_not_to_whom stdout ----
+
+thread 'a_deployment_says_what_it_answered_and_not_to_whom' (15011802) panicked at spikes/own-renderer/server/tests/production.rs:537:5:
+assertion `left == right` failed: ["pw dev server: GET /one/{id}: 200, 0 ms", "pw dev server: HEAD /: 200, 0 ms", "pw dev server: GET a route it does not have: 404, 0 ms", "pw dev server: CANARY a route it does not have: 404, 0 ms", "pw dev server: POST a route it does not have: 404, 0 ms", "pw dev server: GET /bundle/: 404, 0 ms", "pw dev server: GET /pw-handlers: 200, 0 ms", "pw dev server: GET /: 200, 0 ms", "pw dev server: a request it could not read: 431, 0 ms", "pw dev server: GET /: 200, 0 ms", "pw dev server: GET a route it does not have: 404, 0 ms", "pw dev server: told to stop: finishing what it is answering", "pw dev server: stopped"]
+  left: ["GET /one/{id}: 200", "HEAD /: 200", "GET a route it does not have: 404", "CANARY a route it does not have: 404", "POST a route it does not have: 404", "GET /bundle/: 404", "GET /pw-handlers: 200", "GET /: 200", "a request it could not read: 431", "GET /: 200", "GET a route it does not have: 404"]
+ right: ["GET /one/{id}: 200", "HEAD /: 200", "GET a route it does not have: 404", "another method, a route it does not have: 404", "POST a route it does not have: 404", "GET /bundle/: 404", "GET /pw-handlers: 200", "GET /: 200", "a request it could not read: 431", "GET /: 200", "GET a route it does not have: 404"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_deployment_says_what_it_answered_and_not_to_whom
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 13.71s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+a method is in the log as it was sent: KILLED (1 of 8 tests fail)
+warning: field `is_quiet` is never read
+   --> spikes/own-renderer/server/src/production.rs:421:5
+    |
+416 | pub(crate) struct Answering {
+    |                   --------- field in this struct
+...
+421 |     is_quiet: bool,
+    |     ^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+
+running 8 tests
+test a_deployment_asks_for_the_files_its_connections_need ... ok
+test a_deployment_says_what_it_answered_and_not_to_whom ... FAILED
+test a_deployment_takes_as_many_connections_as_it_says ... ok
+test a_deployment_that_must_not_start_says_every_reason_and_ends ... ok
+test a_deployment_told_to_stop_ends ... ok
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... ok
+test a_deployment_told_twice_ends_at_once ... ok
+test a_deployment_whose_log_nothing_takes_goes_on ... ok
+
+failures:
+
+---- a_deployment_says_what_it_answered_and_not_to_whom stdout ----
+
+thread 'a_deployment_says_what_it_answered_and_not_to_whom' (15012575) panicked at spikes/own-renderer/server/tests/production.rs:537:5:
+assertion `left == right` failed: ["pw dev server: GET /one/{id}: 200, 0 ms", "pw dev server: HEAD /: 200, 0 ms", "pw dev server: GET a route it does not have: 404, 0 ms", "pw dev server: another method, a route it does not have: 404, 0 ms", "pw dev server: POST a route it does not have: 404, 0 ms", "pw dev server: GET /bundle/: 404, 0 ms", "pw dev server: GET /_pw/health: 200, 0 ms", "pw dev server: GET /pw-handlers: 200, 0 ms", "pw dev server: GET /: 200, 0 ms", "pw dev server: a request it could not read: 431, 0 ms", "pw dev server: GET /: 200, 0 ms", "pw dev server: GET a route it does not have: 404, 0 ms", "pw dev server: told to stop: finishing what it is answering", "pw dev server: stopped"]
+  left: ["GET /one/{id}: 200", "HEAD /: 200", "GET a route it does not have: 404", "another method, a route it does not have: 404", "POST a route it does not have: 404", "GET /bundle/: 404", "GET /_pw/health: 200", "GET /pw-handlers: 200", "GET /: 200", "a request it could not read: 431", "GET /: 200", "GET a route it does not have: 404"]
+ right: ["GET /one/{id}: 200", "HEAD /: 200", "GET a route it does not have: 404", "another method, a route it does not have: 404", "POST a route it does not have: 404", "GET /bundle/: 404", "GET /pw-handlers: 200", "GET /: 200", "a request it could not read: 431", "GET /: 200", "GET a route it does not have: 404"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_deployment_says_what_it_answered_and_not_to_whom
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 13.61s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+what comes with every page is in the log: KILLED (1 of 8 tests fail)
+
+running 8 tests
+test a_deployment_asks_for_the_files_its_connections_need ... ok
+test a_deployment_says_what_it_answered_and_not_to_whom ... FAILED
+test a_deployment_takes_as_many_connections_as_it_says ... ok
+test a_deployment_that_must_not_start_says_every_reason_and_ends ... ok
+test a_deployment_told_to_stop_ends ... ok
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... ok
+test a_deployment_told_twice_ends_at_once ... ok
+test a_deployment_whose_log_nothing_takes_goes_on ... ok
+
+failures:
+
+---- a_deployment_says_what_it_answered_and_not_to_whom stdout ----
+
+thread 'a_deployment_says_what_it_answered_and_not_to_whom' (15013671) panicked at spikes/own-renderer/server/tests/production.rs:537:5:
+assertion `left == right` failed: ["pw dev server: GET /one/{id}: 200, 1 ms", "pw dev server: HEAD /: 200, 0 ms", "pw dev server: GET a route it does not have: 404, 0 ms", "pw dev server: another method, a route it does not have: 404, 0 ms", "pw dev server: POST a route it does not have: 404, 0 ms", "pw dev server: GET /pw-handlers: 200, 0 ms", "pw dev server: GET /: 200, 0 ms", "pw dev server: a request it could not read: 431, 0 ms", "pw dev server: GET /: 200, 0 ms", "pw dev server: GET a route it does not have: 404, 0 ms", "pw dev server: told to stop: finishing what it is answering", "pw dev server: stopped"]
+  left: ["GET /one/{id}: 200", "HEAD /: 200", "GET a route it does not have: 404", "another method, a route it does not have: 404", "POST a route it does not have: 404", "GET /pw-handlers: 200", "GET /: 200", "a request it could not read: 431", "GET /: 200", "GET a route it does not have: 404"]
+ right: ["GET /one/{id}: 200", "HEAD /: 200", "GET a route it does not have: 404", "another method, a route it does not have: 404", "POST a route it does not have: 404", "GET /bundle/: 404", "GET /pw-handlers: 200", "GET /: 200", "a request it could not read: 431", "GET /: 200", "GET a route it does not have: 404"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_deployment_says_what_it_answered_and_not_to_whom
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 13.72s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+a module that is not there is not in the log: KILLED (1 of 8 tests fail)
+
+running 8 tests
+test a_deployment_asks_for_the_files_its_connections_need ... ok
+test a_deployment_says_what_it_answered_and_not_to_whom ... FAILED
+test a_deployment_takes_as_many_connections_as_it_says ... ok
+test a_deployment_that_must_not_start_says_every_reason_and_ends ... ok
+test a_deployment_told_to_stop_ends ... ok
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... ok
+test a_deployment_told_twice_ends_at_once ... ok
+test a_deployment_whose_log_nothing_takes_goes_on ... ok
+
+failures:
+
+---- a_deployment_says_what_it_answered_and_not_to_whom stdout ----
+
+thread 'a_deployment_says_what_it_answered_and_not_to_whom' (15014683) panicked at spikes/own-renderer/server/tests/production.rs:537:5:
+assertion `left == right` failed: ["pw dev server: GET /one/{id}: 200, 1 ms", "pw dev server: HEAD /: 200, 0 ms", "pw dev server: GET a route it does not have: 404, 0 ms", "pw dev server: another method, a route it does not have: 404, 0 ms", "pw dev server: POST a route it does not have: 404, 0 ms", "pw dev server: GET /bundle/: 404, 0 ms", "pw dev server: GET /pw-handlers: 200, 0 ms", "pw dev server: GET /: 200, 0 ms", "pw dev server: GET /: 200, 0 ms", "pw dev server: GET a route it does not have: 404, 0 ms", "pw dev server: told to stop: finishing what it is answering", "pw dev server: stopped"]
+  left: ["GET /one/{id}: 200", "HEAD /: 200", "GET a route it does not have: 404", "another method, a route it does not have: 404", "POST a route it does not have: 404", "GET /bundle/: 404", "GET /pw-handlers: 200", "GET /: 200", "GET /: 200", "GET a route it does not have: 404"]
+ right: ["GET /one/{id}: 200", "HEAD /: 200", "GET a route it does not have: 404", "another method, a route it does not have: 404", "POST a route it does not have: 404", "GET /bundle/: 404", "GET /pw-handlers: 200", "GET /: 200", "a request it could not read: 431", "GET /: 200", "GET a route it does not have: 404"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_deployment_says_what_it_answered_and_not_to_whom
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 13.71s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+a request that could not be read is not in the log: KILLED (1 of 8 tests fail)
+
+running 8 tests
+test a_deployment_asks_for_the_files_its_connections_need ... ok
+test a_deployment_says_what_it_answered_and_not_to_whom ... FAILED
+test a_deployment_takes_as_many_connections_as_it_says ... ok
+test a_deployment_that_must_not_start_says_every_reason_and_ends ... ok
+test a_deployment_told_to_stop_ends ... ok
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... ok
+test a_deployment_told_twice_ends_at_once ... ok
+test a_deployment_whose_log_nothing_takes_goes_on ... ok
+
+failures:
+
+---- a_deployment_says_what_it_answered_and_not_to_whom stdout ----
+
+thread 'a_deployment_says_what_it_answered_and_not_to_whom' (15015555) panicked at spikes/own-renderer/server/tests/production.rs:537:5:
+assertion `left == right` failed: ["pw dev server: GET /one/{id}: 200, 1 ms", "pw dev server: HEAD /: 200, 0 ms", "pw dev server: GET a route it does not have: 404, 0 ms", "pw dev server: another method, a route it does not have: 404, 0 ms", "pw dev server: POST a route it does not have: 404, 0 ms", "pw dev server: GET /bundle/: 404, 0 ms", "pw dev server: GET /pw-handlers: 200, 0 ms", "pw dev server: GET /: 200, 0 ms", "pw dev server: a request it could not read: 431, 0 ms", "pw dev server: GET /: 200, 0 ms", "pw dev server: GET a route it does not have: 200, 0 ms", "pw dev server: told to stop: finishing what it is answering", "pw dev server: stopped"]
+  left: ["GET /one/{id}: 200", "HEAD /: 200", "GET a route it does not have: 404", "another method, a route it does not have: 404", "POST a route it does not have: 404", "GET /bundle/: 404", "GET /pw-handlers: 200", "GET /: 200", "a request it could not read: 431", "GET /: 200", "GET a route it does not have: 200"]
+ right: ["GET /one/{id}: 200", "HEAD /: 200", "GET a route it does not have: 404", "another method, a route it does not have: 404", "POST a route it does not have: 404", "GET /bundle/: 404", "GET /pw-handlers: 200", "GET /: 200", "a request it could not read: 431", "GET /: 200", "GET a route it does not have: 404"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_deployment_says_what_it_answered_and_not_to_whom
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 13.69s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+a status is the one before's: KILLED (1 of 8 tests fail)
+
+running 8 tests
+test a_deployment_asks_for_the_files_its_connections_need ... ok
+test a_deployment_says_what_it_answered_and_not_to_whom ... ok
+test a_deployment_takes_as_many_connections_as_it_says ... ok
+test a_deployment_that_must_not_start_says_every_reason_and_ends ... ok
+test a_deployment_told_to_stop_ends ... ok
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... ok
+test a_deployment_told_twice_ends_at_once ... ok
+test a_deployment_whose_log_nothing_takes_goes_on ... FAILED
+
+failures:
+
+---- a_deployment_whose_log_nothing_takes_goes_on stdout ----
+
+thread 'a_deployment_whose_log_nothing_takes_goes_on' (15017176) panicked at spikes/own-renderer/server/tests/production.rs:570:5:
+it goes on: Some(ExitStatus(unix_wait_status(6)))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_deployment_whose_log_nothing_takes_goes_on
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 13.87s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+a line of the log that nothing takes ends the host: KILLED (1 of 8 tests fail)
+
+running 8 tests
+test a_deployment_asks_for_the_files_its_connections_need ... ok
+test a_deployment_says_what_it_answered_and_not_to_whom ... ok
+test a_deployment_takes_as_many_connections_as_it_says ... ok
+test a_deployment_that_must_not_start_says_every_reason_and_ends ... FAILED
+test a_deployment_told_to_stop_ends ... ok
+test a_deployment_told_to_stop_finishes_what_it_is_answering ... ok
+test a_deployment_told_twice_ends_at_once ... ok
+test a_deployment_whose_log_nothing_takes_goes_on ... ok
+
+failures:
+
+---- a_deployment_that_must_not_start_says_every_reason_and_ends stdout ----
+
+thread 'a_deployment_that_must_not_start_says_every_reason_and_ends' (15017902) panicked at spikes/own-renderer/server/tests/production.rs:259:5:
+["pw dev server: a production deployment is refused: it is not at `http://127.0.0.1:24516`: PW_ORIGIN is its public origin, https://…, whose TLS its proxy ends", "pw dev server: a production deployment is refused: PW_FEED_TRANSACTIONS leaves a command's isolation to the database: a measurement's setting", "pw dev server: a production deployment is refused: the guest identity model signs every session in, and runs only in a development deployment on this machine, not at `http://127.0.0.1:24516`; a deployment supplies its own provider", "pw dev server: a production deployment is refused: its build is a development one: a production one is packaged by `node optimize-assets.mjs`, which names its files by what they hold"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_deployment_that_must_not_start_says_every_reason_and_ends
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 13.45s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+a number of connections that is none is not said with the rest: KILLED (1 of 8 tests fail)
+
+running 9 tests
+test tests::host_stays_up::a_host_takes_as_many_as_it_says ... ok
+test tests::host_stays_up::a_host_that_stops_begins_no_scheduled_run ... ok
+test tests::host_stays_up::a_host_that_stops_wakes_what_waits ... ok
+test tests::host_stays_up::a_host_waits_for_what_it_is_answering ... ok
+test tests::host_stays_up::a_panic_says_where_it_was_and_not_what_it_said ... FAILED
+test tests::host_stays_up::an_answer_nobody_takes_ends ... ok
+test tests::host_stays_up::how_many_it_takes_is_a_number_a_process_can_hold ... ok
+test tests::host_stays_up::kept_connections_leave_room_for_a_press ... ok
+test tests::host_stays_up::subscriptions_leave_room_for_a_press ... ok
+
+failures:
+
+---- tests::host_stays_up::a_panic_says_where_it_was_and_not_what_it_said stdout ----
+
+thread 'tests::host_stays_up::a_panic_says_where_it_was_and_not_what_it_said' (15018534) panicked at spikes/own-renderer/server/src/tests/host_stays_up.rs:186:5:
+it says what the panic said
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::host_stays_up::a_panic_says_where_it_was_and_not_what_it_said
+
+test result: FAILED. 8 passed; 1 failed; 0 ignored; 0 measured; 1317 filtered out; finished in 3.09s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a panic says its words: KILLED (1 of 9 tests fail)
+43 of 43 mutants killed; valid=True, restored=True
+memory bound: no process was stopped

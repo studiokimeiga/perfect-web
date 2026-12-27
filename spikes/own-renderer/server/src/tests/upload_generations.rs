@@ -252,8 +252,8 @@ fn http_at(
             format!("{method} {route} HTTP/1.1\r\nHost: localhost\r\n{extra}\r\n").as_bytes(),
         )
         .asserted("HTTP request bytes");
-    let (mut stream, _) = listener.accept().asserted("HTTP connection");
-    let mut read = BufReader::new(stream.try_clone().unwrap());
+    let mut stream = crate::Conn::of(listener.accept().asserted("HTTP connection").0);
+    let mut read = BufReader::new(stream.stream.try_clone().unwrap());
     let mut first = String::new();
     read.read_line(&mut first).asserted("request line");
     assert_eq!(first, format!("{method} {route} HTTP/1.1\r\n"));

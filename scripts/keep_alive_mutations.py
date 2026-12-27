@@ -115,7 +115,7 @@ MUTANTS = [
      "    stream.keep(persists && length == 0);\n",
      "    stream.keep(persists);\n"),
     ("the host's cap on connections is not held", MAIN,
-     "        && server.open.load(std::sync::atomic::Ordering::SeqCst) <= KEPT_AT_MOST\n",
+     "        && server.connections.may_keep(KEPT_AT_MOST)\n",
      "        && true\n"),
     ("a kept connection waits without end for its next request", MAIN,
      "    conn.set_read_timeout(Some(idle)).is_ok()\n",
@@ -158,10 +158,22 @@ MUTANTS = [
      "                let _ = conn.shutdown(std::net::Shutdown::Both);\n"
      "                return;\n"
      "            }\n"
+     "            // Told to stop between this answer and its listing, as an armed\n"
+     "            // drop above: the stop let go of those listed before it.\n"
+     "            if server.connections.is_stopping() {\n"
+     "                let _ = conn.shutdown(std::net::Shutdown::Both);\n"
+     "                return;\n"
+     "            }\n"
      "            if !next_request(&conn, &mut reader, server.keep_alive) {\n"
      "                return;\n"
      "            }\n",
      "            if server.dropping_a_command_for(&session) {\n"
+     "                let _ = conn.shutdown(std::net::Shutdown::Both);\n"
+     "                return;\n"
+     "            }\n"
+     "            // Told to stop between this answer and its listing, as an armed\n"
+     "            // drop above: the stop let go of those listed before it.\n"
+     "            if server.connections.is_stopping() {\n"
      "                let _ = conn.shutdown(std::net::Shutdown::Both);\n"
      "                return;\n"
      "            }\n"
