@@ -391,3 +391,51 @@ fn a_private_answer_is_kept_while_its_session_is_here() {
     let (stays, goes) = ((true, true), (false, false));
     assert_eq!(kept(), [stays, stays, goes, stays]);
 }
+
+/// The line the store's page says of its menu.
+const LINE: &str = "store.page.MenuLine";
+
+/// **As many materializations are kept as may be**, and each that an open page
+/// reads, which is told of a change by its being kept. Another is made again
+/// where it is asked for.
+#[test]
+fn as_many_materializations_are_kept_as_may_be() {
+    let mut s = served_from_patches_in("examples", |app| app.to_string(), &[]);
+    let few = pw_resource::Most {
+        entries: 8,
+        bytes: 1 << 20,
+    };
+    s.kept = Mutex::new(materializations::Kept::new(few));
+    let (_, document) = s.serve_store_document("reader", STORE_ID).expect("served");
+    let line = |id: &str| s.materialized(LINE, &[Val::String(id.to_string())]);
+    let is_made = |id: &str| {
+        let key = Server::kept_key(LINE, &[Val::String(id.to_string())]);
+        s.materializer.entry(&key).is_some()
+    };
+    let first = line("48").expect("another store's");
+    assert!(is_made("48"));
+    for i in 0..20 {
+        // Of no store, and so of nothing.
+        let _ = line(&format!("none-{i}"));
+    }
+    s.let_go_of_kept();
+    let kept = s.kept.lock().expect("kept").iter().count();
+    assert!(kept <= 8, "{kept} are kept");
+    assert!(is_made(STORE_ID), "a page shows it");
+    assert!(!is_made("48"));
+    assert_eq!(line("48"), Ok(first), "and is made again");
+    s.broadcast_menu(MenuOp::Insert {
+        id: "flat-white".to_string(),
+        name: "Flat White".to_string(),
+        at: Some("cortado".to_string()),
+        before: true,
+    })
+    .expect("the menu changes");
+    let told = operations_for(&s, "reader", document);
+    let text = "4 items in 1 section".to_string();
+    assert!(
+        told.iter()
+            .any(|o| o.operation == PatchOp::ReplaceText { text: text.clone() }),
+        "{told:?}"
+    );
+}

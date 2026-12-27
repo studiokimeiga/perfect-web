@@ -1807,6 +1807,24 @@ impl Drop for Visiting<'_> {
     }
 }
 
+/// A materialization being made ([`Server::regenerate_kept`]), a panic included.
+struct Making<'a> {
+    server: &'a Server,
+    name: materializations::Name,
+}
+
+impl Drop for Making<'_> {
+    fn drop(&mut self) {
+        let entry = self
+            .server
+            .materializer
+            .entry(&Server::key_named(&self.name));
+        let body = entry.map_or(0, |e| e.body.len());
+        let mut kept = self.server.kept.lock().expect("kept");
+        kept.made(&self.name, body);
+    }
+}
+
 /// A turn being served; the next is served when it ends, a panic included.
 struct Turn<'a>(&'a Turns);
 
@@ -2616,7 +2634,7 @@ impl Server {
             store,
             clock,
             materializer,
-            kept: Mutex::new(BTreeMap::new()),
+            kept: Mutex::new(materializations::Kept::new(materializations::AT_MOST)),
             made: Mutex::new(Vec::new()),
             graph,
             applied: Mutex::new(BTreeMap::new()),
@@ -5428,9 +5446,15 @@ impl Server {
     }
 
     fn let_go_as_time_passes(&self) {
+        let mut last = std::time::Instant::now();
         while !self.connections.is_stopping() {
-            std::thread::sleep(LET_GO_EVERY);
-            self.let_go();
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            // Which may be past its most before the rest is looked for.
+            self.let_go_of_kept();
+            if last.elapsed() >= LET_GO_EVERY {
+                self.let_go();
+                last = std::time::Instant::now();
+            }
         }
     }
 
@@ -6422,9 +6446,62 @@ impl Server {
     /// The materializer's key for `path`'s entry at `args`, each by its text
     /// in a key (ADR-0277).
     fn kept_key(path: &str, args: &[Val]) -> EntryKey {
-        let texts: Vec<String> = args.iter().map(materializations::key_text).collect();
+        Self::key_named(&Self::kept_name(path, args))
+    }
+
+    fn kept_name(path: &str, args: &[Val]) -> materializations::Name {
+        let texts = args.iter().map(materializations::key_text).collect();
+        (path.to_string(), texts)
+    }
+
+    fn key_named((path, texts): &materializations::Name) -> EntryKey {
         let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
         EntryKey::new(path, &texts)
+    }
+
+    /// `name` is being made with `args`, until what is answered here is dropped:
+    /// until then it is not let go of (ADR-0460).
+    fn making(&self, name: materializations::Name, args: &[Val]) -> Making<'_> {
+        self.kept.lock().expect("kept").making(&name, args);
+        Making { server: self, name }
+    }
+
+    /// **The materializations kept past the most, let go of** (ADR-0460): the
+    /// least recently used that no open page reads, each made again where it
+    /// is asked for.
+    ///
+    /// Never from within a reading, which may hold the tables this asks.
+    fn let_go_of_kept(&self) {
+        let before = {
+            let kept = self.kept.lock().expect("kept");
+            if !kept.is_full() {
+                return;
+            }
+            kept.uses()
+        };
+        // Read after `before`: a page that comes meanwhile uses what it reads
+        // after it.
+        let open: Vec<Doc> = {
+            let queue = self.pending.lock().expect("pending");
+            queue.keys().cloned().collect()
+        };
+        let mut read = std::collections::BTreeSet::new();
+        for doc in open {
+            let plan = self.plan_of(&self.page_of(&doc));
+            for b in plan["bindings"].as_array().into_iter().flatten() {
+                let path = b["resource"].as_str().unwrap_or_default();
+                if self.derives(path)
+                    && let Ok(args) = self.args_of(plan, &doc.0, Some(doc.1), b, &Keys::Shown)
+                {
+                    read.insert(Self::kept_name(path, &args));
+                }
+            }
+        }
+        // Held until each is gone from both, so that none is made meanwhile.
+        let mut kept = self.kept.lock().expect("kept");
+        for name in kept.let_go(before, |name| read.contains(name)) {
+            self.materializer.evict(&Self::key_named(&name));
+        }
     }
 
     /// **A materialization's value** (ADR-0277): its entry, current; made
@@ -6436,10 +6513,14 @@ impl Server {
     }
 
     fn materialized_open(&self, path: &str, args: &[Val]) -> Result<Val, String> {
-        let key = Self::kept_key(path, args);
+        let name = Self::kept_name(path, args);
+        let key = Self::key_named(&name);
+        self.kept.lock().expect("kept").used(&name);
         if let pw_materialize::Read::Fresh(body) = self.materializer.read(&key) {
             return materializations::decode_text(&body);
         }
+        // Until it is read, too.
+        let _making = self.making(name, args);
         self.regenerate_kept(path, args, None);
         match self.materializer.read(&key) {
             pw_materialize::Read::Fresh(body) | pw_materialize::Read::LastKnownGood(body) => {
@@ -6460,12 +6541,9 @@ impl Server {
         args: &[Val],
         because: Option<i64>,
     ) -> pw_materialize::Regenerated {
-        let key = Self::kept_key(path, args);
-        let texts: Vec<String> = args.iter().map(materializations::key_text).collect();
-        self.kept
-            .lock()
-            .expect("kept")
-            .insert((path.to_string(), texts), args.to_vec());
+        let name = Self::kept_name(path, args);
+        let key = Self::key_named(&name);
+        let _making = self.making(name, args);
         self.clock.advance(1);
         self.materializer.regenerate(&key, because, || {
             // A test's fault for the materialization (ADR-0277), by its path,

@@ -11,7 +11,9 @@ Each control undoes one rule:
   long one has to arrive, and that who spent nothing is forgotten;
 - of a page that changes at each reading of it: that no other page waits;
 - of queries' answers: how many are kept and how many bytes, which go first,
-  that none goes while it is read, and what goes with a session.
+  that none goes while it is read, and what goes with a session;
+- of materializations: the same, and that one a page reads or that is being
+  made stays.
 
 Strict, as the other controls of this kind: the shared native assertion
 validator (each failing test fails at one `assert` in the named sources), the
@@ -55,7 +57,12 @@ HOST_NAMES = [
         "as_many_answers_are_kept_as_may_be",
         "as_many_documents_are_kept_for_pages_that_left_as_may_be",
         "as_many_documents_wait_for_their_page_as_may",
+        "as_many_materializations_are_kept_as_may_be",
         "as_many_sessions_are_kept_as_may_be",
+    )),
+    *(f"materializations::tests::{name}" for name in (
+        "past_the_most_the_least_recently_used_entries_go",
+        "what_the_entries_come_to_is_held_to_the_most_too",
     )),
     *(f"visits::tests::{name}" for name in (
         "a_session_is_kept_while_its_page_may_ask_again_and_no_longer",
@@ -89,7 +96,7 @@ SUITES = {
     "host": {
         "command": [*TEST, "pw-dev-server", "--bin", "pw-dev-server", "--", *HOST_NAMES, *EXACT],
         "names": HOST_NAMES,
-        "sources": [SERVER / "src/tests/kept_bounded.rs", VISITS],
+        "sources": [SERVER / "src/tests/kept_bounded.rs", VISITS, MATERIALIZATIONS],
     },
     "uploads": {
         "command": [*TEST, "pw-dev-server", "--bin", "pw-dev-server", "--", *UPLOAD_NAMES, *EXACT],
@@ -249,6 +256,30 @@ MUTANTS = [
     ("until when a kept value holds is forgotten", "host", MAIN,
      "        held.retain(|key, _| self.queries.is_kept(key));\n",
      "        held.retain(|key, _| self.queries.is_kept(key) && false);\n"),
+    # --- materializations ---------------------------------------------------
+    ("any number of materializations are kept", "host", MATERIALIZATIONS,
+     "self.entries.len() > most.entries || self.bytes > most.bytes", "self.bytes > most.bytes"),
+    ("a few materializations may be of any size", "host", MATERIALIZATIONS,
+     "self.entries.len() > most.entries || self.bytes > most.bytes",
+     "self.entries.len() > most.entries"),
+    ("a materialization goes while it is made", "host", MATERIALIZATIONS,
+     "one.used <= before && one.making == 0 && !is_read(name)",
+     "one.used <= before && !is_read(name)"),
+    ("one that a page began to read meanwhile goes", "host", MATERIALIZATIONS,
+     "one.used <= before && one.making == 0 && !is_read(name)",
+     "(one.used <= before || true) && one.making == 0 && !is_read(name)"),
+    ("one that a page reads goes", "host", MAIN,
+     "kept.let_go(before, |name| read.contains(name))",
+     "kept.let_go(before, |name| read.contains(name) && false)"),
+    ("a materialization read again is as old as before", "host", MATERIALIZATIONS,
+     "            one.used = self.uses;\n", ""),
+    ("one made again is counted twice", "host", MATERIALIZATIONS,
+     "self.bytes = self.bytes - one.bytes + bytes;", "self.bytes += bytes;"),
+    ("one that is gone is counted still", "host", MATERIALIZATIONS,
+     "                self.bytes -= one.bytes;\n", "                let _ = one.bytes;\n"),
+    ("one that is gone is served still", "host", MAIN,
+     "            self.materializer.evict(&Self::key_named(&name));\n",
+     "            let _ = Self::key_named(&name);\n"),
     # --- uploads ------------------------------------------------------------
     ("an upload is not counted while it is sent", "uploads", UPLOADS,
      "        state.sending.entry(user.clone()).or_default().push(bytes);\n", ""),
