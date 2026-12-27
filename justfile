@@ -3863,6 +3863,23 @@ e14-reload-paced:
      } > docs/evidence/E14/reload-paced.txt
     @grep -E "passed|mutants killed" docs/evidence/E14/reload-paced.txt
 
+# ADR-0445: a page that was to be left, and was not, is a page still. The
+# browser's spec in three engines, and the mutation controls, against one
+# staged build.
+e14-page-stays:
+    @BUILD_ONLY=1 bash spikes/own-renderer/run.sh > /dev/null
+    @cargo build --quiet --locked -p pw-dev-server
+    @{ echo "ADR-0445 - a page that was to be left, and was not, is a page still"; echo; \
+       echo "produced by: just e14-page-stays"; \
+       echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' ':(exclude)spikes/own-renderer/store-ir.json' || echo ' + uncommitted changes')"; \
+       echo "playwright: $(cd spikes/own-renderer && pnpm exec playwright --version)"; echo; \
+       echo "== the browser (e2e/page-stays.spec.mjs), three engines"; echo; \
+       bash scripts/run_suite.sh -- pnpm exec playwright test e2e/page-stays.spec.mjs --reporter=line; \
+       echo; echo "== mutation controls (scripts/page_stays_mutations.py)"; echo; \
+       python3 scripts/page_stays_mutations.py; \
+     } > docs/evidence/E14/page-stays.txt
+    @grep -E "passed|mutants killed" docs/evidence/E14/page-stays.txt
+
 # ADR-0443: a page read again stands where it was. The host's tests of whose a
 # document's mark is, the browser's in three engines, and the mutation
 # controls, against one staged build.

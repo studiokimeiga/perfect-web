@@ -567,7 +567,12 @@ test("a page its host cannot read for another reader is not left up", async ({ p
   // Another, whose cart cannot be read either.
   await page.context().clearCookies();
   await add(page, 1);
-  await failNext(page);
+  // As the page asks, and not before: the add above has the host read this
+  // reader's cart too, and as late as after its tab is closed.
+  await answered(page, async (route) => {
+    await failNext(page);
+    await route.fallback();
+  });
   const loaded = page.waitForEvent("load");
   await told(page);
   await loaded;

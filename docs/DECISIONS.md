@@ -3619,6 +3619,25 @@ clock runs does. So a table it writes says who may write its rows (PW6920).
   hands: a program keeps the id, and shows the handle.
 - What runs as a reader signs in is held to the same rule: it reads what they gave as
   a guest.
+- A payment a guest began stays the guest's when they sign in (G13, not built yet).
+
+**2026-12-26 — a page that stays.**
+
+[ADR-0445](DECISIONS/ADR-0445-a-page-that-stays-is-a-page-still.md):
+A page that was to be left, and was not, is a page still. A link to a file, or
+to an empty answer, leaves the browser where it was, and no browser says so to
+the page, which took itself for one that is leaving: it took no press, and was
+never read again to recover.
+- A link's answer is known by its head: what is no page is the browser's to
+  fetch, none of it is read, and the page goes on (ADR-0306 amended).
+- The page a handler goes to after its commit is owed, and holds this one until
+  it is shown: an order is made once. Where it was known to be no page, this one
+  goes on (ADR-0280 amended).
+- The later choice is the one shown.
+- A page is read again in place whatever the browser is loading (ADR-0444
+  amended).
+- The runtime as written may be 76 KiB with Brotli (ADR-0188, ADR-0439 amended).
+
 - A payment a guest began stays the guest's when they sign in, until ADR-0453.
 
 **2026-12-26 — what a guest set going follows them to their account.**
