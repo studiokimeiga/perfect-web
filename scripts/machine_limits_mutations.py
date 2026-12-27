@@ -24,7 +24,7 @@ BACKUP = ROOT / "deploy/machine/backup.sh"
 SETUP = ROOT / "deploy/machine/setup.sh"
 TESTS = [sys.executable, "-m", "unittest", "test_machine_scripts.Proxy", "test_machine_scripts.Setup",
          "test_machine_scripts.Backup.test_one_is_put_back_as_the_programs_own_user"]
-HOW_MANY = 9
+HOW_MANY = 11
 
 # (what, file, anchor, replacement)
 MUTANTS = [
@@ -49,6 +49,18 @@ MUTANTS = [
      "        limit_req zone=pleris_signed burst=200 nodelay;\n", ""),
     ("a class cannot sign in at once", NGINX,
      "zone=pleris_signed burst=200", "zone=pleris_signed burst=20"),
+    ("a class cannot open a page at once", NGINX,
+     "zone=pleris_loaded burst=5000", "zone=pleris_loaded burst=1000"),
+    ("what a page runs is counted with its pages", NGINX,
+     "limit_req zone=pleris_loaded burst=5000 nodelay;", "limit_req zone=pleris_asked burst=5000 nodelay;"),
+    ("a page of the program's is taken for a file", NGINX,
+     r"|[^/]+\.(mjs|js|wasm|css|woff2?)$) {", r"|.+\.(mjs|js|wasm|css|woff2?)$) {"),
+    ("what was compiled for a page is counted with its pages", NGINX,
+     "(bundle|computed|handler|speculation)/", "(bundle|computed|speculation)/"),
+    ("one reader sends any number of files", NGINX,
+     "        limit_conn pleris_sending 16;\n", ""),
+    ("whoever looks at an image is counted as sending one", NGINX,
+     '    default "";\n', "    default $pleris_reader;\n"),
     ("a copy is put back as the database's own user", BACKUP,
      "runuser -u pleris -- pg_restore", "runuser -u postgres -- pg_restore"),
     ("an adapter written by hand is set up", SETUP,

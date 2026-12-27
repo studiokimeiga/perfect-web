@@ -211,6 +211,21 @@ ok "one IPv6 network, by two of its addresses: refused"
 is "refused of another network's twenty" 0 "$(refused_of 2001:db8:1:3::1 20 /sign-in)"
 is "refused of a hundred readers of one address, a page and two to sign in each" 0 \
   "$(($(refused_of 198.51.100.9 100 /) + $(refused_of 198.51.100.9 200 /sign-in)))"
+# What a browser asks for as it opens the page: each file that the page names, at
+# the version it names it at.
+ask / > page.html
+grep -oE '"/(pw-handlers|(bundle|computed|handler|speculation)/[^"/]+|[^"/]+\.(mjs|js|wasm|css|woff2?))(\?b=[0-9a-f]+)?"' page.html \
+  | tr -d '"' | sort -u > files.txt
+grep -q '^/pw-runtime' files.txt || fail "its page names no runtime: $(cat files.txt)"
+while read -r file; do
+  is "of the page's own, $file" 200 "$(ask "$file" -H 'CF-Connecting-IP: 198.51.100.10' -o /dev/null -w '%{http_code}')"
+done < files.txt
+# A class of two hundred opens it at once: each file as many times, some at the
+# same moment.
+{ for _ in $(seq 200); do sed "s|.*|url = \"https://$DOMAIN&\"\noutput = \"/dev/null\"|" files.txt; done; } > class.txt
+CLASS="$(curl -s --max-time 60 --parallel --parallel-max 100 --resolve "$DOMAIN:443:$ADDRESS" --cacert site.pem \
+  --cert front.pem --key front.key -H 'CF-Connecting-IP: 198.51.100.11' -w '%{http_code}\n' -K class.txt | sort | uniq -c | xargs || true)"
+is "of a class that opens the page at once, each of its files" "$((200 * $(wc -l < files.txt))) 200" "$CLASS"
 
 step "a page's stream, as it is said"
 # It is told of a note while it is open, not once it has ended.

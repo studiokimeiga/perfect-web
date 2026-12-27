@@ -430,6 +430,8 @@ class Proxy(unittest.TestCase):
     """`deploy/machine/nginx.conf`'s limits (ADR-0460), as it says them. That nginx
     holds to them, `deploy/try-machine.sh` tries."""
 
+    FILES = r"~ ^/(pw-handlers$|(bundle|computed|handler|speculation)/|[^/]+\.(mjs|js|wasm|css|woff2?)$)"
+
     def setUp(self):
         self.said = re.sub(r"(?m)^\s*#.*$", "", (MACHINE / "nginx.conf").read_text())
 
@@ -470,23 +472,40 @@ class Proxy(unittest.TestCase):
 
     def test_whatever_is_passed_on_is_limited(self):
         zones = dict(re.findall(r"limit_(?:conn|req)_zone (\S+) zone=(\w+):", self.said))
-        self.assertEqual(list(zones), ["$pleris_reader"])
+        self.assertEqual(list(zones), ["$pleris_reader", "$pleris_sender"])
         locations = self.locations()
-        self.assertEqual(list(locations), ["/", "/stream", "/command/", "~ ^/sign-(in|up)(/|$)"])
+        self.assertEqual(list(locations), ["/", "/stream", "/command/", self.FILES, "/uploads/", "~ ^/sign-(in|up)(/|$)"])
         for where, body in locations.items():
             self.assertIn("proxy_pass http://127.0.0.1:8080;", body)
-            self.assertIn("limit_conn pleris_open 512;", body, where)
+            open_at_once = "pleris_loading 1024" if where == self.FILES else "pleris_open 512"
+            self.assertIn(f"limit_conn {open_at_once};", body, where)
             self.assertRegex(body, r"limit_req zone=\w+ burst=\d+ nodelay;", where)
         self.assertIn("limit_conn pleris_streams 256;", locations["/stream"])
         self.assertEqual(self.said.count("proxy_pass"), len(locations))
-        asked = [re.search(r"limit_req zone=(\w+)", body)[1] for body in locations.values()]
+        asked = [re.search(r"limit_req zone=(\w+)", body)[1] for where, body in locations.items() if where != "/uploads/"]
         self.assertEqual(len(set(asked)), len(asked), "each has a count of its own")
 
+    def test_one_address_sends_a_quarter_of_the_uploads(self):
+        """And those it looks at are not counted as sent."""
+        self.assertIn("limit_conn pleris_sending 16;", self.locations()["/uploads/"])
+        self.assertRegex(self.said, r'map \$request_method \$pleris_sender \{\s+POST \$pleris_reader;\s+default "";\s+\}')
+
+    def test_what_a_page_runs_has_a_share_of_its_own(self):
+        """And nothing that a reader's words or a program's pages are asked at."""
+        is_file = re.compile(self.FILES.removeprefix("~ "))
+        for path in ("/pw-runtime.mjs", "/pw-runtime-device.mjs", "/pw-handlers", "/app.css", "/notes.wasm",
+                     "/bundle/a.app.Home.mjs", "/computed/a.app.Home~ui.mjs", "/handler/0123456789abcdef.mjs",
+                     "/speculation/a.app.Home.mjs"):
+            self.assertTrue(is_file.search(path), path)
+        for path in ("/", "/pw-read", "/pw-handlers/a", "/stream", "/command/a.mjs", "/word/a.css", "/a.png", "/a.css/b",
+                     "/uploads/a.css", "/sign-in", "/bundle", "/note/1"):
+            self.assertFalse(is_file.search(path), path)
+
     def test_a_class_behind_one_address_is_let_in(self):
-        """Two hundred readers who load a page, open its stream and press at once,
-        and a hundred who sign in."""
+        """Two hundred readers who load a page and its files, open its stream, press
+        and send an image at once, and a hundred who sign in."""
         bursts = [int(n) for n in re.findall(r"burst=(\d+)", self.said)]
-        come = (200 * 5, 200, 200, 100 * 2)
+        come = (200 * 5, 200, 200, 200 * 25, 200 * 5, 100 * 2)
         self.assertEqual(len(bursts), len(come))
         for burst, comes in zip(bursts, come):
             self.assertGreaterEqual(burst, comes)
