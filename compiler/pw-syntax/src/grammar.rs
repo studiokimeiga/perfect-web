@@ -1611,7 +1611,7 @@ impl<'a> P<'a> {
         }
         if self.errors.len() > errors {
             // One of its fields is refused, and nothing after it is told.
-            self.to_its_brace();
+            self.skip_to_its_brace();
         } else if !self.eat(Kind::RBrace) {
             self.error("PW0012", "unclosed record literal, expected `}`");
         }
@@ -1629,7 +1629,7 @@ impl<'a> P<'a> {
     }
 
     /// Reads past what is left inside braces, and the `}` that closes them.
-    fn to_its_brace(&mut self) {
+    fn skip_to_its_brace(&mut self) {
         let mut depth = 0usize;
         while !self.at_eof() && (depth > 0 || !self.at(Kind::RBrace)) {
             match self.cur() {
@@ -2611,7 +2611,7 @@ impl<'a> P<'a> {
             if self.at(Kind::LBrace) && !self.newline_ahead() {
                 self.no_braces_in_a_pattern(self.cur_span(), NAMED);
                 self.bump();
-                self.to_its_brace();
+                self.skip_to_its_brace();
             }
         }
         if self.eat(Kind::Colon) {
@@ -2820,7 +2820,7 @@ impl<'a> P<'a> {
                          give a record a name, and read its fields, `d.age`",
                     );
                     self.bump();
-                    self.to_its_brace();
+                    self.skip_to_its_brace();
                 }
                 self.finish();
             }
