@@ -1186,6 +1186,15 @@ awaited in order. What remains:
   when the first is refused, in a `contenteditable`, and in a block that then
   shows its other arm. A press that guesses the key the server gives to someone
   else's row takes that row for its own.
+- **A block that goes on to its next item keeps what was typed for the last one**
+  (found by reading, 2026-12-27; no test yet). `{#match next}{:Some(ticket)}` with
+  a field in it shows the same arm for the next ticket, so the field and its text
+  stay: as the host sends the change part by part (ADR-0320), as a press's block is
+  read in place (ADR-0448), as the page is read again (ADR-0443), and as a signal
+  chooses the item (ADR-0366). Nothing in the markup says which item a block shows,
+  and the same arm of the same item must keep its text, so the runtime cannot tell
+  the two apart. A keyed list can: `{#each}` over the one ticket, by its id, makes
+  the next one another row. What a block should say of its item is not decided.
 - **A feed's page that is cut off loses sight of its own post for a while**
   (ADR-0448): the post goes once it is answered, and the server's comes when the
   page hears again. A store's cart does not.
