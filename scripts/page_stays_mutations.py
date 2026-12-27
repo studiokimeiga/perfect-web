@@ -392,6 +392,34 @@ MUTANTS = [
         "  else location.reload();\n",
         "  location.reload();\n",
     ),
+    (
+        "a layout's link is held by a runtime that has ended",
+        "chromium",
+        RUNTIME,
+        "    presses.abort();\n",
+        "",
+    ),
+    (
+        "a layout's link is held once the next runtime has bound its own",
+        "chromium",
+        RUNTIME,
+        "  bindEvents();\n  pressesBefore?.abort();\n",
+        "  bindEvents();\n",
+    ),
+    (
+        "a layout's link is held where the next runtime did not start",
+        "chromium",
+        RUNTIME,
+        "  document.documentElement.dataset.pwReady = \"failed\";\n  pressesBefore?.abort();\n",
+        "  document.documentElement.dataset.pwReady = \"failed\";\n",
+    ),
+    (
+        "a layout's link is let go of before the next runtime is there",
+        "chromium",
+        RUNTIME,
+        "acted(part, event, modifiers, el, e), { signal: presses.signal });\n",
+        "acted(part, event, modifiers, el, e), { signal: life.signal });\n",
+    ),
 ]
 
 SPEC = ["pnpm", "exec", "playwright", "test", "e2e/page-stays.spec.mjs", "--reporter=line", "--project"]
