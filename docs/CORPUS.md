@@ -1341,22 +1341,39 @@ Generality at open:        82/82 invariants generality-tested
 | R-119 to R-121, A-061 | an upload that states no limit on its bytes (PW5601), an upload's route that is a page's (PW5602), a form that sends a file where no upload takes it (PW5603), and their control | new categories (track `uploads`) |
 | R-122 to R-124, A-062 | a declaration that emits a name an upload generates (PW5604), a command that claims an upload with no idempotency key (PW5605), an asset held in a field that is not its upload's reference (PW0371), and their control (A-061 R-122's) | new categories (L5) |
 
+## C37: a table that names a user says who may read it, 2026-12-27
+
+Opened because the compiler gained a rule a developer meets:
+[ADR-0462](DECISIONS/ADR-0462-a-table-that-names-a-user-says-who-may-read-it.md),
+PW6927. C35 and C36 are two other branches', opened the same week.
+
+```text
+Corpus version:            C37
+Accepted programs:         53
+Rejected programs:         113
+Charter categories:        52/52 accepted, 113/113 rejected
+Generality at open:        83/83 invariants generality-tested
+```
+
+| Fixture | Change | Kind |
+|---|---|---|
+| R-127, A-064 | a table any reader writes that names a user and says nothing of who may read it, refused with PW6927, and its control, a public table no one owns | new categories |
+
 ## C38: a stylesheet is CSS, and holds no value, 2026-12-27
 
 Opened because the specification changed: a `<style>`'s text is CSS as it is
 written, and its braces open no hole. ADR-0094's rule, a template writes no code
 (PW5023), had no fixture either, and is given its own here.
 [ADR-0464](DECISIONS/ADR-0464-a-style-is-css-as-it-is-written.md) is the decision.
-No fixture changes, and no invariant is retired. The numbers between C34 and
-this, and A-063, A-064 and R-125 to R-127, are other branches'; the counts are
-of this branch's base, and whichever of them merges second adds them up.
+No fixture changes, and no invariant is retired. A-063, R-125 and R-126 are another
+branch's.
 
 ```text
 Corpus version:            C38
-Accepted programs:         53
-Rejected programs:         113
-Charter categories:        52/52 accepted, 113/113 rejected
-Generality at open:        83/83 invariants generality-tested
+Accepted programs:         54
+Rejected programs:         114
+Charter categories:        53/53 accepted, 114/114 rejected
+Generality at open:        84/84 invariants generality-tested
 ```
 
 | Fixture | Change | Kind |

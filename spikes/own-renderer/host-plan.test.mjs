@@ -109,7 +109,7 @@ test("all host and provider listeners are disjoint across adjacent and multiple 
   for (const slots of [2, 8, 31]) {
     const listeners = listenersForSlots(REGISTRY, 13201, slots);
     assert.equal(new Set(listeners.map(({ port }) => port)).size, listeners.length);
-    assert.equal(listeners.filter(({ role }) => role.endsWith("provider")).length, 6 * slots);
+    assert.equal(listeners.filter(({ role }) => role.endsWith("provider")).length, 9 * slots);
     assert.equal(listeners.filter(({ role }) => role === "todomvc").length, 3 * slots);
   }
   assert.throws(() => { const bad = clone(); bad.stride = 200; validateRegistry(bad); }, /escapes stride/);
@@ -117,7 +117,7 @@ test("all host and provider listeners are disjoint across adjacent and multiple 
 
 test("TCP bound includes the final slot and largest concrete listener", () => {
   const max = Math.max(...listenersForSlots(REGISTRY, 1).map(({ port }) => port - 1));
-  assert.equal(max, 221);
+  assert.equal(max, 224);
   assert.equal(Math.max(...listenersForSlots(REGISTRY, 65535 - max - REGISTRY.stride, 2).map(({ port }) => port)), 65535);
   assert.throws(() => listenersForSlots(REGISTRY, 65536 - max - REGISTRY.stride, 2), /TCP port/);
   for (const base of [0, -1, 1.5, NaN, Infinity, "13201", 65536]) assert.throws(() => listenersForSlots(REGISTRY, base), /PORT/);
@@ -306,7 +306,7 @@ test("specs of an optional build that cannot be served are left out, each said w
   try {
     assert.equal(REQUIRED_BUILD, "store");
     const optional = (root) => Object.fromEntries(unservedSpecs(root).map(({ file, warning }) => [file, warning]));
-    const feed = ["computed-modules.spec.mjs", "feed.spec.mjs", "identity.spec.mjs", "messages.spec.mjs", "notifications.spec.mjs", "upload-metadata.spec.mjs", "uploads.spec.mjs"];
+    const feed = ["computed-modules.spec.mjs", "feed.spec.mjs", "identity.spec.mjs", "messages.spec.mjs", "notifications.spec.mjs", "sign-in-oidc.spec.mjs", "upload-metadata.spec.mjs", "uploads.spec.mjs"];
     const unbuilt = optional(root);
     assert.deepEqual(Object.keys(unbuilt).sort(), [...feed, "owned-rows.spec.mjs", "guestbook.spec.mjs", "notes.spec.mjs", "lettering.spec.mjs", "keyed.spec.mjs", "kiokun-site.spec.mjs", "device-runtime.spec.mjs", "todomvc.spec.mjs", "rows.spec.mjs"].sort());
     const lacking = { "owned-rows.spec.mjs": ["dist-owned", "owned.sh"], "guestbook.spec.mjs": ["dist-guestbook", "guestbook.sh"], "notes.spec.mjs": ["dist-notes", "notes.sh"], "lettering.spec.mjs": ["dist-lettering", "lettering.sh"], "keyed.spec.mjs": ["dist-keyed", "keyed-store.sh"], "kiokun-site.spec.mjs": ["dist-kiokun", "kiokun-site.sh"], "device-runtime.spec.mjs": ["dist-todomvc", "todomvc.sh"], "todomvc.spec.mjs": ["dist-todomvc", "todomvc.sh"] };

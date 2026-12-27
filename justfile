@@ -95,6 +95,7 @@ import 'just/rows.just'
 import 'just/row-ownership.just'
 import 'just/durable-tables.just'
 import 'just/production-host.just'
+import 'just/sign-in-oidc.just'
 
 default:
     @just --list
@@ -129,7 +130,7 @@ fmt-check:
 
 # Local pre-publication contract. Slower than CI's rustfmt-only first gate,
 # but catches Clippy and mutation-anchor problems before any PR is opened.
-preflight: fmt-check lint case-check mutation-anchors corpus-categories program-census
+preflight: fmt-check lint case-check mutation-anchors corpus-categories corpus-counts program-census
     @python3 -m compileall -q scripts research/failures/tools
 
 # Each corpus fixture names a category `corpus-check` lists. Two PRs added a
@@ -138,6 +139,15 @@ preflight: fmt-check lint case-check mutation-anchors corpus-categories program-
 # that checks the corpus. It runs in a second and builds one small binary.
 corpus-categories:
     cargo run --quiet -p corpus-check -- examples
+
+# What else counts the corpus, each in a crate of its own: the resources it
+# declares, the terms it writes in a policy, and the table of what refuses
+# each fixture. A new fixture moves all three, and `corpus-categories` knows
+# none of them: ADR-0462's two found one after another, the last in CI.
+corpus-counts:
+    cargo test --quiet -p pw-resource --test from_manifest every_accepted_corpus_resource
+    cargo test --quiet -p pw-core --test policy_term_positions --test checking_source -- \
+        the_corpus_writes_exactly_these_terms the_committed_enforcement_table
 
 # Each source is in a program that `check-is-build` checks. A demo in a folder
 # of its own was in none (ADR-0443), which its recipe said two hours later.

@@ -985,6 +985,8 @@ mod feed_pg;
 mod identity;
 // TRACK SEAM (identity): the development identity provider.
 mod accounts;
+/// A deployment's OpenID provider, at its own origin (ADR-0450).
+mod oidc;
 mod store;
 // TRACK SEAM (store-accounts): where a delivery goes, and whether a store
 // reaches it.
@@ -1518,7 +1520,7 @@ struct Server {
     origin: std::sync::OnceLock<String>,
     /// **Each page no reader decides, as one document** (ADR-0409),
     /// by its template path: filled once, before the host listens.
-    prerendered: std::sync::OnceLock<BTreeMap<String, prerender::Prerendered>>,
+    prerendered: std::sync::OnceLock<BTreeMap<String, prerender::Page>>,
     /// NEXT 6c: **the deployment's payments**, as its configuration states
     /// them (`PW_PAYMENTS`), set once as the server starts; none where it
     /// names none.
@@ -8536,10 +8538,7 @@ impl Server {
                 && self.delivery.alone_page() == Some(page.as_str()))
             .then(|| self.delivery.one_document(&document, &self.handlers_said()))
             .flatten();
-            let script = alone
-                .is_some()
-                .then(|| self.delivery.alone_script())
-                .flatten();
+            let is_alone = alone.is_some();
             let document = match alone {
                 Some(one) => one,
                 None if runs_on_device(plan) => {
@@ -8552,23 +8551,42 @@ impl Server {
                 None => document,
             };
             let (document, style) = self.delivery.styles_inline(document);
-            let (build, delivery, _) = self.document_says();
-            let policy = format!(
-                "content-security-policy: {}\r\n",
-                self.policy_allowing(style, script)
-            );
-            let document =
-                prerender::Prerendered::of(document, format!("{build}{delivery}{policy}"))
-                    .map_err(|why| format!("`{page}` cannot be prerendered: {why}"))?;
-            documents.insert(page.clone(), document);
+            let forms = self.identity.sign_in_origin();
+            let says = self.prerendered_says(&forms, style.clone(), is_alone);
+            let document = prerender::Prerendered::of(document, says)
+                .map_err(|why| format!("`{page}` cannot be prerendered: {why}"))?;
+            let said = (forms, Arc::new(document));
+            documents.insert(page.clone(), prerender::Page::of(said, style, is_alone));
         }
         let _ = self.prerendered.set(documents);
         Ok(())
     }
 
-    /// **The page `page`'s one document**, where the host rendered one.
-    fn prerendered(&self, page: &str) -> Option<&prerender::Prerendered> {
-        self.prerendered.get()?.get(page)
+    /// What a page's one document says of itself: what every document does,
+    /// its policy allowing a sign-in to go to `forms`, the `style` it holds,
+    /// and its build's one module where it `is_alone`.
+    fn prerendered_says(
+        &self,
+        forms: &Option<String>,
+        style: Option<String>,
+        is_alone: bool,
+    ) -> String {
+        let script = is_alone.then(|| self.delivery.alone_script()).flatten();
+        let (build, delivery, _) = self.document_says();
+        let mut needs = self.needs.clone();
+        needs.styles.extend(style);
+        let policy = self.policy_for_with(&needs, script, forms.clone());
+        format!("{build}{delivery}content-security-policy: {policy}\r\n")
+    }
+
+    /// **The page `page`'s one document**, where the host rendered one, its
+    /// policy naming where a sign-in goes now.
+    fn prerendered(&self, page: &str) -> Option<Arc<prerender::Prerendered>> {
+        let page = self.prerendered.get()?.get(page)?;
+        let says = |forms: &Option<String>| {
+            self.prerendered_says(forms, page.style.clone(), page.is_alone)
+        };
+        Some(page.said(self.identity.sign_in_origin(), says))
     }
 
     /// Where `pw emit-handlers` wrote the module for a handler identity.
@@ -9316,22 +9334,21 @@ impl Server {
         self.policy_for(&self.needs)
     }
 
-    /// The policy of a document holding `style` as well (the inline styles'
-    /// ADR), and `script`, the one module of a page alone in its build (ADR-0426).
-    fn policy_allowing(&self, style: Option<String>, script: Option<&str>) -> String {
-        let mut needs = self.needs.clone();
-        needs.styles.extend(style);
-        self.policy_for_with(&needs, script)
-    }
-
     fn policy_for(&self, needs: &csp::Needs) -> String {
-        self.policy_for_with(needs, None)
+        self.policy_for_with(needs, None, self.identity.sign_in_origin())
     }
 
-    fn policy_for_with(&self, needs: &csp::Needs, alone: Option<&str>) -> String {
+    /// The policy of a document that needs `needs`, whose sign-in goes to
+    /// `forms`, and that is `alone` in its build with one module (ADR-0426).
+    fn policy_for_with(
+        &self,
+        needs: &csp::Needs,
+        alone: Option<&str>,
+        forms: Option<String>,
+    ) -> String {
         let deployment = csp::Deployment {
             frames: self.payments.get().map(|p| p.provider.clone()),
-            forms: self.identity.sign_in_origin(),
+            forms,
         };
         // The script as this build's delivery writes it (ADR-0399):
         // at its version, a production build's.
@@ -11279,6 +11296,7 @@ fn main() {
     }
     let listener = TcpListener::bind(("127.0.0.1", port)).expect("bind");
     println!("pw dev server on {port}");
+    server.identity.ask_the_provider();
     // TRACK SEAM (identity): which identity model runs.
     println!(
         "pw dev server identity: {} ({})",
@@ -13513,7 +13531,7 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
         // **A page no reader decides, at its route** (ADR-0409):
         // after every route of the host's own, so that none loses its place.
         ("GET", _) if prerendered.is_some() => {
-            respond_prerendered(&mut stream, &headers, prerendered.expect("matched"));
+            respond_prerendered(&mut stream, &headers, &prerendered.expect("matched"));
         }
         // **A page at its route** (ADR-0162): the store at `/stores/{id}`,
         // its parameters as the address gives them, and any other page that
@@ -20285,6 +20303,9 @@ public query Store(",
 
     /// TRACK SEAM (identity): accounts and sign-in, served.
     mod sign_in;
+
+    /// Signing in through an OpenID provider at its own origin (ADR-0450).
+    mod sign_in_oidc;
 
     // TRACK SEAM (uploads, ADR-0253): an image on a post, in memory and on
     // PostgreSQL where a database is named.

@@ -231,5 +231,7 @@ R-123  enforced                  PW5605
        a command that claims an upload with no idempotency key
 R-124  enforced                  PW0371
        an asset held in a field that is not its upload's reference
+R-127  enforced                  PW6927
+       a table any reader writes that names a user and says nothing of who may read it
 R-128  enforced                  PW5023
        a value written into a stylesheet
