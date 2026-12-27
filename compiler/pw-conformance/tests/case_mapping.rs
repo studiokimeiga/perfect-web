@@ -28,6 +28,12 @@ public query Pair(a: String, b: String) -> String {
     let y = String.to_upper(b)
     \"{x}|{y}\"
 }
+
+public query Both(a: String, b: String) -> String {
+    let x = String.to_upper(a)
+    let y = String.to_lower(b)
+    \"{x}|{y}\"
+}
 ";
 
 fn compiled(id: &str) -> Runnable {
@@ -215,4 +221,30 @@ fn letters_at_the_edges_of_a_range_are_mapped() {
             .collect()
     });
     mapped_as_rust_maps(near);
+}
+
+/// **One component that maps both ways keeps what it remembers of each apart** (ADR-0457):
+/// the same letters are put in upper case, and then in lower. Were it one memory, the
+/// second would answer what the first did.
+#[test]
+fn what_is_remembered_of_upper_case_is_not_of_lower() {
+    let both = compiled("c.Both");
+    for s in ["\u{1ea1}\u{1ea0}", "жЖ", "ǅ", "ÿŸ", "Cà Phê Đậm Đà"] {
+        let want = format!("{}|{}", upper(s), lower(s));
+        assert_eq!(call(&both, &[text(s), text(s)]), text(&want), "{s:?}");
+    }
+}
+
+/// **A text that grows to the end of memory is written whole, and nothing past it**: three
+/// times as long is all the room that it is given, and one of these lengths ends it where
+/// a byte more is a trap.
+#[test]
+fn a_text_is_mapped_to_the_end_of_memory() {
+    let up = compiled("c.Upper");
+    // What goes before in memory is some thousands of bytes, and each is eight more.
+    for n in 6_000..=8_192 {
+        let s = "\u{390}".repeat(n);
+        let mapped = call(&up, &[text(&s)]);
+        assert!(mapped == text(&upper(&s)), "{n} letters");
+    }
 }

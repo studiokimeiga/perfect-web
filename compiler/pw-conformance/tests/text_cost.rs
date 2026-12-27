@@ -40,7 +40,7 @@ const SAID: [(&str, &str, &str, [f64; 2]); 8] = [
         "ASCII",
         "Freshly made, roasted twice and poured slowly. ",
         "matcha",
-        [4.5, 6.1],
+        [4.5, 3.2],
     ),
     (
         "Cyrillic",
@@ -52,7 +52,7 @@ const SAID: [(&str, &str, &str, [f64; 2]); 8] = [
         "Greek",
         "Φτιαγμένο με φρέσκα υλικά κάθε μέρα. Καλή όρεξη. ",
         "κανέλα",
-        [34.5, 8.7],
+        [34.5, 9.0],
     ),
     (
         "Japanese",
@@ -119,6 +119,34 @@ fn a_letter_of_any_script_costs_little() {
     }
 }
 
+/// **A text that nearly has the word at every place** costs some six to fourteen times
+/// what one does that has not its ends: the worst that a search was found to cost. The word has a letter
+/// of its own in the middle, and is long, or as short as one can be that is told by neither
+/// end.
+#[test]
+fn a_letter_of_a_text_that_nearly_has_a_word_costs_little() {
+    let inside = compiled("t.Inside");
+    for (letter, other, beside, most) in [
+        ("a", "b", 1, 43.0),
+        ("a", "b", 7, 39.0),
+        ("ж", "б", 1, 50.5),
+        ("ж", "б", 7, 46.5),
+        ("人", "入", 1, 54.0),
+        ("人", "入", 7, 54.0),
+        ("😀", "😁", 1, 61.5),
+        ("😀", "😁", 7, 61.5),
+    ] {
+        let around = letter.repeat(beside);
+        let word = format!("{around}{other}{around}");
+        let each = a_letter(
+            |s| cost(&inside, &[text(s), text(&word)]),
+            &letter.repeat(9),
+        );
+        println!("{word}: {each:.1}");
+        assert!(each <= most, "{word}: {each:.1}");
+    }
+}
+
 /// **Many short texts in one call cost as little a letter**: what is found last is found
 /// anew in each, and what is remembered of the first must not keep the rest from it.
 #[test]
@@ -153,8 +181,8 @@ fn a_short_text_costs_no_more_than_it_did() {
     for (name, part, most) in [
         ("Espresso", "matcha", [127, 136]),
         ("Espresso", "es", [127, 180]),
-        ("Cold Brew Coffee", "tea", [170, 290]),
-        ("espresso, with milk that is steamed", "milk", [394, 372]),
+        ("Cold Brew Coffee", "tea", [170, 210]),
+        ("espresso, with milk that is steamed", "milk", [394, 230]),
         ("Эспрессо", "порция", [2719, 215]),
     ] {
         let costs = [
@@ -170,5 +198,5 @@ fn a_short_text_costs_no_more_than_it_did() {
     let at_once = [text("espresso, with milk that is steamed"), text("es")];
     let at_once = cost(&inside, &at_once);
     println!("met at once: {at_once}");
-    assert!(at_once <= 256, "{at_once}");
+    assert!(at_once <= 179, "{at_once}");
 }

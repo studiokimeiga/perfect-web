@@ -7802,9 +7802,10 @@ fn string_helper(
             ops.extend([I::I32Const(1), I::End]);
             (vec![(2, ValType::I32)], ops)
         }
-        // params 0 p1, 1 l1, 2 p2, 3 l2; locals 4 here, 5 i, 6 last, 7 first, 8 near, 9 far, 10 there; then, as eight bytes
-        // each: 11 and 12 the two bytes looked for, eight times over, 13 which places have
-        // both, 14 which of the eight after.
+        // params 0 p1, 1 l1, 2 p2, 3 l2; locals 4 here, 5 i, 6 last, 7 first, 8 where the
+        // last place looked at whole was told from the part, 9 far, 10 there; then, as
+        // eight bytes each: 11 and 12 the two bytes looked for, eight times over, 13 which
+        // places have both, 14 which of the eight after.
         Helper::Contains => {
             const EACH: i64 = 0x0101_0101_0101_0101;
             // Answers `1` if the whole part is at `at`.
@@ -7828,25 +7829,113 @@ fn string_helper(
                 v.extend([I::Br(0), I::End, I::End]);
                 v
             };
-            // Where a letter that begins `from` into the part ends: its last byte tells
-            // the most of it. Its first is shared by nearly every letter of a script.
-            let last_byte = |from: Vec<I<'static>>, into: u32| {
-                let mut v = from;
+            // The same of the place in 10, eight bytes at a time, or four where the part
+            // has no eight. First those that told the last place from it, which are in 8:
+            // a text that nearly has the part at every place is told at one look.
+            let whole_at_once = || {
+                let differ = |by: i32, at: u32| {
+                    let text = MemArg {
+                        offset: 0,
+                        align: 0,
+                        memory_index: 0,
+                    };
+                    let (load, ne) = match by {
+                        8 => (I::I64Load(text), I::I64Ne),
+                        _ => (I::I32Load(text), I::I32Ne),
+                    };
+                    vec![
+                        I::LocalGet(10),
+                        I::LocalGet(at),
+                        I::I32Add,
+                        load.clone(),
+                        I::LocalGet(2),
+                        I::LocalGet(at),
+                        I::I32Add,
+                        load,
+                        ne,
+                    ]
+                };
+                // From the part's end to its beginning, some bytes looked at again.
+                let down = |by: i32| {
+                    let mut v = differ(by, 8);
+                    v.extend([
+                        I::BrIf(0),
+                        I::LocalGet(3),
+                        I::I32Const(by),
+                        I::I32Sub,
+                        I::LocalSet(5),
+                        I::Loop(Empty),
+                    ]);
+                    v.extend(differ(by, 5));
+                    v.extend([
+                        I::If(Empty),
+                        I::LocalGet(5),
+                        I::LocalSet(8),
+                        I::Br(2),
+                        I::End,
+                        I::LocalGet(5),
+                        I::I32Eqz,
+                        I::If(Empty),
+                        I::I32Const(1),
+                        I::Return,
+                        I::End,
+                        I::LocalGet(5),
+                        I::I32Const(by),
+                        I::I32Sub,
+                        I::I32Const(0),
+                        I::LocalGet(5),
+                        I::I32Const(by),
+                        I::I32GtU,
+                        I::Select,
+                        I::LocalSet(5),
+                        I::Br(0),
+                        I::End,
+                    ]);
+                    v
+                };
+                let mut v = vec![I::LocalGet(3), I::I32Const(8), I::I32GeU, I::If(Empty)];
+                v.extend(down(8));
                 v.extend([
-                    I::LocalTee(into),
-                    I::LocalGet(2),
-                    I::LocalGet(into),
-                    I::I32Add,
-                    byte_at(0),
-                    I::LocalTee(5),
-                    I::I32Const(0xC0),
+                    I::Else,
+                    I::LocalGet(3),
+                    I::I32Const(4),
                     I::I32GeU,
-                    I::I32Add,
+                    I::If(Empty),
                 ]);
-                for longer in [0xE0, 0xF0] {
-                    v.extend([I::LocalGet(5), I::I32Const(longer), I::I32GeU, I::I32Add]);
-                }
-                v.push(I::LocalSet(into));
+                v.extend(down(4));
+                // Of three bytes or fewer: one, or two and then the third.
+                let two = I::I32Load16U(MemArg {
+                    offset: 0,
+                    align: 0,
+                    memory_index: 0,
+                });
+                let same = |load: I<'static>| {
+                    [
+                        I::LocalGet(10),
+                        load.clone(),
+                        I::LocalGet(2),
+                        load,
+                        I::I32Eq,
+                        I::If(Empty),
+                    ]
+                };
+                let found = [I::I32Const(1), I::Return, I::End];
+                v.extend([
+                    I::Else,
+                    I::LocalGet(3),
+                    I::I32Const(1),
+                    I::I32Eq,
+                    I::If(Empty),
+                ]);
+                v.extend(same(byte_at(0)));
+                v.extend(found.clone());
+                v.push(I::Else);
+                v.extend(same(two));
+                v.extend([I::LocalGet(3), I::I32Const(2), I::I32Eq, I::If(Empty)]);
+                v.extend(found.clone());
+                v.extend(same(byte_at(2)));
+                v.extend(found);
+                v.extend([I::End, I::End, I::End, I::End]);
                 v
             };
             let times_eight = |at: u32, into: u32| {
@@ -7914,28 +8003,21 @@ fn string_helper(
                 I::Return,
                 I::End,
             ]);
-            // **Eight places at a time** (ADR-0457): those with the last byte of the
-            // part's first letter where it would be, and of its second. Most have not
-            // both, and each eight of those cost what two did.
-            ops.extend(last_byte(vec![I::I32Const(0)], 8));
+            // **Sixteen places at a time** (ADR-0457): those with the part's first byte,
+            // and with its last where that would be. Most have not both, and each eight of
+            // those cost what two did. In a script whose letters share their first byte the
+            // last tells the most, and the first that a letter begins there: so no letter of
+            // a text is more than one place to look at whole.
             ops.extend([
-                I::LocalGet(8),
-                I::LocalSet(9),
-                I::LocalGet(8),
-                I::I32Const(1),
-                I::I32Add,
                 I::LocalGet(3),
-                I::I32LtU,
-                I::If(Empty),
+                I::I32Const(1),
+                I::I32Sub,
+                I::LocalSet(9),
+                I::I32Const(0),
+                I::LocalSet(8),
             ]);
-            ops.extend(last_byte(
-                vec![I::LocalGet(8), I::I32Const(1), I::I32Add],
-                9,
-            ));
-            ops.push(I::End);
             ops.extend(times_eight(8, 11));
             ops.extend(times_eight(9, 12));
-            // From here a place is told by where its first letter's last byte would be.
             // Of each of eight, `offset` past it, one that has both bytes is zero, and then
             // has its highest bit set in what is kept. So may one above it have, or one
             // that is 0x80 off: they are looked at whole as it is.
@@ -7966,18 +8048,8 @@ fn string_helper(
                 ]
             };
             ops.extend([
-                I::LocalGet(9),
-                I::LocalGet(8),
-                I::I32Sub,
-                I::LocalSet(9),
-                I::LocalGet(4),
-                I::LocalGet(8),
-                I::I32Add,
-                I::LocalSet(4),
                 // The last eight places begin here.
                 I::LocalGet(6),
-                I::LocalGet(8),
-                I::I32Add,
                 I::I32Const(7),
                 I::I32Sub,
                 I::LocalSet(6),
@@ -8028,8 +8100,6 @@ fn string_helper(
                 I::If(Empty),
                 I::Loop(Empty),
                 I::LocalGet(4),
-                I::LocalGet(8),
-                I::I32Sub,
                 I::LocalGet(13),
                 I::I64Ctz,
                 I::I32WrapI64,
@@ -8038,7 +8108,7 @@ fn string_helper(
                 I::I32Add,
                 I::LocalSet(10),
             ]);
-            ops.extend(whole(10, 0));
+            ops.extend(whole_at_once());
             ops.extend([
                 I::LocalGet(13),
                 I::LocalGet(13),
