@@ -288,9 +288,14 @@ impl Walk<'_> {
     }
 
     /// **The type a record literal names**: a type this file sees, by its name
-    /// or by a path to it.
+    /// or by a path to it. A type's name opens with a capital; `cleanup { }`,
+    /// a clause whose block is empty, reads as a record too and names none.
     fn built(&mut self, name: &str, record: Span) {
         use crate::resolve::Namespace;
+        let last = name.rsplit('.').next().unwrap_or(name);
+        if !last.starts_with(char::is_uppercase) {
+            return;
+        }
         let found = match name.contains('.') {
             true => self
                 .workspace

@@ -11,7 +11,6 @@ opaque type InteractionId = String
 public query Left(item: String) -> Int
     freshness   0.seconds
     consistency strong
-    cache       none
     key         item
 {
     match Stock.get(item) { Some(thing) => thing.left, None => 0 }
@@ -56,7 +55,11 @@ const TEA: &str = r#"[{"into": "Stock", "row": {"item": "tea", "left": 3}}]"#;
 fn built() -> (tempfile::TempDir, std::path::PathBuf) {
     super::tables::built(
         &[],
-        &[("Stock.pw", STOCK), ("ShelfData.pw", DATA), ("shelf.pw", APP)],
+        &[
+            ("Stock.pw", STOCK),
+            ("ShelfData.pw", DATA),
+            ("shelf.pw", APP),
+        ],
     )
 }
 

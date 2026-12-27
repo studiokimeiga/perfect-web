@@ -263,11 +263,10 @@ impl TablesLayer {
     }
 
     /// The deployment's first rows, once in this memory's life (ADR-0456).
-    pub(crate) fn first_rows(
-        &self,
-        first: &crate::first_rows::FirstRows,
-    ) -> Result<bool, String> {
-        first.put(self.tables.host_tables(), |rows| self.tables.seed_once(rows))
+    pub(crate) fn first_rows(&self, first: &crate::first_rows::FirstRows) -> Result<bool, String> {
+        first.put(self.tables.host_tables(), |rows| {
+            self.tables.seed_once(rows)
+        })
     }
 
     /// **The layer for a build whose contracts import its tables**: its

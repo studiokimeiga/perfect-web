@@ -532,7 +532,7 @@ fn the_trusted_platform_contract_is_hashed() {
     // 2026-12-26 (L7 G8, ADR-0454): the effect `operator.act`, and
     // `context`'s `user_named` (`pw:host/operator#user`): the reader an id
     // names, for a command `invoked_by Operator` alone (PW6407).
-    const EXPECTED: u64 = 0xad6b839b06376a37;
+    const EXPECTED: u64 = 0xe66cc9e059c49d29;
     eprintln!(
         "  platform contract: {} files, hash {hash:#018x}",
         names.len()

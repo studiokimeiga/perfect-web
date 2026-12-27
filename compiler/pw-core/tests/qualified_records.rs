@@ -65,6 +65,12 @@ fn a_name_no_type_has_is_refused() {
 }
 
 #[test]
+fn a_clause_whose_block_is_empty_names_no_type() {
+    let found = reported("fn made() -> Int !{} {\n    cleanup { }\n    1\n}");
+    assert!(!found.iter().any(|d| d.contains("cleanup")), "{found:#?}");
+}
+
+#[test]
 fn it_is_compiled() {
     let body = "public query Made(n: Int) -> Posts.Post { Posts.Post { id: n, text: \"a\" } }";
     let found: Vec<_> = check_program_sources(&files(body))

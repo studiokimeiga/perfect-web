@@ -11372,7 +11372,11 @@ fn main() {
     // What the deployment's tables hold first (ADR-0456), in either.
     let tables_layer = first_rows::FirstRows::from_env()
         .and_then(|first| {
-            first_rows::layer(std::path::Path::new(&build), tables.as_ref(), first.as_ref())
+            first_rows::layer(
+                std::path::Path::new(&build),
+                tables.as_ref(),
+                first.as_ref(),
+            )
         })
         .unwrap_or_else(|e| {
             eprintln!("pw dev server: {e}");
