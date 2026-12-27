@@ -781,7 +781,7 @@ fn a_leap_of_the_clock_ages_what_is_kept_and_ends_no_read() {
 fn a_trace_keeps_its_latest_events() {
     let rt = Resources::new(Clock::new());
     for i in 0..5 * TRACED {
-        rt.command(&format!("c{i}"), || String::new());
+        rt.command(&format!("c{i}"), String::new);
         rt.forget_command(&format!("c{i}"));
     }
     let trace = rt.trace();
