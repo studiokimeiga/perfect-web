@@ -4587,52 +4587,73 @@ function newerKept(store, held) {
   return newest;
 }
 
-/** **One value, read**: what the device holds of it at this page's version,
- * or taken to it from the newest earlier one, or the default. */
-async function readKept(store, held) {
+/** **Each of `values`, read**, as `[held, got]`. Where one is held at an
+ * earlier version, the page's migrations are loaded and every value is read
+ * again: another tab may have taken it on and written it meanwhile, and what
+ * was read before the wait would be written over that (ADR-0366). */
+async function readKept(store, values) {
+  const read = (page) => values.map((held) => [held, keptNow(store, held, page)]);
+  const first = read();
+  if (!first.some(([, got]) => got.state === "older")) return first;
+  return read(await computedValues().catch(() => null));
+}
+
+/** **One value, as the device holds it now**, waiting for nothing: at this
+ * page's version, or taken to it from the newest earlier one, or the
+ * default. `page` holds the migrations: undefined where they are not asked
+ * for yet, null where they did not load. */
+function keptNow(store, held, page) {
   if (!store) return { state: "unavailable" };
   if (newerKept(store, held)) return { state: "stale" };
-  const schema = held.schemas[held.version - 1];
-  const key = deviceKey(held, held.version);
-  const text = store.getItem(key);
-  if (text !== null) {
-    const got = decodeKept(text, schema);
-    if (got.error) return { state: "unreadable", why: got.error };
-    return { state: "read", value: got.value };
-  }
+  const text = store.getItem(deviceKey(held, held.version));
+  return text !== null ? heardValue(held, text) : earlierNow(store, held, page);
+}
+
+/** The newest earlier version of `held` there is, taken on. */
+function earlierNow(store, held, page) {
   for (let v = held.version - 1; v >= 1; v--) {
     const old = store.getItem(deviceKey(held, v));
-    if (old === null) continue;
-    const got = decodeKept(old, held.schemas[v - 1]);
-    if (got.error) return { state: "unreadable", why: `version ${v}: ${got.error}` };
-    // **Not loaded is not unreadable** (ADR-0366, amended 2026-12-27): the
-    // value is good, and a later page takes it on. Nothing is written over it.
-    let page;
-    try {
-      page = await computedValues();
-    } catch {
-      return { state: "unmigrated" };
-    }
-    let value = got.value;
-    try {
-      const steps = page.migrations?.[held.signal] ?? [];
-      for (let at = v; at < held.version; at++) value = steps[at - 1](value);
-    } catch (error) {
-      return { state: "unreadable", why: `version ${v} did not migrate: ${error.message}` };
-    }
-    const why = unlike(value, schema, "the migrated value");
-    if (why) return { state: "unreadable", why };
-    // Written under its own key before the old one goes: a stop between the
-    // two leaves both, and the next page reads the newer.
-    try {
-      store.setItem(key, wire(value));
-      store.removeItem(deviceKey(held, v));
-    } catch (error) {
-      REPORT: log.push(`device: ${held.name} migrated from ${v}, not kept: ${error.name}`);
-    }
-    return { state: "migrated", from: v, value };
+    if (old !== null) return page === undefined ? { state: "older" } : takenOn(store, held, v, old, page);
   }
   return { state: "default" };
+}
+
+/** `old`, the text of `held` at version `v`, taken to this page's version
+ * and kept there. */
+function takenOn(store, held, v, old, page) {
+  const got = decodeKept(old, held.schemas[v - 1]);
+  if (got.error) return { state: "unreadable", why: `version ${v}: ${got.error}` };
+  // **Not loaded is not unreadable** (ADR-0366, amended 2026-12-27): the
+  // value is good, and a later page takes it on. Nothing is written over it.
+  if (page === null) return { state: "unmigrated" };
+  const { value, error } = migrated(held, v, got.value, page);
+  if (error) return { state: "unreadable", why: error };
+  rekey(store, held, v, value);
+  return { state: "migrated", from: v, value };
+}
+
+/** `value` written under its own key before the old one, of version `v`,
+ * goes: a stop between the two leaves both, and the next page reads the
+ * newer. */
+function rekey(store, held, v, value) {
+  try {
+    store.setItem(deviceKey(held, held.version), wire(value));
+    store.removeItem(deviceKey(held, v));
+  } catch (error) {
+    REPORT: log.push(`device: ${held.name} migrated from ${v}, not kept: ${error.name}`);
+  }
+}
+
+/** `value`, of version `v`, through each step after it: `{ value }`, or `{
+ * error }` where a step threw or the last one's result is not of its type. */
+function migrated(held, v, value, page) {
+  try {
+    for (let at = v; at < held.version; at++) value = page.migrations[held.signal][at - 1](value);
+  } catch (error) {
+    return { error: `version ${v} did not migrate: ${error.message}` };
+  }
+  const why = unlike(value, held.schemas[held.version - 1], "the migrated value");
+  return why ? { error: why } : { value };
 }
 
 /** **A change kept**: the whole value, under its version's key. Not where a
@@ -4675,16 +4696,24 @@ function heardValue(held, text) {
   return got.error ? { state: "unreadable", why: got.error } : { state: "read", value: got.value };
 }
 
-/** **Another tab's write**: shown here, written nowhere. A `clear()`, whose
- * event has no key, is every value read again. */
+/** Whether `key`'s change has `held` read again whole: a `clear()`, whose
+ * event has no key, or a change of the earlier version this page could not
+ * take on, which may be gone. */
+function readWhole(held, key) {
+  const earlier = () => Array.from({ length: held.version - 1 }, (_, i) => deviceKey(held, i + 1));
+  return key === null || (deviceState[held.signal] === "unmigrated" && earlier().includes(key));
+}
+
+/** **Another tab's write**: shown here, written nowhere. */
 async function heardKept(e) {
   const store = deviceStore();
   if (!store || e.storageArea !== store) return;
   for (const held of deviceHeld.values()) {
-    if (e.key === null || e.key === deviceKey(held, held.version)) {
+    const again = readWhole(held, e.key);
+    if (again || e.key === deviceKey(held, held.version)) {
       // What the device holds now, which may be later than what the event
       // said: it waited for this tab to be idle.
-      const got = e.key === null ? await readKept(store, held) : heardValue(held, store.getItem(e.key));
+      const got = again ? (await readKept(store, [held]))[0][1] : heardValue(held, store.getItem(e.key));
       deviceState[held.signal] = got.state;
       REPORT: if (got.state === "unreadable") log.push(`device: ${held.name} unreadable: ${got.why}`);
       REPORT: log.push(`device: ${held.name} heard from another tab`);
@@ -4709,29 +4738,26 @@ async function readDevice() {
   if (deviceHeld.size === 0) return;
   const store = deviceStore();
   try {
-    // Each value read first, then all of them set at once: one render shows
+    // Every value read first, then all of them set at once: one render shows
     // them, and the mark waits for that render. Set as each was read, a
     // value read later started a render of its own, and the mark waited for
     // that one alone, so an earlier value's part was shown at its default
     // while it was still being computed.
-    const read = [];
-    for (const held of deviceHeld.values()) {
-      const got = await readKept(store, held);
+    for (const [held, got] of await readKept(store, [...deviceHeld.values()])) {
       deviceState[held.signal] = got.state;
       REPORT: if (got.state === "unreadable") log.push(`device: ${held.name} unreadable: ${got.why}`);
       REPORT: log.push(`device: ${held.name} ${got.state}`);
-      read.push([held, got]);
-    }
-    for (const [held, got] of read) {
       if ("value" in got) setSignal(held.signal, got.value, null, false);
     }
+    // Heard from here, before anything else is waited for: no other tab's
+    // write falls between what was read and what is heard.
+    addEventListener("storage", heardLater, { signal: life.signal });
     if (PW_FRAGMENT && parts.fragment) followFragment(parts.fragment);
     if (flushing) await flushing;
   } finally {
     document.documentElement.dataset.pwDevice = "read";
     REPORT: window.__pw.device = { state: { ...deviceState }, writes: deviceWrites };
   }
-  addEventListener("storage", heardLater, { signal: life.signal });
 }
 
 /** Each key another tab has written since this tab last had a moment. */

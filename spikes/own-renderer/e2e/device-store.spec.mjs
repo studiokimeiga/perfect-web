@@ -298,6 +298,76 @@ test("version 1's notes outlive a page whose migration did not load, and the nex
   await expect(page.locator("#notes li")).toHaveText(["old", "older"]);
 });
 
+for (const [ends, end] of [
+  ["comes late", (route) => route.continue()],
+  ["fails late", (route) => route.abort()],
+]) {
+  test(`what another tab wrote while this one's migration was awaited is kept: the module ${ends}`, async ({
+    context,
+  }) => {
+    const other = await context.newPage();
+    await ready(other);
+    await other.evaluate(() =>
+      localStorage.setItem("demo-notes", JSON.stringify([{ text: "old" }])),
+    );
+    // This tab reads version 1, and its module is held back.
+    const page = await context.newPage();
+    let release, asked;
+    const held = new Promise((resolve) => (release = resolve));
+    const waiting = new Promise((resolve) => (asked = resolve));
+    await page.route(/\/computed\/demo\.device\.DevicePage~ui\.mjs/, async (route) => {
+      if (route.request().url().includes("attempt=")) return route.continue();
+      asked();
+      await held;
+      return end(route);
+    });
+    try {
+      await page.goto(PAGE, { waitUntil: "domcontentloaded" });
+      await waiting;
+      // The other takes the notes to version 2, and its reader adds one.
+      await other.reload();
+      await other.waitForFunction(() => document.documentElement.dataset.pwReady === "1");
+      expect((await state(other)).notes).toBe("migrated");
+      await note(other, "newer");
+      await expect(other.locator("#notes li")).toHaveText(["old", "newer"]);
+    } finally {
+      release();
+    }
+    await page.waitForFunction(() => document.documentElement.dataset.pwReady === "1");
+    expect((await state(page)).notes).toBe("read");
+    await expect(page.locator("#notes li")).toHaveText(["old", "newer"]);
+    // And its own change is made to those, and kept.
+    await note(page, "newest");
+    await expect(other.locator("#notes li")).toHaveText(["old", "newer", "newest"]);
+    expect((await stored(page))["demo-notes"]).toBe(undefined);
+  });
+}
+
+test("a page that could not take a value on keeps changes again once another tab removes it", async ({
+  context,
+}) => {
+  const page = await context.newPage();
+  await page.addInitScript(() =>
+    localStorage.setItem("demo-notes", JSON.stringify([{ text: "old" }])),
+  );
+  await page.route(/\/computed\/demo\.device\.DevicePage~ui\.mjs/, (route) =>
+    route.request().url().includes("attempt=") ? route.continue() : route.abort(),
+  );
+  await ready(page);
+  expect((await state(page)).notes).toBe("unmigrated");
+  // A page of the same origin that holds none of these values.
+  const other = await context.newPage();
+  await other.route("**/holds-nothing", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<!doctype html><p>nothing</p>" }),
+  );
+  await other.goto("/holds-nothing");
+  await other.evaluate(() => localStorage.removeItem("demo-notes"));
+  await expect.poll(async () => (await state(page)).notes).toBe("default");
+  await note(page, "a new start");
+  await expect(page.locator("#count")).toHaveText("1 note");
+  expect(keptText(await stored(page), "demo-notes@2")).toContain("a new start");
+});
+
 test("version 1's notes that cannot be read stay under their key, and the first write is kept", async ({
   page,
 }) => {

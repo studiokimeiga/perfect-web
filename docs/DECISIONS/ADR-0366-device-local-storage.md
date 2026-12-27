@@ -993,6 +993,16 @@ dropped request was enough.
 3. The next page that loads the functions takes the value on. So does this
    one, where another tab has done it: that tab's write is heard as any is.
 
+4. **What the device holds is read again once the load has ended**, however it
+   ended, and nothing is waited for between that read, the migration's write
+   and the page's hearing of other tabs. Two tabs opened after a deploy both
+   read version 1; one took it on and its reader changed it, while the other
+   waited for its module and heard nothing. The other then wrote the old
+   notes over the change, as it had since this decision landed, or, where its
+   load failed, refused every change though the value had been taken on.
+5. A page left `unmigrated` reads the value again where another tab changes
+   or removes the older key alone.
+
 **A value that cannot be taken on is refused as before**: an older text its
 type does not read, a function that throws, a result unlike the declared type.
 The next page would fail as this one did, so a change is kept under the new
@@ -1004,10 +1014,13 @@ was made to the default, so the value migrated then would either replace it or
 be replaced by it. *Loading again at boot*: it would mend one dropped request
 and not two, so the rule above is needed with it or without it.
 
-**Held by** two tests of `device-store.spec.mjs` ("version 1's notes outlive a
-page whose migration did not load, and the next page takes them", and
-"version 1's notes that cannot be read stay under their key, and the first
-write is kept") and two mutants in `device_store_mutations.py`. Written
+**Held by** five tests of `device-store.spec.mjs` ("version 1's notes outlive a
+page whose migration did not load, and the next page takes them"; "what
+another tab wrote while this one's migration was awaited is kept", its module
+late and its module failed; "a page that could not take a value on keeps
+changes again once another tab removes it"; "version 1's notes that cannot be
+read stay under their key, and the first write is kept") and four mutants in
+`device_store_mutations.py`, two older ones moved with the code. Written
 without a browser: neither the tests nor the mutants have been run.
 
 ## Landing (2026-10-21)
