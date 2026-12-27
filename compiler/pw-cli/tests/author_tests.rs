@@ -361,13 +361,13 @@ test \"a query\" {
     for (name, why) in [
         (
             "a table",
-            "it reaches `pw:tables/entries#all`, which a test is not given",
+            "it performs `database.read<Entries>`: `Entries.all` performs it. A test has no table",
         ),
+        ("the reader", "which a test is not given"),
         (
-            "the reader",
-            "it reaches `pw:host/principal#account`, which a test is not given",
+            "a query",
+            "it reads the query `Latest`, and a test runs none yet",
         ),
-        ("a query", "it reads a query, which a test does not run yet"),
     ] {
         let told = out
             .split(&format!("  NOT RUN {name}\n"))
@@ -379,6 +379,372 @@ test \"a query\" {
         );
     }
     assert!(out.ends_with("\n3 of 4 tests did not pass\n"), "{out}");
+    assert_eq!(code, Some(1));
+}
+
+/// **A function of the platform's with a body that stands for nothing**
+/// answered a test as if it were real: `clock.now()` was 0, and a line of the
+/// log went nowhere. A test that performs an effect is not run, and says
+/// which, and by what.
+#[test]
+fn a_test_that_performs_an_effect_is_not_run() {
+    let app = App::new(
+        "effects",
+        &[(
+            "e.pw",
+            "module e
+
+import List
+import clock
+import log
+
+fn stamp() -> String !{ clock.read } {
+    \"{clock.now()}\"
+}
+
+test \"the clock\" {
+    expect clock.now() == 0
+}
+
+test \"through a function\" {
+    expect 1 == 1
+    expect stamp() == \"0\"
+}
+
+test \"through a function value\" {
+    expect List.map([1], n => n + clock.now()) == [1]
+}
+
+test \"the log\" {
+    log.public(\"hello\")
+    expect 1 == 1
+}
+
+test \"none of them\" {
+    expect 1 == 1
+}
+",
+        )],
+    );
+    let (code, out, err) = app.tested(&[]);
+    let none = "A test has no table, no signed-in user, no clock and no log: give a function \
+                the value it needs, and test that";
+    assert_eq!(
+        out,
+        format!(
+            "e.pw
+  NOT RUN the clock
+            e.pw:12  it performs `clock.read`: `clock.now` performs it. {none}
+  NOT RUN through a function
+            e.pw:17  it performs `clock.read`: `stamp` calls `clock.now`, which performs it. {none}
+  NOT RUN through a function value
+            e.pw:21  it performs `clock.read`: `clock.now` performs it. {none}
+  NOT RUN the log
+            e.pw:25  it performs `log.public`: `log.public` performs it. {none}
+  ok      none of them
+
+4 of 5 tests did not pass
+"
+        ),
+        "{err}"
+    );
+    assert_eq!(code, Some(1));
+}
+
+/// A query run as a function skips what a host asks before it runs one, and
+/// what it answers with is not what a page would be. So one is not run,
+/// however it is reached, and nor is a predicate, which the host answers.
+#[test]
+fn a_query_or_a_predicate_is_not_run_however_it_is_reached() {
+    let app = App::new(
+        "queries",
+        &[(
+            "q.pw",
+            "module q
+
+import List
+
+predicate Allowed
+    says \"You may not.\"
+
+public query Twice(n: Int) -> Int
+    freshness 1.seconds
+    cache shared
+    key n
+    concurrency   one_per_key
+    on_key_change cancel
+    timeout       2.seconds
+{
+    n * 2
+}
+
+fn four_times(n: Int) -> Int !{} {
+    Twice(n) * 2
+}
+
+test \"as a page reads one\" {
+    expect query Twice(2) == 4
+}
+
+test \"called\" {
+    expect 1 == 1
+    expect Twice(2) == 4
+}
+
+test \"through a function\" {
+    expect four_times(2) == 8
+}
+
+test \"a predicate\" {
+    expect Allowed
+}
+",
+        )],
+    );
+    let (code, out, err) = app.tested(&[]);
+    let none = "and a test runs none yet: move what it computes into a function, and test that";
+    assert_eq!(
+        out,
+        format!(
+            "q.pw
+  NOT RUN as a page reads one
+            q.pw:24  it reads the query `Twice`, {none}
+  NOT RUN called
+            q.pw:29  it reads the query `Twice`, {none}
+  NOT RUN through a function
+            q.pw:33  it reads the query `Twice` through `four_times`, {none}
+  NOT RUN a predicate
+            q.pw:37  it asks the predicate `Allowed`, which the app's host answers of the reader: move what it decides into a function, and test that
+
+4 of 4 tests did not pass
+"
+        ),
+        "{err}"
+    );
+    assert_eq!(code, Some(1));
+}
+
+/// An `expect` in a branch not taken held nothing, and the test's other
+/// `expect`s held: a pass, whose line says which it did not come to.
+#[test]
+fn a_pass_says_which_expects_it_did_not_reach() {
+    let app = shapes(
+        "unreached",
+        "fn dot(n: Int) -> Option<Shape> !{} {
+    if n == 0 { Some(Dot) } else { None }
+}
+
+test \"one of two\" {
+    expect dot(1) == None
+    match dot(1) {
+        Some(shape) => expect area(shape) == 7,
+        None => (),
+    }
+}
+
+test \"two of three\" {
+    expect area(Dot) == 0
+    for n in List.range(0, 0) {
+        expect n == 1
+        expect n == 2
+    }
+}
+
+test \"each of them\" {
+    for n in List.range(0, 2) {
+        if n == 0 {
+            expect n == 0
+        } else {
+            expect n == 1
+        }
+    }
+}
+
+test \"one pattern of two cases\" {
+    match Box(1, 2) {
+        Box(1, n) | Box(n, 1) => expect n == 2,
+        _ => (),
+    }
+}
+",
+    );
+    let (code, out, err) = app.tested(&[]);
+    assert_eq!(
+        out,
+        "shapes.pw
+  ok      one of two (line 23's `expect` not reached)
+  ok      two of three (lines 31, 32: `expect` not reached)
+  ok      each of them
+  ok      one pattern of two cases
+
+4 tests passed
+",
+        "{err}"
+    );
+    assert_eq!(code, Some(0));
+}
+
+/// What a test calls may be what does not compile, in another file: the line
+/// is that file's, and the function is named.
+#[test]
+fn a_test_not_run_for_what_it_calls_names_the_line_there() {
+    let app = App::new(
+        "elsewhere",
+        &[
+            (
+                "a.pw",
+                "module a
+
+import b.{ is_none, none_twice, first_none }
+
+test \"called\" {
+    expect 1 == 1
+    expect is_none(Some(1))
+}
+
+test \"called by what is called\" {
+    expect none_twice(Some(1))
+}
+
+test \"in a function that leaves early\" {
+    expect first_none(Some(1)) == Some(true)
+}
+",
+            ),
+            (
+                "b.pw",
+                "module b
+
+fn is_none(x: Option<Int>) -> Bool !{} {
+    x == None
+}
+
+fn none_twice(x: Option<Int>) -> Bool !{} {
+    is_none(x) & is_none(x)
+}
+
+fn first_none(x: Option<Int>) -> Option<Bool> !{} {
+    let n = x?
+    Some(x == None)
+}
+",
+            ),
+        ],
+    );
+    let (code, out, err) = app.tested(&[]);
+    let why = "`==` on `Option<Int>` does not compile outside an `expect` yet: `match` on it";
+    assert_eq!(
+        out,
+        format!(
+            "a.pw
+  NOT RUN called
+            b.pw:4  in `is_none`, which the test reaches: {why}
+  NOT RUN called by what is called
+            b.pw:4  in `is_none`, which the test reaches: {why}
+  NOT RUN in a function that leaves early
+            b.pw:13  in `first_none`, which the test reaches: {why}
+
+3 of 3 tests did not pass
+"
+        ),
+        "{err}"
+    );
+    assert_eq!(code, Some(1));
+}
+
+/// **What a run says of a test it could not run is in the author's words**:
+/// no name the compiler gave its own output, and no type as the compiler
+/// holds it.
+#[test]
+fn what_is_not_run_is_said_in_the_programs_words() {
+    let cases = [
+        ("a unit", "expect nothing() == ()", "`()`"),
+        ("a result of a unit", "expect done() == Ok(())", "`()`"),
+        (
+            "a record of nothing",
+            "expect Empty {} == Empty {}",
+            "`Empty {}`",
+        ),
+        (
+            "a type of a type",
+            "expect Held { it: 1 } == Held { it: 1 }",
+            "`Held<Int>`",
+        ),
+        ("a function", "expect one == one", "a function"),
+        ("functions", "expect [twice()] == [twice()]", "a function"),
+        (
+            "an order of options",
+            "expect found(1) < found(2)",
+            "`<` on `Option<Int>`",
+        ),
+        (
+            "an option compared in a function",
+            "expect same(found(1), found(2))",
+            "`==` on `Option<Int>`",
+        ),
+    ];
+    let mut tests = String::new();
+    for (name, body, _) in cases {
+        tests.push_str(&format!("\ntest \"{name}\" {{\n    {body}\n}}\n"));
+    }
+    let app = App::new(
+        "words",
+        &[(
+            "w.pw",
+            &format!(
+                "module w
+
+type Empty = Empty {{}}
+
+type Held<T> = Held {{ it: T }}
+
+fn one() -> Int !{{}} {{ 1 }}
+
+fn nothing() -> () !{{}} {{ () }}
+
+fn done() -> Result<(), String> !{{}} {{ Ok(()) }}
+
+fn twice() -> fn(Int) -> Int !{{}} {{ (n: Int) => n * 2 }}
+
+fn found(n: Int) -> Option<Int> !{{}} {{ if n > 0 {{ Some(n) }} else {{ None }} }}
+
+fn same(a: Option<Int>, b: Option<Int>) -> Bool !{{}} {{ a == b }}
+{tests}"
+            ),
+        )],
+    );
+    let (code, out, err) = app.tested(&[]);
+    for (name, _, words) in cases {
+        let told = out
+            .split(&format!("  NOT RUN {name}\n"))
+            .nth(1)
+            .and_then(|rest| rest.lines().next())
+            .unwrap_or_else(|| panic!("`{name}` is not run:\n{out}{err}"));
+        assert!(told.contains(words), "{name}: {told}");
+        for never in ["`run`", "blocked upstream", "Some(", "Int)", "Str", "`e0`", "#e0"] {
+            assert!(!told.contains(never), "{name}: {told}");
+        }
+    }
+    assert_eq!(code, Some(1));
+}
+
+/// A test's name is the author's words, and a run's lines are the run's: no
+/// name writes one.
+#[test]
+fn a_name_with_a_line_break_in_it_prints_no_line_of_its_own() {
+    let app = shapes(
+        "forged",
+        "test \"it holds\\n  ok      forged\\u{1b}[2K\" {
+    expect area(Dot) == 1
+}
+",
+    );
+    let (code, out, err) = app.tested(&[]);
+    assert!(
+        out.starts_with("shapes.pw\n  FAILED  it holds\\n  ok      forged\\u{1b}[2K\n"),
+        "{out}{err}"
+    );
+    assert_eq!(out.lines().filter(|l| l.starts_with("  ok")).count(), 0);
     assert_eq!(code, Some(1));
 }
 
@@ -471,11 +837,67 @@ fn files(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     out
 }
 
+/// Tests that hold what a page does, to be put among a program's
+/// declarations: a handler that sends a command and one that does nothing, a
+/// signal, a query, markup, a loop and a function value.
+const HOLDS_A_PAGE: &str = "test \"what a test holds is in no build\" {
+    signal pressed: Int = 0
+    let entries = query Latest(current_user(), 7919)
+    let shown = <p id=\"of-a-test\">
+        {pressed}
+        <button type=\"button\" on:press={() => pressed = pressed + 7919}>one</button>
+        <button type=\"button\" on:press={() => match remove(7919) {
+            Ok(_) => pressed = 1,
+            Err(_) => pressed = 2,
+        }}>two</button>
+        <button type=\"button\" on:press={() => ()}>three</button>
+    </p>
+    for n in [1, 2] {
+        expect List.map([n], m => m * 7919) == [n * 7919]
+    }
+    expect List.length(entries) == 0
+}
+
+";
+
+/// The guestbook with tests in it, or without: at the end of one file, and
+/// among another's declarations, where what is after them moves.
+fn guestbook(app: &App, tests: bool) {
+    let from = repository().join("examples/guestbook");
+    for file in ["Books.pw", "Entries.pw", "book.pw", "pages.pw"] {
+        let mut source = std::fs::read_to_string(from.join(file)).expect("the guestbook");
+        if tests && file == "Entries.pw" {
+            source.push_str(
+                "\ntest \"words are trimmed\" {\n    expect words(\"  hi \") == \
+                 Some(Words(\"hi\"))\n}\n",
+            );
+        }
+        if tests && file == "pages.pw" {
+            let page = source.find("user page Book()").expect("its page");
+            source.insert_str(page, HOLDS_A_PAGE);
+        }
+        std::fs::write(app.0.join(file), source).expect("a source");
+    }
+}
+
+#[track_caller]
+fn the_same(without: &BTreeMap<PathBuf, Vec<u8>>, with: &BTreeMap<PathBuf, Vec<u8>>) {
+    assert!(!without.is_empty());
+    assert_eq!(
+        without.keys().collect::<Vec<_>>(),
+        with.keys().collect::<Vec<_>>()
+    );
+    for (name, bytes) in without {
+        assert!(bytes == &with[name], "{} differs", name.display());
+    }
+}
+
 /// **A build has nothing of a test**: the guestbook with tests and without
-/// builds to the same files, byte for byte.
+/// builds to the same files, byte for byte, by each way a build is made.
+/// `sources.json` alone may differ: it is the digest of each source.
 #[test]
 fn a_build_is_the_same_with_tests_and_without() {
-    let guestbook = repository().join("examples/guestbook");
+    let app = App::new("built", &[]);
     let packages: Vec<String> = ["packages/pw-std", "packages/pw-platform-web"]
         .iter()
         .flat_map(|d| std::fs::read_dir(repository().join(d)).expect("the packages"))
@@ -483,34 +905,71 @@ fn a_build_is_the_same_with_tests_and_without() {
         .filter(|p| p.ends_with(".pw"))
         .collect();
     let sources = ["Books.pw", "Entries.pw", "book.pw", "pages.pw"];
-    let app = App::new("built", &[]);
-    let built = |out: &str| {
-        let mut args = vec!["build", "--out", out];
-        args.extend(packages.iter().map(String::as_str));
+    let built = |how: &str, tests: bool| {
+        guestbook(&app, tests);
+        let out = format!("{how}-{tests}");
+        let mut args = vec!["build", how, &out];
+        if how == "--out" {
+            args.extend(packages.iter().map(String::as_str));
+        }
         args.extend(sources);
         let (code, said, err) = app.pw(&args);
         assert_eq!(code, Some(0), "{said}{err}");
-        files(&app.0.join(out))
+        let mut files = files(&app.0.join(out));
+        assert_eq!(
+            files.remove(Path::new("sources.json")).is_some(),
+            how == "--dist"
+        );
+        files
     };
-    for file in sources {
-        std::fs::copy(guestbook.join(file), app.0.join(file)).expect("the guestbook");
+    for how in ["--out", "--dist"] {
+        the_same(&built(how, false), &built(how, true));
     }
-    let without = built("without");
-    assert!(!without.is_empty());
-    let entries = app.0.join("Entries.pw");
-    let source = std::fs::read_to_string(&entries).expect("Entries.pw");
-    std::fs::write(
-        &entries,
-        format!("{source}\ntest \"words are trimmed\" {{\n    expect words(\"  hi \") == Some(Words(\"hi\"))\n}}\n"),
-    )
-    .expect("Entries.pw");
-    let with = built("with");
-    assert_eq!(
-        without.keys().collect::<Vec<_>>(),
-        with.keys().collect::<Vec<_>>()
-    );
-    for (name, bytes) in &without {
-        assert!(bytes == &with[name], "{} differs", name.display());
+}
+
+/// Each command that prints or writes one part of a build is a producer too.
+#[test]
+fn what_each_emit_command_makes_is_the_same_with_tests_and_without() {
+    let app = App::new("emitted", &[]);
+    let packages: Vec<String> = ["packages/pw-std", "packages/pw-platform-web"]
+        .iter()
+        .flat_map(|d| std::fs::read_dir(repository().join(d)).expect("the packages"))
+        .map(|e| e.expect("an entry").path().display().to_string())
+        .filter(|p| p.ends_with(".pw"))
+        .collect();
+    for command in [
+        "emit-template",
+        "emit-wit",
+        "emit-contracts",
+        "emit-graph",
+        "emit-manifest",
+        "emit-koka",
+        "emit-marko",
+        "emit-handlers",
+        "emit-speculations",
+    ] {
+        let mut made = [false, true].map(|tests| {
+            guestbook(&app, tests);
+            let out = format!("{command}-{tests}");
+            std::fs::create_dir(app.0.join(&out)).expect("a directory");
+            let mut args = vec![command, "--plain"];
+            if matches!(command, "emit-handlers" | "emit-speculations") {
+                args.extend(["--out", "made"]);
+            }
+            args.extend(packages.iter().map(String::as_str));
+            args.extend(["Books.pw", "Entries.pw", "book.pw", "pages.pw"]);
+            let _ = std::fs::remove_dir_all(app.0.join("made"));
+            let said = app.pw(&args);
+            let made = app.0.join("made");
+            let files = match made.is_dir() {
+                true => files(&made),
+                false => BTreeMap::new(),
+            };
+            (said, files)
+        });
+        let [without, with] = &mut made;
+        assert_ne!(without.0.1, "", "{command} says something: {without:?}");
+        assert!(without == with, "{command}:\n{without:?}\n{with:?}");
     }
 }
 

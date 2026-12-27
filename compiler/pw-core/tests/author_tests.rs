@@ -102,3 +102,161 @@ fn what_is_expected_holds_or_does_not() {
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!((found[0].0, found[0].2.as_str()), ("PW0609", "one()"));
 }
+
+/// A value the test works out and drops is one it does not hold the program
+/// to: `one() == 2` on a line of its own passed, whatever `one` answered.
+#[test]
+fn a_bool_a_test_works_out_and_drops_is_refused() {
+    let dropped = |body: &str, at: &str| {
+        let src = with(&format!("test \"one\" {{\n    {body}\n}}\n"));
+        let found = errors(&src);
+        assert_eq!(
+            found,
+            [("PW7106", "a_bool_dropped", at.to_string())],
+            "{src}"
+        );
+    };
+    for (body, at) in [
+        ("expect one() == 1; one() == 2", "one() == 2"),
+        ("one() == 2\n    expect one() == 1", "one() == 2"),
+        ("expect one() == 1\n    true", "true"),
+        ("expect one() == 1\n    !(one() == 1)", "!(one() == 1)"),
+        // In a branch, a loop and an arm, and before a block's value.
+        (
+            "expect one() == 1\n    if one() == 1 {\n        one() == 2\n    }",
+            "one() == 2",
+        ),
+        (
+            "for n in [1] {\n        expect n == 1\n        n == 2\n    }",
+            "n == 2",
+        ),
+        (
+            "match Some(1) {\n        Some(n) => n == 2,\n        None => expect 1 == 2,\n    }",
+            "n == 2",
+        ),
+        (
+            "let n = {\n        one() == 2\n        one()\n    }\n    expect n == 1",
+            "one() == 2",
+        ),
+        (
+            "expect List.map([1], n => {\n        n == 2\n        n\n    }) == [1]",
+            "n == 2",
+        ),
+    ] {
+        dropped(body, at);
+    }
+    // The control: a `Bool` that is used, one given to no name on purpose,
+    // and a value that says nothing of what holds.
+    for body in [
+        "let same = one() == 1\n    expect same",
+        "let _ = one() == 2\n    expect one() == 1",
+        "expect if one() == 1 {\n        one() == 1\n    } else {\n        false\n    }",
+        "expect List.filter([1, 2], n => n == 2) == [2]",
+        "one()\n    expect one() == 1",
+    ] {
+        let src = with(&format!("test \"one\" {{\n    {body}\n}}\n"));
+        assert_eq!(errors(&src), [], "{src}");
+    }
+}
+
+/// Outside a test, a dropped value is what it was: this rule is a test's.
+#[test]
+fn a_function_may_drop_a_bool() {
+    let src = with("fn two() -> Int !{} {\n    one() == 1\n    2\n}\n");
+    assert_eq!(errors(&src), []);
+}
+
+/// `?` leaves the function it is in with its failure, and a test answers
+/// nothing: it compiled to no test, in words about a function `run`.
+#[test]
+fn a_test_has_no_answer_to_leave_with() {
+    let half =
+        "fn half(n: Int) -> Option<Int> !{} { if n % 2 == 0 { Some(n / 2) } else { None } }\n\n";
+    for (body, at) in [
+        ("let h = half(3)?\n    expect h == 2", "half(3)?"),
+        ("expect half(4)? == 2", "half(4)?"),
+    ] {
+        let src = with(&format!("{half}test \"one\" {{\n    {body}\n}}\n"));
+        assert_eq!(
+            errors(&src),
+            [("PW7106", "a_question_in_a_test", at.to_string())],
+            "{src}"
+        );
+    }
+    for body in ["return", "expect one() == 1\n    if one() == 1 {\n        return\n    }"] {
+        let src = with(&format!(
+            "test \"one\" {{\n    expect one() == 1\n    {body}\n}}\n"
+        ));
+        assert_eq!(
+            errors(&src),
+            [("PW7106", "a_return_in_a_test", "return".to_string())],
+            "{src}"
+        );
+    }
+    // The control: the whole value, and a `?` in a function beside the test.
+    let src = with(&format!(
+        "{half}fn quarter(n: Int) -> Option<Int> !{{}} {{\n    let h = half(n)?\n    half(h)\n}}\n\ntest \"one\" {{\n    expect half(3) == None\n    expect quarter(8) == Some(2)\n}}\n"
+    ));
+    assert_eq!(errors(&src), []);
+}
+
+/// **What a build is made from has no test in it**: every producer is lent
+/// the program this lends, so a handler, a signal, a query and markup written
+/// in a test are not there to be compiled, whichever producer walks for them.
+#[test]
+fn what_a_producer_is_given_has_no_test_in_it() {
+    let src = with(
+        "test \"a press counts\" {
+    signal pressed: Int = 0
+    let shown = <p>{pressed}<button type=\"button\" on:press={() => pressed = pressed + 41}>x</button></p>
+    for n in [1, 2] {
+        expect List.map([n], m => m * 7919) == [n * 7919]
+    }
+}
+
+fn after() -> Int !{} { 2 }
+",
+    );
+    let units: Vec<_> = program(&src)
+        .into_iter()
+        .map(|(path, src)| {
+            let parsed = pw_syntax::parse_tree(&src);
+            assert!(parsed.ok(), "{path}");
+            pw_core::check::Unit {
+                hir: pw_core::lower::lower_file(&src, &parsed.green),
+                path,
+                src,
+            }
+        })
+        .collect();
+    let written = &units.last().expect("m.pw").hir;
+    let names = |hir: &pw_core::hir::Hir| -> Vec<String> {
+        hir.all_decls().map(|(_, d)| d.name.clone()).collect()
+    };
+    assert!(names(written).contains(&"a press counts".to_string()));
+    let given = pw_core::program::with_semantic_program(&units, |checked| {
+        let hir = *checked.context().hirs.last().expect("m.pw");
+        // By every way to it: the declarations, and the module's own list.
+        let listed: Vec<String> = hir
+            .modules
+            .iter()
+            .flat_map(|(_, m, _)| m.decls.iter().map(|d| hir.decl(*d).name.clone()))
+            .collect();
+        assert_eq!(listed, names(hir));
+        // What is left is what it was, by the same id.
+        for (id, d) in hir.all_decls() {
+            assert_eq!(d.name, written.decl(id).name);
+            assert_eq!(d.body, written.decl(id).body);
+        }
+        let handlers = |hir: &pw_core::hir::Hir| {
+            pw_core::resume_artifacts::located(&src, hir, checked.context().sigs, "").len()
+        };
+        assert_eq!(handlers(written), 1, "the control: the test holds one");
+        assert_eq!(handlers(hir), 0);
+        names(hir)
+    })
+    .unwrap_or_else(|ds| panic!("it checks: {ds:?}"));
+    let mut left = names(written);
+    left.retain(|name| name != "a press counts");
+    assert_eq!(given, left);
+}

@@ -5110,4 +5110,234 @@ mod tests {
         assert_eq!(refusals(src), ["PW0001"]);
         assert_eq!(texts(&parse_tree(src), K::FnDecl).len(), 1);
     }
+
+    /// What a source is told: each error's code, the text it is at, and what
+    /// it says to do.
+    fn told(src: &str) -> Vec<(&'static str, String, String)> {
+        let p = parse_tree(src);
+        assert_lossless(src, &p);
+        p.errors
+            .iter()
+            .map(|e| {
+                (
+                    e.code,
+                    src[e.span.clone()].to_string(),
+                    e.help.clone().unwrap_or_default(),
+                )
+            })
+            .collect()
+    }
+
+    /// One mistake is told once, by `code`, and what it says to do has each of
+    /// `help`'s words.
+    #[track_caller]
+    fn told_once(src: &str, code: &str, at: &str, help: &str) {
+        let found = told(src);
+        assert_eq!(found.len(), 1, "{src}\n{found:#?}");
+        assert_eq!(
+            (found[0].0, found[0].1.as_str()),
+            (code, at),
+            "{src}\n{found:#?}"
+        );
+        assert!(found[0].2.contains(help), "{src}\n{found:#?}");
+    }
+
+    #[test]
+    fn a_value_named_expect_is_read_before_the_words_that_follow_a_value() {
+        // The review's finding 5: `expect as Float` was an `expect` out of
+        // its place.
+        for src in [
+            "module m\nfn f(expect: Int) -> Float !{} { expect as Float }\n",
+            "module m\nview V() {\n    resource map = expect when visible { 1 }\n}\n",
+        ] {
+            assert_eq!(refusals(src), refusals(&src.replace("expect", "other")));
+            assert_eq!(refusals(src), [] as [&str; 0], "{src}");
+        }
+        assert!(parse_expr("expect as Float", "a hole").ok());
+        assert!(parse_each_head("expect as row (row.id)").ok());
+        // The control: what could follow no value.
+        assert_eq!(
+            refusals("module m\nfn f(n: Int) -> Int !{} {\n    expect n\n    n\n}\n"),
+            ["PW7102"]
+        );
+    }
+
+    #[test]
+    fn a_field_or_a_parameter_named_test_goes_on_a_clauses_next_line() {
+        // The review's finding 6: a word that begins a declaration ends a
+        // clause where it begins a line, and `test` is one only before a
+        // sentence. The tree is another name's, clause for clause.
+        for src in [
+            "module Runs\ntype Run = Run { id: Int, author: String, test: Int }\ntable Runs\n    row     Run\n    key     author,\n            test\n",
+            "module q\npublic query Twice(test: Int, id: Int) -> Int\n    freshness 1.seconds\n    key id,\n        test\n    cache shared\n{\n    test * 2\n}\n",
+        ] {
+            let other = src.replace("test", "tesx");
+            assert_eq!(refusals(&other), [] as [&str; 0], "the control");
+            assert_eq!(refusals(src), [] as [&str; 0], "{src}");
+            let clauses = |src: &str| {
+                texts(&parse_tree(src), K::Policy)
+                    .iter()
+                    .map(|t| t.replace("tesx", "test"))
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(clauses(src), clauses(&other));
+        }
+        // Where it begins no declaration, it is a clause no one knows, as
+        // another word is; and it is no place to read on from after an error.
+        let clause = |word: &str| format!("module Runs\ntable Runs\n    row     Run\n    {word} 3\n");
+        assert_eq!(refusals(&clause("tesx")), ["PW0005"]);
+        assert_eq!(refusals(&clause("test")), ["PW0005"]);
+        assert_eq!(
+            refusals("module m\nwhat test\nfn f() -> Int !{} { 1 }\n"),
+            ["PW0007"]
+        );
+        // And before a sentence it ends the clause before it.
+        let src = "module Runs\ntable Runs\n    row     Run\n    key     id\ntest \"one\" { expect 1 == 1 }\n";
+        assert_eq!(refusals(src), [] as [&str; 0]);
+        assert_eq!(texts(&parse_tree(src), K::TestDecl).len(), 1);
+    }
+
+    #[test]
+    fn a_test_named_by_no_string_is_told_once_how_it_is_named() {
+        // Finding 14: as other languages write one, and by a word.
+        let after = "fn f() -> Int !{} { 1 }\n";
+        for (written, at) in [
+            ("test 'one' {\n    expect f() == 1\n}\n", "'"),
+            ("test one {\n    expect f() == 1\n}\n", "one"),
+            ("test {\n    expect f() == 1\n}\n", "{"),
+            ("test(\"one\", () => {\n    expect f() == 1\n})\n", "("),
+            ("test(\"one\", {\n    expect f() == 1\n})\n", "("),
+        ] {
+            let src = format!("module m\n{written}{after}");
+            let help = match written.starts_with("test {") {
+                true => "`test \"what should be so\" { expect .. }`",
+                false => "`test \"one\" { expect .. }`",
+            };
+            told_once(&src, "PW7103", at, help);
+            assert_eq!(texts(&parse_tree(&src), K::FnDecl).len(), 1, "{written}");
+        }
+        // Its words, where a name is all there is.
+        told_once(
+            "module m\ntest one_is_one {\n    expect 1 == 1\n}\n",
+            "PW7103",
+            "one_is_one",
+            "`test \"one is one\" { expect .. }`",
+        );
+    }
+
+    #[test]
+    fn what_stands_between_a_tests_name_and_its_braces_is_told_once() {
+        let after = "fn f() -> Int !{} { 1 }\n";
+        for (written, at) in [
+            ("test \"one\"() {\n    expect f() == 1\n}\n", "("),
+            ("test \"one\" !{} {\n    expect f() == 1\n}\n", "!"),
+            ("test \"one\":\n    expect f() == 1\n", ":"),
+        ] {
+            let src = format!("module m\n{written}{after}");
+            told_once(&src, "PW0001", at, "`test \"one\" { expect .. }`");
+            assert_eq!(texts(&parse_tree(&src), K::FnDecl).len(), 1, "{written}");
+        }
+    }
+
+    #[test]
+    fn a_test_is_inside_no_other_declaration() {
+        // Finding 14: it was "two statements on one line".
+        let test = "test \"one\" {\n        expect 1 == 1\n    }\n";
+        for src in [
+            format!("module m\ncomponent Row(a: Int) {{\n    {test}    view {{\n        <li>{{a}}</li>\n    }}\n}}\n"),
+            format!("module m\nfn one() -> Int !{{}} {{\n    {test}    1\n}}\n"),
+            format!("module m\ntest \"outer\" {{\n    {test}}}\n"),
+        ] {
+            told_once(&src, "PW7104", "test", "at the top of the file");
+        }
+    }
+
+    #[test]
+    fn a_test_declares_nothing() {
+        // Finding 2: a `fn` in a test's braces was a declaration of its
+        // module, and shipped.
+        for declared in [
+            "fn two() -> Int !{} { 2 }",
+            "private fn two() -> Int !{} { 2 }",
+            "type Two = Two { n: Int }",
+            "opaque type Two = Int",
+            "import List",
+            "event Did(n: Int)",
+            "view Two() { <p>2</p> }",
+            "page Two() { route \"/two\" }",
+            "public query Two(n: Int) -> Int { n }",
+            "query Two(n: Int) -> Int { n }",
+        ] {
+            let src = format!(
+                "module m\ntest \"two\" {{\n    {declared}\n    expect 1 == 1\n}}\nfn f() -> Int !{{}} {{ 1 }}\n"
+            );
+            let word = declared.split_whitespace().next().expect("a word");
+            told_once(&src, "PW7104", word, "beside the test");
+        }
+        // Each is a mistake, and an `expect` in one is not a second.
+        let src = "module m\ntest \"two\" {\n    fn a() -> Int !{} { 1 }\n    fn b() -> Bool !{} {\n        expect 1 == 1\n        true\n    }\n    expect a() == 1\n}\n";
+        assert_eq!(refusals(src), ["PW7104", "PW7104"]);
+        // The control: statements that begin with the same words, and values
+        // named by them.
+        let src = "module m\ntest \"two\" {\n    signal n: Int = 0\n    let page = 1\n    let rows = query Latest(10)\n    let twice = fn(n: Int) n * 2\n    expect page == 1\n    expect page as Float == 1.0\n}\n";
+        assert_eq!(refusals(src), [] as [&str; 0]);
+    }
+
+    #[test]
+    fn nothing_follows_an_expect_on_its_line() {
+        // Finding 7: what followed a comma was dropped, and the test passed.
+        let test = |body: &str| format!("module m\ntest \"one\" {{\n    {body}\n}}\n");
+        for (body, at, help) in [
+            ("expect one() == 1, one() == 2", ",", "`expect one() == 2`"),
+            ("expect one() == 1, false", ",", "`expect false`"),
+            ("expect one() == 1, expect one() == 2", ",", "a line of its own"),
+            ("expect one() == 1, \"one is one\"", ",", "`// ..`"),
+            ("expect one() == 1 \"one is one\"", "\"one is one\"", "`// ..`"),
+            ("expect one(), 1", ",", "`expect one() == 1`"),
+            ("expect one() == 1,", ",", "leave the comma out"),
+            ("expect 1 == 1, 1 == 2, 3 == 4", ",", "`expect 1 == 2`"),
+            ("if true {\n        expect 1 == 1, 1 == 2\n    }", ",", "`expect 1 == 2`"),
+            ("match Some(1) {\n        Some(n) => { expect n == 1, n == 2 },\n        None => (),\n    }", ",", "`expect n == 2`"),
+        ] {
+            told_once(&test(body), "PW7105", at, help);
+        }
+        // A match's own commas are the match's, and a list's its own.
+        for body in [
+            "match Some(1) { Some(n) => expect n == 1, None => expect 1 == 2 }",
+            "expect List.map([1, 2], n => n + 1) == [2, 3]",
+            "expect [\n        1,\n        2,\n    ] == [1, 2]",
+        ] {
+            assert_eq!(refusals(&test(body)), [] as [&str; 0], "{body}");
+        }
+    }
+
+    #[test]
+    fn an_expect_written_another_way_is_told_as_a_comparison() {
+        // Findings 11 and 14, each in words of its own.
+        let test = |body: &str| format!("module m\ntest \"one\" {{\n    {body}\n}}\n");
+        for (body, at, help) in [
+            ("expect one() = 1", "=", "`expect one() == 1`"),
+            ("expect(one() = 1)", "=", "`==`"),
+            ("expect { one() == 1 }", "{", "`expect one() == 1`"),
+            ("expect { one() }", "{", "`expect one()`"),
+            ("expect(one(), 1)", "(", "`expect one() == 1`"),
+            ("expect(one()).toBe(1)", "toBe", "`expect one() == 1`"),
+            ("expect(one()).toEqual(1)", "toEqual", "`expect one() == 1`"),
+            ("expect(one()).not.toBe(1)", "not", "`expect one() != 1`"),
+            ("expect(done()).toBeTruthy()", "toBeTruthy", "`expect done()`"),
+        ] {
+            told_once(&test(body), "PW7105", at, help);
+        }
+        // What is compared may be in parentheses, a field of one, and given
+        // a value by name.
+        for body in [
+            "expect(one() == 1)",
+            "expect (one() + 1) * 2 == 4",
+            "expect (point()).x == 1",
+            "expect shown(cents = 1) == \"1\"",
+            "expect if one() == 1 { true } else { false }",
+        ] {
+            assert_eq!(refusals(&test(body)), [] as [&str; 0], "{body}");
+        }
+    }
 }
