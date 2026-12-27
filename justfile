@@ -94,6 +94,7 @@ import 'just/rows.just'
 import 'just/row-ownership.just'
 import 'just/durable-tables.just'
 import 'just/production-host.just'
+import 'just/sign-in-oidc.just'
 
 default:
     @just --list

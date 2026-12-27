@@ -207,7 +207,7 @@ ${winAndLoss(rec)}
 <div><h3>What is missing</h3>
 <ul>
 <li>A release: today you build the compiler from its source.</li>
-<li>Real sign-in. There is a provider for development only.</li>
+<li>A sign-in tried with Google itself. It is built, and has been tested only against stand-ins.</li>
 <li>More than one server in production, and a static or edge build.</li>
 <li>A project file, a <code>pw new</code>, and support in your editor.</li>
 <li>Packages from npm, and other people’s answers.</li>
