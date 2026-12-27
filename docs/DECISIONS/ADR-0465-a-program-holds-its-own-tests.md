@@ -131,9 +131,17 @@ A table, reached from a test of the guestbook (exit 1):
             book.pw:146  it reaches `pw:tables/entries#all`, which a test is not given: a test runs the program's own functions, and has no table, no signed-in user and no clock
 ```
 
-TODO: the end of a run whose tests all pass. It is written as `4 tests passed`,
-exit 0, and has not been seen to print it: every run so far had a test in it
-that fails.
+`pw test examples/tested`, whose tests all pass (exit 0):
+
+```text
+examples/tested/guests.pw
+  ok      a name is trimmed
+  ok      spaces alone are no name
+  ok      a name that is too long says by how much
+  ok      who brings nothing is found
+
+4 tests passed
+```
 
 ## How it grows, without changing what is written today
 
@@ -215,9 +223,14 @@ beside the tests, which is why the runner takes a directory and not a file.
   `STOPPED`, and there is no way to say it should.
 - **The backend's own gaps are a test's too**: what `pw build` cannot compile, a
   test cannot run. It says which construct.
-- **The left side of an `expect` is typed on its own.** So a side that takes its
-  type from the other, as in `expect None == found(x)`, may be `NOT RUN`. Write
-  it on the right. This has not been tried.
+- **The left side of an `expect` is read first, and typed on its own.** So
+  `expect None == found(x)` is `NOT RUN`, as is one with `[]`, `Ok(..)` or
+  `Err(..)` on its left, and the run says to write that side on the right.
+  `expect found(x) == None` runs.
+- **`==` compares more in an `expect` than in a function.** The host compares
+  two values of any type. The backend compares numbers, strings and the like
+  (ADR-0043), so `found(x) == None` in a function's own body does not compile
+  yet. An author who moves a comparison out of a test meets that.
 - **A long value that differs in one place is shown whole.** Nothing points at
   the place.
 - Tests run one after another, in one process. No time is told.
@@ -254,7 +267,7 @@ beside the tests, which is why the runner takes a directory and not a file.
   outcome and every exit code, with what it prints; a build of the guestbook
   with tests and without, byte for byte the same; and that a run leaves nothing
   behind.
-- `scripts/author_tests_mutations.py`: 39 mutants, among them "a failing test is
+- `scripts/author_tests_mutations.py`: 41 mutants, among them "a failing test is
   reported as passing" and "no tests ran is a success".
 - `examples/tested`, an app with tests beside its code.
 

@@ -953,6 +953,11 @@ pub fn pure_expr_of(
     )
 }
 
+/// What is refused of a `None`, an `Ok(..)` or a `[]` that nothing gives a
+/// type. A test's `expect` says of these two what to write instead (ADR-0465).
+const UNTYPED_CASE: &str = "a variant whose type nothing here fixes";
+const UNTYPED_LIST: &str = "an empty list whose element type nothing fixes";
+
 /// **One thing a test expects**, as its body reports it (ADR-0465): where
 /// it is written, how its two sides are compared, `None` where it is one
 /// `Bool` that holds or does not, and the type of what it reports.
@@ -2253,6 +2258,21 @@ impl<'a> Lower<'a> {
             } => {
                 let came = match self.expr(body, *lhs, None) {
                     Lowering::Lowered(v) => v,
+                    // `None == found(x)`: said as what to write instead.
+                    Lowering::Unsupported {
+                        construct: UNTYPED_CASE | UNTYPED_LIST,
+                        span,
+                        ..
+                    } => {
+                        return Lowering::Blocked {
+                            why: format!(
+                                "what is on the left of `{op}` is read first, and this one \
+                                 takes its type from the other side: write it on the right, \
+                                 beside a value whose type is known"
+                            ),
+                            span,
+                        };
+                    }
                     other => return other,
                 };
                 let Some(ty) = self.types.get(&came).cloned() else {
@@ -3385,7 +3405,7 @@ impl<'a> Lower<'a> {
         }
         let Some(element) = element else {
             return Lowering::Unsupported {
-                construct: "an empty list whose element type nothing fixes",
+                construct: UNTYPED_LIST,
                 span,
                 reason: "`[]` needs the type its context expects".to_string(),
             };
@@ -5078,7 +5098,7 @@ impl<'a> Lower<'a> {
             (BuiltinCase::Some, None, Some(p)) => Type::Option(Box::new(p)),
             _ => {
                 return Lowering::Unsupported {
-                    construct: "a variant whose type nothing here fixes",
+                    construct: UNTYPED_CASE,
                     span,
                     reason: format!(
                         "`{case:?}` needs the type its context expects, and the context \

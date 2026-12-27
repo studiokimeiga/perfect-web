@@ -277,6 +277,55 @@ fn a_test_that_reaches_no_expect_checked_nothing() {
     assert_eq!(code, Some(1));
 }
 
+/// A side that takes its type from the other is written on the right, as the
+/// language's own `==` has it. On the left it is not run, and the run says
+/// what to write.
+#[test]
+fn a_side_with_no_type_of_its_own_is_written_on_the_right() {
+    let functions = "fn found(n: Int) -> Option<Int> !{} {
+    if n > 0 { Some(n) } else { None }
+}
+
+fn to(n: Int) -> List<Int> !{} {
+    List.range(0, n)
+}
+";
+    let sides = [
+        ("no number", "None", "found(0)"),
+        ("an empty list", "[]", "to(0)"),
+    ];
+    for (name, untyped, typed) in sides {
+        let app = shapes(
+            "sides",
+            &format!(
+                "{functions}
+test \"{name} on the right\" {{
+    expect {typed} == {untyped}
+}}
+
+test \"{name} on the left\" {{
+    expect {untyped} == {typed}
+}}
+"
+            ),
+        );
+        let (code, out, _) = app.tested(&[]);
+        assert_eq!(
+            out,
+            format!(
+                "shapes.pw
+  ok      {name} on the right
+  NOT RUN {name} on the left
+            shapes.pw:29  what is on the left of `==` is read first, and this one takes its type from the other side: write it on the right, beside a value whose type is known
+
+1 of 2 tests did not pass
+"
+            )
+        );
+        assert_eq!(code, Some(1));
+    }
+}
+
 /// What a test is not given yet: a table, the signed-in user and a query. Each
 /// is refused by its name, never answered by nothing.
 #[test]
@@ -575,8 +624,13 @@ fn the_guide_shows_what_a_run_prints() {
             .and_then(|rest| rest.split("\n```").next())
             .unwrap_or_else(|| panic!("the section has a ```{fence} block"))
     };
-    let app = App::new("guide", &[("prices.pw", &format!("{}\n", block("pw")))]);
-    let (code, out, err) = app.tested(&[]);
+    // Run as the page says to.
+    assert!(block("sh").starts_with("pw test shop\n"));
+    runner();
+    let app = App::new("guide", &[]);
+    std::fs::create_dir(app.0.join("shop")).expect("a directory");
+    std::fs::write(app.0.join("shop/prices.pw"), format!("{}\n", block("pw"))).expect("a source");
+    let (code, out, err) = app.pw(&["test", "--plain", "shop"]);
     assert_eq!(out.trim_end(), block("text"), "{err}");
     assert_eq!(code, Some(1), "the run it shows has a test that fails");
 }

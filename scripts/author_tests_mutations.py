@@ -31,6 +31,7 @@ TELL = ROOT / "runtime/pw-test/src/main.rs"
 SHOWN = ROOT / "runtime/pw-test/src/shown.rs"
 COMMAND = ROOT / "compiler/pw-cli/src/test_command.rs"
 TESTING = ROOT / "compiler/pw-core/src/testing.rs"
+LOWER = ROOT / "compiler/pw-core/src/backend/lower.rs"
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
 VALUES = ROOT / "compiler/pw-core/src/values.rs"
 CONTRACT = ROOT / "compiler/pw-core/src/contract.rs"
@@ -50,6 +51,7 @@ SUITES = {
     SHOWN: [RUNNER, BINARY],
     COMMAND: [BINARY],
     TESTING: [RULES, BINARY],
+    LOWER: [BINARY],
     CHECK: [RULES],
     VALUES: [RULES],
     CONTRACT: [BINARY],
@@ -157,6 +159,16 @@ MUTANTS = [
     ("a query a test reads is not refused in a person's words", TESTING,
      "    if let Some(query) = query_read(hir, id) {\n",
      "    if let Some(query) = query_read(hir, id).filter(|_| false) {\n"),
+    ("a side with no type of its own is not told where to go", LOWER,
+     "                        construct: UNTYPED_CASE | UNTYPED_LIST,\n",
+     "                        construct: UNTYPED_CASE,\n"),
+    ("an ordering is given to the host without its answer", LOWER,
+     "                        Lowering::Lowered(v) => given.push(v),\n"
+     "                        other => return other,\n"
+     "                    }\n                }\n                (Some(op.clone()), ty)\n",
+     "                        Lowering::Lowered(_) => given.push(came),\n"
+     "                        other => return other,\n"
+     "                    }\n                }\n                (Some(op.clone()), ty)\n"),
     # --- the rules ---------------------------------------------------------
     ("no rule of tests is asked", CHECK,
      "            out.extend(crate::testing::check(&u.hir));\n",

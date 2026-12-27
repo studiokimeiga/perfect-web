@@ -385,7 +385,13 @@ pw test shop --only "a price"
 have:
 
 ```text
-TODO (ADR-0465): what this run prints, copied from a real one.
+shop/prices.pw
+  FAILED  a price has two digits after its point
+            shop/prices.pw:9  expect shown(405) == "$4.05"
+              came      "$4.5"
+              expected  "$4.05"
+
+1 of 1 test did not pass
 ```
 
 - `pw test` ends with 0 only when every test it ran passed, and it ran at least
