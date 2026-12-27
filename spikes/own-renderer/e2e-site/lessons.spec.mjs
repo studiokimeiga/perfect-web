@@ -335,7 +335,7 @@ test("under a finger, a program's text is large enough that Safari leaves the pa
   const phone = { baseURL, viewport: { width: 390, height: 844 }, hasTouch: true };
   // Playwright's Firefox has no mobile page, and its pointer is always fine.
   const finger = browserName !== "firefox";
-  const page = await browser.newPage(finger ? { ...phone, isMobile: true } : phone);
+  const page = await settled(await browser.newPage(finger ? { ...phone, isMobile: true } : phone), browserName);
   await page.goto("/learn/something-that-changes");
   expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(finger);
   const sizes = await program(page).locator(".stack > *").evaluateAll((els) => els.map((el) => Number.parseFloat(getComputedStyle(el).fontSize)));
