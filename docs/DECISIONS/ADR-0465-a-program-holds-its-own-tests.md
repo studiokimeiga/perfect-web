@@ -331,7 +331,7 @@ beside the tests, which is why the runner takes a directory and not a file.
   and what each `pw emit-..` makes of it, byte for byte the same with tests and
   without, the tests holding a handler, a signal, markup, a query, a loop and a
   function value; and that a run leaves nothing behind.
-- `scripts/author_tests_mutations.py`: 61 mutants, among them "a failing test is
+- `scripts/author_tests_mutations.py`: 63 mutants, among them "a failing test is
   reported as passing", "no tests ran is a success" and "a build is made of the
   program with its tests".
 - `examples/tested`, an app with tests beside its code.
@@ -339,8 +339,6 @@ beside the tests, which is why the runner takes a directory and not a file.
 `just e14-author-tests` runs all of it and records it in
 `docs/evidence/E14/author-tests.txt`.
 
-Recorded on 2026-12-27: every test passes, and 61 of 61 mutants are killed. On
-the same code the whole suites of the parser, `pw` and `pw-test` passed. The
-whole suites of the compiler and of `pw-conformance` passed just before
-ADR-0464, ADR-0466 and ADR-0467 were merged with this one. After the merge,
-seven of the compiler's test files ran, those that name what this one changed.
+Recorded on 2026-12-27: every test passes, and 63 of 63 mutants are killed. On
+the same code every suite of the parser, the compiler, `pw`, `pw-test` and
+`pw-conformance` passed.
