@@ -5792,7 +5792,9 @@ function bindEvent(template, part) {
   if (!binding) return;
   const { event, listens, modifiers } = binding;
   const fresh = binding.owners.filter((el) => claim(el, part.id));
-  for (const el of fresh) el.addEventListener(listens, (e) => acted(part, event, modifiers, el, e));
+  // Ended with this document's life: a layout's element outlives it, and a link
+  // that `|prevent` holds would go nowhere where no runtime came after.
+  for (const el of fresh) el.addEventListener(listens, (e) => acted(part, event, modifiers, el, e), { signal: life.signal });
   if (fresh.length > 0) {
     const { named, owners, addresses } = binding;
     REPORT: log.push(`attached ${named} to ${owners.length} instance(s): ${addresses.join(" ")}`);
