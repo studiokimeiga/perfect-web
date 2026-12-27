@@ -305,6 +305,8 @@ sudo systemctl start pleris
 for _ in $(seq 40); do [ "$(status /)" = 200 ] && break; sleep 0.5; done
 is "the notes" "first second " "$(notes)"
 is "a note left since" 202 "$(leave fourth)"
+is "whose its tables are" pleris "$(sudo -u postgres psql pleris -tAc \
+  "SELECT DISTINCT tableowner FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')")"
 sudo -u postgres sh -c 'cd /var/backups/pleris && for day in $(seq 10 29); do cp "$1" "pleris-202001${day}T032000Z.dump" && touch -d "2020-01-$day" "pleris-202001${day}T032000Z.dump"; done' - "$COPY"
 sudo systemctl start pleris-backup
 is "copies kept" 14 "$(sudo sh -c 'ls /var/backups/pleris/*.dump | wc -l')"

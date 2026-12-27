@@ -48,7 +48,11 @@ if [ "${1:-}" = --restore ]; then
   is_room "$(as_postgres psql -tAc 'SHOW data_directory')" "$(as_postgres psql -tAc "$SIZE_OF")"
   WAS="pleris_until_$(date -u +%Y%m%d%H%M%S)"
   as_postgres createdb -O pleris pleris_restored
-  as_postgres pg_restore --exit-on-error --single-transaction -d pleris_restored < "$FILE"
+  # As the program's own user, whose tables these are, and not the database's: a
+  # copy holds what the program made, functions among it, and what is put back
+  # runs some of them (ADR-0460).
+  runuser -u pleris -- pg_restore --no-owner --exit-on-error --single-transaction \
+    -d pleris_restored < "$FILE"
   # Refused where anyone still reads what is there. Nothing stops this step:
   # what is said after it is what it did.
   trap '' HUP INT TERM

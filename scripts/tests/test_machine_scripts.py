@@ -50,14 +50,14 @@ STUBS = {
     "ln": """
         [ -z "${NO_ROOM:-}" ] || { echo "ln: No space left on device" >&2; exit 1; }
         exec /bin/ln "$@\"""",
-    "runuser": 'shift 3; exec "$@"',
+    "runuser": 'export AS="$2"; shift 3; exec "$@"',
     "df": 'printf "Avail\\n%s\\n" "${FREE:-99999999999}"',
     "stat": "echo 1",
     "pg_dump": """
         for a; do case "$a" in --file=*) echo a copy > "${a#--file=}" ;; esac; done
         [ -z "${NO_COPY:-}" ]""",
     "pg_restore": """
-        echo "pg_restore $*" >> "$TRIED/asked"
+        echo "$AS: pg_restore $*" >> "$TRIED/asked"
         [ -z "${BAD_COPY:-}" ]""",
     "createdb": """
         [ ! -e "$TRIED/restored" ] || { echo "createdb: it already exists" >&2; exit 1; }
@@ -327,6 +327,16 @@ class Backup(Machine):
         code, said = self.run_script("backup.sh", "--restore", str(copy))
         self.assertEqual(code, 0, said)
         self.assertIn("put back; what was there is the database pleris_until_", said)
+
+    def test_one_is_put_back_as_the_programs_own_user(self):
+        copy = self.copies / "a.dump"
+        copy.write_text("a copy")
+        code, said = self.run_script("backup.sh", "--restore", str(copy))
+        self.assertEqual(code, 0, said)
+        asked = [line for line in (self.at / "asked").read_text().splitlines() if "pg_restore" in line]
+        self.assertEqual(len(asked), 1, asked)
+        self.assertTrue(asked[0].startswith("pleris: "), asked)
+        self.assertIn("--no-owner", asked[0])
 
     def test_none_is_put_back_under_a_program_that_runs_or_is_being_started(self):
         copy = self.copies / "a.dump"
