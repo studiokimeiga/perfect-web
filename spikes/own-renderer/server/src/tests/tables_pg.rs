@@ -1788,6 +1788,80 @@ fn a_commit_the_database_rolled_back_is_answered_refused() {
     assert_eq!(schema.count("pw_interactions"), "0");
 }
 
+/// A guestbook's host on a schema of its own, Ada signed in on session `a`,
+/// each entry's commit counted by a sequence (which no rollback takes back)
+/// and refused with SQLSTATE `errcode` where `refused` holds of its count.
+fn refusing_commits(
+    url: &str,
+    what: &str,
+    refused: &str,
+    errcode: &str,
+) -> (tempfile::TempDir, Server, Schema) {
+    let (dir, out) = guestbook();
+    let schema = Schema::new(url, what);
+    let s = serve(&out, &schema);
+    s.identity.signed_in_for_test("a", "u-ada", "Ada");
+    schema
+        .sql(&format!(
+            "CREATE SEQUENCE commits START 1; \
+             CREATE FUNCTION counted() RETURNS trigger LANGUAGE plpgsql AS \
+             $$ DECLARE n bigint := nextval(quote_ident(TG_TABLE_SCHEMA) || '.commits'); \
+             BEGIN IF {refused} THEN RAISE EXCEPTION 'fixture refuses commit %', n \
+             USING ERRCODE = '{errcode}'; END IF; RETURN NULL; END $$; \
+             CREATE CONSTRAINT TRIGGER counted AFTER INSERT ON \"Entries\" \
+             DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION counted();"
+        ))
+        .asserted("a trigger counting the commits");
+    (dir, s, schema)
+}
+
+/// How many times an entry's commit was tried ([`refusing_commits`]).
+fn commits(schema: &Schema) -> Vec<String> {
+    schema.texts("SELECT last_value::text FROM commits")
+}
+
+/// **A press whose commit the database could not serialize is run again**
+/// (ADR-0397, amended 2026-12-27), under its own interaction: the second run
+/// commits, once, and the reader is told so. Until then it was answered
+/// refused, and nothing ran it again but another press.
+#[test]
+fn a_press_that_conflicted_is_run_again_under_its_interaction() {
+    let Some(url) = database() else { return };
+    let (_dir, s, schema) = refusing_commits(&url, "again", "n = 1", "40001");
+    let landed = sign(&s, "a", "Once", "i-1");
+    assert!(landed.committed, "{landed:?}");
+    assert_eq!(commits(&schema), ["2"]);
+    assert_eq!(schema.count(ENTRIES), "1");
+    assert_eq!(schema.count("pw_interactions"), "1");
+    // Sent again, it is answered as it was, and nothing runs.
+    assert_eq!(sign(&s, "a", "Once", "i-1"), landed);
+    assert_eq!(commits(&schema), ["2"]);
+}
+
+/// **And at most as many times as the data layer runs its own**: one that
+/// conflicts each time is run four times, then answered refused.
+#[test]
+fn a_press_that_conflicts_each_time_is_run_four_times() {
+    let Some(url) = database() else { return };
+    let (_dir, s, schema) = refusing_commits(&url, "each", "true", "40001");
+    let refused = sign(&s, "a", "Never", "i-1");
+    assert!(!refused.committed, "{refused:?}");
+    assert_eq!(commits(&schema), ["4"]);
+    assert_eq!(schema.count(ENTRIES), "0");
+}
+
+/// **One the database refuses otherwise is run once**: a refusal of its own
+/// (SQLSTATE P0001) is the press's answer, though a second run would commit.
+#[test]
+fn a_press_refused_without_a_conflict_is_run_once() {
+    let Some(url) = database() else { return };
+    let (_dir, s, schema) = refusing_commits(&url, "once", "n = 1", "P0001");
+    let refused = sign(&s, "a", "Refused", "i-1");
+    assert!(!refused.committed, "{refused:?}");
+    assert_eq!(commits(&schema), ["1"]);
+    assert_eq!(schema.count(ENTRIES), "0");
+}
+
 /// **The sessions past their lifetimes and the sign-ins past theirs are
 /// swept by the host** (the review of 3ccd083a, finding 4), not only where
 /// the same cookie comes back: the scheduler's passes sweep them, a minute

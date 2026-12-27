@@ -438,6 +438,7 @@ Decision 6's outbox no longer holds, nor does decision 3's `forget_outbox`:
   taken here: a command's interaction is answered once (ADR-0325), and its
   running again is the host's decision for every layer, not this one's;
   answered refused, the reader's next press runs it again.
+  (Taken by the host since: amended 2026-12-27, below.)
 
 ## Evidence
 
@@ -702,3 +703,40 @@ What this track depended on, and has now merged:
   every layer at once (Alternatives), as a follow-up of the host's.
   **Ruled: the host's, for every layer at once, not this decision's**: in
   NEXT, beside the outbox's tail that tells a second host live.
+
+## Amended 2026-12-27: the host runs a press again after a serialization failure
+
+**Found.** A press whose command conflicted was lost. The host answered it as
+it answers any command that did not commit: HTTP 202, `{"committed": false}`.
+The page took its speculation back and said "This did not work. Try again."
+Nothing sent it again: an answer of any kind is an outcome (ADR-0173). Nor
+could the browser have run it again: the refusal is reserved for the
+interaction (ADR-0121), and the same press sent again is handed it. A comment
+on `Staged::conflicted` said that a browser's client ran it again.
+
+**Decided.** The host does, where it runs the command
+(`Server::command_serialized`), for every layer that says a command
+conflicted. Today that is this one alone.
+
+- **Only a run known to have kept nothing.** A conflict is noted where a
+  statement failed before the commit, or where the database answered the
+  commit with its rollback and no record holds the interaction. A commit whose
+  answer was lost is reconciled from the record, as before, and never run
+  again.
+- **Under the same interaction**, inside its reservation: the same press sent
+  again meanwhile waits for the last run's answer. A payment begun is asked
+  for under the same key, so the provider answers with the one it has.
+- **Four runs at most** (`pw_table_postgres::ATTEMPTS`), then the refusal as
+  before. Each is a transaction of its own that takes the session's authority
+  again.
+
+**What stays refused at the first conflict**: a command that declares no
+`idempotent_by`, which has no interaction to be run again under; and what an
+operator asks. A payment whose amount changed between two runs is refused by
+the provider, as one key names one amount.
+
+**Held by** three tests of `tests::tables_pg` (`a_press_that_conflicted_is_
+run_again_under_its_interaction`, `a_press_that_conflicts_each_time_is_run_
+four_times`, `a_press_refused_without_a_conflict_is_run_once`) and three
+mutants in `durable_tables_mutations.py`. Written without a build: neither the
+change nor its tests have been compiled or run.

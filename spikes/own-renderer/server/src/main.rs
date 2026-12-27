@@ -2995,9 +2995,8 @@ impl Server {
 
     /// **An identity's lifecycle, answered** (ADR-0440), and **run again
     /// where the database could not serialize it** (NEXT after L3, item 3):
-    /// no client sends it again, as a browser's client does a refused press,
-    /// and the proof it runs under ends with the sign-in's request, so a
-    /// lifecycle that met the account's own write on another device (a
+    /// no reader presses it again, as they do a refused command, and the
+    /// proof it runs under ends with the sign-in's request, so a lifecycle that met the account's own write on another device (a
     /// serialization failure, SQLSTATE 40001) left the guest's rows where
     /// nothing would read them again. Run again in a transaction of its own
     /// while its proof holds, under the same interaction, whose record
@@ -3849,8 +3848,8 @@ impl Server {
             let out = match self.run(component_id, session, &host, &tables, args) {
                 Ok(out) => out,
                 // A statement the database could not serialize failed it:
-                // said, for the one caller that runs it again (NEXT after
-                // L3, item 3).
+                // said, for the callers that run it again
+                // (`command_serialized`, `identity_answer`).
                 Err(why) => {
                     data::note_conflicted(component_id, staging.conflicted());
                     return Err(why);
@@ -4950,19 +4949,53 @@ impl Server {
         let outcome = self
             .commands
             .try_command_result(&cache_key, || {
-                answered(self.command_recorded_for(
-                    component_id,
-                    session,
-                    &args,
-                    Some(id),
-                    Some((&key, &sent)),
-                    None,
-                ))
-                .map(|answer| answer.kept())
-                .map_err(|_| pw_resource::CommandError::OutcomeUnknown)
+                answered(self.command_serialized(component_id, session, &args, id, (&key, &sent)))
+                    .map(|answer| answer.kept())
+                    .map_err(|_| pw_resource::CommandError::OutcomeUnknown)
             })
             .map_err(|e| format!("interaction `{id}`'s outcome is unknown: {e:?}"))?;
         Answered::from_kept(&outcome)
+    }
+
+    /// **A press's command, run again where the database could not serialize
+    /// it** (ADR-0397, amended 2026-12-27), at most as many times as the data
+    /// layer runs a transaction of its own. Each run is under the one
+    /// interaction, whose outcome stays reserved until the last ends, so the
+    /// same press sent again meanwhile waits for it. Only a run known to have
+    /// kept nothing is noted as a conflict: one that may have committed is
+    /// answered as it ended. An identity's lifecycle is run again by its own
+    /// caller (`Server::identity_answer`), which reads the note.
+    fn command_serialized(
+        &self,
+        component_id: &str,
+        session: &str,
+        args: &[Val],
+        id: &str,
+        record: (&str, &str),
+    ) -> Result<CommandOutcome, String> {
+        let mut attempt = 1;
+        loop {
+            // Whatever another command left noted is not this run's.
+            data::take_conflicted(component_id);
+            let run = self.command_recorded_for(
+                component_id,
+                session,
+                args,
+                Some(id),
+                Some(record),
+                None,
+            );
+            if run.is_ok()
+                || self.identity_lifecycle(component_id)
+                || !data::take_conflicted(component_id)
+                || attempt == pw_table_postgres::ATTEMPTS
+            {
+                return run;
+            }
+            // What a predicate said in a run that kept nothing goes with it.
+            let _ = identity::take_refusal();
+            attempt += 1;
+        }
     }
 
     fn receipt_keys(
