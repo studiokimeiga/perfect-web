@@ -5442,7 +5442,7 @@ impl Server {
 
     /// **What the host keeps of readers who left, let go of**, whether or not
     /// another comes (ADR-0460).
-    fn let_go(&self) {
+    fn let_go_of_readers(&self) {
         self.forget_idle_subscribers();
         self.let_go_of_commands(std::time::Instant::now());
         self.settle_outcomes();
@@ -5517,7 +5517,7 @@ impl Server {
             // Which may be past its most before the rest is looked for.
             self.let_go_of_kept();
             if last.elapsed() >= LET_GO_EVERY {
-                self.let_go();
+                self.let_go_of_readers();
                 last = std::time::Instant::now();
             }
         }
@@ -19601,10 +19601,10 @@ public query Store(",
             w.seen = long_ago;
         }
         // Its page may still send the last again (ADR-0460), and then not.
-        s.let_go();
+        s.let_go_of_readers();
         assert_eq!(s.order.follow(session, "press-1"), order::Turn::Run);
         s.visits.lock().unwrap().age(visits::KEPT_FOR);
-        s.let_go();
+        s.let_go_of_readers();
         assert_eq!(s.order.follow(session, "press-1"), order::Turn::Early);
     }
 

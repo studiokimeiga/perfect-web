@@ -34,10 +34,10 @@ fn a_session_with_no_page_is_let_go_of() {
     let s = rendering_server();
     let sent = adds(&s, "left", "press-1");
     assert!(sent.contains("\"committed\":true"), "{sent}");
-    s.let_go();
+    s.let_go_of_readers();
     assert_eq!(kept(&s, "left"), (1, 1, 1), "it may be sent again");
     s.visits.lock().expect("visits").age(KEPT_FOR);
-    s.let_go();
+    s.let_go_of_readers();
     assert_eq!(kept(&s, "left"), (0, 0, 0));
     assert_eq!(
         (s.commands.commands_held(), s.visits.lock().unwrap().len()),
@@ -56,7 +56,7 @@ fn a_reader_with_a_page_is_not_let_go_of() {
     let _ = s.serve_document("reader");
     adds(&s, "reader", "press-1");
     s.visits.lock().expect("visits").age(KEPT_FOR * 2);
-    s.let_go();
+    s.let_go_of_readers();
     assert_eq!(kept(&s, "reader"), (1, 1, 1));
 }
 
@@ -67,11 +67,11 @@ fn a_command_under_way_keeps_its_session() {
     adds(&s, "slow", "press-1");
     let under_way = s.visiting("slow");
     s.visits.lock().expect("visits").age(KEPT_FOR);
-    s.let_go();
+    s.let_go_of_readers();
     assert_eq!(kept(&s, "slow"), (1, 1, 1));
     drop(under_way);
     s.visits.lock().expect("visits").age(KEPT_FOR);
-    s.let_go();
+    s.let_go_of_readers();
     assert_eq!(kept(&s, "slow"), (0, 0, 0));
 }
 
@@ -343,7 +343,7 @@ fn a_page_whose_answers_went_is_told_of_a_change() {
         bytes: 1 << 20,
     };
     s.queries = pw_resource::Resources::bounded(s.query_clock.0.clone(), few, |answer| {
-        materializations::weight(answer)
+        crate::materializations::weight(answer)
     });
     let (_, document) = s.serve_document("reader");
     for i in 0..50 {
@@ -384,10 +384,10 @@ fn a_private_answer_is_kept_while_its_session_is_here() {
         all.each_ref()
             .map(|key| (s.queries.is_kept(key), held.contains_key(key)))
     };
-    s.let_go();
+    s.let_go_of_readers();
     assert_eq!(kept(), [(true, true); 4]);
     s.query_clock.0.advance(UNCLAIMED_FOR_MS);
-    s.let_go();
+    s.let_go_of_readers();
     let (stays, goes) = ((true, true), (false, false));
     assert_eq!(kept(), [stays, stays, goes, stays]);
 }
@@ -405,7 +405,7 @@ fn as_many_materializations_are_kept_as_may_be() {
         entries: 8,
         bytes: 1 << 20,
     };
-    s.kept = Mutex::new(materializations::Kept::new(few));
+    s.kept = Mutex::new(crate::materializations::Kept::new(few));
     let (_, document) = s.serve_store_document("reader", STORE_ID).expect("served");
     let line = |id: &str| s.materialized(LINE, &[Val::String(id.to_string())]);
     let is_made = |id: &str| {
@@ -473,15 +473,15 @@ fn an_unknown_outcome_is_kept_until_its_record_is_read() {
     let s = rendering_server();
     unknown(&s, "lost", "one");
     unknown(&s, "lost", "other");
-    s.let_go();
-    s.let_go();
+    s.let_go_of_readers();
+    s.let_go_of_readers();
     assert!(is_unknown(&s, "one") && is_unknown(&s, "other"));
     recorded(&s, "one");
     let under_way = s.visiting("lost");
-    s.let_go();
+    s.let_go_of_readers();
     assert!(is_unknown(&s, "one"), "its session sends one");
     drop(under_way);
-    s.let_go();
+    s.let_go_of_readers();
     assert!(!is_unknown(&s, "one"));
     // The other has no record: nothing says that it did not commit.
     assert!(is_unknown(&s, "other"));
@@ -501,7 +501,7 @@ fn a_command_whose_outcome_is_settled_is_not_run_again() {
     let sent = adds(&s, "lost", "press-1");
     assert!(!sent.contains("\"committed\":true"), "{sent}");
     assert_eq!(s.unsettled.lock().expect("unsettled").len(), 1);
-    s.let_go();
+    s.let_go_of_readers();
     assert_eq!(s.unsettled.lock().expect("unsettled").len(), 0);
     assert_eq!((s.commands.commands_held(), kept(&s, "lost").0), (0, 0));
     let again = adds(&s, "lost", "press-1");
