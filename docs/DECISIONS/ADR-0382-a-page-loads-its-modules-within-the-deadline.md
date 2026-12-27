@@ -120,3 +120,17 @@ one test knob, so a test's short send deadline bounded cold module loads.
   and its value is computed at the next change.
 - **The rest of a change that met a failed computed values load**: parts the
   same flush would have rendered after it are rendered at the next change.
+
+## 2026-12-27: a browser keeps fewer failed loads
+
+On Playwright 1.66.1 a module that never came is asked for again under its own
+address, in all three engines; on 1.58.0 it was in none (A-016 has what was
+measured). Decision 2 stands, for a module that came and could not be read, one
+still on its way, and the browsers readers have from before.
+
+The control "a failed computed values load is asked for again under the same
+specifier" failed its module by dropping the request, so it survived in CI
+(run 52071255859). `e2e/computed-modules.spec.mjs` now also fails that module by
+answering what cannot be parsed, which each engine keeps, and that case catches
+the control. The speculation module's own control was still caught, by a load
+that never answers.

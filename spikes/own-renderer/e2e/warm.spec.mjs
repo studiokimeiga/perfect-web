@@ -164,7 +164,7 @@ test("nothing is warmed where every handler is refused", async ({ page }) => {
 });
 
 test("a warm load that fails leaves the first press to fetch it again", async ({ page }) => {
-  // The browser keeps a failed module preload under its URL. The press
+  // A browser may keep a failed module preload under its URL (A-016). The press
   // after it must not fail with it: it asks under its next specifier, as a
   // press does after its own failed load (ADR-0382). Every warm load fails
   // here (none is asked for under a retry's specifier); every press's own

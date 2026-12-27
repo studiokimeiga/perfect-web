@@ -130,8 +130,8 @@ test("a bundle that does not load leaves the press to fetch its own module", asy
   await expect(page.locator("#cart-count")).toHaveText("0");
   expect(asked.filter((p) => p === BUNDLE)).toHaveLength(1);
   expect(await page.evaluate(() => window.__pw.handlerErrors ?? 0)).toBe(0);
-  // Told once: the browser keeps a failed module under its address, so
-  // asking again would only fail again.
+  // Told once: a browser may keep a failed module under its address, and
+  // asking again would then only fail again (A-016).
   expect(await page.evaluate(() => window.__pw.log.filter((l) => l.startsWith("the page's module was not loaded")).length)).toBe(1);
   // And the developer is told it once, as of an error nothing caught
   // (ADR-0431): the presses that worked told nothing.

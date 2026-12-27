@@ -295,11 +295,11 @@ test("a handler that fails to load is visible and recoverable", async ({ page })
 
   // Recoverable: the failed load was forgotten, so pressing again retries.
   //
-  // The retry asks for a different specifier — `?attempt=1` — because the
-  // browser's module map caches FAILURES, and re-importing the same specifier
-  // returns the same rejected promise forever. Hence the `*` on the route
-  // glob: without it the retry is invisible to this instrument and the test
-  // reports "no refetch" for a page that refetched.
+  // The retry asks for a different specifier — `?attempt=1` — because a
+  // browser's module map may keep a FAILURE, and re-importing the same
+  // specifier then returns the same rejected promise forever (A-016). Hence
+  // the `*` on the route glob: without it the retry is invisible to this
+  // instrument and the test reports "no refetch" for a page that refetched.
   await button.click();
   await expect(page.locator("#cart-count")).toHaveText("1");
   expect(failures, "the second press really did refetch").toBe(2);
