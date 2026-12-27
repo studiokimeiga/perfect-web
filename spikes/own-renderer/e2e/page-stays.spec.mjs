@@ -726,15 +726,17 @@ test("one that can only be loaded again is, once the load it may be left for has
   const seen = await documentsAfter(page, front);
   await followOut(page);
   // From here its document is another reader's.
-  let asked = 0;
+  let answered = 0;
   await page.route("**/stores/47", async (route) => {
     if (route.request().isNavigationRequest()) return route.fallback();
-    asked++;
     const response = await route.fetch();
     await route.fulfill({ response, body: (await response.text()).replace(/"mark":"[^"]*"/, '"mark":"another"') });
+    answered++;
   });
   await refused(page);
-  await expect.poll(() => asked).toBe(1);
+  // Answered, and not only asked for: before that it has nothing to go by, and
+  // would be seen to wait whether it does or not.
+  await expect.poll(() => answered).toBe(1);
   await later(page, 50_000);
   expect(seen).toEqual([]);
   await later(page, 15_000);
