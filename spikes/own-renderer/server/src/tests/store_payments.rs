@@ -323,6 +323,38 @@ fn another_payment_given_up_for_an_order_leaves_it_awaiting() {
     });
 }
 
+/// **A payment that is paid and that the order does not await places nothing**, though it
+/// was begun for that order's reference, and of another total (ADR-0457): the host's log
+/// names it, as this store keeps nothing of it. The control: the one that it awaits places
+/// it.
+#[test]
+fn another_payment_paid_for_an_order_leaves_it_awaiting_and_is_logged() {
+    paying(|s, _| {
+        let page = placed_awaiting(s);
+        let runs = || s.runs().all_runs().expect("the runs").len();
+        assert_eq!(runs(), 1);
+        let owner = s.owner("a");
+        let stray = payments::Settled {
+            intent: "pi_dev_paid_stray".into(),
+            order: awaited_reference(s, &owner),
+            owner,
+            amount: 1,
+            status: "succeeded".into(),
+        };
+        s.settle_payment(&stray).expect("answered");
+        assert_eq!(
+            status_of(s, "a"),
+            Some(("awaiting-payment".to_string(), Some(page.clone())))
+        );
+        assert_eq!(runs(), 1, "it is still swept");
+        let said = "the payment pi_dev_paid_stray is paid, and the program refused it";
+        assert!(production::logged().iter().any(|line| line == said));
+        let paid = pay(&page, "4242424242424242");
+        assert!(paid.contains("Paid."), "{paid}");
+        assert_eq!(status_of(s, "a"), Some(("placed".to_string(), None)));
+    });
+}
+
 /// The reference of the order that `owner` is paying.
 fn awaited_reference(s: &Server, owner: &str) -> String {
     let answered = s.layer_read("a", "store:data/user-orders#awaited", owner);

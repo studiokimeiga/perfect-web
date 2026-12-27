@@ -8,9 +8,11 @@ import Dishes
 import Dishes.{ Dish }
 import OpenPeriods
 import UserCarts.{ join }
-import UserOrders.{ move_along }
+import UserOrders.{ MoveError, move_along }
 import PlacedOrders.{ Stands }
-import domain.{ StoreId, MenuItemId, InteractionId, OrderStatus, OrderError, same_store, cents }
+import StrayPayments
+import StrayPayments.{ StrayPayment }
+import domain.{ StoreId, MenuItemId, InteractionId, OrderStatus, same_store, cents }
 import capability.{ User, UserId }
 import context.{ current_user, previous_user, user_named }
 import Events.{ InventoryChanged, MenuChanged, StoreChanged, UserCartChanged, UserOrderChanged }
@@ -20,6 +22,9 @@ type DeskError =
     | NoSuchStore
     | AlreadyListed
     | NotAMinute
+    | NotAPrice
+    // Which there are.
+    | NoSuchPayment(List<StrayPayment>)
 
 // **Where a kitchen and a courier have an order.** That it awaits its payment or its
 // time, or was taken back, is said by what does that, with the rest that goes with it.
@@ -64,13 +69,17 @@ command rename_dish(store: StoreId, item: MenuItemId, name: String) -> Result<St
     }
 }
 
-// **A dish listed after another**, in its category; the ones below move down one.
+// **A dish listed after another**, in its category, at a price in cents that is not below
+// nothing; the ones below move down one.
 command list_dish(store: StoreId, item: MenuItemId, name: String, price: Int, after: MenuItemId) -> Result<Int, DeskError>
     invoked_by    Operator
     idempotent_by InteractionId
     transaction   serializable
     emits         MenuChanged(store)
 {
+    if price < 0 {
+        return Err(DeskError.NotAPrice)
+    }
     if List.length(Dishes.get_many([item])) > 0 {
         return Err(DeskError.AlreadyListed)
     }
@@ -125,18 +134,35 @@ command keep_hours(store: StoreId, opens: Int, closes: Int) -> Result<Int, DeskE
     }
 }
 
-// **A reader's order moved along**, as the kitchen and the courier have it.
-command move_order(reader: UserId, to: Along) -> Result<OrderStatus, OrderError>
+// **A reader's order moved along**, as the kitchen and the courier have it: the one that
+// `order` names, whether or not they have placed another since, and never back.
+command move_order(reader: UserId, order: String, to: Along) -> Result<OrderStatus, MoveError>
     invoked_by    Operator
     idempotent_by InteractionId
     transaction   serializable
     emits         UserOrderChanged(user_named(reader))
 {
-    move_along(user_named(reader), match to {
+    move_along(user_named(reader), order, match to {
         Preparing => Stands.Preparing,
         OnTheWay => Stands.OnTheWay,
         Delivered => Stands.Delivered,
     })
+}
+
+// **A payment that no order awaited, given back** at the provider, which this does not do:
+// it is listed no more. Asked of one that there is not, it says which there are.
+command payment_returned(payment: String) -> Result<String, DeskError>
+    invoked_by    Operator
+    idempotent_by InteractionId
+    transaction   serializable
+{
+    match StrayPayments.get(payment) {
+        None => Err(DeskError.NoSuchPayment(StrayPayments.all())),
+        Some(_) => {
+            StrayPayments.delete(payment)
+            Ok(payment)
+        },
+    }
 }
 
 // **A guest who signs in keeps their cart**: each line joins their account's.

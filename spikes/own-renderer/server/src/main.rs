@@ -2754,6 +2754,14 @@ impl Server {
                 _ => break answered,
             }
         };
+        // Someone has paid, and the program did nothing with it: whoever runs the
+        // deployment is told which payment, to give it back (ADR-0457).
+        if settled.status == "succeeded" && !answered.committed && answered.why.is_none() {
+            production::say(&format!(
+                "the payment {} is paid, and the program refused it",
+                settled.intent
+            ));
+        }
         match (answered.committed, answered.why) {
             (true, _) => Ok(format!("{} is {}: settled", settled.intent, settled.status)),
             (false, Some(why)) => Err(why),

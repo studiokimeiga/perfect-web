@@ -526,23 +526,38 @@ command place_order(shown: Money<USD>)
     }
 }
 
+// **Why a payment settled nothing**: it is paid, no order awaits it, and the
+// store keeps no word of it; or its reader has no order.
+type SettleError =
+    | NotAwaited
+    | NoOrder
+
 // **A payment settled, as the provider says it** (NEXT 6c): invoked by the
 // platform once it has its provider's word, on behalf of the reader who
 // began the payment, never pressed. Placed where it succeeded, its cart's
 // other pages told, or scheduled where it is for a time (track
-// `scheduled-orders`); awaiting still where it has not yet.
+// `scheduled-orders`); awaiting still where it has not yet. One that is paid
+// and that no order awaits settles none, and is kept for the store's people to
+// give back, or refused for the host to say so (ADR-0457).
 command settle_payment(settled: Settled)
-    -> Result<OrderStatus, OrderError>
+    -> Result<Option<OrderStatus>, SettleError>
     invoked_by    Payments
     idempotent_by InteractionId
     transaction   serializable
     invalidates   Cart(current_user()), Order(current_user()), Checkout(current_user()), OrderTotal(current_user())
     emits         UserCartChanged(current_user()), UserOrderChanged(current_user())
 {
+    let awaited = is_awaited(UserOrders.awaited(current_user()), settled)
+    if !awaited & is_paid(settled.status) {
+        if !UserOrders.paid_unawaited(current_user(), settled.order, settled.payment) {
+            return Err(SettleError.NotAwaited)
+        }
+        return Ok(None)
+    }
     // Paid, or given up: no order is left to take back (the
     // scheduled-commands track). One waiting still, for a card or the bank,
     // keeps its sweep.
-    let status = status_for(UserOrders.awaited(current_user()), settled)
+    let status = if awaited { settled.status } else { PaymentStatus.Processing }
     if settled_for_good(status) {
         unschedule expire_order(settled.order)
     }
@@ -551,24 +566,27 @@ command settle_payment(settled: Settled)
     match UserOrders.settle(current_user(), settled.order, status) {
         Ok(OrderStatus.Scheduled(s)) => {
             schedule send_to_store(settled.order) at s.sends
-            Ok(OrderStatus.Scheduled(s))
+            Ok(Some(OrderStatus.Scheduled(s)))
         },
-        other => other,
+        Ok(stands) => Ok(Some(stands)),
+        Err(_) => Err(SettleError.NoOrder),
     }
 }
 
-// **What a settled payment says of the order that is awaited**: one given up says nothing
-// where the order awaits another. The provider can hold one that this host was never told
-// of, begun for a press whose answer was lost, and it took back the order that its reader
-// was paying by the other (ADR-0457). One that is paid places it, whichever it is.
-fn status_for(awaited: Option<AwaitedPayment>, settled: Settled) -> PaymentStatus !{} {
+// **Whether a settled payment is the one that the order awaits.** The provider can
+// hold another, begun for the same order: for a press whose answer was lost, or for
+// one that kept nothing, whose order's reference the next is given. Given up, it took
+// back the order that its reader was paying by the other; paid, it placed an order of
+// any total (ADR-0457). So it is held to its own name, whatever became of it.
+fn is_awaited(awaited: Option<AwaitedPayment>, settled: Settled) -> Bool !{} {
     match awaited {
-        Some(a) => match settled.status {
-            PaymentStatus.Canceled => if a.payment != settled.payment { PaymentStatus.Processing } else { settled.status },
-            _ => settled.status,
-        },
-        None => settled.status,
+        Some(a) => a.order == settled.order & a.payment == settled.payment,
+        None => false,
     }
+}
+
+fn is_paid(status: PaymentStatus) -> Bool !{} {
+    match status { PaymentStatus.Succeeded => true, _ => false }
 }
 
 // **Whether a payment's status is its last**: paid, or given up.

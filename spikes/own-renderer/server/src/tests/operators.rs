@@ -172,7 +172,12 @@ impl Asked {
         serde_json::from_str(&said).asserted("one line of JSON")
     }
 
-    fn ask(&self, command: &str, arguments: serde_json::Value, name: &str) -> serde_json::Value {
+    pub(super) fn ask(
+        &self,
+        command: &str,
+        arguments: serde_json::Value,
+        name: &str,
+    ) -> serde_json::Value {
         let asked = serde_json::json!({ "command": command, "arguments": arguments, "name": name });
         self.line(&format!("{asked}\n"))
     }

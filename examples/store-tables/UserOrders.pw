@@ -10,6 +10,7 @@ import OrderItems
 import OrderItems.{ OrderItem }
 import OrderParts
 import OrderParts.{ OrderPart }
+import StrayPayments
 import PromoUses
 import PromoUses.{ PromoUse }
 import Choices
@@ -29,6 +30,11 @@ import clock.{ Weekday }
 // **The reader's latest order**: the one every page and command of theirs is about.
 fn latest(reader: User<UserId>) -> Option<PlacedOrder> !{ database.read<PlacedOrders> } {
     List.get(PlacedOrders.last_by_owner(reader, 1), 0)
+}
+
+// **One of the reader's orders by its reference**, the latest or one before it.
+fn named(reader: User<UserId>, reference: String) -> Option<PlacedOrder> !{ database.read<PlacedOrders> } {
+    List.get(PlacedOrders.by_owner_reference(reader, reference), 0)
 }
 
 fn status_of(order: PlacedOrder) -> OrderStatus !{} {
@@ -202,11 +208,11 @@ fn settle(reader: User<UserId>, order: String, status: PaymentStatus) -> Result<
             match status {
                 PaymentStatus.Succeeded => {
                     let stands = match o.at { Some(_) => Stands.Scheduled, None => Stands.Placed }
-                    moved(reader, standing(o, stands, "", ""))
+                    moved(reader, standing(o, stands, o.payment, ""))
                 },
                 PaymentStatus.Canceled => {
                     given_back(reader, o)
-                    moved(reader, standing(o, Stands.Canceled, "", ""))
+                    moved(reader, standing(o, Stands.Canceled, o.payment, ""))
                 },
                 _ => Ok(status_of(o)),
             }
@@ -230,28 +236,66 @@ fn awaited(reader: User<UserId>) -> Option<AwaitedPayment> !{ database.read<Plac
     }
 }
 
+// **A payment that is paid and that no order awaits, kept** until the store's people have
+// given it back. The one that paid for its order, told again, is not one. Whether it is
+// known of, which here it always is.
+fn paid_unawaited(reader: User<UserId>, order: String, payment: String) -> Bool !{ database.read<PlacedOrders>, database.write<StrayPayments> } {
+    let paid_for_it = match named(reader, order) {
+        Some(o) => match o.stands { Canceled => false, _ => o.payment == payment },
+        None => false,
+    }
+    if paid_for_it { () } else { StrayPayments.put(StrayPayments.StrayPayment { payment: payment, order: order }) }
+    true
+}
+
 // **A scheduled order sent to its stores**: placed, where it is the one named and is
 // scheduled still.
 fn send(reader: User<UserId>, order: String) -> Result<OrderStatus, OrderError> !{ database.read<PlacedOrders>, database.write<PlacedOrders> } {
     match latest(reader) {
         None => Err(OrderError.NothingToOrder),
         Some(o) => match o.stands {
-            Scheduled => if o.reference == order { moved(reader, standing(o, Stands.Placed, "", "")) } else { Ok(status_of(o)) },
+            Scheduled => if o.reference == order { moved(reader, standing(o, Stands.Placed, o.payment, "")) } else { Ok(status_of(o)) },
             _ => Ok(status_of(o)),
         },
     }
 }
 
-// **The store moves an order along** (`store.desk`): one that is placed. What awaits its
-// payment, or its time, or was taken back, is not a kitchen's to move.
-fn move_along(reader: User<UserId>, to: Stands) -> Result<OrderStatus, OrderError> !{ database.read<PlacedOrders>, database.write<PlacedOrders> } {
-    match latest(reader) {
-        None => Err(OrderError.NothingToOrder),
+// **Why the store's people did not move an order.** `NoSuchOrder` says the references of
+// the reader's newest orders, the latest first.
+type MoveError =
+    | NoSuchOrder(List<String>)
+    | AwaitsItsPayment
+    | AwaitsItsTime
+    | TakenBack
+    | NotForward
+
+// **The store moves an order along** (`store.desk`): the one named, whichever of the
+// reader's it is, and forward alone. What awaits its payment, or its time, or was taken
+// back, is not a kitchen's to move.
+fn move_along(reader: User<UserId>, order: String, to: Stands) -> Result<OrderStatus, MoveError> !{ database.read<PlacedOrders>, database.write<PlacedOrders> } {
+    match named(reader, order) {
+        None => Err(MoveError.NoSuchOrder(List.map(PlacedOrders.last_by_owner(reader, 10), o => o.reference))),
         Some(o) => match o.stands {
-            Awaiting => Err(OrderError.AwaitingPayment),
-            Scheduled => Err(OrderError.Scheduled),
-            Canceled => Err(OrderError.NothingToOrder),
-            _ => moved(reader, standing(o, to, "", "")),
+            Awaiting => Err(MoveError.AwaitsItsPayment),
+            Scheduled => Err(MoveError.AwaitsItsTime),
+            Canceled => Err(MoveError.TakenBack),
+            _ => if how_far(to) > how_far(o.stands) {
+                let now = standing(o, to, o.payment, "")
+                PlacedOrders.put(reader, now)
+                Ok(status_of(now))
+            } else {
+                Err(MoveError.NotForward)
+            },
         },
+    }
+}
+
+// How far along an order is that its store has.
+fn how_far(stands: Stands) -> Int !{} {
+    match stands {
+        Preparing => 1,
+        OnTheWay => 2,
+        Delivered => 3,
+        _ => 0,
     }
 }
