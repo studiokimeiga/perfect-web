@@ -170,8 +170,12 @@ MUTANTS = [
     ("where a provider is spoken to is known for ever", "provider", OIDC,
      "|(at, keep)| at.elapsed() < keep)", "|(at, keep)| at.elapsed() < keep * 1000)"),
     ("a page waits for a provider that hangs", "provider", OIDC,
+     '        let known = self.known.read().expect("what is known");\n'
      "        known.authorization.clone()\n",
-     "        drop(self.endpoints.lock());\n        known.authorization.clone()\n"),
+     # Before what is known is held: a description that is read writes that.
+     "        drop(self.endpoints.lock());\n"
+     '        let known = self.known.read().expect("what is known");\n'
+     "        known.authorization.clone()\n"),
     ("an address is any text", "provider", OIDC,
      "        if !named.into_iter().all(is_an_address) {\n",
      "        if !named.into_iter().all(is_an_address) && false {\n"),
