@@ -459,9 +459,25 @@ fn a_deployment_takes_as_many_connections_as_it_says() {
         "a press has the place that is left"
     );
 
-    // The last place taken by one that has not said all it asks.
-    let last = deployed.asked(HALF);
-    std::thread::sleep(Duration::from_millis(300));
+    // The last place taken by one that has not said all it asks. The press before it
+    // may still hold the place for a moment after its answer has ended, and then this
+    // one is turned away at once: it is asked again until it is left waiting.
+    let mut last = None;
+    assert!(
+        comes_to(|| {
+            let mut half = deployed.asked(HALF);
+            let _ = half.set_read_timeout(Some(Duration::from_millis(500)));
+            let waits = half.read(&mut [0]).is_err_and(|e| {
+                use std::io::ErrorKind::{TimedOut, WouldBlock};
+                matches!(e.kind(), WouldBlock | TimedOut)
+            });
+            if waits {
+                last = Some(half);
+            }
+            waits
+        }),
+        "one that is half said has the last place"
+    );
     let answer = rest(&mut deployed.asked(PAGE));
     assert!(
         answer.starts_with("HTTP/1.1 503") && answer.contains("retry-after: 1\r\n"),
