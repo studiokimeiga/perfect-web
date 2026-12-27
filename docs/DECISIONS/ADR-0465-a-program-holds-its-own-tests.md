@@ -338,6 +338,8 @@ beside the tests, which is why the runner takes a directory and not a file.
 `just e14-author-tests` runs all of it and records it in
 `docs/evidence/E14/author-tests.txt`.
 
-Recorded on 2026-12-27: every test passes, and 41 of 41 mutants are killed. The
-whole suites of the parser, the compiler and `pw`, and of the rest of the
-workspace but the development server, passed on the same commit.
+Recorded on 2026-12-27: every test passes, and 61 of 61 mutants are killed. On
+the same code the whole suites of the parser, `pw` and `pw-test` passed. The
+whole suites of the compiler and of `pw-conformance` passed just before
+ADR-0464, ADR-0466 and ADR-0467 were merged with this one. After the merge,
+seven of the compiler's test files ran, those that name what this one changed.
