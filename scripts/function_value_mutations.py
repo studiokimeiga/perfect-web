@@ -23,12 +23,8 @@ MUTANTS = [
     (
         "a closure captures nothing",
         LOWER,
-        """                if !names.contains(n)
-                    && let Some(v) = self.locals.get(n)
-                {
-                    captured.insert(n.clone(), *v);
-                }""",
-        """                let _ = n;""",
+        "                captured.insert(n.clone(), *v);\n",
+        "                let _ = v;\n",
     ),
     (
         "a binding's written type is not what its value must be",

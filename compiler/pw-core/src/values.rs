@@ -1820,7 +1820,7 @@ impl<'a> Typer<'a> {
                 fields,
                 ..
             } => {
-                let field = fields.iter().find(|f| f.value == Some(e))?;
+                let field = fields.iter().find(|f| f.value == e)?;
                 self.field_type(record, &field.name)
             }
             Expr::List { items } => match self.expected(parent) {
@@ -3298,6 +3298,35 @@ impl<'a> Typer<'a> {
         )
     }
 
+    /// The type a case written before braces is of, and whether it holds
+    /// anything: `Circle`, `Shape.Circle`, `shapes.Circle` or `Some`.
+    fn case_written(&self, name: &str) -> Option<(String, bool)> {
+        match name {
+            "Some" | "None" => return Some(("Option".to_string(), name == "Some")),
+            "Ok" | "Err" => return Some(("Result".to_string(), true)),
+            _ => {}
+        }
+        let of = |def: DefId, case: &str| {
+            let cases = self.sigs.type_decl(def)?.variants.as_ref()?;
+            let (_, holds) = cases.iter().find(|(n, _)| n == case)?;
+            Some((self.declared_name(def), !holds.is_empty()))
+        };
+        let Some((head, case)) = name.rsplit_once('.') else {
+            let owners = case_owners(self.sigs, self.ws, self.at, name);
+            return owners.first().and_then(|(def, _)| of(*def, name));
+        };
+        match self.ws.resolve_path_in(self.at, Namespace::Type, head) {
+            Resolution::Local(d) | Resolution::Imported { def: d, .. } => of(d, case),
+            _ => self
+                .ws
+                .visible_module(self.at, head)?
+                .defines
+                .iter()
+                .filter(|((ns, _), _)| *ns == Namespace::Type)
+                .find_map(|(_, def)| of(*def, case)),
+        }
+    }
+
     /// `Cart { lines: .., total: .. }`: a record built by field name.
     fn construct(&self, id: ExprId) -> Solved {
         let unknown = Solved {
@@ -3349,19 +3378,9 @@ impl<'a> Typer<'a> {
             // An import that failed says so itself, as for a written type.
             _ if owned_by_a_failed_import(self.ws, self.at, name) => return unknown,
             _ => {
-                if let Some((of, case)) = case_owners(self.sigs, self.ws, self.at, name).first() {
-                    let holds = self
-                        .sigs
-                        .type_decl(*of)
-                        .and_then(|t| t.variants.as_ref()?.get(*case))
-                        .is_some_and(|(_, holds)| !holds.is_empty());
+                if let Some((of, holds)) = self.case_written(name) {
                     let written = if holds { FIELD_CASE_OF } else { FIELD_CASE };
-                    return told(
-                        RelationKind::Fields,
-                        name.clone(),
-                        written.to_string(),
-                        self.declared_name(*of),
-                    );
+                    return told(RelationKind::Fields, name.clone(), written.to_string(), of);
                 }
                 return told(
                     RelationKind::Annotation,
@@ -3400,7 +3419,7 @@ impl<'a> Typer<'a> {
         };
         let mut given: BTreeSet<&str> = BTreeSet::new();
         let mut whole = true;
-        for (i, init) in fields.iter().enumerate() {
+        for init in fields {
             let Some((index, (_, expected))) = declared
                 .iter()
                 .enumerate()
@@ -3418,14 +3437,7 @@ impl<'a> Typer<'a> {
                 relations.push(fields_relation(init.span.clone(), FIELD_ONCE, &init.name));
                 whole = false;
             }
-            let actual = match init.value {
-                Some(v) => self.of(v),
-                // `Point { x, y }` — the shorthand names a binding.
-                None => match self.lexical.shorthand(id, i) {
-                    Some(b) => self.local(b),
-                    None => self.global(&init.name),
-                },
-            };
+            let actual = self.of(init.value);
             let outcome = match expected {
                 TypeResolution::Resolved(t) => {
                     let e = Ty::of(t).instantiate(def);
@@ -3443,10 +3455,7 @@ impl<'a> Typer<'a> {
             relations.push(ValueRelation {
                 declaration: self.decl.name.clone(),
                 kind: RelationKind::Field,
-                span: match init.value {
-                    Some(v) => self.body.expr_span(v),
-                    None => init.span.clone(),
-                },
+                span: self.body.expr_span(init.value),
                 target: format!("{}.{}", self.display_def(def), init.name),
                 index: Some(index),
                 outcome,
@@ -5233,7 +5242,8 @@ fn annotations(
 
 /// Is `name` something this unit imports from a module that does not exist,
 /// or by name from a module that does not declare it? Either import is itself
-/// a diagnostic, and it is the cause.
+/// a diagnostic, and it is the cause. `import store.dogs` is none where only
+/// `store.dogs.Dgo` is declared by nothing: that path is where it is told.
 fn owned_by_a_failed_import(ws: &Workspace, at: UnitId, name: &str) -> bool {
     let Some(m) = ws.module_of(at) else {
         return false;
@@ -5250,9 +5260,12 @@ fn owned_by_a_failed_import(ws: &Workspace, at: UnitId, name: &str) -> bool {
         names_it
             && match ws.modules.iter().find(|t| t.name == imp.module) {
                 None => true,
-                Some(t) => !t
-                    .defines
-                    .contains_key(&(Namespace::Type, member.to_string())),
+                Some(t) => {
+                    module.is_none()
+                        && !t
+                            .defines
+                            .contains_key(&(Namespace::Type, member.to_string()))
+                }
             }
     })
 }

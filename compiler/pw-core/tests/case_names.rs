@@ -143,6 +143,17 @@ fn a_type_named_in_lowercase_is_refused_where_it_is_declared() {
             "{program}"
         );
     }
+    // And what it says to write has one, an underscore before it or not.
+    for name in ["dog", "_dog"] {
+        let src = format!("module m\n\ntype {name} = Dog {{ age: Int }}\n");
+        let help: Vec<String> = check_sources(&[("m.pw".to_string(), src)])
+            .into_iter()
+            .flat_map(|(_, ds)| ds)
+            .flat_map(|d| d.repairs)
+            .map(|r| r.description)
+            .collect();
+        assert_eq!(help, ["name it `Dog`"]);
+    }
     // Control: named with a capital, each is clean.
     assert_eq!(
         reported("module m\n\ntype Dog = Dog { age: Int }\n\nopaque type T2 = String\n"),

@@ -1434,9 +1434,14 @@ impl<'a> P<'a> {
                         span: name,
                     });
                 }
+                let brace = self.cur_span();
                 self.b.start_at(cp, K::RecordExpr);
                 self.headed(false, Self::record_fields);
                 self.finish();
+                // `Dog { age } => age`: a lambda's parameter is a name.
+                if self.at(Kind::FatArrow) {
+                    self.no_braces_in_a_pattern(brace);
+                }
                 continue;
             }
             // A call's arguments open on the callee's line. A `(` at the start
@@ -1492,24 +1497,36 @@ impl<'a> P<'a> {
     /// ADR-0195's ruling 1.) A type's name begins with a capital, and nothing
     /// else before a `{` is a record's: `f(x) { }` is a call and a block.
     ///
+    /// A page's `{#match m}`, `{:Calm}` and `{/match}` are its own. So is what
+    /// a later line opens, `{mood}` or a block, unless it can only be a
+    /// record's.
+    ///
     /// In a head the `{` is the body's, `if mood == Calm { .. }`. A record
-    /// written there all the same reads as one and has the body's `{` after
-    /// it.
+    /// written there all the same is told, where it can only be one or has
+    /// the body's `{` after it.
     fn at_record_of(&self, path: &Span) -> bool {
         let name = &self.src[path.clone()];
         let name = name.rsplit('.').next().unwrap_or(name).trim_start();
-        self.at(Kind::LBrace)
-            && pattern_kind(name) == PatternKind::Case
-            && (!self.in_head || self.record_then_a_body())
+        if !self.at(Kind::LBrace)
+            || pattern_kind(name) != PatternKind::Case
+            || self.nth_is(1, Kind::Hash)
+            || self.nth_is(1, Kind::Colon)
+            || self.nth_is(1, Kind::Slash)
+        {
+            return false;
+        }
+        let field = self.nth_is(1, Kind::Ident)
+            && (self.nth_is(2, Kind::Colon) || self.nth_is(2, Kind::Comma));
+        if self.in_head {
+            field || self.record_then_a_body()
+        } else {
+            field || !self.newline_ahead()
+        }
     }
 
-    /// The `{` here holds what a record's does, and another opens on the line
-    /// it is closed on.
+    /// `{ }` or `{ age }`, and another `{` on the line it is closed on.
     fn record_then_a_body(&self) -> bool {
-        let field = self.nth_is(1, Kind::Ident)
-            && (self.nth_is(2, Kind::Colon)
-                || self.nth_is(2, Kind::Comma)
-                || self.nth_is(2, Kind::RBrace));
+        let field = self.nth_is(1, Kind::Ident) && self.nth_is(2, Kind::RBrace);
         if !field && !self.nth_is(1, Kind::RBrace) {
             return false;
         }
@@ -1556,18 +1573,19 @@ impl<'a> P<'a> {
                     || self.nth_is(1, Kind::Comma)
                     || self.nth_is(1, Kind::RBrace));
             if self.errors.len() > errors || self.at(Kind::RBrace) || self.at_eof() {
-            } else if another {
-                self.error_help(
-                    "PW0001",
-                    "a record's fields are separated by `,`",
-                    format!("write `,` before `{}`", self.cur_text()),
-                );
-            } else if !valued {
+            } else if another || self.at(Kind::Semi) {
+                let repair = match another {
+                    true => format!("write `,` before `{}`", self.cur_text()),
+                    false => "write `,` for `;`".to_string(),
+                };
+                self.error_help("PW0001", "a record's fields are separated by `,`", repair);
+            } else {
                 let found = self.found();
-                self.error(
-                    "PW0001",
-                    format!("expected `:` after the name of a record's field, found {found}"),
-                );
+                let expected = match valued {
+                    true => "`,` or `}` after a record's field",
+                    false => "`:` after the name of a record's field",
+                };
+                self.error("PW0001", format!("expected {expected}, found {found}"));
             }
             break;
         }
@@ -1577,6 +1595,21 @@ impl<'a> P<'a> {
         } else if !self.eat(Kind::RBrace) {
             self.error("PW0012", "unclosed record literal, expected `}`");
         }
+    }
+
+    /// `Dog { age }` where a pattern, a `let`'s name or a lambda's parameter
+    /// is. Whether `Dog` is a record or a case, this does not know.
+    fn no_braces_in_a_pattern(&mut self, brace: Span) {
+        self.errors.push(SyntaxError {
+            code: "PW0001",
+            message: "no pattern is written with braces".to_string(),
+            help: Some(
+                "write what a case holds in parentheses, `Circle(r)`; give a record a name, and \
+                 read its fields, `d.age`"
+                    .to_string(),
+            ),
+            span: brace,
+        });
     }
 
     /// Reads past what is left inside braces, and the `}` that closes them.
@@ -2412,6 +2445,11 @@ impl<'a> P<'a> {
             self.finish();
         } else {
             self.name("a binding name");
+            if self.at(Kind::LBrace) && !self.newline_ahead() {
+                self.no_braces_in_a_pattern(self.cur_span());
+                self.bump();
+                self.to_its_brace();
+            }
         }
         if self.eat(Kind::Colon) {
             self.type_ref();
@@ -2613,11 +2651,7 @@ impl<'a> P<'a> {
                 } else if is_ctor && self.at(Kind::LBrace) {
                     // `Dog { age }`, as Rust and JavaScript take one apart:
                     // told once, and read past.
-                    self.error_help(
-                        "PW0001",
-                        "a record is taken apart by no pattern",
-                        "name it, `d => ..`, and read its fields, `d.age`",
-                    );
+                    self.no_braces_in_a_pattern(self.cur_span());
                     self.bump();
                     self.to_its_brace();
                 }

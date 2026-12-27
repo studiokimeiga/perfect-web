@@ -625,9 +625,9 @@ fn check_invariant(decl: &Decl, out: &mut Vec<Finding>) {
 const CAPITALS: &str = "a type and a sum type's case are named with a capital letter, so a \
                         record is told from a block and a pattern's case from a binding";
 
-/// A name with its first letter a capital.
+/// A name with its first letter a capital, and first: `_dog` is `Dog`.
 fn with_a_capital(name: &str) -> String {
-    let mut capital = name.to_string();
+    let mut capital = name.trim_start_matches('_').to_string();
     if let Some(first) = capital.get_mut(0..1) {
         first.make_ascii_uppercase();
     }

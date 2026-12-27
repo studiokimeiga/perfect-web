@@ -848,7 +848,7 @@ impl Body {
                 out.extend(arms.iter().map(|a| a.body));
             }
             Expr::For { iterable, body, .. } => out.extend([*iterable, *body]),
-            Expr::Record { fields, .. } => out.extend(fields.iter().filter_map(|f| f.value)),
+            Expr::Record { fields, .. } => out.extend(fields.iter().map(|f| f.value)),
             Expr::List { items } => out.extend_from_slice(items),
             Expr::Let { init, .. } => out.extend(init.iter().copied()),
             Expr::Keyword { args, block, .. } => {
@@ -969,8 +969,10 @@ pub struct MatchArm {
 #[derive(Debug, Clone)]
 pub struct FieldInit {
     pub name: String,
-    /// `Point { x, y }` shorthand has no value expression.
-    pub value: Option<ExprId>,
+    /// `Point { x, y }`: a field given alone is the value of its name, and
+    /// is that name here, so nothing that reads a record's values has a case
+    /// of its own for it.
+    pub value: ExprId,
     pub span: Span,
 }
 

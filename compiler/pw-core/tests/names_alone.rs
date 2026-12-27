@@ -42,6 +42,10 @@ type Mood =
     | Calm
     | Loud
 
+type Shape =
+    | Circle(Int)
+    | Empty
+
 opaque type Tag = String
 
 event Barked {}
@@ -128,14 +132,56 @@ fn a_type_is_no_value() {
         "let m = Tag",
         "Tag",
         "a type",
-        "name a value that is a `Tag`",
+        "build one, `Tag(..)`, or name a value that is one",
     );
     no_value(
         "let m = Tag.nope",
         "Tag",
         "a type",
-        "name a value that is a `Tag`",
+        "build one, `Tag(..)`, or name a value that is one",
     );
+}
+
+/// A case that holds something is written with it, and the language's own
+/// types are types: `Int` was said to be bound by nothing.
+#[test]
+fn what_is_said_to_write_is_right() {
+    no_value(
+        "let s = Shape",
+        "Shape",
+        "a type",
+        "write one of its cases, `Circle(..)` or `Empty`",
+    );
+    for own in ["Int", "String", "Bool", "Option"] {
+        no_value(
+            &format!("g({own})"),
+            own,
+            "a type",
+            &format!("name a value that is a `{own}`"),
+        );
+    }
+}
+
+/// In a page it is told once, by the rule of what a page shows (PW0629).
+#[test]
+fn a_page_that_shows_a_type_is_told_once() {
+    for page in [
+        "view V() {\n    <p>{Dog}</p>\n}\n",
+        "view V() {\n    <p class={Dog}>x</p>\n}\n",
+        "view V() {\n    {#if Dog}<p>x</p>{/if}\n}\n",
+        "view V() {\n    <p>{Card}</p>\n}\n",
+        "page P() {\n    signal d: Dog = Dog\n    <p>x</p>\n}\n",
+    ] {
+        let mut all = std_files();
+        all.push(("store.pw".to_string(), STORE.to_string()));
+        all.push(("t.pw".to_string(), format!("{DECLARED}{page}")));
+        let codes: Vec<String> = check_sources(&all)
+            .into_iter()
+            .flat_map(|(_, ds)| ds)
+            .map(|d| d.code.to_string())
+            .collect();
+        assert_eq!(codes, ["PW0629"], "{page}");
+    }
 }
 
 /// By its module's name, and imported by its own.

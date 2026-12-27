@@ -160,6 +160,72 @@ fn a_records_type_is_one_that_is_declared() {
     );
 }
 
+/// Through the path of a module that is there and does not declare it, where
+/// nothing said so until 2026-12-27; and a type written so is told too.
+#[test]
+fn a_type_a_module_does_not_declare_is_told() {
+    let of = |src: &str| -> Vec<(String, String)> {
+        let mut all = std_files();
+        all.push((
+            "kennel.pw".to_string(),
+            "module kennel\n\ntype Pup = Pup { age: Int }\n\ntype Mood =\n    | Calm\n    | Loud\n"
+                .to_string(),
+        ));
+        let src = format!("module t\n\nimport kennel\nimport List\n\n{src}\n");
+        all.push(("t.pw".to_string(), src.clone()));
+        check_sources(&all)
+            .into_iter()
+            .flat_map(|(_, ds)| ds)
+            .map(|d| (d.code.to_string(), src[d.primary_span.clone()].to_string()))
+            .collect()
+    };
+    let one = |code: &str, at: &str| vec![(code.to_string(), at.to_string())];
+    assert_eq!(
+        of("fn f(n: Int) -> Int {\n    let p = kennel.Pop { age: n }\n    1\n}"),
+        one("PW0026", "kennel.Pop")
+    );
+    assert_eq!(
+        of("fn f(n: Int) -> Int {\n    let p = List.Pop { age: n }\n    1\n}"),
+        one("PW0026", "List.Pop")
+    );
+    assert_eq!(
+        of("fn f(n: Int) -> Int {\n    let p = kennel.Calm { }\n    1\n}"),
+        one("PW0612", "kennel.Calm")
+    );
+    assert_eq!(of("fn f(p: kennel.Cat) -> Int { 1 }").len(), 1);
+    assert_eq!(
+        of("fn f(n: Int) -> kennel.Pup { kennel.Pup { age: n } }"),
+        []
+    );
+}
+
+/// A page's own braces, and what a later line opens, are no record's.
+#[test]
+fn a_block_after_a_capital_is_no_records() {
+    let page = |body: &str| {
+        let src = format!("{DECLARED}page P() {{\n{body}\n}}\n");
+        let mut all = std_files();
+        all.push(("t.pw".to_string(), src));
+        let found: Vec<_> = check_sources(&all)
+            .into_iter()
+            .flat_map(|(_, ds)| ds)
+            .collect();
+        assert!(found.is_empty(), "{body}\n{found:#?}");
+    };
+    page(
+        "    signal mood: Mood = Calm\n\n    \
+         {#match mood}{:Calm}<p>c</p>{:Loud}<p>l</p>{/match}",
+    );
+    page(
+        "    signal pick: Option<Int> = None\n    \
+         {#match pick}{:Some(n)}<p>{n}</p>{:None}<p>none</p>{/match}",
+    );
+    page("    let c = Calm\n    {#each [1, 2] as n (n)}<p>{n}</p>{/each}");
+    page("    let c = Mood.Calm {#if 1 == 1}<p>c</p>{/if}");
+    clean("let m = Calm\n    { g(a) }");
+    clean("let m = Calm\n    { a }");
+}
+
 /// A type that has no fields is built another way.
 #[test]
 fn a_type_with_no_fields_is_built_by_no_record() {
@@ -185,6 +251,26 @@ fn a_case_is_built_by_no_record() {
             "Shape",
             "write `Circle(..)`",
         ),
+        (
+            "let m = Mood.Calm { }",
+            "Mood.Calm",
+            "Mood",
+            "write `Mood.Calm` alone",
+        ),
+        (
+            "let m = t.Circle { r: 1 }",
+            "t.Circle",
+            "Shape",
+            "write `t.Circle(..)`",
+        ),
+        (
+            "let m = Some { a: 1 }",
+            "Some",
+            "Option",
+            "write `Some(..)`",
+        ),
+        ("let m = None { }", "None", "Option", "write `None` alone"),
+        ("let m = Err { a: 1 }", "Err", "Result", "write `Err(..)`"),
     ] {
         let s = once(body);
         assert_eq!((s.code.as_str(), s.at.as_str()), ("PW0612", name), "{s:#?}");
@@ -257,6 +343,14 @@ fn a_head_holds_a_record_in_parentheses() {
         "let d = Dog { age: 1, name }\n    let b = if g(a) { 1 } else if d == Dog { age: 1, name } { 1 } else { 2 }",
         "let n = match Dog { age: 1, name } { d => 1 }",
         "for d in Dog { age: 1, name } { g(1) }",
+        // Whatever follows it: an operator, a field, a line.
+        "let d = Dog { age: 1, name }\n    if Dog { age: 1, name } == d { g(1) }",
+        "let d = Dog { age: 1, name }\n    if d == Dog { age: 1, name } & g(a) { g(1) }",
+        "let d = Dog { age: 1, name }\n    if d == Dog { name, age: 1 }\n    { g(1) }",
+        "if Dog { age: 1, name }.age == 1 { g(1) }",
+        "let n = match Dog { age: 1, name }.age { 1 => 1, _ => 2 }",
+        "let age = 1\n    if h(a) == Dog { age } { g(1) }",
+        "let d = Dog { age: 1, name }\n    if d == Dog { } { g(1) }",
     ] {
         let s = once(body);
         assert_eq!(
@@ -320,6 +414,9 @@ fn a_record_is_taken_apart_by_no_pattern() {
         "let d = Dog { age: 1, name }\n    let n = match d { Dog { age, name } => age }",
         "let d = Dog { age: 1, name }\n    let n = match d { t.Dog { age: { }, .. } => 1, _ => 2 }",
         "for Dog { age } in [Dog { age: 1, name }] { g(1) }",
+        "let n = match Circle(1) { Circle { r } => r, Empty => 0 }",
+        "let age = 1\n    let Dog { age } = Dog { age: 1, name }",
+        "let age = 1\n    let ns = List.map([Dog { age: 1, name }], Dog { age } => age)",
     ] {
         let s = once(body);
         assert_eq!(
@@ -327,8 +424,9 @@ fn a_record_is_taken_apart_by_no_pattern() {
             ("PW0001", "{"),
             "{body}\n{s:#?}"
         );
-        assert_eq!(s.message, "a record is taken apart by no pattern");
-        assert_eq!(s.help, "name it, `d => ..`, and read its fields, `d.age`");
+        assert_eq!(s.message, "no pattern is written with braces");
+        // Whether the name is a record's or a case's is not known here.
+        assert!(s.help.contains("`Circle(r)`") && s.help.contains("`d.age`"));
     }
 }
 
@@ -351,6 +449,18 @@ fn a_comma_left_out_is_told_as_that() {
         );
         assert_eq!(s.at, at, "{s:#?}");
         assert_eq!(s.help, format!("write `,` before `{at}`"));
+    }
+    let s = once("let d = Dog { age: 1; name: \"Rex\" }");
+    assert_eq!(s.message, "a record's fields are separated by `,`");
+    assert_eq!((s.at.as_str(), s.help.as_str()), (";", "write `,` for `;`"));
+    // What is neither a comma nor the end is said as it is, once.
+    for (body, at) in [
+        ("let d = Dog { age: 1 \"name\": \"Rex\" }", "\"name\""),
+        ("let d = Dog { age: 1 ..d }", "."),
+    ] {
+        let s = once(body);
+        assert!(s.message.starts_with("expected `,` or `}` after"), "{s:#?}");
+        assert_eq!(s.at, at);
     }
     clean("let d = Dog {\n        age: 1,\n        name,\n    }");
 }

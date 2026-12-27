@@ -236,8 +236,9 @@ enum Named {
     /// A term, a predicate, which is whether it holds, a case, or one of the
     /// language's own.
     Value,
-    /// A type, a view, a table, an event or an effect.
-    NoValue(DefId),
+    /// A type, a view, a table, an event or an effect, by its declaration;
+    /// the language's own types have none.
+    NoValue(Option<DefId>),
     Nothing,
 }
 
@@ -265,7 +266,7 @@ struct Walk<'a> {
     found: Vec<(Span, String)>,
     /// A name written where a value is, and what it names, which is none
     /// (ADR-0467).
-    no_value: Vec<(Span, String, DefId)>,
+    no_value: Vec<(Span, String, Option<DefId>)>,
     /// A clause's head that is no clause where it is written, and the
     /// statement after it on its line (ADR-0243).
     unseparated: Vec<(Span, Span)>,
@@ -319,17 +320,22 @@ impl Walk<'_> {
             }
         }
         if let Some(def) = self.no_values.get(name) {
-            return Named::NoValue(*def);
+            return Named::NoValue(Some(*def));
         }
         for ns in Namespace::ALL {
             return match self.workspace.resolve_path_in(self.unit, ns, name) {
                 Resolution::Unresolved => continue,
-                Resolution::Local(d) | Resolution::Imported { def: d, .. } => Named::NoValue(d),
+                Resolution::Local(d) | Resolution::Imported { def: d, .. } => {
+                    Named::NoValue(Some(d))
+                }
                 // Two of the name, which its own rule tells (PW0022).
                 Resolution::Ambiguous(_) => Named::Value,
             };
         }
-        Named::Nothing
+        match crate::resolved::is_provided(name) {
+            true => Named::NoValue(None),
+            false => Named::Nothing,
+        }
     }
 
     /// A name read as a value. `Empty` alone, where two types it sees each
@@ -342,10 +348,12 @@ impl Walk<'_> {
         match self.named(name) {
             Named::Value => {}
             Named::NoValue(def) => {
-                let cases = crate::resolve::declaration(self.hirs, def)
-                    .is_some_and(|d| d.variants.is_some());
-                if !(member && cases) {
-                    self.no_value.push((span, name.to_string(), def));
+                let declared = def.and_then(|d| crate::resolve::declaration(self.hirs, d));
+                let cases = declared.is_some_and(|d| d.variants.is_some());
+                match member {
+                    true if def.is_none() => self.found.push((span, name.to_string())),
+                    true if cases => {}
+                    _ => self.no_value.push((span, name.to_string(), def)),
                 }
             }
             Named::Nothing => self.found.push((span, name.to_string())),
@@ -487,15 +495,6 @@ impl Walk<'_> {
                 }
                 let body = *body;
                 self.scoped(names, |w| w.expr(body));
-            }
-            Expr::Record { fields, .. } => {
-                for f in fields.clone() {
-                    match f.value {
-                        Some(v) => self.expr(v),
-                        // `Point { x, y }` reads `x` and `y` from scope.
-                        None => self.name(&f.name, f.span.clone()),
-                    }
-                }
             }
             // `query Menu(id)` and `subscription Follow(order)` name a
             // resource: the first word is a use, resolved as any other
@@ -921,9 +920,9 @@ fn no_value(
     decl: &Decl,
     span: Span,
     name: &str,
-    def: DefId,
+    def: Option<DefId>,
 ) -> Diagnostic {
-    let named = crate::resolve::declaration(hirs, def);
+    let named = def.and_then(|d| crate::resolve::declaration(hirs, d));
     let what = match named.map(|d| d.kind) {
         Some(DeclKind::View) => "a view",
         Some(DeclKind::Component) => "a component",
@@ -939,6 +938,9 @@ fn no_value(
     let fields = named.and_then(|d| d.fields.as_ref());
     let cases = named.and_then(|d| d.variants.as_ref());
     let repair = match (what, fields, cases) {
+        _ if named.is_some_and(|d| d.kind == DeclKind::Opaque) => {
+            format!("build one, `{name}(..)`, or name a value that is one")
+        }
         ("a type", Some(fields), _) => {
             let fields: Vec<String> = fields.iter().map(|f| format!("{}: ..", f.name)).collect();
             format!(
@@ -947,7 +949,13 @@ fn no_value(
             )
         }
         ("a type", _, Some(cases)) => {
-            let cases: Vec<String> = cases.iter().map(|c| format!("`{}`", c.name)).collect();
+            let cases: Vec<String> = cases
+                .iter()
+                .map(|c| match c.fields.is_empty() {
+                    true => format!("`{}`", c.name),
+                    false => format!("`{}(..)`", c.name),
+                })
+                .collect();
             format!("write one of its cases, {}", cases.join(" or "))
         }
         ("a type", ..) => format!("name a value that is a `{name}`"),

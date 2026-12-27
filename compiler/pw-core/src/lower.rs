@@ -1558,11 +1558,9 @@ impl Lowerer<'_> {
             .children()
             .find(|c| is_expr(c.kind()))
             .map(|e| self.expr(b, &e));
-        FieldInit {
-            name,
-            value,
-            span: span_of(node),
-        }
+        let span = span_of(node);
+        let value = value.unwrap_or_else(|| b.expr(Expr::Name(name.clone()), span.clone()));
+        FieldInit { name, value, span }
     }
 
     fn args(&mut self, b: &mut BodyBuilder, list: &SyntaxNode) -> Vec<Arg> {

@@ -4,19 +4,23 @@ a name written where a value is names one.
 
 Each mutant undoes one piece:
 1. the parser: a `{` opens a record after a type's name alone, by its capital,
-   its path among it; the braces of an `if`'s, a `for`'s and a `match`'s head
-   are its body's, but inside brackets of the head's own; a record written
-   there is told once, as one; a missing comma is told as that; and nothing
-   more is told of a record one of whose fields is refused;
+   its path among it, and not a page's block or what a later line opens; the
+   braces of an `if`'s, a `for`'s and a `match`'s head are its body's, but
+   inside brackets of the head's own; a record written there is told once, as
+   one; a missing comma is told as that; nothing more is told of a record one
+   of whose fields is refused; and no pattern, `let` or parameter takes a
+   record apart;
 2. the values check: a record of a type nothing declares, of one with no
    fields, and of a case, each told, and one whose import failed not told
-   twice;
-3. the names check: a type, this file's or another's, is no value; a predicate
-   and a sum type's case are;
+   twice; and a field given alone has the value of its name, everywhere one
+   given a value does;
+3. the names check: a type, this file's, another's or the language's, is no
+   value, told once, with how one is built; a predicate and a sum type's case
+   are;
 4. a type is named with a capital letter (PW0625).
 
-Each must fail a test of `record_heads.rs`, `names_alone.rs` or
-`case_names.rs`.
+Each must fail a test of `record_heads.rs`, `names_alone.rs`,
+`fields_alone.rs` or `case_names.rs`.
 
 Run from the repository root; `just e14-record-heads` records the output. The
 source is restored after every mutant, whatever happens.
@@ -30,6 +34,7 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+CHECK = ROOT / "compiler/pw-core/src/check.rs"
 GRAMMAR = ROOT / "compiler/pw-syntax/src/grammar.rs"
 LOWER = ROOT / "compiler/pw-core/src/lower.rs"
 NAMES = ROOT / "compiler/pw-core/src/names.rs"
@@ -41,8 +46,28 @@ MUTANTS = [
     (
         "any name before a `{` opens a record",
         GRAMMAR,
-        "            && pattern_kind(name) == PatternKind::Case\n            && (!self.in_head",
-        "            && (!self.in_head",
+        "            || pattern_kind(name) != PatternKind::Case\n"
+        "            || self.nth_is(1, Kind::Hash)",
+        "            || self.nth_is(1, Kind::Hash)",
+    ),
+    (
+        "a page's own braces are a record's",
+        GRAMMAR,
+        "            || self.nth_is(1, Kind::Hash)\n"
+        "            || self.nth_is(1, Kind::Colon)",
+        "            || self.nth_is(1, Kind::Colon)",
+    ),
+    (
+        "a later line's braces are a record's",
+        GRAMMAR,
+        "            field || !self.newline_ahead()\n",
+        "            true\n",
+    ),
+    (
+        "a later line's braces are never a record's",
+        GRAMMAR,
+        "            field || !self.newline_ahead()\n",
+        "            !self.newline_ahead()\n",
     ),
     (
         "a type's path opens no record",
@@ -59,14 +84,20 @@ MUTANTS = [
     (
         "a head's braces are a record's",
         GRAMMAR,
-        "            && (!self.in_head || self.record_then_a_body())\n",
-        "",
+        "            field || self.record_then_a_body()\n",
+        "            true\n",
     ),
     (
         "a record in a head is not read as one",
         GRAMMAR,
-        "            && (!self.in_head || self.record_then_a_body())\n",
-        "            && !self.in_head\n",
+        "            field || self.record_then_a_body()\n",
+        "            self.record_then_a_body()\n",
+    ),
+    (
+        "a record of one field alone in a head is not read as one",
+        GRAMMAR,
+        "            field || self.record_then_a_body()\n",
+        "            field\n",
     ),
     (
         "a record in a head is not told",
@@ -121,10 +152,16 @@ MUTANTS = [
         "                self.record_fields();\n",
     ),
     (
-        "a missing comma is an unclosed record",
+        "a missing comma is not told as that",
         GRAMMAR,
+        "            } else if another || self.at(Kind::Semi) {\n",
+        "            } else if self.at(Kind::Semi) {\n",
+    ),
+    (
+        "a `;` between two fields is not told as that",
+        GRAMMAR,
+        "            } else if another || self.at(Kind::Semi) {\n",
         "            } else if another {\n",
-        "            } else if false && another {\n",
     ),
     (
         "a refused field's record is read on as a block",
@@ -143,6 +180,26 @@ MUTANTS = [
         GRAMMAR,
         "                } else if is_ctor && self.at(Kind::LBrace) {\n",
         "                } else if false && is_ctor {\n",
+    ),
+    (
+        "a `let` takes a record apart",
+        GRAMMAR,
+        "            if self.at(Kind::LBrace) && !self.newline_ahead() {\n",
+        "            if false {\n",
+    ),
+    (
+        "a lambda takes a record apart",
+        GRAMMAR,
+        "                if self.at(Kind::FatArrow) {\n"
+        "                    self.no_braces",
+        "                if false {\n"
+        "                    self.no_braces",
+    ),
+    (
+        "a field given alone has no value",
+        LOWER,
+        "b.expr(Expr::Name(name.clone()), span.clone())",
+        "b.expr(Expr::Error, span.clone())",
     ),
     (
         "a type's path keeps the space in it",
@@ -178,20 +235,28 @@ MUTANTS = [
     (
         "a case is told as an undeclared type",
         VALUES,
-        "                if let Some((of, case)) = case_owners(self.sigs, self.ws, self.at, name).first() {\n",
-        "                if let Some((of, case)) = case_owners(self.sigs, self.ws, self.at, name).first().filter(|_| false) {\n",
+        "                if let Some((of, holds)) = self.case_written(name) {\n",
+        "                if let Some((of, holds)) = self.case_written(name).filter(|_| false) {\n",
+    ),
+    (
+        "a module that is there answers for a type it does not declare",
+        VALUES,
+        "                    module.is_none()\n"
+        "                        && !t\n",
+        "                    !t\n",
     ),
     (
         "a type of this file is a value",
         NAMES,
-        "            return Named::NoValue(*def);\n",
+        "            return Named::NoValue(Some(*def));\n",
         "            return Named::Value;\n",
     ),
     (
         "a type of another module is a value",
         NAMES,
-        "                Resolution::Local(d) | Resolution::Imported { def: d, .. } => Named::NoValue(d),\n",
-        "                Resolution::Local(_) | Resolution::Imported { .. } => Named::Value,\n",
+        "                    Named::NoValue(Some(d))\n",
+        "                    let _ = d;\n"
+        "                    Named::Value\n",
     ),
     (
         "a predicate is no value",
@@ -202,20 +267,44 @@ MUTANTS = [
     (
         "a case read by its type's name is refused",
         NAMES,
-        "                if !(member && cases) {\n",
-        "                {\n",
+        "                    true if cases => {}\n",
+        "",
     ),
     (
         "a sum type alone is a value",
         NAMES,
-        "                if !(member && cases) {\n",
-        "                if !cases {\n",
+        "                    true if cases => {}\n",
+        "                    _ if cases => {}\n",
     ),
     (
         "a member of any type is a case",
         NAMES,
-        "                if !(member && cases) {\n",
-        "                if !member {\n",
+        "                    true if cases => {}\n",
+        "                    true => {}\n",
+    ),
+    (
+        "the language's own type is bound by nothing",
+        NAMES,
+        "            true => Named::NoValue(None),\n",
+        "            true => Named::Nothing,\n",
+    ),
+    (
+        "a case that holds something is written alone",
+        NAMES,
+        "                    false => format!(\"`{}(..)`\", c.name),\n",
+        "                    false => format!(\"`{}`\", c.name),\n",
+    ),
+    (
+        "an opaque type is built of nothing",
+        NAMES,
+        "        _ if named.is_some_and(|d| d.kind == DeclKind::Opaque) => {\n",
+        "        _ if false => {\n",
+    ),
+    (
+        "a type a page shows is told twice",
+        CHECK,
+        "                    || !shown.contains(&(d.primary_span.start, d.primary_span.end))\n",
+        "                    || true\n",
     ),
     (
         "a type named in lowercase is accepted",
@@ -223,11 +312,18 @@ MUTANTS = [
         "        check_type_name(decl, &mut out);\n",
         "",
     ),
+    (
+        "a name is told to be written with its underscore",
+        RULES,
+        "name.trim_start_matches('_').to_string()",
+        "name.to_string()",
+    ),
 ]
 
 CARGO = [
     "cargo", "test", "--quiet", "--locked", "--no-fail-fast", "-p", "pw-core",
     "--test", "record_heads", "--test", "names_alone", "--test", "case_names",
+    "--test", "fields_alone",
 ]
 
 # How long one command may run. Past the bound it is killed with everything
