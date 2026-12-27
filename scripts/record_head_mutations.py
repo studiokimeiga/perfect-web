@@ -1,0 +1,288 @@
+#!/usr/bin/env python3
+"""Mutation controls for ADR-0467: a record is opened by its type's name, and
+a name written where a value is names one.
+
+Each mutant undoes one piece:
+1. the parser: a `{` opens a record after a type's name alone, by its capital,
+   its path among it; the braces of an `if`'s, a `for`'s and a `match`'s head
+   are its body's, but inside brackets of the head's own; a record written
+   there is told once, as one; a missing comma is told as that; and nothing
+   more is told of a record one of whose fields is refused;
+2. the values check: a record of a type nothing declares, of one with no
+   fields, and of a case, each told, and one whose import failed not told
+   twice;
+3. the names check: a type, this file's or another's, is no value; a predicate
+   and a sum type's case are;
+4. a type is named with a capital letter (PW0625).
+
+Each must fail a test of `record_heads.rs`, `names_alone.rs` or
+`case_names.rs`.
+
+Run from the repository root; `just e14-record-heads` records the output. The
+source is restored after every mutant, whatever happens.
+"""
+
+import os
+import pathlib
+import re
+import signal
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+GRAMMAR = ROOT / "compiler/pw-syntax/src/grammar.rs"
+LOWER = ROOT / "compiler/pw-core/src/lower.rs"
+NAMES = ROOT / "compiler/pw-core/src/names.rs"
+RULES = ROOT / "compiler/pw-core/src/rules.rs"
+VALUES = ROOT / "compiler/pw-core/src/values.rs"
+
+# (what, file, anchor, replacement)
+MUTANTS = [
+    (
+        "any name before a `{` opens a record",
+        GRAMMAR,
+        "            && pattern_kind(name) == PatternKind::Case\n            && (!self.in_head",
+        "            && (!self.in_head",
+    ),
+    (
+        "a type's path opens no record",
+        GRAMMAR,
+        "                path = path.map(|p| p.start..self.nth(1).span.end);\n",
+        "",
+    ),
+    (
+        "a call of a type's name is a record's head",
+        GRAMMAR,
+        "                path = None;\n                self.b.start_at(cp, K::CallExpr);\n",
+        "                self.b.start_at(cp, K::CallExpr);\n",
+    ),
+    (
+        "a head's braces are a record's",
+        GRAMMAR,
+        "            && (!self.in_head || self.record_then_a_body())\n",
+        "",
+    ),
+    (
+        "a record in a head is not read as one",
+        GRAMMAR,
+        "            && (!self.in_head || self.record_then_a_body())\n",
+        "            && !self.in_head\n",
+    ),
+    (
+        "a record in a head is not told",
+        GRAMMAR,
+        "                if self.in_head {\n",
+        "                if false {\n",
+    ),
+    (
+        "any braces with a body after them are a record's",
+        GRAMMAR,
+        "        if !field && !self.nth_is(1, Kind::RBrace) {\n",
+        "        if false && !field {\n",
+    ),
+    (
+        "a head's parentheses are the head",
+        GRAMMAR,
+        "                let outside = std::mem::replace(&mut self.in_head, false);\n",
+        "                let outside = self.in_head;\n",
+    ),
+    (
+        "a call's arguments in a head are the head",
+        GRAMMAR,
+        "                        self.bump();\n                        self.bump();\n"
+        "                    }\n                    self.headed(false, |p| p.expr(0));\n",
+        "                        self.bump();\n                        self.bump();\n"
+        "                    }\n                    self.expr(0);\n",
+    ),
+    (
+        "a list in a head is the head",
+        GRAMMAR,
+        "                        break;\n                    }\n"
+        "                    self.headed(false, |p| p.expr(0));\n",
+        "                        break;\n                    }\n"
+        "                    self.expr(0);\n",
+    ),
+    (
+        "a block in a head is the head",
+        GRAMMAR,
+        "        self.headed(false, |p| p.block_of(policies_first));\n",
+        "        self.block_of(policies_first);\n",
+    ),
+    (
+        "an arm in a head is the head",
+        GRAMMAR,
+        "                    self.headed(false, Self::arm_body);\n",
+        "                    self.arm_body();\n",
+    ),
+    (
+        "a record in a record in a head is told too",
+        GRAMMAR,
+        "                self.headed(false, Self::record_fields);\n",
+        "                self.record_fields();\n",
+    ),
+    (
+        "a missing comma is an unclosed record",
+        GRAMMAR,
+        "            } else if another {\n",
+        "            } else if false && another {\n",
+    ),
+    (
+        "a refused field's record is read on as a block",
+        GRAMMAR,
+        "        if self.errors.len() > errors {\n            // One of its fields",
+        "        if false {\n            // One of its fields",
+    ),
+    (
+        "a type's path keeps the space in it",
+        LOWER,
+        "                        .filter(|t| !t.kind().is_trivia())\n                        .map(|t| t.text().to_string())\n",
+        "                        .map(|t| t.text().to_string())\n",
+    ),
+    (
+        "a type nothing declares is not told",
+        VALUES,
+        "                return told(\n                    RelationKind::Annotation,\n",
+        "                if true {\n                    return unknown;\n                }\n"
+        "                return told(\n                    RelationKind::Annotation,\n",
+    ),
+    (
+        "a type whose import failed is told twice",
+        VALUES,
+        "            _ if owned_by_a_failed_import(self.ws, self.at, name) => return unknown,\n",
+        "",
+    ),
+    (
+        "one of the language's own types is told as undeclared",
+        VALUES,
+        "            _ if crate::resolved::is_provided(name) => return no_fields(),\n",
+        "",
+    ),
+    (
+        "a type with no fields is not told",
+        VALUES,
+        "            return no_fields();\n",
+        "            return unknown;\n",
+    ),
+    (
+        "a case is told as an undeclared type",
+        VALUES,
+        "                if let Some((of, case)) = case_owners(self.sigs, self.ws, self.at, name).first() {\n",
+        "                if let Some((of, case)) = case_owners(self.sigs, self.ws, self.at, name).first().filter(|_| false) {\n",
+    ),
+    (
+        "a type of this file is a value",
+        NAMES,
+        "            return Named::NoValue(*def);\n",
+        "            return Named::Value;\n",
+    ),
+    (
+        "a type of another module is a value",
+        NAMES,
+        "                Resolution::Local(d) | Resolution::Imported { def: d, .. } => Named::NoValue(d),\n",
+        "                Resolution::Local(_) | Resolution::Imported { .. } => Named::Value,\n",
+    ),
+    (
+        "a predicate is no value",
+        NAMES,
+        "        for ns in [Namespace::Term, Namespace::Predicate] {\n",
+        "        for ns in [Namespace::Term] {\n",
+    ),
+    (
+        "a case read by its type's name is refused",
+        NAMES,
+        "                if !(member && cases) {\n",
+        "                {\n",
+    ),
+    (
+        "a sum type alone is a value",
+        NAMES,
+        "                if !(member && cases) {\n",
+        "                if !cases {\n",
+    ),
+    (
+        "a member of any type is a case",
+        NAMES,
+        "                if !(member && cases) {\n",
+        "                if !member {\n",
+    ),
+    (
+        "a type named in lowercase is accepted",
+        RULES,
+        "        check_type_name(decl, &mut out);\n",
+        "",
+    ),
+]
+
+CARGO = [
+    "cargo", "test", "--quiet", "--locked", "--no-fail-fast", "-p", "pw-core",
+    "--test", "record_heads", "--test", "names_alone", "--test", "case_names",
+]
+
+# How long one command may run. Past the bound it is killed with everything
+# it started, and the run counts as failing.
+BOUND = 900
+
+
+def bounded(cmd, **kw):
+    """(output, returncode), or (output, None) when it ran past the bound."""
+    p = subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True, **kw)
+    try:
+        out, _ = p.communicate(timeout=BOUND)
+        return out, p.returncode
+    except subprocess.TimeoutExpired:
+        os.killpg(p.pid, signal.SIGKILL)
+        out, _ = p.communicate()
+        return out, None
+
+
+def cargo_tests():
+    """(built, passed, failed) over the tests."""
+    out, code = bounded(CARGO, cwd=ROOT)
+    if code is None:
+        return True, 0, 1
+    found = re.findall(r"test result: \w+\. (\d+) passed; (\d+) failed", out)
+    if not found:
+        return False, 0, 0
+    return True, sum(int(p) for p, _ in found), sum(int(f) for _, f in found)
+
+
+def main():
+    import mutation_baseline  # keeps what each command says, for a red baseline
+    # Stopped from outside, the source is still restored: SIGTERM raises
+    # here, and the `finally` below runs.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+    built, passed, failed = cargo_tests()
+    print(f"baseline: {passed} passed, {failed} failed", flush=True)
+    if not built or failed or not passed:
+        print("FAIL: the unmutated baseline is not green; no mutant can mean anything")
+        mutation_baseline.explain()
+        return 1
+
+    survivors = 0
+    for what, path, anchor, replacement in MUTANTS:
+        original = path.read_text()
+        if original.count(anchor) != 1:
+            print(f"{what}: ANCHOR NOT FOUND EXACTLY ONCE in {path.name}")
+            survivors += 1
+            continue
+        try:
+            path.write_text(original.replace(anchor, replacement, 1))
+            built, passed, failed = cargo_tests()
+        finally:
+            path.write_text(original)
+        if not built:
+            verdict = "KILLED (does not build)"
+        elif failed:
+            verdict = f"KILLED ({failed} of {passed + failed} tests fail)"
+        else:
+            verdict = "SURVIVED"
+            survivors += 1
+        print(f"{what}: {verdict}", flush=True)
+
+    print(f"{len(MUTANTS) - survivors} of {len(MUTANTS)} mutants killed")
+    return 1 if survivors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

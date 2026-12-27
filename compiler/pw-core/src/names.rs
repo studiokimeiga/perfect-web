@@ -135,7 +135,7 @@ pub fn check(workspace: &Workspace, hirs: &[&Hir], unit: UnitId, src: &str) -> N
         for name in &d.imports {
             if let Resolution::Imported { def, .. } = workspace.resolve(unit, name)
                 && crate::resolve::declaration(hirs, def)
-                    .is_some_and(|s| s.kind == DeclKind::Signal)
+                    .is_some_and(|s| s.kind == crate::hir::DeclKind::Signal)
             {
                 declared.insert(name.clone());
                 module_mutable.insert(name.clone());
@@ -251,7 +251,7 @@ struct Walk<'a> {
     unit: UnitId,
     /// What the body belongs to: a function's, a query's or a command's body
     /// is code, and admits no clause (ADR-0216).
-    kind: DeclKind,
+    kind: crate::hir::DeclKind,
     constructors: &'a BTreeMap<String, BTreeMap<DefId, String>>,
     /// Innermost last. A `let` adds to the innermost.
     scopes: Vec<BTreeSet<String>>,
@@ -657,7 +657,10 @@ impl Walk<'_> {
         // was one.
         if matches!(
             self.kind,
-            DeclKind::Fn | DeclKind::Query | DeclKind::Command | DeclKind::Task
+            crate::hir::DeclKind::Fn
+                | crate::hir::DeclKind::Query
+                | crate::hir::DeclKind::Command
+                | crate::hir::DeclKind::Task
         ) {
             return false;
         }

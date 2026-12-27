@@ -6138,6 +6138,23 @@ e14-logical-mixed:
      } > docs/evidence/E14/logical-mixed.txt
     @grep -E "^test result|mutants killed|panicked at" docs/evidence/E14/logical-mixed.txt
 
+# ADR-0467: a record is opened by its type's name, and a name written where a
+# value is names one. The parser's rule and the two checks'
+# (compiler/pw-core/tests/record_heads.rs, names_alone.rs, case_names.rs), and
+# the mutation controls (scripts/record_head_mutations.py).
+e14-record-heads:
+    @mkdir -p docs/evidence/E14
+    @{ echo "ADR-0467 - a record is opened by its type's name"; echo; \
+       echo "produced by: just e14-record-heads"; \
+       echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' ':(exclude)spikes/own-renderer/store-ir.json' || echo ' + uncommitted changes')"; \
+       echo "rust: $(rustc --version)"; echo; \
+       echo "== records, names alone and capitals (compiler/pw-core/tests)"; echo; \
+       cargo test --locked -p pw-core --test record_heads --test names_alone --test case_names 2>&1 | grep -E '^(test |test result)|panicked at'; \
+       echo; echo "== mutation controls (scripts/record_head_mutations.py)"; echo; \
+       python3 scripts/record_head_mutations.py; \
+     } > docs/evidence/E14/record-heads.txt
+    @grep -E "^test result|mutants killed|panicked at" docs/evidence/E14/record-heads.txt
+
 # ADR-0320: a block is told part by part while its arm stays. The plan names
 # each block at the top of a page that renders a query's value, whatever
 # decides it (compiler/pw-core/tests/blocks_that_render_a_query.rs); a host

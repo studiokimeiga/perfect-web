@@ -137,7 +137,7 @@ MUTANTS = [
     (
         "a module path used as a value is not read",
         NAMES,
-        "self.found.push((self.body.expr_span(id), path));",
+        "self.read(&path, self.body.expr_span(id), members.len() > 1);",
         "let _ = path;",
     ),
     (
