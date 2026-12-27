@@ -1141,7 +1141,7 @@ codes! {
     // What followed an `expect` on its line was dropped, and the test passed
     // (ADR-0465).
     EXPECT_SAYS_ONE = "PW7105" / expect_says_one / 1, Testing,
-        "an `expect` says one thing, which holds or does not, on a line of its own";
+        "an `expect` says one thing, which holds or does not, and ends with its line";
     // A `Bool` a test drops is one it was meant to hold the program to
     // (ADR-0465).
     TEST_ANSWERS_NOTHING = "PW7106" / test_answers_nothing / 1, Testing,

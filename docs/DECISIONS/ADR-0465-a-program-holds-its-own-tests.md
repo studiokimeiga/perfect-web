@@ -54,7 +54,7 @@ pages is decided here, and built later.
    - a test is written at the top level of its file, and declares nothing
      (PW7104). A `fn` with a name, in a body, is a declaration of the whole
      module: one in a test would be in the build;
-   - an `expect` says one thing, on a line of its own (PW7105). `expect a == b,
+   - an `expect` says one thing, and ends with its line (PW7105). `expect a == b,
      "why"` and `expect a == b, a == c` are refused, since what followed the
      comma was dropped and the test passed. So are the ways other languages
      write one, `expect a = b`, `expect(a, b)`, `expect(a).toBe(b)` and
@@ -255,11 +255,12 @@ beside the tests, which is why the runner takes a directory and not a file.
 
 ## Limits
 
-- **Pure functions only.** No table, reader, query, predicate, clock or log:
-  each is `NOT RUN`, by name. A command, a view, a page or a query that
-  `requires` a predicate, named in a test, is refused by `pw check` as it is in
-  any function, and then no test of the program runs. Markup in a function does
-  not compile, so a test that holds some is `NOT RUN`.
+- **Pure functions only.** No table, reader, query, resource, subscription,
+  predicate, clock or log: each is `NOT RUN`, by name. A command, a view, a page
+  or a query that `requires` a predicate, called in a test, is refused by
+  `pw check` as it is in any function, and then no test of the program runs.
+  Markup in a function does not compile, so a test that holds some, `<Counter />`
+  too, is `NOT RUN`.
 - **A function the browser runs is tested as the server would run it.** The two
   backends share one lowering, and the project holds them to the same answers
   (`pw-conformance/tests/javascript.rs`). An author's test does not run the
@@ -278,9 +279,9 @@ beside the tests, which is why the runner takes a directory and not a file.
   author who moves a comparison out of a test meets that. The run names the
   function and its line, in its own file.
 - **Some values cannot be compared at all yet**: a function; a `()`, alone or
-  held, as in `Ok(())`; a record of no fields; and a value of a declared type
+  held, as in `Ok(())`; a record of no fields; and a record or a case of a type
   that is given another, `Held<Int>`. An `expect` of one is `NOT RUN`, and says
-  which.
+  which. An opaque type is compared as what it is made of, `Money<USD>` too.
 - **An `expect` that was not reached does not fail a test** that reached
   another. The `ok` line says it, and the count of passes does not. An arm of
   two cases, `Box(1, _) | Dot => expect ..`, holds one `expect`, which either

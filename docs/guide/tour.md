@@ -422,13 +422,13 @@ shop/prices.pw
   stopped.
 - A test must expect something (PW7101), in its own braces (PW7102), under a
   name no other test of its module has (PW7103).
-- Each `expect` is on a line of its own, with one comparison (PW7105). A test
+- Each `expect` holds one comparison, and ends with its line (PW7105). A test
   declares no function (PW7104) and answers nothing: a `total(cart) == 1200`
   with no `expect` before it is refused (PW7106).
 - `pw build` leaves every test out.
 
 A test runs your functions as your app's server would run them. It cannot reach
-a table, the signed-in user, the clock, the log, a query or a predicate yet: one
-that does is told as `NOT RUN`, and says what it reached. A command, a view or a
-page in a test is an error that `pw check` tells. Put what you want to test in a
-function that is given what it needs (ADR-0465).
+a table, the signed-in user, the clock, the log, a query or a predicate yet, nor
+show markup: a test that does is told as `NOT RUN`, and says what it reached. A
+command, a view or a page called in one is an error that `pw check` tells. Put
+what you want to test in a function that is given what it needs (ADR-0465).

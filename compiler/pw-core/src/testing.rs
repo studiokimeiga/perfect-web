@@ -609,8 +609,8 @@ fn not_compiled<T>(
 /// **What the test reaches that a host of tests does not give it** (ADR-0465),
 /// at the line of the test's that reaches it.
 ///
-/// A query or a predicate first, which an app's host runs, and asks things of
-/// before it does: as a function it would answer what no page is answered. Then
+/// A query, a resource, a subscription or a predicate first, which an app's host
+/// runs, and asks things of before it does: as a function it would answer what no page is answered. Then
 /// any effect, since what performs one may have a body that stands for the
 /// host's: `clock.now()` was 0.
 fn not_given(cx: &Context<'_>, inference: &Inference<'_>, test: DefId) -> Option<Why> {
@@ -633,9 +633,10 @@ fn not_given(cx: &Context<'_>, inference: &Inference<'_>, test: DefId) -> Option
             };
             let name = &asked.name;
             let why = match asked.kind {
-                DeclKind::Query => format!(
-                    "it reads the query `{name}`{through}, and a test runs none yet: move what \
-                     it computes into a function, and test that"
+                kind @ (DeclKind::Query | DeclKind::Resource | DeclKind::Subscription) => format!(
+                    "it reads the {} `{name}`{through}, and a test runs none yet: move what it \
+                     computes into a function, and test that",
+                    crate::check::described(kind).trim_start_matches("a ")
                 ),
                 DeclKind::Predicate => format!(
                     "it asks the predicate `{name}`{through}, which the app's host answers of the \
@@ -807,16 +808,22 @@ fn given(
 }
 
 /// **Why a run cannot compare two values of `ty`**, if it cannot: a component
-/// hands its host no function, no `()` and no value of a type that is given
-/// another, `Held<Int>`.
+/// hands its host no function, no `()` and no record or case of a type that is
+/// given another, `Held<Int>`. An opaque type, `Money<USD>`, crosses as what it
+/// is made of.
 fn uncompared(cx: &Context<'_>, ty: &Type) -> Option<String> {
     let written = |t: &Type| crate::backend::lower::written(cx.sigs, t);
+    let opaque = |def| {
+        cx.sigs
+            .type_decl(def)
+            .is_some_and(|d| d.representation.is_some())
+    };
     let mut why = None;
     ty.walk(&mut |t| {
         let part = match t {
             Type::Function(..) => "a function is not a value that can be compared or shown".into(),
             Type::Unit => "a `()` has no form a component can hand its host".into(),
-            Type::Nominal(_, args) if !args.is_empty() => format!(
+            Type::Nominal(def, args) if !args.is_empty() && !opaque(*def) => format!(
                 "{}, a type that is given another, has no form a component can hand its host",
                 written(t)
             ),

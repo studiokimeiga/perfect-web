@@ -456,9 +456,10 @@ test \"none of them\" {
 
 /// A query run as a function skips what a host asks before it runs one, and
 /// what it answers with is not what a page would be. So one is not run,
-/// however it is reached, and nor is a predicate, which the host answers.
+/// however it is reached, and nor is a resource, a subscription, or a
+/// predicate, which the host answers.
 #[test]
-fn a_query_or_a_predicate_is_not_run_however_it_is_reached() {
+fn what_a_host_runs_is_not_run_however_it_is_reached() {
     let app = App::new(
         "queries",
         &[(
@@ -485,6 +486,25 @@ fn four_times(n: Int) -> Int !{} {
     Twice(n) * 2
 }
 
+resource Rate(n: Int) -> Int
+    freshness 1.seconds
+    cache shared
+    key n
+    concurrency   one_per_key
+    on_key_change cancel
+    timeout       2.seconds
+{
+    n * 2
+}
+
+subscription Ticks(n: Int) -> Int
+    freshness 1.seconds
+    cache shared
+    key n
+{
+    n * 2
+}
+
 test \"as a page reads one\" {
     expect query Twice(2) == 4
 }
@@ -501,6 +521,14 @@ test \"through a function\" {
 test \"a predicate\" {
     expect Allowed
 }
+
+test \"a resource\" {
+    expect Rate(2) == 4
+}
+
+test \"a subscription\" {
+    expect Ticks(2) == 4
+}
 ",
         )],
     );
@@ -511,15 +539,19 @@ test \"a predicate\" {
         format!(
             "q.pw
   NOT RUN as a page reads one
-            q.pw:24  it reads the query `Twice`, {none}
+            q.pw:43  it reads the query `Twice`, {none}
   NOT RUN called
-            q.pw:29  it reads the query `Twice`, {none}
+            q.pw:48  it reads the query `Twice`, {none}
   NOT RUN through a function
-            q.pw:33  it reads the query `Twice` through `four_times`, {none}
+            q.pw:52  it reads the query `Twice` through `four_times`, {none}
   NOT RUN a predicate
-            q.pw:37  it asks the predicate `Allowed`, which the app's host answers of the reader: move what it decides into a function, and test that
+            q.pw:56  it asks the predicate `Allowed`, which the app's host answers of the reader: move what it decides into a function, and test that
+  NOT RUN a resource
+            q.pw:60  it reads the resource `Rate`, {none}
+  NOT RUN a subscription
+            q.pw:64  it reads the subscription `Ticks`, {none}
 
-4 of 4 tests did not pass
+6 of 6 tests did not pass
 "
         ),
         "{err}"
@@ -652,6 +684,62 @@ fn first_none(x: Option<Int>) -> Option<Bool> !{} {
         ),
         "{err}"
     );
+    assert_eq!(code, Some(1));
+}
+
+/// **An opaque type that is given another is compared as what it is made of**,
+/// alone or held: the guide's own `Money<USD>`.
+#[test]
+fn money_is_compared() {
+    let app = App::new(
+        "money",
+        &[(
+            "m.pw",
+            "module m
+
+type USD = USD { code: String }
+
+opaque type Money<C> = Int
+
+type Price = Price { amount: Money<USD> }
+
+fn usd(n: Int) -> Money<USD> !{} { Money(n) }
+
+fn found(n: Int) -> Option<Money<USD>> !{} {
+    if n > 0 { Some(usd(n)) } else { None }
+}
+
+test \"the same\" {
+    expect usd(1) == usd(1)
+    expect usd(1) != usd(2)
+    expect [usd(1), usd(2)] == [usd(1), usd(2)]
+    expect Price { amount: usd(1) } == Price { amount: usd(1) }
+    expect found(1) == Some(usd(1))
+    expect found(0) == None
+}
+
+test \"in order\" {
+    expect usd(1) < usd(2)
+}
+
+test \"alone\" {
+    expect usd(1) == usd(2)
+}
+
+test \"held\" {
+    expect [usd(1)] == [usd(2)]
+}
+",
+        )],
+    );
+    let (code, out, err) = app.tested(&[]);
+    let missed: Vec<&str> = out.lines().filter(|l| l.contains("m.pw:")).collect();
+    assert!(
+        out.contains("ok      the same") && out.contains("ok      in order"),
+        "{out}{err}"
+    );
+    assert!(out.contains("2 of 4 tests did not pass"), "{out}{err}");
+    assert_eq!(missed.len(), 2, "{out}{err}");
     assert_eq!(code, Some(1));
 }
 

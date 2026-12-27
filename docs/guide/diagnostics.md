@@ -378,7 +378,7 @@ number or its symbol.
 | PW7102 | `expect_in_a_test` | `expect` is written in a `test`, and in no function the test makes | [0465](../DECISIONS/ADR-0465-a-program-holds-its-own-tests.md) |
 | PW7103 | `test_named` | a `test` is named by a plain sentence, one no other test of its module has | [0465](../DECISIONS/ADR-0465-a-program-holds-its-own-tests.md) |
 | PW7104 | `test_declares_nothing` | a `test` is written inside no other declaration, and declares nothing | [0465](../DECISIONS/ADR-0465-a-program-holds-its-own-tests.md) |
-| PW7105 | `expect_says_one` | an `expect` says one thing, which holds or does not, on a line of its own | [0465](../DECISIONS/ADR-0465-a-program-holds-its-own-tests.md) |
+| PW7105 | `expect_says_one` | an `expect` says one thing, which holds or does not, and ends with its line | [0465](../DECISIONS/ADR-0465-a-program-holds-its-own-tests.md) |
 | PW7106 | `test_answers_nothing` | a `test` answers nothing: it drops no `Bool` it works out, and has no `return` and no `?` | [0465](../DECISIONS/ADR-0465-a-program-holds-its-own-tests.md) |
 
 ## Retired codes
