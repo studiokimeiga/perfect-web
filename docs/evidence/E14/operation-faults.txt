@@ -1,7 +1,7 @@
 ADR-0455 - what a test makes one operation meet
 
 produced by: just e14-operation-faults
-commit: e4007c9c568550ef6419d2e448e3faf26d94e050
+commit: bbf228565795c01c7984e9f057e631bba4acb5cf
 rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
 PostgreSQL: asked
 
@@ -13,82 +13,92 @@ test tests::operation_faults::an_operation_of_the_hosts_fails_as_a_tables_does .
 test tests::operation_faults::a_write_that_fails_commits_nothing ... ok
 test tests::operation_faults::a_read_fails_for_the_session_that_asked_and_as_often ... ok
 test tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go ... ok
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 1378 filtered out; finished in 1.68s
+test tests::operation_faults::a_held_command_holds_its_turn ... ok
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1378 filtered out; finished in 11.13s
 
 == mutation controls (scripts/operation_faults_mutations.py)
 
 
-running 6 tests
+running 7 tests
 test tests::operation_faults::a_fault_that_nothing_could_meet_is_refused ... ok
 test tests::operation_faults::a_write_that_fails_commits_nothing ... ok
 test tests::operation_faults::a_read_fails_for_the_session_that_asked_and_as_often ... ok
-test tests::operation_faults::an_operation_of_the_hosts_fails_as_a_tables_does ... ok
 test tests::operation_faults::what_is_kept_is_still_there_to_fall_back_to ... ok
+test tests::operation_faults::an_operation_of_the_hosts_fails_as_a_tables_does ... ok
 test tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go ... ok
+test tests::operation_faults::a_held_command_holds_its_turn ... ok
 
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 1378 filtered out; finished in 1.66s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1378 filtered out; finished in 11.13s
 
 
 
-running 6 tests
+running 7 tests
 test tests::operation_faults::a_write_that_fails_commits_nothing ... FAILED
-test tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go ... FAILED
 test tests::operation_faults::a_fault_that_nothing_could_meet_is_refused ... ok
 test tests::operation_faults::a_read_fails_for_the_session_that_asked_and_as_often ... FAILED
+test tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go ... FAILED
 test tests::operation_faults::what_is_kept_is_still_there_to_fall_back_to ... FAILED
 test tests::operation_faults::an_operation_of_the_hosts_fails_as_a_tables_does ... ok
+test tests::operation_faults::a_held_command_holds_its_turn ... FAILED
 
 failures:
 
 ---- tests::operation_faults::a_write_that_fails_commits_nothing stdout ----
 
-thread 'tests::operation_faults::a_write_that_fails_commits_nothing' (3699903) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:222:9:
+thread 'tests::operation_faults::a_write_that_fails_commits_nothing' (4686074) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:241:9:
 Ok(Answered { committed: true, result: Some(Object {"$case": String("ok")}), why: None, refused: None })
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
----- tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go stdout ----
-
-thread 'tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go' (3699904) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:255:9:
-it waited
-
 ---- tests::operation_faults::a_read_fails_for_the_session_that_asked_and_as_often stdout ----
 
-thread 'tests::operation_faults::a_read_fails_for_the_session_that_asked_and_as_often' (3699902) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:180:9:
+thread 'tests::operation_faults::a_read_fails_for_the_session_that_asked_and_as_often' (4686073) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:199:9:
 assertion `left != right` failed: it failed
   left: "3"
  right: "3"
 
+---- tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go stdout ----
+
+thread 'tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go' (4686279) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:274:9:
+it waited
+
 ---- tests::operation_faults::what_is_kept_is_still_there_to_fall_back_to stdout ----
 
-thread 'tests::operation_faults::what_is_kept_is_still_there_to_fall_back_to' (3699936) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:206:9:
+thread 'tests::operation_faults::what_is_kept_is_still_there_to_fall_back_to' (4686294) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:225:9:
 its origin was asked, and failed
+
+---- tests::operation_faults::a_held_command_holds_its_turn stdout ----
+
+thread 'tests::operation_faults::a_held_command_holds_its_turn' (4686072) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:325:13:
+it waits its turn: Ok(true)
 
 
 failures:
+    tests::operation_faults::a_held_command_holds_its_turn
     tests::operation_faults::a_read_fails_for_the_session_that_asked_and_as_often
     tests::operation_faults::a_write_that_fails_commits_nothing
     tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go
     tests::operation_faults::what_is_kept_is_still_there_to_fall_back_to
 
-test result: FAILED. 2 passed; 4 failed; 0 ignored; 0 measured; 1378 filtered out; finished in 0.48s
+test result: FAILED. 2 passed; 5 failed; 0 ignored; 0 measured; 1378 filtered out; finished in 0.52s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
-a table's operation is handed as it is: KILLED (4 of 6 tests fail)
+a table's operation is handed as it is: KILLED (5 of 7 tests fail)
 
-running 6 tests
+running 7 tests
 test tests::operation_faults::a_fault_that_nothing_could_meet_is_refused ... ok
 test tests::operation_faults::a_write_that_fails_commits_nothing ... ok
-test tests::operation_faults::an_operation_of_the_hosts_fails_as_a_tables_does ... FAILED
 test tests::operation_faults::a_read_fails_for_the_session_that_asked_and_as_often ... ok
+test tests::operation_faults::an_operation_of_the_hosts_fails_as_a_tables_does ... FAILED
 test tests::operation_faults::what_is_kept_is_still_there_to_fall_back_to ... ok
 test tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go ... ok
+test tests::operation_faults::a_held_command_holds_its_turn ... ok
 
 failures:
 
 ---- tests::operation_faults::an_operation_of_the_hosts_fails_as_a_tables_does stdout ----
 
-thread 'tests::operation_faults::an_operation_of_the_hosts_fails_as_a_tables_does' (3702760) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:239:9:
+thread 'tests::operation_faults::an_operation_of_the_hosts_fails_as_a_tables_does' (4687201) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:258:9:
 Ok(Answered { committed: true, result: Some(Object {"$case": String("ok")}), why: None, refused: None })
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -96,19 +106,20 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::operation_faults::an_operation_of_the_hosts_fails_as_a_tables_does
 
-test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 1378 filtered out; finished in 1.68s
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1378 filtered out; finished in 11.03s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
-the host's own operation is handed as it is: KILLED (1 of 6 tests fail)
+the host's own operation is handed as it is: KILLED (1 of 7 tests fail)
 
-running 6 tests
-test tests::operation_faults::a_fault_that_nothing_could_meet_is_refused ... ok
+running 7 tests
 test tests::operation_faults::a_write_that_fails_commits_nothing ... FAILED
+test tests::operation_faults::a_fault_that_nothing_could_meet_is_refused ... ok
 test tests::operation_faults::a_read_fails_for_the_session_that_asked_and_as_often ... FAILED
 test tests::operation_faults::an_operation_of_the_hosts_fails_as_a_tables_does ... FAILED
 test tests::operation_faults::what_is_kept_is_still_there_to_fall_back_to ... ok
 test tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go ... ok
+test tests::operation_faults::a_held_command_holds_its_turn ... ok
 
 failures:
 
@@ -116,7 +127,7 @@ failures:
 pw dev server: `stall.stock` did not commit
 pw dev server: `stall.stock` did not commit
 
-thread 'tests::operation_faults::a_write_that_fails_commits_nothing' (3704646) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:224:9:
+thread 'tests::operation_faults::a_write_that_fails_commits_nothing' (4691016) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:243:9:
 assertion failed: commits(&stocks(s, "a", 9, "i-4"))
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -124,7 +135,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 pw dev server: `Shelf` cannot be shown
 pw dev server: `Shelf` cannot be shown
 
-thread 'tests::operation_faults::a_read_fails_for_the_session_that_asked_and_as_often' (3704645) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:181:9:
+thread 'tests::operation_faults::a_read_fails_for_the_session_that_asked_and_as_often' (4691015) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:200:9:
 assertion `left == right` failed: once
   left: ""
  right: "3"
@@ -133,7 +144,7 @@ assertion `left == right` failed: once
 pw dev server: `stall.want` did not commit
 pw dev server: `stall.want` did not commit
 
-thread 'tests::operation_faults::an_operation_of_the_hosts_fails_as_a_tables_does' (3704678) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:241:9:
+thread 'tests::operation_faults::an_operation_of_the_hosts_fails_as_a_tables_does' (4691053) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:260:9:
 assertion failed: commits(&wants("i-2"))
 
 
@@ -142,15 +153,15 @@ failures:
     tests::operation_faults::a_write_that_fails_commits_nothing
     tests::operation_faults::an_operation_of_the_hosts_fails_as_a_tables_does
 
-test result: FAILED. 3 passed; 3 failed; 0 ignored; 0 measured; 1378 filtered out; finished in 1.68s
+test result: FAILED. 4 passed; 3 failed; 0 ignored; 0 measured; 1378 filtered out; finished in 11.07s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
-one that fails once fails for ever: KILLED (3 of 6 tests fail)
+one that fails once fails for ever: KILLED (3 of 7 tests fail)
 warning: calls to `std::mem::drop` with a value that implements `Copy` does nothing
-  --> spikes/own-renderer/server/src/faults.rs:70:51
+  --> spikes/own-renderer/server/src/faults.rs:75:51
    |
-70 |                         Some(How::Delay(wait)) => drop(wait),
+75 |                         Some(How::Delay(wait)) => drop(wait),
    |                                                   ^^^^^----^
    |                                                        |
    |                                                        argument has type `std::time::Duration`
@@ -159,19 +170,20 @@ warning: calls to `std::mem::drop` with a value that implements `Copy` does noth
    = note: `#[warn(dropping_copy_types)]` on by default
 
 
-running 6 tests
-test tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go ... FAILED
+running 7 tests
 test tests::operation_faults::a_fault_that_nothing_could_meet_is_refused ... ok
 test tests::operation_faults::a_write_that_fails_commits_nothing ... ok
+test tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go ... FAILED
 test tests::operation_faults::a_read_fails_for_the_session_that_asked_and_as_often ... ok
-test tests::operation_faults::what_is_kept_is_still_there_to_fall_back_to ... ok
 test tests::operation_faults::an_operation_of_the_hosts_fails_as_a_tables_does ... ok
+test tests::operation_faults::what_is_kept_is_still_there_to_fall_back_to ... ok
+test tests::operation_faults::a_held_command_holds_its_turn ... ok
 
 failures:
 
 ---- tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go stdout ----
 
-thread 'tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go' (3707288) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:255:9:
+thread 'tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go' (4692798) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:274:9:
 it waited
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -179,51 +191,59 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go
 
-test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 1378 filtered out; finished in 0.36s
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1378 filtered out; finished in 11.02s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
-a slow one is not slow: KILLED (1 of 6 tests fail)
+a slow one is not slow: KILLED (1 of 7 tests fail)
 
-running 6 tests
+running 7 tests
 test tests::operation_faults::a_fault_that_nothing_could_meet_is_refused ... ok
 test tests::operation_faults::a_write_that_fails_commits_nothing ... ok
 test tests::operation_faults::a_read_fails_for_the_session_that_asked_and_as_often ... ok
 test tests::operation_faults::an_operation_of_the_hosts_fails_as_a_tables_does ... ok
-test tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go ... FAILED
+test tests::operation_faults::a_held_command_holds_its_turn ... FAILED
 test tests::operation_faults::what_is_kept_is_still_there_to_fall_back_to ... ok
+test tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go ... FAILED
 
 failures:
 
----- tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go stdout ----
+---- tests::operation_faults::a_held_command_holds_its_turn stdout ----
 
-thread 'tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go' (3711344) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:261:13:
-it is held: Ok("3")
+thread 'tests::operation_faults::a_held_command_holds_its_turn' (4695434) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:325:13:
+it waits its turn: Ok(true)
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
+---- tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go stdout ----
+
+thread 'tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go' (4695475) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:280:13:
+it is held: Ok("3")
+
 
 failures:
+    tests::operation_faults::a_held_command_holds_its_turn
     tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go
 
-test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 1378 filtered out; finished in 0.52s
+test result: FAILED. 5 passed; 2 failed; 0 ignored; 0 measured; 1378 filtered out; finished in 0.64s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
-a held one is not held: KILLED (1 of 6 tests fail)
+a held one is not held: KILLED (2 of 7 tests fail)
 
-running 6 tests
+running 7 tests
 test tests::operation_faults::a_fault_that_nothing_could_meet_is_refused ... ok
 test tests::operation_faults::a_write_that_fails_commits_nothing ... ok
 test tests::operation_faults::a_read_fails_for_the_session_that_asked_and_as_often ... ok
 test tests::operation_faults::an_operation_of_the_hosts_fails_as_a_tables_does ... ok
 test tests::operation_faults::what_is_kept_is_still_there_to_fall_back_to ... ok
 test tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go ... FAILED
+test tests::operation_faults::a_held_command_holds_its_turn ... ok
 
 failures:
 
 ---- tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go stdout ----
 
-thread 'tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go' (3713670) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:264:13:
+thread 'tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go' (4697107) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:283:13:
 assertion `left == right` failed: and let go
   left: Err(Timeout)
  right: Ok("3")
@@ -233,25 +253,26 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go
 
-test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 1378 filtered out; finished in 10.49s
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1378 filtered out; finished in 20.39s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
-a held one is not let go: KILLED (1 of 6 tests fail)
+a held one is not let go: KILLED (1 of 7 tests fail)
 
-running 6 tests
-test tests::operation_faults::a_fault_that_nothing_could_meet_is_refused ... ok
+running 7 tests
 test tests::operation_faults::a_read_fails_for_the_session_that_asked_and_as_often ... FAILED
-test tests::operation_faults::what_is_kept_is_still_there_to_fall_back_to ... FAILED
+test tests::operation_faults::a_fault_that_nothing_could_meet_is_refused ... ok
 test tests::operation_faults::a_write_that_fails_commits_nothing ... ok
 test tests::operation_faults::an_operation_of_the_hosts_fails_as_a_tables_does ... ok
+test tests::operation_faults::what_is_kept_is_still_there_to_fall_back_to ... FAILED
 test tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go ... FAILED
+test tests::operation_faults::a_held_command_holds_its_turn ... ok
 
 failures:
 
 ---- tests::operation_faults::a_read_fails_for_the_session_that_asked_and_as_often stdout ----
 
-thread 'tests::operation_faults::a_read_fails_for_the_session_that_asked_and_as_often' (3716570) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:180:9:
+thread 'tests::operation_faults::a_read_fails_for_the_session_that_asked_and_as_often' (4698769) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:199:9:
 assertion `left != right` failed: it failed
   left: "3"
  right: "3"
@@ -259,12 +280,12 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- tests::operation_faults::what_is_kept_is_still_there_to_fall_back_to stdout ----
 
-thread 'tests::operation_faults::what_is_kept_is_still_there_to_fall_back_to' (3716630) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:206:9:
+thread 'tests::operation_faults::what_is_kept_is_still_there_to_fall_back_to' (4698820) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:225:9:
 its origin was asked, and failed
 
 ---- tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go stdout ----
 
-thread 'tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go' (3716572) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:261:13:
+thread 'tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go' (4698808) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:280:13:
 it is held: Ok("3")
 
 
@@ -273,26 +294,27 @@ failures:
     tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go
     tests::operation_faults::what_is_kept_is_still_there_to_fall_back_to
 
-test result: FAILED. 3 passed; 3 failed; 0 ignored; 0 measured; 1378 filtered out; finished in 0.50s
+test result: FAILED. 4 passed; 3 failed; 0 ignored; 0 measured; 1378 filtered out; finished in 11.00s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
-a kept value is not read again: KILLED (3 of 6 tests fail)
+a kept value is not read again: KILLED (3 of 7 tests fail)
 
-running 6 tests
+running 7 tests
 test tests::operation_faults::a_fault_that_nothing_could_meet_is_refused ... ok
 test tests::operation_faults::a_write_that_fails_commits_nothing ... ok
 test tests::operation_faults::a_read_fails_for_the_session_that_asked_and_as_often ... ok
 test tests::operation_faults::what_is_kept_is_still_there_to_fall_back_to ... FAILED
 test tests::operation_faults::an_operation_of_the_hosts_fails_as_a_tables_does ... ok
 test tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go ... ok
+test tests::operation_faults::a_held_command_holds_its_turn ... ok
 
 failures:
 
 ---- tests::operation_faults::what_is_kept_is_still_there_to_fall_back_to stdout ----
 pw dev server: `Always` cannot be shown
 
-thread 'tests::operation_faults::what_is_kept_is_still_there_to_fall_back_to' (3732258) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:205:9:
+thread 'tests::operation_faults::what_is_kept_is_still_there_to_fall_back_to' (4700251) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:224:9:
 assertion `left == right` failed: the last value
   left: ""
  right: "5"
@@ -302,25 +324,26 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::operation_faults::what_is_kept_is_still_there_to_fall_back_to
 
-test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 1378 filtered out; finished in 2.08s
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1378 filtered out; finished in 11.08s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
-a kept value is forgotten: KILLED (1 of 6 tests fail)
+a kept value is forgotten: KILLED (1 of 7 tests fail)
 
-running 6 tests
+running 7 tests
 test tests::operation_faults::a_fault_that_nothing_could_meet_is_refused ... FAILED
 test tests::operation_faults::a_write_that_fails_commits_nothing ... ok
 test tests::operation_faults::a_read_fails_for_the_session_that_asked_and_as_often ... ok
 test tests::operation_faults::an_operation_of_the_hosts_fails_as_a_tables_does ... ok
 test tests::operation_faults::what_is_kept_is_still_there_to_fall_back_to ... ok
 test tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go ... ok
+test tests::operation_faults::a_held_command_holds_its_turn ... ok
 
 failures:
 
 ---- tests::operation_faults::a_fault_that_nothing_could_meet_is_refused stdout ----
 
-thread 'tests::operation_faults::a_fault_that_nothing_could_meet_is_refused' (3749290) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:282:9:
+thread 'tests::operation_faults::a_fault_that_nothing_could_meet_is_refused' (4701268) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:304:9:
 pw:tables/stock#gte fail: HTTP/1.1 200 OK
 content-type: application/json; charset=utf-8
 content-length: 2
@@ -336,10 +359,115 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::operation_faults::a_fault_that_nothing_could_meet_is_refused
 
-test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 1378 filtered out; finished in 1.73s
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1378 filtered out; finished in 10.97s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
-what no component calls is planted: KILLED (1 of 6 tests fail)
-9 of 9 mutants killed; valid=True, restored=True
+what no component calls is planted: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test tests::operation_faults::a_fault_that_nothing_could_meet_is_refused ... FAILED
+test tests::operation_faults::a_write_that_fails_commits_nothing ... ok
+test tests::operation_faults::a_read_fails_for_the_session_that_asked_and_as_often ... ok
+test tests::operation_faults::an_operation_of_the_hosts_fails_as_a_tables_does ... ok
+test tests::operation_faults::what_is_kept_is_still_there_to_fall_back_to ... ok
+test tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go ... ok
+test tests::operation_faults::a_held_command_holds_its_turn ... ok
+
+failures:
+
+---- tests::operation_faults::a_fault_that_nothing_could_meet_is_refused stdout ----
+
+thread 'tests::operation_faults::a_fault_that_nothing_could_meet_is_refused' (4702758) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:304:9:
+pw:tables/goods#count-by-kind fail: HTTP/1.1 200 OK
+content-type: application/json; charset=utf-8
+content-length: 2
+x-content-type-options: nosniff
+cache-control: private, no-store
+connection: keep-alive
+keep-alive: timeout=75
+
+{}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::operation_faults::a_fault_that_nothing_could_meet_is_refused
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1378 filtered out; finished in 11.03s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+what a predicate alone calls is planted: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test tests::operation_faults::a_fault_that_nothing_could_meet_is_refused ... FAILED
+test tests::operation_faults::a_write_that_fails_commits_nothing ... ok
+test tests::operation_faults::a_read_fails_for_the_session_that_asked_and_as_often ... ok
+test tests::operation_faults::an_operation_of_the_hosts_fails_as_a_tables_does ... ok
+test tests::operation_faults::what_is_kept_is_still_there_to_fall_back_to ... ok
+test tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go ... ok
+test tests::operation_faults::a_held_command_holds_its_turn ... ok
+
+failures:
+
+---- tests::operation_faults::a_fault_that_nothing_could_meet_is_refused stdout ----
+
+thread 'tests::operation_faults::a_fault_that_nothing_could_meet_is_refused' (4704094) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:304:9:
+pw:tables/stock#get fail&times=0: HTTP/1.1 200 OK
+content-type: application/json; charset=utf-8
+content-length: 2
+x-content-type-options: nosniff
+cache-control: private, no-store
+connection: keep-alive
+keep-alive: timeout=75
+
+{}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::operation_faults::a_fault_that_nothing_could_meet_is_refused
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1378 filtered out; finished in 10.97s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+one that is met no times is planted: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test tests::operation_faults::a_fault_that_nothing_could_meet_is_refused ... FAILED
+test tests::operation_faults::a_write_that_fails_commits_nothing ... ok
+test tests::operation_faults::a_read_fails_for_the_session_that_asked_and_as_often ... ok
+test tests::operation_faults::an_operation_of_the_hosts_fails_as_a_tables_does ... ok
+test tests::operation_faults::what_is_kept_is_still_there_to_fall_back_to ... ok
+test tests::operation_faults::an_operation_is_slow_or_held_until_it_is_let_go ... ok
+test tests::operation_faults::a_held_command_holds_its_turn ... ok
+
+failures:
+
+---- tests::operation_faults::a_fault_that_nothing_could_meet_is_refused stdout ----
+
+thread 'tests::operation_faults::a_fault_that_nothing_could_meet_is_refused' (4705432) panicked at spikes/own-renderer/server/src/tests/operation_faults.rs:304:9:
+pw:tables/stock#get delay=10001: HTTP/1.1 200 OK
+content-type: application/json; charset=utf-8
+content-length: 2
+x-content-type-options: nosniff
+cache-control: private, no-store
+connection: keep-alive
+keep-alive: timeout=75
+
+{}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::operation_faults::a_fault_that_nothing_could_meet_is_refused
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1378 filtered out; finished in 10.98s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a delay has no end: KILLED (1 of 7 tests fail)
+12 of 12 mutants killed; valid=True, restored=True
 memory bound: no process was stopped
