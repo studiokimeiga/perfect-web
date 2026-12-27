@@ -133,6 +133,10 @@ its reader does something in it.** That a load began says neither.
   2026-12-24). Such a press says that it did not work.
 - A link to a file is asked for twice, once by the runtime and once by the browser, as
   before.
+- **What a browser does with a file it is given is its own.** Playwright's WebKit on Linux
+  shows a type that it can, such as a page or a table, though its
+  `content-disposition` says to keep it. There the page is left, as after any link. The
+  tests keep a type that no engine shows, and one says what that WebKit does.
 
 ## Acceptance
 
