@@ -1,0 +1,1418 @@
+ADR-0457 - the store over tables it declares
+
+produced by: just e14-store-tables
+commit: 1585ce0b6603ad1292bceee4f20bd36f86ef0a6b
+rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
+node: v22.21.1
+playwright: Version 1.58.0
+postgres: 18.6 (Homebrew)
+
+== the host, on memory and on PostgreSQL (tests/store_tables.rs)
+
+test tests::store_tables::the_places_are_as_far_as_they_were ... ok
+test tests::store_tables::a_press_is_answered_with_the_cart_that_holds_it ... ok
+test tests::store_tables::a_search_finds_the_nearest_name_first ... ok
+test tests::store_tables::a_guests_cart_joins_their_accounts ... ok
+test tests::store_tables::an_order_is_settled_by_the_payment_it_awaits ... ok
+test tests::store_tables::a_code_is_used_once ... ok
+test tests::store_tables::an_order_takes_its_readers_cart ... ok
+test tests::store_tables::a_delivered_order_is_rated_once ... ok
+test tests::store_tables::a_store_delivers_as_far_as_it_says ... ok
+test tests::store_tables::what_is_asked_at_once_is_counted_once ... ok
+test tests::store_tables::the_desk_keeps_the_menu_and_the_hours ... ok
+test tests::store_tables::the_most_the_store_holds_is_shown ... ok
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 1404 filtered out; finished in 13.10s
+
+== a text in another case (case_mapping.rs, of the compiler and of what it builds)
+
+test the_tables_are_generated_under_unicode_17 ... ok
+test no_mapping_grows_a_string_past_its_bound ... ok
+test a_tables_first_range_is_all_that_it_says_of_ascii ... ok
+test a_table_is_ranges_then_code_points_that_map_to_more_than_one ... ok
+test the_tables_reproduce_rusts_mapping_for_every_code_point ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.93s
+test a_mapping_that_grows_keeps_what_was_mapped_after_it ... ok
+test texts_that_differ_in_case_compare_equal_lowered ... ok
+test the_mapping_is_per_code_point ... ok
+test ascii_text_is_mapped_at_every_place ... ok
+test mixed_text_is_mapped_as_rust_maps_it ... ok
+test every_code_point_unicode_maps_is_mapped_as_rust_maps_it ... ok
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.20s
+
+== a clock set on by a test (pw-resource)
+
+test a_leap_of_the_clock_ages_what_is_kept_and_ends_no_read ... ok
+test a_cache_of_any_value_hands_the_fetch_its_value ... ok
+test deadline_near_clock_saturation_fails_closed ... ok
+test an_uncached_result_is_not_kept_and_one_entry_can_be_dropped ... ok
+test elapsed_deadline_prevents_late_success_and_cache_publication ... ok
+test a_real_empty_value_is_a_valid_shared_result ... ok
+test active_flight_with_different_privacy_or_timeout_does_not_coalesce ... ok
+test every_entry_named_is_dropped_and_no_other ... ok
+test forgetting_a_command_keeps_what_must_not_run_twice ... ok
+test cooperative_callback_observes_cancellation_before_returning ... ok
+test invalidated_work_cannot_repopulate_cache_or_erase_replacement ... ok
+test a_kept_outcome_is_read_without_running_anything ... ok
+test distinct_command_keys_can_execute_while_another_command_is_blocked ... ok
+test manifest_resource_mismatch_does_not_execute ... ok
+test concurrent_duplicate_commands_share_one_execution_and_result ... ok
+test monotonic_clock_and_backoff_do_not_wrap ... ok
+test command_panic_wakes_followers_and_prevents_uncertain_reexecution ... ok
+test loader_unwind_releases_request_ownership ... ok
+test retry_budget_includes_backoff_and_never_starts_attempt_after_deadline ... ok
+test last_subscriber_leaving_fences_late_success ... ok
+test public_request_cannot_reuse_a_private_cache_entry ... ok
+test failed_old_callback_does_not_remove_a_still_running_replacement ... ok
+test same_thread_recursive_joins_fail_without_deadlocking ... ok
+test zero_timeout_prevents_first_attempt ... ok
+test invalidation_wakes_followers_before_owner_returns ... ok
+test unwinding_loader_wakes_followers_with_failure ... ok
+test joined_readers_receive_failure_not_stale_success ... ok
+test joined_readers_receive_the_completed_value_not_an_empty_placeholder ... ok
+test joined_readers_timeout_before_uncooperative_owner_returns ... ok
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+== the store's specs in three engines on PostgreSQL (playwright.tables.config.mjs)
+
+  3 skipped
+  195 passed (3.6m)
+
+== and in memory
+
+  3 skipped
+  195 passed (3.5m)
+
+== mutation controls (scripts/store_tables_mutations.py)
+
+
+running 12 tests
+test tests::store_tables::a_press_is_answered_with_the_cart_that_holds_it ... ok
+test tests::store_tables::a_guests_cart_joins_their_accounts ... ok
+test tests::store_tables::a_delivered_order_is_rated_once ... ok
+test tests::store_tables::a_code_is_used_once ... ok
+test tests::store_tables::a_store_delivers_as_far_as_it_says ... ok
+test tests::store_tables::a_search_finds_the_nearest_name_first ... ok
+test tests::store_tables::an_order_is_settled_by_the_payment_it_awaits ... ok
+test tests::store_tables::the_places_are_as_far_as_they_were ... ok
+test tests::store_tables::an_order_takes_its_readers_cart ... ok
+test tests::store_tables::what_is_asked_at_once_is_counted_once ... ok
+test tests::store_tables::the_desk_keeps_the_menu_and_the_hours ... ok
+test tests::store_tables::the_most_the_store_holds_is_shown ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 1404 filtered out; finished in 36.92s
+
+
+
+running 1 test
+test ascii_text_is_mapped_at_every_place ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.84s
+
+
+
+running 1 test
+test a_text_is_found_in_another ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.19s
+
+
+
+running 1 test
+test a_helper_that_leaves_early_is_built_with_what_it_uses ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.64s
+
+
+
+running 1 test
+test a_leap_of_the_clock_ages_what_is_kept_and_ends_no_read ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 28 filtered out; finished in 0.00s
+
+
+
+running 12 tests
+test tests::store_tables::a_press_is_answered_with_the_cart_that_holds_it ... ok
+test tests::store_tables::a_guests_cart_joins_their_accounts ... ok
+test tests::store_tables::a_delivered_order_is_rated_once ... ok
+test tests::store_tables::a_code_is_used_once ... ok
+test tests::store_tables::a_search_finds_the_nearest_name_first ... ok
+test tests::store_tables::an_order_is_settled_by_the_payment_it_awaits ... FAILED
+test tests::store_tables::an_order_takes_its_readers_cart ... FAILED
+test tests::store_tables::the_places_are_as_far_as_they_were ... ok
+test tests::store_tables::a_store_delivers_as_far_as_it_says ... ok
+test tests::store_tables::what_is_asked_at_once_is_counted_once ... FAILED
+test tests::store_tables::the_most_the_store_holds_is_shown ... FAILED
+test tests::store_tables::the_desk_keeps_the_menu_and_the_hours ... ok
+
+failures:
+
+---- tests::store_tables::an_order_is_settled_by_the_payment_it_awaits stdout ----
+
+thread 'tests::store_tables::an_order_is_settled_by_the_payment_it_awaits' (9073366) panicked at spikes/own-renderer/server/src/tests/store_tables.rs:480:13:
+Answered { committed: false, result: Some(Object {"$case": String("err"), "value": Object {"$case": String("total-changed"), "value": Number(1691)}}), why: None, refused: None }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::store_tables::an_order_takes_its_readers_cart stdout ----
+
+thread 'tests::store_tables::an_order_takes_its_readers_cart' (9073368) panicked at spikes/own-renderer/server/src/tests/store_tables.rs:175:9:
+Answered { committed: false, result: Some(Object {"$case": String("err"), "value": Object {"$case": String("total-changed"), "value": Number(1740)}}), why: None, refused: None }
+
+---- tests::store_tables::what_is_asked_at_once_is_counted_once stdout ----
+
+thread 'tests::store_tables::what_is_asked_at_once_is_counted_once' (9079334) panicked at spikes/own-renderer/server/src/tests/store_tables.rs:521:9:
+assertion `left == right` failed: [true, true, true, true]
+  left: 4
+ right: 1
+
+---- tests::store_tables::the_most_the_store_holds_is_shown stdout ----
+
+thread 'tests::store_tables::the_most_the_store_holds_is_shown' (9079220) panicked at spikes/own-renderer/server/src/tests/store_tables.rs:107:5:
+Answered { committed: false, result: Some(Object {"$case": String("err"), "value": Object {"$case": String("total-changed"), "value": Number(1609)}}), why: None, refused: None }
+
+
+failures:
+    tests::store_tables::an_order_is_settled_by_the_payment_it_awaits
+    tests::store_tables::an_order_takes_its_readers_cart
+    tests::store_tables::the_most_the_store_holds_is_shown
+    tests::store_tables::what_is_asked_at_once_is_counted_once
+
+test result: FAILED. 8 passed; 4 failed; 0 ignored; 0 measured; 1404 filtered out; finished in 31.92s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+an order leaves its cart: KILLED (4 of 12 tests fail)
+
+running 12 tests
+test tests::store_tables::a_press_is_answered_with_the_cart_that_holds_it ... ok
+test tests::store_tables::a_guests_cart_joins_their_accounts ... ok
+test tests::store_tables::a_delivered_order_is_rated_once ... ok
+test tests::store_tables::a_code_is_used_once ... ok
+test tests::store_tables::a_store_delivers_as_far_as_it_says ... FAILED
+test tests::store_tables::a_search_finds_the_nearest_name_first ... ok
+test tests::store_tables::an_order_is_settled_by_the_payment_it_awaits ... ok
+test tests::store_tables::the_places_are_as_far_as_they_were ... ok
+test tests::store_tables::an_order_takes_its_readers_cart ... ok
+test tests::store_tables::the_desk_keeps_the_menu_and_the_hours ... ok
+test tests::store_tables::what_is_asked_at_once_is_counted_once ... ok
+test tests::store_tables::the_most_the_store_holds_is_shown ... ok
+
+failures:
+
+---- tests::store_tables::a_store_delivers_as_far_as_it_says stdout ----
+
+thread 'tests::store_tables::a_store_delivers_as_far_as_it_says' (9084320) panicked at spikes/own-renderer/server/src/tests/store_tables.rs:346:9:
+Answered { committed: true, result: Some(Object {"$case": String("ok")}), why: None, refused: None }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::store_tables::a_store_delivers_as_far_as_it_says
+
+test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 1404 filtered out; finished in 24.11s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+an order goes where its stores do not: KILLED (1 of 12 tests fail)
+
+running 12 tests
+test tests::store_tables::a_code_is_used_once ... FAILED
+test tests::store_tables::a_press_is_answered_with_the_cart_that_holds_it ... ok
+test tests::store_tables::a_guests_cart_joins_their_accounts ... ok
+test tests::store_tables::a_delivered_order_is_rated_once ... ok
+test tests::store_tables::a_search_finds_the_nearest_name_first ... ok
+test tests::store_tables::a_store_delivers_as_far_as_it_says ... ok
+test tests::store_tables::an_order_is_settled_by_the_payment_it_awaits ... ok
+test tests::store_tables::the_places_are_as_far_as_they_were ... ok
+test tests::store_tables::an_order_takes_its_readers_cart ... ok
+test tests::store_tables::the_desk_keeps_the_menu_and_the_hours ... ok
+test tests::store_tables::what_is_asked_at_once_is_counted_once ... ok
+test tests::store_tables::the_most_the_store_holds_is_shown ... ok
+
+failures:
+
+---- tests::store_tables::a_code_is_used_once stdout ----
+
+thread 'tests::store_tables::a_code_is_used_once' (9085683) panicked at spikes/own-renderer/server/src/tests/store_tables.rs:224:9:
+Answered { committed: true, result: Some(Object {"$case": String("ok")}), why: None, refused: None }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::store_tables::a_code_is_used_once
+
+test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 1404 filtered out; finished in 17.37s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a used code is used again: KILLED (1 of 12 tests fail)
+
+running 12 tests
+test tests::store_tables::a_code_is_used_once ... FAILED
+test tests::store_tables::a_press_is_answered_with_the_cart_that_holds_it ... ok
+test tests::store_tables::a_guests_cart_joins_their_accounts ... ok
+test tests::store_tables::a_delivered_order_is_rated_once ... ok
+test tests::store_tables::a_search_finds_the_nearest_name_first ... ok
+test tests::store_tables::a_store_delivers_as_far_as_it_says ... ok
+test tests::store_tables::an_order_is_settled_by_the_payment_it_awaits ... ok
+test tests::store_tables::the_places_are_as_far_as_they_were ... ok
+test tests::store_tables::an_order_takes_its_readers_cart ... ok
+test tests::store_tables::the_desk_keeps_the_menu_and_the_hours ... ok
+test tests::store_tables::what_is_asked_at_once_is_counted_once ... ok
+test tests::store_tables::the_most_the_store_holds_is_shown ... ok
+
+failures:
+
+---- tests::store_tables::a_code_is_used_once stdout ----
+
+thread 'tests::store_tables::a_code_is_used_once' (9088491) panicked at spikes/own-renderer/server/src/tests/store_tables.rs:219:9:
+HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+content-length: 13294
+x-content-type-options: nosniff
+cache-control: private, no-store
+pw-build: bf55412205833c3f1
+content-security-policy: default-src 'none'; script-src 'self' 'sha256-v8jCs+poUKnEHV7piaB+l4LlDvig0qQ2jqYEal4D2VY='; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'
+connection: keep-alive
+keep-alive: timeout=75
+
+
+
+
+
+
+Your cart
+
+
+
+
+  Stores Cart 4   Your cart Items in cart: 4 Your cart is empty.    Cold Brew  −  4  +  $19.00  Remove     Subtotal: $19.00   Total $30.43  Subtotal$19.00 Promo$0.00 Delivery fee$2.99 Service fee$3.00 Small order fee$0.00 Estimated tax$1.64 Tip$3.80    Promo code   Apply   You've already used that code.    Tip your courier No tip 15% 18% 20% Other amount  Add tip    As soon as possible Choose a time   Clear    Place order  Follow your order
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::store_tables::a_code_is_used_once
+
+test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 1404 filtered out; finished in 16.33s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+what was chosen stays after its order: KILLED (1 of 12 tests fail)
+
+running 12 tests
+test tests::store_tables::a_delivered_order_is_rated_once ... FAILED
+test tests::store_tables::a_press_is_answered_with_the_cart_that_holds_it ... ok
+test tests::store_tables::a_guests_cart_joins_their_accounts ... ok
+test tests::store_tables::a_code_is_used_once ... ok
+test tests::store_tables::a_search_finds_the_nearest_name_first ... ok
+test tests::store_tables::a_store_delivers_as_far_as_it_says ... ok
+test tests::store_tables::an_order_is_settled_by_the_payment_it_awaits ... ok
+test tests::store_tables::the_places_are_as_far_as_they_were ... ok
+test tests::store_tables::an_order_takes_its_readers_cart ... ok
+test tests::store_tables::the_desk_keeps_the_menu_and_the_hours ... ok
+test tests::store_tables::what_is_asked_at_once_is_counted_once ... ok
+test tests::store_tables::the_most_the_store_holds_is_shown ... ok
+
+failures:
+
+---- tests::store_tables::a_delivered_order_is_rated_once stdout ----
+
+thread 'tests::store_tables::a_delivered_order_is_rated_once' (9094013) panicked at spikes/own-renderer/server/src/tests/store_tables.rs:249:13:
+before it is delivered: Answered { committed: false, result: Some(Object {"$case": String("err"), "value": Object {"$case": String("not-delivered")}}), why: None, refused: None }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::store_tables::a_delivered_order_is_rated_once
+
+test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 1404 filtered out; finished in 18.35s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+an order is rated before it is delivered: KILLED (1 of 12 tests fail)
+
+running 12 tests
+test tests::store_tables::a_delivered_order_is_rated_once ... FAILED
+test tests::store_tables::a_press_is_answered_with_the_cart_that_holds_it ... ok
+test tests::store_tables::a_guests_cart_joins_their_accounts ... ok
+test tests::store_tables::a_code_is_used_once ... ok
+test tests::store_tables::a_search_finds_the_nearest_name_first ... ok
+test tests::store_tables::a_store_delivers_as_far_as_it_says ... ok
+test tests::store_tables::an_order_is_settled_by_the_payment_it_awaits ... ok
+test tests::store_tables::the_places_are_as_far_as_they_were ... ok
+test tests::store_tables::an_order_takes_its_readers_cart ... ok
+test tests::store_tables::what_is_asked_at_once_is_counted_once ... FAILED
+test tests::store_tables::the_desk_keeps_the_menu_and_the_hours ... ok
+test tests::store_tables::the_most_the_store_holds_is_shown ... ok
+
+failures:
+
+---- tests::store_tables::a_delivered_order_is_rated_once stdout ----
+pw dev server: the operator's `store.desk.move_order` committed
+pw dev server: the operator's `store.desk.move_order` committed
+pw dev server: the operator's `store.desk.move_order` committed
+
+thread 'tests::store_tables::a_delivered_order_is_rated_once' (9096576) panicked at spikes/own-renderer/server/src/tests/store_tables.rs:69:9:
+/stores/47 says "Warm.": HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+x-content-type-options: nosniff
+cache-control: private, no-store
+pw-build: b2af051a90c14f14a
+content-security-policy: default-src 'none'; script-src 'self' 'sha256-v8jCs+poUKnEHV7piaB+l4LlDvig0qQ2jqYEal4D2VY='; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'
+x-accel-buffering: no
+connection: close
+
+
+
+
+
+
+Blue Bottle
+
+
+
+
+
+  Stores Cart 0   Blue Bottle Coffee Open 24 hours No ratings yet Small-batch coffee, served at the bar or carried out. The espresso changes with the season, and the pastries come in every morning. 3 items in 1 section   No delivery address yet Change the address    Estimating delivery      Coffee    Espresso A double shot, pulled short. $3.50     Add      Cortado Espresso cut with an equal part of warm milk. $4.25     Add      Cold Brew Steeped for eighteen hours and served over ice. $4.75     Add           Cart Items in cart: 0 Your cart is empty.    Subtotal: $0.00    Clear   Go to your cart   Finding recommendations    What customers said  No reviews yet.   
+
+
+
+Delivery in 25 to 35 min   Cortado  Cold Brew
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::store_tables::what_is_asked_at_once_is_counted_once stdout ----
+pw dev server: the operator's `store.desk.move_order` committed
+pw dev server: the operator's `store.desk.move_order` committed
+pw dev server: the operator's `store.desk.move_order` committed
+pw dev server: the operator's `store.desk.move_order` committed
+
+thread 'tests::store_tables::what_is_asked_at_once_is_counted_once' (9098153) panicked at spikes/own-renderer/server/src/tests/store_tables.rs:69:9:
+/stores/47 says "4 ratings": HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+x-content-type-options: nosniff
+cache-control: private, no-store
+pw-build: b2af051a90c14f14a
+content-security-policy: default-src 'none'; script-src 'self' 'sha256-v8jCs+poUKnEHV7piaB+l4LlDvig0qQ2jqYEal4D2VY='; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'
+x-accel-buffering: no
+connection: close
+
+
+
+
+
+
+Blue Bottle
+
+
+
+
+
+  Stores Cart 0   Blue Bottle Coffee Open 24 hours No ratings yet Small-batch coffee, served at the bar or carried out. The espresso changes with the season, and the pastries come in every morning. 3 items in 1 section   No delivery address yet Change the address    Estimating delivery      Coffee    Espresso A double shot, pulled short. $3.50     Add      Cortado Espresso cut with an equal part of warm milk. $4.25     Add      Cold Brew Steeped for eighteen hours and served over ice. $4.75     Add           Cart Items in cart: 0 Your cart is empty.    Subtotal: $0.00    Clear   Go to your cart   Finding recommendations    What customers said  No reviews yet.   
+
+
+
+   Cortado  Cold Brew   Delivery in 25 to 35 min
+
+
+failures:
+    tests::store_tables::a_delivered_order_is_rated_once
+    tests::store_tables::what_is_asked_at_once_is_counted_once
+
+test result: FAILED. 10 passed; 2 failed; 0 ignored; 0 measured; 1404 filtered out; finished in 18.52s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a rating is counted for no one else: KILLED (2 of 12 tests fail)
+
+running 12 tests
+test tests::store_tables::a_press_is_answered_with_the_cart_that_holds_it ... ok
+test tests::store_tables::a_guests_cart_joins_their_accounts ... ok
+test tests::store_tables::a_code_is_used_once ... ok
+test tests::store_tables::a_delivered_order_is_rated_once ... ok
+test tests::store_tables::a_search_finds_the_nearest_name_first ... ok
+test tests::store_tables::a_store_delivers_as_far_as_it_says ... ok
+test tests::store_tables::an_order_is_settled_by_the_payment_it_awaits ... ok
+test tests::store_tables::the_places_are_as_far_as_they_were ... ok
+test tests::store_tables::an_order_takes_its_readers_cart ... ok
+test tests::store_tables::the_desk_keeps_the_menu_and_the_hours ... FAILED
+test tests::store_tables::what_is_asked_at_once_is_counted_once ... ok
+test tests::store_tables::the_most_the_store_holds_is_shown ... ok
+
+failures:
+
+---- tests::store_tables::the_desk_keeps_the_menu_and_the_hours stdout ----
+pw dev server: the operator's `store.desk.list_dish` committed
+pw dev server: the operator's `store.desk.list_dish` committed nothing
+pw dev server: the operator's `store.desk.list_dish` committed nothing
+pw dev server: the operator's `store.desk.rename_dish` committed
+pw dev server: the operator's `store.desk.stock` committed
+pw dev server: the operator's `store.desk.stock` committed
+
+thread 'tests::store_tables::the_desk_keeps_the_menu_and_the_hours' (9106343) panicked at spikes/own-renderer/server/src/tests/store_tables.rs:321:9:
+assertion failed: !ask("stock", json!(["48", "cortado", true]))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::store_tables::the_desk_keeps_the_menu_and_the_hours
+
+test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 1404 filtered out; finished in 16.59s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+the desk moves what no store has: KILLED (1 of 12 tests fail)
+
+running 12 tests
+test tests::store_tables::a_press_is_answered_with_the_cart_that_holds_it ... ok
+test tests::store_tables::a_guests_cart_joins_their_accounts ... ok
+test tests::store_tables::a_code_is_used_once ... ok
+test tests::store_tables::a_delivered_order_is_rated_once ... ok
+test tests::store_tables::a_search_finds_the_nearest_name_first ... ok
+test tests::store_tables::a_store_delivers_as_far_as_it_says ... ok
+test tests::store_tables::an_order_is_settled_by_the_payment_it_awaits ... ok
+test tests::store_tables::the_places_are_as_far_as_they_were ... ok
+test tests::store_tables::an_order_takes_its_readers_cart ... ok
+test tests::store_tables::the_desk_keeps_the_menu_and_the_hours ... FAILED
+test tests::store_tables::what_is_asked_at_once_is_counted_once ... ok
+test tests::store_tables::the_most_the_store_holds_is_shown ... ok
+
+failures:
+
+---- tests::store_tables::the_desk_keeps_the_menu_and_the_hours stdout ----
+pw dev server: the operator's `store.desk.list_dish` committed
+pw dev server: the operator's `store.desk.list_dish` committed nothing
+pw dev server: the operator's `store.desk.list_dish` committed nothing
+pw dev server: the operator's `store.desk.rename_dish` committed
+pw dev server: the operator's `store.desk.stock` committed
+pw dev server: the operator's `store.desk.stock` committed nothing
+pw dev server: the operator's `store.desk.stock` committed nothing
+pw dev server: the operator's `store.desk.rename_dish` committed
+
+thread 'tests::store_tables::the_desk_keeps_the_menu_and_the_hours' (9109602) panicked at spikes/own-renderer/server/src/tests/store_tables.rs:323:9:
+assertion failed: !ask("rename_dish", json!(["48", "cortado", "Theirs"]))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::store_tables::the_desk_keeps_the_menu_and_the_hours
+
+test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 1404 filtered out; finished in 17.57s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+the desk renames what no store has: KILLED (1 of 12 tests fail)
+
+running 12 tests
+test tests::store_tables::a_press_is_answered_with_the_cart_that_holds_it ... ok
+test tests::store_tables::a_guests_cart_joins_their_accounts ... ok
+test tests::store_tables::a_code_is_used_once ... ok
+test tests::store_tables::a_delivered_order_is_rated_once ... ok
+test tests::store_tables::a_search_finds_the_nearest_name_first ... ok
+test tests::store_tables::a_store_delivers_as_far_as_it_says ... ok
+test tests::store_tables::an_order_is_settled_by_the_payment_it_awaits ... ok
+test tests::store_tables::the_places_are_as_far_as_they_were ... ok
+test tests::store_tables::an_order_takes_its_readers_cart ... ok
+test tests::store_tables::the_desk_keeps_the_menu_and_the_hours ... FAILED
+test tests::store_tables::what_is_asked_at_once_is_counted_once ... ok
+test tests::store_tables::the_most_the_store_holds_is_shown ... ok
+
+failures:
+
+---- tests::store_tables::the_desk_keeps_the_menu_and_the_hours stdout ----
+pw dev server: the operator's `store.desk.list_dish` committed
+pw dev server: the operator's `store.desk.list_dish` committed nothing
+pw dev server: the operator's `store.desk.list_dish` committed nothing
+pw dev server: the operator's `store.desk.rename_dish` committed
+pw dev server: the operator's `store.desk.stock` committed
+pw dev server: the operator's `store.desk.stock` committed nothing
+pw dev server: the operator's `store.desk.stock` committed nothing
+pw dev server: the operator's `store.desk.rename_dish` committed nothing
+pw dev server: the operator's `store.desk.unlist_dish` committed
+
+thread 'tests::store_tables::the_desk_keeps_the_menu_and_the_hours' (9119930) panicked at spikes/own-renderer/server/src/tests/store_tables.rs:324:9:
+assertion failed: !ask("unlist_dish", json!(["48", "cortado"]))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::store_tables::the_desk_keeps_the_menu_and_the_hours
+
+test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 1404 filtered out; finished in 18.23s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+the desk unlists what no store has: KILLED (1 of 12 tests fail)
+
+running 12 tests
+test tests::store_tables::a_press_is_answered_with_the_cart_that_holds_it ... ok
+test tests::store_tables::a_guests_cart_joins_their_accounts ... ok
+test tests::store_tables::a_code_is_used_once ... ok
+test tests::store_tables::a_delivered_order_is_rated_once ... ok
+test tests::store_tables::a_search_finds_the_nearest_name_first ... ok
+test tests::store_tables::a_store_delivers_as_far_as_it_says ... ok
+test tests::store_tables::an_order_is_settled_by_the_payment_it_awaits ... ok
+test tests::store_tables::the_places_are_as_far_as_they_were ... ok
+test tests::store_tables::an_order_takes_its_readers_cart ... ok
+test tests::store_tables::the_desk_keeps_the_menu_and_the_hours ... FAILED
+test tests::store_tables::what_is_asked_at_once_is_counted_once ... ok
+test tests::store_tables::the_most_the_store_holds_is_shown ... ok
+
+failures:
+
+---- tests::store_tables::the_desk_keeps_the_menu_and_the_hours stdout ----
+pw dev server: the operator's `store.desk.list_dish` committed
+
+thread 'tests::store_tables::the_desk_keeps_the_menu_and_the_hours' (9130179) panicked at spikes/own-renderer/server/src/tests/store_tables.rs:295:13:
+["Espresso", "Flat White", "$4.00", "Cortado", "Cold Brew"]: HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+x-content-type-options: nosniff
+cache-control: private, no-store
+pw-build: be26e6cb0ede32a36
+content-security-policy: default-src 'none'; script-src 'self' 'sha256-v8jCs+poUKnEHV7piaB+l4LlDvig0qQ2jqYEal4D2VY='; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'
+x-accel-buffering: no
+connection: close
+
+
+
+
+
+
+Blue Bottle
+
+
+
+
+
+  Stores Cart 0   Blue Bottle Coffee Open 24 hours No ratings yet Small-batch coffee, served at the bar or carried out. The espresso changes with the season, and the pastries come in every morning. 4 items in 1 section   No delivery address yet Change the address    Estimating delivery      Coffee    Espresso A double shot, pulled short. $3.50     Add      Cortado Espresso cut with an equal part of warm milk. $4.25     Add      Flat White  $4.00     Add      Cold Brew Steeped for eighteen hours and served over ice. $4.75     Add           Cart Items in cart: 0 Your cart is empty.    Subtotal: $0.00    Clear   Go to your cart   Finding recommendations    What customers said  No reviews yet.   
+
+
+
+Delivery in 25 to 35 min   Cortado  Flat White
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::store_tables::the_desk_keeps_the_menu_and_the_hours
+
+test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 1404 filtered out; finished in 17.67s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a dish is listed where another is: KILLED (1 of 12 tests fail)
+
+running 12 tests
+test tests::store_tables::a_press_is_answered_with_the_cart_that_holds_it ... ok
+test tests::store_tables::a_guests_cart_joins_their_accounts ... ok
+test tests::store_tables::a_code_is_used_once ... ok
+test tests::store_tables::a_delivered_order_is_rated_once ... ok
+test tests::store_tables::a_store_delivers_as_far_as_it_says ... ok
+test tests::store_tables::a_search_finds_the_nearest_name_first ... ok
+test tests::store_tables::an_order_is_settled_by_the_payment_it_awaits ... ok
+test tests::store_tables::the_places_are_as_far_as_they_were ... ok
+test tests::store_tables::an_order_takes_its_readers_cart ... ok
+test tests::store_tables::the_desk_keeps_the_menu_and_the_hours ... FAILED
+test tests::store_tables::what_is_asked_at_once_is_counted_once ... ok
+test tests::store_tables::the_most_the_store_holds_is_shown ... ok
+
+failures:
+
+---- tests::store_tables::the_desk_keeps_the_menu_and_the_hours stdout ----
+pw dev server: the operator's `store.desk.list_dish` committed
+pw dev server: the operator's `store.desk.list_dish` committed nothing
+pw dev server: the operator's `store.desk.list_dish` committed nothing
+pw dev server: the operator's `store.desk.rename_dish` committed
+pw dev server: the operator's `store.desk.stock` committed
+pw dev server: the operator's `store.desk.stock` committed nothing
+pw dev server: the operator's `store.desk.stock` committed nothing
+pw dev server: the operator's `store.desk.rename_dish` committed nothing
+pw dev server: the operator's `store.desk.unlist_dish` committed nothing
+pw dev server: the operator's `store.desk.unlist_dish` committed
+pw dev server: the operator's `store.desk.keep_hours` committed
+pw dev server: the operator's `store.desk.keep_hours` committed
+
+thread 'tests::store_tables::the_desk_keeps_the_menu_and_the_hours' (9134632) panicked at spikes/own-renderer/server/src/tests/store_tables.rs:330:9:
+assertion failed: !ask("keep_hours", json!(["47", 0, 1441]))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::store_tables::the_desk_keeps_the_menu_and_the_hours
+
+test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 1404 filtered out; finished in 17.71s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a store opens at no minute of a day: KILLED (1 of 12 tests fail)
+
+running 12 tests
+test tests::store_tables::a_press_is_answered_with_the_cart_that_holds_it ... ok
+test tests::store_tables::a_guests_cart_joins_their_accounts ... ok
+test tests::store_tables::a_code_is_used_once ... ok
+test tests::store_tables::a_delivered_order_is_rated_once ... ok
+test tests::store_tables::a_search_finds_the_nearest_name_first ... FAILED
+test tests::store_tables::a_store_delivers_as_far_as_it_says ... ok
+test tests::store_tables::an_order_is_settled_by_the_payment_it_awaits ... ok
+test tests::store_tables::the_places_are_as_far_as_they_were ... ok
+test tests::store_tables::an_order_takes_its_readers_cart ... ok
+test tests::store_tables::the_desk_keeps_the_menu_and_the_hours ... ok
+test tests::store_tables::what_is_asked_at_once_is_counted_once ... ok
+test tests::store_tables::the_most_the_store_holds_is_shown ... ok
+
+failures:
+
+---- tests::store_tables::a_search_finds_the_nearest_name_first stdout ----
+
+thread 'tests::store_tables::a_search_finds_the_nearest_name_first' (9141446) panicked at spikes/own-renderer/server/src/tests/store_tables.rs:367:13:
+CORTADO: HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+content-length: 7842
+x-content-type-options: nosniff
+cache-control: private, no-store
+pw-build: bf908801954cd32d0
+content-security-policy: default-src 'none'; script-src 'self' 'sha256-v8jCs+poUKnEHV7piaB+l4LlDvig0qQ2jqYEal4D2VY='; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'
+connection: keep-alive
+keep-alive: timeout=75
+
+
+
+
+
+
+Search for “CORTADO”
+
+
+
+
+
+  Stores Cart 0   Search for “CORTADO”  Stores and dishes  Search   2 stores match “CORTADO”.Choose a delivery address to see only the stores that deliver to it.     Harbor Coffee Café, Bakery Open 24 hours No ratings yet A neighborhood cafe by the water, pouring drip coffee brewed to order and matcha whisked by hand.     Matcha Latte Drinks Not a cortado. $5.25         Blue Bottle Coffee Open 24 hours No ratings yet Small-batch coffee, served at the bar or carried out. The espresso changes with the season, and the pastries come in every morning.     Cortado Coffee Espresso cut with an equal part of warm milk. $4.25
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::store_tables::a_search_finds_the_nearest_name_first
+
+test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 1404 filtered out; finished in 16.21s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+what is said comes before what is named: KILLED (1 of 12 tests fail)
+
+running 12 tests
+test tests::store_tables::a_press_is_answered_with_the_cart_that_holds_it ... ok
+test tests::store_tables::a_guests_cart_joins_their_accounts ... ok
+test tests::store_tables::a_code_is_used_once ... ok
+test tests::store_tables::a_delivered_order_is_rated_once ... ok
+test tests::store_tables::a_search_finds_the_nearest_name_first ... FAILED
+test tests::store_tables::a_store_delivers_as_far_as_it_says ... ok
+test tests::store_tables::an_order_is_settled_by_the_payment_it_awaits ... ok
+test tests::store_tables::the_places_are_as_far_as_they_were ... ok
+test tests::store_tables::an_order_takes_its_readers_cart ... ok
+test tests::store_tables::the_desk_keeps_the_menu_and_the_hours ... ok
+test tests::store_tables::the_most_the_store_holds_is_shown ... FAILED
+test tests::store_tables::what_is_asked_at_once_is_counted_once ... ok
+
+failures:
+
+---- tests::store_tables::a_search_finds_the_nearest_name_first stdout ----
+
+thread 'tests::store_tables::a_search_finds_the_nearest_name_first' (9144549) panicked at spikes/own-renderer/server/src/tests/store_tables.rs:367:13:
+CORTADO: HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+content-length: 5986
+x-content-type-options: nosniff
+cache-control: private, no-store
+pw-build: b2f8da4458ff67ac1
+content-security-policy: default-src 'none'; script-src 'self' 'sha256-v8jCs+poUKnEHV7piaB+l4LlDvig0qQ2jqYEal4D2VY='; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'
+connection: keep-alive
+keep-alive: timeout=75
+
+
+
+
+
+
+Search for “CORTADO”
+
+
+
+
+
+  Stores Cart 0   Search for “CORTADO”  Stores and dishes  Search   No stores or dishes match “CORTADO”.Choose a delivery address to see only the stores that deliver to it.
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::store_tables::the_most_the_store_holds_is_shown stdout ----
+
+thread 'tests::store_tables::the_most_the_store_holds_is_shown' (9145969) panicked at spikes/own-renderer/server/src/tests/store_tables.rs:69:9:
+/search?q=double%20shot says "199 stores match": HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+content-length: 6002
+x-content-type-options: nosniff
+cache-control: private, no-store
+pw-build: b2f8da4458ff67ac1
+content-security-policy: default-src 'none'; script-src 'self' 'sha256-v8jCs+poUKnEHV7piaB+l4LlDvig0qQ2jqYEal4D2VY='; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'
+connection: keep-alive
+keep-alive: timeout=75
+
+
+
+
+
+
+Search for “double shot”
+
+
+
+
+
+  Stores Cart 0   Search for “double shot”  Stores and dishes  Search   No stores or dishes match “double shot”.Choose a delivery address to see only the stores that deliver to it.
+
+
+failures:
+    tests::store_tables::a_search_finds_the_nearest_name_first
+    tests::store_tables::the_most_the_store_holds_is_shown
+
+test result: FAILED. 10 passed; 2 failed; 0 ignored; 0 measured; 1404 filtered out; finished in 14.02s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a store is found by its own words alone: KILLED (2 of 12 tests fail)
+
+running 12 tests
+test tests::store_tables::a_press_is_answered_with_the_cart_that_holds_it ... ok
+test tests::store_tables::a_guests_cart_joins_their_accounts ... ok
+test tests::store_tables::a_code_is_used_once ... ok
+test tests::store_tables::a_delivered_order_is_rated_once ... ok
+test tests::store_tables::a_search_finds_the_nearest_name_first ... FAILED
+test tests::store_tables::a_store_delivers_as_far_as_it_says ... ok
+test tests::store_tables::an_order_is_settled_by_the_payment_it_awaits ... ok
+test tests::store_tables::the_places_are_as_far_as_they_were ... ok
+test tests::store_tables::an_order_takes_its_readers_cart ... ok
+test tests::store_tables::the_desk_keeps_the_menu_and_the_hours ... ok
+test tests::store_tables::what_is_asked_at_once_is_counted_once ... ok
+test tests::store_tables::the_most_the_store_holds_is_shown ... ok
+
+failures:
+
+---- tests::store_tables::a_search_finds_the_nearest_name_first stdout ----
+
+thread 'tests::store_tables::a_search_finds_the_nearest_name_first' (9149845) panicked at spikes/own-renderer/server/src/tests/store_tables.rs:367:13:
+caf%C3%89%E2%80%89bakery: HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+content-length: 6014
+x-content-type-options: nosniff
+cache-control: private, no-store
+pw-build: b819f53e8f87eef56
+content-security-policy: default-src 'none'; script-src 'self' 'sha256-v8jCs+poUKnEHV7piaB+l4LlDvig0qQ2jqYEal4D2VY='; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'
+connection: keep-alive
+keep-alive: timeout=75
+
+
+
+
+
+
+Search for “cafÉ bakery”
+
+
+
+
+
+  Stores Cart 0   Search for “cafÉ bakery”  Stores and dishes  Search   No stores or dishes match “cafÉ bakery”.Choose a delivery address to see only the stores that deliver to it.
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::store_tables::a_search_finds_the_nearest_name_first
+
+test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 1404 filtered out; finished in 17.02s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a thin space is a letter: KILLED (1 of 12 tests fail)
+
+running 12 tests
+test tests::store_tables::a_press_is_answered_with_the_cart_that_holds_it ... ok
+test tests::store_tables::a_guests_cart_joins_their_accounts ... ok
+test tests::store_tables::a_code_is_used_once ... ok
+test tests::store_tables::a_delivered_order_is_rated_once ... ok
+test tests::store_tables::a_search_finds_the_nearest_name_first ... FAILED
+test tests::store_tables::a_store_delivers_as_far_as_it_says ... ok
+test tests::store_tables::an_order_is_settled_by_the_payment_it_awaits ... ok
+test tests::store_tables::the_places_are_as_far_as_they_were ... ok
+test tests::store_tables::an_order_takes_its_readers_cart ... ok
+test tests::store_tables::the_desk_keeps_the_menu_and_the_hours ... ok
+test tests::store_tables::what_is_asked_at_once_is_counted_once ... ok
+test tests::store_tables::the_most_the_store_holds_is_shown ... ok
+
+failures:
+
+---- tests::store_tables::a_search_finds_the_nearest_name_first stdout ----
+
+thread 'tests::store_tables::a_search_finds_the_nearest_name_first' (9151379) panicked at spikes/own-renderer/server/src/tests/store_tables.rs:367:13:
+xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+content-length: 6362
+x-content-type-options: nosniff
+cache-control: private, no-store
+pw-build: ba2da4918a7529da1
+content-security-policy: default-src 'none'; script-src 'self' 'sha256-v8jCs+poUKnEHV7piaB+l4LlDvig0qQ2jqYEal4D2VY='; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'
+connection: keep-alive
+keep-alive: timeout=75
+
+
+
+
+
+
+Search for “xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx”
+
+
+
+
+
+  Stores Cart 0   Search for “xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx”  Stores and dishes  Search   No stores or dishes match “xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx”.Choose a delivery address to see only the stores that deliver to it.
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::store_tables::a_search_finds_the_nearest_name_first
+
+test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 1404 filtered out; finished in 16.29s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a text of any length is searched for: KILLED (1 of 12 tests fail)
+
+running 12 tests
+test tests::store_tables::a_press_is_answered_with_the_cart_that_holds_it ... ok
+test tests::store_tables::a_guests_cart_joins_their_accounts ... ok
+test tests::store_tables::a_code_is_used_once ... ok
+test tests::store_tables::a_delivered_order_is_rated_once ... ok
+test tests::store_tables::a_store_delivers_as_far_as_it_says ... ok
+test tests::store_tables::a_search_finds_the_nearest_name_first ... ok
+test tests::store_tables::an_order_is_settled_by_the_payment_it_awaits ... ok
+test tests::store_tables::the_places_are_as_far_as_they_were ... ok
+test tests::store_tables::an_order_takes_its_readers_cart ... ok
+test tests::store_tables::the_most_the_store_holds_is_shown ... FAILED
+test tests::store_tables::the_desk_keeps_the_menu_and_the_hours ... ok
+test tests::store_tables::what_is_asked_at_once_is_counted_once ... ok
+
+failures:
+
+---- tests::store_tables::the_most_the_store_holds_is_shown stdout ----
+pw dev server: `SearchPage` cannot be shown
+
+thread 'tests::store_tables::the_most_the_store_holds_is_shown' (9156080) panicked at spikes/own-renderer/server/src/tests/store_tables.rs:69:9:
+/search?q=double%20shots%20roasted%20twice%20poured%20slowly%20q%20w%20y%20j%20k%20v says "199 stores match": HTTP/1.1 503 Service Unavailable
+content-type: text/plain; charset=utf-8
+content-length: 302
+x-content-type-options: nosniff
+cache-control: private, no-store
+pw-mark: 902dd913fb369b292116ce09c4e2c4a8
+connection: keep-alive
+keep-alive: timeout=75
+
+`SearchPage` cannot be shown: `SearchPage`'s queries: stopped: out of fuel: error while executing at wasm backtrace:
+    0:   0xb30b - !
+    1:   0x9681 - !
+    2:   0x1152 - !: wasm trap: all fuel consumed by WebAssembly
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::store_tables::the_most_the_store_holds_is_shown
+
+test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 1404 filtered out; finished in 14.58s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+each letter is mapped by itself: KILLED (1 of 12 tests fail)
+
+running 12 tests
+test tests::store_tables::a_press_is_answered_with_the_cart_that_holds_it ... ok
+test tests::store_tables::a_guests_cart_joins_their_accounts ... ok
+test tests::store_tables::a_code_is_used_once ... ok
+test tests::store_tables::a_delivered_order_is_rated_once ... ok
+test tests::store_tables::a_search_finds_the_nearest_name_first ... FAILED
+test tests::store_tables::a_store_delivers_as_far_as_it_says ... ok
+test tests::store_tables::an_order_is_settled_by_the_payment_it_awaits ... ok
+test tests::store_tables::the_places_are_as_far_as_they_were ... ok
+test tests::store_tables::an_order_takes_its_readers_cart ... ok
+test tests::store_tables::the_most_the_store_holds_is_shown ... FAILED
+test tests::store_tables::the_desk_keeps_the_menu_and_the_hours ... ok
+test tests::store_tables::what_is_asked_at_once_is_counted_once ... ok
+
+failures:
+
+---- tests::store_tables::a_search_finds_the_nearest_name_first stdout ----
+
+thread 'tests::store_tables::a_search_finds_the_nearest_name_first' (9160059) panicked at spikes/own-renderer/server/src/tests/store_tables.rs:367:13:
+c%20o%20r%20t%20a%20d%20zz: HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+content-length: 6015
+x-content-type-options: nosniff
+cache-control: private, no-store
+pw-build: bcb9fc049d0959726
+content-security-policy: default-src 'none'; script-src 'self' 'sha256-v8jCs+poUKnEHV7piaB+l4LlDvig0qQ2jqYEal4D2VY='; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'
+connection: keep-alive
+keep-alive: timeout=75
+
+
+
+
+
+
+Search for “c o r t a d zz”
+
+
+
+
+
+  Stores Cart 0   Search for “c o r t a d zz”  Stores and dishes  Search   No stores or dishes match “c o r t a d zz”.Choose a delivery address to see only the stores that deliver to it.
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::store_tables::the_most_the_store_holds_is_shown stdout ----
+
+thread 'tests::store_tables::the_most_the_store_holds_is_shown' (9160424) panicked at spikes/own-renderer/server/src/tests/store_tables.rs:69:9:
+/search?q=double%20shots%20roasted%20twice%20poured%20slowly%20q%20w%20y%20j%20k%20v says "199 stores match": HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+content-length: 6166
+x-content-type-options: nosniff
+cache-control: private, no-store
+pw-build: bcb9fc049d0959726
+content-security-policy: default-src 'none'; script-src 'self' 'sha256-v8jCs+poUKnEHV7piaB+l4LlDvig0qQ2jqYEal4D2VY='; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'
+connection: keep-alive
+keep-alive: timeout=75
+
+
+
+
+
+
+Search for “double shots roasted twice poured slowly q w y j k v”
+
+
+
+
+
+  Stores Cart 0   Search for “double shots roasted twice poured slowly q w y j k v”  Stores and dishes  Search   No stores or dishes match “double shots roasted twice poured slowly q w y j k v”.Choose a delivery address to see only the stores that deliver to it.
+
+
+failures:
+    tests::store_tables::a_search_finds_the_nearest_name_first
+    tests::store_tables::the_most_the_store_holds_is_shown
+
+test result: FAILED. 10 passed; 2 failed; 0 ignored; 0 measured; 1404 filtered out; finished in 14.61s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+every word is searched for: KILLED (2 of 12 tests fail)
+
+running 12 tests
+test tests::store_tables::a_press_is_answered_with_the_cart_that_holds_it ... ok
+test tests::store_tables::a_guests_cart_joins_their_accounts ... ok
+test tests::store_tables::a_code_is_used_once ... ok
+test tests::store_tables::a_delivered_order_is_rated_once ... ok
+test tests::store_tables::a_search_finds_the_nearest_name_first ... FAILED
+test tests::store_tables::a_store_delivers_as_far_as_it_says ... ok
+test tests::store_tables::an_order_is_settled_by_the_payment_it_awaits ... ok
+test tests::store_tables::the_places_are_as_far_as_they_were ... ok
+test tests::store_tables::an_order_takes_its_readers_cart ... ok
+test tests::store_tables::the_desk_keeps_the_menu_and_the_hours ... ok
+test tests::store_tables::what_is_asked_at_once_is_counted_once ... ok
+test tests::store_tables::the_most_the_store_holds_is_shown ... ok
+
+failures:
+
+---- tests::store_tables::a_search_finds_the_nearest_name_first stdout ----
+
+thread 'tests::store_tables::a_search_finds_the_nearest_name_first' (9162104) panicked at spikes/own-renderer/server/src/tests/store_tables.rs:367:13:
+cortado%20cort%20co%20orta%20rta%20ta%20zz: HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+content-length: 7934
+x-content-type-options: nosniff
+cache-control: private, no-store
+pw-build: b047efa56ce3d438c
+content-security-policy: default-src 'none'; script-src 'self' 'sha256-v8jCs+poUKnEHV7piaB+l4LlDvig0qQ2jqYEal4D2VY='; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'
+connection: keep-alive
+keep-alive: timeout=75
+
+
+
+
+
+
+Search for “cortado cort co orta rta ta zz”
+
+
+
+
+
+  Stores Cart 0   Search for “cortado cort co orta rta ta zz”  Stores and dishes  Search   2 stores match “cortado cort co orta rta ta zz”.Choose a delivery address to see only the stores that deliver to it.     Blue Bottle Coffee Open 24 hours No ratings yet Small-batch coffee, served at the bar or carried out. The espresso changes with the season, and the pastries come in every morning.     Cortado Coffee Espresso cut with an equal part of warm milk. $4.25         Harbor Coffee Café, Bakery Open 24 hours No ratings yet A neighborhood cafe by the water, pouring drip coffee brewed to order and matcha whisked by hand.     Matcha Latte Drinks Not a cortado. $5.25
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::store_tables::a_search_finds_the_nearest_name_first
+
+test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 1404 filtered out; finished in 16.92s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a word is searched for that another has: KILLED (1 of 12 tests fail)
+
+running 12 tests
+test tests::store_tables::a_press_is_answered_with_the_cart_that_holds_it ... ok
+test tests::store_tables::a_guests_cart_joins_their_accounts ... ok
+test tests::store_tables::a_code_is_used_once ... ok
+test tests::store_tables::a_delivered_order_is_rated_once ... ok
+test tests::store_tables::an_order_is_settled_by_the_payment_it_awaits ... FAILED
+test tests::store_tables::a_search_finds_the_nearest_name_first ... ok
+test tests::store_tables::a_store_delivers_as_far_as_it_says ... ok
+test tests::store_tables::the_places_are_as_far_as_they_were ... ok
+test tests::store_tables::an_order_takes_its_readers_cart ... ok
+test tests::store_tables::the_desk_keeps_the_menu_and_the_hours ... ok
+test tests::store_tables::what_is_asked_at_once_is_counted_once ... ok
+test tests::store_tables::the_most_the_store_holds_is_shown ... ok
+
+failures:
+
+---- tests::store_tables::an_order_is_settled_by_the_payment_it_awaits stdout ----
+
+thread 'tests::store_tables::an_order_is_settled_by_the_payment_it_awaits' (9163971) panicked at spikes/own-renderer/server/src/tests/store_tables.rs:480:13:
+Answered { committed: true, result: Some(Object {"$case": String("ok")}), why: None, refused: None }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::store_tables::an_order_is_settled_by_the_payment_it_awaits
+
+test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 1404 filtered out; finished in 16.94s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+two orders await their payment: KILLED (1 of 12 tests fail)
+
+running 12 tests
+test tests::store_tables::a_press_is_answered_with_the_cart_that_holds_it ... ok
+test tests::store_tables::a_guests_cart_joins_their_accounts ... ok
+test tests::store_tables::a_code_is_used_once ... ok
+test tests::store_tables::a_delivered_order_is_rated_once ... ok
+test tests::store_tables::an_order_is_settled_by_the_payment_it_awaits ... FAILED
+test tests::store_tables::a_search_finds_the_nearest_name_first ... ok
+test tests::store_tables::a_store_delivers_as_far_as_it_says ... ok
+test tests::store_tables::the_places_are_as_far_as_they_were ... ok
+test tests::store_tables::an_order_takes_its_readers_cart ... ok
+test tests::store_tables::the_desk_keeps_the_menu_and_the_hours ... ok
+test tests::store_tables::what_is_asked_at_once_is_counted_once ... ok
+test tests::store_tables::the_most_the_store_holds_is_shown ... ok
+
+failures:
+
+---- tests::store_tables::an_order_is_settled_by_the_payment_it_awaits stdout ----
+
+thread 'tests::store_tables::an_order_is_settled_by_the_payment_it_awaits' (9166854) panicked at spikes/own-renderer/server/src/tests/store_tables.rs:493:13:
+assertion `left == right` failed: it is still swept
+  left: 0
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::store_tables::an_order_is_settled_by_the_payment_it_awaits
+
+test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 1404 filtered out; finished in 16.58s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+another payment takes an order back: KILLED (1 of 12 tests fail)
+
+running 12 tests
+test tests::store_tables::a_delivered_order_is_rated_once ... FAILED
+test tests::store_tables::a_press_is_answered_with_the_cart_that_holds_it ... ok
+test tests::store_tables::a_guests_cart_joins_their_accounts ... ok
+test tests::store_tables::a_code_is_used_once ... ok
+test tests::store_tables::a_search_finds_the_nearest_name_first ... ok
+test tests::store_tables::a_store_delivers_as_far_as_it_says ... ok
+test tests::store_tables::an_order_is_settled_by_the_payment_it_awaits ... ok
+test tests::store_tables::the_places_are_as_far_as_they_were ... ok
+test tests::store_tables::an_order_takes_its_readers_cart ... ok
+test tests::store_tables::the_desk_keeps_the_menu_and_the_hours ... ok
+test tests::store_tables::what_is_asked_at_once_is_counted_once ... ok
+test tests::store_tables::the_most_the_store_holds_is_shown ... ok
+
+failures:
+
+---- tests::store_tables::a_delivered_order_is_rated_once stdout ----
+pw dev server: the operator's `store.desk.move_order` committed
+pw dev server: the operator's `store.desk.move_order` committed
+pw dev server: the operator's `store.desk.move_order` committed
+
+thread 'tests::store_tables::a_delivered_order_is_rated_once' (9167589) panicked at spikes/own-renderer/server/src/tests/store_tables.rs:249:13:
+twice: Answered { committed: false, result: Some(Object {"$case": String("err"), "value": Object {"$case": String("already-rated")}}), why: None, refused: None }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::store_tables::a_delivered_order_is_rated_once
+
+test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 1404 filtered out; finished in 17.04s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a store is rated twice by one order: KILLED (1 of 12 tests fail)
+
+running 12 tests
+test tests::store_tables::a_guests_cart_joins_their_accounts ... FAILED
+test tests::store_tables::a_press_is_answered_with_the_cart_that_holds_it ... ok
+test tests::store_tables::a_code_is_used_once ... ok
+test tests::store_tables::a_delivered_order_is_rated_once ... ok
+test tests::store_tables::a_search_finds_the_nearest_name_first ... ok
+test tests::store_tables::a_store_delivers_as_far_as_it_says ... ok
+test tests::store_tables::an_order_is_settled_by_the_payment_it_awaits ... ok
+test tests::store_tables::the_places_are_as_far_as_they_were ... ok
+test tests::store_tables::an_order_takes_its_readers_cart ... ok
+test tests::store_tables::the_desk_keeps_the_menu_and_the_hours ... ok
+test tests::store_tables::what_is_asked_at_once_is_counted_once ... ok
+test tests::store_tables::the_most_the_store_holds_is_shown ... ok
+
+failures:
+
+---- tests::store_tables::a_guests_cart_joins_their_accounts stdout ----
+
+thread 'tests::store_tables::a_guests_cart_joins_their_accounts' (9170154) panicked at spikes/own-renderer/server/src/tests/store_tables.rs:557:9:
+assertion failed: !shown(s, "later", "/cart").contains("Espresso")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::store_tables::a_guests_cart_joins_their_accounts
+
+test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 1404 filtered out; finished in 17.24s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a guest's cart stays the guest's too: KILLED (1 of 12 tests fail)
+
+running 1 test
+test a_helper_that_leaves_early_is_built_with_what_it_uses ... FAILED
+
+failures:
+
+---- a_helper_that_leaves_early_is_built_with_what_it_uses stdout ----
+
+thread 'a_helper_that_leaves_early_is_built_with_what_it_uses' (9173251) panicked at compiler/pw-core/tests/what_a_component_does.rs:345:13:
+assertion `left == right` failed:     if name == "" {
+        return false
+    }
+    found(name)
+
+  left: ["`probe.things.Known`: blocked upstream: `Known` calls `probe:data/things#read` and the program declares no such callable"]
+ right: []
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_helper_that_leaves_early_is_built_with_what_it_uses
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.10s
+
+error: test failed, to rerun pass `-p pw-core --test what_a_component_does`
+
+a helper that leaves early imports nothing: KILLED (1 of 1 tests fail)
+
+running 1 test
+test a_helper_that_leaves_early_is_built_with_what_it_uses ... FAILED
+
+failures:
+
+---- a_helper_that_leaves_early_is_built_with_what_it_uses stdout ----
+
+thread 'a_helper_that_leaves_early_is_built_with_what_it_uses' (9174361) panicked at compiler/pw-core/tests/what_a_component_does.rs:345:13:
+assertion `left == right` failed:     if name == "" {
+        return false
+    }
+    let seen = Seen { name: name, is_there: found(name) }
+    seen.is_there
+
+  left: ["`probe.things.Known`: `a record whose component type nothing fixes` does not encode: `known` builds a Nominal(DefId { unit: 22, decl: 6 }, []), which has no component type here"]
+ right: []
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_helper_that_leaves_early_is_built_with_what_it_uses
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.24s
+
+error: test failed, to rerun pass `-p pw-core --test what_a_component_does`
+
+a helper that leaves early has no types: KILLED (1 of 1 tests fail)
+
+running 1 test
+test a_text_is_found_in_another ... FAILED
+
+failures:
+
+---- a_text_is_found_in_another stdout ----
+
+thread 'a_text_is_found_in_another' (9176367) panicked at compiler/pw-conformance/tests/stdlib.rs:342:13:
+assertion `left == right` failed: "ac" in "aab"
+  left: Ok(Bool(true))
+ right: Ok(Bool(false))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_text_is_found_in_another
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.16s
+
+error: test failed, to rerun pass `-p pw-conformance --test stdlib`
+
+a text is found by its first byte and its third: KILLED (1 of 1 tests fail)
+
+running 1 test
+test a_text_is_found_in_another ... FAILED
+
+failures:
+
+---- a_text_is_found_in_another stdout ----
+
+thread 'a_text_is_found_in_another' (9178458) panicked at compiler/pw-conformance/tests/stdlib.rs:342:13:
+assertion `left == right` failed: "" in ""
+  left: Ok(Bool(false))
+ right: Ok(Bool(true))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_text_is_found_in_another
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.14s
+
+error: test failed, to rerun pass `-p pw-conformance --test stdlib`
+
+the empty text is in no other: KILLED (1 of 1 tests fail)
+
+running 1 test
+test ascii_text_is_mapped_at_every_place ... FAILED
+
+failures:
+
+---- ascii_text_is_mapped_at_every_place stdout ----
+
+thread 'ascii_text_is_mapped_at_every_place' (9182307) panicked at compiler/pw-conformance/tests/case_mapping.rs:151:9:
+assertion `left == right` failed: "\0\u{1}\u{2}\u{3}\u{4}\u{5}\u{6}\u{7}\u{8}\t\n\u{b}\u{c}\r\u{e}\u{f}\u{10}\u{11}\u{12}\u{13}\u{14}\u{15}\u{16}\u{17}\u{18}\u{19}\u{1a}\u{1b}\u{1c}\u{1d}\u{1e}\u{1f} !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\u{7f}"
+  left: String("\0\u{1}\u{2}\u{3}\u{4}\u{5}\u{6}\u{7}\u{8}\t\n\u{b}\u{c}\r\u{e}\u{f}\u{10}\u{11}\u{12}\u{13}\u{14}\u{15}\u{16}\u{17}\u{18}\u{19}\u{1a}\u{1b}\u{1c}\u{1d}\u{1e}\u{1f} !\"#$%&'()*+,-./0123456789:;<=>?@QRSTUVWXYZ[\\]^_@ABCDEFGHIJ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\u{7f}")
+ right: String("\0\u{1}\u{2}\u{3}\u{4}\u{5}\u{6}\u{7}\u{8}\t\n\u{b}\u{c}\r\u{e}\u{f}\u{10}\u{11}\u{12}\u{13}\u{14}\u{15}\u{16}\u{17}\u{18}\u{19}\u{1a}\u{1b}\u{1c}\u{1d}\u{1e}\u{1f} !\"#$%&'()*+,-./0123456789:;<=>?@abcdefghijklmnopqrstuvwxyz[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\u{7f}")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ascii_text_is_mapped_at_every_place
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.66s
+
+error: test failed, to rerun pass `-p pw-conformance --test case_mapping`
+
+eight letters keep their case: KILLED (1 of 1 tests fail)
+
+running 12 tests
+test tests::store_tables::a_press_is_answered_with_the_cart_that_holds_it ... FAILED
+test tests::store_tables::a_guests_cart_joins_their_accounts ... ok
+test tests::store_tables::a_code_is_used_once ... ok
+test tests::store_tables::a_delivered_order_is_rated_once ... ok
+test tests::store_tables::a_search_finds_the_nearest_name_first ... ok
+test tests::store_tables::a_store_delivers_as_far_as_it_says ... ok
+test tests::store_tables::an_order_is_settled_by_the_payment_it_awaits ... ok
+test tests::store_tables::the_places_are_as_far_as_they_were ... ok
+test tests::store_tables::an_order_takes_its_readers_cart ... ok
+test tests::store_tables::the_desk_keeps_the_menu_and_the_hours ... ok
+test tests::store_tables::what_is_asked_at_once_is_counted_once ... ok
+test tests::store_tables::the_most_the_store_holds_is_shown ... ok
+
+failures:
+
+---- tests::store_tables::a_press_is_answered_with_the_cart_that_holds_it stdout ----
+
+thread 'tests::store_tables::a_press_is_answered_with_the_cart_that_holds_it' (9187635) panicked at spikes/own-renderer/server/src/tests/store_tables.rs:199:9:
+[], and the page held Some(0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::store_tables::a_press_is_answered_with_the_cart_that_holds_it
+
+test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 1404 filtered out; finished in 18.98s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a cart in tables is told as the host's own: KILLED (1 of 12 tests fail)
+
+running 1 test
+test a_leap_of_the_clock_ages_what_is_kept_and_ends_no_read ... FAILED
+
+failures:
+
+---- a_leap_of_the_clock_ages_what_is_kept_and_ends_no_read stdout ----
+
+thread 'a_leap_of_the_clock_ages_what_is_kept_and_ends_no_read' (9191758) panicked at runtime/pw-resource/tests/concurrency_regressions.rs:766:5:
+assertion failed: matches!(leaps, Fetched::Fresh(ref v) if v == "first")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_leap_of_the_clock_ages_what_is_kept_and_ends_no_read
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 28 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p pw-resource --test concurrency_regressions`
+
+a leap of the clock ends what is being read: KILLED (1 of 1 tests fail)
+
+running 1 test
+test a_leap_of_the_clock_ages_what_is_kept_and_ends_no_read ... FAILED
+
+failures:
+
+---- a_leap_of_the_clock_ages_what_is_kept_and_ends_no_read stdout ----
+
+thread 'a_leap_of_the_clock_ages_what_is_kept_and_ends_no_read' (9191972) panicked at runtime/pw-resource/tests/concurrency_regressions.rs:771:5:
+assertion failed: matches!(again, Fetched::Fresh(ref v) if v == "second")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_leap_of_the_clock_ages_what_is_kept_and_ends_no_read
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 28 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p pw-resource --test concurrency_regressions`
+
+a leap of the clock ages nothing: KILLED (1 of 1 tests fail)
+
+running 1 test
+test ascii_text_is_mapped_at_every_place ... FAILED
+
+failures:
+
+---- ascii_text_is_mapped_at_every_place stdout ----
+
+thread 'ascii_text_is_mapped_at_every_place' (9195430) panicked at compiler/pw-conformance/tests/case_mapping.rs:152:9:
+assertion `left == right` failed: "@ÉABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\u{7f}"
+  left: String("@ÉABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`ABCDEFGHIJKLMNOPQRSTUVWXYz{|}~\u{7f}")
+ right: String("@ÉABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`ABCDEFGHIJKLMNOPQRSTUVWXYZ{|}~\u{7f}")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ascii_text_is_mapped_at_every_place
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.60s
+
+error: test failed, to rerun pass `-p pw-conformance --test case_mapping`
+
+an ASCII letter keeps its case: KILLED (1 of 1 tests fail)
+31 of 31 mutants killed; valid=True, restored=True
+memory bound: no process was stopped
