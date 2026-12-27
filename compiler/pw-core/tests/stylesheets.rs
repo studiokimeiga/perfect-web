@@ -248,6 +248,17 @@ fn a_stylesheet_loads_from_its_pages_origin() {
 /// otherwise is not sent there, through a view as in place.
 #[test]
 fn a_style_where_html_reads_markup_holds_none() {
+    // As a build says it: it is the template's writing that is refused.
+    let built = |markup: &str| -> Vec<String> {
+        check_program_sources(&[("t.pw".to_string(), page(markup))])
+            .into_iter()
+            .flat_map(|(_, ds)| {
+                ds.into_iter()
+                    .map(|d| format!("{} {}", d.code, d.message))
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    };
     for markup in [
         "<svg><style>@media (width < 9px) { a { } }</style></svg>",
         "<svg><g><style>a { fill: url(\"#a&amp;b\") }</style></g></svg>",
@@ -257,11 +268,7 @@ fn a_style_where_html_reads_markup_holds_none() {
         "<mATH><style>@media (width < 9px) { a { } }</style></mATH>",
         "<svg><foreignObject><svg><style>@media (width < 9px) { a { } }</style></svg></foreignObject></svg>",
     ] {
-        let files = [("t.pw".to_string(), page(markup))];
-        let said: Vec<String> = check_program_sources(&files)
-            .into_iter()
-            .flat_map(|(_, ds)| ds.into_iter().map(|d| format!("{} {}", d.code, d.message)))
-            .collect();
+        let said = built(markup);
         assert_eq!(said.len(), 1, "{markup}\n{said:#?}");
         assert!(said[0].starts_with("PW6601 "), "{said:#?}");
         assert!(
@@ -275,7 +282,7 @@ fn a_style_where_html_reads_markup_holds_none() {
         "<svg><foreignobject><style>@media (width < 9px) { a { } }</style></foreignobject></svg>",
         "<svg></svg><style>@media (width < 9px) { a { } }</style>",
     ] {
-        assert_eq!(reported(markup), Vec::<String>::new(), "{markup}");
+        assert_eq!(built(markup), Vec::<String>::new(), "{markup}");
         assert_eq!(styles(&rendered(markup)).len(), 1, "{markup}");
     }
 }
