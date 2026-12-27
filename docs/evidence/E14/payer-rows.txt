@@ -1,0 +1,776 @@
+ADR-0451 - what a payment settles is its payer's, and an account names its handle
+
+produced by: just e14-payer-rows
+commit: e5958805e3d9d7ad3f9c7123eff639a8831dd677
+rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
+PostgreSQL: asked
+
+== the rule (compiler/pw-core/tests/table_owners.rs)
+
+test pw6920_an_owned_table_is_not_written_by_anyone_too ... ok
+test pw6920_a_table_a_command_the_clock_runs_for_a_reader_writes_says_who_may_write ... ok
+test pw6920_a_table_a_readers_command_writes_says_who_may_write_its_rows ... ok
+test pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write ... ok
+test pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 30 filtered out; finished in 0.95s
+
+== the host (tests/owned_payer.rs, notifications.rs)
+
+test notifications::tests::a_plans_argument_is_the_reader_by_its_call_alone ... ok
+test notifications::tests::ones_own_act_notifies_no_one ... ok
+test notifications::tests::a_users_notifications_are_theirs_alone_newest_first ... ok
+test notifications::tests::a_guests_id_handle_and_name_are_its_sessions_digest_never_its_session ... ok
+test notifications::tests::the_principal_operation_answers_the_sessions_user_and_a_guests_where_none_signed_in ... ok
+test notifications::tests::a_stand_in_answers_its_readers_account_and_never_one_of_its_own ... ok
+test notifications::tests::the_account_operation_answers_the_readers_account_for_their_handle_alone ... ok
+test tests::tables::a_run_on_a_readers_behalf_is_answered_their_account_and_never_their_session ... ok
+test tests::owned_payer::a_payment_a_guest_began_does_not_follow_them_to_their_account ... ok
+test tests::owned_payer::a_payments_command_writes_its_payers_owned_rows_after_sign_out_in_memory ... ok
+test tests::owned_payer::a_payments_command_writes_its_payers_owned_rows_after_sign_out_on_postgresql ... ok
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 1349 filtered out; finished in 0.64s
+
+== mutation controls (scripts/payer_rows_mutations.py)
+
+
+running 3 tests
+test pw6920_a_table_a_command_the_clock_runs_for_a_reader_writes_says_who_may_write ... ok
+test pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write ... ok
+test pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 32 filtered out; finished in 0.82s
+
+
+
+running 4 tests
+test notifications::tests::the_account_operation_answers_the_readers_account_for_their_handle_alone ... ok
+test notifications::tests::a_stand_in_answers_its_readers_account_and_never_one_of_its_own ... ok
+test tests::owned_payer::a_payments_command_writes_its_payers_owned_rows_after_sign_out_in_memory ... ok
+test tests::sign_in::an_account_with_no_name_is_not_shown_by_its_providers_sub ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 1356 filtered out; finished in 7.95s
+
+
+
+running 3 tests
+test pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write ... FAILED
+test pw6920_a_table_a_command_the_clock_runs_for_a_reader_writes_says_who_may_write ... ok
+test pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write ... FAILED
+
+failures:
+
+---- pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write stdout ----
+
+thread 'pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write' (2881991) panicked at compiler/pw-core/tests/table_owners.rs:1461:9:
+assertion `left == right` failed: match begin(order, 500) { Ok(_) => true, Err(_) => false }, Receipts.put(Receipt { id: outcome.order, payment: outcome.payment }): []
+  left: 0
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write stdout ----
+
+thread 'pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write' (2881992) panicked at compiler/pw-core/tests/table_owners.rs:1506:9:
+assertion `left == right` failed: match begin("kept", 500) { Ok(_) => true, Err(_) => false }: []
+  left: 0
+ right: 1
+
+
+failures:
+    pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write
+    pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write
+
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 32 filtered out; finished in 0.50s
+
+error: test failed, to rerun pass `-p pw-core --test table_owners`
+
+a payment's command writes for no reader: KILLED (2 of 3 tests fail)
+
+running 3 tests
+test pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write ... FAILED
+test pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write ... FAILED
+test pw6920_a_table_a_command_the_clock_runs_for_a_reader_writes_says_who_may_write ... ok
+
+failures:
+
+---- pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write stdout ----
+
+thread 'pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write' (2884032) panicked at compiler/pw-core/tests/table_owners.rs:1509:9:
+assertion `left == right` failed: Receipts.put(Receipt { id: "kept", payment: "none" })
+    true
+  left: [("`pay` begins a payment, whose outcome `paid` answers, which writes it on its reader's behalf, and runs for any reader's request", "pay"), ("`joined` writes it, and runs for any reader who signs in", "Receipts.put(Receipt { id: \"kept\", payment: \"none\" })"), ("`joined` begins a payment, whose outcome `paid` answers, which writes it on its reader's behalf, and runs for any reader who signs in", "joined")]
+ right: [("`joined` writes it, and runs for any reader who signs in", "Receipts.put(Receipt { id: \"kept\", payment: \"none\" })")]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write stdout ----
+
+thread 'pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write' (2884031) panicked at compiler/pw-core/tests/table_owners.rs:1467:9:
+assertion `left == right` failed: match begin(order, 500) { Ok(_) => true, Err(_) => false }, Receipts.put(Receipt { id: outcome.order, payment: outcome.payment })
+  left: [("`pay` begins a payment, whose outcome `paid` answers, which writes it on its reader's behalf, and runs for any reader's request", "begin(order, 500)"), ("`joined` begins a payment, whose outcome `paid` answers, which writes it on its reader's behalf, and runs for any reader who signs in", "joined")]
+ right: [("`pay` begins a payment, whose outcome `paid` answers, which writes it on its reader's behalf, and runs for any reader's request", "begin(order, 500)")]
+
+
+failures:
+    pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write
+    pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write
+
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 32 filtered out; finished in 0.20s
+
+error: test failed, to rerun pass `-p pw-core --test table_owners`
+
+a payment no command begins is a reader's: KILLED (2 of 3 tests fail)
+
+running 3 tests
+test pw6920_a_table_a_command_the_clock_runs_for_a_reader_writes_says_who_may_write ... ok
+test pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write ... FAILED
+test pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write ... ok
+
+failures:
+
+---- pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write stdout ----
+
+thread 'pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write' (2884974) panicked at compiler/pw-core/tests/table_owners.rs:1461:9:
+assertion `left == right` failed: schedule pay_later(order) after minutes(1)
+    true, Receipts.put(Receipt { id: outcome.order, payment: outcome.payment }): []
+  left: 0
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 32 filtered out; finished in 0.41s
+
+error: test failed, to rerun pass `-p pw-core --test table_owners`
+
+one begun by what the clock runs is no one's: KILLED (1 of 3 tests fail)
+
+running 3 tests
+test pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write ... FAILED
+test pw6920_a_table_a_command_the_clock_runs_for_a_reader_writes_says_who_may_write ... ok
+test pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write ... FAILED
+
+failures:
+
+---- pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write stdout ----
+
+thread 'pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write' (2887044) panicked at compiler/pw-core/tests/table_owners.rs:1467:9:
+assertion `left == right` failed: match begin(order, 500) { Ok(_) => true, Err(_) => false }, Receipts.put(Receipt { id: outcome.order, payment: outcome.payment })
+  left: [("`pay` schedules `paid`, which writes it on its reader's behalf, and runs for any reader's request", "begin(order, 500)")]
+ right: [("`pay` begins a payment, whose outcome `paid` answers, which writes it on its reader's behalf, and runs for any reader's request", "begin(order, 500)")]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write stdout ----
+
+thread 'pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write' (2887045) panicked at compiler/pw-core/tests/table_owners.rs:1509:9:
+assertion `left == right` failed: match begin("kept", 500) { Ok(_) => true, Err(_) => false }
+  left: [("`joined` schedules `paid`, which writes it on its reader's behalf, and runs for any reader who signs in", "begin(\"kept\", 500)")]
+ right: [("`joined` begins a payment, whose outcome `paid` answers, which writes it on its reader's behalf, and runs for any reader who signs in", "begin(\"kept\", 500)")]
+
+
+failures:
+    pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write
+    pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write
+
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 32 filtered out; finished in 0.21s
+
+error: test failed, to rerun pass `-p pw-core --test table_owners`
+
+what a payment settles is told as a schedule: KILLED (2 of 3 tests fail)
+
+running 3 tests
+test pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write ... FAILED
+test pw6920_a_table_a_command_the_clock_runs_for_a_reader_writes_says_who_may_write ... ok
+test pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write ... FAILED
+
+failures:
+
+---- pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write stdout ----
+
+thread 'pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write' (2887744) panicked at compiler/pw-core/tests/table_owners.rs:1467:9:
+assertion `left == right` failed: match begin(order, 500) { Ok(_) => true, Err(_) => false }, Receipts.put(Receipt { id: outcome.order, payment: outcome.payment })
+  left: [("`pay` begins a payment, whose outcome `pay_later` answers, which leads to `record`, which writes it on its reader's behalf, and runs for any reader's request", "begin(order, 500)"), ("`pay` begins a payment, whose outcome `record` answers, which writes it on its reader's behalf, and runs for any reader's request", "begin(order, 500)"), ("`pay` begins a payment, whose outcome `again` answers, which leads to `record`, which writes it on its reader's behalf, and runs for any reader's request", "begin(order, 500)")]
+ right: [("`pay` begins a payment, whose outcome `paid` answers, which writes it on its reader's behalf, and runs for any reader's request", "begin(order, 500)")]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write stdout ----
+
+thread 'pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write' (2887745) panicked at compiler/pw-core/tests/table_owners.rs:1509:9:
+assertion `left == right` failed: match begin("kept", 500) { Ok(_) => true, Err(_) => false }
+  left: [("`joined` begins a payment, whose outcome `pay_later` answers, which leads to `record`, which writes it on its reader's behalf, and runs for any reader who signs in", "begin(\"kept\", 500)"), ("`joined` begins a payment, whose outcome `record` answers, which writes it on its reader's behalf, and runs for any reader who signs in", "begin(\"kept\", 500)"), ("`joined` begins a payment, whose outcome `again` answers, which leads to `record`, which writes it on its reader's behalf, and runs for any reader who signs in", "begin(\"kept\", 500)")]
+ right: [("`joined` begins a payment, whose outcome `paid` answers, which writes it on its reader's behalf, and runs for any reader who signs in", "begin(\"kept\", 500)")]
+
+
+failures:
+    pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write
+    pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write
+
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 32 filtered out; finished in 0.21s
+
+error: test failed, to rerun pass `-p pw-core --test table_owners`
+
+another invoker's command answers a payment: KILLED (2 of 3 tests fail)
+
+running 3 tests
+test pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write ... FAILED
+test pw6920_a_table_a_command_the_clock_runs_for_a_reader_writes_says_who_may_write ... ok
+test pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write ... FAILED
+
+failures:
+
+---- pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write stdout ----
+
+thread 'pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write' (2890081) panicked at compiler/pw-core/tests/table_owners.rs:1467:9:
+assertion `left == right` failed: match begin(order, 500) { Ok(_) => true, Err(_) => false }, Receipts.put(Receipt { id: outcome.order, payment: outcome.payment })
+  left: [("`pay` begins a payment, whose outcome `paid` answers, which writes it on its reader's behalf, and runs for any reader's request", "pay")]
+ right: [("`pay` begins a payment, whose outcome `paid` answers, which writes it on its reader's behalf, and runs for any reader's request", "begin(order, 500)")]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write stdout ----
+
+thread 'pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write' (2890082) panicked at compiler/pw-core/tests/table_owners.rs:1509:9:
+assertion `left == right` failed: match begin("kept", 500) { Ok(_) => true, Err(_) => false }
+  left: [("`joined` begins a payment, whose outcome `paid` answers, which writes it on its reader's behalf, and runs for any reader who signs in", "joined")]
+ right: [("`joined` begins a payment, whose outcome `paid` answers, which writes it on its reader's behalf, and runs for any reader who signs in", "begin(\"kept\", 500)")]
+
+
+failures:
+    pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write
+    pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write
+
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 32 filtered out; finished in 0.23s
+
+error: test failed, to rerun pass `-p pw-core --test table_owners`
+
+a payment is told at the command's name: KILLED (2 of 3 tests fail)
+
+running 3 tests
+test pw6920_a_table_a_command_the_clock_runs_for_a_reader_writes_says_who_may_write ... ok
+test pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write ... ok
+test pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write ... FAILED
+
+failures:
+
+---- pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write stdout ----
+
+thread 'pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write' (2890675) panicked at compiler/pw-core/tests/table_owners.rs:1461:9:
+assertion `left == right` failed: match begin(order, 500) { Ok(_) => true, Err(_) => false }, schedule record(outcome.order) after minutes(1): []
+  left: 0
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 32 filtered out; finished in 0.50s
+
+error: test failed, to rerun pass `-p pw-core --test table_owners`
+
+what a payment's command schedules is no one's: KILLED (1 of 3 tests fail)
+
+running 3 tests
+test pw6920_a_table_a_command_the_clock_runs_for_a_reader_writes_says_who_may_write ... ok
+test pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write ... ok
+test pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write ... FAILED
+
+failures:
+
+---- pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write stdout ----
+
+thread 'pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write' (2891452) panicked at compiler/pw-core/tests/table_owners.rs:1461:9:
+assertion `left == right` failed: match begin(order, 500) { Ok(_) => true, Err(_) => false }, schedule again(outcome.order) after minutes(1): []
+  left: 0
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 32 filtered out; finished in 0.61s
+
+error: test failed, to rerun pass `-p pw-core --test table_owners`
+
+a way of more than two commands is not followed: KILLED (1 of 3 tests fail)
+warning: unused variable: `writer`
+    --> compiler/pw-core/src/tables.rs:3317:29
+     |
+3317 |                 for (table, writer) in written {
+     |                             ^^^^^^ help: if this is intentional, prefix it with an underscore: `_writer`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+
+running 3 tests
+test pw6920_a_table_a_command_the_clock_runs_for_a_reader_writes_says_who_may_write ... ok
+test pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write ... FAILED
+test pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write ... ok
+
+failures:
+
+---- pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write stdout ----
+
+thread 'pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write' (2892302) panicked at compiler/pw-core/tests/table_owners.rs:1467:9:
+assertion `left == right` failed: schedule pay_later(order) after minutes(1)
+    true, Receipts.put(Receipt { id: outcome.order, payment: outcome.payment })
+  left: [("`pay` schedules `pay_later`, which writes it on its reader's behalf, and runs for any reader's request", "schedule pay_later(order) after minutes(1)")]
+ right: [("`pay` schedules `pay_later`, which leads to `paid`, which writes it on its reader's behalf, and runs for any reader's request", "schedule pay_later(order) after minutes(1)")]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 32 filtered out; finished in 0.42s
+
+error: test failed, to rerun pass `-p pw-core --test table_owners`
+
+the first on the way is told as the one that writes: KILLED (1 of 3 tests fail)
+
+running 3 tests
+test pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write ... FAILED
+test pw6920_a_table_a_command_the_clock_runs_for_a_reader_writes_says_who_may_write ... ok
+test pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write ... ok
+
+failures:
+
+---- pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write stdout ----
+
+thread 'pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write' (2894361) panicked at compiler/pw-core/tests/table_owners.rs:1506:9:
+assertion `left == right` failed: Receipts.put(Receipt { id: "kept", payment: "none" })
+    true: []
+  left: 0
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 32 filtered out; finished in 0.72s
+
+error: test failed, to rerun pass `-p pw-core --test table_owners`
+
+what runs as a reader signs in is no reader's: KILLED (1 of 3 tests fail)
+
+running 3 tests
+test pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write ... FAILED
+test pw6920_a_table_a_command_the_clock_runs_for_a_reader_writes_says_who_may_write ... ok
+test pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write ... ok
+
+failures:
+
+---- pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write stdout ----
+
+thread 'pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write' (2895940) panicked at compiler/pw-core/tests/table_owners.rs:1509:9:
+assertion `left == right` failed: Receipts.put(Receipt { id: "kept", payment: "none" })
+    true
+  left: [("`joined` writes it, and runs for any reader's request", "Receipts.put(Receipt { id: \"kept\", payment: \"none\" })")]
+ right: [("`joined` writes it, and runs for any reader who signs in", "Receipts.put(Receipt { id: \"kept\", payment: \"none\" })")]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 32 filtered out; finished in 1.34s
+
+error: test failed, to rerun pass `-p pw-core --test table_owners`
+
+one who signs in is told as one who asks: KILLED (1 of 3 tests fail)
+
+running 4 tests
+test notifications::tests::a_stand_in_answers_its_readers_account_and_never_one_of_its_own ... ok
+test notifications::tests::the_account_operation_answers_the_readers_account_for_their_handle_alone ... ok
+test tests::owned_payer::a_payments_command_writes_its_payers_owned_rows_after_sign_out_in_memory ... FAILED
+test tests::sign_in::an_account_with_no_name_is_not_shown_by_its_providers_sub ... ok
+
+failures:
+
+---- tests::owned_payer::a_payments_command_writes_its_payers_owned_rows_after_sign_out_in_memory stdout ----
+
+thread 'tests::owned_payer::a_payments_command_writes_its_payers_owned_rows_after_sign_out_in_memory' (2899708) panicked at spikes/own-renderer/server/src/tests/owned_payer.rs:153:9:
+HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+content-length: 976
+x-content-type-options: nosniff
+cache-control: private, no-store
+pw-build: b7523cb7db908223a
+content-security-policy: default-src 'none'; script-src 'self' 'sha256-v8jCs+poUKnEHV7piaB+l4LlDvig0qQ2jqYEal4D2VY='; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self' https://id.example.test; frame-ancestors 'none'; base-uri 'none'
+connection: keep-alive
+keep-alive: timeout=75
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Order</title>
+<link rel="modulepreload" href="/pw-runtime.mjs">
+<link rel="preload" href="/pw-handlers" as="fetch" crossorigin>
+</head>
+<body>
+<main><p id="order"><!--pw:s0-->http://127.0.0.1:52730/pay/pi_dev000001_secret_007919<!--pw:e0--></p></main>
+<div role="status" class="pw-announcer"></div>
+<script type="application/json" id="pw-parts">{"cursor":3,"mark":"73dd19c8584e167af5c3a4316f72d4ba","parts":[{"anchor":"range","id":0,"kind":"text","value":"order"},{"anchor":"document","id":1,"kind":"title","value":""}],"resume":{"abi":"1","build":"b7523cb7db908223a","capture":"","captures":"","construct":"region","document":"bca4415e19e948c9","handler":"","handlers":{},"scheme":"2","scope":"user:"},"schema":"bca4415e19e948c9","template":"owned.shop.OrderPage~ui"}</script>
+<script>import("/pw-runtime.mjs")</script>
+</body>
+</html>
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::owned_payer::a_payments_command_writes_its_payers_owned_rows_after_sign_out_in_memory
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 1356 filtered out; finished in 7.11s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a payment is settled as no one: KILLED (1 of 4 tests fail)
+
+running 4 tests
+test notifications::tests::a_stand_in_answers_its_readers_account_and_never_one_of_its_own ... ok
+test notifications::tests::the_account_operation_answers_the_readers_account_for_their_handle_alone ... ok
+test tests::owned_payer::a_payments_command_writes_its_payers_owned_rows_after_sign_out_in_memory ... FAILED
+test tests::sign_in::an_account_with_no_name_is_not_shown_by_its_providers_sub ... ok
+
+failures:
+
+---- tests::owned_payer::a_payments_command_writes_its_payers_owned_rows_after_sign_out_in_memory stdout ----
+
+thread 'tests::owned_payer::a_payments_command_writes_its_payers_owned_rows_after_sign_out_in_memory' (2902709) panicked at spikes/own-renderer/server/src/tests/owned_payer.rs:153:9:
+HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+content-length: 976
+x-content-type-options: nosniff
+cache-control: private, no-store
+pw-build: b7523cb7db908223a
+content-security-policy: default-src 'none'; script-src 'self' 'sha256-v8jCs+poUKnEHV7piaB+l4LlDvig0qQ2jqYEal4D2VY='; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self' https://id.example.test; frame-ancestors 'none'; base-uri 'none'
+connection: keep-alive
+keep-alive: timeout=75
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Order</title>
+<link rel="modulepreload" href="/pw-runtime.mjs">
+<link rel="preload" href="/pw-handlers" as="fetch" crossorigin>
+</head>
+<body>
+<main><p id="order"><!--pw:s0-->http://127.0.0.1:53195/pay/pi_dev000001_secret_007919<!--pw:e0--></p></main>
+<div role="status" class="pw-announcer"></div>
+<script type="application/json" id="pw-parts">{"cursor":3,"mark":"bde6572c20f5923b59774f8b3e16964a","parts":[{"anchor":"range","id":0,"kind":"text","value":"order"},{"anchor":"document","id":1,"kind":"title","value":""}],"resume":{"abi":"1","build":"b7523cb7db908223a","capture":"","captures":"","construct":"region","document":"bca4415e19e948c9","handler":"","handlers":{},"scheme":"2","scope":"user:"},"schema":"bca4415e19e948c9","template":"owned.shop.OrderPage~ui"}</script>
+<script>import("/pw-runtime.mjs")</script>
+</body>
+</html>
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::owned_payer::a_payments_command_writes_its_payers_owned_rows_after_sign_out_in_memory
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 1356 filtered out; finished in 6.97s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a payment is begun for its session: KILLED (1 of 4 tests fail)
+
+running 4 tests
+test notifications::tests::a_stand_in_answers_its_readers_account_and_never_one_of_its_own ... ok
+test notifications::tests::the_account_operation_answers_the_readers_account_for_their_handle_alone ... FAILED
+test tests::owned_payer::a_payments_command_writes_its_payers_owned_rows_after_sign_out_in_memory ... FAILED
+test tests::sign_in::an_account_with_no_name_is_not_shown_by_its_providers_sub ... ok
+
+failures:
+
+---- notifications::tests::the_account_operation_answers_the_readers_account_for_their_handle_alone stdout ----
+
+thread 'notifications::tests::the_account_operation_answers_the_readers_account_for_their_handle_alone' (2905159) panicked at spikes/own-renderer/server/src/notifications.rs:354:9:
+assertion `left == right` failed
+  left: Ok([Option(Some(Record([("id", String("u-ada")), ("name", String("Ada")), ("handle", String("u-ada"))])))])
+ right: Ok([Option(Some(Record([("id", String("u-ada")), ("name", String("Ada")), ("handle", String("@u-ada"))])))])
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::owned_payer::a_payments_command_writes_its_payers_owned_rows_after_sign_out_in_memory stdout ----
+
+thread 'tests::owned_payer::a_payments_command_writes_its_payers_owned_rows_after_sign_out_in_memory' (2905160) panicked at spikes/own-renderer/server/src/tests/owned_payer.rs:153:9:
+HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+content-length: 928
+x-content-type-options: nosniff
+cache-control: private, no-store
+pw-build: b7523cb7db908223a
+content-security-policy: default-src 'none'; script-src 'self' 'sha256-v8jCs+poUKnEHV7piaB+l4LlDvig0qQ2jqYEal4D2VY='; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self' https://id.example.test; frame-ancestors 'none'; base-uri 'none'
+connection: keep-alive
+keep-alive: timeout=75
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Order</title>
+<link rel="modulepreload" href="/pw-runtime.mjs">
+<link rel="preload" href="/pw-handlers" as="fetch" crossorigin>
+</head>
+<body>
+<main><p id="order"><!--pw:s0-->alice<!--pw:e0--></p></main>
+<div role="status" class="pw-announcer"></div>
+<script type="application/json" id="pw-parts">{"cursor":3,"mark":"9d8318ff176065a9fda81d97cdd4f01e","parts":[{"anchor":"range","id":0,"kind":"text","value":"order"},{"anchor":"document","id":1,"kind":"title","value":""}],"resume":{"abi":"1","build":"b7523cb7db908223a","capture":"","captures":"","construct":"region","document":"bca4415e19e948c9","handler":"","handlers":{},"scheme":"2","scope":"user:"},"schema":"bca4415e19e948c9","template":"owned.shop.OrderPage~ui"}</script>
+<script>import("/pw-runtime.mjs")</script>
+</body>
+</html>
+
+
+
+failures:
+    notifications::tests::the_account_operation_answers_the_readers_account_for_their_handle_alone
+    tests::owned_payer::a_payments_command_writes_its_payers_owned_rows_after_sign_out_in_memory
+
+test result: FAILED. 2 passed; 2 failed; 0 ignored; 0 measured; 1356 filtered out; finished in 7.53s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+an account's handle is its id: KILLED (2 of 4 tests fail)
+
+running 4 tests
+test notifications::tests::the_account_operation_answers_the_readers_account_for_their_handle_alone ... FAILED
+test notifications::tests::a_stand_in_answers_its_readers_account_and_never_one_of_its_own ... FAILED
+test tests::owned_payer::a_payments_command_writes_its_payers_owned_rows_after_sign_out_in_memory ... FAILED
+test tests::sign_in::an_account_with_no_name_is_not_shown_by_its_providers_sub ... ok
+
+failures:
+
+---- notifications::tests::the_account_operation_answers_the_readers_account_for_their_handle_alone stdout ----
+
+thread 'notifications::tests::the_account_operation_answers_the_readers_account_for_their_handle_alone' (2908142) panicked at spikes/own-renderer/server/src/notifications.rs:354:9:
+assertion `left == right` failed
+  left: Ok([Option(Some(Record([("id", String("u-ada")), ("name", String("Ada")), ("handle", String(""))])))])
+ right: Ok([Option(Some(Record([("id", String("u-ada")), ("name", String("Ada")), ("handle", String("@u-ada"))])))])
+
+---- notifications::tests::a_stand_in_answers_its_readers_account_and_never_one_of_its_own stdout ----
+
+thread 'notifications::tests::a_stand_in_answers_its_readers_account_and_never_one_of_its_own' (2908141) panicked at spikes/own-renderer/server/src/notifications.rs:393:9:
+assertion `left == right` failed
+  left: Some(("u-ada", "Ada", ""))
+ right: Some(("u-ada", "Ada", "@u-ada"))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::owned_payer::a_payments_command_writes_its_payers_owned_rows_after_sign_out_in_memory stdout ----
+
+thread 'tests::owned_payer::a_payments_command_writes_its_payers_owned_rows_after_sign_out_in_memory' (2908143) panicked at spikes/own-renderer/server/src/tests/owned_payer.rs:153:9:
+HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+content-length: 923
+x-content-type-options: nosniff
+cache-control: private, no-store
+pw-build: b7523cb7db908223a
+content-security-policy: default-src 'none'; script-src 'self' 'sha256-v8jCs+poUKnEHV7piaB+l4LlDvig0qQ2jqYEal4D2VY='; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self' https://id.example.test; frame-ancestors 'none'; base-uri 'none'
+connection: keep-alive
+keep-alive: timeout=75
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Order</title>
+<link rel="modulepreload" href="/pw-runtime.mjs">
+<link rel="preload" href="/pw-handlers" as="fetch" crossorigin>
+</head>
+<body>
+<main><p id="order"><!--pw:s0--><!--pw:e0--></p></main>
+<div role="status" class="pw-announcer"></div>
+<script type="application/json" id="pw-parts">{"cursor":3,"mark":"d93d2326a8f4f6212b54b46fefaa0032","parts":[{"anchor":"range","id":0,"kind":"text","value":"order"},{"anchor":"document","id":1,"kind":"title","value":""}],"resume":{"abi":"1","build":"b7523cb7db908223a","capture":"","captures":"","construct":"region","document":"bca4415e19e948c9","handler":"","handlers":{},"scheme":"2","scope":"user:"},"schema":"bca4415e19e948c9","template":"owned.shop.OrderPage~ui"}</script>
+<script>import("/pw-runtime.mjs")</script>
+</body>
+</html>
+
+
+
+failures:
+    notifications::tests::a_stand_in_answers_its_readers_account_and_never_one_of_its_own
+    notifications::tests::the_account_operation_answers_the_readers_account_for_their_handle_alone
+    tests::owned_payer::a_payments_command_writes_its_payers_owned_rows_after_sign_out_in_memory
+
+test result: FAILED. 1 passed; 3 failed; 0 ignored; 0 measured; 1356 filtered out; finished in 7.70s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+an account is kept without its handle: KILLED (3 of 4 tests fail)
+warning: function `is_an_address` is never used
+   --> spikes/own-renderer/server/src/identity.rs:709:4
+    |
+709 | fn is_an_address(name: &str) -> bool {
+    |    ^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+
+running 4 tests
+test notifications::tests::a_stand_in_answers_its_readers_account_and_never_one_of_its_own ... ok
+test notifications::tests::the_account_operation_answers_the_readers_account_for_their_handle_alone ... ok
+test tests::owned_payer::a_payments_command_writes_its_payers_owned_rows_after_sign_out_in_memory ... ok
+test tests::sign_in::an_account_with_no_name_is_not_shown_by_its_providers_sub ... FAILED
+
+failures:
+
+---- tests::sign_in::an_account_with_no_name_is_not_shown_by_its_providers_sub stdout ----
+
+thread 'tests::sign_in::an_account_with_no_name_is_not_shown_by_its_providers_sub' (2912355) panicked at spikes/own-renderer/server/src/tests/sign_in.rs:502:9:
+assertion `left == right` failed: ada@example.com
+  left: "@ada@example.com"
+ right: "@5a1e739df6"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::sign_in::an_account_with_no_name_is_not_shown_by_its_providers_sub
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 1356 filtered out; finished in 2.10s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+an address is a handle, and a name: KILLED (1 of 4 tests fail)
+
+running 4 tests
+test notifications::tests::a_stand_in_answers_its_readers_account_and_never_one_of_its_own ... ok
+test notifications::tests::the_account_operation_answers_the_readers_account_for_their_handle_alone ... ok
+test tests::owned_payer::a_payments_command_writes_its_payers_owned_rows_after_sign_out_in_memory ... ok
+test tests::sign_in::an_account_with_no_name_is_not_shown_by_its_providers_sub ... FAILED
+
+failures:
+
+---- tests::sign_in::an_account_with_no_name_is_not_shown_by_its_providers_sub stdout ----
+
+thread 'tests::sign_in::an_account_with_no_name_is_not_shown_by_its_providers_sub' (2914519) panicked at spikes/own-renderer/server/src/tests/sign_in.rs:503:9:
+assertion `left == right` failed: ada@example.com
+  left: "ada@example.com"
+ right: "5a1e739df6"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::sign_in::an_account_with_no_name_is_not_shown_by_its_providers_sub
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 1356 filtered out; finished in 2.13s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+an address is a name: KILLED (1 of 4 tests fail)
+
+running 4 tests
+test notifications::tests::a_stand_in_answers_its_readers_account_and_never_one_of_its_own ... ok
+test notifications::tests::the_account_operation_answers_the_readers_account_for_their_handle_alone ... ok
+test tests::owned_payer::a_payments_command_writes_its_payers_owned_rows_after_sign_out_in_memory ... ok
+test tests::sign_in::an_account_with_no_name_is_not_shown_by_its_providers_sub ... FAILED
+
+failures:
+
+---- tests::sign_in::an_account_with_no_name_is_not_shown_by_its_providers_sub stdout ----
+
+thread 'tests::sign_in::an_account_with_no_name_is_not_shown_by_its_providers_sub' (2917158) panicked at spikes/own-renderer/server/src/tests/sign_in.rs:502:9:
+assertion `left == right` failed: 555 0100
+  left: "@555 0100"
+ right: "@5a1e739df6"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::sign_in::an_account_with_no_name_is_not_shown_by_its_providers_sub
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 1356 filtered out; finished in 5.43s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a telephone number is a handle: KILLED (1 of 4 tests fail)
+
+running 4 tests
+test notifications::tests::a_stand_in_answers_its_readers_account_and_never_one_of_its_own ... ok
+test notifications::tests::the_account_operation_answers_the_readers_account_for_their_handle_alone ... ok
+test tests::owned_payer::a_payments_command_writes_its_payers_owned_rows_after_sign_out_in_memory ... ok
+test tests::sign_in::an_account_with_no_name_is_not_shown_by_its_providers_sub ... FAILED
+
+failures:
+
+---- tests::sign_in::an_account_with_no_name_is_not_shown_by_its_providers_sub stdout ----
+
+thread 'tests::sign_in::an_account_with_no_name_is_not_shown_by_its_providers_sub' (2919698) panicked at spikes/own-renderer/server/src/tests/sign_in.rs:502:9:
+assertion `left == right` failed: +1 555 0100 ext 2
+  left: "@+1 555 0100 ext 2"
+ right: "@5a1e739df6"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::sign_in::an_account_with_no_name_is_not_shown_by_its_providers_sub
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 1356 filtered out; finished in 4.29s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+one with a word beside it is a handle: KILLED (1 of 4 tests fail)
+
+running 4 tests
+test notifications::tests::a_stand_in_answers_its_readers_account_and_never_one_of_its_own ... FAILED
+test notifications::tests::the_account_operation_answers_the_readers_account_for_their_handle_alone ... ok
+test tests::owned_payer::a_payments_command_writes_its_payers_owned_rows_after_sign_out_in_memory ... FAILED
+test tests::sign_in::an_account_with_no_name_is_not_shown_by_its_providers_sub ... ok
+
+failures:
+
+---- notifications::tests::a_stand_in_answers_its_readers_account_and_never_one_of_its_own stdout ----
+
+thread 'notifications::tests::a_stand_in_answers_its_readers_account_and_never_one_of_its_own' (2922287) panicked at spikes/own-renderer/server/src/notifications.rs:397:13:
+assertion `left == right` failed: clock: Ada's run answers Ada's account
+  left: None
+ right: Some(("u-ada", "Ada", "@u-ada"))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::owned_payer::a_payments_command_writes_its_payers_owned_rows_after_sign_out_in_memory stdout ----
+
+thread 'tests::owned_payer::a_payments_command_writes_its_payers_owned_rows_after_sign_out_in_memory' (2922289) panicked at spikes/own-renderer/server/src/tests/owned_payer.rs:153:9:
+HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+content-length: 930
+x-content-type-options: nosniff
+cache-control: private, no-store
+pw-build: b7523cb7db908223a
+content-security-policy: default-src 'none'; script-src 'self' 'sha256-v8jCs+poUKnEHV7piaB+l4LlDvig0qQ2jqYEal4D2VY='; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self' https://id.example.test; frame-ancestors 'none'; base-uri 'none'
+connection: keep-alive
+keep-alive: timeout=75
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Order</title>
+<link rel="modulepreload" href="/pw-runtime.mjs">
+<link rel="preload" href="/pw-handlers" as="fetch" crossorigin>
+</head>
+<body>
+<main><p id="order"><!--pw:s0-->A_GUEST<!--pw:e0--></p></main>
+<div role="status" class="pw-announcer"></div>
+<script type="application/json" id="pw-parts">{"cursor":3,"mark":"b45f0e35efcc4292e8fa7ec6a0e63de7","parts":[{"anchor":"range","id":0,"kind":"text","value":"order"},{"anchor":"document","id":1,"kind":"title","value":""}],"resume":{"abi":"1","build":"b7523cb7db908223a","capture":"","captures":"","construct":"region","document":"bca4415e19e948c9","handler":"","handlers":{},"scheme":"2","scope":"user:"},"schema":"bca4415e19e948c9","template":"owned.shop.OrderPage~ui"}</script>
+<script>import("/pw-runtime.mjs")</script>
+</body>
+</html>
+
+
+
+failures:
+    notifications::tests::a_stand_in_answers_its_readers_account_and_never_one_of_its_own
+    tests::owned_payer::a_payments_command_writes_its_payers_owned_rows_after_sign_out_in_memory
+
+test result: FAILED. 2 passed; 2 failed; 0 ignored; 0 measured; 1356 filtered out; finished in 7.06s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a reader's behalf is answered no account: KILLED (2 of 4 tests fail)
+20 of 20 mutants killed; valid=True, restored=True
+memory bound: no process was stopped

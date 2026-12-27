@@ -526,7 +526,10 @@ fn the_trusted_platform_contract_is_hashed() {
     // 2026-12-21 (L7 G1, ADR-0440): database.allocate<T> is an origin
     // grant for the table's shared ID stream. Ordinary row writes cannot
     // grant it, and reserving an ID alone changes no application rows.
-    const EXPECTED: u64 = 0x73da376d83c85662;
+    // 2026-12-26 (L7 G6, ADR-0451): `context`'s `Account` declares `handle`,
+    // what readers know one another by: a program that declares its data
+    // shows its reader's, which the feed read through its own layer.
+    const EXPECTED: u64 = 0x427062643951012d;
     eprintln!(
         "  platform contract: {} files, hash {hash:#018x}",
         names.len()

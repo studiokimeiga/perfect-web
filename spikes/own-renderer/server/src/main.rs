@@ -20435,6 +20435,7 @@ public query Store(",
     mod required_queries;
     // L2 (ADR-0395): a clock run is its scheduling reader's, on owned rows.
     mod owned_clock;
+    mod owned_payer;
 
     /// **A second program is served by the same host** (ADR-0218): the
     /// feed's timeline from its data layer, and a post committed and sent
