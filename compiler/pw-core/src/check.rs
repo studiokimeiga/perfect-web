@@ -400,7 +400,7 @@ pub(crate) fn check_inferred_prepared(
     )
 }
 
-/// **A type, a page or a query written alone is told once** (ADR-0467).
+/// **A type, a view or a page written alone is told once** (ADR-0467).
 /// PW0629 says what a page shows and PW0614 what a press calls, each with
 /// what to write there, so PW0027 does not say of the same name that it is no
 /// value.
