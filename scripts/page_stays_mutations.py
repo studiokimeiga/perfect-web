@@ -392,6 +392,13 @@ MUTANTS = [
         "  else location.reload();\n",
         "  location.reload();\n",
     ),
+    (
+        "a layout's link is held by a runtime that has ended",
+        "chromium",
+        RUNTIME,
+        "acted(part, event, modifiers, el, e), { signal: life.signal });\n",
+        "acted(part, event, modifiers, el, e));\n",
+    ),
 ]
 
 SPEC = ["pnpm", "exec", "playwright", "test", "e2e/page-stays.spec.mjs", "--reporter=line", "--project"]

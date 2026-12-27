@@ -1037,3 +1037,53 @@ test("a page whose next one did not start is read again, once the browser has ke
   await later(page, 13_000);
   await expect.poll(() => seen).toEqual(["/cart"]);
 });
+
+/** The store's page, whose layout's link to the cart also has a press, `Add
+ * Espresso`'s own, which keeps the browser from following it: as
+ * `on:press|prevent` on it is served. No layout here has one. */
+async function storeWithPressedLink(page, front) {
+  await page.route("**/stores/47", async (route) => {
+    const response = await route.fetch();
+    const html = await response.text();
+    const add = /<button[^>]*aria-label="Add Espresso"[^>]*>/.exec(html)[0];
+    const [owner] = /(?<= data-pw=")\d+/.exec(add);
+    const [captures] = / data-pw-captures=("[^"]*"|'[^']*')/.exec(add);
+    const body = html
+      .replace('<a id="header-cart"', () => `<a id="header-cart" data-pw="9000"${captures}`)
+      .replace(/(<script[^>]*id="pw-parts"[^>]*>)(.*?)(<\/script>)/s, (_, open, json, close) => {
+        const parts = JSON.parse(json);
+        const its = parts.parts.find((p) => p.kind === "event" && String(p.owner) === owner);
+        parts.parts.push({ ...its, id: 9001, owner: 9000, modifiers: ["prevent"] });
+        return open + JSON.stringify(parts).replaceAll("<", "\\u003c") + close;
+      });
+    await route.fulfill({ response, body });
+  });
+  await store(page, front);
+  await expect(page.locator("#header-cart")).toHaveAttribute("data-pw", "9000");
+}
+
+test("a layout's link that has a press takes it, and is not followed", async ({ page, front }) => {
+  await storeWithPressedLink(page, front);
+  await page.locator("#header-cart").click();
+  await expect(page.locator("#header-cart-count")).toHaveText("1");
+  await page.locator("#header-cart").click();
+  await expect(page.locator("#header-cart-count")).toHaveText("2");
+  await expect(page).toHaveURL(/\/stores\/47$/);
+  expect(await left(page)).toBe(0);
+});
+
+test("a layout's link that has a press is followed where the next page did not start, and was not loaded", async ({ page, front }) => {
+  await storeWithPressedLink(page, front);
+  await page.route(/\/pw-runtime\.mjs\?(.*&)?document=1\b/, (route) => route.abort());
+  // Read in place, and nothing as the browser loads it again.
+  front.on("/", (isPage) => (isPage ? NOTHING : null));
+  await page.locator('header a[href="/"]').click();
+  await expect.poll(() => front.asked("/").filter(({ isPage }) => isPage).length).toBe(1);
+  await page.waitForTimeout(300);
+  await expect(page).toHaveURL(`${front.at}/`);
+  expect(await left(page), "the page is the one it was").toBe(1);
+  await page.locator("#header-cart").click({ noWaitAfter: true });
+  await expect(page).toHaveURL(/\/cart$/);
+  await ready(page);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your cart");
+});
