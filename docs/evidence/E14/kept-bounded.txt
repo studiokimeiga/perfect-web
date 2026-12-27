@@ -1,0 +1,3624 @@
+ADR-0460 - what a host keeps for its readers has an end
+
+produced by: just e14-kept-bounded
+commit: 0628a7bf8d08eee48f4b6751c165c2c43b7c6520
+rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
+
+== what the host keeps, and the mutation controls (scripts/kept_bounded_mutations.py)
+
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 12.87s
+
+
+
+running 7 tests
+test uploads::tests::a_budget_is_kept_for_its_hour ... ok
+test uploads::tests::a_larger_upload_has_longer_to_arrive ... ok
+test uploads::tests::a_user_attaches_within_an_hours_budget ... ok
+test uploads::tests::an_upload_arrives_whole_by_its_deadline ... ok
+test uploads::tests::an_upload_is_counted_before_it_is_read ... ok
+test uploads::tests::an_upload_past_the_hours_budget_is_not_read ... ok
+test uploads::tests::as_many_uploads_are_sent_at_once_as_may_be ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1439 filtered out; finished in 1.75s
+
+
+
+running 1 test
+test a_trace_keeps_its_latest_events ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 29 filtered out; finished in 0.01s
+
+
+
+running 7 tests
+test a_change_is_known_of_a_value_that_is_gone ... ok
+test a_value_that_is_awaited_is_computed_once ... ok
+test a_value_that_is_read_stays ... ok
+test only_an_unknown_outcome_is_settled ... ok
+test past_the_most_the_least_recently_used_go ... ok
+test what_no_one_was_given_lately_is_forgotten_where_it_is_named ... ok
+test what_the_values_come_to_is_held_to_the_most_too ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... FAILED
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... FAILED
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... FAILED
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::a_command_under_way_keeps_its_session stdout ----
+
+thread 'tests::kept_bounded::a_command_under_way_keeps_its_session' (14415425) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:75:5:
+assertion `left == right` failed
+  left: (1, 1, 1)
+ right: (0, 0, 0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::kept_bounded::a_session_with_no_page_is_let_go_of stdout ----
+
+thread 'tests::kept_bounded::a_session_with_no_page_is_let_go_of' (14415993) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:41:5:
+assertion `left == right` failed
+  left: (1, 1, 1)
+ right: (0, 0, 0)
+
+---- visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer stdout ----
+
+thread 'visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer' (14416563) panicked at spikes/own-renderer/server/src/visits.rs:187:9:
+assertion `left == right` failed
+  left: []
+ right: ["s"]
+
+
+failures:
+    tests::kept_bounded::a_command_under_way_keeps_its_session
+    tests::kept_bounded::a_session_with_no_page_is_let_go_of
+    visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer
+
+test result: FAILED. 20 passed; 3 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 9.07s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a session is kept for good: KILLED (3 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... FAILED
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer stdout ----
+
+thread 'visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer' (14426509) panicked at spikes/own-renderer/server/src/visits.rs:184:9:
+assertion failed: visits.let_go(nearly, |_| false).is_empty()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 17.41s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a session is let go of while its page may ask: KILLED (1 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... FAILED
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... FAILED
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of stdout ----
+
+thread 'tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of' (14430585) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:60:5:
+assertion `left == right` failed
+  left: (0, 0, 1)
+ right: (1, 1, 1)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer stdout ----
+
+thread 'visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer' (14431615) panicked at spikes/own-renderer/server/src/visits.rs:185:9:
+assertion failed: visits.let_go(then + KEPT_FOR, |_| true).is_empty()
+
+
+failures:
+    tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of
+    visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer
+
+test result: FAILED. 21 passed; 2 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 12.58s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a session whose page is open is let go of: KILLED (2 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... FAILED
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... FAILED
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::a_command_under_way_keeps_its_session stdout ----
+
+thread 'tests::kept_bounded::a_command_under_way_keeps_its_session' (14434250) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:71:5:
+assertion `left == right` failed
+  left: (0, 0, 0)
+ right: (1, 1, 1)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- visits::tests::a_session_with_a_command_under_way_is_never_let_go_of stdout ----
+
+thread 'visits::tests::a_session_with_a_command_under_way_is_never_let_go_of' (14435294) panicked at spikes/own-renderer/server/src/visits.rs:200:9:
+assertion failed: visits.let_go(later, |_| false).is_empty()
+
+
+failures:
+    tests::kept_bounded::a_command_under_way_keeps_its_session
+    visits::tests::a_session_with_a_command_under_way_is_never_let_go_of
+
+test result: FAILED. 21 passed; 2 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 9.73s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a session with a command under way is let go of: KILLED (2 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... FAILED
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... FAILED
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::as_many_sessions_are_kept_as_may_be stdout ----
+
+thread 'tests::kept_bounded::as_many_sessions_are_kept_as_may_be' (14438963) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:91:9:
+10 are kept after 8
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- visits::tests::past_the_most_the_oldest_without_a_page_go_first stdout ----
+
+thread 'visits::tests::past_the_most_the_oldest_without_a_page_go_first' (14438990) panicked at spikes/own-renderer/server/src/visits.rs:214:9:
+assertion failed: visits.is_full()
+
+
+failures:
+    tests::kept_bounded::as_many_sessions_are_kept_as_may_be
+    visits::tests::past_the_most_the_oldest_without_a_page_go_first
+
+test result: FAILED. 21 passed; 2 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 9.35s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+any number of sessions are kept: KILLED (2 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... FAILED
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... FAILED
+
+failures:
+
+---- visits::tests::a_session_with_a_command_under_way_is_never_let_go_of stdout ----
+
+thread 'visits::tests::a_session_with_a_command_under_way_is_never_let_go_of' (14441587) panicked at spikes/own-renderer/server/src/visits.rs:198:9:
+assertion failed: visits.is_full()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- visits::tests::what_a_few_sessions_keep_is_counted_too stdout ----
+
+thread 'visits::tests::what_a_few_sessions_keep_is_counted_too' (14441589) panicked at spikes/own-renderer/server/src/visits.rs:239:9:
+assertion failed: visits.is_full()
+
+
+failures:
+    visits::tests::a_session_with_a_command_under_way_is_never_let_go_of
+    visits::tests::what_a_few_sessions_keep_is_counted_too
+
+test result: FAILED. 21 passed; 2 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 9.50s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a few sessions may keep any amount: KILLED (2 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... FAILED
+
+failures:
+
+---- visits::tests::what_a_few_sessions_keep_is_counted_too stdout ----
+
+thread 'visits::tests::what_a_few_sessions_keep_is_counted_too' (14444128) panicked at spikes/own-renderer/server/src/visits.rs:237:9:
+assertion failed: !visits.is_full()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    visits::tests::what_a_few_sessions_keep_is_counted_too
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 9.36s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a session is counted again for each command: KILLED (1 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... FAILED
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... FAILED
+
+failures:
+
+---- visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer stdout ----
+
+thread 'visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer' (14446612) panicked at spikes/own-renderer/server/src/visits.rs:188:9:
+assertion `left == right` failed
+  left: (0, 100)
+ right: (0, 0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- visits::tests::what_a_few_sessions_keep_is_counted_too stdout ----
+
+thread 'visits::tests::what_a_few_sessions_keep_is_counted_too' (14446615) panicked at spikes/own-renderer/server/src/visits.rs:241:9:
+assertion `left == right` failed
+  left: ["s0", "s1", "s2", "s3", "s4"]
+ right: ["s0"]
+
+
+failures:
+    visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer
+    visits::tests::what_a_few_sessions_keep_is_counted_too
+
+test result: FAILED. 21 passed; 2 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 9.75s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a session let go of is counted still: KILLED (2 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... FAILED
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... FAILED
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::as_many_sessions_are_kept_as_may_be stdout ----
+
+thread 'tests::kept_bounded::as_many_sessions_are_kept_as_may_be' (14451245) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:93:5:
+assertion `left == right` failed
+  left: (0, 0, 1)
+ right: (1, 1, 1)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- visits::tests::past_the_most_the_oldest_without_a_page_go_first stdout ----
+
+thread 'visits::tests::past_the_most_the_oldest_without_a_page_go_first' (14451311) panicked at spikes/own-renderer/server/src/visits.rs:217:9:
+assertion `left == right` failed
+  left: ["s0", "s1"]
+ right: ["s1", "s2"]
+
+
+failures:
+    tests::kept_bounded::as_many_sessions_are_kept_as_may_be
+    visits::tests::past_the_most_the_oldest_without_a_page_go_first
+
+test result: FAILED. 21 passed; 2 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 8.23s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a reader with a page goes before those who left: KILLED (2 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... FAILED
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... FAILED
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... FAILED
+
+failures:
+
+---- tests::kept_bounded::as_many_sessions_are_kept_as_may_be stdout ----
+
+thread 'tests::kept_bounded::as_many_sessions_are_kept_as_may_be' (14453643) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:93:5:
+assertion `left == right` failed
+  left: (0, 0, 1)
+ right: (1, 1, 1)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- visits::tests::past_the_most_the_oldest_without_a_page_go_first stdout ----
+
+thread 'visits::tests::past_the_most_the_oldest_without_a_page_go_first' (14453715) panicked at spikes/own-renderer/server/src/visits.rs:218:9:
+assertion `left == right` failed
+  left: ["s0", "s8"]
+ right: ["s1", "s2"]
+
+---- visits::tests::what_a_few_sessions_keep_is_counted_too stdout ----
+
+thread 'visits::tests::what_a_few_sessions_keep_is_counted_too' (14453716) panicked at spikes/own-renderer/server/src/visits.rs:242:9:
+assertion `left == right` failed
+  left: ["s4", "s3"]
+ right: ["s0"]
+
+
+failures:
+    tests::kept_bounded::as_many_sessions_are_kept_as_may_be
+    visits::tests::past_the_most_the_oldest_without_a_page_go_first
+    visits::tests::what_a_few_sessions_keep_is_counted_too
+
+test result: FAILED. 20 passed; 3 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.47s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+the latest go first: KILLED (3 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... FAILED
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- visits::tests::past_the_most_the_oldest_without_a_page_go_first stdout ----
+
+thread 'visits::tests::past_the_most_the_oldest_without_a_page_go_first' (14455409) panicked at spikes/own-renderer/server/src/visits.rs:217:9:
+assertion `left == right` failed
+  left: ["s1"]
+ right: ["s1", "s2"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    visits::tests::past_the_most_the_oldest_without_a_page_go_first
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.71s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+no more room is made than one needs: KILLED (1 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... FAILED
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::as_many_sessions_are_kept_as_may_be stdout ----
+
+thread 'tests::kept_bounded::as_many_sessions_are_kept_as_may_be' (14457869) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:91:9:
+10 are kept after 8
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::kept_bounded::as_many_sessions_are_kept_as_may_be
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 10.10s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+nothing makes room as a command comes: KILLED (1 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... FAILED
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::a_commands_arguments_are_not_kept stdout ----
+
+thread 'tests::kept_bounded::a_commands_arguments_are_not_kept' (14459605) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:111:5:
+260, and then 516
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::kept_bounded::a_commands_arguments_are_not_kept
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.49s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+what is kept of a session is not counted: KILLED (1 of 23 tests fail)
+warning: method `forget_commands` is never used
+    --> spikes/own-renderer/server/src/main.rs:5384:8
+     |
+2177 | impl Server {
+     | ----------- method in this implementation
+...
+5384 |     fn forget_commands(&self, sessions: &[String]) {
+     |        ^^^^^^^^^^^^^^^
+     |
+     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... FAILED
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... FAILED
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... FAILED
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::a_command_under_way_keeps_its_session stdout ----
+
+thread 'tests::kept_bounded::a_command_under_way_keeps_its_session' (14462255) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:75:5:
+assertion `left == right` failed
+  left: (1, 1, 0)
+ right: (0, 0, 0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::kept_bounded::a_session_with_no_page_is_let_go_of stdout ----
+
+thread 'tests::kept_bounded::a_session_with_no_page_is_let_go_of' (14462939) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:41:5:
+assertion `left == right` failed
+  left: (1, 1, 0)
+ right: (0, 0, 0)
+
+---- tests::kept_bounded::as_many_sessions_are_kept_as_may_be stdout ----
+
+thread 'tests::kept_bounded::as_many_sessions_are_kept_as_may_be' (14464532) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:91:9:
+10 are kept after 8
+
+
+failures:
+    tests::kept_bounded::a_command_under_way_keeps_its_session
+    tests::kept_bounded::a_session_with_no_page_is_let_go_of
+    tests::kept_bounded::as_many_sessions_are_kept_as_may_be
+
+test result: FAILED. 20 passed; 3 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 8.01s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a session's outcomes are kept: KILLED (3 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... FAILED
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... FAILED
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::a_command_under_way_keeps_its_session stdout ----
+
+thread 'tests::kept_bounded::a_command_under_way_keeps_its_session' (14466888) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:75:5:
+assertion `left == right` failed
+  left: (0, 0, 1)
+ right: (0, 0, 0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::kept_bounded::a_session_with_no_page_is_let_go_of stdout ----
+
+thread 'tests::kept_bounded::a_session_with_no_page_is_let_go_of' (14467379) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:41:5:
+assertion `left == right` failed
+  left: (0, 0, 1)
+ right: (0, 0, 0)
+
+
+failures:
+    tests::kept_bounded::a_command_under_way_keeps_its_session
+    tests::kept_bounded::a_session_with_no_page_is_let_go_of
+
+test result: FAILED. 21 passed; 2 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.86s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+what a session's pages were shown is kept: KILLED (2 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... FAILED
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::a_commands_arguments_are_not_kept stdout ----
+
+thread 'tests::kept_bounded::a_commands_arguments_are_not_kept' (14471917) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:107:5:
+assertion `left == right` failed: a digest's: {"args":[{"available":true,"category":{"id":"coffee","name":"Coffee"},"description":"A double shot, pulled short.","id":"espresso","name":"Espresso","price":350,"store_id":"47"},1],"reader":{"partition":"v2:82e56f259ce6f35d1689ca2f7b6cba243410b8cfe7f8e3a51a7252c6a2d5ecb6:g","principal":null},"v":1}
+  left: 299
+ right: 64
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::kept_bounded::a_commands_arguments_are_not_kept
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.55s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a command's arguments are kept: KILLED (1 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... FAILED
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken stdout ----
+
+thread 'tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken' (14474135) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:124:5:
+assertion failed: s.sessions.lock().expect("sessions").len() <= 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.39s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a session's turns are kept for good: KILLED (1 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... FAILED
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... FAILED
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::a_page_read_again_keeps_no_other_waiting stdout ----
+
+thread 'tests::kept_bounded::a_page_read_again_keeps_no_other_waiting' (14479437) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:293:5:
+assertion failed: !kept_waiting.is_empty() && !kept_waiting.contains(&true)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken stdout ----
+
+thread 'tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken' (14480682) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:123:5:
+assertion failed: Arc::ptr_eq(&held, &s.one_at_a_time("held"))
+
+
+failures:
+    tests::kept_bounded::a_page_read_again_keeps_no_other_waiting
+    tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken
+
+test result: FAILED. 21 passed; 2 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 17.86s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+each who waits has turns of their own: KILLED (2 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... FAILED
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::an_interaction_is_held_to_its_form stdout ----
+
+thread 'tests::kept_bounded::an_interaction_is_held_to_its_form' (14482274) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:138:9:
+HTTP/1.1 202 
+content-type: application/json; charset=utf-8
+content-length: 109
+x-content-type-options: nosniff
+cache-control: private, no-store
+connection: keep-alive
+keep-alive: timeout=75
+
+{"basis":[{"entry":"ba70fca34900b1a4681623f444870704","version":1}],"committed":true,"result":{"$case":"ok"}}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::kept_bounded::an_interaction_is_held_to_its_form
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.42s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+an interaction no command is idempotent by has any form: KILLED (1 of 23 tests fail)
+
+running 1 test
+test a_trace_keeps_its_latest_events ... FAILED
+
+failures:
+
+---- a_trace_keeps_its_latest_events stdout ----
+
+thread 'a_trace_keeps_its_latest_events' (14482565) panicked at runtime/pw-resource/tests/concurrency_regressions.rs:788:5:
+assertion failed: (TRACED..=2 * TRACED).contains(&trace.len())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_trace_keeps_its_latest_events
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 29 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p pw-resource --test concurrency_regressions`
+
+a trace keeps every event: KILLED (1 of 1 tests fail)
+
+running 1 test
+test a_trace_keeps_its_latest_events ... FAILED
+
+failures:
+
+---- a_trace_keeps_its_latest_events stdout ----
+
+thread 'a_trace_keeps_its_latest_events' (14482746) panicked at runtime/pw-resource/tests/concurrency_regressions.rs:793:5:
+assertion `left == right` failed
+  left: Some(CommandApplied { idempotency_key: "c0" })
+ right: Some(CommandApplied { idempotency_key: "c3072" })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_trace_keeps_its_latest_events
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 29 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p pw-resource --test concurrency_regressions`
+
+a trace keeps its first events: KILLED (1 of 1 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... FAILED
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::as_many_documents_wait_for_their_page_as_may stdout ----
+
+thread 'tests::kept_bounded::as_many_documents_wait_for_their_page_as_may' (14483475) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:182:5:
+assertion `left == right` failed
+  left: (10, 31, 31)
+ right: (10, 10, 10)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::kept_bounded::as_many_documents_wait_for_their_page_as_may
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.37s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+what is kept of a document let go of stays: KILLED (1 of 23 tests fail)
+warning: method `at_most` is never used
+  --> spikes/own-renderer/server/src/connections.rs:91:19
+   |
+56 | impl Connections {
+   | ---------------- method in this implementation
+...
+91 |     pub(crate) fn at_most(&self) -> usize {
+   |                   ^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... FAILED
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::as_many_documents_wait_for_their_page_as_may stdout ----
+
+thread 'tests::kept_bounded::as_many_documents_wait_for_their_page_as_may' (14484372) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:182:5:
+assertion `left == right` failed
+  left: (31, 31, 31)
+ right: (10, 10, 10)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::kept_bounded::as_many_documents_wait_for_their_page_as_may
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.62s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+any number of documents wait for their page: KILLED (1 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... FAILED
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... FAILED
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be stdout ----
+
+thread 'tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be' (14487658) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:213:5:
+assertion `left == right` failed
+  left: [("left", 1), ("left", 2)]
+ right: [("left", 5), ("left", 4)]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::kept_bounded::as_many_documents_wait_for_their_page_as_may stdout ----
+
+thread 'tests::kept_bounded::as_many_documents_wait_for_their_page_as_may' (14487659) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:188:5:
+HTTP/1.1 200 OK
+content-type: application/json; charset=utf-8
+content-length: 24
+x-content-type-options: nosniff
+cache-control: private, no-store
+connection: close
+
+{"cursor":2,"frames":[]}
+
+
+failures:
+    tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be
+    tests::kept_bounded::as_many_documents_wait_for_their_page_as_may
+
+test result: FAILED. 21 passed; 2 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.59s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+the latest document goes first: KILLED (2 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... FAILED
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... FAILED
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be stdout ----
+
+thread 'tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be' (14489843) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:213:5:
+assertion `left == right` failed
+  left: [("left", 5), ("left", 4), ("left", 3), ("left", 2), ("left", 1), ("asks", 1), ("asks", 2), ("left", 5), ("left", 4)]
+ right: [("left", 5), ("left", 4)]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::kept_bounded::as_many_documents_wait_for_their_page_as_may stdout ----
+
+thread 'tests::kept_bounded::as_many_documents_wait_for_their_page_as_may' (14489844) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:182:5:
+assertion `left == right` failed
+  left: (9, 9, 9)
+ right: (10, 10, 10)
+
+
+failures:
+    tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be
+    tests::kept_bounded::as_many_documents_wait_for_their_page_as_may
+
+test result: FAILED. 21 passed; 2 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.65s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a document whose page subscribed is counted with those that wait: KILLED (2 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... FAILED
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be stdout ----
+
+thread 'tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be' (14492004) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:213:5:
+assertion `left == right` failed
+  left: [("rendered", 5), ("rendered", 4), ("left", 5), ("left", 4)]
+ right: [("left", 5), ("left", 4)]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.36s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a document being rendered goes: KILLED (1 of 23 tests fail)
+warning: variable does not need to be mutable
+   --> spikes/own-renderer/server/src/main.rs:650:9
+    |
+650 |     let mut over = past(&|w| w.served && !w.asked);
+    |         ----^^^^
+    |         |
+    |         help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `now`
+   --> spikes/own-renderer/server/src/main.rs:636:5
+    |
+636 |     now: std::time::Instant,
+    |     ^^^ help: if this is intentional, prefix it with an underscore: `_now`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... FAILED
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be stdout ----
+
+thread 'tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be' (14492712) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:213:5:
+assertion `left == right` failed
+  left: []
+ right: [("left", 5), ("left", 4)]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.31s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+any number are kept for pages that left: KILLED (1 of 23 tests fail)
+warning: unused variable: `now`
+   --> spikes/own-renderer/server/src/main.rs:636:5
+    |
+636 |     now: std::time::Instant,
+    |     ^^^ help: if this is intentional, prefix it with an underscore: `_now`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... FAILED
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be stdout ----
+
+thread 'tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be' (14494809) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:213:5:
+assertion `left == right` failed
+  left: [("left", 5), ("left", 4), ("left", 3), ("left", 2), ("left", 1), ("asks", 1), ("asks", 2)]
+ right: [("left", 5), ("left", 4)]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.22s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a page that asks now goes: KILLED (1 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... FAILED
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::as_many_documents_wait_for_their_page_as_may stdout ----
+
+thread 'tests::kept_bounded::as_many_documents_wait_for_their_page_as_may' (14497381) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:182:5:
+assertion `left == right` failed
+  left: (9, 9, 9)
+ right: (10, 10, 10)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::kept_bounded::as_many_documents_wait_for_their_page_as_may
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.28s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+that a page subscribed is not known: KILLED (1 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... FAILED
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::as_many_documents_wait_for_their_page_as_may stdout ----
+
+thread 'tests::kept_bounded::as_many_documents_wait_for_their_page_as_may' (14499628) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:182:5:
+assertion `left == right` failed
+  left: (31, 31, 31)
+ right: (10, 10, 10)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::kept_bounded::as_many_documents_wait_for_their_page_as_may
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.12s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+that a document was served is not known: KILLED (1 of 23 tests fail)
+warning: constant `FIRST_ASKED_WITHIN` is never used
+   --> spikes/own-renderer/server/src/main.rs:504:7
+    |
+504 | const FIRST_ASKED_WITHIN: std::time::Duration = std::time::Duration::from_secs(60);
+    |       ^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... FAILED
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::a_document_waits_a_minute_for_its_page stdout ----
+
+thread 'tests::kept_bounded::a_document_waits_a_minute_for_its_page' (14500274) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:238:5:
+assertion `left == right` failed
+  left: (0, 0)
+ right: (0, 1)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::kept_bounded::a_document_waits_a_minute_for_its_page
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.13s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a document waits as long as a page that left: KILLED (1 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... FAILED
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::a_document_waits_a_minute_for_its_page stdout ----
+
+thread 'tests::kept_bounded::a_document_waits_a_minute_for_its_page' (14501074) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:239:5:
+assertion `left == right` failed
+  left: (1, 1)
+ right: (0, 1)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::kept_bounded::a_document_waits_a_minute_for_its_page
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.23s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+one whose page subscribed is kept no longer than one that waits: KILLED (1 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... FAILED
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::a_document_waits_a_minute_for_its_page stdout ----
+
+thread 'tests::kept_bounded::a_document_waits_a_minute_for_its_page' (14501997) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:240:5:
+assertion `left == right` failed
+  left: (1, 1)
+ right: (0, 1)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::kept_bounded::a_document_waits_a_minute_for_its_page
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.09s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+one that is rendered is kept no longer than one that waits: KILLED (1 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... FAILED
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::a_page_read_again_keeps_no_other_waiting stdout ----
+
+thread 'tests::kept_bounded::a_page_read_again_keeps_no_other_waiting' (14502615) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:293:5:
+assertion failed: !kept_waiting.is_empty() && !kept_waiting.contains(&true)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::kept_bounded::a_page_read_again_keeps_no_other_waiting
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 17.60s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a page read for the last time keeps every other waiting: KILLED (1 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... FAILED
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::a_page_read_again_keeps_no_other_waiting stdout ----
+
+thread 'tests::kept_bounded::a_page_read_again_keeps_no_other_waiting' (14506881) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:293:5:
+assertion failed: !kept_waiting.is_empty() && !kept_waiting.contains(&true)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::kept_bounded::a_page_read_again_keeps_no_other_waiting
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 17.39s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a page read for the last time is not read in its turn: KILLED (1 of 23 tests fail)
+
+running 7 tests
+test a_change_is_known_of_a_value_that_is_gone ... FAILED
+test a_value_that_is_awaited_is_computed_once ... ok
+test a_value_that_is_read_stays ... FAILED
+test only_an_unknown_outcome_is_settled ... ok
+test past_the_most_the_least_recently_used_go ... FAILED
+test what_no_one_was_given_lately_is_forgotten_where_it_is_named ... ok
+test what_the_values_come_to_is_held_to_the_most_too ... ok
+
+failures:
+
+---- a_change_is_known_of_a_value_that_is_gone stdout ----
+
+thread 'a_change_is_known_of_a_value_that_is_gone' (14508852) panicked at runtime/pw-resource/tests/kept.rs:158:5:
+assertion failed: !rt.is_kept(&row(0))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- a_value_that_is_read_stays stdout ----
+
+thread 'a_value_that_is_read_stays' (14508857) panicked at runtime/pw-resource/tests/kept.rs:104:5:
+assertion failed: rt.stored() <= 8
+
+---- past_the_most_the_least_recently_used_go stdout ----
+
+thread 'past_the_most_the_least_recently_used_go' (14508859) panicked at runtime/pw-resource/tests/kept.rs:51:5:
+assertion `left == right` failed: an eighth is free
+  left: [0, 1, 2, 3, 4, 5, 6, 7, 8]
+ right: [0, 3, 4, 5, 6, 7, 8]
+
+
+failures:
+    a_change_is_known_of_a_value_that_is_gone
+    a_value_that_is_read_stays
+    past_the_most_the_least_recently_used_go
+
+test result: FAILED. 4 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p pw-resource --test kept`
+
+any number of values are kept: KILLED (3 of 7 tests fail)
+
+running 7 tests
+test a_change_is_known_of_a_value_that_is_gone ... ok
+test a_value_that_is_awaited_is_computed_once ... ok
+test a_value_that_is_read_stays ... ok
+test only_an_unknown_outcome_is_settled ... ok
+test past_the_most_the_least_recently_used_go ... ok
+test what_no_one_was_given_lately_is_forgotten_where_it_is_named ... ok
+test what_the_values_come_to_is_held_to_the_most_too ... FAILED
+
+failures:
+
+---- what_the_values_come_to_is_held_to_the_most_too stdout ----
+
+thread 'what_the_values_come_to_is_held_to_the_most_too' (14509296) panicked at runtime/pw-resource/tests/kept.rs:69:9:
+8330 after 9
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    what_the_values_come_to_is_held_to_the_most_too
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p pw-resource --test kept`
+
+a few values may be of any size: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test a_change_is_known_of_a_value_that_is_gone ... ok
+test a_value_that_is_awaited_is_computed_once ... ok
+test a_value_that_is_read_stays ... ok
+test only_an_unknown_outcome_is_settled ... ok
+test past_the_most_the_least_recently_used_go ... FAILED
+test what_no_one_was_given_lately_is_forgotten_where_it_is_named ... ok
+test what_the_values_come_to_is_held_to_the_most_too ... ok
+
+failures:
+
+---- past_the_most_the_least_recently_used_go stdout ----
+
+thread 'past_the_most_the_least_recently_used_go' (14509450) panicked at runtime/pw-resource/tests/kept.rs:51:5:
+assertion `left == right` failed: an eighth is free
+  left: [0, 2, 3, 4, 5, 6, 7, 8]
+ right: [0, 3, 4, 5, 6, 7, 8]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    past_the_most_the_least_recently_used_go
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p pw-resource --test kept`
+
+no more room is made than one value needs: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test a_change_is_known_of_a_value_that_is_gone ... ok
+test a_value_that_is_awaited_is_computed_once ... ok
+test a_value_that_is_read_stays ... ok
+test only_an_unknown_outcome_is_settled ... ok
+test past_the_most_the_least_recently_used_go ... FAILED
+test what_no_one_was_given_lately_is_forgotten_where_it_is_named ... ok
+test what_the_values_come_to_is_held_to_the_most_too ... ok
+
+failures:
+
+---- past_the_most_the_least_recently_used_go stdout ----
+
+thread 'past_the_most_the_least_recently_used_go' (14509594) panicked at runtime/pw-resource/tests/kept.rs:51:5:
+assertion `left == right` failed: an eighth is free
+  left: [2, 3, 4, 5, 6, 7, 8]
+ right: [0, 3, 4, 5, 6, 7, 8]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    past_the_most_the_least_recently_used_go
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p pw-resource --test kept`
+
+a value that is used again is as old as before: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test a_change_is_known_of_a_value_that_is_gone ... FAILED
+test a_value_that_is_awaited_is_computed_once ... ok
+test a_value_that_is_read_stays ... FAILED
+test only_an_unknown_outcome_is_settled ... ok
+test past_the_most_the_least_recently_used_go ... FAILED
+test what_no_one_was_given_lately_is_forgotten_where_it_is_named ... ok
+test what_the_values_come_to_is_held_to_the_most_too ... FAILED
+
+failures:
+
+---- a_change_is_known_of_a_value_that_is_gone stdout ----
+
+thread 'a_change_is_known_of_a_value_that_is_gone' (14509731) panicked at runtime/pw-resource/tests/kept.rs:158:5:
+assertion failed: !rt.is_kept(&row(0))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- a_value_that_is_read_stays stdout ----
+
+thread 'a_value_that_is_read_stays' (14509735) panicked at runtime/pw-resource/tests/kept.rs:109:5:
+assertion failed: !is_stored(&rt, &row(0))
+
+---- past_the_most_the_least_recently_used_go stdout ----
+
+thread 'past_the_most_the_least_recently_used_go' (14509737) panicked at runtime/pw-resource/tests/kept.rs:51:5:
+assertion `left == right` failed: an eighth is free
+  left: [1, 2, 3, 4, 5, 6, 8]
+ right: [0, 3, 4, 5, 6, 7, 8]
+
+---- what_the_values_come_to_is_held_to_the_most_too stdout ----
+
+thread 'what_the_values_come_to_is_held_to_the_most_too' (14509739) panicked at runtime/pw-resource/tests/kept.rs:83:5:
+assertion `left == right` failed
+  left: 7
+ right: 6
+
+
+failures:
+    a_change_is_known_of_a_value_that_is_gone
+    a_value_that_is_read_stays
+    past_the_most_the_least_recently_used_go
+    what_the_values_come_to_is_held_to_the_most_too
+
+test result: FAILED. 3 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p pw-resource --test kept`
+
+the latest used go first: KILLED (4 of 7 tests fail)
+
+running 7 tests
+test a_change_is_known_of_a_value_that_is_gone ... ok
+test a_value_that_is_awaited_is_computed_once ... ok
+test a_value_that_is_read_stays ... FAILED
+test only_an_unknown_outcome_is_settled ... ok
+test past_the_most_the_least_recently_used_go ... ok
+test what_no_one_was_given_lately_is_forgotten_where_it_is_named ... ok
+test what_the_values_come_to_is_held_to_the_most_too ... ok
+
+failures:
+
+---- a_value_that_is_read_stays stdout ----
+
+thread 'a_value_that_is_read_stays' (14509912) panicked at runtime/pw-resource/tests/kept.rs:103:5:
+assertion failed: is_stored(&rt, &row(0))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_value_that_is_read_stays
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p pw-resource --test kept`
+
+a value goes while it is read: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test a_change_is_known_of_a_value_that_is_gone ... ok
+test a_value_that_is_awaited_is_computed_once ... ok
+test a_value_that_is_read_stays ... ok
+test only_an_unknown_outcome_is_settled ... ok
+test past_the_most_the_least_recently_used_go ... ok
+test what_no_one_was_given_lately_is_forgotten_where_it_is_named ... ok
+test what_the_values_come_to_is_held_to_the_most_too ... FAILED
+
+failures:
+
+---- what_the_values_come_to_is_held_to_the_most_too stdout ----
+
+thread 'what_the_values_come_to_is_held_to_the_most_too' (14510099) panicked at runtime/pw-resource/tests/kept.rs:79:5:
+assertion `left == right` failed
+  left: 9
+ right: 8
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    what_the_values_come_to_is_held_to_the_most_too
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p pw-resource --test kept`
+
+a value that takes the room for all is kept: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test a_change_is_known_of_a_value_that_is_gone ... ok
+test a_value_that_is_awaited_is_computed_once ... ok
+test a_value_that_is_read_stays ... ok
+test only_an_unknown_outcome_is_settled ... ok
+test past_the_most_the_least_recently_used_go ... ok
+test what_no_one_was_given_lately_is_forgotten_where_it_is_named ... ok
+test what_the_values_come_to_is_held_to_the_most_too ... FAILED
+
+failures:
+
+---- what_the_values_come_to_is_held_to_the_most_too stdout ----
+
+thread 'what_the_values_come_to_is_held_to_the_most_too' (14510271) panicked at runtime/pw-resource/tests/kept.rs:69:9:
+8330 after 9
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    what_the_values_come_to_is_held_to_the_most_too
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p pw-resource --test kept`
+
+a value that is gone is counted still: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test a_change_is_known_of_a_value_that_is_gone ... ok
+test a_value_that_is_awaited_is_computed_once ... ok
+test a_value_that_is_read_stays ... ok
+test only_an_unknown_outcome_is_settled ... ok
+test past_the_most_the_least_recently_used_go ... ok
+test what_no_one_was_given_lately_is_forgotten_where_it_is_named ... ok
+test what_the_values_come_to_is_held_to_the_most_too ... FAILED
+
+failures:
+
+---- what_the_values_come_to_is_held_to_the_most_too stdout ----
+
+thread 'what_the_values_come_to_is_held_to_the_most_too' (14510424) panicked at runtime/pw-resource/tests/kept.rs:86:5:
+assertion `left == right` failed
+  left: (0, 5004)
+ right: (0, 0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    what_the_values_come_to_is_held_to_the_most_too
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+error: test failed, to rerun pass `-p pw-resource --test kept`
+
+values that went together are counted still: KILLED (1 of 7 tests fail)
+warning: unused variable: `now`
+  --> runtime/pw-resource/src/kept.rs:81:39
+   |
+81 |     pub fn used(&mut self, key: &Key, now: Millis) {
+   |                                       ^^^ help: if this is intentional, prefix it with an underscore: `_now`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+
+running 7 tests
+test a_change_is_known_of_a_value_that_is_gone ... ok
+test a_value_that_is_awaited_is_computed_once ... ok
+test a_value_that_is_read_stays ... ok
+test only_an_unknown_outcome_is_settled ... ok
+test past_the_most_the_least_recently_used_go ... ok
+test what_no_one_was_given_lately_is_forgotten_where_it_is_named ... FAILED
+test what_the_values_come_to_is_held_to_the_most_too ... ok
+
+failures:
+
+---- what_no_one_was_given_lately_is_forgotten_where_it_is_named stdout ----
+
+thread 'what_no_one_was_given_lately_is_forgotten_where_it_is_named' (14510575) panicked at runtime/pw-resource/tests/kept.rs:184:5:
+assertion `left == right` failed
+  left: [1, 3]
+ right: [1, 2, 3]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    what_no_one_was_given_lately_is_forgotten_where_it_is_named
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p pw-resource --test kept`
+
+a value given since is forgotten: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test a_change_is_known_of_a_value_that_is_gone ... ok
+test a_value_that_is_awaited_is_computed_once ... ok
+test a_value_that_is_read_stays ... ok
+test only_an_unknown_outcome_is_settled ... ok
+test past_the_most_the_least_recently_used_go ... ok
+test what_no_one_was_given_lately_is_forgotten_where_it_is_named ... FAILED
+test what_the_values_come_to_is_held_to_the_most_too ... ok
+
+failures:
+
+---- what_no_one_was_given_lately_is_forgotten_where_it_is_named stdout ----
+
+thread 'what_no_one_was_given_lately_is_forgotten_where_it_is_named' (14510719) panicked at runtime/pw-resource/tests/kept.rs:184:5:
+assertion `left == right` failed
+  left: [2]
+ right: [1, 2, 3]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    what_no_one_was_given_lately_is_forgotten_where_it_is_named
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p pw-resource --test kept`
+
+a value is forgotten whoever it is for: KILLED (1 of 7 tests fail)
+warning: unused variable: `subscribers`
+    --> runtime/pw-resource/src/lib.rs:1075:13
+     |
+1075 |             subscribers,
+     |             ^^^^^^^^^^^ help: try ignoring the field: `subscribers: _`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+
+running 7 tests
+test a_change_is_known_of_a_value_that_is_gone ... ok
+test a_value_that_is_awaited_is_computed_once ... ok
+test a_value_that_is_read_stays ... ok
+test only_an_unknown_outcome_is_settled ... ok
+test past_the_most_the_least_recently_used_go ... ok
+test what_no_one_was_given_lately_is_forgotten_where_it_is_named ... FAILED
+test what_the_values_come_to_is_held_to_the_most_too ... ok
+
+failures:
+
+---- what_no_one_was_given_lately_is_forgotten_where_it_is_named stdout ----
+
+thread 'what_no_one_was_given_lately_is_forgotten_where_it_is_named' (14510894) panicked at runtime/pw-resource/tests/kept.rs:184:5:
+assertion `left == right` failed
+  left: [1, 2]
+ right: [1, 2, 3]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    what_no_one_was_given_lately_is_forgotten_where_it_is_named
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+error: test failed, to rerun pass `-p pw-resource --test kept`
+
+a value is forgotten while it is read: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test a_change_is_known_of_a_value_that_is_gone ... ok
+test a_value_that_is_awaited_is_computed_once ... FAILED
+test a_value_that_is_read_stays ... ok
+test only_an_unknown_outcome_is_settled ... ok
+test past_the_most_the_least_recently_used_go ... ok
+test what_no_one_was_given_lately_is_forgotten_where_it_is_named ... ok
+test what_the_values_come_to_is_held_to_the_most_too ... ok
+
+failures:
+
+---- a_value_that_is_awaited_is_computed_once stdout ----
+
+thread 'a_value_that_is_awaited_is_computed_once' (14511059) panicked at runtime/pw-resource/tests/kept.rs:143:5:
+it is asked for
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_value_that_is_awaited_is_computed_once
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p pw-resource --test kept`
+
+what is asked for is not known to be here: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test a_change_is_known_of_a_value_that_is_gone ... ok
+test a_value_that_is_awaited_is_computed_once ... ok
+test a_value_that_is_read_stays ... ok
+test only_an_unknown_outcome_is_settled ... FAILED
+test past_the_most_the_least_recently_used_go ... ok
+test what_no_one_was_given_lately_is_forgotten_where_it_is_named ... ok
+test what_the_values_come_to_is_held_to_the_most_too ... ok
+
+failures:
+
+---- only_an_unknown_outcome_is_settled stdout ----
+
+thread 'only_an_unknown_outcome_is_settled' (14511218) panicked at runtime/pw-resource/tests/kept.rs:195:5:
+assertion failed: !rt.settle_command("known") && !rt.settle_command("never")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    only_an_unknown_outcome_is_settled
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p pw-resource --test kept`
+
+a known outcome is settled as an unknown one: KILLED (1 of 7 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... FAILED
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::as_many_answers_are_kept_as_may_be stdout ----
+
+thread 'tests::kept_bounded::as_many_answers_are_kept_as_may_be' (14512274) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:321:5:
+16484 are kept
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::kept_bounded::as_many_answers_are_kept_as_may_be
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.49s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+the host keeps any number of answers: KILLED (1 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... FAILED
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::as_many_answers_are_kept_as_may_be stdout ----
+
+thread 'tests::kept_bounded::as_many_answers_are_kept_as_may_be' (14514206) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:332:5:
+14505, of a megabyte or less
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::kept_bounded::as_many_answers_are_kept_as_may_be
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.38s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+an answer's texts are not weighed: KILLED (1 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... FAILED
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here stdout ----
+
+thread 'tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here' (14515363) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:392:5:
+assertion `left == right` failed
+  left: [(true, true), (true, true), (true, true), (true, true)]
+ right: [(true, true), (true, true), (false, false), (true, true)]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.45s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a private answer of a session that left is kept: KILLED (1 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... FAILED
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here stdout ----
+
+thread 'tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here' (14517287) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:392:5:
+assertion `left == right` failed
+  left: [(false, false), (false, false), (false, false), (true, true)]
+ right: [(true, true), (true, true), (false, false), (true, true)]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.28s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a reader's private answers go while they are here: KILLED (1 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... FAILED
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here stdout ----
+
+thread 'tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here' (14518401) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:392:5:
+assertion `left == right` failed
+  left: [(true, true), (true, true), (false, false), (false, false)]
+ right: [(true, true), (true, true), (false, false), (true, true)]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.15s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a public answer goes with those who left: KILLED (1 of 23 tests fail)
+warning: variable does not need to be mutable
+    --> spikes/own-renderer/server/src/main.rs:5495:13
+     |
+5495 |         let mut here: std::collections::BTreeSet<String> = {
+     |             ----^^^^
+     |             |
+     |             help: remove this `mut`
+     |
+     = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: method `sessions` is never used
+  --> spikes/own-renderer/server/src/visits.rs:92:19
+   |
+51 | impl Visits {
+   | ----------- method in this implementation
+...
+92 |     pub(crate) fn sessions(&self) -> impl Iterator<Item = String> + '_ {
+   |                   ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... FAILED
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here stdout ----
+
+thread 'tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here' (14519647) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:392:5:
+assertion `left == right` failed
+  left: [(true, true), (false, false), (false, false), (true, true)]
+ right: [(true, true), (true, true), (false, false), (true, true)]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.39s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+one who sends commands is not counted as here: KILLED (1 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... FAILED
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here stdout ----
+
+thread 'tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here' (14520981) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:392:5:
+assertion `left == right` failed
+  left: [(true, true), (true, true), (false, true), (true, true)]
+ right: [(true, true), (true, true), (false, false), (true, true)]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.28s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+until when a value held outlives it: KILLED (1 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... FAILED
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here stdout ----
+
+thread 'tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here' (14522005) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:388:5:
+assertion `left == right` failed
+  left: [(true, false), (true, false), (true, false), (true, false)]
+ right: [(true, true), (true, true), (true, true), (true, true)]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.33s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+until when a kept value holds is forgotten: KILLED (1 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... FAILED
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... FAILED
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- materializations::tests::past_the_most_the_least_recently_used_entries_go stdout ----
+
+thread 'materializations::tests::past_the_most_the_least_recently_used_entries_go' (14523346) panicked at spikes/own-renderer/server/src/materializations.rs:461:9:
+assertion `left == right` failed
+  left: []
+ right: [("a", ["4"]), ("a", ["5"])]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::kept_bounded::as_many_materializations_are_kept_as_may_be stdout ----
+
+thread 'tests::kept_bounded::as_many_materializations_are_kept_as_may_be' (14523663) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:423:5:
+44 are kept
+
+
+failures:
+    materializations::tests::past_the_most_the_least_recently_used_entries_go
+    tests::kept_bounded::as_many_materializations_are_kept_as_may_be
+
+test result: FAILED. 21 passed; 2 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.60s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+any number of materializations are kept: KILLED (2 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... FAILED
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- materializations::tests::what_the_entries_come_to_is_held_to_the_most_too stdout ----
+
+thread 'materializations::tests::what_the_entries_come_to_is_held_to_the_most_too' (14524800) panicked at spikes/own-renderer/server/src/materializations.rs:480:9:
+assertion failed: kept.is_full()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    materializations::tests::what_the_entries_come_to_is_held_to_the_most_too
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.49s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a few materializations may be of any size: KILLED (1 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... FAILED
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- materializations::tests::past_the_most_the_least_recently_used_entries_go stdout ----
+
+thread 'materializations::tests::past_the_most_the_least_recently_used_entries_go' (14526648) panicked at spikes/own-renderer/server/src/materializations.rs:461:9:
+assertion `left == right` failed
+  left: [("a", ["1"]), ("a", ["4"])]
+ right: [("a", ["4"]), ("a", ["5"])]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    materializations::tests::past_the_most_the_least_recently_used_entries_go
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.77s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a materialization goes while it is made: KILLED (1 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... FAILED
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- materializations::tests::past_the_most_the_least_recently_used_entries_go stdout ----
+
+thread 'materializations::tests::past_the_most_the_least_recently_used_entries_go' (14528508) panicked at spikes/own-renderer/server/src/materializations.rs:460:9:
+assertion failed: kept.let_go(before, |n| *n != name(3)).is_empty()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    materializations::tests::past_the_most_the_least_recently_used_entries_go
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.18s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+one that a page began to read meanwhile goes: KILLED (1 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... FAILED
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::as_many_materializations_are_kept_as_may_be stdout ----
+
+thread 'tests::kept_bounded::as_many_materializations_are_kept_as_may_be' (14529970) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:424:5:
+a page shows it
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::kept_bounded::as_many_materializations_are_kept_as_may_be
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.62s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+one that a page reads goes: KILLED (1 of 23 tests fail)
+warning: unused variable: `one`
+  --> spikes/own-renderer/server/src/materializations.rs:60:21
+   |
+60 |         if let Some(one) = self.entries.get_mut(name) {
+   |                     ^^^ help: if this is intentional, prefix it with an underscore: `_one`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... FAILED
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- materializations::tests::past_the_most_the_least_recently_used_entries_go stdout ----
+
+thread 'materializations::tests::past_the_most_the_least_recently_used_entries_go' (14531217) panicked at spikes/own-renderer/server/src/materializations.rs:459:9:
+assertion failed: kept.let_go(before, |n| *n != name(3)).is_empty()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    materializations::tests::past_the_most_the_least_recently_used_entries_go
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.29s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a materialization read again is as old as before: KILLED (1 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... FAILED
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- materializations::tests::what_the_entries_come_to_is_held_to_the_most_too stdout ----
+
+thread 'materializations::tests::what_the_entries_come_to_is_held_to_the_most_too' (14532381) panicked at spikes/own-renderer/server/src/materializations.rs:485:9:
+no more is counted than is kept
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    materializations::tests::what_the_entries_come_to_is_held_to_the_most_too
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.20s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+one made again is counted twice: KILLED (1 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... FAILED
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- materializations::tests::what_the_entries_come_to_is_held_to_the_most_too stdout ----
+
+thread 'materializations::tests::what_the_entries_come_to_is_held_to_the_most_too' (14533598) panicked at spikes/own-renderer/server/src/materializations.rs:481:9:
+assertion `left == right` failed
+  left: [("a", ["0"]), ("a", ["1"]), ("a", ["2"]), ("a", ["3"]), ("a", ["4"])]
+ right: [("a", ["0"])]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    materializations::tests::what_the_entries_come_to_is_held_to_the_most_too
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.37s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+one that is gone is counted still: KILLED (1 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... FAILED
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::as_many_materializations_are_kept_as_may_be stdout ----
+
+thread 'tests::kept_bounded::as_many_materializations_are_kept_as_may_be' (14535719) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:425:5:
+assertion failed: !is_made("48")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::kept_bounded::as_many_materializations_are_kept_as_may_be
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.44s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+one that is gone is served still: KILLED (1 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... FAILED
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again stdout ----
+pw dev server: `store.page.add_to_cart` could not be run
+
+thread 'tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again' (14537147) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:503:5:
+assertion `left == right` failed
+  left: 0
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.21s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+an outcome that is not known is not asked after: KILLED (1 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... FAILED
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... FAILED
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again stdout ----
+pw dev server: `store.page.add_to_cart` could not be run
+
+thread 'tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again' (14538357) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:506:5:
+assertion `left == right` failed
+  left: (1, 0)
+ right: (0, 0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read stdout ----
+
+thread 'tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read' (14538697) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:485:5:
+assertion failed: !is_unknown(&s, "one")
+
+
+failures:
+    tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again
+    tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read
+
+test result: FAILED. 21 passed; 2 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.34s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+an outcome with a record is kept: KILLED (2 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... FAILED
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... ok
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again stdout ----
+pw dev server: `store.page.add_to_cart` could not be run
+
+thread 'tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again' (14539786) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:506:5:
+assertion `left == right` failed
+  left: (0, 1)
+ right: (0, 0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.47s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+an outcome let go of is known as one that is held: KILLED (1 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... FAILED
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read stdout ----
+
+thread 'tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read' (14542485) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:478:5:
+assertion failed: is_unknown(&s, "one") && is_unknown(&s, "other")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.25s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+an outcome with no record goes: KILLED (1 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... FAILED
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read stdout ----
+
+thread 'tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read' (14544138) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:482:5:
+its session sends one
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.43s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+an outcome goes while its session sends a command: KILLED (1 of 23 tests fail)
+
+running 23 tests
+test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
+test materializations::tests::what_the_entries_come_to_is_held_to_the_most_too ... ok
+test tests::kept_bounded::a_command_under_way_keeps_its_session ... ok
+test tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again ... ok
+test tests::kept_bounded::a_commands_arguments_are_not_kept ... ok
+test tests::kept_bounded::a_document_waits_a_minute_for_its_page ... ok
+test tests::kept_bounded::a_page_read_again_keeps_no_other_waiting ... ok
+test tests::kept_bounded::a_page_whose_answers_went_is_told_of_a_change ... ok
+test tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here ... ok
+test tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of ... ok
+test tests::kept_bounded::a_session_with_no_page_is_let_go_of ... ok
+test tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
+test tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read ... FAILED
+test tests::kept_bounded::as_many_answers_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be ... ok
+test tests::kept_bounded::as_many_documents_wait_for_their_page_as_may ... ok
+test tests::kept_bounded::as_many_materializations_are_kept_as_may_be ... ok
+test tests::kept_bounded::as_many_sessions_are_kept_as_may_be ... ok
+test visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer ... ok
+test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
+test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
+test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
+
+failures:
+
+---- tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read stdout ----
+
+thread 'tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read' (14545927) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:485:5:
+assertion failed: !is_unknown(&s, "one")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read
+
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 1423 filtered out; finished in 7.41s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+an outcome is asked after once: KILLED (1 of 23 tests fail)
+
+running 7 tests
+test uploads::tests::a_budget_is_kept_for_its_hour ... ok
+test uploads::tests::a_larger_upload_has_longer_to_arrive ... ok
+test uploads::tests::a_user_attaches_within_an_hours_budget ... ok
+test uploads::tests::an_upload_arrives_whole_by_its_deadline ... ok
+test uploads::tests::an_upload_is_counted_before_it_is_read ... FAILED
+test uploads::tests::an_upload_past_the_hours_budget_is_not_read ... ok
+test uploads::tests::as_many_uploads_are_sent_at_once_as_may_be ... ok
+
+failures:
+
+---- uploads::tests::an_upload_is_counted_before_it_is_read stdout ----
+
+thread 'uploads::tests::an_upload_is_counted_before_it_is_read' (14548640) panicked at spikes/own-renderer/server/src/uploads.rs:2530:17:
+assertion `left == right` failed
+  left: None
+ right: Some([1000])
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    uploads::tests::an_upload_is_counted_before_it_is_read
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1439 filtered out; finished in 1.77s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+an upload is not counted while it is sent: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test uploads::tests::a_budget_is_kept_for_its_hour ... ok
+test uploads::tests::a_larger_upload_has_longer_to_arrive ... ok
+test uploads::tests::a_user_attaches_within_an_hours_budget ... ok
+test uploads::tests::an_upload_arrives_whole_by_its_deadline ... FAILED
+test uploads::tests::an_upload_is_counted_before_it_is_read ... FAILED
+test uploads::tests::an_upload_past_the_hours_budget_is_not_read ... ok
+test uploads::tests::as_many_uploads_are_sent_at_once_as_may_be ... ok
+
+failures:
+
+---- uploads::tests::an_upload_arrives_whole_by_its_deadline stdout ----
+
+thread 'uploads::tests::an_upload_arrives_whole_by_its_deadline' (14549786) panicked at spikes/own-renderer/server/src/uploads.rs:2659:9:
+assertion failed: shared(&u).state.lock().unwrap().sending.is_empty()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- uploads::tests::an_upload_is_counted_before_it_is_read stdout ----
+
+thread 'uploads::tests::an_upload_is_counted_before_it_is_read' (14549854) panicked at spikes/own-renderer/server/src/uploads.rs:2537:13:
+assertion failed: state.sending.is_empty() && state.spent.is_empty()
+
+
+failures:
+    uploads::tests::an_upload_arrives_whole_by_its_deadline
+    uploads::tests::an_upload_is_counted_before_it_is_read
+
+test result: FAILED. 5 passed; 2 failed; 0 ignored; 0 measured; 1439 filtered out; finished in 0.90s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+an upload that failed is counted still: KILLED (2 of 7 tests fail)
+
+running 7 tests
+test uploads::tests::a_budget_is_kept_for_its_hour ... ok
+test uploads::tests::a_larger_upload_has_longer_to_arrive ... ok
+test uploads::tests::a_user_attaches_within_an_hours_budget ... FAILED
+test uploads::tests::an_upload_arrives_whole_by_its_deadline ... FAILED
+test uploads::tests::an_upload_is_counted_before_it_is_read ... FAILED
+test uploads::tests::an_upload_past_the_hours_budget_is_not_read ... ok
+test uploads::tests::as_many_uploads_are_sent_at_once_as_may_be ... ok
+
+failures:
+
+---- uploads::tests::a_user_attaches_within_an_hours_budget stdout ----
+
+thread 'uploads::tests::a_user_attaches_within_an_hours_budget' (14551078) panicked at spikes/own-renderer/server/src/uploads.rs:2461:13:
+assertion `left == right` failed: upload 4
+  left: 429
+ right: 303
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- uploads::tests::an_upload_arrives_whole_by_its_deadline stdout ----
+
+thread 'uploads::tests::an_upload_arrives_whole_by_its_deadline' (14551079) panicked at spikes/own-renderer/server/src/uploads.rs:2659:9:
+assertion failed: shared(&u).state.lock().unwrap().sending.is_empty()
+
+---- uploads::tests::an_upload_is_counted_before_it_is_read stdout ----
+
+thread 'uploads::tests::an_upload_is_counted_before_it_is_read' (14551116) panicked at spikes/own-renderer/server/src/uploads.rs:2542:9:
+it is spent, and not counted twice
+
+
+failures:
+    uploads::tests::a_user_attaches_within_an_hours_budget
+    uploads::tests::an_upload_arrives_whole_by_its_deadline
+    uploads::tests::an_upload_is_counted_before_it_is_read
+
+test result: FAILED. 4 passed; 3 failed; 0 ignored; 0 measured; 1439 filtered out; finished in 1.76s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+an upload is counted as sent and as spent: KILLED (3 of 7 tests fail)
+
+running 7 tests
+test uploads::tests::a_budget_is_kept_for_its_hour ... ok
+test uploads::tests::a_larger_upload_has_longer_to_arrive ... ok
+test uploads::tests::a_user_attaches_within_an_hours_budget ... ok
+test uploads::tests::an_upload_arrives_whole_by_its_deadline ... ok
+test uploads::tests::an_upload_is_counted_before_it_is_read ... ok
+test uploads::tests::an_upload_past_the_hours_budget_is_not_read ... FAILED
+test uploads::tests::as_many_uploads_are_sent_at_once_as_may_be ... ok
+
+failures:
+
+---- uploads::tests::an_upload_past_the_hours_budget_is_not_read stdout ----
+
+thread 'uploads::tests::an_upload_past_the_hours_budget_is_not_read' (14552164) panicked at spikes/own-renderer/server/src/uploads.rs:2564:9:
+assertion `left == right` failed
+  left: (400, 0)
+ right: (429, 1000)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    uploads::tests::an_upload_past_the_hours_budget_is_not_read
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1439 filtered out; finished in 1.78s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+what is being sent is not counted in the hour: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test uploads::tests::a_budget_is_kept_for_its_hour ... ok
+test uploads::tests::a_larger_upload_has_longer_to_arrive ... ok
+test uploads::tests::a_user_attaches_within_an_hours_budget ... ok
+test uploads::tests::an_upload_arrives_whole_by_its_deadline ... ok
+test uploads::tests::an_upload_is_counted_before_it_is_read ... ok
+test uploads::tests::an_upload_past_the_hours_budget_is_not_read ... ok
+test uploads::tests::as_many_uploads_are_sent_at_once_as_may_be ... FAILED
+
+failures:
+
+---- uploads::tests::as_many_uploads_are_sent_at_once_as_may_be stdout ----
+
+thread 'uploads::tests::as_many_uploads_are_sent_at_once_as_may_be' (14552946) panicked at spikes/own-renderer/server/src/uploads.rs:2586:9:
+assertion `left == right` failed
+  left: (303, false)
+ right: (429, true)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    uploads::tests::as_many_uploads_are_sent_at_once_as_may_be
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1439 filtered out; finished in 1.78s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+one user may send any number at once: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test uploads::tests::a_budget_is_kept_for_its_hour ... ok
+test uploads::tests::a_larger_upload_has_longer_to_arrive ... ok
+test uploads::tests::a_user_attaches_within_an_hours_budget ... ok
+test uploads::tests::an_upload_arrives_whole_by_its_deadline ... ok
+test uploads::tests::an_upload_is_counted_before_it_is_read ... ok
+test uploads::tests::an_upload_past_the_hours_budget_is_not_read ... ok
+test uploads::tests::as_many_uploads_are_sent_at_once_as_may_be ... FAILED
+
+failures:
+
+---- uploads::tests::as_many_uploads_are_sent_at_once_as_may_be stdout ----
+
+thread 'uploads::tests::as_many_uploads_are_sent_at_once_as_may_be' (14553747) panicked at spikes/own-renderer/server/src/uploads.rs:2591:9:
+assertion `left == right` failed
+  left: (303, false)
+ right: (503, true)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    uploads::tests::as_many_uploads_are_sent_at_once_as_may_be
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1439 filtered out; finished in 1.78s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+any number are sent at once: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test uploads::tests::a_budget_is_kept_for_its_hour ... ok
+test uploads::tests::a_larger_upload_has_longer_to_arrive ... ok
+test uploads::tests::a_user_attaches_within_an_hours_budget ... ok
+test uploads::tests::an_upload_arrives_whole_by_its_deadline ... ok
+test uploads::tests::an_upload_is_counted_before_it_is_read ... ok
+test uploads::tests::an_upload_past_the_hours_budget_is_not_read ... ok
+test uploads::tests::as_many_uploads_are_sent_at_once_as_may_be ... FAILED
+
+failures:
+
+---- uploads::tests::as_many_uploads_are_sent_at_once_as_may_be stdout ----
+
+thread 'uploads::tests::as_many_uploads_are_sent_at_once_as_may_be' (14554390) panicked at spikes/own-renderer/server/src/uploads.rs:2593:9:
+assertion `left == right` failed
+  left: (303, false)
+ right: (503, true)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    uploads::tests::as_many_uploads_are_sent_at_once_as_may_be
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1439 filtered out; finished in 1.79s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+any amount is sent at once: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test uploads::tests::a_budget_is_kept_for_its_hour ... ok
+test uploads::tests::a_larger_upload_has_longer_to_arrive ... ok
+test uploads::tests::a_user_attaches_within_an_hours_budget ... ok
+test uploads::tests::an_upload_arrives_whole_by_its_deadline ... FAILED
+test uploads::tests::an_upload_is_counted_before_it_is_read ... ok
+test uploads::tests::an_upload_past_the_hours_budget_is_not_read ... ok
+test uploads::tests::as_many_uploads_are_sent_at_once_as_may_be ... ok
+
+failures:
+
+---- uploads::tests::an_upload_arrives_whole_by_its_deadline stdout ----
+
+thread 'uploads::tests::an_upload_arrives_whole_by_its_deadline' (14555513) panicked at spikes/own-renderer/server/src/uploads.rs:2673:9:
+HTTP/1.1 303 See Other
+x-content-type-options: nosniff
+content-security-policy: default-src 'none'; sandbox
+content-type: text/plain; charset=utf-8
+cache-control: private, no-store
+location: /
+content-length: 0
+connection: close
+
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    uploads::tests::an_upload_arrives_whole_by_its_deadline
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1439 filtered out; finished in 0.90s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+each read of an upload has the whole time: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test uploads::tests::a_budget_is_kept_for_its_hour ... ok
+test uploads::tests::a_larger_upload_has_longer_to_arrive ... FAILED
+test uploads::tests::a_user_attaches_within_an_hours_budget ... ok
+test uploads::tests::an_upload_arrives_whole_by_its_deadline ... ok
+test uploads::tests::an_upload_is_counted_before_it_is_read ... ok
+test uploads::tests::an_upload_past_the_hours_budget_is_not_read ... ok
+test uploads::tests::as_many_uploads_are_sent_at_once_as_may_be ... ok
+
+failures:
+
+---- uploads::tests::a_larger_upload_has_longer_to_arrive stdout ----
+
+thread 'uploads::tests::a_larger_upload_has_longer_to_arrive' (14556338) panicked at spikes/own-renderer/server/src/uploads.rs:2684:9:
+assertion failed: (3.0..3.2).contains(&minutes(5_000_000))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    uploads::tests::a_larger_upload_has_longer_to_arrive
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1439 filtered out; finished in 1.77s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+an upload has as long whatever it holds: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test uploads::tests::a_budget_is_kept_for_its_hour ... ok
+test uploads::tests::a_larger_upload_has_longer_to_arrive ... FAILED
+test uploads::tests::a_user_attaches_within_an_hours_budget ... ok
+test uploads::tests::an_upload_arrives_whole_by_its_deadline ... ok
+test uploads::tests::an_upload_is_counted_before_it_is_read ... ok
+test uploads::tests::an_upload_past_the_hours_budget_is_not_read ... ok
+test uploads::tests::as_many_uploads_are_sent_at_once_as_may_be ... ok
+
+failures:
+
+---- uploads::tests::a_larger_upload_has_longer_to_arrive stdout ----
+
+thread 'uploads::tests::a_larger_upload_has_longer_to_arrive' (14557709) panicked at spikes/own-renderer/server/src/uploads.rs:2685:9:
+assertion `left == right` failed
+  left: 51.35
+ right: 10.0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    uploads::tests::a_larger_upload_has_longer_to_arrive
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1439 filtered out; finished in 1.75s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a large upload has any time: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test uploads::tests::a_budget_is_kept_for_its_hour ... FAILED
+test uploads::tests::a_larger_upload_has_longer_to_arrive ... ok
+test uploads::tests::a_user_attaches_within_an_hours_budget ... ok
+test uploads::tests::an_upload_arrives_whole_by_its_deadline ... ok
+test uploads::tests::an_upload_is_counted_before_it_is_read ... ok
+test uploads::tests::an_upload_past_the_hours_budget_is_not_read ... ok
+test uploads::tests::as_many_uploads_are_sent_at_once_as_may_be ... ok
+
+failures:
+
+---- uploads::tests::a_budget_is_kept_for_its_hour stdout ----
+
+thread 'uploads::tests::a_budget_is_kept_for_its_hour' (14558670) panicked at spikes/own-renderer/server/src/uploads.rs:2619:9:
+["here", "left", "u-9a9f52c3b5d383b567c1855352d2b1bd"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    uploads::tests::a_budget_is_kept_for_its_hour
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1439 filtered out; finished in 1.78s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+who spent nothing in an hour is remembered: KILLED (1 of 7 tests fail)
+83 of 83 mutants killed; valid=True, restored=True
+memory bound: no process was stopped
+
+== what one reader may ask of the proxy (scripts/machine_limits_mutations.py)
+
+baseline: 9 passed
+one that says no address is not counted: KILLED (1 of 9 tests fail)
+each address of an IPv6 network is a reader: KILLED (1 of 9 tests fail)
+each address of one written short is a reader: KILLED (1 of 9 tests fail)
+networks that begin alike are one reader: KILLED (1 of 9 tests fail)
+everyone is one reader: KILLED (1 of 9 tests fail)
+a limit is held to Cloudflare's machine: KILLED (1 of 9 tests fail)
+one reader opens any number of streams: KILLED (1 of 9 tests fail)
+one reader presses as often as it likes: KILLED (2 of 9 tests fail)
+one reader signs in as often as it likes: KILLED (2 of 9 tests fail)
+a class cannot sign in at once: KILLED (1 of 9 tests fail)
+a copy is put back as the database's own user: KILLED (1 of 9 tests fail)
+an adapter written by hand is set up: KILLED (2 of 9 tests fail)
+one that the settings name is left there: KILLED (2 of 9 tests fail)
+one that the secrets name is left there: KILLED (3 of 9 tests fail)
+the address that the settings name is said: KILLED (4 of 9 tests fail)
+a machine set up before forgets its database: KILLED (1 of 9 tests fail)
+16 of 16 mutants killed
