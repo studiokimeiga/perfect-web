@@ -28,7 +28,8 @@ const test = base.extend({
 
 const program = (page) => page.locator("[data-program]");
 const field = (page) => program(page).locator("textarea");
-const state = (page) => program(page).getByRole("status");
+const state = (page) => program(page).locator("[data-state]");
+const heard = (page) => program(page).getByRole("status");
 const note = (page) => program(page).locator("[data-note]");
 const drawn = (page) => program(page).frameLocator("iframe");
 
@@ -63,6 +64,45 @@ test("the home page's program is refused; its repair compiles, and can be put ba
   await expect(field(page)).toHaveValue(/cache shared/);
   await expect(page.getByRole("button", { name: "Make it private" })).toBeFocused();
   expect(refused).toEqual([]);
+});
+
+test("an answer is said to a screen reader with its line and its reason, and nothing is said before one", async ({ page }) => {
+  await page.goto("/");
+  await expect(heard(page)).toHaveText("");
+  await page.getByRole("button", { name: "Make it private" }).click();
+  await expect(heard(page)).toHaveText("It compiles. MyNotes is kept for one reader at a time.");
+  await page.getByRole("button", { name: "Put it back" }).click();
+  await expect(heard(page)).toHaveText("The program is as it was. Does not compile.");
+
+  await page.goto("/learn/something-that-changes");
+  await page.getByRole("button", { name: "Make this mistake in the program" }).first().click();
+  await expect(heard(page)).toHaveText("Does not compile. Line 14: <input> has no associated label");
+  // It is said to them alone: the note beside the line says the rest.
+  expect(await heard(page).evaluate((el) => el.getBoundingClientRect().width)).toBeLessThanOrEqual(1);
+  // Typing that changes no answer says nothing again.
+  await page.evaluate(() => {
+    window.said = [];
+    new MutationObserver(() => window.said.push(document.querySelector("[role=status]").textContent)).observe(document.querySelector("[role=status]"), { childList: true, subtree: true, characterData: true });
+  });
+  await change(page, `${await field(page).inputValue()}\n`);
+  await expect(state(page)).toHaveText("Checking");
+  await expect(state(page)).toHaveText("Does not compile");
+  expect(await page.evaluate(() => window.said)).toEqual([]);
+});
+
+test("a drawn page is there to be read, and neither the Tab key nor a press goes into it", async ({ page }) => {
+  await page.goto("/learn/something-that-changes");
+  const frame = program(page).locator("iframe");
+  expect(await frame.evaluate((el) => el.closest("[inert], [aria-hidden=true]"))).toBeNull();
+  await expect(drawn(page).getByRole("textbox")).toBeVisible();
+  await field(page).focus();
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => document.activeElement.tagName)).not.toBe("IFRAME");
+  }
+  await frame.scrollIntoViewIfNeeded();
+  const box = await frame.boundingBox();
+  expect(await page.evaluate(([x, y]) => document.elementFromPoint(x, y).tagName, [box.x + box.width / 2, box.y + box.height / 2])).not.toBe("IFRAME");
 });
 
 test("what the home page says of its repair, it says of no other program", async ({ page }) => {
@@ -295,7 +335,7 @@ test("under a finger, a program's text is large enough that Safari leaves the pa
   const phone = { baseURL, viewport: { width: 390, height: 844 }, hasTouch: true };
   // Playwright's Firefox has no mobile page, and its pointer is always fine.
   const finger = browserName !== "firefox";
-  const page = await browser.newPage(finger ? { ...phone, isMobile: true } : phone);
+  const page = await settled(await browser.newPage(finger ? { ...phone, isMobile: true } : phone), browserName);
   await page.goto("/learn/something-that-changes");
   expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(finger);
   const sizes = await program(page).locator(".stack > *").evaluateAll((els) => els.map((el) => Number.parseFloat(getComputedStyle(el).fontSize)));
@@ -405,6 +445,47 @@ test("a compiler that did not load is asked for again at the next change", async
   await expect(state(page)).toHaveText("Compiles");
   await expect(caption).toHaveText("The page it makes, as the server first sends it.");
   expect(await page.evaluate(() => window.scrollY)).toBe(there);
+});
+
+/** Stops the next `n` checks part way, as a browser that runs the compiler
+ * wrongly does. In the worker's own file: Firefox gives a route none that a
+ * worker imports. */
+async function stopping(context, n) {
+  await context.route("**/client/worker.mjs", async (route) => {
+    const sent = await route.fetch();
+    const body = (await sent.text()).replace(
+      'import { checker } from "./compiler.mjs";',
+      `import { checker as whole } from "./compiler.mjs";
+let stops = ${n};
+const checker = async (module) => {
+  const made = await whole(module);
+  return (...asked) => {
+    if (stops-- > 0) throw new WebAssembly.RuntimeError("Unreachable code should not be executed");
+    return made(...asked);
+  };
+};`,
+    );
+    expect(body).toContain("checker as whole");
+    await route.fulfill({ response: sent, body });
+  });
+}
+
+test("a check that the browser stops part way is made again, and the reader hears of its answer alone", async ({ page, context }) => {
+  await stopping(context, 1);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Make it private" }).click();
+  await expect(heard(page)).toHaveText("It compiles. MyNotes is kept for one reader at a time.");
+});
+
+test("a program that stops the compiler twice is said to, and the next one is checked", async ({ page, context }) => {
+  await stopping(context, 2);
+  await page.goto("/learn/a-page");
+  const source = await field(page).inputValue();
+  await change(page, `${source}\n`);
+  await expect(state(page)).toHaveText("Not checked");
+  await expect(note(page)).toContainText("The compiler stopped part way through this program.");
+  await change(page, `${source}\n\n`);
+  await expect(state(page)).toHaveText("Compiles");
 });
 
 test("a mistake put back before the answer leaves the page where the reader has it", async ({ page }) => {

@@ -52,6 +52,8 @@ code, pre, kbd, textarea { font-family: var(--mono); font-variant-ligatures: non
 :not(pre) > code { font-size: .84em; background: var(--wash); padding: .1em .3em; border-radius: 3px; overflow-wrap: anywhere; }
 pre { margin: 0; font-size: .875rem; line-height: var(--lh); overflow-x: auto; }
 
+/* Said by a screen reader, for what the eye has from a color or a place. */
+.unseen { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .skip { position: absolute; left: -9999px; }
 .skip:focus { left: 1rem; top: 1rem; z-index: 9; background: var(--paper); padding: .5rem .9rem; border: 1px solid var(--rule); }
 
@@ -127,7 +129,7 @@ main { padding-top: 2rem; padding-bottom: 5rem; }
 .note .more { border-top: 1px solid var(--rule); padding-top: .6rem; font-size: .9rem; }
 .note .more ul { margin: 0; padding-left: 1.1rem; }
 .page { margin: 1.25rem 0 0; }
-.page iframe { display: block; width: 100%; border: 1px solid var(--rule); border-radius: 4px; background: Canvas; }
+.page iframe { pointer-events: none; display: block; width: 100%; border: 1px solid var(--rule); border-radius: 4px; background: Canvas; }
 .page .old { opacity: .45; }
 .page figcaption { margin-top: .4rem; font: .85rem/1.45 var(--sans); color: var(--lead); }
 
@@ -250,12 +252,13 @@ figure.code .put { background: var(--red-wash); }
 table { border-collapse: collapse; width: 100%; font: .95rem/1.5 var(--sans); }
 th, td { padding: .55rem .9rem .55rem 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--rule); }
 th { font-weight: 600; border-bottom-color: var(--ink); }
+tbody th { font-weight: inherit; border-bottom-color: var(--rule); }
 .align-right { text-align: right; }
 .align-center { text-align: center; }
-.bench td:not(:first-child), .bench th:not(:first-child) { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bench :is(td, th):not(:first-child) { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .bench td.best { font-weight: 700; color: var(--blue); }
-.bench td:first-child { min-width: 12rem; }
-@media (max-width: 40rem) { .bench { font-size: .85rem; } .bench td:first-child { min-width: 9rem; } }
+.bench tbody th { min-width: 12rem; }
+@media (max-width: 40rem) { .bench { font-size: .85rem; } .bench tbody th { min-width: 9rem; } }
 .pager { display: flex; justify-content: space-between; gap: 1rem; margin-top: 3.5rem; padding-top: 1.25rem; border-top: 1px solid var(--rule); }
 .pager .next { text-align: right; }
 .pager small { display: block; font: .85rem/1.5 var(--sans); color: var(--lead); }
@@ -264,5 +267,5 @@ th { font-weight: 600; border-bottom-color: var(--ink); }
 .rule { font-size: 1.3rem; line-height: 1.5; margin: .6rem 0 1.4rem; }
 .symbol { margin: -.4rem 0 0; color: var(--lead); }
 .note-text { color: var(--lead); font-size: 1rem; }
-.codes td:first-child { white-space: nowrap; }
+.codes tbody th { white-space: nowrap; }
 .codes code { overflow-wrap: normal; white-space: nowrap; }
