@@ -3,13 +3,21 @@
 ## The store on its own tables, 2026-12-27 (ADR-0457)
 
 - **It holds 200 stores and 1,000 dishes**, which is what one search of them all is known
-  to bear, with 290 characters said of each dish. Longer texts are bounded by nothing:
-  they are first rows, and enough of them would have a search answered 503.
+  to bear, with 290 characters said of each dish. That was measured on text in ASCII
+  alone: how many dishes it bears in another script is not known, and may be fewer.
+  Longer texts are bounded by nothing: they are first rows, and enough of them would have
+  a search answered 503.
 - **Nothing changes a store's fees, codes, special dates or delivery range** once its first
   rows are in.
 - **A search looks for six words**, the first that are not part of another: that is what
   one call can look for in a full menu.
 - **A dish taken off the menu can be ordered from a cart that holds it.**
+- **Two hosts that rate one store at once conflict** at the row that keeps its count, and
+  one is refused: its reader is told to try again. So do any two commands on PostgreSQL
+  that write what the other read. Nothing runs the refused one again.
+- **A payment that no order awaited is given back by hand.** The store lists it for its
+  people, up to 1,000 of them; the hand-written one names it in the host's log. No program
+  can ask for a refund.
 - **A reader's orders before their latest are stored and shown nowhere**, as in the
   hand-written store.
 
