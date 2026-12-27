@@ -8,7 +8,9 @@ Each control undoes one rule (`main.rs`):
 - a quiet connection is taken for a page gone, so every hold ends at once;
 - a held long poll, or a held stream, keeps its page live no longer (its
   pass no longer renews the document's `seen`);
-- the hold is two seconds again.
+- the hold is two seconds again;
+- a stream's last write is followed by no empty line, by many, or each write
+  by one at once.
 
 The tests: `tests::longer_holds::`, and the idle subscription's
 (`tests::an_idle_subscription_waits_on_the_table_rather_than_asking_it`), in
@@ -51,6 +53,8 @@ TEST_NAMES = [
     "tests::longer_holds::a_stream_that_asks_is_held_long",
     "tests::longer_holds::a_regeneration_that_failed_is_tried_again_within_a_hold",
     "tests::longer_holds::a_regeneration_that_failed_is_tried_again_within_a_held_stream",
+    "tests::longer_holds::a_streams_last_write_is_followed_by_an_empty_line",
+    "tests::longer_holds::a_host_follows_a_streams_last_write_a_tenth_of_a_second_after",
     "tests::longer_holds::a_stream_held_long_ends_before_its_queue_fills",
     "tests::longer_holds::a_poll_past_the_limit_is_held_as_any_page_is",
     "tests::longer_holds::a_long_hold_gives_its_place_back",
@@ -139,6 +143,14 @@ MUTANTS = [
     ("a stream's queue is full before it ends", MAIN,
      "            let filling = waiting.frames.len() >= MAX_WAITING / 2;\n",
      "            let filling = waiting.frames.len() >= MAX_WAITING;\n"),
+    ("nothing follows a stream's last write", MAIN,
+     "            follow = Some(std::time::Instant::now() + server.followed_after);\n", ""),
+    ("a stream's last write is followed again and again", MAIN,
+     "        if batch.is_none() {\n            follow = None;\n",
+     "        if batch.is_none() {\n            follow = Some(std::time::Instant::now() + server.followed_after);\n"),
+    ("each write is followed at once", MAIN,
+     "const FOLLOWED_AFTER: std::time::Duration = std::time::Duration::from_millis(100);\n",
+     "const FOLLOWED_AFTER: std::time::Duration = std::time::Duration::from_millis(0);\n"),
 ]
 
 # How long one run of the tests may take. Past it the run is invalid.
