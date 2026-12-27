@@ -1324,16 +1324,28 @@ impl Lowerer<'_> {
             }
 
             K::RecordExpr => {
-                let name = node
-                    .children()
-                    .find(|c| c.kind() == K::NameExpr)
-                    .map(|n| n.text().to_string().trim().to_string());
+                let head = node.children().find(|c| is_expr(c.kind()));
+                let name = head.as_ref().map(|n| {
+                    n.descendants_with_tokens()
+                        .filter_map(|e| e.into_token())
+                        .filter(|t| !t.kind().is_trivia())
+                        .map(|t| t.text().to_string())
+                        .collect::<String>()
+                });
+                let name_span = head.as_ref().map_or_else(|| span.clone(), span_of);
                 let fields = node
                     .children()
                     .filter(|c| c.kind() == K::Field)
                     .map(|f| self.field_init(b, &f))
                     .collect();
-                b.expr(Expr::Record { name, fields }, span)
+                b.expr(
+                    Expr::Record {
+                        name,
+                        name_span,
+                        fields,
+                    },
+                    span,
+                )
             }
 
             K::ListExpr | K::TupleExpr => {
@@ -1345,8 +1357,12 @@ impl Lowerer<'_> {
             // the same node kind as a record field, because it is the same shape.
             K::Field => {
                 let f = self.field_init(b, node);
-                let fields = vec![f];
-                b.expr(Expr::Record { name: None, fields }, span)
+                let record = Expr::Record {
+                    name: None,
+                    name_span: f.span.clone(),
+                    fields: vec![f],
+                };
+                b.expr(record, span)
             }
 
             K::LetStmt => self.let_or_keyword(b, node, span),
@@ -1571,11 +1587,9 @@ impl Lowerer<'_> {
             .children()
             .find(|c| is_expr(c.kind()))
             .map(|e| self.expr(b, &e));
-        FieldInit {
-            name,
-            value,
-            span: span_of(node),
-        }
+        let span = span_of(node);
+        let value = value.unwrap_or_else(|| b.expr(Expr::Name(name.clone()), span.clone()));
+        FieldInit { name, value, span }
     }
 
     fn args(&mut self, b: &mut BodyBuilder, list: &SyntaxNode) -> Vec<Arg> {

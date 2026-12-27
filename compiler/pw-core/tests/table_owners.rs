@@ -1258,8 +1258,9 @@ const TOPICS_APP: &str = "module topics.app\n\nimport Topics.{ Topic }\nimport T
 fn pw6920_a_table_a_readers_command_writes_says_who_may_write_its_rows() {
     let got = topics_written("", TOPICS_APP);
     assert!(
-        got.iter().any(|(c, m)| c == "PW6920"
-            && m.contains("`Topics` is written by a command any reader's request runs")),
+        got.iter().any(
+            |(c, m)| c == "PW6920" && m.contains("`Topics` is written at any reader's request")
+        ),
         "{got:#?}"
     );
     // Through a function it calls, too.
@@ -1311,6 +1312,204 @@ fn pw6920_a_table_a_command_the_clock_runs_for_a_reader_writes_says_who_may_writ
     );
     let got = topics_written("", &unscheduled);
     assert!(!got.iter().any(|(c, _)| c == "PW6920"), "{got:#?}");
+}
+
+/// A program whose reader pays: `pay`'s body is `begins`, `paid`'s, which
+/// answers the outcome, is `settles`; and `joined` runs as a reader signs in,
+/// its body `joins`.
+fn receipts(begins: &str, settles: &str, joins: &str) -> String {
+    r#"module receipts.app
+
+import clock.{ minutes }
+import payments.{ begin, Settled }
+import Receipts.{ Receipt }
+import Receipts
+
+opaque type InteractionId = String
+
+fn asked(order: String) -> Bool !{ payments.begin } {
+    match begin(order, 500) { Ok(_) => true, Err(_) => false }
+}
+
+command pay(order: String) -> Bool
+    requires      Anyone
+    idempotent_by InteractionId
+    transaction   serializable
+{
+    BEGINS
+}
+
+command pay_later(order: String) -> Bool
+    invoked_by    Clock
+    idempotent_by InteractionId
+    transaction   serializable
+{
+    asked(order)
+}
+
+command record(order: String) -> ()
+    invoked_by    Clock
+    idempotent_by InteractionId
+    transaction   serializable
+{
+    Receipts.put(Receipt { id: order, payment: "later" })
+}
+
+command again(order: String) -> ()
+    invoked_by    Clock
+    idempotent_by InteractionId
+    transaction   serializable
+{
+    schedule again(order) after minutes(1)
+    schedule record(order) after minutes(1)
+}
+
+command joined() -> Bool
+    invoked_by    Identity
+    idempotent_by InteractionId
+    transaction   serializable
+{
+    JOINS
+}
+
+command paid(outcome: Settled) -> ()
+    invoked_by    Payments
+    idempotent_by InteractionId
+    transaction   serializable
+{
+    SETTLES
+}
+"#
+    .replace("BEGINS", begins)
+    .replace("SETTLES", settles)
+    .replace("JOINS", joins)
+}
+
+/// What the program `app` is told of `Receipts`, declared with `written`: each
+/// refusal, with each note and the source it points at.
+fn told_of_receipts(app: &str, written: &str) -> Vec<(String, Vec<(String, String)>)> {
+    let table = format!(
+        "module Receipts\n\ntype Receipt = Receipt {{ id: String, payment: String }}\n\ntable \
+         Receipts\n    row     Receipt\n    key     id\n{written}"
+    );
+    let data = "module ReceiptData\n\nimport Receipts\n\nsource ReceiptData\n    holds        \
+                Receipts\n    transactions serializable\n    reads        strong\n    changes      \
+                none\n    sets         one_call\n";
+    diagnostics(&[
+        ("Receipts.pw", &table),
+        ("ReceiptData.pw", data),
+        ("app.pw", app),
+    ])
+    .into_iter()
+    .map(|d| {
+        let notes = d
+            .related
+            .into_iter()
+            .map(|r| (r.label, app[r.span].to_string()));
+        (format!("{} {}", d.code, d.message), notes.collect())
+    })
+    .collect()
+}
+
+const PUTS: &str = "Receipts.put(Receipt { id: outcome.order, payment: outcome.payment })";
+const BEGINS: &str = "match begin(order, 500) { Ok(_) => true, Err(_) => false }";
+
+/// **What a payment settles is written for who began it** (ADR-0451): the
+/// command its outcome invokes runs as its payer, for the order their command
+/// named, so a table it writes says who may write its rows, wherever the
+/// payment was begun and however far on the write is; and the refusal names
+/// each command on the way as what it does.
+#[test]
+fn pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write() {
+    let begun = "`pay` begins a payment, whose outcome `paid` answers,";
+    let writes = "writes it on its reader's behalf, and runs for any reader's request";
+    for (begins, settles, how, at) in [
+        (
+            BEGINS,
+            PUTS,
+            format!("{begun} which {writes}"),
+            "begin(order, 500)",
+        ),
+        (
+            "asked(order)",
+            PUTS,
+            format!("{begun} which {writes}"),
+            "asked(order)",
+        ),
+        (
+            "schedule pay_later(order) after minutes(1)\n    true",
+            PUTS,
+            format!("`pay` schedules `pay_later`, which leads to `paid`, which {writes}"),
+            "schedule pay_later(order) after minutes(1)",
+        ),
+        (
+            BEGINS,
+            "schedule record(outcome.order) after minutes(1)",
+            format!("{begun} which leads to `record`, which {writes}"),
+            "begin(order, 500)",
+        ),
+        // Through one more, which schedules itself too.
+        (
+            BEGINS,
+            "schedule again(outcome.order) after minutes(1)",
+            format!("{begun} which leads to `record`, which {writes}"),
+            "begin(order, 500)",
+        ),
+    ] {
+        let app = receipts(begins, settles, "true");
+        let got = told_of_receipts(&app, "");
+        assert_eq!(got.len(), 1, "{begins}, {settles}: {got:#?}");
+        let (refused, notes) = &got[0];
+        assert!(
+            refused.starts_with("PW6920 `Receipts` is written at any reader's request"),
+            "{begins}, {settles}: {refused}"
+        );
+        assert_eq!(notes, &[(how, at.to_string())], "{begins}, {settles}");
+        let said = told_of_receipts(&app, "    written by anyone\n");
+        assert!(said.is_empty(), "{begins}, {settles}: {said:#?}");
+    }
+    // Where no reader's command begins one, its outcome is no reader's.
+    let got = told_of_receipts(&receipts("order == \"\"", PUTS, "true"), "");
+    assert!(got.is_empty(), "{got:#?}");
+}
+
+/// **What runs as a reader signs in runs for any reader** (ADR-0451): over
+/// what they wrote as a guest, so a row they named then is named by it, itself
+/// or by the payment it begins.
+#[test]
+fn pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write() {
+    let signs_in = "and runs for any reader who signs in";
+    for (joins, how, at) in [
+        (
+            "Receipts.put(Receipt { id: \"kept\", payment: \"none\" })\n    true",
+            format!("`joined` writes it, {signs_in}"),
+            "Receipts.put(Receipt { id: \"kept\", payment: \"none\" })",
+        ),
+        (
+            "match begin(\"kept\", 500) { Ok(_) => true, Err(_) => false }",
+            format!(
+                "`joined` begins a payment, whose outcome `paid` answers, which writes it on its \
+                 reader's behalf, {signs_in}"
+            ),
+            "begin(\"kept\", 500)",
+        ),
+        (
+            "schedule record(\"kept\") after minutes(1)\n    true",
+            format!(
+                "`joined` schedules `record`, which writes it on its reader's behalf, {signs_in}"
+            ),
+            "schedule record(\"kept\") after minutes(1)",
+        ),
+    ] {
+        let app = receipts("true", PUTS, joins);
+        let got = told_of_receipts(&app, "");
+        assert_eq!(got.len(), 1, "{joins}: {got:#?}");
+        let (refused, notes) = &got[0];
+        assert!(refused.starts_with("PW6920 `Receipts` is"), "{refused}");
+        assert_eq!(notes, &[(how, at.to_string())], "{joins}");
+        let said = told_of_receipts(&app, "    written by anyone\n");
+        assert!(said.is_empty(), "{joins}: {said:#?}");
+    }
 }
 
 #[test]
@@ -1418,9 +1617,8 @@ fn pw6927_says_what_to_write_for_the_table_it_is_told_of() {
     let anyone = "    written by anyone\n";
     let repairs = |field: &str, clauses: &str| {
         let told = topics_told("table", "", field, clauses);
-        let [d] = told.as_slice() else {
-            panic!("{field}: {told:#?}");
-        };
+        assert_eq!(told.len(), 1, "{field}: {told:#?}");
+        let d = &told[0];
         assert_eq!(d.code, "PW6927");
         (
             d.message.clone(),
@@ -1495,9 +1693,8 @@ fn pw6927_says_nothing_untrue_of_a_table_a_guarded_query_reads() {
         )
     };
     let told = diagnostics(&[("Reports.pw", &reports("table"))]);
-    let [d] = told.as_slice() else {
-        panic!("{told:#?}");
-    };
+    assert_eq!(told.len(), 1, "{told:#?}");
+    let d = &told[0];
     assert_eq!(d.code, "PW6927");
     assert_eq!(
         d.message,
@@ -1537,9 +1734,8 @@ fn pw6927_leads_a_message_between_two_users_to_its_owner() {
             "{\n    Messages.put(Message { sender: id_of(current_user()), id: id, to: to, text: text })\n}\n",
         ),
     )]);
-    let [d] = told.as_slice() else {
-        panic!("{told:#?}");
-    };
+    assert_eq!(told.len(), 1, "{told:#?}");
+    let d = &told[0];
     assert_eq!(d.code, "PW6927");
     assert!(d.repairs[0].description.contains("`owned by sender`"));
     assert!(d.repairs[0].description.contains("`shares with`"));

@@ -55,7 +55,7 @@ It is a whole app or none.
 
 ## How do I style a page?
 
-With ordinary CSS, in a file of its own:
+With ordinary CSS, in the page or in a file of its own:
 
 ```pw
 module Hello
@@ -66,21 +66,26 @@ page Home() {
     view {
         <title>Hello</title>
         <link rel="stylesheet" href="/app.css" />
+        <style>
+            h1 { color: teal }
+        </style>
         <main class="card">
-            <h1 style="color: teal">Hello</h1>
+            <h1>Hello</h1>
         </main>
     }
 }
 ```
 
-Give the build the file, and the name the page asks for it by:
+Give the build the file, and the name the page asks for it by. A font of your
+own is given the same way:
 
 ```sh
 target/debug/pw build --dist dist --asset app.css=app.css hello
 ```
 
-A `<style>` element cannot hold rules yet, since Pleris reads their braces as
-its own.
+A value of your program cannot go into a stylesheet. Give an element a class
+that depends on the value, and write a rule for each class
+([Styling a page](tour-pages.md#styling-a-page)).
 
 ## Where does my data live?
 
@@ -139,8 +144,9 @@ Yes, through a provider that speaks OpenID Connect, as Google does (ADR-0450).
 You register your app with the provider and put
 [four settings](../../deploy/README.md) on the server. This is new, and no
 one has signed in through Google with it yet.
-On your own machine a stand-in provider does the job, with nothing to
-register.
+Anyone with an account there can sign in. Your app decides what they may do.
+On your own machine `PW_IDENTITY=dev-accounts` signs in made-up people, with
+nothing to register.
 
 ## When will it be released?
 

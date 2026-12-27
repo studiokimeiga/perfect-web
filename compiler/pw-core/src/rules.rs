@@ -623,6 +623,50 @@ fn check_invariant(decl: &Decl, out: &mut Vec<Finding>) {
     }
 }
 
+const CAPITALS: &str = "a type and a sum type's case are named with a capital letter, so a \
+                        record is told from a block and a pattern's case from a binding";
+
+/// What to name it, with its first letter a capital, and first: `_dog` is
+/// `Dog`. One with no such letter, `__`, is its author's to name.
+fn with_a_capital(name: &str) -> String {
+    let mut capital = name
+        .trim_start_matches(|c: char| !c.is_alphabetic())
+        .to_string();
+    if let Some(first) = capital.get_mut(0..1) {
+        first.make_ascii_uppercase();
+    }
+    match pw_syntax::pattern_kind(&capital) {
+        pw_syntax::PatternKind::Case => format!("name it `{capital}`"),
+        _ => "begin its name with a letter from `A` to `Z`".to_string(),
+    }
+}
+
+/// **PW0625: a type is named with a capital letter** (ADR-0467). A `{` after a
+/// name opens a record by the name's capital, so no record of a type named in
+/// lowercase could be built.
+fn check_type_name(decl: &Decl, out: &mut Vec<Finding>) {
+    let name = &decl.name;
+    if !matches!(decl.kind, DeclKind::Type | DeclKind::Opaque)
+        || pw_syntax::pattern_kind(name) == pw_syntax::PatternKind::Case
+    {
+        return;
+    }
+    out.push(
+        err(
+            "PW0625",
+            CAPITALS,
+            format!("the type `{name}` is not named with a capital letter"),
+            decl.name_span.clone(),
+        )
+        .explain(
+            "a `{` after a name opens a record of that type when the name begins with a capital \
+             letter, and a block otherwise, so a record of a type named in lowercase would be \
+             read as a block wherever it is built",
+        )
+        .repair(with_a_capital(name)),
+    );
+}
+
 /// **PW0625: a case is named with a capital letter** (ADR-0197, ADR-0195's
 /// ruling 2). A pattern's name is a case by its capital and a binding
 /// otherwise, so a case named in lowercase could never be matched by name:
@@ -633,15 +677,10 @@ fn check_case_names(decl: &Decl, out: &mut Vec<Finding>) {
             continue;
         }
         let name = &v.name;
-        let mut capital = name.clone();
-        if let Some(first) = capital.get_mut(0..1) {
-            first.make_ascii_uppercase();
-        }
         out.push(
             err(
                 "PW0625",
-                "a sum type's case is named with a capital letter, so a pattern tells it \
-                 from a binding",
+                CAPITALS,
                 format!(
                     "`{}`'s case `{name}` is not named with a capital letter",
                     decl.name
@@ -658,7 +697,7 @@ fn check_case_names(decl: &Decl, out: &mut Vec<Finding>) {
                  lowercase would be read as a binding wherever a pattern names it, and match \
                  every value",
             )
-            .repair(format!("name it `{capital}`")),
+            .repair(with_a_capital(name)),
         );
     }
 }
@@ -677,6 +716,7 @@ pub fn check(hir: &Hir) -> Vec<Finding> {
         check_effects_against_placement(decl, &mut out);
         check_effect_names_no_operation(decl, &mut out);
         check_invariant(decl, &mut out);
+        check_type_name(decl, &mut out);
         check_case_names(decl, &mut out);
     }
     out

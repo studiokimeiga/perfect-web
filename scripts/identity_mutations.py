@@ -345,13 +345,13 @@ MUTANTS = [
     (
         "an account with no name is shown by its sub",
         IDENTITY,
-        "said(claims.preferred_username).unwrap_or_else(|| shown(&user));\n",
-        "said(claims.preferred_username).unwrap_or_else(|| claims.sub.clone());\n",
+        "        let handle = said(claims.preferred_username).unwrap_or_else(|| shown(&user));\n",
+        "        let handle = said(claims.preferred_username).unwrap_or_else(|| claims.sub.clone());\n",
     ),
     (
         "an account's blank name is a name",
         IDENTITY,
-        "        let said = |name: Option<String>| name.filter(|name| !name.trim().is_empty());\n",
+        "        let said = |name: Option<String>| name.filter(|name| !is_an_address(name));\n",
         "        let said = |name: Option<String>| name;\n",
     ),
     (

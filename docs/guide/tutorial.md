@@ -332,7 +332,8 @@ user query Latest(reader: User<UserId>, limit: Int) -> List<Line>
   passes `current_user()`).
 - `account_of(reader)` is the account the reader signed in to: the id their
   handle names, a plain `UserId` the program can store in a row and compare
-  with one, and the name their sign-in provider gave them; `None` where no
+  with one, and the name and the handle (`@ada`) their sign-in provider gave
+  them, which are for showing and may change hands; `None` where no
   one signed in to an account, a guest's session and a signed-out reader's
   among them. Whose account it is says who reads, so the compiler treats
   it as the reader's too: return it from a query cached for every reader

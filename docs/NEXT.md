@@ -95,15 +95,17 @@ in order:
      cascades reach: it reads a command's own imports alone, and would
      refuse such a cascade's asset write as `Work::Tables` (G4's review,
      L6).
-   - **G6**, `Account`'s handle, and a Payments-invoked command writing its
-     payer's owned rows; ~~**G7**, guest session ids the host alone issues,
+   - ~~**G6**, `Account`'s handle, and a Payments-invoked command writing its
+     payer's owned rows~~, done 2026-12-26 (ADR-0451); ~~**G7**, guest session ids the host alone issues,
      and the provider's issuer kept beside `sub`~~, done 2026-12-24
      (ADR-0258, amended twice); **G8**, an operator's
      invoker for the store's operator writes (an ADR first); **G9**, the
      generic adapters' fault hooks, or a ruling; **G11**, no square root or
      trigonometry for the store's reach (seed reach rows instead);
      **G12**, search over the bounded catalogue (a ruling against
-     ADR-0440's bounded reads).
+     ADR-0440's bounded reads); **G13**, a payment a guest began, and a command
+     they scheduled, follow them to their account (ADR-0451's first limit), in
+     the sign-in command's transaction. Before the store's port.
 
    Then an L7 modeling ADR (its rulings: how much of the hand-written store
    can go, a cascade's authority and depth, sequence order against commit

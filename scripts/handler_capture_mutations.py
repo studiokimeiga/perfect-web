@@ -18,6 +18,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
+HIR = ROOT / "compiler/pw-core/src/lower.rs"
 
 # (what is undone, file, anchor, replacement)
 MUTANTS = [
@@ -32,33 +33,32 @@ MUTANTS = [
     (
         "a capture is not read as one",
         CHECK,
-        "                    if !bound || captured.contains(n) || own.contains(n) || !reported.insert(n) {",
-        "                    if !bound || own.contains(n) || !reported.insert(n) {",
+        "                if !bound || captured.contains(n) || own.contains(n) || !reported.insert(n) {\n",
+        "                if !bound || own.contains(n) || !reported.insert(n) {\n",
     ),
     (
         "what the handler binds is not its own",
         CHECK,
-        "                    if !bound || captured.contains(n) || own.contains(n) || !reported.insert(n) {",
-        "                    if !bound || captured.contains(n) || !reported.insert(n) {",
+        "                if !bound || captured.contains(n) || own.contains(n) || !reported.insert(n) {\n",
+        "                if !bound || captured.contains(n) || !reported.insert(n) {\n",
     ),
     (
         "a declaration's name is a binding",
         CHECK,
-        # Re-anchored by ADR-0133, where a signal is read uncaptured.
-        "vec![(n.as_str(), body.expr_span(e), b.is_some() && !signal(b))]",
-        "vec![(n.as_str(), body.expr_span(e), true)]",
+        "                let bound = b.is_some() && !signal(b);\n",
+        "                let bound = true;\n",
     ),
     (
-        "a shorthand field is not a read",
-        CHECK,
-        "                        .filter(|(_, f)| f.value.is_none())\n",
-        "                        .filter(|(_, f)| f.value.is_none() && false)\n",
+        "a field given alone is not a read",
+        HIR,
+        "b.expr(Expr::Name(name.clone()), span.clone())",
+        "b.expr(Expr::Error, span.clone())",
     ),
     (
         "each read is reported",
         CHECK,
-        "                    if !bound || captured.contains(n) || own.contains(n) || !reported.insert(n) {",
-        "                    if !bound || captured.contains(n) || own.contains(n) {",
+        "                if !bound || captured.contains(n) || own.contains(n) || !reported.insert(n) {\n",
+        "                if !bound || captured.contains(n) || own.contains(n) {\n",
     ),
 ]
 

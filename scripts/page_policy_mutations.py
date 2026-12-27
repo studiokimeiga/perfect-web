@@ -12,7 +12,8 @@ Each mutant undoes one piece:
   link's text before its value taken as known wherever it starts;
 - the hashes: the script that starts the runtime not hashed, the data
   layer's style not hashed, a `<style>` the build writes not hashed, a text
-  hashed with its CRs, the runtime's WebAssembly refused;
+  hashed with its CRs, the runtime's WebAssembly refused; a file named at its
+  version in a `<style>`'s text, past its hash;
 - what the build's markup asks: a style attribute a value gives, or one
   written, not found; markup a capability lets through taken as holding
   none; a block's markup not read; a comment's text read as markup; a
@@ -362,6 +363,20 @@ MUTANTS = [
         "",
     ),
     (
+        "a file is named at its version in a `<style>`, whose hash was of its text",
+        SERVER_TESTS,
+        SERVER,
+        "            if opens_a_style(tag) {\n",
+        "            if false && opens_a_style(tag) {\n",
+    ),
+    (
+        "no file is named in a `<style-guide>`",
+        SERVER_TESTS,
+        SERVER,
+        "        && tag[6..].starts_with(|c: char| c.is_ascii_whitespace() || matches!(c, '>' | '/'))\n",
+        "",
+    ),
+    (
         "the announcer is served styled",
         SERVER_TESTS,
         RENDER,
@@ -385,6 +400,7 @@ CORE_TESTS = [
 CARGO = [
     "cargo", "test", "--locked", "-p", "pw-dev-server", "--",
     "csp::", "tests::page_policy::",
+    "tests::a_production_build_names_no_file_in_a_stylesheet",
     "tests::redirects::a_page_at_another_address_of_the_page_is_moved_there_for_good",
     "tests::sign_in::the_development_provider_signs_up_and_in_through_the_flow",
 ]

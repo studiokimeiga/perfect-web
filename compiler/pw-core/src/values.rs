@@ -542,6 +542,14 @@ const FIELD_UNDECLARED: &str = "a field its type declares";
 const FIELD_ONCE: &str = "each field once";
 /// A fields relation's expectation for a field left out.
 const FIELD_GIVEN: &str = "every field its type declares";
+/// A record of a type that is none (ADR-0467).
+const FIELD_NONE: &str = "a type with fields";
+/// The same of an opaque type, which is built of what it is.
+const FIELD_OPAQUE: &str = "a value of its representation";
+/// A record of a case, which holds nothing, and one of a case that holds
+/// values, in their order.
+const FIELD_CASE: &str = "the case alone";
+const FIELD_CASE_OF: &str = "the case and its values";
 
 /// A member relation's expectation when the member is an opaque type's
 /// representation, read outside the module that declares the type.
@@ -1815,8 +1823,9 @@ impl<'a> Typer<'a> {
             Expr::Record {
                 name: Some(record),
                 fields,
+                ..
             } => {
-                let field = fields.iter().find(|f| f.value == Some(e))?;
+                let field = fields.iter().find(|f| f.value == e)?;
                 self.field_type(record, &field.name)
             }
             Expr::List { items } => match self.expected(parent) {
@@ -3294,6 +3303,39 @@ impl<'a> Typer<'a> {
         )
     }
 
+    /// The type a case written before braces is of, whether it holds
+    /// anything, and how it is named where it is built: `Circle`,
+    /// `Shape.Circle`, `Some`, and for `shapes.Circle` by its own name, since
+    /// no call reaches a case by its module's.
+    fn case_written(&self, name: &str) -> Option<(String, bool, String)> {
+        let own = |of: &str, holds| Some((of.to_string(), holds, name.to_string()));
+        match name {
+            "Some" | "None" => return own("Option", name == "Some"),
+            "Ok" | "Err" => return own("Result", true),
+            _ => {}
+        }
+        let of = |def: DefId, case: &str| {
+            let cases = self.sigs.type_decl(def)?.variants.as_ref()?;
+            let (_, holds) = cases.iter().find(|(n, _)| n == case)?;
+            Some((self.declared_name(def), !holds.is_empty(), name.to_string()))
+        };
+        let Some((head, case)) = name.rsplit_once('.') else {
+            let owners = case_owners(self.sigs, self.ws, self.at, name);
+            return owners.first().and_then(|(def, _)| of(*def, name));
+        };
+        match self.ws.resolve_path_in(self.at, Namespace::Type, head) {
+            Resolution::Local(d) | Resolution::Imported { def: d, .. } => of(d, case),
+            _ => self
+                .ws
+                .visible_module(self.at, head)?
+                .defines
+                .iter()
+                .filter(|((ns, _), _)| *ns == Namespace::Type)
+                .find_map(|(_, def)| of(*def, case))
+                .map(|(of, holds, _)| (of, holds, case.to_string())),
+        }
+    }
+
     /// `Cart { lines: .., total: .. }`: a record built by field name.
     fn construct(&self, id: ExprId) -> Solved {
         let unknown = Solved {
@@ -3302,10 +3344,38 @@ impl<'a> Typer<'a> {
         };
         let Expr::Record {
             name: Some(name),
+            name_span,
             fields,
         } = self.body.expr(id)
         else {
             return unknown;
+        };
+        // **A type nothing declares, and one with no fields** (ADR-0467).
+        // Each was a value of no known type here, and the backend was the
+        // first to refuse it, where it built the declaration at all.
+        let told = |kind, target: String, expected: String, actual: String| Solved {
+            result: Ty::Unknown,
+            relations: vec![ValueRelation {
+                declaration: self.decl.name.clone(),
+                kind,
+                span: name_span.clone(),
+                target,
+                index: None,
+                outcome: Outcome::Disagree { expected, actual },
+                declared_at: None,
+                boundary: (
+                    self.decl.name_span.clone(),
+                    format!("in the declaration of `{}`", self.decl.name),
+                ),
+            }],
+        };
+        let no_fields = || {
+            told(
+                RelationKind::Fields,
+                name.clone(),
+                FIELD_NONE.to_string(),
+                String::new(),
+            )
         };
         let found = match name.contains('.') {
             true => self.ws.resolve_path_in(self.at, Namespace::Type, name),
@@ -3313,10 +3383,29 @@ impl<'a> Typer<'a> {
         };
         let def = match found {
             Resolution::Local(d) | Resolution::Imported { def: d, .. } => d,
-            _ => return unknown,
+            _ if crate::resolved::is_provided(name) => return no_fields(),
+            // An import that failed says so itself, as for a written type.
+            _ if owned_by_a_failed_import(self.ws, self.at, name) => return unknown,
+            _ => {
+                if let Some((of, holds, named)) = self.case_written(name) {
+                    let written = if holds { FIELD_CASE_OF } else { FIELD_CASE };
+                    return told(RelationKind::Fields, named, written.to_string(), of);
+                }
+                return told(
+                    RelationKind::Annotation,
+                    "this record".to_string(),
+                    why_unresolved(self.ws, self.at, name, name),
+                    name.clone(),
+                );
+            }
         };
-        let Some(declared) = self.sigs.type_decl(def).and_then(|f| f.record.as_ref()) else {
-            return unknown;
+        let of = self.sigs.type_decl(def);
+        let Some(declared) = of.and_then(|f| f.record.as_ref()) else {
+            if of.is_some_and(|f| f.representation.is_some()) {
+                let opaque = FIELD_OPAQUE.to_string();
+                return told(RelationKind::Fields, name.clone(), opaque, String::new());
+            }
+            return no_fields();
         };
         let mut s = Subst::default();
         let mut relations = Vec::new();
@@ -3344,7 +3433,7 @@ impl<'a> Typer<'a> {
         };
         let mut given: BTreeSet<&str> = BTreeSet::new();
         let mut whole = true;
-        for (i, init) in fields.iter().enumerate() {
+        for init in fields {
             let Some((index, (_, expected))) = declared
                 .iter()
                 .enumerate()
@@ -3362,14 +3451,7 @@ impl<'a> Typer<'a> {
                 relations.push(fields_relation(init.span.clone(), FIELD_ONCE, &init.name));
                 whole = false;
             }
-            let actual = match init.value {
-                Some(v) => self.of(v),
-                // `Point { x, y }` — the shorthand names a binding.
-                None => match self.lexical.shorthand(id, i) {
-                    Some(b) => self.local(b),
-                    None => self.global(&init.name),
-                },
-            };
+            let actual = self.of(init.value);
             let outcome = match expected {
                 TypeResolution::Resolved(t) => {
                     let e = Ty::of(t).instantiate(def);
@@ -3387,10 +3469,7 @@ impl<'a> Typer<'a> {
             relations.push(ValueRelation {
                 declaration: self.decl.name.clone(),
                 kind: RelationKind::Field,
-                span: match init.value {
-                    Some(v) => self.body.expr_span(v),
-                    None => init.span.clone(),
-                },
+                span: self.body.expr_span(init.value),
                 target: format!("{}.{}", self.display_def(def), init.name),
                 index: Some(index),
                 outcome,
@@ -5188,7 +5267,8 @@ fn annotations(
 
 /// Is `name` something this unit imports from a module that does not exist,
 /// or by name from a module that does not declare it? Either import is itself
-/// a diagnostic, and it is the cause.
+/// a diagnostic, and it is the cause. `import store.dogs` is none where only
+/// `store.dogs.Dgo` is declared by nothing: that path is where it is told.
 fn owned_by_a_failed_import(ws: &Workspace, at: UnitId, name: &str) -> bool {
     let Some(m) = ws.module_of(at) else {
         return false;
@@ -5205,9 +5285,12 @@ fn owned_by_a_failed_import(ws: &Workspace, at: UnitId, name: &str) -> bool {
         names_it
             && match ws.modules.iter().find(|t| t.name == imp.module) {
                 None => true,
-                Some(t) => !t
-                    .defines
-                    .contains_key(&(Namespace::Type, member.to_string())),
+                Some(t) => {
+                    module.is_none()
+                        && !t
+                            .defines
+                            .contains_key(&(Namespace::Type, member.to_string()))
+                }
             }
     })
 }
@@ -5789,6 +5872,12 @@ pub fn diagnostics(relations: &[ValueRelation], at: UnitId) -> Vec<Diagnostic> {
                 match expected.as_str() {
                     FIELD_UNDECLARED => format!("`{}` has no field `{actual}`", r.target),
                     FIELD_ONCE => format!("`{}` is given its field `{actual}` twice", r.target),
+                    FIELD_NONE | FIELD_OPAQUE => {
+                        format!("`{}` has no fields, and is built by no record", r.target)
+                    }
+                    FIELD_CASE | FIELD_CASE_OF => {
+                        format!("`{}` is a case of `{actual}`, and has no fields", r.target)
+                    }
                     _ => format!("`{}` is built without its field `{actual}`", r.target),
                 },
                 r.span.clone(),
@@ -5801,6 +5890,16 @@ pub fn diagnostics(relations: &[ValueRelation], at: UnitId) -> Vec<Diagnostic> {
             .repair(match expected.as_str() {
                 FIELD_UNDECLARED => format!("remove `{actual}`, or declare it on `{}`", r.target),
                 FIELD_ONCE => format!("give `{actual}` once"),
+                FIELD_CASE => format!("write `{}` alone", r.target),
+                FIELD_OPAQUE => format!("build one, `{}(..)`", r.target),
+                FIELD_CASE_OF => format!(
+                    "write `{}(..)`, with what it holds in the order it is declared",
+                    r.target
+                ),
+                FIELD_NONE => format!(
+                    "build a `{}` as it is declared, or name a type declared with fields",
+                    r.target
+                ),
                 _ => format!("give `{actual}` a value"),
             }),
             RelationKind::Annotation => Diagnostic::error(

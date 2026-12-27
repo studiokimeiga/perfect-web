@@ -80,6 +80,7 @@ pub mod semantic;
 pub mod signals;
 pub mod signatures;
 pub mod streams;
+pub mod stylesheets;
 pub mod template_ir;
 pub mod types;
 // Track `uploads` (ADR-0260): a file a form posts, and its limits.

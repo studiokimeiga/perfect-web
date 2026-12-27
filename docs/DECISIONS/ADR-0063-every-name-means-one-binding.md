@@ -200,7 +200,8 @@ A diagnostic's origin span is the binding's.
   the name `P` and a block `{ x }`, so `let p = P { x }` checks and means
   something else. The parser reads a brace as a record only as `{ }` or
   `{ name:`, so that `if x { .. }` stays a block. The fix is a grammar
-  decision **(ruling needed)**; recorded in KNOWN_LIMITATIONS.
+  decision **(ruling needed)**; recorded in KNOWN_LIMITATIONS. Ruled by
+  ADR-0195 (ruling 1) and built by ADR-0467.
 - **A value with a hole that means any type.** Kiokun's remaining 20
   undecided relations are all this kind: `None`, `[]`, `Err(e)` against a
   declared result, `todo`, and a generic opaque value built from its

@@ -138,6 +138,22 @@ fn discounted(item: Item, off: Int) -> Item !{} {
 There is no spread or update syntax: a changed record is built again, every
 field named. A field read is `item.price`.
 
+A field may be given by its name alone, which is the value of that name. In the
+head of an `if`, a `for` or a `match`, where a `{` opens the body, a record goes
+in parentheses:
+
+```pw
+module shop.parts
+
+type Part = Part { name: String, price: Int }
+
+fn part(name: String, price: Int) -> Part !{} { Part { name, price } }
+
+fn label(p: Part) -> String !{} {
+    if p == (Part { name: "Water", price: 0 }) { "on the house" } else { p.name }
+}
+```
+
 ## Opaque types and invariants
 
 An opaque type wraps a representation in a new name. Its invariant, after
