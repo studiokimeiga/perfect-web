@@ -37,3 +37,8 @@ npm_playwright   = 1.62.1
 # `brew install postgresql@18`; the newest supported major on
 # postgresql.org/support/versioning that day.
 postgresql       = 18.6 (Homebrew)
+
+# Research-only asset lifecycle comparator (pinned inputs, not host defaults):
+# TLC 1.8.0; TLA-ts 9f854231847081260d692e3e407ce68eb5159cdd (package 0.0.22);
+# Node 26.15.1; pnpm 10.12.1; Bun 1.5.0.
+# Used by hosted comparison at 75203da (run 50509913105); see experiment README.
