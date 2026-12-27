@@ -144,7 +144,7 @@ fn a_type_named_in_lowercase_is_refused_where_it_is_declared() {
         );
     }
     // And what it says to write has one, an underscore before it or not.
-    for name in ["dog", "_dog"] {
+    for name in ["dog", "_dog", "_1dog"] {
         let src = format!("module m\n\ntype {name} = Dog {{ age: Int }}\n");
         let help: Vec<String> = check_sources(&[("m.pw".to_string(), src)])
             .into_iter()
@@ -154,6 +154,17 @@ fn a_type_named_in_lowercase_is_refused_where_it_is_declared() {
             .collect();
         assert_eq!(help, ["name it `Dog`"]);
     }
+    // A record of it is told there, and nowhere else.
+    assert_eq!(
+        reported(
+            "module m\n\ntype dog = Dog { age: Int }\n\n\
+             fn f(n: Int) -> dog !{} { dog { age: n } }\n"
+        )
+        .iter()
+        .filter(|m| m.contains("is no value"))
+        .count(),
+        0
+    );
     // Control: named with a capital, each is clean.
     assert_eq!(
         reported("module m\n\ntype Dog = Dog { age: Int }\n\nopaque type T2 = String\n"),

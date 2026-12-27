@@ -453,6 +453,10 @@ enum Open {
     Block,
 }
 
+/// What a `let` and a lambda's parameter are told to write for `Dog { age }`.
+const NAMED: &str = "give the whole a name, and read a record's fields, `d.age`, or a case with \
+                     `match`";
+
 struct P<'a> {
     src: &'a str,
     toks: Vec<Token>,
@@ -1440,7 +1444,7 @@ impl<'a> P<'a> {
                 self.finish();
                 // `Dog { age } => age`: a lambda's parameter is a name.
                 if self.at(Kind::FatArrow) {
-                    self.no_braces_in_a_pattern(brace);
+                    self.no_braces_in_a_pattern(brace, NAMED);
                 }
                 continue;
             }
@@ -1502,8 +1506,7 @@ impl<'a> P<'a> {
     /// record's.
     ///
     /// In a head the `{` is the body's, `if mood == Calm { .. }`. A record
-    /// written there all the same is told, where it can only be one or has
-    /// the body's `{` after it.
+    /// written there all the same is told, by what comes after it.
     fn at_record_of(&self, path: &Span) -> bool {
         let name = &self.src[path.clone()];
         let name = name.rsplit('.').next().unwrap_or(name).trim_start();
@@ -1515,31 +1518,38 @@ impl<'a> P<'a> {
         {
             return false;
         }
-        let field = self.nth_is(1, Kind::Ident)
+        let fields = self.nth_is(1, Kind::Ident)
             && (self.nth_is(2, Kind::Colon) || self.nth_is(2, Kind::Comma));
         if self.in_head {
-            field || self.record_then_a_body()
+            self.record_in_a_head(fields)
         } else {
-            field || !self.newline_ahead()
+            fields || !self.newline_ahead()
         }
     }
 
-    /// `{ }` or `{ age }`, and another `{` on the line it is closed on.
-    fn record_then_a_body(&self) -> bool {
-        let field = self.nth_is(1, Kind::Ident) && self.nth_is(2, Kind::RBrace);
-        if !field && !self.nth_is(1, Kind::RBrace) {
+    /// The `{` here holds what a record's does, and the head goes on after its
+    /// `}`: with an operator, a field, or the body's own `{`. A body may
+    /// begin as a record does, where it labels a property:
+    /// `if mode == Fast { opacity: 1.0 -> 0.85 }`.
+    ///
+    /// `fields` is whether it can hold nothing else but such labels. The
+    /// braces after `{ }` and `{ age }`, on a later line, are a block's.
+    fn record_in_a_head(&self, fields: bool) -> bool {
+        let one = self.nth_is(1, Kind::Ident) && self.nth_is(2, Kind::RBrace);
+        if !fields && !one && !self.nth_is(1, Kind::RBrace) {
             return false;
         }
-        let mut depth = 0usize;
-        let mut closed = false;
+        let (mut depth, mut closed, mut same_line) = (0usize, false, true);
         for t in &self.toks[self.pos..] {
             match t.kind {
                 k if k.is_trivia() => {
-                    if closed && self.src[t.span.clone()].contains('\n') {
-                        return false;
-                    }
+                    same_line &= !closed || !self.src[t.span.clone()].contains('\n');
                 }
-                _ if closed => return t.kind == Kind::LBrace,
+                Kind::LBrace if closed => return fields || same_line,
+                k if closed => {
+                    return same_line
+                        && matches!(k, Kind::Dot | Kind::Cmp | Kind::Amp | Kind::Pipe);
+                }
                 Kind::LBrace => depth += 1,
                 Kind::RBrace => {
                     depth -= 1;
@@ -1599,15 +1609,11 @@ impl<'a> P<'a> {
 
     /// `Dog { age }` where a pattern, a `let`'s name or a lambda's parameter
     /// is. Whether `Dog` is a record or a case, this does not know.
-    fn no_braces_in_a_pattern(&mut self, brace: Span) {
+    fn no_braces_in_a_pattern(&mut self, brace: Span, repair: &str) {
         self.errors.push(SyntaxError {
             code: "PW0001",
             message: "no pattern is written with braces".to_string(),
-            help: Some(
-                "write what a case holds in parentheses, `Circle(r)`; give a record a name, and \
-                 read its fields, `d.age`"
-                    .to_string(),
-            ),
+            help: Some(repair.to_string()),
             span: brace,
         });
     }
@@ -2444,9 +2450,12 @@ impl<'a> P<'a> {
             self.bump();
             self.finish();
         } else {
-            self.name("a binding name");
+            // `let { age } = d` too, as JavaScript takes one apart.
+            if !self.at(Kind::LBrace) {
+                self.name("a binding name");
+            }
             if self.at(Kind::LBrace) && !self.newline_ahead() {
-                self.no_braces_in_a_pattern(self.cur_span());
+                self.no_braces_in_a_pattern(self.cur_span(), NAMED);
                 self.bump();
                 self.to_its_brace();
             }
@@ -2651,7 +2660,11 @@ impl<'a> P<'a> {
                 } else if is_ctor && self.at(Kind::LBrace) {
                     // `Dog { age }`, as Rust and JavaScript take one apart:
                     // told once, and read past.
-                    self.no_braces_in_a_pattern(self.cur_span());
+                    self.no_braces_in_a_pattern(
+                        self.cur_span(),
+                        "write what a case holds in parentheses, `Circle(r)`, or its name alone; \
+                         give a record a name, and read its fields, `d.age`",
+                    );
                     self.bump();
                     self.to_its_brace();
                 }

@@ -238,6 +238,8 @@ fn a_type_with_no_fields_is_built_by_no_record() {
         refused(body, &[("PW0612", name)]);
         assert!(once(body).message.contains("has no fields"));
     }
+    let s = once("let m = Tag { value: \"x\" }");
+    assert_eq!(s.help, "build one, `Tag(..)`");
 }
 
 /// A case is built by its name, with what it holds in parentheses.
@@ -261,7 +263,7 @@ fn a_case_is_built_by_no_record() {
             "let m = t.Circle { r: 1 }",
             "t.Circle",
             "Shape",
-            "write `t.Circle(..)`",
+            "write `Circle(..)`",
         ),
         (
             "let m = Some { a: 1 }",
@@ -350,6 +352,7 @@ fn a_head_holds_a_record_in_parentheses() {
         "if Dog { age: 1, name }.age == 1 { g(1) }",
         "let n = match Dog { age: 1, name }.age { 1 => 1, _ => 2 }",
         "let age = 1\n    if h(a) == Dog { age } { g(1) }",
+        "let age = 1\n    if h(a) == Dog { age } & g(a) { g(1) }",
         "let d = Dog { age: 1, name }\n    if d == Dog { } { g(1) }",
     ] {
         let s = once(body);
@@ -360,6 +363,31 @@ fn a_head_holds_a_record_in_parentheses() {
         );
         assert_eq!(s.help, "write `(Dog { .. })`");
     }
+    // A block after an empty body, on a line of its own, is a block.
+    clean("let m = Calm\n    if m == Calm { }\n    { g(a) }");
+    clean("let m = Calm\n    let age = 1\n    if m == Calm { g(age) }\n    { g(a) }");
+    // A body that labels a property is one, as an animation's is.
+    clean("let m = Calm\n    let b = if m == Calm { age: 2 } else { age: 3 }");
+    let src = "module t
+
+type Mode =
+    | Slow
+    | Fast
+
+component Pulse(mode: Mode) {
+    placement browser
+    animate pulse {
+        if mode == Fast { opacity: 1.0 -> 0.85 -> 1.0 }
+        if mode == Slow {
+            opacity: 1.0 -> 0.5 -> 1.0
+            duration: 180.milliseconds
+        }
+    }
+    view { <span class=\"badge\" animation={pulse} /> }
+}
+";
+    let parsed = pw_syntax::parse_tree(src);
+    assert!(parsed.ok(), "{:#?}", parsed.errors);
     // A body and a block after it are neither.
     let found = said("let m = Calm\n    if m == Calm { g(1); g(2) } { g(a) }");
     assert!(found.iter().all(|s| s.code != "PW0032"), "{found:#?}");
@@ -416,6 +444,7 @@ fn a_record_is_taken_apart_by_no_pattern() {
         "for Dog { age } in [Dog { age: 1, name }] { g(1) }",
         "let n = match Circle(1) { Circle { r } => r, Empty => 0 }",
         "let age = 1\n    let Dog { age } = Dog { age: 1, name }",
+        "let age = 1\n    let { age } = Dog { age: 1, name }",
         "let age = 1\n    let ns = List.map([Dog { age: 1, name }], Dog { age } => age)",
     ] {
         let s = once(body);
@@ -425,8 +454,12 @@ fn a_record_is_taken_apart_by_no_pattern() {
             "{body}\n{s:#?}"
         );
         assert_eq!(s.message, "no pattern is written with braces");
-        // Whether the name is a record's or a case's is not known here.
-        assert!(s.help.contains("`Circle(r)`") && s.help.contains("`d.age`"));
+        // Whether the name is a record's or a case's is not known here, and a
+        // case is no `let`'s and no parameter's.
+        assert!(s.help.contains("`d.age`"), "{s:#?}");
+        let cases = !(body.contains("let Dog") || body.contains("let {") || body.contains("List"));
+        assert_eq!(s.help.contains("`Circle(r)`"), cases, "{body}\n{s:#?}");
+        assert_eq!(s.help.contains("`match`"), !cases, "{body}\n{s:#?}");
     }
 }
 

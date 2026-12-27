@@ -544,6 +544,8 @@ const FIELD_ONCE: &str = "each field once";
 const FIELD_GIVEN: &str = "every field its type declares";
 /// A record of a type that is none (ADR-0467).
 const FIELD_NONE: &str = "a type with fields";
+/// The same of an opaque type, which is built of what it is.
+const FIELD_OPAQUE: &str = "a value of its representation";
 /// A record of a case, which holds nothing, and one of a case that holds
 /// values, in their order.
 const FIELD_CASE: &str = "the case alone";
@@ -3298,18 +3300,21 @@ impl<'a> Typer<'a> {
         )
     }
 
-    /// The type a case written before braces is of, and whether it holds
-    /// anything: `Circle`, `Shape.Circle`, `shapes.Circle` or `Some`.
-    fn case_written(&self, name: &str) -> Option<(String, bool)> {
+    /// The type a case written before braces is of, whether it holds
+    /// anything, and how it is named where it is built: `Circle`,
+    /// `Shape.Circle`, `Some`, and for `shapes.Circle` by its own name, since
+    /// no call reaches a case by its module's.
+    fn case_written(&self, name: &str) -> Option<(String, bool, String)> {
+        let own = |of: &str, holds| Some((of.to_string(), holds, name.to_string()));
         match name {
-            "Some" | "None" => return Some(("Option".to_string(), name == "Some")),
-            "Ok" | "Err" => return Some(("Result".to_string(), true)),
+            "Some" | "None" => return own("Option", name == "Some"),
+            "Ok" | "Err" => return own("Result", true),
             _ => {}
         }
         let of = |def: DefId, case: &str| {
             let cases = self.sigs.type_decl(def)?.variants.as_ref()?;
             let (_, holds) = cases.iter().find(|(n, _)| n == case)?;
-            Some((self.declared_name(def), !holds.is_empty()))
+            Some((self.declared_name(def), !holds.is_empty(), name.to_string()))
         };
         let Some((head, case)) = name.rsplit_once('.') else {
             let owners = case_owners(self.sigs, self.ws, self.at, name);
@@ -3323,7 +3328,8 @@ impl<'a> Typer<'a> {
                 .defines
                 .iter()
                 .filter(|((ns, _), _)| *ns == Namespace::Type)
-                .find_map(|(_, def)| of(*def, case)),
+                .find_map(|(_, def)| of(*def, case))
+                .map(|(of, holds, _)| (of, holds, case.to_string())),
         }
     }
 
@@ -3378,9 +3384,9 @@ impl<'a> Typer<'a> {
             // An import that failed says so itself, as for a written type.
             _ if owned_by_a_failed_import(self.ws, self.at, name) => return unknown,
             _ => {
-                if let Some((of, holds)) = self.case_written(name) {
+                if let Some((of, holds, named)) = self.case_written(name) {
                     let written = if holds { FIELD_CASE_OF } else { FIELD_CASE };
-                    return told(RelationKind::Fields, name.clone(), written.to_string(), of);
+                    return told(RelationKind::Fields, named, written.to_string(), of);
                 }
                 return told(
                     RelationKind::Annotation,
@@ -3390,7 +3396,12 @@ impl<'a> Typer<'a> {
                 );
             }
         };
-        let Some(declared) = self.sigs.type_decl(def).and_then(|f| f.record.as_ref()) else {
+        let of = self.sigs.type_decl(def);
+        let Some(declared) = of.and_then(|f| f.record.as_ref()) else {
+            if of.is_some_and(|f| f.representation.is_some()) {
+                let opaque = FIELD_OPAQUE.to_string();
+                return told(RelationKind::Fields, name.clone(), opaque, String::new());
+            }
             return no_fields();
         };
         let mut s = Subst::default();
@@ -5847,7 +5858,7 @@ pub fn diagnostics(relations: &[ValueRelation], at: UnitId) -> Vec<Diagnostic> {
                 match expected.as_str() {
                     FIELD_UNDECLARED => format!("`{}` has no field `{actual}`", r.target),
                     FIELD_ONCE => format!("`{}` is given its field `{actual}` twice", r.target),
-                    FIELD_NONE => {
+                    FIELD_NONE | FIELD_OPAQUE => {
                         format!("`{}` has no fields, and is built by no record", r.target)
                     }
                     FIELD_CASE | FIELD_CASE_OF => {
@@ -5866,6 +5877,7 @@ pub fn diagnostics(relations: &[ValueRelation], at: UnitId) -> Vec<Diagnostic> {
                 FIELD_UNDECLARED => format!("remove `{actual}`, or declare it on `{}`", r.target),
                 FIELD_ONCE => format!("give `{actual}` once"),
                 FIELD_CASE => format!("write `{}` alone", r.target),
+                FIELD_OPAQUE => format!("build one, `{}(..)`", r.target),
                 FIELD_CASE_OF => format!(
                     "write `{}(..)`, with what it holds in the order it is declared",
                     r.target

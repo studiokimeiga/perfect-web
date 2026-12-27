@@ -60,13 +60,13 @@ MUTANTS = [
     (
         "a later line's braces are a record's",
         GRAMMAR,
-        "            field || !self.newline_ahead()\n",
+        "            fields || !self.newline_ahead()\n",
         "            true\n",
     ),
     (
         "a later line's braces are never a record's",
         GRAMMAR,
-        "            field || !self.newline_ahead()\n",
+        "            fields || !self.newline_ahead()\n",
         "            !self.newline_ahead()\n",
     ),
     (
@@ -84,20 +84,38 @@ MUTANTS = [
     (
         "a head's braces are a record's",
         GRAMMAR,
-        "            field || self.record_then_a_body()\n",
+        "            self.record_in_a_head(fields)\n",
         "            true\n",
+    ),
+    (
+        "a body that labels a property is a record",
+        GRAMMAR,
+        "            self.record_in_a_head(fields)\n",
+        "            fields || self.record_in_a_head(fields)\n",
     ),
     (
         "a record in a head is not read as one",
         GRAMMAR,
-        "            field || self.record_then_a_body()\n",
-        "            self.record_then_a_body()\n",
+        "            self.record_in_a_head(fields)\n",
+        "            false\n",
     ),
     (
         "a record of one field alone in a head is not read as one",
         GRAMMAR,
-        "            field || self.record_then_a_body()\n",
-        "            field\n",
+        "        if !fields && !one && !self.nth_is(1, Kind::RBrace) {\n",
+        "        if !fields && !self.nth_is(1, Kind::RBrace) {\n",
+    ),
+    (
+        "a head's record is one only before the body",
+        GRAMMAR,
+        "                        && matches!(k, Kind::Dot | Kind::Cmp | Kind::Amp | Kind::Pipe);\n",
+        "                        && false;\n",
+    ),
+    (
+        "a block on the line after a body makes a record of it",
+        GRAMMAR,
+        "                Kind::LBrace if closed => return fields || same_line,\n",
+        "                Kind::LBrace if closed => return true,\n",
     ),
     (
         "a record in a head is not told",
@@ -108,8 +126,8 @@ MUTANTS = [
     (
         "any braces with a body after them are a record's",
         GRAMMAR,
-        "        if !field && !self.nth_is(1, Kind::RBrace) {\n",
-        "        if false && !field {\n",
+        "        if !fields && !one && !self.nth_is(1, Kind::RBrace) {\n",
+        "        if false && !one {\n",
     ),
     (
         "a head's parentheses are the head",
@@ -235,8 +253,8 @@ MUTANTS = [
     (
         "a case is told as an undeclared type",
         VALUES,
-        "                if let Some((of, holds)) = self.case_written(name) {\n",
-        "                if let Some((of, holds)) = self.case_written(name).filter(|_| false) {\n",
+        "                if let Some((of, holds, named)) = self.case_written(name) {\n",
+        "                if let Some((of, holds, named)) = self.case_written(name).filter(|_| false) {\n",
     ),
     (
         "a module that is there answers for a type it does not declare",
@@ -315,8 +333,8 @@ MUTANTS = [
     (
         "a name is told to be written with its underscore",
         RULES,
-        "name.trim_start_matches('_').to_string()",
-        "name.to_string()",
+        "        .trim_start_matches(|c: char| !c.is_alphabetic())\n",
+        "",
     ),
 ]
 

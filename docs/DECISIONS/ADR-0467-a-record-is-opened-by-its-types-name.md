@@ -39,9 +39,10 @@ by mistake. Four kinds of wrong program checked clean:
 3. **In the head of an `if`, a `for` and a `match`, a `{` opens the body**, so
    `if mood == Calm { .. }` compares with a case. A record there is written in parentheses.
    One that is not, `if d == Dog { age: 1 } { .. }`, is told so once, at its name, and the
-   rest is read as it was meant (PW0032), whatever follows it. Inside parentheses, brackets
-   or a call's arguments the head's rule does not hold. The language has no `while`, which
-   the ruling also named.
+   rest is read as it was meant (PW0032). What comes after its `}` tells it from a body,
+   which may begin as a record does: `if mode == Fast { opacity: 1.0 -> 0.85 }` in an
+   animation. Inside parentheses, brackets or a call's arguments the head's rule does not
+   hold. The language has no `while`, which the ruling also named.
 4. **A type is named with a capital letter** (PW0625, which held cases to it). The parser
    decides by that letter alone, so a record of a type named `dog` could not be built.
 5. **A record's type is one that is declared, with fields.** One that is not is told at the
@@ -53,8 +54,9 @@ by mistake. Four kinds of wrong program checked clean:
    type, a view, a page, a table or an event is told as what it is, and a type's help says
    how one is built. What a page shows is told by its own rule (PW0629), once.
 7. **What is wrong inside a record is told once.** A comma left out between two fields was
-   "unclosed record literal", and then an error for each line after it. No pattern, `let` or
-   parameter has braces: `Dog { age } =>` was six errors, and `let Dog { age } = d` was none.
+   "unclosed record literal", and then an error for each line after it. A record is taken
+   apart by no pattern of a `match` or a `for`, no `let`, and no parameter written without
+   parentheses: `Dog { age } =>` was six errors, and `let Dog { age } = d` was none.
 
 ## Alternatives
 
@@ -68,13 +70,15 @@ by mistake. Four kinds of wrong program checked clean:
   where a value is built, away from the declaration that causes it.
 - **Open a record only on the type's own line**, as a call's `(` must be. Tried, and
   dropped: `let d = Dog` with its braces on the next line became the type's name and a block.
+  It still does for `{ }` and for one field alone, `{ age }`, which a page and a block write
+  on a line of their own.
 
 ## Acceptance
 
 - `compiler/pw-core/tests/record_heads.rs`, `names_alone.rs` and `case_names.rs`: each shape
   above refused at the text that is wrong, with its control. `fields_alone.rs` writes a
   program with a field alone and with its value named, and holds both to say the same.
-  `scripts/record_head_mutations.py`: 44 mutants, run by `just e14-record-heads`.
+  `scripts/record_head_mutations.py`: 47 mutants, run by `just e14-record-heads`.
 - **Every program in the repository, and every example in the guide, before and after**: 800
   files parse to the same tree, but for the one changed below. Checked alone, with the files beside them, and by app, 1,006
   sets have the same diagnostics.
@@ -82,8 +86,8 @@ by mistake. Four kinds of wrong program checked clean:
   refused, and a platform function's body, `{ Element }`, was the one type written as a
   value. The body is now `{ todo }`, as its neighbours' are.
 - **An independent review found what no program there writes**: a page whose `{#match}` came
-  after `= Calm` was refused, and a secret given by its field's name alone was not seen.
-  Each is a test that failed first.
+  after `= Calm` was refused, and a secret given by its field's name alone was not seen. The
+  repair of a third refused an `if` in an animation. Each is a test.
 
 ## Not claimed
 

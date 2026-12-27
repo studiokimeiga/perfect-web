@@ -350,6 +350,14 @@ impl Walk<'_> {
             Named::NoValue(def) => {
                 let declared = def.and_then(|d| crate::resolve::declaration(self.hirs, d));
                 let cases = declared.is_some_and(|d| d.variants.is_some());
+                // One named in lowercase is told where it is declared, and
+                // `dog { age: 1 }` is meant for a record of it (PW0625).
+                if declared.is_some_and(|d| {
+                    matches!(d.kind, DeclKind::Type | DeclKind::Opaque)
+                        && pw_syntax::pattern_kind(&d.name) != pw_syntax::PatternKind::Case
+                }) {
+                    return;
+                }
                 match member {
                     true if def.is_none() => self.found.push((span, name.to_string())),
                     true if cases => {}
