@@ -312,18 +312,18 @@ for (const [ends, end] of [
     );
     // This tab reads version 1, and its module is held back.
     const page = await context.newPage();
-    let release, asked;
+    let release;
+    let asked = 0;
     const held = new Promise((resolve) => (release = resolve));
-    const waiting = new Promise((resolve) => (asked = resolve));
     await page.route(/\/computed\/demo\.device\.DevicePage~ui\.mjs/, async (route) => {
       if (route.request().url().includes("attempt=")) return route.continue();
-      asked();
+      asked++;
       await held;
       return end(route);
     });
     try {
       await page.goto(PAGE, { waitUntil: "domcontentloaded" });
-      await waiting;
+      await expect.poll(() => asked > 0).toBe(true);
       // The other takes the notes to version 2, and its reader adds one.
       await other.reload();
       await other.waitForFunction(() => document.documentElement.dataset.pwReady === "1");
