@@ -84,8 +84,8 @@ heard from, and a timeline of 1,000 posts, each answers, on both layers.
 ## Held by
 
 `just e14-feed-tables`: the host's tests on memory and on PostgreSQL, the feed's
-five browser specs on both and two of its own, and planted faults. The specs are
-the feed's own. Only the addresses of its first posts differ (`e2e/feed-first.mjs`).
+five browser specs on both and two of its own, and planted faults. The five are
+the hand-written feed's, unchanged. Only the addresses of its first posts differ (`e2e/feed-first.mjs`).
 
 The first server test of order found the home page listing its oldest post first, which
 the feed's browser specs had passed over. `posts_are_listed_newest_first` holds it.

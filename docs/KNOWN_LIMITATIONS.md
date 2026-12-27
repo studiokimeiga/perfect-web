@@ -12,7 +12,7 @@
   for good. What is hidden counts, since it is read with the rest: whoever fills a thread
   under an answer of their own and then deletes that answer leaves one that looks short
   and takes no more.
-- **A reader's unread notifications are counted to 300 of each kind**, and unread
+- **A reader's notifications are the newest 300 of each kind**, listed and counted, and unread
   messages from the 300 people last heard from. The list of conversations holds the 200
   last written to and the 200 last heard from, and the first 200 characters of each
   one's last message.
