@@ -1597,9 +1597,8 @@ impl<'a> P<'a> {
                     depth += 1;
                     self.start(K::Element);
                     let tag = self.cur_span().start;
-                    let style = self.at_style();
-                    let mut self_closing = self.open_tag();
-                    if style && !self_closing {
+                    let (name, mut self_closing) = self.open_tag();
+                    if stylesheet::is_style(name) && !self_closing {
                         self_closing = !self.stylesheet(tag, &open);
                     }
                     if self_closing {
@@ -1656,24 +1655,24 @@ impl<'a> P<'a> {
         self.finish(); // TemplateRegion
     }
 
-    /// `<tag attr="v" on:press={h} />`. Returns whether it self-closed.
+    /// `<tag attr="v" on:press={h} />`. Returns its name, as the tree holds
+    /// it, and whether it self-closed.
     ///
     /// A void element self-closes whether or not a slash was written, because
     /// HTML says so — the slash is ignored by every browser parser and a
     /// closing tag is discarded.
-    fn open_tag(&mut self) -> bool {
+    fn open_tag(&mut self) -> (&'a str, bool) {
         self.start(K::OpenTag);
         self.bump(); // `<`
-        let mut void = false;
+        let mut name = "";
         // The tag name, which may be dotted for a component: `<store.Card />`.
         if self.at(Kind::Ident) {
             // An element's holds its hyphens, `<pay-button>`: until ADR-0464 it
             // ended at the first, and was sent as `<pay button>`.
-            let name = self.cur_span();
+            let from = self.cur_span().start;
             let ends = |c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_'));
-            let to = self.src[name.start..].find(ends);
-            let to = to.map_or(self.src.len(), |n| name.start + n);
-            void = VOID_ELEMENTS.contains(&&self.src[name.start..to]);
+            let to = self.src[from..].find(ends);
+            let to = to.map_or(self.src.len(), |n| from + n);
             self.start(K::Name);
             self.bump();
             while self.cur_span().end <= to && !self.at_eof() {
@@ -1684,8 +1683,9 @@ impl<'a> P<'a> {
                 self.bump();
             }
             self.finish();
+            name = &self.src[from..self.toks[self.pos - 1].span.end];
         }
-        let mut self_closing = false;
+        let mut self_closing = VOID_ELEMENTS.contains(&name);
         while !self.at_eof() && !self.at(Kind::RAngle) {
             if self.at(Kind::Slash) && self.nth_is(1, Kind::RAngle) {
                 self_closing = true;
@@ -1700,15 +1700,7 @@ impl<'a> P<'a> {
         }
         self.eat(Kind::RAngle);
         self.finish(); // OpenTag
-        self_closing || void
-    }
-
-    /// Does a `<style>` begin here? `<style-guide>` is an element of its own.
-    fn at_style(&self) -> bool {
-        let name = self.nth(1);
-        name.kind == Kind::Ident
-            && stylesheet::is_style(&self.src[name.span.clone()])
-            && !self.src[name.span.end..].starts_with(['-', '.'])
+        (name, self_closing)
     }
 
     /// **A `<style>`'s text is CSS, as it is written** (ADR-0464): one token

@@ -378,6 +378,32 @@ fn an_elements_name_holds_its_hyphens() {
     }
 }
 
+/// **What the tree names a `<style>` is read as one**, however its tag is
+/// written: a name read two ways was how a value got into a stylesheet.
+#[test]
+fn no_spelling_of_a_style_holds_a_value() {
+    let mut styles = 0;
+    for after in [
+        "", ".", ".1", ". ", ".-x", "..x", ".=x", "-", "--", "->", "-x", "_", "1", ":", ":x", "/x",
+        "\n", "\"", "'x'", "=", "=x", " =", ">", "<", "{css}", " {css}", "/*x*/", "\u{e9}",
+        "-\u{e9}",
+    ] {
+        for name in ["style", "sTyLe"] {
+            for close in [format!("{name}{after}"), name.to_string()] {
+                let src = page(&format!("<{name}{after}>{{css}}</{close}>"));
+                let p = parse_tree(&src);
+                assert_eq!(tree_text(&p.green), src);
+                for held in inside(&p.green) {
+                    styles += 1;
+                    let kinds: Vec<K> = held.iter().map(|(kind, _)| *kind).collect();
+                    assert!(kinds.iter().all(|k| *k == K::Text), "{src}\n{kinds:?}");
+                }
+            }
+        }
+    }
+    assert!(styles > 40, "only {styles} were read as one");
+}
+
 /// Controls: only `<style>` is read so. A brace in any other element's text
 /// opens a hole, a view may be named `Style`, and `<style-guide>` is an
 /// element of its own.
