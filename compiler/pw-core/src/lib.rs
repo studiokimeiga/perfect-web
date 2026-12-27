@@ -94,6 +94,8 @@ pub mod scheduled;
 pub mod bounded;
 // ADR-0350: tables give their generated data operations.
 pub mod tables;
+// ADR-0465: the tests an author writes beside their code, which `pw test` runs.
+pub mod testing;
 pub mod values;
 pub mod wit;
 

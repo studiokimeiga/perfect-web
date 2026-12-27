@@ -121,6 +121,7 @@ fn noun_of(kind: DeclKind) -> &'static str {
         DeclKind::Type | DeclKind::Opaque => "type",
         DeclKind::Let => "let",
         DeclKind::Signal => "signal",
+        DeclKind::Test => "test",
         DeclKind::Import => "import",
         DeclKind::Other => "declaration",
     }

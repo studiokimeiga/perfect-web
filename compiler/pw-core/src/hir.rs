@@ -184,6 +184,10 @@ pub enum DeclKind {
     /// `signal drawer: Bool` at module level (ADR-0144): a signal a page or
     /// view provides to what its body contains. Its type is `ret`.
     Signal,
+    /// `test "an empty note is refused" { .. }` (ADR-0465): what the program
+    /// is held to by `pw test`. Its name is a sentence, named by nothing a
+    /// program writes; it is checked with the program and is in no build.
+    Test,
     Import,
     /// A declaration form the lowering does not model yet. Recorded rather
     /// than dropped, so a checker can see that something was there.

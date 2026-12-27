@@ -953,6 +953,62 @@ pub fn pure_expr_of(
     )
 }
 
+/// **One thing a test expects**, as its body reports it (ADR-0465): where
+/// it is written, how its two sides are compared, `None` where it is one
+/// `Bool` that holds or does not, and the type of what it reports.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Expected {
+    pub span: Span,
+    pub compares: Option<String>,
+    pub ty: Type,
+}
+
+/// The type of what each function of [`Expected`] is given, in order: both
+/// sides, then for an ordering whether it holds, as the program computes it.
+impl Expected {
+    pub(crate) fn params(&self) -> Vec<Type> {
+        match self.compares.as_deref() {
+            None => vec![Type::Bool],
+            Some("==" | "!=") => vec![self.ty.clone(), self.ty.clone()],
+            Some(_) => vec![self.ty.clone(), self.ty.clone(), Type::Bool],
+        }
+    }
+}
+
+/// **A test's body as a function that answers nothing** (ADR-0465): what a
+/// command's body is compiled as, whose every `expect` reports to the host
+/// what it found.
+pub(crate) fn test(
+    cx: &Context<'_>,
+    unit: usize,
+    decl_id: crate::hir::DeclId,
+    span: Span,
+) -> Lowering<(Function, Vec<Expected>)> {
+    let lowered = lifted(
+        cx,
+        unit,
+        decl_id,
+        &[],
+        crate::testing::EXPORT,
+        span,
+        |f, body, _| {
+            f.internal.borrow_mut().test = Some(Vec::new());
+            if let refused @ (Lowering::Unsupported { .. } | Lowering::Blocked { .. }) =
+                f.expr(body, body.root, Some(&Type::Unit))
+            {
+                return refused;
+            }
+            let result = f.fresh();
+            Lowering::Lowered(f.push(Instr::Const {
+                result,
+                value: Const::Unit,
+                ty: Type::Unit,
+            }))
+        },
+    );
+    lowered.map(|(function, found)| (function, found.unwrap_or_default()))
+}
+
 /// A pure function of `inputs`, whose result `result` computes from them.
 fn pure<'a>(
     cx: &'a Context<'a>,
@@ -963,6 +1019,19 @@ fn pure<'a>(
     span: Span,
     result: impl FnOnce(&mut Lower<'_>, &Body, &[ValueId]) -> Lowering<ValueId>,
 ) -> Lowering<Function> {
+    lifted(cx, unit, decl_id, inputs, export, span, result).map(|(function, _)| function)
+}
+
+/// [`pure`], and what a test's body expects, where it is one.
+fn lifted<'a>(
+    cx: &'a Context<'a>,
+    unit: usize,
+    decl_id: crate::hir::DeclId,
+    inputs: &[(String, Type)],
+    export: &str,
+    span: Span,
+    result: impl FnOnce(&mut Lower<'_>, &Body, &[ValueId]) -> Lowering<ValueId>,
+) -> Lowering<(Function, Option<Vec<Expected>>)> {
     let hir = cx.hirs[unit];
     let decl = hir.decl(decl_id);
     let Some(def) = decl_def(cx, unit, decl) else {
@@ -1014,7 +1083,8 @@ fn pure<'a>(
     let instrs = std::mem::take(&mut f.instrs);
     drop(f);
     let internal = internal.into_inner();
-    Lowering::Lowered(Function {
+    let test = internal.test;
+    let function = Function {
         def,
         export: export.to_string(),
         params,
@@ -1032,7 +1102,8 @@ fn pure<'a>(
             .into_iter()
             .map(|c| c.expect("every closure slot is filled when its code lowers"))
             .collect(),
-    })
+    };
+    Lowering::Lowered((function, test))
 }
 
 /// **A computed part's function** (ADR-0226, ruling 0073-a): its expression,
@@ -1183,6 +1254,9 @@ struct Internal {
     /// The names at the roots of the handler's captured paths: read in a
     /// function value, one is refused, since its code does not receive them.
     captured_roots: BTreeSet<String>,
+    /// The export is a test's body (ADR-0465): what it expects, in the order
+    /// lowered.
+    test: Option<Vec<Expected>>,
 }
 
 /// **One declaration, compiled beside the export that reaches it**, at the
@@ -2150,6 +2224,104 @@ impl<'a> Lower<'a> {
         }))
     }
 
+    /// **`expect e`** (ADR-0465): what was found is given to the host, which
+    /// compares it, so a test whose next line stops it has said so already.
+    /// A comparison gives both its sides, since a person wants what came as
+    /// well as what should have, and the two of any type, though `==` in the
+    /// program compares primitives (ADR-0043).
+    fn expected(&mut self, body: &Body, args: &[ExprId], span: Span) -> Lowering<ValueId> {
+        use crate::hir::BinOp as B;
+        let Some(e) = args.first() else {
+            return Lowering::Blocked {
+                why: "an `expect` says nothing".to_string(),
+                span,
+            };
+        };
+        if self.in_lambda > 0 {
+            return Lowering::Unsupported {
+                construct: "an `expect` inside a function value",
+                span,
+                reason: "a test says what it expects in its own body".to_string(),
+            };
+        }
+        let mut given = Vec::new();
+        let (compares, ty) = match body.expr(*e) {
+            Expr::Binary {
+                op: B::Cmp(op),
+                lhs,
+                rhs,
+            } => {
+                let came = match self.expr(body, *lhs, None) {
+                    Lowering::Lowered(v) => v,
+                    other => return other,
+                };
+                let Some(ty) = self.types.get(&came).cloned() else {
+                    return Lowering::Blocked {
+                        why: "what this expects has no type".to_string(),
+                        span,
+                    };
+                };
+                let wanted = match self.typed(body, *rhs, &ty) {
+                    Lowering::Lowered(v) => v,
+                    other => return other,
+                };
+                given.extend([came, wanted]);
+                // An ordering is the program's to compute, as it does
+                // everywhere, and the host is told whether it holds.
+                let orders = match op.as_str() {
+                    "<" => Some(BinaryOp::Lt),
+                    "<=" => Some(BinaryOp::Le),
+                    ">" => Some(BinaryOp::Gt),
+                    ">=" => Some(BinaryOp::Ge),
+                    _ => None,
+                };
+                if let Some(op) = orders {
+                    match self.operated(op, came, wanted, span.clone()) {
+                        Lowering::Lowered(v) => given.push(v),
+                        other => return other,
+                    }
+                }
+                (Some(op.clone()), ty)
+            }
+            _ => match self.typed(body, *e, &Type::Bool) {
+                Lowering::Lowered(v) => {
+                    given.push(v);
+                    (None, Type::Bool)
+                }
+                other => return other,
+            },
+        };
+        if matches!(ty, Type::Function(..)) {
+            return Lowering::Unsupported {
+                construct: "two functions compared",
+                span,
+                reason: "a function is not a value that can be compared or shown".to_string(),
+            };
+        }
+        let import = {
+            let mut internal = self.internal.borrow_mut();
+            let Some(found) = internal.test.as_mut() else {
+                return Lowering::Blocked {
+                    why: "an `expect` outside a test".to_string(),
+                    span,
+                };
+            };
+            found.push(Expected {
+                span: body.expr_span(*e),
+                compares,
+                ty,
+            });
+            crate::testing::expect_binding(found.len() - 1)
+        };
+        let result = self.fresh();
+        Lowering::Lowered(self.push(Instr::ImportCall {
+            result,
+            import,
+            args: given,
+            ty: Type::Unit,
+        }))
+    }
+
     fn query_read(
         &mut self,
         body: &Body,
@@ -2498,6 +2670,10 @@ impl<'a> Lower<'a> {
                 args,
                 ..
             } if self.reads && keyword == "query" => self.query_read(body, modifiers, args, span),
+            // **What a test expects** (ADR-0465), reported to the host.
+            Expr::Keyword { keyword, args, .. } if keyword == crate::testing::EXPECT => {
+                self.expected(body, args, span)
+            }
             // **A handler goes to a page once its command commits** (ADR-0280).
             Expr::Keyword {
                 keyword,
@@ -2684,6 +2860,17 @@ impl<'a> Lower<'a> {
         let r = match self.expr(body, rhs, Some(&lt)) {
             Lowering::Lowered(v) => v,
             other => return other,
+        };
+        self.operated(op, l, r, span)
+    }
+
+    /// Two values already lowered, under `op`.
+    fn operated(&mut self, op: BinaryOp, l: ValueId, r: ValueId, span: Span) -> Lowering<ValueId> {
+        let Some(lt) = self.types.get(&l).cloned() else {
+            return Lowering::Blocked {
+                why: "an operand has no type".to_string(),
+                span,
+            };
         };
         let rt = self.types.get(&r).cloned();
         // **An opaque type compares as its representation** (ADR-0228): two

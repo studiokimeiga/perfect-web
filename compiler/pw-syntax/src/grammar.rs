@@ -86,6 +86,10 @@ pub const DECL_STARTERS: &[&str] = &[
     "session",
     "private",
     "let",
+    // ADR-0465: `test "a sentence" { .. }`, what the program is held to by
+    // `pw test`. A declaration only where a string follows, so `test` names
+    // whatever a program likes.
+    "test",
 ];
 
 /// Elements HTML forbids a closing tag on.
@@ -187,6 +191,7 @@ fn is_decl_kind(k: K) -> bool {
             | K::UnionDecl
             | K::OpaqueDecl
             | K::LetDecl
+            | K::TestDecl
             | K::ImportDecl
             | K::ModuleDecl
     )
@@ -464,6 +469,9 @@ struct P<'a> {
     /// A checkpoint taken before a visibility keyword, so the declaration that
     /// follows can re-parent it (see [`P::start`]).
     pending_vis: Option<rowan::Checkpoint>,
+    /// **Inside a `test`'s braces** (ADR-0465), where `expect` is a keyword.
+    /// Anywhere else it is a name like any other.
+    in_test: bool,
     /// What the end of the text is, when it is not the file's (ADR-0237): a
     /// standalone parse reads a hole or a clause's value, which ends in the
     /// middle of its file.
@@ -480,6 +488,7 @@ impl<'a> P<'a> {
             errors: Vec::new(),
             fuel: 0,
             pending_vis: None,
+            in_test: false,
             end: "end of file".to_string(),
         }
     }
@@ -1336,6 +1345,9 @@ impl<'a> P<'a> {
                 if self.at_kw("derived") {
                     return self.derived_expr();
                 }
+                if self.at_expect() {
+                    return self.expect_stmt();
+                }
                 if STMT_KEYWORDS.contains(&self.cur_text()) && !self.at_ordinary_call() {
                     return self.keyword_stmt();
                 }
@@ -2185,6 +2197,66 @@ impl<'a> P<'a> {
         self.finish();
     }
 
+    /// **Does an `expect` begin here?** (ADR-0465). In a test it always does.
+    /// Anywhere else `expect` is a name, except where what follows on its
+    /// line could follow no name: that is an `expect` out of its place, which
+    /// [`P::expect_stmt`] says rather than "separate two statements".
+    fn at_expect(&self) -> bool {
+        self.at_kw("expect")
+            && (self.in_test
+                || (!self.nth_starts_line(1)
+                    && matches!(
+                        self.nth(1).kind,
+                        Kind::Ident | Kind::Str | Kind::Int | Kind::Float
+                    )))
+    }
+
+    /// `expect e` (ADR-0465): the keyword and what the test holds to be so.
+    fn expect_stmt(&mut self) {
+        if !self.in_test {
+            self.error_help(
+                "PW7102",
+                "`expect` is written in a `test`, and this is outside one",
+                "write `test \"what should be so\" { expect .. }` beside this declaration",
+            );
+        }
+        self.start(K::LetStmt);
+        self.bump(); // expect
+        self.expr(0);
+        self.finish();
+    }
+
+    /// **`test "a sentence" { .. }`** (ADR-0465): its name is a sentence, as
+    /// a person says what should be so, and its body is a function's, whose
+    /// `expect`s are what it holds.
+    fn test_decl(&mut self) {
+        self.start(K::TestDecl);
+        self.bump(); // test
+        let at = self.cur_span();
+        let plain = crate::strings::value(self.cur_text()).ok().flatten();
+        if plain.is_none_or(|name| name.trim().is_empty()) {
+            self.errors.push(SyntaxError {
+                code: "PW7103",
+                message: "a test is named by a plain sentence, with no `{..}` and not empty".into(),
+                span: at,
+                help: Some("say what should be so: `test \"an empty note is refused\"`".into()),
+            });
+        }
+        self.bump(); // its name
+        if self.at(Kind::LBrace) {
+            let outer = std::mem::replace(&mut self.in_test, true);
+            self.body();
+            self.in_test = outer;
+        } else {
+            self.error_help(
+                "PW0001",
+                format!("expected `{{`, a test's body, found {}", self.found()),
+                "write what it expects in braces: `test \"..\" { expect .. }`",
+            );
+        }
+        self.finish();
+    }
+
     /// `derived e`: the keyword and the expression it computes, one
     /// statement whose initialiser is the value (ADR-0047).
     fn derived_expr(&mut self) {
@@ -3015,6 +3087,11 @@ impl<'a> P<'a> {
                 }
             }
             self.finish();
+            return true;
+        }
+
+        if self.at_kw("test") && self.nth_is(1, Kind::Str) {
+            self.test_decl();
             return true;
         }
 

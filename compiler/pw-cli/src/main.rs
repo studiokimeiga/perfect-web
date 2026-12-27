@@ -20,6 +20,8 @@ use std::process::ExitCode;
 use pw_core::diagnostics::Diagnostic;
 use pw_core::report::{render, render_findings};
 
+mod test_command;
+
 /// The `pw explain` surface: the semantic facts a developer would otherwise
 /// have to infer by reading the whole file.
 ///
@@ -107,6 +109,10 @@ fn explain_with(
                 for p in &d.policies {
                     let _ = writeln!(s, "             {} {}", p.name, p.value);
                 }
+            }
+            // ADR-0465: what `pw test` holds the program to.
+            DeclKind::Test => {
+                let _ = writeln!(s, "test         \"{name}\"");
             }
             DeclKind::Opaque => {
                 let _ = writeln!(s, "opaque type  {name}");
@@ -1675,6 +1681,10 @@ fn run() -> ExitCode {
         };
         return diff_command(old, new, args.iter().any(|a| a == "--json"));
     }
+    // `pw test` (ADR-0465): the tests an app's author wrote.
+    if cmd == "test" {
+        return test_command::run(&args[1..]);
+    }
     // `--out DIR` takes a value, so DIR must not also be read as a source
     // path. Without this the output directory is opened as a `.pw` file and the
     // command fails after already having written its files.
@@ -1745,6 +1755,7 @@ fn run() -> ExitCode {
         );
         eprintln!();
         eprintln!("  check          parse and report diagnostics");
+        eprintln!("  test           run the tests an app declares, each `test \"..\" {{ expect .. }}`");
         eprintln!("  explain        print types, effects, privacy and derived placement");
         eprintln!("  fmt            rewrite files canonically; --check reports instead");
         eprintln!("  emit-koka      print Koka for the pure subset (ADR-0015)");

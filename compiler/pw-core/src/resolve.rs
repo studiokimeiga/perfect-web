@@ -114,6 +114,8 @@ impl Namespace {
             | DeclKind::Source
             | DeclKind::Table
             | DeclKind::Upload
+            // A test's name is a sentence (ADR-0465).
+            | DeclKind::Test
             | DeclKind::Other => {
                 return None;
             }

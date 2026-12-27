@@ -84,6 +84,8 @@ pub enum SyntaxKind {
     PreludeDecl,
     UiDecl,
     LetDecl,
+    /// `test "a note with no words is refused" { .. }` (ADR-0465).
+    TestDecl,
     /// A declaration the parser could not classify. Present so recovery
     /// produces a tree rather than a hole.
     ErrorDecl,
@@ -369,6 +371,7 @@ pub const ALL_KINDS: &[SyntaxKind] = {
         PreludeDecl,
         UiDecl,
         LetDecl,
+        TestDecl,
         ErrorDecl,
         ParamList,
         Param,

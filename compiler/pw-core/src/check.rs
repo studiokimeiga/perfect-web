@@ -306,6 +306,8 @@ pub(crate) fn check_inferred_prepared(
             // ADR-0396: a program's routes are its own, none under a path the
             // platform's host answers itself.
             out.extend(crate::reserved::check(&u.hir));
+            // ADR-0465: a test expects something, and is named once.
+            out.extend(crate::testing::check(&u.hir));
             // ADR-0302: a predicate is declared once, with one set of words.
             out.extend(crate::predicates::declared_twice(hirs, i));
             // Track `uploads` (ADR-0260): an upload's clauses, its paths, and
@@ -3631,6 +3633,7 @@ pub(crate) fn described(kind: DeclKind) -> &'static str {
         DeclKind::Type | DeclKind::Opaque => "a type",
         DeclKind::Let => "a value",
         DeclKind::Signal => "a signal",
+        DeclKind::Test => "a test",
         DeclKind::Import => "an import",
         DeclKind::Other => "a declaration",
     }

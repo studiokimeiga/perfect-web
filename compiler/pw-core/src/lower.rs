@@ -111,6 +111,20 @@ fn first_name_span(n: &SyntaxNode) -> Option<Span> {
         .map(|c| span_of(&c))
 }
 
+/// A test's name, the text its string holds, and where it is written.
+fn test_name(n: &SyntaxNode) -> Option<(String, Span)> {
+    if n.kind() != K::TestDecl {
+        return None;
+    }
+    let token = own_tokens(n).into_iter().find(|t| t.kind() == K::Str)?;
+    let name = pw_syntax::strings::value(token.text()).ok().flatten();
+    let at = token.text_range();
+    Some((
+        name.unwrap_or_default(),
+        usize::from(at.start())..usize::from(at.end()),
+    ))
+}
+
 /// Significant (non-trivia) tokens of a node, excluding those inside children.
 fn own_tokens(n: &SyntaxNode) -> Vec<pw_syntax::SyntaxToken> {
     n.children_with_tokens()
@@ -137,6 +151,7 @@ fn decl_kind_of(node: &SyntaxNode, src: &str) -> DeclKind {
         K::TypeDecl | K::RecordDecl | K::UnionDecl => DeclKind::Type,
         // `view`/`component`/`page` and the resource nouns are distinguished by
         // their leading keyword, which the grammar keeps as a bare token.
+        K::TestDecl => DeclKind::Test,
         K::EffectDecl => DeclKind::Effect,
         K::PreludeDecl => DeclKind::Prelude,
 
@@ -448,6 +463,7 @@ impl Lowerer<'_> {
                 | K::UnionDecl
                 | K::OpaqueDecl
                 | K::ImportDecl
+                | K::TestDecl
                 | K::ErrorDecl
         ) {
             return None;
@@ -458,8 +474,14 @@ impl Lowerer<'_> {
         // provided to (ADR-0144).
         let mutable = kind == DeclKind::Signal
             || kind == DeclKind::Let && own_tokens(node).iter().any(|t| t.text() == "mut");
-        let name = first_name(node).unwrap_or_default();
-        let name_span = first_name_span(node).unwrap_or_else(|| span_of(node));
+        // A test is named by its sentence (ADR-0465).
+        let (name, name_span) = match test_name(node) {
+            Some(named) => named,
+            None => (
+                first_name(node).unwrap_or_default(),
+                first_name_span(node).unwrap_or_else(|| span_of(node)),
+            ),
+        };
         let declared_effects = node
             .children()
             .find(|c| c.kind() == K::EffectRow)

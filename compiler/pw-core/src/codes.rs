@@ -28,6 +28,7 @@
 //! PW68xx   the device-store track's: a value the reader's device keeps
 //! PW69xx   the data-path track's: a program's declared tables, served and owned
 //! PW70xx   a production host's (ADR-0396): the paths it answers itself
+//! PW71xx   the tests an author writes beside their code (ADR-0465)
 //! ```
 //!
 //! A parallel track registers its codes in its own block, with its own
@@ -150,6 +151,9 @@ pub enum Owner {
     /// A production host's codes, PW70xx (ADR-0396): the paths the platform's
     /// host answers itself.
     Deploy,
+    /// The codes of the `test`s an author writes beside their code, PW71xx
+    /// (ADR-0465).
+    Testing,
 }
 
 impl fmt::Display for Code {
@@ -1104,6 +1108,16 @@ codes! {
     // and nothing else.
     ROUTE_RESERVED = "PW7001" / route_reserved / 1, Deploy,
         "a page's route and an upload's paths are the program's own: none is one the platform's host answers itself";
+    // --- tests (PW71xx; ADR-0465) -----------------------------------------
+    //
+    // A test that expects nothing passes whatever the program does, so it is
+    // refused where it is written rather than counted among what passed.
+    TEST_EXPECTS = "PW7101" / test_expects / 1, Testing,
+        "a `test` says at least one thing it expects";
+    EXPECT_IN_A_TEST = "PW7102" / expect_in_a_test / 1, Testing,
+        "`expect` is written in a `test`, and in no function the test makes";
+    TEST_NAMED = "PW7103" / test_named / 1, Testing,
+        "a `test` is named by a plain sentence, one no other test of its module has";
 }
 
 /// Codes that were registered, are no longer emitted, and whose numbers must
@@ -1202,6 +1216,7 @@ impl Owner {
             Owner::DeviceStore => "PW68",
             Owner::DataPath => "PW69",
             Owner::Deploy => "PW70",
+            Owner::Testing => "PW71",
             Owner::Syntax | Owner::Resolution => "PW00",
             Owner::Placement | Owner::Privacy | Owner::Markup => "PW50",
             Owner::Types => "PW06",
@@ -1274,6 +1289,7 @@ mod tests {
                 (Owner::DeviceStore, "PW68"),
                 (Owner::DataPath, "PW69"),
                 (Owner::Deploy, "PW70"),
+                (Owner::Testing, "PW71"),
             ] {
                 assert!(
                     !c.id.starts_with(block) || c.owner == owner,
