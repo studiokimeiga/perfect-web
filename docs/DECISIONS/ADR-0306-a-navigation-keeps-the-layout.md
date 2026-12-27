@@ -192,13 +192,18 @@ A link to a file, or to an empty answer, left the page taking no press, and the
 file read whole. It is known by its head now, none of it is read, and the page
 goes on. See ADR-0445.
 
-## Amended, 2026-12-27: a press's listener ends with its runtime
+## Amended, 2026-12-27: a press's listener ends where no runtime comes after
 
 Decision 5 says that every listener a runtime added ends with it. The one for a
 handler's press did not. On an element of the layout, which stays, it went on
 after the hand-over: it took no press, and still did what `|prevent` says. Where
 the next document's runtime did not load, and the load that was to mend that
 ended in no page, a layout's link with an `on:press|prevent` went nowhere for
-good. It ends with the others now, and the browser follows the link.
-`e2e/page-stays.spec.mjs` holds it, and a mutant in
+good. It ends there now, as that load fails, and the browser follows the link.
+
+It does not end with the others, at the hand-over. Until the next runtime has bound
+its own, `|prevent` still holds what it held: a layout's form pressed meanwhile would
+be sent by the browser itself, its fields in the address. Where the next runtime
+loads, the old listener stays, as before, and does what the new one does.
+`e2e/page-stays.spec.mjs` holds it, and two mutants in
 `scripts/page_stays_mutations.py`.

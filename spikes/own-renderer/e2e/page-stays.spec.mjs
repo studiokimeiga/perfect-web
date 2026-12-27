@@ -1047,3 +1047,21 @@ test("a layout's link that has a press is followed where the next page did not s
   await ready(page);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your cart");
 });
+
+test("a layout's link that has a press is not followed while the next page starts", async ({ page, front }) => {
+  await storeWithPressedLink(page, front);
+  const { until, open } = gate();
+  await page.route(/\/pw-runtime\.mjs\?(.*&)?document=1\b/, async (route) => {
+    await until();
+    await route.continue();
+  });
+  await page.locator('header a[href="/"]').click();
+  await expect(page).toHaveURL(`${front.at}/`);
+  await page.locator("#header-cart").click({ noWaitAfter: true });
+  await page.waitForTimeout(300);
+  expect(front.asked("/cart")).toEqual([]);
+  open();
+  await ready(page);
+  await expect(page).toHaveURL(`${front.at}/`);
+  expect(await left(page)).toBe(0);
+});

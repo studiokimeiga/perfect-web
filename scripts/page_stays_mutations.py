@@ -396,8 +396,15 @@ MUTANTS = [
         "a layout's link is held by a runtime that has ended",
         "chromium",
         RUNTIME,
+        "    presses.abort();\n",
+        "",
+    ),
+    (
+        "a layout's link is let go of before the next runtime is there",
+        "chromium",
+        RUNTIME,
+        "acted(part, event, modifiers, el, e), { signal: presses.signal });\n",
         "acted(part, event, modifiers, el, e), { signal: life.signal });\n",
-        "acted(part, event, modifiers, el, e));\n",
     ),
 ]
 

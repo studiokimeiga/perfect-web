@@ -78,6 +78,11 @@ let alonePage = null;
  */
 const life = new AbortController();
 
+/** What this runtime's handlers listen under: past its life, until the next
+ * document's runtime takes over, so that what `|prevent` holds stays held, and
+ * ended where that one did not load. */
+const presses = new AbortController();
+
 // --- addressing ----------------------------------------------------------
 //
 // Architect ruling, 2026-08-06:
@@ -5792,9 +5797,9 @@ function bindEvent(template, part) {
   if (!binding) return;
   const { event, listens, modifiers } = binding;
   const fresh = binding.owners.filter((el) => claim(el, part.id));
-  // Ended with this document's life: a layout's element outlives it, and a link
-  // that `|prevent` holds would go nowhere where no runtime came after.
-  for (const el of fresh) el.addEventListener(listens, (e) => acted(part, event, modifiers, el, e), { signal: life.signal });
+  // A layout's element outlives the document, and a link that `|prevent` holds
+  // would go nowhere where no runtime came after.
+  for (const el of fresh) el.addEventListener(listens, (e) => acted(part, event, modifiers, el, e), { signal: presses.signal });
   if (fresh.length > 0) {
     const { named, owners, addresses } = binding;
     REPORT: log.push(`attached ${named} to ${owners.length} instance(s): ${addresses.join(" ")}`);
@@ -7002,6 +7007,7 @@ function handOver() {
   import(`${next}${next.includes("?") ? "&" : "?"}document=${window.__pwSoftNavigations}`).catch((e) => {
     REPORT: log.push(`the next runtime did not load: ${e}`);
     reportError(e);
+    presses.abort();
     showAgain();
   });
 }
