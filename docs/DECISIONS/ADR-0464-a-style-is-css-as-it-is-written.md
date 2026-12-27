@@ -28,7 +28,9 @@ one either"). Two more faults were behind it, each unseen because of it:
    a view.
 2. **A page is sent it byte for byte.** So the hash the page's policy allows it
    by is of the CSS as written, one hash wherever it is shown, in a loop's rows
-   among them. `pw fmt` leaves it as it is.
+   among them. A production build names the files a page's markup links at one
+   version, and names none in a `<style>`, a comment's `href="/app.css"` among
+   them. `pw fmt` leaves it as it is.
 3. **What was written for a value is refused, and not sent as text** (PW5023).
    `{css}` and `{theme.color}` used to be refused for the value; sent as text, a
    browser would drop them and say nothing. The compiler reads the text as CSS to
@@ -37,14 +39,18 @@ one either"). Two more faults were behind it, each unseen because of it:
    neither a declaration, a rule nor an at-rule. `--x: {}` is CSS, and so is a
    nested rule.
 4. **In a CSS string any text is CSS**, `"{x}"` among it, so it is refused there
-   only where the program binds the name.
+   only where the braces read a name the program binds: `"{id}"`, and `"{f(id)}"`.
+   `"\{id}"` is that text, which CSS reads the same, and the refusal says so.
 5. **A stylesheet that does not end is said once**, where it is wrong (PW0006): a
-   `<style>` with no end, a brace that closes nothing or is not closed, and a
-   `</style` in a string, a comment or an address, which ends the element whatever
-   CSS makes of it.
+   `<style>` with no end, or one misspelt, `</stlye>`; markup in it; a brace that
+   closes nothing or is not closed; and a `</style` in a string, a comment or an
+   address, which ends the element whatever CSS makes of it.
 6. **What it loads is this origin's** (PW5052): each `url(..)`, `@import` and
    `image-set(..)`, its escapes read as a browser reads them.
-7. **Where HTML reads a `<style>` as markup** (inside an `<svg>`, a `<math>` or a
+7. **An attribute that nothing here reads is told** (PW5023): `lang="scss"` and its
+   like, a `type` other than CSS's, `scoped`, `src` and `href`. Each is what another
+   framework's `<style>` takes, or HTML's once did, and a browser says nothing of it.
+8. **Where HTML reads a `<style>` as markup** (inside an `<svg>`, a `<math>` or a
    `<select>`), one that holds a `<`, or a `&` that begins a character reference,
    is refused (PW6601): it would not be read as it is written.
 
@@ -62,18 +68,26 @@ escaped as a style.
   shows (ADR-0094).
 - **Refuse every `{name}`, in a string too.** `content: "{name}"` is a string a
   page may want, and where the program has no such name nothing else was meant.
+- **A `scoped` of our own, or a Sass.** Each is a decision of its own. CSS nests its
+  rules now, and has variables.
 - **Say it as a warning.** The page would build and look wrong.
 - **A CSS parser from outside.** What is needed is where braces, strings and
-  addresses begin and end, which is 450 lines, and no property is checked.
+  addresses begin and end, which is 530 lines, and no property is checked.
 
 ## Limits
 
 - **A `<style>` is its page's, whoever writes it.** A view's rules apply to every
   element of the page, and nothing renames its classes. A view shown twice sends
   its stylesheet twice.
-- **A custom property whose whole value is one word in braces** (`--x: {word}`) is
-  CSS, and is refused as a value: nothing tells the two apart. `--x: { word }`
-  is the same.
+- **A custom property's value may be any braces, and what holds neither a
+  declaration nor a rule is refused**: `--x: {word}`, `--gap: {1px}`,
+  `--list: {1, 2, 3}` and `--x: a {b}` are CSS. Nothing tells the first from a
+  value, and the rest are refused with it. No property of CSS's own reads one.
+- **A string is told of a name it has by chance**: `content: "{the id of it}"`, on a
+  page that binds `id`. `\{` says that it is text. In a `data:` address only
+  `{name}` and `{a.b}` are, since a drawing there has braces of its own.
+- **`<STYLE>` is no `<style>`**: a name that begins with a capital is a view's
+  (ADR-0072), and what it holds is read as any view's.
 - **A `data:` image is refused in a `<style>`**, and allowed in a stylesheet file
   the build ships (ADR-0416), since the policy reads those files alone. ADR-0466
   says why it stays so.
@@ -93,11 +107,12 @@ escaped as a style.
 - `compiler/pw-core/tests/stylesheets.rs`: what the renderer sends, read as the
   host reads it to hash it, is the CSS as it is written; each refusal, and that
   what it offers is accepted; the origins; and where HTML reads markup.
-- `spikes/own-renderer/server/src/csp.rs`: the hash is of exactly that text.
+- `spikes/own-renderer/server/src/csp.rs`: the hash is of exactly that text; and
+  in `main.rs`, a production build delivers it unchanged.
 - Corpus C38: R-128 and A-065, and `code_in_markup`'s first generality cases.
 - `e2e/styled.spec.mjs` over `examples/demo/styled.pw`, in three engines: a
   page's own stylesheet applies under its policy, in a loop's rows, and where a
   press shows it.
-- `scripts/stylesheets_mutations.py`.
+- `scripts/stylesheets_mutations.py`, and two of `page_policy_mutations.py`.
 
 `just e14-stylesheets` records them.

@@ -11279,6 +11279,8 @@ fn has_text(body: &Body, n: hir::NodeId, skip: hir::NodeId) -> bool {
             && match body.node(c) {
                 Node::Text(t) => !t.trim().is_empty(),
                 Node::Interpolation(_) => true,
+                // A stylesheet's text is shown to nobody.
+                Node::Element { tag, .. } if pw_syntax::stylesheet::is_style(tag) => false,
                 Node::Element { attrs, .. } => {
                     let hidden = attrs.iter().any(|a| a.name.eq_ignore_ascii_case("hidden"))
                         || static_attr(attrs, "aria-hidden") == Some("true");

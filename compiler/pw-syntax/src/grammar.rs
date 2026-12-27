@@ -444,11 +444,17 @@ enum Takes {
     Rest,
 }
 
+/// The name at the start of a tag's text, after its `<` or its `</`.
+fn tag_name(tag: &str) -> &str {
+    let ends = |c: char| c.is_ascii_whitespace() || matches!(c, '>' | '/' | '<');
+    &tag[..tag.find(ends).unwrap_or(tag.len())]
+}
+
 /// What a template region holds open, waiting to be finished.
 #[derive(PartialEq)]
 enum Open {
-    /// An element, until its close tag.
-    Element,
+    /// An element, until its close tag; and where its opening one begins.
+    Element(usize),
     /// A `{#..}` block, until its `{/..}`, or its element's close tag.
     Block,
 }
@@ -1576,7 +1582,7 @@ impl<'a> P<'a> {
                     }
                     self.eat(Kind::RAngle);
                     self.finish(); // CloseTag
-                    if open.last() == Some(&Open::Element) {
+                    if matches!(open.last(), Some(Open::Element(_))) {
                         open.pop();
                         self.finish(); // Element
                     }
@@ -1594,13 +1600,13 @@ impl<'a> P<'a> {
                     let style = self.at_style();
                     let mut self_closing = self.open_tag();
                     if style && !self_closing {
-                        self_closing = !self.stylesheet(tag);
+                        self_closing = !self.stylesheet(tag, &open);
                     }
                     if self_closing {
                         depth -= 1;
                         self.finish(); // Element
                     } else {
-                        open.push(Open::Element);
+                        open.push(Open::Element(tag));
                     }
                     if depth <= 0 {
                         if self.sibling_on_line() {
@@ -1705,7 +1711,7 @@ impl<'a> P<'a> {
     /// a `</style` follows the text. Where none does, or CSS ends before it,
     /// the text ends where the markup goes on, so the file after it is read,
     /// and what is wrong is said once.
-    fn stylesheet(&mut self, tag: usize) -> bool {
+    fn stylesheet(&mut self, tag: usize, open: &[Open]) -> bool {
         let start = self.toks[self.pos].span.start;
         if !self.src[tag..start].ends_with('>') {
             return true; // the tag itself has no end
@@ -1721,7 +1727,33 @@ impl<'a> P<'a> {
                 help: Some(help.to_string()),
             });
         };
-        if close.is_none() || sheet.tag.is_some() {
+        // A closing tag of no element that is open, `</stlye>`, was meant for
+        // this one, whose text ends there.
+        let meant = sheet.tag.filter(|at| {
+            let ends = tag_name(&rest[at + 2..]);
+            sheet.markup == Some(*at)
+                && !open.iter().any(|o| match o {
+                    Open::Element(from) => {
+                        tag_name(&self.src[from + 1..]).eq_ignore_ascii_case(ends)
+                    }
+                    Open::Block => false,
+                })
+        });
+        if let Some(at) = meant {
+            let to = rest[at..].find('>').map_or(rest.len(), |n| at + n + 1);
+            error(
+                start + at..start + to,
+                format!("`{}` does not close the `<style>`", &rest[at..to]),
+                "write `</style>`",
+            );
+            self.stylesheet_text(at);
+            return true;
+        }
+        let another = close.is_some_and(|at| {
+            let mut tags = rest[..at].match_indices('<');
+            tags.any(|(n, _)| stylesheet::opens(&rest[n..]))
+        });
+        if close.is_none() || (sheet.tag.is_some() && another) {
             error(
                 tag..start,
                 "`<style>` is not closed".to_string(),
@@ -1730,6 +1762,16 @@ impl<'a> P<'a> {
             let ends = [sheet.markup, sheet.stray].into_iter().flatten().min();
             self.stylesheet_text(ends.unwrap_or(rest.len()));
             return false;
+        }
+        if sheet.tag.is_some() {
+            let at = sheet.markup.unwrap_or_default();
+            error(
+                start + at..start + at + 1,
+                "this is markup, and a `<style>` holds CSS alone".to_string(),
+                "write it after the `</style>`",
+            );
+            self.stylesheet_text(close.unwrap_or(rest.len()));
+            return true;
         }
         let at = close.unwrap_or_default();
         if let Some(stray) = sheet.stray {

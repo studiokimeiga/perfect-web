@@ -7,6 +7,8 @@
 //!   refused for the value it wrote; as text it would be sent as it is, and a
 //!   browser would drop it and say nothing. Braces that are no CSS are
 //!   refused, and so is a name the program has, in braces in a string.
+//!   An attribute that nothing here reads, `lang="scss"` or `scoped`, is told
+//!   too.
 //! - PW5052: what it fetches is this origin's, as what the markup around it
 //!   fetches is (ADR-0333): the page's policy would refuse it.
 
@@ -14,7 +16,7 @@ use std::collections::BTreeSet;
 
 use crate::codes;
 use crate::diagnostics::{Detector, Diagnostic, Related, Repair, Severity};
-use crate::hir::{Body, Decl, Expr, Hir, Node, Pattern, Span};
+use crate::hir::{Attr, AttrValue, Body, Decl, Expr, Hir, Node, Pattern, Span};
 use pw_syntax::stylesheet;
 
 /// What is wrong in `hir`'s `<style>` elements.
@@ -30,12 +32,23 @@ pub fn check(hir: &Hir) -> Vec<Diagnostic> {
             }
         }
         for n in body.walk_markup(&roots) {
-            let Node::Element { tag, children, .. } = body.node(n) else {
+            let Node::Element {
+                tag,
+                attrs,
+                children,
+                ..
+            } = body.node(n)
+            else {
                 continue;
             };
             if !stylesheet::is_style(tag) {
                 continue;
             }
+            out.extend(
+                attrs
+                    .iter()
+                    .filter_map(|a| read_by_nothing(hir, decl_id, a)),
+            );
             for c in children {
                 let Node::Text(css) = body.node(*c) else {
                     continue;
@@ -61,12 +74,28 @@ pub fn check(hir: &Hir) -> Vec<Diagnostic> {
                         ),
                     );
                     if origin == "data:" {
-                        refused.repairs.push(Repair {
-                            description: "or draw it from a stylesheet file the build ships, \
-                                          whose `data:` images its pages are allowed"
-                                .to_string(),
+                        // The policy allows a stylesheet file's `data:` images,
+                        // and no font or stylesheet written so (ADR-0466).
+                        let read: String = address.split_whitespace().collect();
+                        let image = read.to_ascii_lowercase().starts_with("data:image/");
+                        let offered = Repair {
+                            description: match image {
+                                true => {
+                                    "or draw it from a stylesheet file the build ships, whose \
+                                     `data:` images its pages are allowed"
+                                }
+                                false => {
+                                    "ship it as a file of its own, and write its path here \
+                                     (`url(/title.woff2)`)"
+                                }
+                            }
+                            .to_string(),
                             replacement: None,
-                        });
+                        };
+                        match image {
+                            true => refused.repairs.push(offered),
+                            false => refused.repairs = vec![offered],
+                        }
                     }
                     out.push(refused);
                 }
@@ -75,6 +104,60 @@ pub fn check(hir: &Hir) -> Vec<Diagnostic> {
     }
     out
 }
+
+/// **An attribute another framework reads, or HTML once did.** The page would
+/// build, and be shown without what it asks for.
+fn read_by_nothing(hir: &Hir, decl_id: crate::hir::DeclId, attr: &Attr) -> Option<Diagnostic> {
+    let written = match &attr.value {
+        AttrValue::Static(text) => text.trim_matches(['"', '\'']).trim().to_ascii_lowercase(),
+        AttrValue::Expr(_) | AttrValue::None => String::new(),
+    };
+    let (message, help) = match attr.name.to_ascii_lowercase().as_str() {
+        "lang" if OTHER_LANGUAGES.contains(&written.as_str()) => (
+            format!("a `<style>` is CSS, and nothing here reads `{written}`"),
+            "take `lang` out and write it as CSS, which nests rules too; or make a CSS file of \
+             it, and link that",
+        ),
+        "type" if !matches!(written.as_str(), "" | "text/css") => (
+            format!("a browser applies no `<style>` whose `type` is `{written}`"),
+            "take `type` out, and write it as CSS",
+        ),
+        "scoped" => (
+            "`scoped` does nothing: a `<style>`'s rules apply to the whole page".to_string(),
+            "take it out, and give what the rules are for a class of its own",
+        ),
+        "src" | "href" => (
+            format!("a `<style>` loads nothing by its `{}`", attr.name),
+            "link the file: `<link rel=\"stylesheet\" href=\"/app.css\">`",
+        ),
+        _ => return None,
+    };
+    Some(Diagnostic {
+        code: codes::CODE_IN_MARKUP.id,
+        invariant: codes::CODE_IN_MARKUP.invariant,
+        reason: "code_in_markup",
+        detector: Detector::DeclarationRule,
+        severity: Severity::Error,
+        message,
+        primary_span: attr.span.clone(),
+        related: vec![Related::new(
+            hir.decl_span(decl_id),
+            format!("`{}` renders this", hir.decl(decl_id).name),
+        )],
+        explanation: Some(
+            "A `<style>`'s text is sent as it is written, and a browser reads it as CSS or \
+             not at all. It says nothing of an attribute it does not know."
+                .to_string(),
+        ),
+        repairs: vec![Repair {
+            description: help.to_string(),
+            replacement: None,
+        }],
+    })
+}
+
+/// What a `<style>` is written in elsewhere, as its `lang` names it.
+const OTHER_LANGUAGES: &[&str] = &["less", "postcss", "pcss", "sass", "scss", "styl", "stylus"];
 
 /// **What was written for a value**, once for a stylesheet: at the first
 /// place, and each other beside it.
@@ -91,13 +174,13 @@ fn value(
     // program has is taken for one.
     let bound = names(decl, body);
     let quoted = sheet.quoted.iter().filter(|r| {
-        let path = css[r.start + 1..r.end - 1].trim();
-        bound.contains(path.split('.').next().unwrap_or(path))
+        stylesheet::names_read(&css[r.start + 1..r.end - 1]).any(|name| bound.contains(name))
     });
     let mut places: Vec<&Span> = sheet.holes.iter().chain(quoted).collect();
     places.sort_by_key(|r| r.start);
     let (first, others) = places.split_first()?;
     let written = shown(&css[(*first).clone()]);
+    let hole = sheet.holes.contains(first);
     let mut related: Vec<Related> = others
         .iter()
         .map(|r| Related::new(at(r), "and here"))
@@ -112,7 +195,7 @@ fn value(
         reason: "code_in_markup",
         detector: Detector::DeclarationRule,
         severity: Severity::Error,
-        message: match sheet.holes.contains(first) {
+        message: match hole {
             true => format!(
                 "`{written}` in a `<style>` is no CSS: no value is written into a stylesheet"
             ),
@@ -129,21 +212,20 @@ fn value(
              harmless there, so none can be given to it."
                 .to_string(),
         ),
-        repairs: vec![
-            Repair {
-                description: "write a rule for each class here, and let the value choose the \
-                              element's: `class={if dark { \"dark\" } else { \"light\" }}`"
-                    .to_string(),
-                replacement: None,
-            },
-            Repair {
-                description: "or give the element whole declarations as its `style`, \
-                              `style={css}`, which is escaped as a style; a signal chooses a \
-                              class, and no `style`"
-                    .to_string(),
-                replacement: None,
-            },
-        ],
+        repairs: [
+            "write a rule for each class here, and let the value choose the element's: \
+             `class={if dark { \"dark\" } else { \"light\" }}`",
+            "or give the element whole declarations as its `style`, `style={css}`, which is \
+             escaped as a style; a signal chooses a class, and no `style`",
+            "or, where the text is meant, write its `{` as `\\{`, which CSS reads the same",
+        ]
+        .iter()
+        .take(if hole { 2 } else { 3 })
+        .map(|said| Repair {
+            description: said.to_string(),
+            replacement: None,
+        })
+        .collect(),
     })
 }
 

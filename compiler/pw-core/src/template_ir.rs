@@ -2315,19 +2315,23 @@ fn as_shown<'t>(text: &'t str, parents: &[String]) -> std::borrow::Cow<'t, str> 
 
 /// **Would HTML read `css` as markup where `parents` are?** Inside an `<svg>`,
 /// a `<math>` or a `<select>` a `<style>` is no raw text: a `<` in it begins a
-/// tag, and a `&` a character reference. A `<foreignObject>` holds HTML again.
-/// HTML reads each of their names in any case.
+/// tag, and a `&` a character reference. An `<svg>`'s `<foreignObject>` holds
+/// HTML again. HTML reads each of their names in any case.
 fn read_as_markup(css: &str, parents: &[String]) -> bool {
-    let nearest = parents
-        .iter()
-        .rev()
-        .map(|p| p.to_ascii_lowercase())
-        .find(|p| matches!(p.as_str(), "svg" | "math" | "select" | "foreignobject"));
+    let mut within = "";
+    for p in parents {
+        match p.to_ascii_lowercase().as_str() {
+            "svg" => within = "svg",
+            "math" => within = "math",
+            "select" => within = "select",
+            "foreignobject" if within == "svg" => within = "",
+            _ => {}
+        }
+    }
     let reference = |(at, _): (usize, &str)| {
         css[at + 1..].starts_with(|c: char| c == '#' || c.is_ascii_alphanumeric())
     };
-    nearest.is_some_and(|p| p != "foreignobject")
-        && (css.contains('<') || css.match_indices('&').any(reference))
+    !within.is_empty() && (css.contains('<') || css.match_indices('&').any(reference))
 }
 
 fn lower_node(body: &Body, id: NodeId, ctx: &Lowering<'_>, ix: &mut Indexer, out: &mut Vec<Chunk>) {

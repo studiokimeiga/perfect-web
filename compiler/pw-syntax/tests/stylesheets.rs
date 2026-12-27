@@ -170,13 +170,23 @@ fn a_name_in_a_strings_braces_is_noted() {
         quoted("p { background: url(\"/{ a.b_c }/{d}\") }"),
         ["{ a.b_c }", "{d}"]
     );
+    // An expression too, and whatever else reads a name.
+    for held in ["{f(id)}", "{a ++ b}", "{a |> f}", "{a b}", "{if a}"] {
+        assert_eq!(quoted(&format!("p {{ content: '{held}' }}")), [held]);
+    }
     for css in [
         "p { content: \"{\" }",
         "p { content: \"{}\" }",
         "p { content: \"{ }\" }",
-        "p { content: \"{a b}\" }",
         "p { content: \"{1}\" }",
-        "p { content: \"{a.}\" }",
+        "p { content: \"{.a}\" }",
+        // A text's own names, and a `{` that is said to be text.
+        "p { content: \"{ size: 1 }\" }",
+        "p { content: \"{ \\\"size\\\": 1 }\" }",
+        "p { content: \"\\{id}\" }",
+        "p { content: \"\\\"\\{f(id)}\" }",
+        // A drawing's own stylesheet.
+        "p { background: url(\"data:image/svg+xml,<style>a{fill:red}b{x y}</style>\") }",
         "p { content: \"} {\" }",
         "/* '{css}' */",
     ] {
@@ -336,6 +346,24 @@ fn another_elements_braces_still_open_a_hole() {
     }
 }
 
+#[test]
+fn a_styles_opening_tag_is_known() {
+    for (html, opens) in [
+        ("<style>", true),
+        ("<STYLE media=a>", true),
+        ("<style\n>", true),
+        ("<style/>", true),
+        ("<style-guide>", false),
+        ("<styles>", false),
+        ("</style>", false),
+        ("<styl", false),
+        ("<style", false),
+        ("<sté", false),
+    ] {
+        assert_eq!(stylesheet::opens(html), opens, "{html}");
+    }
+}
+
 /// Each says what is wrong once, where it is, and the file goes on after it.
 #[test]
 fn a_style_that_does_not_end_is_said_once() {
@@ -345,6 +373,33 @@ fn a_style_that_does_not_end_is_said_once() {
         ("<style>", unclosed),
         // One further on does not close it.
         ("<style>p {}<p>a</p><style>q {}</style>", unclosed),
+        // Nor does the end of the element it is in, which that ends.
+        ("<div><style>p {}</div>", unclosed),
+        ("<DIV><style>p {}</div>", unclosed),
+        // One of an element that is not open was meant for the style.
+        (
+            "<style>p {}</p>",
+            ("`</p>` does not close the `<style>`", "</p>"),
+        ),
+        (
+            "<style>p { color: red }</stlye>",
+            ("`</stlye>` does not close the `<style>`", "</stlye>"),
+        ),
+        (
+            "<style>p {}</styl ><b>x</b><style>q {}</style>",
+            ("`</styl >` does not close the `<style>`", "</styl >"),
+        ),
+        (
+            "<style>p {} <b>x</b> q {}</style>",
+            (
+                "this is markup, and a `<style>` holds CSS alone",
+                "<b>x</b>",
+            ),
+        ),
+        (
+            "<p><style>p {} </p> q {}</style></p>",
+            ("this is markup, and a `<style>` holds CSS alone", "</p> q"),
+        ),
         (
             "<style>p {} }</style>",
             ("this `}` closes nothing in the `<style>`", "}</style>"),

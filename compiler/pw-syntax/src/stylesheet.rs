@@ -15,6 +15,15 @@ pub fn is_style(tag: &str) -> bool {
     tag.starts_with('s') && tag.eq_ignore_ascii_case("style")
 }
 
+/// Does `html` begin with a `<style>`'s opening tag? `<style-guide>` is an
+/// element of its own.
+pub fn opens(html: &str) -> bool {
+    html.get(1..6)
+        .is_some_and(|name| name.eq_ignore_ascii_case("style"))
+        && html.starts_with('<')
+        && html[6..].starts_with(|c: char| c.is_ascii_whitespace() || matches!(c, '>' | '/'))
+}
+
 /// **Where a `<style>`'s text ends**: at the first `</style`, in any case,
 /// whatever CSS it stands in. HTML asks that a space, `/` or `>` follow it;
 /// a text that held `</styles` would be one the host's policy hashes only up
@@ -34,8 +43,9 @@ pub struct Sheet {
     /// at-rule. A browser drops them. They are what `{css}` and
     /// `{theme.color}` are, written by someone who meant a value.
     pub holes: Vec<Range<usize>>,
-    /// `{name}` or `{a.b}` in a string, where any text is CSS: whether it was
-    /// meant as a value depends on what the program names.
+    /// `{name}`, `{a.b}` or `{f(name)}` in a string, where any text is CSS:
+    /// whether it was meant as a value depends on what the program names
+    /// ([`names_read`]). One whose `{` is escaped, `\\{`, is text.
     pub quoted: Vec<Range<usize>>,
     /// What a browser fetches for it: each `url(..)`, `@import` and
     /// `image-set(..)`, its text with CSS's escapes read.
@@ -191,7 +201,7 @@ pub fn read(css: &str) -> Sheet {
                     return sheet;
                 }
                 let text = i + 1..end;
-                sheet.quoted.extend(paths_in_braces(css, text.clone()));
+                sheet.quoted.extend(values_in_braces(css, text.clone()));
                 let fetched = match &top.function {
                     Some(f) => matches!(
                         f.as_str(),
@@ -293,16 +303,25 @@ pub fn read(css: &str) -> Sheet {
                 }
                 // An address with no quotes runs to its `)`, and begins no
                 // string, comment or block.
+                let data = is_data(&css[from..]);
                 let mut to = from;
                 while to < b.len() && b[to] != b')' {
-                    to = if b[to] == b'\\' { to + 2 } else { to + 1 };
+                    to = match b[to] {
+                        b'\\' => to + 2,
+                        // A value's own `)`, `url(/x/{f(id)}.png)`, ends no
+                        // address: it is refused whole, and said once.
+                        b'{' if !data => braces_in(css, to..line_end(b, to))
+                            .first()
+                            .map_or(to + 1, |r| r.end),
+                        _ => to + 1,
+                    };
                 }
                 if to >= b.len() {
                     sheet.open = Some((Open::Address, i));
                     return sheet;
                 }
                 let address = unescaped(css[from..to].trim());
-                if !address.to_ascii_lowercase().starts_with("data:") {
+                if !data {
                     sheet.holes.extend(braces_in(css, from..to));
                 }
                 if fetches {
@@ -431,28 +450,78 @@ fn unescaped(text: &str) -> String {
     out
 }
 
-/// Each `{..}` in `range`.
+/// The end of the line at `i`.
+fn line_end(b: &[u8], i: usize) -> usize {
+    let ends = |c: &u8| matches!(c, b'\n' | b'\r' | b'\x0c');
+    b[i..].iter().position(ends).map_or(b.len(), |n| i + n)
+}
+
+/// Is `address` a `data:` one, which holds a file's own text?
+fn is_data(address: &str) -> bool {
+    address
+        .trim_start()
+        .get(.."data:".len())
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("data:"))
+}
+
+/// Each `{..}` in `range`, but for one whose `{` is escaped.
 fn braces_in(css: &str, range: Range<usize>) -> Vec<Range<usize>> {
     let mut out = Vec::new();
     let mut at = range.start;
-    while let Some(open) = css[at..range.end].find('{').map(|n| at + n)
-        && let Some(close) = css[open..range.end].find('}').map(|n| open + n)
-    {
+    while let Some(open) = css[at..range.end].find(['{', '\\']).map(|n| at + n) {
+        if css.as_bytes()[open] == b'\\' {
+            let escaped = css[open + 1..range.end].chars().next();
+            at = open + 1 + escaped.map_or(0, char::len_utf8);
+            continue;
+        }
+        let Some(close) = css[open..range.end].find('}').map(|n| open + n) else {
+            break;
+        };
         out.push(open..close + 1);
         at = close + 1;
     }
     out
 }
 
-/// Each `{name}` or `{a.b}` in `range`.
-fn paths_in_braces(css: &str, range: Range<usize>) -> Vec<Range<usize>> {
-    let name = |part: &str| {
-        !part.is_empty()
-            && !part.starts_with(|c: char| c.is_ascii_digit())
-            && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+/// Each `{..}` in the string `range` that reads a name. In a `data:` address
+/// braces are most often its own text's, a drawing's `{fill:red}`, so there
+/// only `{name}` and `{a.b}` are.
+fn values_in_braces(css: &str, range: Range<usize>) -> Vec<Range<usize>> {
+    let path = |held: &str| {
+        let mut parts = held.trim().split('.');
+        parts.all(|p| names_read(p).next() == Some(p))
     };
-    braces_in(css, range)
-        .into_iter()
-        .filter(|r| css[r.start + 1..r.end - 1].trim().split('.').all(name))
-        .collect()
+    let data = is_data(&css[range.clone()]);
+    let mut found = braces_in(css, range);
+    found.retain(|r| {
+        let held = &css[r.start + 1..r.end - 1];
+        match data {
+            true => path(held),
+            false => names_read(held).next().is_some(),
+        }
+    });
+    found
+}
+
+/// **The names `held` would read, were it the program's**: `id` and `f` of
+/// `f(id.length)`. One after a `.` is a field's, and one before a `:` is
+/// what a text of its own names, `{"size": 1}`.
+pub fn names_read(held: &str) -> impl Iterator<Item = &str> {
+    let part = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let mut rest = held;
+    std::iter::from_fn(move || {
+        while let Some(at) = rest.find(part) {
+            let after_dot = rest[..at].ends_with('.');
+            let from = &rest[at..];
+            let (word, then) = from.split_at(from.find(|c| !part(c)).unwrap_or(from.len()));
+            // What stands before the next is kept, for its dot.
+            rest = then;
+            let begins = !word.starts_with(|c: char| c.is_ascii_digit());
+            let after = then.trim_start_matches([' ', '"', '\'', '\\']);
+            if begins && !after_dot && !after.starts_with(':') {
+                return Some(word);
+            }
+        }
+        None
+    })
 }

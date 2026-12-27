@@ -21,6 +21,7 @@ fn page(markup: &str) -> String {
          view Chip(tone: String) !{{}} {{\n    <b style={{tone}}>chip</b>\n}}\n\n\
          page P(id: String) {{\n    route \"/p/{{id}}\"\n    cache private\n\n    \
          signal dark: Bool = false\n    signal last: Option<String> = None\n    \
+         signal shade: String = \"color: red\"\n    \
          signal rows: List<Row> = [Row {{ id: \"1\", color: \"red\" }}, Row {{ id: \"2\", color: \"blue\" }}]\n\n    \
          view {{\n        <title>T</title>\n        <main>\n            <h1>T</h1>\n            \
          {markup}\n        </main>\n    }}\n}}\n"
@@ -37,6 +38,15 @@ fn found(markup: &str) -> Vec<pw_core::diagnostics::Diagnostic> {
 fn reported(markup: &str) -> Vec<String> {
     found(markup)
         .into_iter()
+        .map(|d| format!("{} {}", d.code, d.message))
+        .collect()
+}
+
+/// What a build says of it: the template's writing is refused there too.
+fn built(markup: &str) -> Vec<String> {
+    check_program_sources(&[("t.pw".to_string(), page(markup))])
+        .into_iter()
+        .flat_map(|(_, ds)| ds)
         .map(|d| format!("{} {}", d.code, d.message))
         .collect()
 }
@@ -125,6 +135,11 @@ fn what_was_written_for_a_value_is_refused_and_not_sent_as_text() {
         (":root { --accent: {row.color} }", "`{row.color}`"),
         (".card-{id} { color: red }", "`{id}`"),
         ("p { background: url(/images/{id}.png) }", "`{id}`"),
+        // A call's `)` ends no address.
+        (
+            "p { background: url(/images/{String.trim(id)}.png) }",
+            "`{String.trim(id)}`",
+        ),
         (
             "p { color: {if dark { \"red\" } else { \"blue\" }} }",
             "`{if dark { \"red\" } else { \"blue\" }}`",
@@ -157,7 +172,18 @@ fn what_was_written_for_a_value_is_refused_and_not_sent_as_text() {
 /// value, and any other is the text it is.
 #[test]
 fn a_string_that_names_a_value_is_refused() {
-    for name in ["id", "dark", "rows", "row.color", "kept"] {
+    for name in [
+        "id",
+        "dark",
+        "rows",
+        "row.color",
+        "kept",
+        // An expression that reads one, too.
+        "String.trim(id)",
+        "id ++ row.color",
+        "id |> String.trim",
+        "if dark",
+    ] {
         let markup = format!(
             "<ul>{{#each rows as row (row.id)}}<li>{{row.id}}</li>{{/each}}</ul>\
              {{#match last}}{{:Some(kept)}}<p>{{kept}}</p>{{:None}}<p>none</p>{{/match}}\
@@ -170,12 +196,17 @@ fn a_string_that_names_a_value_is_refused() {
                  is written into a stylesheet"
             )]
         );
+        let offered = found(&markup)[0].repairs.last().expect("one").clone();
+        assert!(offered.description.contains("`\\{`"), "{offered:?}");
     }
     for css in [
         "p::before { content: \"{other}\" }",
         "p::before { content: \"{\" }",
         "/* {id} */ p { color: red }",
-        // As text, where a program has the name.
+        // A field's name, and what a text of its own names.
+        "p::before { content: \"{other.id} { id: 1 }\" }",
+        // As text, where a program has the name, as the refusal offers.
+        "p::before { content: \"\\{id}\" }",
         "p::before { content: \"\\7b id}\" }",
     ] {
         let markup = format!("<style>{css}</style>");
@@ -194,8 +225,60 @@ fn what_the_refusal_offers_is_accepted() {
     ] {
         assert_eq!(reported(markup), Vec::<String>::new(), "{markup}");
     }
-    // A signal is no `style`, as the message says.
-    assert_eq!(reported("<Chip tone={id} /><p style={rows}>x</p>").len(), 1);
+    // A signal is no `style`, as the message says: a build refuses it.
+    let built = built("<p style={shade}>x</p>");
+    assert_eq!(built.len(), 1, "{built:#?}");
+    assert!(built[0].starts_with("PW6601 "), "{built:#?}");
+    assert!(built[0].contains("a signal decides"), "{built:#?}");
+}
+
+/// What another framework's `<style>` says of itself, and a browser drops.
+#[test]
+fn an_attribute_that_nothing_reads_is_told() {
+    for (attribute, message) in [
+        (
+            "lang=\"scss\"",
+            "a `<style>` is CSS, and nothing here reads `scss`",
+        ),
+        (
+            "type=\"text/less\"",
+            "a browser applies no `<style>` whose `type` is `text/less`",
+        ),
+        (
+            "scoped",
+            "`scoped` does nothing: a `<style>`'s rules apply to the whole page",
+        ),
+        ("src=\"/a.css\"", "a `<style>` loads nothing by its `src`"),
+    ] {
+        let markup = format!("<style {attribute}>p {{ color: red }}</style>");
+        assert_eq!(reported(&markup), [format!("PW5023 {message}")]);
+    }
+    for attribute in [
+        "lang=\"en\"",
+        "type=\"text/css\"",
+        "type=\"\"",
+        "TYPE=\"Text/CSS\"",
+        "media=\"print\"",
+        "title=\"dark\"",
+        "id=\"base\"",
+    ] {
+        let markup = format!("<style {attribute}>p {{ color: red }}</style>");
+        assert_eq!(reported(&markup), Vec::<String>::new(), "{attribute}");
+    }
+}
+
+/// A control is not named by a stylesheet's text, which nobody is shown.
+#[test]
+fn a_stylesheet_names_no_control() {
+    let label = |held: &str| {
+        reported(&format!(
+            "<label for=\"q\">{held}</label><input id=\"q\" type=\"text\" name=\"q\">"
+        ))
+    };
+    assert_eq!(label("Find"), Vec::<String>::new());
+    let unnamed = label("<style>p { color: red }</style>");
+    assert_eq!(unnamed.len(), 1, "{unnamed:#?}");
+    assert!(unnamed[0].starts_with("PW5014 "), "{unnamed:#?}");
 }
 
 #[test]
@@ -228,11 +311,32 @@ fn a_stylesheet_loads_from_its_pages_origin() {
     }
     // A `data:` image is one a page is allowed only by a stylesheet file, and
     // the refusal says so.
-    let data = found("<style>p { background: url(data:image/png;base64,AA==) }</style>");
-    assert_eq!(data.len(), 1, "{data:#?}");
-    let d = &data[0];
-    assert_eq!(format!("{} {}", d.code, d.message), refused("data:"));
-    assert_eq!(d.repairs.len(), 2);
+    for (css, offered) in [
+        (
+            "p { background: url(data:image/png;base64,AA==) }",
+            "or draw it from a stylesheet file the build ships",
+        ),
+        (
+            "p { background: url(\" DATA:IMAGE/svg+xml,x\") }",
+            "or draw it from a stylesheet file the build ships",
+        ),
+        // A page is allowed no other, from a stylesheet file either.
+        (
+            "@font-face { font-family: A; src: url(data:font/woff2;base64,AA==) }",
+            "ship it as a file of its own",
+        ),
+        (
+            "@import \"data:text/css,p{}\";",
+            "ship it as a file of its own",
+        ),
+    ] {
+        let data = found(&format!("<style>{css}</style>"));
+        assert_eq!(data.len(), 1, "{css}\n{data:#?}");
+        let d = &data[0];
+        assert_eq!(format!("{} {}", d.code, d.message), refused("data:"));
+        let last = d.repairs.last().expect("a repair");
+        assert!(last.description.starts_with(offered), "{css}\n{last:?}");
+    }
     for css in [
         "@import \"/a.css\";",
         "p { background: url(/a.png) } q { mask: url(#m) }",
@@ -248,17 +352,6 @@ fn a_stylesheet_loads_from_its_pages_origin() {
 /// otherwise is not sent there, through a view as in place.
 #[test]
 fn a_style_where_html_reads_markup_holds_none() {
-    // As a build says it: it is the template's writing that is refused.
-    let built = |markup: &str| -> Vec<String> {
-        check_program_sources(&[("t.pw".to_string(), page(markup))])
-            .into_iter()
-            .flat_map(|(_, ds)| {
-                ds.into_iter()
-                    .map(|d| format!("{} {}", d.code, d.message))
-                    .collect::<Vec<_>>()
-            })
-            .collect()
-    };
     for markup in [
         "<svg><style>@media (width < 9px) { a { } }</style></svg>",
         "<svg><g><style>a { fill: url(\"#a&amp;b\") }</style></g></svg>",
@@ -267,6 +360,8 @@ fn a_style_where_html_reads_markup_holds_none() {
         "<sVG><style>@media (width < 9px) { a { } }</style></sVG>",
         "<mATH><style>@media (width < 9px) { a { } }</style></mATH>",
         "<svg><foreignObject><svg><style>@media (width < 9px) { a { } }</style></svg></foreignObject></svg>",
+        // Only an `<svg>`'s holds HTML again.
+        "<math><foreignObject><style>@media (width < 9px) { a { } }</style></foreignObject></math>",
     ] {
         let said = built(markup);
         assert_eq!(said.len(), 1, "{markup}\n{said:#?}");

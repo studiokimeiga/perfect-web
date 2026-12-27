@@ -49,8 +49,32 @@ MUTANTS = [
     (
         "a `<style>` with no end runs on to a later one's",
         GRAMMAR,
-        "        if close.is_none() || sheet.tag.is_some() {\n",
+        "        if close.is_none() || (sheet.tag.is_some() && another) {\n",
         "        if close.is_none() {\n",
+    ),
+    (
+        "`</stlye>` closes the element around the `<style>`",
+        GRAMMAR,
+        "        if let Some(at) = meant {\n",
+        "        if let Some(at) = meant.filter(|_| false) {\n",
+    ),
+    (
+        "the end of the element around a `<style>` was meant for the `<style>`",
+        GRAMMAR,
+        "                        tag_name(&self.src[from + 1..]).eq_ignore_ascii_case(ends)\n",
+        "                        tag_name(&self.src[from + 1..]).is_empty()\n",
+    ),
+    (
+        "an element's end is known in its own case alone",
+        GRAMMAR,
+        "                        tag_name(&self.src[from + 1..]).eq_ignore_ascii_case(ends)\n",
+        "                        tag_name(&self.src[from + 1..]) == ends\n",
+    ),
+    (
+        "markup in a `<style>` is sent as CSS",
+        GRAMMAR,
+        "        if sheet.tag.is_some() {\n            let at",
+        "        if false && sheet.tag.is_some() {\n            let at",
     ),
     (
         "a `</style` in a string ends the text, and the rest is markup",
@@ -103,8 +127,44 @@ MUTANTS = [
     (
         "a name in a string's braces is not noted",
         CSS,
-        "                sheet.quoted.extend(paths_in_braces(css, text.clone()));\n",
+        "                sheet.quoted.extend(values_in_braces(css, text.clone()));\n",
         "",
+    ),
+    (
+        "only a name alone in a string's braces is noted",
+        CSS,
+        "            false => names_read(held).next().is_some(),\n",
+        "            false => path(held),\n",
+    ),
+    (
+        "a drawing's braces are a program's",
+        CSS,
+        "            true => path(held),\n",
+        "            true => names_read(held).next().is_some(),\n",
+    ),
+    (
+        "a `{` that is escaped is no text",
+        CSS,
+        "        if css.as_bytes()[open] == b'\\\\' {\n",
+        "        if css.as_bytes()[open] == b'\\\\' && css.as_bytes().get(open + 1) != Some(&b'{') {\n",
+    ),
+    (
+        "a field's name is one the program has",
+        CSS,
+        "            if begins && !after_dot && !after.starts_with(':') {\n",
+        "            if begins && !after.starts_with(':') {\n",
+    ),
+    (
+        "what a text names is one the program has",
+        CSS,
+        "            if begins && !after_dot && !after.starts_with(':') {\n",
+        "            if begins && !after_dot {\n",
+    ),
+    (
+        "a call's `)` ends the address it is written in",
+        CSS,
+        "                        b'{' if !data => braces_in(css, to..line_end(b, to))\n",
+        "                        b'{' if false && !data => braces_in(css, to..line_end(b, to))\n",
     ),
     (
         "an address is read without its escapes",
@@ -145,8 +205,38 @@ MUTANTS = [
     (
         "any name in a string's braces is a value",
         RULE,
-        "        bound.contains(path.split('.').next().unwrap_or(path))\n",
-        "        bound.contains(path.split('.').next().unwrap_or(path)) || !path.is_empty()\n",
+        ".any(|name| bound.contains(name))\n",
+        ".any(|name| bound.contains(name) || !name.is_empty())\n",
+    ),
+    (
+        "a string is not told how to say that its braces are text",
+        RULE,
+        "        .take(if hole { 2 } else { 3 })\n",
+        "        .take(2)\n",
+    ),
+    (
+        "an attribute that nothing reads is not told",
+        RULE,
+        "                    .filter_map(|a| read_by_nothing(hir, decl_id, a)),\n",
+        "                    .filter_map(|a| read_by_nothing(hir, decl_id, a).filter(|_| false)),\n",
+    ),
+    (
+        "a `lang` of any kind is another language",
+        RULE,
+        "        \"lang\" if OTHER_LANGUAGES.contains(&written.as_str()) => (\n",
+        "        \"lang\" => (\n",
+    ),
+    (
+        "`text/css` is no CSS",
+        RULE,
+        "matches!(written.as_str(), \"\" | \"text/css\")",
+        "matches!(written.as_str(), \"\")",
+    ),
+    (
+        "a stylesheet's text names a control",
+        CHECK,
+        "                Node::Element { tag, .. } if pw_syntax::stylesheet::is_style(tag) => false,\n",
+        "",
     ),
     (
         "a stylesheet loads from anywhere",
@@ -159,6 +249,12 @@ MUTANTS = [
         RULE,
         "                    if origin == \"data:\" {\n",
         "                    if origin == \"data\" {\n",
+    ),
+    (
+        "a `data:` font is told of a file that may not hold it",
+        RULE,
+        "starts_with(\"data:image/\")",
+        "starts_with(\"data:\")",
     ),
     (
         "a stylesheet is sent escaped, as text is",
@@ -175,20 +271,26 @@ MUTANTS = [
     (
         "an `<sVG>` is not an `<svg>`",
         IR,
-        "        .map(|p| p.to_ascii_lowercase())\n        .find(|p| matches!(p.as_str(), \"svg\"",
-        "        .cloned()\n        .find(|p| matches!(p.as_str(), \"svg\"",
+        "        match p.to_ascii_lowercase().as_str() {\n            \"svg\" =>",
+        "        match p.as_str() {\n            \"svg\" =>",
     ),
     (
         "a `<foreignObject>` holds no HTML",
         IR,
-        "    nearest.is_some_and(|p| p != \"foreignobject\")\n",
-        "    nearest.is_some()\n",
+        "            \"foreignobject\" if within == \"svg\" => within = \"\",\n",
+        "",
+    ),
+    (
+        "a `<math>`'s `<foreignObject>` holds HTML",
+        IR,
+        "            \"foreignobject\" if within == \"svg\" => within = \"\",\n",
+        "            \"foreignobject\" => within = \"\",\n",
     ),
     (
         "a character reference is sent where HTML reads one",
         IR,
-        "        && (css.contains('<') || css.match_indices('&').any(reference))\n",
-        "        && (css.contains('<') || css.match_indices('&').any(|r| false && reference(r)))\n",
+        "    !within.is_empty() && (css.contains('<') || css.match_indices('&').any(reference))\n",
+        "    let _ = reference;\n    !within.is_empty() && css.contains('<')\n",
     ),
 ]
 
