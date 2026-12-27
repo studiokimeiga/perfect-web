@@ -31,7 +31,10 @@ far a store is from an address (G11), and one searches the menu (G12).
    - **A command that is held holds its turn.** A host runs one command at a time, so
      while one session's is slow or held, every other session's command waits behind it,
      as behind any slow one. A hold ends by itself after ten seconds, and the operation
-     then goes on as if it had been let go.
+     then goes on as if it had been let go. That is of each call: a command that makes
+     five, each delayed, is as slow as the five together. On PostgreSQL a command that
+     writes a table which keeps an upload waits five seconds at most, and is refused then,
+     since it takes the uploads' own lock before its turn.
    - **A production host has no such route** (ADR-0396), so there nothing is planted, and
      a session with nothing planted is handed its operations as they are.
    - What the connection, the clock and the materializer do for a test is the host's

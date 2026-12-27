@@ -1,7 +1,8 @@
 //! **What a test makes a program's operations meet** (ADR-0455): one operation
 //! by its key (`pw:tables/carts#get`), failing, slow or held, for the session
 //! that asked for it and no other. A command held part way holds its turn too, so
-//! the commands of others wait behind it, ten seconds at most, as behind any slow one.
+//! the commands of others wait behind it, as behind any slow one, for ten seconds at
+//! most of each call that is met.
 //!
 //! The host's, around the operations it hands a component, and no adapter's: the
 //! memory and PostgreSQL adapters are met alike, and neither has a branch that
