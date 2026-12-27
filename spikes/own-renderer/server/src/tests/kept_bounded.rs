@@ -142,3 +142,100 @@ fn an_interaction_is_held_to_its_form() {
     assert!(longest.starts_with("HTTP/1.1 202"), "{longest}");
     assert_eq!(kept(&s, "forms").1, 1);
 }
+
+/// How many documents are held, and what each keeps of its page.
+fn documents(s: &Server) -> (usize, usize, usize) {
+    let shown = s.shown.lock().expect("shown").len();
+    let pages = s.pages.lock().expect("pages").len();
+    (s.pending.lock().expect("pending").len(), shown, pages)
+}
+
+/// What `session`'s page is told, subscribing to `document` for the first time.
+fn subscribes(s: &Server, session: &str, document: u64) -> String {
+    let query = format!("doc={document}&since={document}");
+    let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind");
+    let at = listener.local_addr().expect("address");
+    let mut page = TcpStream::connect(at).expect("connect");
+    let mut held = Conn::of(listener.accept().expect("accept").0);
+    stream_frames(s, &mut held, session, false, &query);
+    drop(held);
+    let mut told = String::new();
+    page.read_to_string(&mut told).expect("an answer");
+    told
+}
+
+/// **As many documents wait for their page as the host takes connections**: the
+/// oldest goes, and its page is told to read it again. One whose page subscribed
+/// is not counted with them.
+#[test]
+fn as_many_documents_wait_for_their_page_as_may() {
+    let mut s = rendering_server();
+    s.connections = Arc::new(connections::Connections::new(8));
+    s.poll_hold = std::time::Duration::ZERO;
+    let (_, read) = s.serve_document("reader");
+    let told = subscribes(&s, "reader", read);
+    assert!(told.contains("\"frames\":[]"), "{told}");
+    let served: Vec<u64> = (0..30)
+        .map(|i| s.serve_document(&format!("passes-{i}")).1)
+        .collect();
+    // The reader's, those that may wait, and the one served last.
+    assert_eq!(documents(&s), (10, 10, 10));
+    let told = subscribes(&s, "reader", read);
+    assert!(told.contains("\"frames\":[]"), "{told}");
+    let told = subscribes(&s, "passes-29", served[29]);
+    assert!(told.contains("\"frames\":[]"), "{told}");
+    let told = subscribes(&s, "passes-0", served[0]);
+    assert!(told.contains("reload"), "{told}");
+}
+
+/// **A page that left is one of as many**, and one that asks now is not.
+#[test]
+fn as_many_documents_are_kept_for_pages_that_left_as_may_be() {
+    let now = std::time::Instant::now();
+    let ago = |seconds| now - std::time::Duration::from_secs(seconds);
+    let mut queue: BTreeMap<Doc, Subscriber> = BTreeMap::new();
+    let mut add = |name: &str, number: u64, seen, served, asked| {
+        let one = Subscriber {
+            seen,
+            served,
+            asked,
+            ..Subscriber::at(number)
+        };
+        queue.insert((name.to_string(), number), one);
+    };
+    for i in 1..=5 {
+        add("left", i, ago(10 * i), true, true);
+        add("asks", i, now, true, true);
+        add("rendered", i, ago(10 * i), false, false);
+    }
+    let (forgotten, gone) = forget_past(&mut queue, now, 3);
+    let left = |n: u64| ("left".to_string(), n);
+    assert_eq!(forgotten, [left(5), left(4)]);
+    assert!(gone.is_empty(), "{gone:?}");
+    let (forgotten, gone) = forget_past(&mut queue, now, 0);
+    assert_eq!(forgotten, [left(3), left(2), left(1)]);
+    assert_eq!(gone, ["left"]);
+    assert_eq!(queue.len(), 10);
+}
+
+/// **A document waits a minute for its page**, and two for one that subscribed
+/// and stopped, or for its rendering.
+#[test]
+fn a_document_waits_a_minute_for_its_page() {
+    let now = std::time::Instant::now();
+    let after = |waits, served, asked| {
+        let mut queue: BTreeMap<Doc, Subscriber> = BTreeMap::new();
+        let one = Subscriber {
+            seen: now,
+            served,
+            asked,
+            ..Subscriber::at(1)
+        };
+        queue.insert(("s".to_string(), 1), one);
+        let then = now + std::time::Duration::from_secs(waits);
+        forget_idle(&mut queue, then).0.len()
+    };
+    assert_eq!((after(59, true, false), after(60, true, false)), (0, 1));
+    assert_eq!((after(119, true, true), after(120, true, true)), (0, 1));
+    assert_eq!((after(119, false, false), after(120, false, false)), (0, 1));
+}

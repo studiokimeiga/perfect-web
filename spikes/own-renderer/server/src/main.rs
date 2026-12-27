@@ -131,6 +131,10 @@ struct Subscriber {
     /// [`LIVE`], so what changed was not derived for it then; it is, when
     /// it next asks.
     stale: bool,
+    /// Its document was rendered, and is its page's to show (ADR-0460).
+    served: bool,
+    /// A page of it has subscribed.
+    asked: bool,
 }
 
 /// How many notes a document's trail keeps.
@@ -262,6 +266,8 @@ impl Subscriber {
                 uptime_ms()
             )]),
             stale: false,
+            served: false,
+            asked: false,
         }
     }
 
@@ -491,6 +497,12 @@ const DOCUMENT_ATTEMPTS: u32 = 3;
 /// far more often than this.
 const IDLE: std::time::Duration = std::time::Duration::from_secs(120);
 
+/// **How long a document waits for its page to subscribe** (ADR-0460): many
+/// ask for one and never do, as a crawler does. A page subscribes as soon as
+/// its runtime runs, which is a few seconds on a slow connection. One that is
+/// later is read again where it stands (ADR-0443).
+const FIRST_ASKED_WITHIN: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// **A command whose page was shown to another reader** (track
 /// `store-accounts`, Q3): the reader signed in or out in another tab, so the
 /// session the browser now sends is not the one the page was served to.
@@ -600,19 +612,58 @@ fn forget_idle(
 ) -> (Vec<Doc>, Vec<String>) {
     let idle: Vec<Doc> = queue
         .iter()
-        .filter(|(_, w)| now.saturating_duration_since(w.seen) >= IDLE)
+        .filter(|(_, w)| {
+            let most = match w.served && !w.asked {
+                true => FIRST_ASKED_WITHIN,
+                false => IDLE,
+            };
+            now.saturating_duration_since(w.seen) >= most
+        })
         .map(|(doc, _)| doc.clone())
         .collect();
-    for doc in &idle {
+    let gone = forget_documents(queue, &idle);
+    (idle, gone)
+}
+
+/// **Forget the documents past `most`** (ADR-0460), as [`forget_idle`] says
+/// them: `most` of those whose page has not subscribed yet, and `most` of
+/// those whose page did and asks no more. The oldest go, each to be read again
+/// by its page if it is there (ADR-0443). One that a page asks for now is
+/// bounded by its connection, and so is one that is being rendered: neither is
+/// counted, and neither goes.
+fn forget_past(
+    queue: &mut BTreeMap<Doc, Subscriber>,
+    now: std::time::Instant,
+    most: usize,
+) -> (Vec<Doc>, Vec<String>) {
+    let past = |is_one: &dyn Fn(&Subscriber) -> bool| -> Vec<Doc> {
+        let mut them: Vec<(std::time::Instant, &Doc)> = (queue.iter())
+            .filter(|(_, w)| is_one(w))
+            .map(|(doc, w)| (w.seen, doc))
+            .collect();
+        let over = them.len().saturating_sub(most);
+        if over > 0 {
+            them.sort();
+        }
+        them[..over].iter().map(|(_, doc)| (*doc).clone()).collect()
+    };
+    let mut over = past(&|w| w.served && !w.asked);
+    over.extend(past(&|w| w.asked && !w.live(now)));
+    let gone = forget_documents(queue, &over);
+    (over, gone)
+}
+
+/// Each session of `documents` left with none, once they are gone.
+fn forget_documents(queue: &mut BTreeMap<Doc, Subscriber>, documents: &[Doc]) -> Vec<String> {
+    for doc in documents {
         queue.remove(doc);
     }
-    let mut gone: Vec<String> = idle
-        .iter()
-        .map(|(session, _)| session.clone())
+    let sessions: std::collections::BTreeSet<&String> =
+        documents.iter().map(|(session, _)| session).collect();
+    (sessions.into_iter())
         .filter(|session| documents_of(queue, session).is_empty())
-        .collect();
-    gone.dedup();
-    (idle, gone)
+        .cloned()
+        .collect()
 }
 
 impl Subscriber {
@@ -661,6 +712,7 @@ impl Subscriber {
 
     /// Forget what the client has acknowledged.
     fn acknowledge(&mut self, through: u64) {
+        self.asked = true;
         self.frames.retain(|(s, _)| *s > through);
     }
 }
@@ -5181,7 +5233,12 @@ impl Server {
     fn forget_idle_subscribers(&self) {
         let (documents, forgotten) = {
             let mut queue = self.pending.lock().expect("pending");
-            forget_idle(&mut queue, std::time::Instant::now())
+            let now = std::time::Instant::now();
+            let (mut documents, mut forgotten) = forget_idle(&mut queue, now);
+            let past = forget_past(&mut queue, now, self.connections.at_most());
+            documents.extend(past.0);
+            forgotten.extend(past.1);
+            (documents, forgotten)
         };
         // What each forgotten document showed and read (ADR-0161), each in
         // its own hold: `read_keyed` takes `keyed` before `shown`.
@@ -8414,6 +8471,7 @@ impl Server {
         // read includes it.
         waiting.frames.clear();
         waiting.behind = false;
+        waiting.served = true;
         waiting.seen = Subscriber::asked_at();
         // What it speculates on, as it was read (ADR-0222).
         let entries = self.speculated_entries(doc, &self.page_of(doc), &shown);

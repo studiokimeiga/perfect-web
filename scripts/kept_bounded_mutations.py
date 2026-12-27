@@ -4,7 +4,9 @@
 Each control undoes one rule:
 - of what a session's commands leave: how long it is kept and how much, which go
   first, and that none goes with a command under way or while its page may ask
-  for it; what goes with it; its turns; its commands' ids; a trace's events.
+  for it; what goes with it; its turns; its commands' ids; a trace's events;
+- of the documents held for their pages: how long one waits to be subscribed to,
+  how many wait, and how many are kept for pages that left.
 
 Strict, as the other controls of this kind: the shared native assertion
 validator (each failing test fails at one `assert` in the named sources), the
@@ -34,10 +36,13 @@ HOST_NAMES = [
     *(f"tests::kept_bounded::{name}" for name in (
         "a_command_under_way_keeps_its_session",
         "a_commands_arguments_are_not_kept",
+        "a_document_waits_a_minute_for_its_page",
         "a_reader_with_a_page_is_not_let_go_of",
         "a_session_with_no_page_is_let_go_of",
         "a_sessions_turns_are_kept_while_they_are_taken",
         "an_interaction_is_held_to_its_form",
+        "as_many_documents_are_kept_for_pages_that_left_as_may_be",
+        "as_many_documents_wait_for_their_page_as_may",
         "as_many_sessions_are_kept_as_may_be",
     )),
     *(f"visits::tests::{name}" for name in (
@@ -118,6 +123,33 @@ MUTANTS = [
      "            self.0.drain(..TRACED);\n", ""),
     ("a trace keeps its first events", "trace", RESOURCE,
      "            self.0.drain(..TRACED);\n", "            self.0.truncate(TRACED);\n"),
+    # --- the documents held for their pages ---------------------------------
+    ("what is kept of a document let go of stays", "host", MAIN,
+     "            documents.extend(past.0);\n            forgotten.extend(past.1);\n",
+     "            documents.extend(past.0.into_iter().take(0));\n            forgotten.extend(past.1);\n"),
+    ("any number of documents wait for their page", "host", MAIN,
+     "let past = forget_past(&mut queue, now, self.connections.at_most());",
+     "let past = forget_past(&mut queue, now, usize::MAX);"),
+    ("the latest document goes first", "host", MAIN,
+     "            them.sort();\n", "            them.sort();\n            them.reverse();\n"),
+    ("a document whose page subscribed is counted with those that wait", "host", MAIN,
+     "past(&|w| w.served && !w.asked)", "past(&|w| w.served)"),
+    ("a document being rendered goes", "host", MAIN,
+     "past(&|w| w.served && !w.asked)", "past(&|w| !w.asked)"),
+    ("any number are kept for pages that left", "host", MAIN,
+     "    over.extend(past(&|w| w.asked && !w.live(now)));\n", ""),
+    ("a page that asks now goes", "host", MAIN,
+     "past(&|w| w.asked && !w.live(now))", "past(&|w| w.asked)"),
+    ("that a page subscribed is not known", "host", MAIN,
+     "        self.asked = true;\n", ""),
+    ("that a document was served is not known", "host", MAIN,
+     "        waiting.served = true;\n", ""),
+    ("a document waits as long as a page that left", "host", MAIN,
+     "true => FIRST_ASKED_WITHIN,", "true => IDLE,"),
+    ("one whose page subscribed is kept no longer than one that waits", "host", MAIN,
+     "let most = match w.served && !w.asked {", "let most = match w.served {"),
+    ("one that is rendered is kept no longer than one that waits", "host", MAIN,
+     "let most = match w.served && !w.asked {", "let most = match !w.asked {"),
 ]
 
 

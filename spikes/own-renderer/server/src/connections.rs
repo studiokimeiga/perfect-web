@@ -87,6 +87,11 @@ impl Connections {
         Entered(self.clone())
     }
 
+    /// How many it takes.
+    pub(crate) fn at_most(&self) -> usize {
+        self.at_most
+    }
+
     /// How many are open.
     pub(crate) fn open(&self) -> usize {
         self.count().open
