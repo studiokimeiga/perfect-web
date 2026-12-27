@@ -133,6 +133,18 @@ MUTANTS = [
         "        if false {\n            // One of its fields",
     ),
     (
+        "a missing value takes the `}` after it",
+        GRAMMAR,
+        "                if !self.at(Kind::RBrace) {\n                    self.bump();\n",
+        "                {\n                    self.bump();\n",
+    ),
+    (
+        "a record's pattern is read on as arms",
+        GRAMMAR,
+        "                } else if is_ctor && self.at(Kind::LBrace) {\n",
+        "                } else if false && is_ctor {\n",
+    ),
+    (
         "a type's path keeps the space in it",
         LOWER,
         "                        .filter(|t| !t.kind().is_trivia())\n                        .map(|t| t.text().to_string())\n",

@@ -308,6 +308,28 @@ fn what_is_no_field_is_told_once() {
         );
         assert!(s.message.contains("a record's field"), "{body}\n{s:#?}");
     }
+    // A field with no value leaves the record's `}` its own, and a block's.
+    refused("let d = Dog { age: }", &[("PW0009", "}")]);
+    refused("let k = { let x = }", &[("PW0009", "}")]);
+}
+
+/// No pattern takes a record apart, `Dog { age }`, and that is said once.
+#[test]
+fn a_record_is_taken_apart_by_no_pattern() {
+    for body in [
+        "let d = Dog { age: 1, name }\n    let n = match d { Dog { age, name } => age }",
+        "let d = Dog { age: 1, name }\n    let n = match d { t.Dog { age: { }, .. } => 1, _ => 2 }",
+        "for Dog { age } in [Dog { age: 1, name }] { g(1) }",
+    ] {
+        let s = once(body);
+        assert_eq!(
+            (s.code.as_str(), s.at.as_str()),
+            ("PW0001", "{"),
+            "{body}\n{s:#?}"
+        );
+        assert_eq!(s.message, "a record is taken apart by no pattern");
+        assert_eq!(s.help, "name it, `d => ..`, and read its fields, `d.age`");
+    }
 }
 
 /// A comma left out is what is said, and not that the record is unclosed.

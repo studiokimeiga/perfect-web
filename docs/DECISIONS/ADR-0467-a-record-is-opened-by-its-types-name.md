@@ -46,7 +46,8 @@ by mistake. Four kinds of wrong program checked clean:
    type, a view, a page, a table or an event is told as what it is, and a type's help says
    how one is built.
 7. **What is wrong inside a record is told once.** A comma left out between two fields was
-   "unclosed record literal", and then an error for each line after it.
+   "unclosed record literal", and then an error for each line after it. A pattern that takes a
+   record apart, `Dog { age } =>`, which the language has no form of, was six errors.
 
 ## Alternatives
 
@@ -65,7 +66,7 @@ by mistake. Four kinds of wrong program checked clean:
 
 - `compiler/pw-core/tests/record_heads.rs`, `names_alone.rs` and `case_names.rs`: each shape
   above refused at the text that is wrong, with its control. `scripts/record_head_mutations.py`:
-  28 mutants, run by `just e14-record-heads`.
+  30 mutants, run by `just e14-record-heads`.
 - **Every program in the repository, and every example in the guide, before and after**: 800
   files parse to the same tree. Checked alone, with the files beside them, and by app, 1,006
   sets have the same diagnostics.

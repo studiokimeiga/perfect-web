@@ -1393,7 +1393,11 @@ impl<'a> P<'a> {
                 } else {
                     self.error("PW0009", format!("expected an expression, found {found}"));
                 }
-                self.bump();
+                // A `}` closes what the expression is missing from, and a
+                // block without it was told as unclosed too.
+                if !self.at(Kind::RBrace) {
+                    self.bump();
+                }
                 self.finish();
                 return;
             }
@@ -1568,20 +1572,25 @@ impl<'a> P<'a> {
             break;
         }
         if self.errors.len() > errors {
-            // One of its fields is refused: past the rest, to its own `}`.
-            let mut depth = 0usize;
-            while !self.at_eof() && (depth > 0 || !self.at(Kind::RBrace)) {
-                match self.cur() {
-                    Kind::LBrace => depth += 1,
-                    Kind::RBrace => depth -= 1,
-                    _ => {}
-                }
-                self.bump();
-            }
-            self.eat(Kind::RBrace);
+            // One of its fields is refused, and nothing after it is told.
+            self.to_its_brace();
         } else if !self.eat(Kind::RBrace) {
             self.error("PW0012", "unclosed record literal, expected `}`");
         }
+    }
+
+    /// Reads past what is left inside braces, and the `}` that closes them.
+    fn to_its_brace(&mut self) {
+        let mut depth = 0usize;
+        while !self.at_eof() && (depth > 0 || !self.at(Kind::RBrace)) {
+            match self.cur() {
+                Kind::LBrace => depth += 1,
+                Kind::RBrace => depth -= 1,
+                _ => {}
+            }
+            self.bump();
+        }
+        self.eat(Kind::RBrace);
     }
 
     /// **Does the markup go on, on this line, after a root?** A view's
@@ -2601,6 +2610,16 @@ impl<'a> P<'a> {
                         }
                     }
                     self.eat(Kind::RParen);
+                } else if is_ctor && self.at(Kind::LBrace) {
+                    // `Dog { age }`, as Rust and JavaScript take one apart:
+                    // told once, and read past.
+                    self.error_help(
+                        "PW0001",
+                        "a record is taken apart by no pattern",
+                        "name it, `d => ..`, and read its fields, `d.age`",
+                    );
+                    self.bump();
+                    self.to_its_brace();
                 }
                 self.finish();
             }
