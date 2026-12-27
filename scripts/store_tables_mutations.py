@@ -8,15 +8,15 @@ taken back, it gives back its lines and its code; one for a time is sent when th
 due, by a step that names it; the desk moves the order it names, and forward alone; a
 price is not below nothing; a code is used once; a store is rated by who was
 brought its order, once; a search puts a name before what is said, and its words are
-apart by any white space; the desk changes what it names and no other store's; and a
-text in ASCII is put in another case eight letters at a time, without which a search of
-the most dishes the store may hold is refused. What a helper that leaves early uses is
+apart by any white space; and the desk changes what it names and no other store's. A
+text is put in another case several letters at a time, by what was found last, and is
+looked through sixteen places at a time: without the first a search of the most dishes
+the store may hold is refused, and either finds what a letter at a time does. What a helper that leaves early uses is
 built. A test that sets the clock on
 ends no read that is under way.
 
 The tests of two hosts are not asked: whether two commands meet is not held, so a
-control may survive them. Nor is the menu in another script, which has not been
-measured.
+control may survive them.
 
 Strict, as the other controls of this kind: the shared native assertion
 validator (each failing test fails at one `assert` in the named sources), the
@@ -48,6 +48,7 @@ HAND = ROOT / "examples/lib/UserOrders.pw"
 WASM = ROOT / "compiler/pw-core/src/backend/wasm.rs"
 
 HOST = [
+    "tests::store_tables::a_full_menu_in_another_script_is_searched",
     "tests::store_tables::a_guests_cart_joins_their_accounts",
     "tests::store_tables::a_press_is_answered_with_the_cart_that_holds_it",
     "tests::store_tables::a_code_is_used_once",
@@ -66,6 +67,33 @@ HOST = [
     "tests::store_tables::what_is_asked_at_once_is_counted_once",
 ]
 STRAY = "tests::store_payments::another_payment_paid_for_an_order_leaves_it_awaiting_and_is_logged"
+CASE = [
+    "ascii_text_is_mapped_at_every_place",
+    "every_letter_is_mapped_whatever_is_before_it",
+    "letters_at_the_edges_of_a_range_are_mapped",
+]
+TEXT = [
+    "a_text_is_found_as_rust_finds_it",
+    "a_text_is_found_at_every_place",
+    "a_text_is_found_in_another",
+    "a_text_is_looked_through_to_the_end_of_memory",
+]
+COST = [
+    "a_letter_of_any_script_costs_little",
+    "a_menu_of_short_texts_costs_as_little",
+    "a_short_text_costs_no_more_than_it_did",
+]
+
+
+def of_conformance(test, names):
+    return {
+        "command": ["cargo", "test", "--quiet", "--locked", "-p", "pw-conformance", "--test",
+                    test, "--", *names, "--exact", "--format=pretty"],
+        "names": names,
+        "sources": [ROOT / f"compiler/pw-conformance/tests/{test}.rs"],
+    }
+
+
 SUITES = {
     "host": {
         "command": ["cargo", "test", "--quiet", "--locked", "-p", "pw-dev-server", "--bin",
@@ -81,19 +109,9 @@ SUITES = {
         "names": [STRAY],
         "sources": [SERVER / "src/tests/store_payments.rs"],
     },
-    "case": {
-        "command": ["cargo", "test", "--quiet", "--locked", "-p", "pw-conformance", "--test",
-                    "case_mapping", "--", "ascii_text_is_mapped_at_every_place", "--exact",
-                    "--format=pretty"],
-        "names": ["ascii_text_is_mapped_at_every_place"],
-        "sources": [ROOT / "compiler/pw-conformance/tests/case_mapping.rs"],
-    },
-    "text": {
-        "command": ["cargo", "test", "--quiet", "--locked", "-p", "pw-conformance", "--test",
-                    "stdlib", "--", "a_text_is_found_in_another", "--exact", "--format=pretty"],
-        "names": ["a_text_is_found_in_another"],
-        "sources": [ROOT / "compiler/pw-conformance/tests/stdlib.rs"],
-    },
+    "case": of_conformance("case_mapping", CASE),
+    "text": of_conformance("stdlib", TEXT),
+    "cost": of_conformance("text_cost", COST),
     "early": {
         "command": ["cargo", "test", "--quiet", "--locked", "-p", "pw-core", "--test",
                     "what_a_component_does", "--",
@@ -148,9 +166,6 @@ MUTANTS = [
      "(c >= 8192 & c <= 8202)", "(c >= 8192 & c <= 8200)"),
     ("a text of any length is searched for", "host", TABLES / "Searches.pw",
      "String.length(text) > 100", "String.length(text) > 1000"),
-    ("each letter is mapped by itself", "host", WASM,
-     "                I::I32Const(8),\n                I::I32GeU,\n                I::If(Empty),\n                I::LocalGet(0),",
-     "                I::I32Const(-1),\n                I::I32GeU,\n                I::If(Empty),\n                I::LocalGet(0),"),
     ("every word is searched for", "host", TABLES / "Searches.pw",
      "words_apart(terms_of(text)), 6)", "words_apart(terms_of(text)), 60)"),
     ("a word is searched for that another has", "host", TABLES / "Searches.pw",
@@ -210,9 +225,6 @@ MUTANTS = [
     ("a helper that leaves early has no types", "early", LOWER,
      "    let mut wanted: Vec<(DefId, Vec<Type>)> = Vec::new();\n    for f in p.functions.iter().flat_map(Function::compiled) {",
      "    let mut wanted: Vec<(DefId, Vec<Type>)> = Vec::new();\n    for f in p.functions.iter() {"),
-    ("a text is found by its first byte and its third", "text", WASM,
-     "                I::I32Const(1),\n                I::LocalSet(5),\n                I::Block(Empty),\n                I::Loop(Empty),\n                I::LocalGet(5),\n                I::LocalGet(3),\n                I::I32GeU,",
-     "                I::I32Const(2),\n                I::LocalSet(5),\n                I::Block(Empty),\n                I::Loop(Empty),\n                I::LocalGet(5),\n                I::LocalGet(3),\n                I::I32GeU,"),
     ("the empty text is in no other", "text", WASM,
      "                I::LocalGet(3),\n                I::I32Eqz,\n                I::If(Empty),\n                I::I32Const(1),",
      "                I::LocalGet(3),\n                I::I32Eqz,\n                I::If(Empty),\n                I::I32Const(0),"),
@@ -227,9 +239,69 @@ MUTANTS = [
     ("a leap of the clock ages nothing", "clock", QUERIES,
      "    pub fn leap(&self, ms: Millis) {\n        add(&self.0.now, ms);\n",
      "    pub fn leap(&self, _ms: Millis) {\n"),
+    ("a text is found by its first byte and its third", "text", WASM,
+     "            ops.extend(whole(4, 1));\n",
+     "            ops.extend(whole(4, 2));\n"),
+    ("a text is found by its last bytes alone", "text", WASM,
+     "            ops.extend(whole(10, 0));\n",
+     "            ops.extend(whole(10, 1 << 30));\n"),
+    ("a place that nearly has it hides the next", "text", WASM,
+     "                I::I64Const(1),\n                I::I64Sub,\n                I::I64And,\n                I::LocalTee(13),\n",
+     "                I::Drop,\n                I::I64Const(0),\n                I::I64And,\n                I::LocalTee(13),\n"),
+    ("the last eight places are not looked at", "text", WASM,
+     "                I::I32Const(8),\n                I::I32LtU,\n                I::If(Empty),\n                I::LocalGet(6),\n",
+     "                I::I32Const(0),\n                I::I32LtU,\n                I::If(Empty),\n                I::LocalGet(6),\n"),
+    ("sixteen are looked at where fewer are left", "text", WASM,
+     "                I::LocalTee(4),\n                I::I32Const(16),\n",
+     "                I::LocalTee(4),\n                I::I32Const(0),\n"),
+    ("a byte past a text is read", "text", WASM,
+     "                I::I32Const(7),\n                I::I32Sub,\n                I::LocalSet(6),\n",
+     "                I::I32Const(6),\n                I::I32Sub,\n                I::LocalSet(6),\n"),
     ("an ASCII letter keeps its case", "case", WASM,
-     "                I::I32LeU,\n                I::Select,\n                I::I32Add,\n                I::I32Store8",
-     "                I::I32LtU,\n                I::Select,\n                I::I32Add,\n                I::I32Store8"),
+     "                I::I32Const(5),\n                I::I32Shl,\n                I::I32Xor,\n",
+     "                I::I32Const(6),\n                I::I32Shl,\n                I::I32Xor,\n"),
+    ("a gap goes on past a letter that maps to more than one", "case", WASM,
+     "                I::LocalTee(18),\n                I::LocalGet(10),\n",
+     "                I::LocalGet(10),\n"),
+    ("four letters are copied when one is past the gap", "case", WASM,
+     "                I::LocalGet(28),\n                I::LocalGet(30),\n                I::I64Add,\n",
+     "                I::I64Const(0),\n"),
+    ("four letters are copied when one is before the gap", "case", WASM,
+     "                I::LocalGet(28),\n                I::LocalGet(30),\n                I::I64Add,\n                I::I64Xor,\n                I::I64Const(PAIR.wrapping_mul(0x8000)),\n                I::I64And,\n                I::I64Const(PAIR.wrapping_mul(0x8000)),\n",
+     "                I::LocalGet(28),\n                I::LocalGet(30),\n                I::I64Add,\n                I::I64Xor,\n                I::Drop,\n                I::LocalGet(28),\n                I::LocalGet(30),\n                I::I64Add,\n                I::I64Const(-1),\n                I::I64Xor,\n                I::I64Const(PAIR.wrapping_mul(0x8000)),\n                I::I64And,\n                I::I64Const(PAIR.wrapping_mul(0x8000)),\n"),
+    ("a first byte is copied that the gap has some letters of", "case", WASM,
+     "                I::I32Const(0xFFF),\n                I::I32Add,\n",
+     ""),
+    ("each letter is mapped by itself", "cost", WASM,
+     "                I::LocalGet(12),\n                I::I32LeS,\n",
+     "                I::I32Const(-1),\n                I::I32LeS,\n"),
+    ("four letters of the gap are mapped one by one", "cost", WASM,
+     "                I::I64Const(PAIR.wrapping_mul(0x80C0)),\n                I::I64Eq,\n",
+     "                I::Drop,\n                I::I32Const(0),\n"),
+    ("Han and kana are read one by one", "cost", WASM,
+     "                I::I32And,\n                I::BrIf(0),\n",
+     "                I::I32And,\n                I::Drop,\n"),
+    ("a text is looked through for the end of one letter", "cost", WASM,
+     "                vec![I::LocalGet(8), I::I32Const(1), I::I32Add],\n                9,",
+     "                vec![I::LocalGet(8), I::I32Const(0), I::I32Add],\n                9,"),
+    ("a text is looked through eight places at a time", "cost", WASM,
+     "                I::I32Const(40),\n",
+     "                I::I32Const(1 << 30),\n"),
+    ("a letter is what was remembered of another", "case", WASM,
+     "                word(0),\n                I::LocalGet(10),\n                I::I32Eq,\n                I::If(Empty),\n                I::LocalGet(8),\n",
+     "                word(0),\n                I::I32Const(0),\n                I::I32Ne,\n                I::If(Empty),\n                I::LocalGet(8),\n"),
+    ("a letter that is remembered is as long as it was", "case", WASM,
+     "                word(8),\n                I::I32Add,\n                I::LocalSet(8),\n",
+     "                I::Drop,\n                I::LocalGet(11),\n                I::I32Add,\n                I::LocalSet(8),\n"),
+    ("a gap of one letter puts out one of many", "cost", WASM,
+     "                I::I32Const(16),\n                I::I32LtU,\n                I::BrIf(0),\n",
+     "                I::I32Const(0),\n                I::I32LtU,\n                I::BrIf(0),\n"),
+    ("nothing is remembered", "host", WASM,
+     "                I::LocalGet(10),\n                I::I32Store(at(0)),\n",
+     "                I::I32Const(0),\n                I::I32Store(at(0)),\n"),
+    ("a letter of a gap is remembered", "cost", WASM,
+     "                // would find no gap.\n                I::Br(1),\n",
+     "                // would find no gap.\n                I::Br(0),\n"),
 ]
 
 

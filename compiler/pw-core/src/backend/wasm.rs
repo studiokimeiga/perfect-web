@@ -718,15 +718,23 @@ type MapValue = Option<(WitType, u64)>;
 /// Where the string literals start. The region starts after them.
 const DATA_BASE: i32 = HEAP_BASE;
 
+/// **How many letters a case table remembers** (ADR-0457), a power of two: each in one
+/// place of sixteen bytes, its code point, what it maps to in UTF-8, and that one's length.
+/// No letter mapped by the tables is U+0000, so a place of zeros holds none.
+const REMEMBERED: u32 = 128;
+
 /// **Every string constant the body names, at its address** (ADR-0039 §3):
 /// one data segment below the invocation region. A body with none has none,
 /// and its region starts where it always did.
 struct Literals {
     at: BTreeMap<String, u32>,
     /// Each case table a body maps with (ADR-0056): the address of its
-    /// ranges, their count, the address of its multi entries, their count.
+    /// ranges, their count, the address of what is remembered of it, and the
+    /// count of its multi entries, which follow the ranges.
     tables: BTreeMap<Case, [u32; 4]>,
     bytes: Vec<u8>,
+    /// How much memory past the bytes is the tables' to remember letters in.
+    remembered: u32,
 }
 
 impl Literals {
@@ -735,6 +743,7 @@ impl Literals {
             at: BTreeMap::new(),
             tables: BTreeMap::new(),
             bytes: Vec::new(),
+            remembered: 0,
         };
         let mut cases = BTreeSet::new();
         let mut add = |s: &str| {
@@ -780,19 +789,22 @@ impl Literals {
                 out.bytes.push(0);
             }
             let ranges = DATA_BASE as u32 + out.bytes.len() as u32;
-            let multi = ranges + 16 * t.ranges.len() as u32;
             out.bytes.extend(t.bytes());
-            out.tables.insert(
-                case,
-                [ranges, t.ranges.len() as u32, multi, t.multi.len() as u32],
-            );
+            let counts = [t.ranges.len() as u32, t.multi.len() as u32];
+            out.tables.insert(case, [ranges, counts[0], 0, counts[1]]);
+        }
+        // Memory begins as zeros, so what is remembered adds nothing to the segment.
+        let end = DATA_BASE as u32 + out.bytes.len() as u32;
+        for table in out.tables.values_mut() {
+            table[2] = end + out.remembered;
+            out.remembered += 16 * REMEMBERED;
         }
         out
     }
 
-    /// The region's first address: past the literals, 8-aligned.
+    /// The region's first address: past the literals and what is remembered, 8-aligned.
     fn heap_base(&self) -> i32 {
-        let end = DATA_BASE as u32 + self.bytes.len() as u32;
+        let end = DATA_BASE as u32 + self.bytes.len() as u32 + self.remembered;
         (end.div_ceil(8) * 8) as i32
     }
 }
@@ -7790,13 +7802,65 @@ fn string_helper(
             ops.extend([I::I32Const(1), I::End]);
             (vec![(2, ValType::I32)], ops)
         }
-        // params 0 p1, 1 l1, 2 p2, 3 l2; locals 4 here, 5 i, 6 last, 7 first
+        // params 0 p1, 1 l1, 2 p2, 3 l2; locals 4 here, 5 i, 6 last, 7 first, 8 near, 9 far, 10 there; then, as eight bytes
+        // each: 11 and 12 the two bytes looked for, eight times over, 13 which places have
+        // both, 14 which of the eight after.
         Helper::Contains => {
-            let byte = I::I32Load8U(MemArg {
-                offset: 0,
-                align: 0,
-                memory_index: 0,
-            });
+            const EACH: i64 = 0x0101_0101_0101_0101;
+            // Answers `1` if the whole part is at `at`.
+            let whole = |at: u32, from: i32| {
+                let mut v = vec![
+                    I::I32Const(from),
+                    I::LocalSet(5),
+                    I::Block(Empty),
+                    I::Loop(Empty),
+                    I::LocalGet(5),
+                    I::LocalGet(3),
+                    I::I32GeU,
+                    I::If(Empty),
+                    I::I32Const(1),
+                    I::Return,
+                    I::End,
+                ];
+                v.extend(bytes_differ(at, 2, 5));
+                v.push(I::BrIf(1));
+                v.extend(increment(5));
+                v.extend([I::Br(0), I::End, I::End]);
+                v
+            };
+            // Where a letter that begins `from` into the part ends: its last byte tells
+            // the most of it. Its first is shared by nearly every letter of a script.
+            let last_byte = |from: Vec<I<'static>>, into: u32| {
+                let mut v = from;
+                v.extend([
+                    I::LocalTee(into),
+                    I::LocalGet(2),
+                    I::LocalGet(into),
+                    I::I32Add,
+                    byte_at(0),
+                    I::LocalTee(5),
+                    I::I32Const(0xC0),
+                    I::I32GeU,
+                    I::I32Add,
+                ]);
+                for longer in [0xE0, 0xF0] {
+                    v.extend([I::LocalGet(5), I::I32Const(longer), I::I32GeU, I::I32Add]);
+                }
+                v.push(I::LocalSet(into));
+                v
+            };
+            let times_eight = |at: u32, into: u32| {
+                vec![
+                    I::LocalGet(2),
+                    I::LocalGet(at),
+                    I::I32Add,
+                    byte_at(0),
+                    I::I64ExtendI32U,
+                    I::I64Const(EACH),
+                    I::I64Mul,
+                    I::LocalSet(into),
+                ]
+            };
             let mut ops = vec![
                 I::LocalGet(3),
                 I::LocalGet(1),
@@ -7818,47 +7882,198 @@ fn string_helper(
                 I::I32Add,
                 I::LocalGet(3),
                 I::I32Sub,
-                I::LocalSet(6),
+                I::LocalTee(6),
+                I::LocalGet(0),
+                I::I32Sub,
+                I::I32Const(7),
+                I::I32LtU,
+                I::If(Empty),
+                // Fewer than eight places: each by itself, by its first byte.
                 I::LocalGet(2),
-                byte.clone(),
+                byte_at(0),
                 I::LocalSet(7),
-                I::Block(Empty),
                 I::Loop(Empty),
                 I::LocalGet(4),
-                I::LocalGet(6),
-                I::I32GtU,
-                I::BrIf(1),
-                // Most places in a text differ at the first byte, and cost no more
-                // than that: a search asks this of all that a table says (ADR-0457).
-                I::LocalGet(4),
-                byte,
+                byte_at(0),
                 I::LocalGet(7),
-                I::I32Ne,
+                I::I32Eq,
                 I::If(Empty),
             ];
-            ops.extend(increment(4));
+            ops.extend(whole(4, 1));
             ops.extend([
-                I::Br(1),
                 I::End,
+                I::LocalGet(4),
                 I::I32Const(1),
-                I::LocalSet(5),
-                I::Block(Empty),
-                I::Loop(Empty),
-                I::LocalGet(5),
-                I::LocalGet(3),
-                I::I32GeU,
-                I::If(Empty),
-                I::I32Const(1),
+                I::I32Add,
+                I::LocalTee(4),
+                I::LocalGet(6),
+                I::I32LeU,
+                I::BrIf(0),
+                I::End,
+                I::I32Const(0),
                 I::Return,
                 I::End,
             ]);
-            ops.extend(bytes_differ(4, 2, 5));
-            ops.push(I::BrIf(1));
-            ops.extend(increment(5));
-            ops.extend([I::Br(0), I::End, I::End]);
-            ops.extend(increment(4));
-            ops.extend([I::Br(0), I::End, I::End, I::I32Const(0), I::End]);
-            (vec![(4, ValType::I32)], ops)
+            // **Eight places at a time** (ADR-0457): those with the last byte of the
+            // part's first letter where it would be, and of its second. Most have not
+            // both, and each eight of those cost what two did.
+            ops.extend(last_byte(vec![I::I32Const(0)], 8));
+            ops.extend([
+                I::LocalGet(8),
+                I::LocalSet(9),
+                I::LocalGet(8),
+                I::I32Const(1),
+                I::I32Add,
+                I::LocalGet(3),
+                I::I32LtU,
+                I::If(Empty),
+            ]);
+            ops.extend(last_byte(
+                vec![I::LocalGet(8), I::I32Const(1), I::I32Add],
+                9,
+            ));
+            ops.push(I::End);
+            ops.extend(times_eight(8, 11));
+            ops.extend(times_eight(9, 12));
+            // From here a place is told by where its first letter's last byte would be.
+            // Of each of eight, `offset` past it, one that has both bytes is zero, and then
+            // has its highest bit set in what is kept. So may one above it have, or one
+            // that is 0x80 off: they are looked at whole as it is.
+            let both = |offset: u64, into: u32| {
+                let eight = I::I64Load(MemArg {
+                    offset,
+                    align: 0,
+                    memory_index: 0,
+                });
+                [
+                    I::LocalGet(4),
+                    eight.clone(),
+                    I::LocalGet(11),
+                    I::I64Xor,
+                    I::LocalGet(4),
+                    I::LocalGet(9),
+                    I::I32Add,
+                    eight,
+                    I::LocalGet(12),
+                    I::I64Xor,
+                    I::I64Or,
+                    I::LocalTee(into),
+                    I::I64Const(EACH),
+                    I::I64Sub,
+                    I::LocalGet(into),
+                    I::I64Xor,
+                    I::LocalTee(into),
+                ]
+            };
+            ops.extend([
+                I::LocalGet(9),
+                I::LocalGet(8),
+                I::I32Sub,
+                I::LocalSet(9),
+                I::LocalGet(4),
+                I::LocalGet(8),
+                I::I32Add,
+                I::LocalSet(4),
+                // The last eight places begin here.
+                I::LocalGet(6),
+                I::LocalGet(8),
+                I::I32Add,
+                I::I32Const(7),
+                I::I32Sub,
+                I::LocalSet(6),
+                I::Loop(Empty),
+                I::Block(Empty),
+                // Sixteen at a time, while a text has some fifty left and none has both.
+                I::LocalGet(4),
+                I::I32Const(40),
+                I::I32Add,
+                I::LocalGet(6),
+                I::I32LeU,
+                I::If(Empty),
+                I::Loop(Empty),
+            ]);
+            ops.extend(both(0, 13));
+            ops.extend(both(8, 14));
+            ops.extend([
+                I::I64Or,
+                I::I64Const(EACH << 7),
+                I::I64And,
+                I::I64Eqz,
+                I::I32Eqz,
+                I::BrIf(2),
+                I::LocalGet(4),
+                I::I32Const(16),
+                I::I32Add,
+                I::LocalTee(4),
+                I::I32Const(16),
+                I::I32Add,
+                I::LocalGet(6),
+                I::I32LeU,
+                I::BrIf(0),
+                I::End,
+                I::End,
+            ]);
+            ops.extend(both(0, 13));
+            ops.extend([
+                I::Drop,
+                I::End,
+                // The first eight of them, or eight where fewer are left. The others are
+                // looked at again.
+                I::LocalGet(13),
+                I::I64Const(EACH << 7),
+                I::I64And,
+                I::LocalTee(13),
+                I::I64Eqz,
+                I::I32Eqz,
+                I::If(Empty),
+                I::Loop(Empty),
+                I::LocalGet(4),
+                I::LocalGet(8),
+                I::I32Sub,
+                I::LocalGet(13),
+                I::I64Ctz,
+                I::I32WrapI64,
+                I::I32Const(3),
+                I::I32ShrU,
+                I::I32Add,
+                I::LocalSet(10),
+            ]);
+            ops.extend(whole(10, 0));
+            ops.extend([
+                I::LocalGet(13),
+                I::LocalGet(13),
+                I::I64Const(1),
+                I::I64Sub,
+                I::I64And,
+                I::LocalTee(13),
+                I::I64Eqz,
+                I::I32Eqz,
+                I::BrIf(0),
+                I::End,
+                I::End,
+                I::LocalGet(4),
+                I::I32Const(8),
+                I::I32Add,
+                I::LocalTee(4),
+                I::LocalGet(6),
+                I::I32LeU,
+                I::BrIf(0),
+                // Fewer than eight are left, or none: the last eight, some of them again.
+                I::LocalGet(4),
+                I::LocalGet(6),
+                I::I32Sub,
+                I::I32Const(8),
+                I::I32LtU,
+                I::If(Empty),
+                I::LocalGet(6),
+                I::LocalSet(4),
+                I::Br(1),
+                I::End,
+                I::End,
+                I::I32Const(0),
+                I::End,
+            ]);
+            (vec![(7, ValType::I32), (4, ValType::I64)], ops)
         }
         // params 0 lp, 1 ll, 2 sp, 3 sl; locals 4 i, 5 out, 6 cur, 7 ep, 8 el, 9 total; 10 wide (i64)
         Helper::Join => {
@@ -8143,20 +8358,25 @@ fn string_helper(
                 ops,
             )
         }
-        // params 0 p, 1 l, 2 ranges, 3 ranges', 4 multi, 5 multi'; locals
-        // 6 i, 7 out, 8 at (the output's end), 9 b0, 10 cp, 11 n, 12 from,
-        // 13 lo, 14 hi, 15 mid, 16 entry, 17 c. Each entry is 16 bytes, its
-        // first word the code point it is found by. Then, as eight bytes each:
-        // 18 the text's next, 19 and 20 what a byte past the first range's ends
-        // reaches 0x80 by.
+        // params 0 p (the text's next), 1 l, 2 ranges, 3 how many, 4 what is
+        // remembered, 5 how many code points that map to more than one, after the ranges;
+        // locals 6 the text's end, 7 out, 8 at (the output's end), 9 b0, 10 cp, 11 n,
+        // 12 the last place with eight bytes after it, 13 lo, 14 hi, 15 mid, 16 entry,
+        // 17 c or a gap's first, 18 a gap's end or an offset. Each entry is 16 bytes, its
+        // first word the code point it is found by. What was found last: 19 a gap, of code
+        // points that map to themselves, and 20 how many; 21 where it is or would be
+        // remembered, 22 those that map to more, 23 what it maps to, 24 where
+        // that is written. Then, as eight bytes each: 25 the text's next, 26
+        // and 27 what a byte past the first range's ends reaches 0x80 by, 28 four letters,
+        // 29 and 30 what one past the gap's ends reaches 0x8000 by. Last, 31 the first of
+        // the first bytes whose letters are all in the gap, and 32 how many.
         Helper::CaseMap => {
-            let word = |offset: u64| {
-                I::I32Load(MemArg {
-                    offset,
-                    align: 2,
-                    memory_index: 0,
-                })
+            let at = |offset: u64| MemArg {
+                offset,
+                align: 2,
+                memory_index: 0,
             };
+            let word = |offset: u64| I::I32Load(at(offset));
             // lo = how many of the `count` entries at `base` come before
             // cp: their first word below it, or, `inclusive`, not above it.
             let search = |base: u32, count: u32, inclusive: bool| {
@@ -8202,14 +8422,16 @@ fn string_helper(
             let mut ops = alloc(
                 1,
                 vec![I::LocalGet(1), I::I32Const(case::GROWTH as i32), I::I32Mul],
-                7,
+                8,
             );
+            ops.pop();
+            ops.extend([I::LocalTee(7), I::LocalSet(8)]);
             // **Eight ASCII bytes at a time** (ADR-0457): only the table's first
             // range maps any, letters whose other case is one bit away
             // (`tests/case_mapping.rs`). A letter searched for in the tables was
             // most of what a search of texts cost.
             const EACH: i64 = 0x0101_0101_0101_0101;
-            for (past, offset, into) in [(0x80, 0, 19), (0x7f, 4, 20)] {
+            for (past, offset, into) in [(0x80, 0, 26), (0x7f, 4, 27)] {
                 ops.extend([
                     I::I32Const(past),
                     I::LocalGet(2),
@@ -8226,40 +8448,40 @@ fn string_helper(
                 align: 0,
                 memory_index: 0,
             };
+            // `local += by`.
+            let on = |local: u32, by: I<'static>| {
+                [I::LocalGet(local), by, I::I32Add, I::LocalSet(local)]
+            };
             ops.extend([
-                I::LocalGet(7),
-                I::LocalSet(8),
-                I::I32Const(0),
-                I::LocalSet(6),
+                I::LocalGet(0),
+                I::LocalGet(1),
+                I::I32Add,
+                I::LocalTee(6),
+                I::I32Const(8),
+                I::I32Sub,
+                I::LocalSet(12),
                 I::Block(Empty),
                 I::Loop(Empty),
-                I::LocalGet(6),
-                I::LocalGet(1),
-                I::I32GeU,
-                I::BrIf(1),
-                I::LocalGet(1),
-                I::LocalGet(6),
-                I::I32Sub,
-                I::I32Const(8),
-                I::I32GeU,
+                // Signed: the end of an empty text may be less than eight.
+                I::LocalGet(0),
+                I::LocalGet(12),
+                I::I32LeS,
                 I::If(Empty),
                 I::LocalGet(0),
-                I::LocalGet(6),
-                I::I32Add,
                 I::I64Load(eight),
-                I::LocalTee(18),
+                I::LocalTee(25),
                 I::I64Const(EACH << 7),
                 I::I64And,
                 I::I64Eqz,
                 I::If(Empty),
                 I::LocalGet(8),
-                I::LocalGet(18),
+                I::LocalGet(25),
                 // The high bit of each byte that is in the range.
-                I::LocalGet(18),
-                I::LocalGet(19),
+                I::LocalGet(25),
+                I::LocalGet(26),
                 I::I64Add,
-                I::LocalGet(18),
-                I::LocalGet(20),
+                I::LocalGet(25),
+                I::LocalGet(27),
                 I::I64Add,
                 I::I64Xor,
                 I::I64Const(EACH << 7),
@@ -8268,74 +8490,253 @@ fn string_helper(
                 I::I64ShrU,
                 I::I64Xor,
                 I::I64Store(eight),
-                I::LocalGet(8),
-                I::I32Const(8),
-                I::I32Add,
-                I::LocalSet(8),
-                I::LocalGet(6),
-                I::I32Const(8),
-                I::I32Add,
-                I::LocalSet(6),
+            ]);
+            ops.extend(on(8, I::I32Const(8)));
+            ops.extend(on(0, I::I32Const(8)));
+            // **Four letters of two bytes at a time**, where all are in the gap found last:
+            // most of a word in Cyrillic or in Greek. Each is a lane of sixteen bits, and
+            // its lane reaches 0x8000 past the gap's beginning and not past its end.
+            const PAIR: i64 = 0x0001_0001_0001_0001;
+            ops.extend([
                 I::Br(2),
                 I::End,
+                I::LocalGet(25),
+                I::I64Const(PAIR.wrapping_mul(0xC0E0)),
+                I::I64And,
+                I::I64Const(PAIR.wrapping_mul(0x80C0)),
+                I::I64Eq,
+                I::If(Empty),
+                I::LocalGet(25),
+                I::I64Const(PAIR * 0x1F),
+                I::I64And,
+                I::I64Const(6),
+                I::I64Shl,
+                I::LocalGet(25),
+                I::I64Const(8),
+                I::I64ShrU,
+                I::I64Const(PAIR * 0x3F),
+                I::I64And,
+                I::I64Or,
+                I::LocalTee(28),
+                I::LocalGet(29),
+                I::I64Add,
+                I::LocalGet(28),
+                I::LocalGet(30),
+                I::I64Add,
+                I::I64Xor,
+                I::I64Const(PAIR.wrapping_mul(0x8000)),
+                I::I64And,
+                I::I64Const(PAIR.wrapping_mul(0x8000)),
+                I::I64Eq,
+                I::If(Empty),
+                I::LocalGet(8),
+                I::LocalGet(25),
+                I::I64Store(eight),
+            ]);
+            ops.extend(on(8, I::I32Const(8)));
+            ops.extend(on(0, I::I32Const(8)));
+            ops.extend([
+                I::Br(3),
                 I::End,
+                I::End,
+                I::End,
+                // A letter at a time, until one is ASCII.
+                I::Loop(Empty),
                 I::LocalGet(0),
                 I::LocalGet(6),
-                I::I32Add,
-                I::LocalTee(12),
-                I::I32Load8U(MemArg {
-                    offset: 0,
-                    align: 0,
-                    memory_index: 0,
-                }),
-                I::LocalTee(10),
+                I::I32GeU,
+                I::BrIf(2),
+                I::LocalGet(0),
+                byte_at(0),
+                I::LocalTee(9),
                 I::I32Const(0x80),
                 I::I32LtU,
                 // One by itself is mapped by that range too.
                 I::If(Empty),
                 I::LocalGet(8),
-                I::LocalGet(10),
-                I::LocalGet(2),
-                word(8),
-                I::I32Const(0),
-                I::LocalGet(10),
+                I::LocalGet(9),
+                I::LocalGet(9),
                 I::LocalGet(2),
                 word(0),
                 I::I32Sub,
-                I::LocalGet(2),
-                word(4),
-                I::LocalGet(2),
-                word(0),
-                I::I32Sub,
-                I::I32LeU,
-                I::Select,
-                I::I32Add,
-                I::I32Store8(MemArg {
-                    offset: 0,
-                    align: 0,
-                    memory_index: 0,
-                }),
+                I::I32Const(26),
+                I::I32LtU,
+                I::I32Const(5),
+                I::I32Shl,
+                I::I32Xor,
+                byte_to(0),
             ]);
             ops.extend(increment(8));
-            ops.extend(increment(6));
-            ops.extend([I::Br(1), I::End]);
-            ops.extend(decode_utf8(12, 9, 10, 11));
-            ops.extend([I::LocalGet(6), I::LocalGet(11), I::I32Add, I::LocalSet(6)]);
-            // A code point that maps to more than one: up to three, the
-            // first zero ending them. Then the next code point.
-            ops.extend(search(4, 5, false));
+            ops.extend(increment(0));
+            ops.extend([I::Br(2), I::End]);
+            // Its code point: each byte in its place, less what the bytes' marks come to.
+            let placed = |offset: u64, shift: i32| {
+                [
+                    I::LocalGet(0),
+                    byte_at(offset),
+                    I::I32Const(shift),
+                    I::I32Shl,
+                    I::I32Add,
+                ]
+            };
+            let ends = |n: i32, lead: i32| {
+                let marks = (1..n).fold(lead << (6 * (n - 1)), |m, i| m + (0x80 << (6 * (i - 1))));
+                [
+                    I::LocalGet(0),
+                    byte_at(n as u64 - 1),
+                    I::I32Add,
+                    I::I32Const(marks),
+                    I::I32Sub,
+                    I::LocalSet(10),
+                    I::I32Const(n),
+                    I::LocalSet(11),
+                ]
+            };
+            let four = MemArg {
+                offset: 0,
+                align: 0,
+                memory_index: 0,
+            };
             ops.extend([
-                I::LocalGet(13),
-                I::LocalGet(5),
+                I::LocalGet(9),
+                I::I32Const(0xE0),
                 I::I32LtU,
                 I::If(Empty),
+                I::LocalGet(9),
+                I::I32Const(6),
+                I::I32Shl,
+            ]);
+            ops.extend(ends(2, 0xC0));
+            ops.extend([
+                I::Else,
+                I::LocalGet(9),
+                I::I32Const(0xF0),
+                I::I32LtU,
+                I::If(Empty),
+                // One whose first byte is of letters all in the gap, as each of Han and of
+                // kana is, need not be read to be copied: nor each like it after it. The
+                // byte past a text may be asked for here, where the output is.
+                I::LocalGet(9),
+                I::LocalGet(31),
+                I::I32Sub,
+                I::LocalGet(32),
+                I::I32LtU,
+                I::If(Empty),
+                I::Loop(Empty),
+                I::LocalGet(8),
+                I::LocalGet(0),
+                I::I32Load(four),
+                I::I32Store(four),
+            ]);
+            ops.extend(on(8, I::I32Const(3)));
+            ops.extend([
+                I::LocalGet(0),
+                I::I32Const(3),
+                I::I32Add,
+                I::LocalTee(0),
+                I::LocalGet(6),
+                I::I32LtU,
+                I::LocalGet(0),
+                byte_at(0),
+                I::LocalGet(31),
+                I::I32Sub,
+                I::LocalGet(32),
+                I::I32LtU,
+                I::I32And,
+                I::BrIf(0),
+                I::End,
+                I::Br(3),
+                I::End,
+                I::LocalGet(9),
+                I::I32Const(12),
+                I::I32Shl,
+            ]);
+            ops.extend(placed(1, 6));
+            ops.extend(ends(3, 0xE0));
+            ops.extend([I::Else, I::LocalGet(9), I::I32Const(18), I::I32Shl]);
+            ops.extend(placed(1, 12));
+            ops.extend(placed(2, 6));
+            ops.extend(ends(4, 0xF0));
+            ops.extend([I::End, I::End]);
+            // **What was found last is asked first** (ADR-0457): the letters of a text
+            // stand near each other in the tables. One in the gap is copied. Four bytes
+            // are, however many are its own: the output is past the text in memory, and
+            // has room for three times it.
+            ops.extend([
+                I::LocalGet(10),
+                I::LocalGet(19),
+                I::I32Sub,
+                I::LocalGet(20),
+                I::I32LtU,
+                I::If(Empty),
+                I::LocalGet(8),
+                I::LocalGet(0),
+                I::I32Load(four),
+                I::I32Store(four),
+            ]);
+            ops.extend(on(0, I::LocalGet(11)));
+            ops.extend(on(8, I::LocalGet(11)));
+            ops.extend([
+                I::Br(1),
+                I::End,
+                // One that is remembered is written as it was.
+                I::LocalGet(10),
+                I::LocalGet(10),
+                I::I32Const(7),
+                I::I32ShrU,
+                I::I32Xor,
+                I::I32Const(REMEMBERED as i32 - 1),
+                I::I32And,
+                I::I32Const(4),
+                I::I32Shl,
                 I::LocalGet(4),
+                I::I32Add,
+                I::LocalTee(21),
+                word(0),
+                I::LocalGet(10),
+                I::I32Eq,
+                I::If(Empty),
+                I::LocalGet(8),
+                I::LocalGet(21),
+                word(4),
+                I::I32Store(four),
+                I::LocalGet(8),
+                I::LocalGet(21),
+                word(8),
+                I::I32Add,
+                I::LocalSet(8),
+            ]);
+            ops.extend(on(0, I::LocalGet(11)));
+            ops.extend([
+                I::Br(1),
+                I::End,
+                // Else the tables are searched. First for a code point that maps to more
+                // than one: up to three, the first zero ending them.
+                I::LocalGet(2),
+                I::LocalGet(3),
+                I::I32Const(4),
+                I::I32Shl,
+                I::I32Add,
+                I::LocalSet(22),
+            ]);
+            ops.extend(search(22, 5, false));
+            ops.extend([
+                I::LocalGet(22),
                 I::LocalGet(13),
                 I::I32Const(4),
                 I::I32Shl,
                 I::I32Add,
-                I::LocalTee(16),
+                I::LocalSet(16),
+                // The gap it may be in ends at the next such, or past them all.
+                I::I32Const(0x11_0000),
+                I::LocalSet(18),
+                I::LocalGet(13),
+                I::LocalGet(5),
+                I::I32LtU,
+                I::If(Empty),
+                I::LocalGet(16),
                 word(0),
+                I::LocalTee(18),
                 I::LocalGet(10),
                 I::I32Eq,
                 I::If(Empty),
@@ -8351,49 +8752,175 @@ fn string_helper(
                 ]);
                 ops.extend(encode_utf8(8, 17));
             }
-            ops.extend([I::End, I::Br(2), I::End, I::End]);
-            // Otherwise the last range starting at or before it, if it
-            // covers it on its stride; else it is itself.
-            ops.extend(search(2, 3, true));
+            ops.push(I::End);
+            ops.extend(on(0, I::LocalGet(11)));
+            let before = |offset: i32| {
+                [
+                    I::LocalGet(16),
+                    I::I32Const(16),
+                    I::I32Sub,
+                    word(offset as u64),
+                    I::I32Const(1),
+                    I::I32Add,
+                ]
+            };
             ops.extend([
-                I::LocalGet(10),
+                I::Br(2),
+                I::End,
+                I::End,
+                // And it begins after the one before, or after ASCII.
+                I::I32Const(0x80),
                 I::LocalSet(17),
                 I::LocalGet(13),
                 I::If(Empty),
+            ]);
+            ops.extend(before(0));
+            ops.extend([I::LocalSet(17), I::End]);
+            // Then the last range starting at or before it, if it covers it and it is
+            // on the range's stride.
+            ops.extend(search(2, 3, true));
+            ops.extend([
+                I::LocalGet(10),
+                I::LocalSet(23),
                 I::LocalGet(2),
                 I::LocalGet(13),
-                I::I32Const(1),
-                I::I32Sub,
                 I::I32Const(4),
                 I::I32Shl,
                 I::I32Add,
                 I::LocalSet(16),
-                I::LocalGet(10),
+                I::Block(Empty),
+                I::LocalGet(13),
+                I::If(Empty),
                 I::LocalGet(16),
+                I::I32Const(16),
+                I::I32Sub,
+                I::LocalTee(14),
                 word(4),
-                I::I32LeU,
+                I::LocalGet(10),
+                I::I32GeU,
                 I::If(Empty),
                 I::LocalGet(10),
-                I::LocalGet(16),
+                I::LocalGet(14),
                 word(0),
                 I::I32Sub,
-                I::LocalGet(16),
+                I::LocalGet(14),
                 word(12),
                 I::I32RemU,
                 I::I32Eqz,
                 I::If(Empty),
                 I::LocalGet(10),
-                I::LocalGet(16),
+                I::LocalGet(14),
                 word(8),
                 I::I32Add,
+                I::LocalSet(23),
+                I::End,
+                I::Br(2),
+                I::End,
+                // Else it is in a gap, between this range and the next.
+            ]);
+            ops.extend(before(4));
+            ops.extend([
+                I::LocalTee(14),
+                I::LocalGet(17),
+                I::LocalGet(14),
+                I::LocalGet(17),
+                I::I32GtU,
+                I::Select,
                 I::LocalSet(17),
                 I::End,
+                I::LocalGet(13),
+                I::LocalGet(3),
+                I::I32LtU,
+                I::If(Empty),
+                I::LocalGet(16),
+                word(0),
+                I::LocalTee(14),
+                I::LocalGet(18),
+                I::LocalGet(14),
+                I::LocalGet(18),
+                I::I32LtU,
+                I::Select,
+                I::LocalSet(18),
                 I::End,
-                I::End,
+                // One of a few letters is remembered, and leaves the one found last.
+                I::LocalGet(18),
+                I::LocalGet(17),
+                I::I32Sub,
+                I::LocalTee(14),
+                I::I32Const(16),
+                I::I32LtU,
+                I::BrIf(0),
+                I::LocalGet(14),
+                I::LocalSet(20),
+                I::LocalGet(17),
+                I::LocalSet(19),
             ]);
-            ops.extend(encode_utf8(8, 17));
+            // The gap's ends as the lanes ask of them: no letter of two bytes is at 0x800.
+            for (end, into) in [(17, 29), (18, 30)] {
+                ops.extend([
+                    I::I32Const(0x8000),
+                    I::LocalGet(end),
+                    I::I32Const(0x800),
+                    I::LocalGet(end),
+                    I::I32Const(0x800),
+                    I::I32LtU,
+                    I::Select,
+                    I::I32Sub,
+                    I::I64ExtendI32U,
+                    I::I64Const(PAIR),
+                    I::I64Mul,
+                    I::LocalSet(into),
+                ]);
+            }
+            // And the first bytes of three whose letters, 4,096 each, are all in it.
             ops.extend([
+                I::LocalGet(17),
+                I::I32Const(0xFFF),
+                I::I32Add,
+                I::I32Const(12),
+                I::I32ShrU,
+                I::LocalSet(14),
+                I::LocalGet(14),
+                I::I32Const(0xE0),
+                I::I32Add,
+                I::LocalSet(31),
+                I::LocalGet(18),
+                I::I32Const(12),
+                I::I32ShrU,
+                I::LocalGet(14),
+                I::I32Sub,
+                I::LocalTee(14),
+                I::I32Const(0),
+                I::LocalGet(14),
+                I::I32Const(0),
+                I::I32GtS,
+                I::Select,
+                I::LocalSet(32),
+                // The letter is copied from it: were it remembered, a text of such letters
+                // would find no gap.
+                I::Br(1),
+                I::End,
+                I::LocalGet(8),
+                I::LocalSet(24),
+            ]);
+            // It is written, and remembered.
+            ops.extend(encode_utf8(8, 23));
+            ops.extend(on(0, I::LocalGet(11)));
+            ops.extend([
+                I::LocalGet(21),
+                I::LocalGet(24),
+                I::I32Load(four),
+                I::I32Store(at(4)),
+                I::LocalGet(21),
+                I::LocalGet(8),
+                I::LocalGet(24),
+                I::I32Sub,
+                I::I32Store(at(8)),
+                I::LocalGet(21),
+                I::LocalGet(10),
+                I::I32Store(at(0)),
                 I::Br(0),
+                I::End,
                 I::End,
                 I::End,
                 I::LocalGet(7),
@@ -8402,7 +8929,10 @@ fn string_helper(
                 I::I32Sub,
                 I::End,
             ]);
-            (vec![(12, ValType::I32), (3, ValType::I64)], ops)
+            (
+                vec![(19, ValType::I32), (6, ValType::I64), (2, ValType::I32)],
+                ops,
+            )
         }
         Helper::StrEq
         | Helper::StrCmp

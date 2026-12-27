@@ -152,3 +152,67 @@ fn ascii_text_is_mapped_at_every_place() {
         assert_eq!(up, Val::String(text.to_uppercase()), "{text:?}");
     }
 }
+
+/// Each of `texts` in lower case and in upper is what Rust's own makes of it.
+fn mapped_as_rust_maps(texts: impl Iterator<Item = String>) {
+    let (lo, up) = (compiled("c.Lower"), compiled("c.Upper"));
+    for s in texts {
+        for (r, want, way) in [(&lo, lower(&s), "lower"), (&up, upper(&s), "upper")] {
+            let Val::String(got) = call(r, &[text(&s)]) else {
+                panic!("{way} answers a text")
+            };
+            let mut each = got.chars().zip(want.chars());
+            let differs = each.position(|(a, b)| a != b);
+            assert!(got == want, "{way}: the letter {differs:?} of {s:.40?}...");
+        }
+    }
+}
+
+fn next(state: &mut u64) -> u64 {
+    *state ^= *state << 13;
+    *state ^= *state >> 7;
+    *state ^= *state << 17;
+    *state
+}
+
+/// **Every letter there is, in its order and in none** (ADR-0457): what was found last is
+/// asked first, so what a letter is mapped to must not hang on the one before it.
+#[test]
+fn every_letter_is_mapped_whatever_is_before_it() {
+    let mut every: Vec<char> = (0..=char::MAX as u32).filter_map(char::from_u32).collect();
+    let texts = |every: &[char]| -> Vec<String> {
+        every.chunks(4096).map(|c| c.iter().collect()).collect()
+    };
+    mapped_as_rust_maps(texts(&every).into_iter());
+    let mut state = 0x0457_2026_u64;
+    for at in (1..every.len()).rev() {
+        every.swap(at, (next(&mut state) % (at as u64 + 1)) as usize);
+    }
+    mapped_as_rust_maps(texts(&every).into_iter());
+}
+
+/// **At the edges of what the tables say**: each letter that either way changes, and the
+/// two on each side of it, near one another as a text's are.
+#[test]
+fn letters_at_the_edges_of_a_range_are_mapped() {
+    let changes = |c: char| !c.to_lowercase().eq([c]) || !c.to_uppercase().eq([c]);
+    let mut edges = std::collections::BTreeSet::new();
+    for c in (0..=char::MAX as u32).filter_map(char::from_u32) {
+        if changes(c) {
+            edges.extend((c as u32 - 2..=c as u32 + 2).filter_map(char::from_u32));
+        }
+    }
+    let edges: Vec<char> = edges.into_iter().collect();
+    let mut state = 0x0056_u64;
+    let near = (0..1500).map(|_| {
+        // Letters of three places in the tables, and few of each.
+        let from = [(); 3].map(|()| next(&mut state) as usize % (edges.len() - 6));
+        (0..48)
+            .map(|_| {
+                let of = next(&mut state) as usize;
+                edges[from[of % 3] + (of / 3) % 6]
+            })
+            .collect()
+    });
+    mapped_as_rust_maps(near);
+}

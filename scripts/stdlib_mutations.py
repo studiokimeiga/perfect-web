@@ -96,8 +96,8 @@ MUTANTS = [
     (
         "contains looks only at the start",
         WASM,
-        "                I::LocalGet(1),\n                I::I32Add,\n                I::LocalGet(3),\n                I::I32Sub,\n                I::LocalSet(6),",
-        "                I::LocalSet(6),",
+        "                I::LocalGet(1),\n                I::I32Add,\n                I::LocalGet(3),\n                I::I32Sub,\n                I::LocalTee(6),",
+        "                I::LocalTee(6),",
     ),
     (
         "join writes no separators",
