@@ -461,3 +461,52 @@ fn a_long_hold_left_alone_looks_once_a_second() {
         "{passes:?} passes: {trail}"
     );
 }
+
+/// **A stream's last write is followed by an empty line**, once: WebKit on
+/// Linux may keep a chunk from its page until the next comes. A burst has one,
+/// after it.
+#[test]
+fn a_streams_last_write_is_followed_by_an_empty_line() {
+    let mut s = rendering_server();
+    s.followed_after = Duration::from_secs(1);
+    s.long_hold = Duration::from_secs(4);
+    let (document, mut page, mut held) = subscribed(&s, "followed");
+    let doc: Doc = ("followed".to_string(), document);
+    let query = format!("mode=stream&doc={document}&since={document}&hold=long");
+    let mut said = String::new();
+    std::thread::scope(|scope| {
+        let s = &s;
+        scope.spawn(move || {
+            stream_frames(s, &mut held, "followed", false, &query);
+            drop(held);
+        });
+        for nth in 1..=2 {
+            {
+                let mut queue = s.pending.lock().expect("pending");
+                let waiting = queue.get_mut(&doc).expect("subscribed");
+                waiting.push(StreamFrame::Recovery {
+                    protocol: CURRENT,
+                    recovery: pw_protocol::Recovery::Reload,
+                });
+            }
+            s.pending.wake();
+            until("the change written", || {
+                trail_says(s, &doc, &format!("wrote through {},", document + nth))
+            });
+        }
+        std::io::Read::read_to_string(&mut page, &mut said).expect("all it was sent");
+    });
+    let body = said.split_once("\r\n\r\n").map_or("", |(_, body)| body);
+    let empty: Vec<bool> = body.lines().map(str::is_empty).collect();
+    assert_eq!(empty, [false, false, true], "{body:?}");
+}
+
+/// **A host follows a write a tenth of a second after**: soon for a reader,
+/// and not between the changes of one press.
+#[test]
+fn a_host_follows_a_streams_last_write_a_tenth_of_a_second_after() {
+    assert_eq!(
+        rendering_server().followed_after,
+        Duration::from_millis(100)
+    );
+}

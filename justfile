@@ -186,7 +186,9 @@ evidence-gates:
     @node --test benchmarks/baselines/sveltekit/vendor/deepmerge/test.cjs benchmarks/baselines/sveltekit/vendor/deepmerge/consumer-test.cjs
     @node --test spikes/own-renderer/optimize-assets.test.mjs
     # pleris.dev's build checks its own pages: every code, link and count
-    # (train-14's review found no gate ran it).
+    # (train-14's review found no gate ran it). It runs the compiler a
+    # browser runs (ADR-0452).
+    @cargo build --quiet --locked -p pw-playground --target wasm32-unknown-unknown --profile browser
     @node --test site/build.test.mjs
     @node --test benchmarks/harness/test/agent-telemetry.test.mjs
 

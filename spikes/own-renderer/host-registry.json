@@ -47,6 +47,10 @@
     "owned": {
       "dist": "dist-owned",
       "prerequisite": "owned.sh"
+    },
+    "notes": {
+      "dist": "dist-notes",
+      "prerequisite": "notes.sh"
     }
   },
   "roles": {
@@ -327,6 +331,15 @@
       },
       "build": "owned",
       "identity": true
+    },
+    "notes": {
+      "offsets": {
+        "chromium": 203,
+        "firefox": 204,
+        "webkit": 205
+      },
+      "build": "notes",
+      "identity": true
     }
   },
   "mutable": {
@@ -360,7 +373,8 @@
     "SCHEDULED_ORDERS_PORTS": "scheduled-orders",
     "REVIEWS_PORTS": "reviews",
     "GUESTBOOK_PORTS": "guestbook",
-    "OWNED_PORTS": "owned"
+    "OWNED_PORTS": "owned",
+    "NOTES_PORTS": "notes"
   },
   "specs": {
     "wit-unique.spec.mjs": {
@@ -459,6 +473,11 @@
     "guestbook.spec.mjs": {
       "roles": [
         "guestbook"
+      ]
+    },
+    "notes.spec.mjs": {
+      "roles": [
+        "notes"
       ]
     },
     "idempotent-command.spec.mjs": {

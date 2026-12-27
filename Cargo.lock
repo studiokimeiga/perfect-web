@@ -1245,7 +1245,6 @@ dependencies = [
 name = "pw-cli"
 version = "0.0.0"
 dependencies = [
- "annotate-snippets",
  "pw-core",
  "pw-syntax",
  "pw-table-memory",
@@ -1259,6 +1258,7 @@ version = "0.0.0"
 dependencies = [
  "pw-core",
  "pw-host",
+ "pw-playground",
  "pw-syntax",
  "serde_json",
  "tempfile",
@@ -1365,6 +1365,20 @@ version = "0.0.0"
 dependencies = [
  "ring",
  "rustls",
+]
+
+[[package]]
+name = "pw-playground"
+version = "0.0.0"
+dependencies = [
+ "pw-core",
+ "pw-render",
+ "pw-syntax",
+ "serde",
+ "serde_json",
+ "wasm-encoder 0.257.1",
+ "wasmparser 0.257.1",
+ "wit-parser 0.257.1",
 ]
 
 [[package]]
