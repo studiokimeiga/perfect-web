@@ -4,7 +4,7 @@
 
 use super::sign_in::{get, location, set_cookie};
 use super::*;
-use crate::identity::{Provider, parse_form};
+use crate::identity::{Provider, ReaderIdentity, parse_form};
 use crate::oidc::fake::{Fake, REDIRECT, SECRET};
 
 /// The feed, its readers signed in through `fake`.
@@ -211,18 +211,50 @@ fn a_code_is_exchanged_in_the_place_it_came_to() {
     let back = fake.authenticates(&to, "ada");
     let mut places = every_place(&*provider);
     places.pop();
-    fake.does().hangs = Some(std::time::Duration::from_secs(1));
+    fake.does().hangs = Some(std::time::Duration::from_secs(2));
     std::thread::scope(|scope| {
         let answer = scope.spawn(|| sent_back(&s, &back, &state));
-        let is_full = (0..500).any(|_| {
+        // No place is tried for before it has its own.
+        while fake.asked("/token") == 0 && !answer.is_finished() {
             std::thread::sleep(std::time::Duration::from_millis(1));
-            provider.place().is_err()
-        });
+        }
+        let is_full = provider.place().is_err();
         let answer = answer.join().expect("an answer");
         assert!(is_full, "it waits in the last place");
         assert!(answer.starts_with("HTTP/1.1 400"), "{answer}");
     });
     assert!(provider.place().is_ok(), "which it gives up");
+}
+
+/// **A place is held no longer than the provider is waited for**: what the
+/// host then keeps, others need not wait for.
+#[test]
+fn a_place_is_given_up_once_the_code_is_exchanged() {
+    let fake = Fake::start();
+    let provider = fake.provider();
+    let s = served_feed();
+    s.identity.use_provider(provider.clone(), REDIRECT);
+    let (to, state) = started(&s, "/sign-in");
+    let back = fake.authenticates(&to, "ada");
+    let mut places = every_place(&*provider);
+    places.pop();
+    let is_free = std::cell::Cell::new(false);
+    let mut answer = Vec::new();
+    s.identity.answer(
+        "GET",
+        "/sign-in/callback",
+        &format!("GET / HTTP/1.1\r\nCookie: pw-sign-in={state}\r\n"),
+        "s-came-with",
+        false,
+        b"",
+        &mut answer,
+        &back,
+        Some(&ReaderIdentity::Guest),
+        &|_| is_free.set(provider.place().is_ok()),
+    );
+    let answer = String::from_utf8(answer).expect("text");
+    assert!(answer.starts_with("HTTP/1.1 303"), "{answer}");
+    assert!(is_free.get(), "as the guest's work is brought over");
 }
 
 /// **What an address says went wrong is the provider's, or is not said**

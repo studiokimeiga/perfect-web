@@ -1639,8 +1639,6 @@ pub struct Claims {
     pub name: Option<String>,
 }
 
-/// **An OpenID provider, as a deployment supplies it** (ADR-0258): the
-/// authorization code flow with PKCE (OpenID Connect Core §3.1, RFC 7636).
 /// **A place among the few who may wait for a provider**, until it is dropped;
 /// or anyone's, of a provider that no one waits for.
 pub struct Place<'a>(Option<&'a AtomicUsize>);
@@ -1663,6 +1661,8 @@ impl Drop for Place<'_> {
     }
 }
 
+/// **An OpenID provider, as a deployment supplies it** (ADR-0258): the
+/// authorization code flow with PKCE (OpenID Connect Core §3.1, RFC 7636).
 pub trait Provider: Send + Sync {
     /// The issuer identifier, which an ID token's `iss` must equal exactly.
     fn issuer(&self) -> String;
@@ -2321,7 +2321,7 @@ impl Identity {
         // this sign-in, or this one's before it was started again. And one
         // who may not wait for the exchange is told now: the sign-in is taken
         // once, and is there as the page is loaded again.
-        let Ok(_place) = accounts.provider.place() else {
+        let Ok(place) = accounts.provider.place() else {
             return Some(not_confirmed());
         };
         if !is_from(&*accounts.provider, fields.get("iss")) {
@@ -2376,6 +2376,8 @@ impl Identity {
                     return Some(refused("the provider did not confirm it"));
                 }
             };
+        // The provider is waited for no more: what is left is this host's.
+        drop(place);
         if let Err(why) = check_claims(&claims, &*accounts.provider, &pending.nonce) {
             crate::production::say(&format!("a sign-in's token was refused: {why}"));
             return Some(refused(why));
