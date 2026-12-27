@@ -194,6 +194,24 @@ for port in 80 8080 5432; do
   ok "port $port: no one listens there"
 done
 
+step "how much one may ask"
+# Of one address, as Cloudflare says it: each of $2 requests for $3, and how many
+# were refused.
+refused_of() {
+  local from="$1" times="$2" path="$3"
+  ask "$path?[1-$times]" -H "CF-Connecting-IP: $from" -o /dev/null -w '%{http_code}\n' | grep -c '^429$' || true
+}
+[ "$(refused_of 198.51.100.7 400 /sign-in)" -ge 50 ] || fail "one address signs in as often as it likes"
+ok "one address, signing in 400 times at once: refused"
+is "refused of another's twenty" 0 "$(refused_of 198.51.100.8 20 /sign-in)"
+is "refused of its own twenty pages" 0 "$(refused_of 198.51.100.7 20 /)"
+[ "$(refused_of 2001:db8:1:2::1 400 /sign-in)" -ge 50 ] || fail "one IPv6 address signs in as often as it likes"
+[ "$(refused_of 2001:db8:1:2:a:b:c:d 20 /sign-in)" -ge 1 ] || fail "another address of its network is another reader"
+ok "one IPv6 network, by two of its addresses: refused"
+is "refused of another network's twenty" 0 "$(refused_of 2001:db8:1:3::1 20 /sign-in)"
+is "refused of a hundred readers of one address, a page and two to sign in each" 0 \
+  "$(($(refused_of 198.51.100.9 100 /) + $(refused_of 198.51.100.9 200 /sign-in)))"
+
 step "a page's stream, as it is said"
 # It is told of a note while it is open, not once it has ended.
 DOC="$(ask / -b jar -c jar | sed -n 's/.*{"cursor":\([0-9]*\).*/\1/p')"

@@ -7,6 +7,7 @@ given step, a terminal that goes away, a copy that fails three nights.
 """
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import subprocess
@@ -358,6 +359,72 @@ class Backup(Machine):
         self.assertEqual(child.returncode, 0, said)
         self.assertNotIn("nothing has changed", said)
         self.assertIn("put back; what was there is the database pleris_until_", said)
+
+
+class Proxy(unittest.TestCase):
+    """`deploy/machine/nginx.conf`'s limits (ADR-0460), as it says them. That nginx
+    holds to them, `deploy/try-machine.sh` tries."""
+
+    def setUp(self):
+        self.said = re.sub(r"(?m)^\s*#.*$", "", (MACHINE / "nginx.conf").read_text())
+
+    def reader(self, header, remote="203.0.113.1"):
+        """Who `$pleris_reader` is, as nginx's `map` works it out."""
+        body = re.search(r"map \$http_cf_connecting_ip \$pleris_reader \{\n(.*?)\n\}", self.said, re.S)[1]
+        rows = [line.strip().rstrip(";").rsplit(" ", 1) for line in body.splitlines()]
+        value = {"$remote_addr": remote, "$http_cf_connecting_ip": header}
+        for key, answer in rows:
+            if key.strip('"') == header:
+                return value[answer]
+        for key, answer in rows:
+            if key.startswith('"~*'):
+                found = re.search(key[3:-1].replace("?<", "?P<"), header, re.I)
+                if found:
+                    return found[answer[1:]]
+        return value[dict(rows)["default"]]
+
+    def locations(self):
+        return dict(re.findall(r"location ([^{]+) \{\n(.*?)\n    \}", self.said, re.S))
+
+    def test_each_address_is_a_reader(self):
+        self.assertEqual(self.reader("198.51.100.7"), "198.51.100.7")
+        self.assertNotEqual(self.reader("198.51.100.7"), self.reader("198.51.100.8"))
+        self.assertEqual(self.reader("::1"), "::1")
+
+    def test_one_that_says_no_address_is_counted_all_the_same(self):
+        self.assertEqual(self.reader(""), "203.0.113.1")
+
+    def test_an_ipv6_network_is_one_reader(self):
+        for one, same, other in (
+            ("2001:db8:1:2::1", "2001:DB8:1:2:a:b:c:d".lower(), "2001:db8:1:3::1"),
+            ("2001:db8::1", "2001:db8::a:b:c:d", "2001:db9::1"),
+            ("2001:db8:1::5", "2001:db8:1::a:b:c", "2001:db8:2::5"),
+        ):
+            self.assertEqual(self.reader(one), self.reader(same))
+            self.assertNotEqual(self.reader(one), self.reader(other))
+
+    def test_whatever_is_passed_on_is_limited(self):
+        zones = dict(re.findall(r"limit_(?:conn|req)_zone (\S+) zone=(\w+):", self.said))
+        self.assertEqual(list(zones), ["$pleris_reader"])
+        locations = self.locations()
+        self.assertEqual(list(locations), ["/", "/stream", "/command/", "~ ^/sign-(in|up)(/|$)"])
+        for where, body in locations.items():
+            self.assertIn("proxy_pass http://127.0.0.1:8080;", body)
+            self.assertIn("limit_conn pleris_open 512;", body, where)
+            self.assertRegex(body, r"limit_req zone=\w+ burst=\d+ nodelay;", where)
+        self.assertIn("limit_conn pleris_streams 256;", locations["/stream"])
+        self.assertEqual(self.said.count("proxy_pass"), len(locations))
+        asked = [re.search(r"limit_req zone=(\w+)", body)[1] for body in locations.values()]
+        self.assertEqual(len(set(asked)), len(asked), "each has a count of its own")
+
+    def test_a_class_behind_one_address_is_let_in(self):
+        """Two hundred readers who load a page, open its stream and press at once,
+        and a hundred who sign in."""
+        bursts = [int(n) for n in re.findall(r"burst=(\d+)", self.said)]
+        come = (200 * 5, 200, 200, 100 * 2)
+        self.assertEqual(len(bursts), len(come))
+        for burst, comes in zip(bursts, come):
+            self.assertGreaterEqual(burst, comes)
 
 
 if __name__ == "__main__":

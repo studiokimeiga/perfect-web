@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""ADR-0460: what one reader may ask of the proxy in front of a host.
+
+Each control undoes one limit of `deploy/machine/nginx.conf`, or who it is held
+to, and `scripts/tests/test_machine_scripts.py`'s `Proxy` must then fail at an
+assertion of its own. That nginx holds to what the file says, only
+`deploy/try-machine.sh` shows, on a machine of GitHub's.
+
+The unmutated baseline must pass, and the file is restored and checked by digest
+after each. Run from the repository root.
+"""
+import hashlib
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+import mutation_source
+
+ROOT = Path(__file__).resolve().parent.parent
+NGINX = ROOT / "deploy/machine/nginx.conf"
+TESTS = [sys.executable, "-m", "unittest", "test_machine_scripts.Proxy"]
+HOW_MANY = 5
+
+# (what, file, anchor, replacement)
+MUTANTS = [
+    ("one that says no address is not counted", NGINX,
+     '    "" $remote_addr;\n', ""),
+    ("each address of an IPv6 network is a reader", NGINX,
+     '    "~*^(?<pleris_whole>([0-9a-f]{1,4}:){4})" $pleris_whole;\n', ""),
+    ("each address of one written short is a reader", NGINX,
+     '    "~*^(?<pleris_short>([0-9a-f]{1,4}:){1,3}):" $pleris_short;\n', ""),
+    ("networks that begin alike are one reader", NGINX,
+     '"~*^(?<pleris_whole>([0-9a-f]{1,4}:){4})"', '"~*^(?<pleris_whole>([0-9a-f]{1,4}:){3})"'),
+    ("everyone is one reader", NGINX,
+     "    default $http_cf_connecting_ip;\n", "    default $remote_addr;\n"),
+    ("a limit is held to Cloudflare's machine", NGINX,
+     "limit_req_zone $pleris_reader zone=pleris_pressed:10m",
+     "limit_req_zone $remote_addr zone=pleris_pressed:10m"),
+    ("one reader opens any number of streams", NGINX,
+     "        limit_conn pleris_streams 256;\n", ""),
+    ("one reader presses as often as it likes", NGINX,
+     "        limit_req zone=pleris_pressed burst=500 nodelay;\n", ""),
+    ("one reader signs in as often as it likes", NGINX,
+     "        limit_req zone=pleris_signed burst=200 nodelay;\n", ""),
+    ("a class cannot sign in at once", NGINX,
+     "zone=pleris_signed burst=200", "zone=pleris_signed burst=20"),
+]
+
+
+def run_tests():
+    """How many failed at an assertion, or None where the run says nothing."""
+    child = subprocess.run(TESTS, cwd=ROOT / "scripts/tests", capture_output=True, text=True,
+                           timeout=300)
+    said = child.stderr
+    ran = re.search(r"^Ran (\d+) tests? in", said, re.M)
+    failed = re.search(r"^FAILED \((.*)\)$", said, re.M)
+    if not ran or int(ran[1]) != HOW_MANY or "errors=" in (failed[1] if failed else ""):
+        print(said)
+        return None
+    return len(re.findall(r"^FAIL: ", said, re.M))
+
+
+def digest():
+    return hashlib.sha256(NGINX.read_bytes()).hexdigest()
+
+
+def main():
+    before = digest()
+    if run_tests() != 0:
+        print("FAIL: the unmutated baseline is not green; no control can mean anything")
+        return 1
+    print(f"baseline: {HOW_MANY} passed")
+    for what, path, anchor, replacement in MUTANTS:
+        original = path.read_text()
+        if original.count(anchor) != 1 or anchor == replacement:
+            print(f"INVALID anchor: {what}")
+            return 1
+        with mutation_source.changed(path, original, original.replace(anchor, replacement, 1)):
+            failed = run_tests()
+        if digest() != before or not failed:
+            print(f"{what}: INVALID OR SURVIVED")
+            return 1
+        print(f"{what}: KILLED ({failed} of {HOW_MANY} tests fail)")
+    print(f"{len(MUTANTS)} of {len(MUTANTS)} mutants killed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
