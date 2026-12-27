@@ -10,8 +10,8 @@
 // ADR-0462: a forgotten `owned by`. PW6920 asks who may write the table,
 // and `written by anyone` answers it, so until 2026-12-27 this program
 // checked clean, and `Everyones` showed each reader every other's diary. A
-// table no one owns whose rows name a user says that none is one user's
-// alone, `public table`, or gives each to its user, `owned by author`.
+// table no one owns whose rows name a user says that they are not private
+// to them, `public table`, or gives each to its user, `owned by author`.
 
 module Diaries
 

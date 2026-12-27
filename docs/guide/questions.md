@@ -89,9 +89,9 @@ server stops. Or in PostgreSQL, which you name when you start the server. It
 is kept in ordinary tables there, a column for each field, so you can read it
 without Pleris. No other database works yet.
 
-Each build writes down its tables, in `build/schema.lock`. Keep the one you
-released, and give it to the next check with `--schema-lock schema.lock`. A
-change that would lose data is then refused until you say what becomes of it,
+Each build writes down its tables, in the file `build/schema.lock` of the
+folder it builds into. Keep a copy of the one you released, and give it to the
+next check with `--schema-lock schema.lock`. A change that would lose data is then refused until you say what becomes of it,
 on a line that starts with `migrate` (PW0366).
 
 ## Can my app call another service, or send email?
@@ -111,8 +111,7 @@ from the lessons too.
 ## Why must I write `invalidates`, if the compiler knows what I left out?
 
 So that you can read, in the command itself, what it makes out of date. The
-compiler tells you when you forget. It could fill in the simple cases later,
-but the written line is what it would be held to (ADR-0007).
+compiler tells you when you forget (ADR-0007).
 
 ## What happens if somebody clicks twice?
 
@@ -131,7 +130,8 @@ writes for you.
 ## Where does it run?
 
 On one Linux server, which the project has [scripts to set up](../../deploy/README.md).
-Nobody can sign in to an app there yet. It does not run on an edge network or as static files.
+Nobody can sign in to an app there yet, so it treats every reader alike. It
+does not run on an edge network or as static files.
 
 ## When will it be released?
 

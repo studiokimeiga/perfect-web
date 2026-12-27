@@ -1099,7 +1099,7 @@ codes! {
     // a forgotten `owned by`, silenced with `written by anyone`, showed every
     // reader everyone's notes, and nothing said so.
     WHO_MAY_READ = "PW6927" / who_may_read / 1, DataPath,
-        "a table that says `written by anyone`, and whose rows name a user, says that no row is one user's alone, `public table`; a table whose rows are each their user's says `owned by` that user's field instead";
+        "a table that says `written by anyone`, and whose rows name a user, says `public table` where its rows are not private to the users they name; a table whose rows are says `owned by` their owner's field instead";
     // --- a production host (PW70xx; ADR-0396) ------------------------------
     //
     // The host answers its own routes before a program's: its runtime's

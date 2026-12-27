@@ -2264,9 +2264,10 @@ const WHO_MAY_READ_WHY: &str = "Nothing about a table no one owns keeps a query 
      every row to every reader (ADR-0462). That is right for a public comment and wrong for a \
      private note, and the two are written alike: a forgotten `owned by` looked like a choice. \
      So a table any reader writes whose rows name a user says which it is. `owned by <field>` \
-     gives each row to the user it names, who alone reads and writes it (ADR-0395). `public \
-     table` says, on purpose, that no row is one user's alone; a query that shows them to some \
-     readers alone says so itself, with `requires`.";
+     gives each row to the user it names, who writes it and reads it, alone or with those it \
+     `shares with` (ADR-0395). `public table` says, on purpose, that its rows are not private \
+     to the users they name; a query that should show them to some readers alone holds that \
+     itself.";
 
 /// **Does a type hold a user's id**, wherever it sits (ADR-0462): the type
 /// itself, an argument (`Option<UserId>`), a record's field, a case's
@@ -2317,6 +2318,15 @@ fn who_may_read(
         Some(_) => " and its `bounded` left out",
         None => "",
     };
+    // A message is its sender's and its reader's: one who is not the owner
+    // reads it where the table shares it.
+    let theirs = match named.iter().find(|(f, one_user)| *one_user && *f != field) {
+        Some((other, _)) => format!(
+            "each user reads and writes their own rows, and `shares with {other}` lets the user \
+             it names read them too"
+        ),
+        None => "each user reads and writes their own rows alone".to_string(),
+    };
     let mut d = refusal(
         codes::WHO_MAY_READ,
         "readers_unstated",
@@ -2335,19 +2345,20 @@ fn who_may_read(
         match one_user {
             true => format!(
                 "declare `owned by {field}` in the place of `written by anyone`, its key led by \
-                 `{field}`{unbounded}: each user reads and writes their own rows alone"
+                 `{field}`{unbounded}: {theirs}"
             ),
             false => format!(
                 "hold each row's owner in a field of its own, a `capability.UserId`, and declare \
                  `owned by` it in the place of `written by anyone`, its key led by \
-                 it{unbounded}: each user reads and writes their own rows alone"
+                 it{unbounded}: {theirs}"
             ),
         },
     );
     d.repairs.push(Repair {
         description: format!(
-            "or write `public table {}`, if no row is one user's alone: a query that shows them \
-             to some readers alone says so itself, with `requires`",
+            "or write `public table {}`, if its rows are not private to the users they name: a \
+             query that should show them to some readers alone holds that itself, by `requires` \
+             or by which rows it answers",
             t.name
         ),
         replacement: None,

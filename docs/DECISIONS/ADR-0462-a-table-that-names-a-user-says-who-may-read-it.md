@@ -35,14 +35,16 @@ who *writes*. This asks who *reads*, and only where a reader writes too.
 1. **PW6927, `who_may_read`.** A table that says `written by anyone`, whose rows name a
    user, says which of two things is true:
    - `owned by <field>`, in the place of `written by anyone`: each row is its user's, who
-     alone reads and writes it (ADR-0395);
-   - `public table`: no row is one user's alone, on purpose. Any query may show them, and one
-     that shows them to some readers only says so itself, with `requires`.
+     writes it and reads it, alone or with those it `shares with` (ADR-0395). A diary, and a
+     message between two people;
+   - `public table`: its rows are not private to the users they name, on purpose. A wiki's
+     page, and a report its moderators read. A query that should show them to some readers
+     only holds that itself, by `requires` or by which rows it answers.
 2. **A row names a user wherever it holds a `capability.UserId`**: a field, an argument
    (`Option<UserId>`), a field of a record it holds, a case's payload, or the program's own
    name for one (`opaque type MemberId = UserId`).
 3. **`public table` may be said of a table no one owns.** It was accepted before and meant
-   nothing. It still changes nothing that is generated or served: `tables.json` states it,
+   nothing. On such a table it says that the table itself limits no reader. It still changes nothing that is generated or served: `tables.json` states it,
    as it states an owned table's.
 4. **It is told alone.** Where another rule already asks whose the rows are, that rule
    speaks: PW6920 where nothing is said of the writers, PW6901 for a handle in a row, and
@@ -71,9 +73,9 @@ The guestbook, the lessons and the reference apps were right already.
 
 ## Limits
 
-- **A table some readers read has no word of its own.** Reports that a reader files and a
-  moderator reads are not one user's alone, so the table is a `public table`, which reads
-  oddly of it. What keeps other readers out is the query's `requires Moderator`, and a second
+- **A table read by some readers its rows do not name has no word of its own.** Reports that
+  a reader files and a moderator reads are not private to whoever filed them, so the table is
+  a `public table`, which reads oddly of it. What keeps other readers out is the query's `requires Moderator`, and a second
   query without one is not refused. A table that names who reads it, by a predicate every
   query of it then has to require, would close that. So with rows that are only counted.
 - **A type that takes a `UserId` and never holds it** is read as naming a user.
@@ -88,17 +90,22 @@ The guestbook, the lessons and the reference apps were right already.
 
 ## Tests
 
-`compiler/pw-core/tests/table_owners.rs`, seven cases: the forgotten owner and both answers,
+`compiler/pw-core/tests/table_owners.rs`, eight cases: the forgotten owner and both answers,
 a user in each place a row can hold one, what each repair says to write, a table a guarded
-query reads, the rules it stays silent beside, a table only the platform writes, and that the
+query reads, a message between two users, the rules it stays silent beside, a table only the platform writes, and that the
 word changes nothing generated. R-127 and A-064 in the corpus
-(C37), and the pair `examples/generality/who_may_read/`. Eleven mutants in
+(C37), and the pair `examples/generality/who_may_read/`. Thirteen mutants in
 `scripts/row_ownership_mutations.py`.
 
 ## Reviewed
 
-2026-12-27, before the branch was pushed, by an agent that had not seen it. It found the
-first message untrue of a table only a guarded query reads ("any reader's request reads every
-row"), and its second repair false of one ("if every reader may read every row"); a repair that
-left a `bounded` an owned table refuses (PW0368); and one that asked for an owner's field a row
-already had, after another that named a user. Each is repaired, with a test and a mutant.
+2026-12-27, twice, before the branch was pushed, by an agent that had not seen it.
+
+- The first message was untrue of a table only a guarded query reads ("any reader's request
+  reads every row"), and its second repair false of one ("if every reader may read every
+  row"). A repair left a `bounded` that an owned table refuses (PW0368), and one asked for an
+  owner's field the row already had, after another that named a user.
+- The next wording, `public table` "if no row is one user's alone", was true of a direct
+  message, which is two users', and so sent it where every reader is shown it.
+
+Each is repaired, with a test and a mutant.

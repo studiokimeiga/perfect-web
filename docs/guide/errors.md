@@ -371,7 +371,7 @@ error: [PW0367] `delete_post` runs for any reader's request, and says nothing of
 `requires Anyone` is how a command says anyone may run it, where a reviewer
 reads it.
 
-## When nothing is wrong and it cannot be built
+## When it cannot be built yet
 
 PW6601 says that nothing can build the program yet. Most often that is a limit
 of the compiler, and not a mistake of yours. It is also what you see where a

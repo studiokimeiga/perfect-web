@@ -22,9 +22,9 @@ here is what runs.
 ## Before you start
 
 There is no release to install yet, so you build Pleris from its source. You
-need Git, a C compiler, which Rust itself asks for, and Rust
-([rustup](https://rustup.rs) installs it, and reads the version from the
-repository), on macOS or Linux:
+need three things, on macOS or Linux: Git, a C compiler, and Rust.
+[rustup](https://rustup.rs) installs Rust, and reads the version it needs from
+the repository.
 
 ```sh
 git clone https://github.com/studiokimeiga/perfect-web

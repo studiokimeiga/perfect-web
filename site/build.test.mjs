@@ -8,6 +8,7 @@
 //   just site-compiler && node --test site/build.test.mjs
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -226,6 +227,9 @@ test("the whole site: every page and code, a script where it teaches and nowhere
   // every row has a page (the tests below hold both to it).
   assert.ok(homePage.includes(standing(shown())), "the home page states no standing, or another");
   assert.ok(written.get("/measured").includes(standing(shown())));
+  // And the versions of the commit measured, where this clone holds it.
+  const versions = storesAt(RECORD.commit, (...args) => execFileSync("git", args, { encoding: "utf8" }).trim());
+  if (versions) assert.ok(written.get("/measured").includes(versions), versions);
   assert.ok(written.get("/measured/every-row").includes("<h1>Every row measured</h1>"));
   // A lesson shows its program, the page it makes, and each mistake in the
   // compiler's words; and a mistake is on its code's page too.

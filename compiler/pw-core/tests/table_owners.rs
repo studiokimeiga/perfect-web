@@ -1448,6 +1448,16 @@ fn pw6927_says_what_to_write_for_the_table_it_is_told_of() {
         bounded[0].contains("its key led by `author` and its `bounded` left out: "),
         "{bounded:#?}"
     );
+    // A message is two users': its owner's, and the one it is sent to.
+    let (_, message) = repairs("sender: UserId, to: UserId", anyone);
+    assert!(
+        message[0].starts_with("declare `owned by sender`")
+            && message[0].ends_with(
+                ": each user reads and writes their own rows, and `shares with to` lets the user \
+                 it names read them too"
+            ),
+        "{message:#?}"
+    );
     // The author is found past a field that names a user and owns nothing.
     let (message, late) = repairs("done: Option<UserId>, author: UserId", anyone);
     assert!(message.contains("names a user in `author`"), "{message}");
@@ -1485,12 +1495,11 @@ fn pw6927_says_nothing_untrue_of_a_table_a_guarded_query_reads() {
         "`Reports` names a user in `by`, and does not say who may read it: a query may show any \
          of its rows to any reader"
     );
-    assert!(
-        d.repairs[1].description.contains(
-            "a query that shows them to some readers alone says so itself, with `requires`"
-        ),
-        "{:#?}",
-        d.repairs
+    assert_eq!(
+        d.repairs[1].description,
+        "or write `public table Reports`, if its rows are not private to the users they name: a \
+         query that should show them to some readers alone holds that itself, by `requires` or by \
+         which rows it answers"
     );
     for said in d.repairs.iter().map(|r| r.description.as_str()).chain([
         d.message.as_str(),
@@ -1500,6 +1509,40 @@ fn pw6927_says_nothing_untrue_of_a_table_a_guarded_query_reads() {
         assert!(!said.contains("request reads every row"), "{said}");
     }
     assert_clean(&[("Reports.pw", &reports("public table"))]);
+}
+
+/// A direct message is no one user's alone and is private all the same: the
+/// answer is an owner who shares it, and what is said must lead there.
+#[test]
+fn pw6927_leads_a_message_between_two_users_to_its_owner() {
+    let messages = |table: &str, inbox: &str, send: &str| {
+        format!(
+            "module Messages\n\nimport capability.{{ User, UserId, id_of }}\nimport context.{{ current_user }}\n\nopaque type MessageId = String\n\ntype Message = Message {{ sender: UserId, id: MessageId, to: UserId, text: String }}\n\ntable Messages\n    row     Message\n{table}\nsource MessageData\n    holds        Messages\n    transactions serializable\n    reads        strong\n    changes      none\n{inbox}\ncommand send(id: MessageId, to: UserId, text: String) -> ()\n    requires    Anyone\n    transaction serializable\n{send}"
+        )
+    };
+    let told = diagnostics(&[(
+        "Messages.pw",
+        &messages(
+            "    key     id\n    written by anyone\n",
+            "",
+            "{\n    Messages.put(Message { sender: id_of(current_user()), id: id, to: to, text: text })\n}\n",
+        ),
+    )]);
+    let [d] = told.as_slice() else {
+        panic!("{told:#?}");
+    };
+    assert_eq!(d.code, "PW6927");
+    assert!(d.repairs[0].description.contains("`owned by sender`"));
+    assert!(d.repairs[0].description.contains("`shares with to`"));
+    // As the first repair says to write it, each of the two reads it.
+    assert_clean(&[(
+        "Messages.pw",
+        &messages(
+            "    key     sender, id\n    index   by_to on to\n    owned   by sender\n    shares  with to\n",
+            "\nuser query Inbox(me: User<UserId>) -> List<Message>\n    cache private\n    key   me\n{\n    Messages.by_to(me)\n}\n",
+            "    invalidates Inbox(current_user())\n{\n    let me = current_user()\n    Messages.put(me, Message { sender: id_of(me), id: id, to: to, text: text })\n}\n",
+        ),
+    )]);
 }
 
 #[test]

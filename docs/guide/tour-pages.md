@@ -348,7 +348,7 @@ A program can break no rule and still ask for something the compiler does
 not know how to build. `pw check` says so with PW6601, and so does
 `pw build`: both ask the same questions of a program, so one that checks
 clean builds (ADR-0361). Here is what they refuse today. Beside it are
-programs that build, and one that is refused for a rule it does break.
+one that builds, and one that is refused for a rule it does break.
 
 A `<title>` cannot read a signal, because the browser does not render the
 title again (ADR-0137):
@@ -372,8 +372,7 @@ page Counter() {
 
 A part of a page may compute a value from two signals, or from any of the
 values the browser holds: the browser computes it again when either changes,
-and the host computes its first from their first values (track
-`device-store`, ruling 0073-a's later steps):
+and the server computes the first from their first values:
 
 ```pw
 module shop.sum
