@@ -145,7 +145,9 @@ fn refused(build: &Path, said: &[(&str, &str)]) -> Vec<String> {
 
 fn refused_as(mut command: Command) -> Vec<String> {
     let mut child = command.spawn().expect("it runs");
-    let deadline = Instant::now() + Duration::from_secs(20);
+    // As long as a start is waited for: some of what refuses one is asked after
+    // the program is compiled, which took a busy machine more than 20 seconds.
+    let deadline = Instant::now() + Duration::from_secs(60);
     while child.try_wait().expect("asked").is_none() {
         if Instant::now() > deadline {
             let _ = child.kill();
