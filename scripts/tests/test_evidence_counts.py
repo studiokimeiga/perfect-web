@@ -143,6 +143,7 @@ class Counts(unittest.TestCase):
 old native proof earns a kill: KILLED by scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_stale_native_proof_is_refused (1 assertion methods fail)
 browser/API errors are branded as matcher failures: KILLED by scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_closed_browser_is_not_a_comparison (1 assertion methods fail)
 negated comparisons lose native proof: KILLED by scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_native_comparisons_messages_and_negation_produce_proof (1 assertion methods fail)
+a matcher its page cut short is taken as a comparison: KILLED by scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_crashed_page_is_not_a_comparison (1 assertion methods fail)
 native error causes are discarded: KILLED by scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_native_cause_is_preserved_under_proof (1 assertion methods fail)
 poll equality uses ordinary numeric equality: KILLED by scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_poll_preserves_object_is_and_completed_mismatches (1 assertion methods fail)
 callback exceptions become observed mismatches: KILLED by scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_poll_callback_errors_are_not_assertion_results (1 assertion methods fail)
@@ -150,7 +151,7 @@ a final clamped interval restarts the poll callback: KILLED by scripts.tests.tes
 an unfinished callback becomes an observed mismatch: KILLED by scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_pending_poll_callback_is_not_a_mismatch (1 assertion methods fail)
 """
         verdicts = historical.splitlines()
-        self.assertEqual(len(verdicts), 9)
+        self.assertEqual(len(verdicts), 10)
         for line, mutant in zip(verdicts, module.MUTANTS, strict=True):
             said = counts.VERDICT.fullmatch(line)
             self.assertIsNotNone(said, line)

@@ -94,6 +94,7 @@ FRAMING = Test("native collection framing preserves every opaque argument before
 RECEIPTS = Test("collection receipts require exact issuer selection config completion and role identities")
 PUBLISHED = Test("public collection reporter publishes only one successful complete callback sequence")
 INHERITED = Test("native independent identical invocation cannot reuse an inherited valid receipt")
+ADDED = Test("native added reporter reports the run and never the plan's collection")
 OWN_CONFIG = Test("the suite's own configuration lists a selection through its plan, and starts no host")
 WORDS = Test("a host's command passes each word to its host as it is")
 LAUNCH_ENDS = Test("a host's launcher keeps its host while its input is open and ends it when the input ends")
@@ -216,6 +217,8 @@ MUTANTS = [
      "if (false && selection.receipt.tests.some("),
     ("an independent run reuses an inherited receipt", "native", INHERITED, PLAN,
      "if (!nativeWorker) return null;", "if (false) return null;"),
+    ("an added reporter reports the plan's collection too", "native", ADDED, PLAN,
+     '    actual.setOptionValue("addReporter", undefined);\n', ""),
     ("the reporter publishes before Playwright's end", "fast", PUBLISHED, REPORTER,
      "if (this.problem || this.begins !== 1 || this.ends !== 1 || !this.selection) return;",
      "if (!this.selection) return;"),

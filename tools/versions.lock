@@ -29,7 +29,7 @@ npm_marko        = 6.3.32
 npm_marko_run    = 0.11.8
 npm_marko_vite   = 6.1.15
 npm_vite         = 8.3.7
-npm_playwright   = 1.62.1
+npm_playwright   = 1.66.1
 
 # Optional: the database `just e14-feed-postgres` runs against (ADR-0246), a
 # throwaway one named by PW_FEED_DATABASE_URL, and `just e14-store-postgres`

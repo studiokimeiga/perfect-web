@@ -21,7 +21,8 @@
     "site/client/editor.mjs",
     "site/client/worker.mjs",
     "site/style.css",
-    "site/www/worker.mjs"
+    "site/www/worker.mjs",
+    "docs/diagnostics/webkit-308691/small.mjs"
   ],
   "workspaces": {
     "patterns": [

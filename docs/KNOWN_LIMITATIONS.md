@@ -116,6 +116,12 @@ head gates remain required. The lifecycle seam tests use Node's experimental
 main-context VM import loader, with its warning retained; production uses no
 Node VM API. See the [diagnostic record](diagnostics/session-renderer-failures-2026-10-29.md).
 
+Since 2026-12-26 a likely cause is known and gone from the tests' WebKit, and
+is not confirmed for these runs: they kept no fault address. WebKit bug 308691
+made valid WebAssembly trap or crash on x86-64 Linux when a signal met the end
+of a call; Playwright 1.58.0's WebKit has it and 1.66.1's does not
+([the record](diagnostics/webkit-308691-2026-12-26.md)).
+
 
 ## Unmerged session repair, 2026-10-26
 

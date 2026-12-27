@@ -14,10 +14,10 @@ import producer_process
 
 VALID = {'green': 0, 'assertion': 1, 'customMessage': 1, 'not': 1, 'locator': 1,
          'pollGreen': 0, 'poll': 1, 'pollNaN': 0, 'pollSignedZero': 1, 'pollEarlyTimer': 1, 'cause': 1}
-INVALID = ('closed', 'invalidMatcher', 'pollCallback', 'pollAssertCallback', 'pollPending',
+INVALID = ('closed', 'closedWaiting', 'crashed', 'crashedWaiting', 'twoElements', 'invalidMatcher', 'pollCallback', 'pollAssertCallback', 'pollPending',
            'pollOptions', 'pollUnsupported', 'before', 'after', 'runtime', 'timeout',
            'setupTimeout', 'skipped', 'retry', 'soft', 'unwrapped')
-BROWSER_MODES = {'closed', 'invalidMatcher', 'locator'}
+BROWSER_MODES = {'closed', 'closedWaiting', 'crashed', 'crashedWaiting', 'twoElements', 'invalidMatcher', 'locator'}
 
 
 def native(command, cwd, env):
@@ -33,11 +33,12 @@ def run_case(mode):
     if resolved.returncode != 0:
         raise RuntimeError(resolved.stdout)
     package = Path(resolved.stdout.strip())
-    if json.loads(package.read_text())['version'] != '1.58.0':
+    if json.loads(package.read_text())['version'] != '1.66.1':
         raise RuntimeError('reporter protocol must be rechecked for a new Playwright pin')
     with tempfile.TemporaryDirectory(prefix='pw-browser-protocol-') as directory:
         tmp = Path(directory)
-        source = ('import { test, expect as nativeExpect } from ' + json.dumps((package.parent / 'index.mjs').as_uri()) + ';\n'
+        source = ('const BROWSER_MODES = ' + json.dumps(sorted(BROWSER_MODES)) + ';\n'
+                  'import { test, expect as nativeExpect } from ' + json.dumps((package.parent / 'index.mjs').as_uri()) + ';\n'
                   'import { expect } from ' + json.dumps((spike / 'assertion-expect.mjs').as_uri()) + ';\n') + r'''
 const mode = process.env.PROTOCOL_MODE;
 const polling = {timeout: 90, intervals: [10]};
@@ -90,11 +91,16 @@ async function witness() {
   if (mode === 'unwrapped') nativeExpect(1).toBe(2);
   expect(1).toBe(1);
 }
-if (['closed','invalidMatcher','locator'].includes(mode)) {
+if (BROWSER_MODES.includes(mode)) {
   test('witness', async ({page}) => {
-    await page.setContent('<p>actual</p>');
-    if (mode === 'closed') await page.close();
-    await expect(mode === 'invalidMatcher' ? 42 : page.locator('p')).toHaveText('expected', {timeout: 90});
+    await page.setContent(mode === 'twoElements' ? '<p>actual</p><p>actual</p>' : '<p>actual</p>');
+    // The page ends before the matcher begins, or while it waits: never at its
+    // deadline, which is far past both.
+    const end = () => mode.startsWith('crashed') ? page.goto('chrome://crash').catch(() => {}) : page.close();
+    if (mode === 'closed' || mode === 'crashed') await end();
+    const waiting = expect(mode === 'invalidMatcher' ? 42 : page.locator('p')).toHaveText('expected', {timeout: mode === 'locator' ? 90 : 20000});
+    if (mode.endsWith('Waiting')) { await Promise.race([waiting, new Promise(r => setTimeout(r, 300))]); await end(); }
+    await waiting;
   });
 } else test('witness', witness);
 '''

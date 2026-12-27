@@ -12,7 +12,16 @@ check` says. Found on the way and repaired: a list of text keyed by itself
 failed at its first change in the browser, and a page asking a predicate in
 an attribute alone did not say so in its plan. `just e14-site` records it in
 three engines with twenty-six mutants. Deployed 2026-12-26, on the owner's
-word, from `aace3917` and then `cefb8984`.
+word, from `aace3917`, `cefb8984` and then `ad0a7166`.
+
+**The browser tests run on Playwright 1.66.1, 2026-12-26**
+(`wip/playwright-1.66`), from 1.58.0. The WebKit that 1.58.0 installs ran valid
+WebAssembly wrongly now and then on x86-64 Linux (WebKit bug 308691), which
+`e14-site` met twice. On 1.66.1 Pleris's compiler failed none of 14,110 runs
+where 1.58.0 failed 10 of 3,629
+(`docs/diagnostics/webkit-308691-2026-12-26.md`). The host map (ADR-0356) and
+the browser proof (ADR-0366) were read against it, and the second repaired: a
+page that closes or crashes under a matcher is no longer a control caught.
 
 **L7's G4, 2026-11-17: an asset on an owned public table**
 (`wip/l7-owned-assets`, on G10 and G5). The feed's post keeps its image in

@@ -982,3 +982,19 @@ Dated statements above that call landing or combined gates pending describe
 the candidate before it landed and are kept as written. The
 [acceptance record](../diagnostics/train-12/acceptance-record-2026-10-21.md)
 states what the landing's evidence does and does not prove.
+
+## The browser proof read against Playwright 1.66.1 (2026-12-26)
+
+`scripts/device_browser_protocol.py` refuses a Playwright it was not checked
+on, and its check of 1.66.1 failed: a matcher asked of a page already closed
+gives a mismatch's result (`Received: ""`), where 1.58.0 threw. By the proof
+above that was a comparison, so a browser that went away would have counted as
+a control caught. 1.58.0 already did the same for a page that had crashed, or
+that closed or crashed while the matcher waited, and nothing asked it.
+
+A matcher that waits says when it reached its deadline (`timeout`, beside its
+`log`). One that ended sooner compared nothing to the end, whatever result it
+has: `assertion-expect.mjs` now gives it no proof. The same rule refuses a
+locator that names two elements, which is an error in the test. Five native
+cases hold it (closed and crashed, each before the matcher and while it waits,
+and two elements), and a mutant that takes such a result as proof is caught.

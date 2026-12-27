@@ -1,0 +1,110 @@
+The arms of the comparison, as each hosted runner printed them (GitHub Actions run 52068713826,
+2026-12-27 UTC, ubuntu-24.04, x86_64). `SIGNALS`: what the preloaded signals.c counted; an arm
+without it preloaded nothing. The library's path and size are left out, and its count of the
+string `useBBQJIT`, which was 0 in both versions and so says nothing.
+
+== 1. old-small-signals
+playwright 1.58.0
+model name : INTEL(R) XEON(R) PLATINUM 8573C
+RESULT 120 runs, 111 odd {"the web process crashed":7,"RuntimeError: access to a null reference":87,"RuntimeError: Unreachable code should not be executed":16,"no answer for 30 s":1} (module: 351 bytes)
+SIGNALS processes 114 sent 289657 handled 289557 webkit-own 18
+kernel: 7 faults logged
+
+== 2. old-small-signals
+playwright 1.58.0
+model name : AMD EPYC 9V74 80-Core Processor
+RESULT 78 runs, 75 odd {"RuntimeError: Unreachable code should not be executed":5,"RuntimeError: access to a null reference":61,"the web process crashed":9} (module: 351 bytes)
+SIGNALS processes 76 sent 16938 handled 16878 webkit-own 0
+kernel: 9 faults logged
+
+== 3. new-small-signals
+playwright 1.66.1
+model name : Intel(R) Xeon(R) 6975P-C
+RESULT 2041 runs, 0 odd {} (module: 351 bytes)
+SIGNALS processes 2039 sent 1102905 handled 1101981 webkit-own 2
+kernel: 0 faults logged
+
+== 4. new-small-signals
+playwright 1.66.1
+model name : AMD EPYC 7763 64-Core Processor
+RESULT 1278 runs, 0 odd {} (module: 351 bytes)
+SIGNALS processes 1240 sent 1131373 handled 1130842 webkit-own 0
+kernel: 0 faults logged
+
+== 5. new-small-signals
+playwright 1.66.1
+model name : AMD EPYC 7763 64-Core Processor
+RESULT 1288 runs, 0 odd {} (module: 351 bytes)
+SIGNALS processes 1255 sent 1146404 handled 1145886 webkit-own 0
+kernel: 0 faults logged
+
+== 6. old-compiler-signals
+playwright 1.58.0
+model name : Intel(R) Xeon(R) 6975P-C
+RESULT 1580 runs, 5 odd {"RuntimeError: Unreachable code should not be executed":2,"the web process crashed":3}
+SIGNALS processes 142 sent 3544484 handled 3543317 webkit-own 7277500
+kernel: 3 faults logged
+
+== 7. new-compiler-signals
+playwright 1.66.1
+model name : Intel(R) Xeon(R) 6975P-C
+RESULT 3100 runs, 0 odd {}
+SIGNALS processes 310 sent 4263137 handled 4259894 webkit-own 3848
+kernel: 0 faults logged
+
+== 8. new-compiler-signals
+playwright 1.66.1
+model name : Intel(R) Xeon(R) 6975P-C
+RESULT 3060 runs, 0 odd {}
+SIGNALS processes 306 sent 4239229 handled 4235568 webkit-own 3906
+kernel: 0 faults logged
+
+== 9. old-compiler-plain
+playwright 1.58.0
+model name : Intel(R) Xeon(R) 6975P-C
+RESULT 2304 runs, 2 odd {"no answer for 60 s":1,"the web process crashed":1}
+kernel: 2 faults logged
+
+== 10. old-compiler-plain
+playwright 1.58.0
+model name : AMD EPYC 7763 64-Core Processor
+RESULT 1325 runs, 8 odd {"RuntimeError: access to a null reference":5,"the web process crashed":3}
+kernel: 3 faults logged
+
+== 11. new-compiler-plain
+playwright 1.66.1
+model name : INTEL(R) XEON(R) PLATINUM 8573C
+RESULT 3370 runs, 0 odd {}
+kernel: 0 faults logged
+
+== 12. new-compiler-plain
+playwright 1.66.1
+model name : INTEL(R) XEON(R) PLATINUM 8573C
+RESULT 3300 runs, 0 odd {}
+kernel: 0 faults logged
+
+== 13. new-compiler-plain
+playwright 1.66.1
+model name : AMD EPYC 9V74 80-Core Processor
+RESULT 4200 runs, 0 odd {}
+kernel: 0 faults logged
+
+== 14. new-compiler-plain
+playwright 1.66.1
+model name : INTEL(R) XEON(R) PLATINUM 8573C
+RESULT 3240 runs, 0 odd {}
+kernel: 0 faults logged
+
+== 15. new-count-default
+playwright 1.66.1
+model name : Intel(R) Xeon(R) 6975P-C
+RESULT 580 runs, 0 odd {}
+SIGNALS processes 58 sent 0 handled 0 webkit-own 722
+kernel: 0 faults logged
+
+== 16. new-count-nobbq
+playwright 1.66.1
+model name : Intel(R) Xeon(R) 6975P-C
+RESULT 160 runs, 0 odd {}
+SIGNALS processes 16 sent 0 handled 0 webkit-own 6
+kernel: 0 faults logged

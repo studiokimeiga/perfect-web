@@ -222,10 +222,18 @@ writing its core, so the browser said nothing for as long as that took.
 cannot catch that, and the test fails when it happens. On a Mac, WebKit lost
 none of 890.
 
+**Its cause, found the same day**: WebKit bug 308691, fixed in WebKit in
+February 2026. A signal that arrives as a WebAssembly call ends writes over
+where the interpreter was to go on from. The tests ran on Playwright 1.58.0,
+whose WebKit is from before the fix; on 1.66.1, which they now run on, the
+compiler failed none of 14,110 runs where 1.58.0 failed 10 of 3,629
+([the record](../diagnostics/webkit-308691-2026-12-26.md)). The worker still
+makes a stopped check once more, for readers whose WebKit is older.
+
 ## Not claimed
 
-- That WebKit on Linux always answers: the paragraphs above. Nor what in it
-  is wrong, which was not looked for. With four visits at once on four cores,
+- That WebKit on Linux always answers a reader: one from before the fix does
+  not (the paragraphs above). With four visits at once on four cores,
   6 of 3,717 also took over 12 s to open the page, before a script of ours
   asked for the compiler, and why is not known.
 - That it reads well in every screen reader. VoiceOver was heard on an iPad's

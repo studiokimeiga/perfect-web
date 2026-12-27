@@ -36,17 +36,24 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const localRequire = createRequire(import.meta.url);
 let issuedPlan;
 
+// The version this module was reviewed against. Everything `installed` reads
+// but the CLI is Playwright's implementation, not its API, and moves between
+// releases: 1.66 bundles what 1.58 kept in `lib/common/configLoader.js` and
+// `lib/common/process.js`. So any other version is refused until this module is
+// read against it and `host-plan.native.test.mjs` passes on it (ADR-0356).
+const PLAYWRIGHT = "1.66.1";
+
 function installed() {
   const testRequire = createRequire(localRequire.resolve("@playwright/test/package.json"));
   const packageFile = testRequire.resolve("playwright/package.json");
   const packageRoot = dirname(packageFile);
-  if (JSON.parse(readFileSync(packageFile, "utf8")).version !== "1.58.0") fail("requires the verified Playwright 1.58.0 CLI");
+  if (JSON.parse(readFileSync(packageFile, "utf8")).version !== PLAYWRIGHT) fail(`requires the verified Playwright ${PLAYWRIGHT} CLI`);
   return {
     cli: testRequire.resolve("@playwright/test/cli"),
     entries: [testRequire.resolve("@playwright/test/cli"), join(packageRoot, "cli.js")].map((path) => realpathSync(path)),
-    worker: realpathSync(join(packageRoot, "lib/common/process.js")),
+    worker: realpathSync(join(packageRoot, "lib/worker/workerProcessEntry.js")),
     program: testRequire("playwright/lib/program").program,
-    resolveConfigLocation: testRequire("playwright/lib/common/configLoader").resolveConfigLocation,
+    resolveConfigLocation: testRequire("playwright/lib/common").configLoader.resolveConfigLocation,
   };
 }
 
@@ -290,7 +297,8 @@ export function announce(selection, servers, unserved = []) {
 
 // This explicit child-only preload runs before the native CLI parses argv.
 // Its canonical preAction hook sees every original option already parsed and
-// installs only the private collection reporter before cliOverrides is built.
+// installs only the private collection reporter before cliOverrides is built:
+// a reporter the caller adds (`--add-reporter`) reports the run, not this.
 if (same(process.execArgv, ["--import", import.meta.url])) {
   const request = collectionRequest();
   if (!request) fail("explicit collection preload requires a validated private request");
@@ -300,5 +308,6 @@ if (same(process.execArgv, ["--import", import.meta.url])) {
   command.hook("preAction", (actual) => {
     if (actual !== command || !collectionRequest() || actual.opts().list !== true) fail("private collection preAction identity/list mismatch");
     actual.setOptionValue("reporter", REPORTER);
+    actual.setOptionValue("addReporter", undefined);
   });
 }

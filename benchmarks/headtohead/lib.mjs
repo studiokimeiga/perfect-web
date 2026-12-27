@@ -37,7 +37,7 @@ export function pathAfter(argv, flag) {
   return argv.includes(flag) ? path.resolve(argv[argv.indexOf(flag) + 1]) : null;
 }
 
-/** Playwright, 1.58.0, as this package pins it (`package.json`), the same
+/** Playwright, 1.66.1, as this package pins it (`package.json`), the same
  * the benchmark's harness and the own renderer pin. */
 export function playwright() {
   return createRequire(path.join(HERE, "package.json"))("@playwright/test");
