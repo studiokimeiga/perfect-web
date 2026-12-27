@@ -1,0 +1,82 @@
+ADR-0464 - a <style> is CSS, as it is written
+
+produced by: just e14-stylesheets
+commit: ace03942ea6d6835ad759d7c60ee230b1095ac9f
+rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
+playwright: Version 1.58.0
+
+== the text, read as CSS (compiler/pw-syntax/tests/stylesheets.rs)
+
+test braces_someone_meant_as_a_value_are_no_css ... ok
+test what_a_text_ends_inside_of_is_said ... ok
+test what_a_stylesheet_fetches_is_found_as_a_browser_reads_it ... ok
+test a_name_in_a_strings_braces_is_noted ... ok
+test ordinary_css_holds_no_value ... ok
+test another_elements_braces_still_open_a_hole ... ok
+test any_text_is_read_to_its_end ... ok
+test the_formatter_leaves_css_as_it_is_written ... ok
+test a_style_that_does_not_end_is_said_once ... ok
+test a_styles_text_is_one_text_as_it_is_written ... ok
+test no_text_puts_a_value_in_a_style ... ok
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.94s
+
+== what is refused, and what is sent (compiler/pw-core/tests/stylesheets.rs)
+
+test what_the_refusal_offers_is_accepted ... ok
+test a_style_in_a_loop_is_the_same_text_each_time ... ok
+test a_string_that_names_a_value_is_refused ... ok
+test a_stylesheet_loads_from_its_pages_origin ... ok
+test what_was_written_for_a_value_is_refused_and_not_sent_as_text ... ok
+test a_page_is_sent_its_css_as_it_is_written ... ok
+test a_style_where_html_reads_markup_holds_none ... ok
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+
+== the host's policy (spikes/own-renderer/server/src/csp.rs)
+
+test csp::tests::a_comment_holds_no_markup_whatever_it_says ... ok
+test csp::tests::a_hash_source_is_the_texts_digest_in_base64 ... ok
+test csp::tests::plain_markup_asks_nothing ... ok
+test csp::tests::what_markup_writes_is_found_wherever_it_is ... ok
+test csp::tests::a_styles_css_is_read_whole_and_as_no_markup ... ok
+test csp::tests::a_documents_policy_allows_what_it_is_given_and_no_more ... ok
+test csp::tests::an_origin_is_a_scheme_and_an_authority ... ok
+test csp::tests::raw_markup_may_hold_a_style_attribute ... ok
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 1353 filtered out; finished in 0.01s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.00s
+
+== the browser (e2e/styled.spec.mjs), three engines
+
+  12 passed (26.2s)
+
+== mutation controls (scripts/stylesheets_mutations.py)
+
+baseline: 18 passed, 0 failed
+a brace in a stylesheet opens a hole: KILLED (4 of 11 tests fail)
+`<style-guide>` holds a stylesheet: KILLED (1 of 11 tests fail)
+a `<style>` with no end runs on to a later one's: KILLED (1 of 11 tests fail)
+a `</style` in a string ends the text, and the rest is markup: KILLED (1 of 11 tests fail)
+a `}` that closes nothing is not said: KILLED (1 of 11 tests fail)
+`</STYLE>` ends no stylesheet: KILLED (2 of 11 tests fail)
+braces that nothing stands before are CSS: KILLED (1 of 11 tests fail)
+braces may be a property's value: KILLED (2 of 11 tests fail)
+braces that say nothing are CSS: KILLED (1 of 11 tests fail)
+empty braces are no CSS: KILLED (1 of 11 tests fail)
+a comment is read as CSS: KILLED (6 of 11 tests fail)
+a name in a string's braces is not noted: KILLED (1 of 11 tests fail)
+an address is read without its escapes: KILLED (1 of 11 tests fail)
+an `@import` of a string loads nothing: KILLED (1 of 11 tests fail)
+a `@namespace` loads what it names: KILLED (1 of 11 tests fail)
+the rule does not run: KILLED (3 of 18 tests fail)
+what a loop binds is not a name the program has: KILLED (1 of 18 tests fail)
+what a match binds is not a name the program has: KILLED (1 of 18 tests fail)
+any name in a string's braces is a value: KILLED (1 of 18 tests fail)
+a stylesheet loads from anywhere: KILLED (1 of 18 tests fail)
+a `data:` image is not told of the file that may hold it: KILLED (1 of 18 tests fail)
+a stylesheet is sent escaped, as text is: KILLED (3 of 18 tests fail)
+a stylesheet is sent where HTML reads markup: KILLED (1 of 18 tests fail)
+an `<sVG>` is not an `<svg>`: KILLED (1 of 18 tests fail)
+a `<foreignObject>` holds no HTML: KILLED (1 of 18 tests fail)
+a character reference is sent where HTML reads one: KILLED (1 of 18 tests fail)
+26 of 26 mutants killed
+memory bound: no process was stopped

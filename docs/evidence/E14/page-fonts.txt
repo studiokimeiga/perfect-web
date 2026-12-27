@@ -1,0 +1,53 @@
+ADR-0466 - a page may load a font its own build ships
+
+produced by: just e14-page-fonts
+commit: ace03942ea6d6835ad759d7c60ee230b1095ac9f
+rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
+node: v22.21.1
+playwright: Version 1.58.0
+
+== what a page's policy allows (csp::, tests::page_policy::)
+
+test csp::tests::an_origin_is_a_scheme_and_an_authority ... ok
+test csp::tests::plain_markup_asks_nothing ... ok
+test csp::tests::raw_markup_may_hold_a_style_attribute ... ok
+test csp::tests::a_comment_holds_no_markup_whatever_it_says ... ok
+test csp::tests::a_styles_css_is_read_whole_and_as_no_markup ... ok
+test csp::tests::a_hash_source_is_the_texts_digest_in_base64 ... ok
+test csp::tests::what_markup_writes_is_found_wherever_it_is ... ok
+test csp::tests::a_documents_policy_allows_what_it_is_given_and_no_more ... ok
+test tests::page_policy::a_policy_allows_data_images_only_where_a_build_needs_them ... ok
+test tests::page_policy::a_policy_allows_fonts_of_this_origin_only_where_a_build_ships_one ... ok
+test tests::page_policy::the_runtime_is_started_by_the_text_its_policy_hashes ... ok
+test tests::page_policy::a_build_whose_stylesheets_draw_with_data_allows_those_images ... ok
+test tests::page_policy::a_build_that_ships_a_font_says_so ... ok
+test tests::page_policy::a_streamed_document_carries_its_policy_in_its_head ... ok
+test tests::page_policy::the_host_writes_no_style_attribute ... ok
+test tests::page_policy::every_other_html_answer_runs_nothing ... ok
+test tests::page_policy::a_deployment_that_takes_payments_frames_its_provider_alone ... ok
+test tests::page_policy::a_sign_in_at_another_origin_is_a_forms_to_reach ... ok
+test tests::page_policy::a_document_allows_each_inline_script_and_style_it_holds_by_its_hash ... ok
+test tests::page_policy::every_answers_type_is_its_type ... ok
+test tests::page_policy::a_page_is_sent_what_its_build_ships ... ok
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 1340 filtered out; finished in 35.84s
+
+== a page in its build's font, in three engines (e2e/lettering.spec.mjs)
+
+  9 passed (18.6s)
+
+== mutation controls (scripts/page_fonts_mutations.py)
+
+baseline: 21 passed, 0 failed
+the build's files are not read for a font: KILLED (1 of 21 tests fail)
+every build is taken to ship one: KILLED (1 of 21 tests fail)
+any file a browser is sent is a font: KILLED (1 of 21 tests fail)
+a `.woff` is no font: KILLED (2 of 21 tests fail)
+a `.woff2` is no font: KILLED (1 of 21 tests fail)
+the policy names a font's source for every build: KILLED (3 of 21 tests fail)
+the policy never names one: KILLED (2 of 21 tests fail)
+a font from anywhere is allowed: KILLED (2 of 21 tests fail)
+one written out as `data:` is allowed: KILLED (2 of 21 tests fail)
+a build's `data:` images allow its fonts: KILLED (1 of 21 tests fail)
+an answer that runs nothing may load a font: KILLED (1 of 21 tests fail)
+11 of 11 mutants killed
+memory bound: no process was stopped
