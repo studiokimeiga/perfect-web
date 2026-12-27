@@ -62,14 +62,17 @@ async function followOut(page, attributes = { "data-pw-reload": "" }) {
 const pressIn = (page, selector, after) =>
   page.evaluate(([selector, after]) => void setTimeout(() => document.querySelector(selector).click(), after), [selector, after]);
 
+/** Of a type no engine shows. Playwright's WebKit on Linux shows a type that it
+ * can, a table or a page, whatever `content-disposition` says of it: it is the
+ * program around that engine that saves a file (run 52173384526). */
 const FILE = {
-  headers: { "content-type": "text/csv", "content-disposition": 'attachment; filename="orders.csv"' },
-  body: "order,total\n",
+  headers: { "content-type": "application/zip", "content-disposition": 'attachment; filename="orders.zip"' },
+  body: "PK",
 };
 /** One the browser keeps by its type alone. */
 const ARCHIVE = { headers: { "content-type": "application/zip" }, body: "PK" };
 const PAGE_TO_KEEP = {
-  headers: { "content-type": "text/html; charset=utf-8", "content-disposition": 'attachment; filename="orders.csv"' },
+  headers: { "content-type": "text/html; charset=utf-8", "content-disposition": 'attachment; filename="orders.zip"' },
   body: "<!doctype html><title>A report</title>",
 };
 /** Any word but `inline` says to keep it (RFC 6266). WebKit shows this one. */
@@ -105,12 +108,18 @@ for (const [what, answer] of [
   ["a file", FILE],
   ["a page to keep", PAGE_TO_KEEP],
 ]) {
-  test(`a link to ${what} gives it to the browser, and the page is as it was`, async ({ page, front }) => {
+  test(`a link to ${what} gives it to the browser, and the page is as it was`, async ({ page, front, browserName }) => {
     front.on("/export", answer);
     await store(page, front);
+    if (answer === PAGE_TO_KEEP && browserName === "webkit" && process.platform === "linux") {
+      await follow(page);
+      await expect(page, "the browser's to show, and not read into this page").toHaveTitle("A report");
+      expect(await left(page)).toBeUndefined();
+      return;
+    }
     const kept = page.waitForEvent("download");
     await follow(page);
-    expect((await kept).suggestedFilename(), "the name its host gives it").toBe("orders.csv");
+    expect((await kept).suggestedFilename(), "the name its host gives it").toBe("orders.zip");
     await goesOn(page);
   });
 }
@@ -219,7 +228,7 @@ test("a file that is there but once is still there for the browser", async ({ pa
   await store(page, front);
   const kept = page.waitForEvent("download");
   await follow(page);
-  expect((await kept).suggestedFilename()).toBe("orders.csv");
+  expect((await kept).suggestedFilename()).toBe("orders.zip");
   await goesOn(page);
 });
 
@@ -415,6 +424,22 @@ const sped = (page) =>
     performance.now = () => now() * 60;
   });
 
+/** Over a minute goes by in the page's own time, its timers aside, in the second
+ * after it is first about to be left, and never two, however slow this machine
+ * is: where a page is `sped`, two seconds in which nothing moves are those two
+ * minutes. In the page, as Chromium has a test wait for a load. */
+const minutePassesOnceLeft = (page) =>
+  page.evaluate(() => {
+    const now = performance.now.bind(performance);
+    let by = 0;
+    performance.now = () => now() + by;
+    const passes = (ms) => () => (by += ms);
+    addEventListener("beforeunload", () => {
+      setTimeout(passes(45_000), 300);
+      setTimeout(passes(20_000), 1000);
+    }, { once: true });
+  });
+
 /** `/export` once the browser may have it, and how often it asked. */
 function slowly(front, answer) {
   const { until, open } = gate();
@@ -551,8 +576,8 @@ for (const [what, answer] of [
       await until();
       return committed(route);
     });
-    await sped(page);
     await page.evaluate(link);
+    await minutePassesOnceLeft(page);
     // The page waits for the order, and then asks what the link is.
     await page.evaluate(() => {
       window.__press();
@@ -561,7 +586,7 @@ for (const [what, answer] of [
     await expect.poll(() => sent.times).toBe(1);
     await page.waitForTimeout(500);
     commit();
-    await page.waitForTimeout(700);
+    await page.waitForTimeout(1200);
     expect(sent.times, "no second order").toBe(1);
     slow.open();
     open();
