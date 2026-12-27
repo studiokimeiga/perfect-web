@@ -55,6 +55,8 @@ pub(crate) struct Needs {
     pub(crate) frames: bool,
     /// A `data:` image in one of the build's own stylesheets.
     pub(crate) data_images: bool,
+    /// A font among the build's own files (ADR-0466).
+    pub(crate) fonts: bool,
 }
 
 impl Needs {
@@ -235,6 +237,10 @@ pub(crate) fn document_with(
         }
         .to_string(),
     );
+    // From this origin, whoever's stylesheet asks: a `<style>`'s, or a file's.
+    if needs.fonts {
+        directives.push("font-src 'self'".to_string());
+    }
     directives.push("connect-src 'self'".to_string());
     if let (true, Some(provider)) = (needs.frames, &deployment.frames) {
         directives.push(format!("frame-src {provider}"));
@@ -411,6 +417,7 @@ mod tests {
             style_attributes: true,
             styles: ["@import \"/a.css\";".to_string()].into(),
             data_images: false,
+            fonts: false,
             frames: true,
         };
         let deployment = Deployment {

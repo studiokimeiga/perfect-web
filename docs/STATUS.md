@@ -13,6 +13,15 @@ charter category covered), with the first generality cases of `code_in_markup`
 (generality 83 / 83). `just e14-stylesheets` is to record it: its browser test
 (`e2e/styled.spec.mjs`) was written and has not been run.
 
+**A page in a font of its own, 2026-12-27** (`wip/styles-in-a-page`, ADR-0466).
+A build that ships a `.woff2` or a `.woff` gives its pages `font-src 'self'`,
+and any other build's policy is as it was. Until now no page could load a font,
+from a stylesheet file or from a `<style>`, and only a browser's console said
+so. `just e14-page-fonts` is to record it: its browser test
+(`e2e/lettering.spec.mjs`, on `examples/lettering`, whose font a script here
+makes) passes in three engines against a stand-in for the host, and has not
+been run on the host.
+
 **pleris.dev teaches with the compiler, 2026-12-25** (`wip/site-teaches`,
 ADR-0452, proposed). The home page is one program the compiler refuses, which
 a reader repairs with one word; ten lessons (`docs/guide/learn.md`) build one

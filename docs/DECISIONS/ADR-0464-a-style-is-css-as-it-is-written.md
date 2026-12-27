@@ -74,11 +74,9 @@ escaped as a style.
 - **A custom property whose whole value is one word in braces** (`--x: {word}`) is
   CSS, and is refused as a value: nothing tells the two apart. `--x: { word }`
   is the same.
-- **No page loads a font.** The policy names no source for one (ADR-0333), from a
-  file or a `<style>`, so a browser refuses a `@font-face` at this origin's own
-  path, and the check says nothing.
 - **A `data:` image is refused in a `<style>`**, and allowed in a stylesheet file
-  the build ships (ADR-0416), since the policy reads those files alone.
+  the build ships (ADR-0416), since the policy reads those files alone. ADR-0466
+  says why it stays so.
 - **The braces of a `<script>` still open holes**, so one written with any is
   told of its braces, and not that a template writes no code.
 - **No property, selector or at-rule is checked.** A misspelt one is a browser's

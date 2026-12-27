@@ -293,16 +293,24 @@ page Accent(color: String) {
 - What a stylesheet loads, with `url(..)` or `@import`, is at a path of your
   own site (PW5052).
 
-Styles that pages share go in a file. A build puts it beside the pages, and a
-page links to it by its name:
+Styles that pages share go in a file, and so does a font. A build puts each
+beside the pages under the name you give it:
 
 ```sh
-pw build --dist dist --asset styles/shop.css=shop.css examples/shop/app.pw
+pw build --dist dist --asset styles/shop.css=shop.css --asset fonts/shop.woff2=shop.woff2 examples/shop/app.pw
 ```
+
+A page links to the stylesheet by its name, and a stylesheet, that one or a
+`<style>`, to the font by its own:
 
 ```text
 <link rel="stylesheet" href="/shop.css" />
+
+@font-face { font-family: Shop; src: url(/shop.woff2) format("woff2") }
 ```
+
+A font is a `.woff2` or a `.woff` (ADR-0466). A page loads one its own build
+ships, and none from another site.
 
 ## Reading data on a page
 

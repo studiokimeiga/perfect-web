@@ -2490,6 +2490,7 @@ impl Server {
             needs.styles.insert(device::UNSCRIPTED.to_string());
         }
         needs.data_images = stylesheets_draw_with_data(&dist);
+        needs.fonts = ships_a_font(&dist);
         // TRACK SEAM (second-host): its pages numbered in its instance.
         let first_page = hosts::first_page(data.instance());
         // How its files are named on the wire (ADR-0399).
@@ -15368,6 +15369,17 @@ fn draws_with_data(css: &str) -> bool {
             .trim_start_matches(['"', '\''])
             .starts_with("data:image/")
     })
+}
+
+/// **Whether a build ships a font** (ADR-0466): a file beside its documents
+/// that this host serves as one ([`type_of`]). What it says of a build, the
+/// policy of its pages allows.
+fn ships_a_font(dist: &std::path::Path) -> bool {
+    std::fs::read_dir(dist)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|entry| type_of(&entry.path()).is_some_and(|mime| mime.starts_with("font/")))
 }
 
 /// How much of a page's stylesheets may be part of its document, as Brotli

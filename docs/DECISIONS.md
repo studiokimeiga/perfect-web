@@ -3608,3 +3608,11 @@ one before back where it does not serve. A database is copied each night.
 A `<style>`'s text is CSS now, as it is written, and a page is sent it byte for
 byte. No value can be in it; what was written for one, `{css}`, is still refused
 (PW5023), and so is what it loads from another origin (PW5052). Amends ADR-0094.
+
+**2026-12-27 — a page in a font of its own.**
+
+[ADR-0466](DECISIONS/ADR-0466-a-page-may-load-a-font-its-own-build-ships.md):
+A build could ship a font and no page of it could load one: the policy named no
+source for a font, and nothing but a browser's console said so. A build that ships
+a `.woff2` or a `.woff` now gives its pages `font-src 'self'`; every other build's
+policy is as it was. Amends ADR-0333.

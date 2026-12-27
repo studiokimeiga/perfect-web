@@ -244,6 +244,10 @@ export const GUESTBOOK_PORTS = portExport("GUESTBOOK_PORTS");
 // The app the guide's lessons end with (`docs/guide/learn.md`): the notes,
 // built into `dist-notes` by `notes.sh`, signed in.
 export const NOTES_PORTS = portExport("NOTES_PORTS");
+// The page in a font of its own (ADR-0466): `examples/lettering`, built into
+// `dist-lettering` by `lettering.sh`, the one build of the suite's that ships
+// a font.
+export const LETTERING_PORTS = portExport("LETTERING_PORTS");
 
 // **The hosts a spec's source reaches**, which the host map's holding test
 // (`host-plan.test.mjs`) compares with the registry for every spec. A spec
