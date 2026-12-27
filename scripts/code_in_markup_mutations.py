@@ -20,6 +20,8 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
 GRAMMAR = ROOT / "compiler/pw-syntax/src/grammar.rs"
+HIR = ROOT / "compiler/pw-core/src/hir.rs"
+ROUTES = ROOT / "compiler/pw-core/src/routes.rs"
 
 # (what is undone, file, anchor, replacement)
 MUTANTS = [
@@ -89,10 +91,29 @@ MUTANTS = [
         "        while self.name_goes_on(Kind::Minus) {\n",
         "        while self.at(Kind::Minus) && self.nth_is(1, Kind::Ident) {\n",
     ),
+    (
+        "a value in single quotes is read with them",
+        HIR,
+        "    quoted('\"').or_else(|| quoted('\\'')).unwrap_or(v)\n",
+        "    quoted('\"').unwrap_or(v)\n",
+    ),
+    (
+        "a link in single quotes goes unchecked",
+        ROUTES,
+        "                let target = unquote(raw);\n",
+        "                let target = raw.trim_matches('\"');\n",
+    ),
+    (
+        "an animated attribute's name is read with its quotes",
+        CHECK,
+        "                let named = target.value.text();\n",
+        "                let named = match &target.value {\n                    AttrValue::Static(t) => Some(t.trim_matches('\"')),\n                    _ => None,\n                };\n",
+    ),
 ]
 
 TESTS = [
     ["cargo", "test", "--quiet", "--locked", "-p", "pw-core", "--test", "code_in_markup"],
+    ["cargo", "test", "--quiet", "--locked", "-p", "pw-core", "--test", "attribute_quotes"],
 ]
 
 def run_tests():

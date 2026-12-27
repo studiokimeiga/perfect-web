@@ -133,7 +133,7 @@ MUTANTS = [
         "an address built with a value is not read",
         CORE,
         ORIGINS,
-        "                            match written(with_values_unread(unquoted(text)).as_str()) {\n",
+        "                            match written(with_values_unread(unquote(text)).as_str()) {\n",
         "                            match None::<String> {\n",
     ),
     (

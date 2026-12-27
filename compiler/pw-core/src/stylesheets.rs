@@ -16,7 +16,7 @@ use std::collections::BTreeSet;
 
 use crate::codes;
 use crate::diagnostics::{Detector, Diagnostic, Related, Repair, Severity};
-use crate::hir::{Attr, AttrValue, Body, Decl, DeclKind, Expr, Hir, Node, Pattern, Span};
+use crate::hir::{Attr, AttrValue, Body, Decl, DeclKind, Expr, Hir, Node, Pattern, Span, unquote};
 use pw_syntax::stylesheet;
 
 /// What is wrong in `hir`'s `<style>` elements.
@@ -109,7 +109,7 @@ pub fn check(hir: &Hir) -> Vec<Diagnostic> {
 /// build, and be shown without what it asks for.
 fn read_by_nothing(hir: &Hir, decl_id: crate::hir::DeclId, attr: &Attr) -> Option<Diagnostic> {
     let written = match &attr.value {
-        AttrValue::Static(text) => text.trim_matches(['"', '\'']).trim().to_ascii_lowercase(),
+        AttrValue::Static(text) => unquote(text).trim().to_ascii_lowercase(),
         AttrValue::Expr(_) | AttrValue::None => String::new(),
     };
     let (message, help) = match attr.name.to_ascii_lowercase().as_str() {

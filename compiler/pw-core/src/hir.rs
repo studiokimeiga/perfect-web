@@ -1153,6 +1153,27 @@ pub enum AttrValue {
     None,
 }
 
+impl AttrValue {
+    /// The value, where it is written as text: `card`, of `class="card"`.
+    pub fn text(&self) -> Option<&str> {
+        match self {
+            AttrValue::Static(v) => Some(unquote(v)),
+            _ => None,
+        }
+    }
+}
+
+/// **An attribute's value without its quotes**, single or double as HTML's may
+/// be. Every rule about an attribute reads it here: until 2026-12-27 some took
+/// off a `"` alone, so `<a href='/nowhere'>` was no link to them (ADR-0464).
+///
+/// Only a matched pair is removed. `"a"b"` keeps everything, because the value
+/// is then not what the outer quotes suggest and guessing would change it.
+pub(crate) fn unquote(v: &str) -> &str {
+    let quoted = |q: char| v.strip_prefix(q)?.strip_suffix(q);
+    quoted('"').or_else(|| quoted('\'')).unwrap_or(v)
+}
+
 #[derive(Debug, Clone)]
 pub struct Attr {
     /// The name as written, namespace included: `on:press`, `aria-label`.

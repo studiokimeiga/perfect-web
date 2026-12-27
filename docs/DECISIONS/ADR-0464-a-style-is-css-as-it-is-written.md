@@ -60,6 +60,14 @@ one either"). Two more faults were behind it, each unseen because of it:
 8. **Where HTML reads a `<style>` as markup** (inside an `<svg>`, a `<math>` or a
    `<select>`), one that holds a `<`, or a `&` that begins a character reference,
    is refused (PW6601): it would not be read as it is written.
+9. **An attribute's value may be in either quotes**, as in HTML, and means the
+   same. `title='two words'` ended at its space and was sent as `title="'two"
+   words`. And each rule took the quotes off for itself, some the double ones
+   alone: `<a href='/nowhere'>` was no link to the check of dead links, and
+   `<set attributeName='href' to={id}>` gave a link an address a reader chose,
+   which PW5024 refuses. One function takes them off now, for every rule. A value
+   that opens a quote and does not close it on its line is refused (PW0006): HTML
+   lets it go on over lines, where a forgotten quote takes the rest of the page.
 
 What a value may choose is unchanged: an element's class, or its `style`, which is
 escaped as a style.

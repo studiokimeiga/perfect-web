@@ -1872,9 +1872,7 @@ impl Lowerer<'_> {
         };
         named_rel
             && v.children().all(|c| c.kind() != K::Interpolation)
-            && crate::canonical::names_canonical(
-                text(self.src, &v).trim_matches(|c| c == '"' || c == '\''),
-            )
+            && crate::canonical::names_canonical(crate::hir::unquote(&text(self.src, &v)))
     }
 
     /// **A page's address** (ADR-0311): a call of a path, `StorePage(id)`, in
