@@ -55,7 +55,7 @@ subscription waits) and ADR-0389 (a session's admission).
 - **An event loop.** It would hold more pages on one machine. It is a different
   server, and one small server's worth of readers does not need it.
 - **A bound for each address.** The proxy in front sees addresses; this server sees
-  the proxy's.
+  the proxy's. (The proxy had none until ADR-0460.)
 - **A development server that finishes what it is answering.** Whoever stops one
   is waiting for it.
 

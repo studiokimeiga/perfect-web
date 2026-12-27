@@ -71,6 +71,11 @@
   TLS.
 - **One thread holds each open page** (ADR-0446): of the 2048 connections it
   takes, 1536 are open pages at most. One more is asked to come back later.
+- **What it keeps for its readers has an end** (ADR-0460), but for two: a public
+  query's answers, one for each of its arguments, and what became of a command
+  where the database's answer was lost.
+- **Readers behind one address share its part of the host** (ADR-0460): 256 open
+  pages, and 429 past it. An address is Cloudflare's word.
 - **A new version is started once the last has ended**: for a few seconds
   nothing listens, and the proxy says so to whoever asks then. A press under way
   for more than eight seconds is cut off, whole or not done at all.
@@ -82,9 +87,10 @@
   server sends is named with a key made from it.
 - **A file whose type the server does not know is not sent**, a JSON file among
   them: it is 404 in production, and served in development.
-- **No one signs in to it yet**: `PW_IDENTITY=none` is the only identity that
-  starts. What requires a signed-in reader always refuses, and a program that
-  takes uploads, which only such a reader may send, is refused at start.
+- **Readers sign in at an OpenID provider or not at all**: `PW_IDENTITY=oidc`
+  (ADR-0450) and `PW_IDENTITY=none` are the identities that start. Under `none`,
+  what requires a signed-in reader always refuses, and a program that takes
+  uploads, which only such a reader may send, is refused at start.
 - **The log says what failed, and how the database did**, and no other reason: a
   failure's own words may hold what a reader wrote.
 

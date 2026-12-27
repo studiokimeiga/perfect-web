@@ -3695,3 +3695,13 @@ until that is removed.
   program's to say, and no longer the host's.
 - It holds 200 stores and 1,000 dishes, which is what a search of them all is known to
   bear. A text in ASCII is put in another case without a search of Unicode's tables.
+
+**2026-12-27 — what a host keeps for its readers has an end.**
+
+[ADR-0460](DECISIONS/ADR-0460-what-a-host-keeps-for-its-readers-has-an-end.md):
+- What a session's commands leave is kept for ten minutes after the last, or as long as
+  its page is open, and for 16,384 sessions at most. Past that the oldest go.
+- As many documents wait for their pages as the host takes connections, a minute each.
+- An upload is counted before it is read, and has one deadline.
+- The proxy holds each address to a share, so the zone's own origin-pull certificate is
+  required.
