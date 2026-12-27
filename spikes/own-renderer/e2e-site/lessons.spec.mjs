@@ -447,6 +447,47 @@ test("a compiler that did not load is asked for again at the next change", async
   expect(await page.evaluate(() => window.scrollY)).toBe(there);
 });
 
+/** Stops the next `n` checks part way, as a browser that runs the compiler
+ * wrongly does. In the worker's own file: Firefox gives a route none that a
+ * worker imports. */
+async function stopping(context, n) {
+  await context.route("**/client/worker.mjs", async (route) => {
+    const sent = await route.fetch();
+    const body = (await sent.text()).replace(
+      'import { checker } from "./compiler.mjs";',
+      `import { checker as whole } from "./compiler.mjs";
+let stops = ${n};
+const checker = async (module) => {
+  const made = await whole(module);
+  return (...asked) => {
+    if (stops-- > 0) throw new WebAssembly.RuntimeError("Unreachable code should not be executed");
+    return made(...asked);
+  };
+};`,
+    );
+    expect(body).toContain("checker as whole");
+    await route.fulfill({ response: sent, body });
+  });
+}
+
+test("a check that the browser stops part way is made again, and the reader hears of its answer alone", async ({ page, context }) => {
+  await stopping(context, 1);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Make it private" }).click();
+  await expect(heard(page)).toHaveText("It compiles. MyNotes is kept for one reader at a time.");
+});
+
+test("a program that stops the compiler twice is said to, and the next one is checked", async ({ page, context }) => {
+  await stopping(context, 2);
+  await page.goto("/learn/a-page");
+  const source = await field(page).inputValue();
+  await change(page, `${source}\n`);
+  await expect(state(page)).toHaveText("Not checked");
+  await expect(note(page)).toContainText("The compiler stopped part way through this program.");
+  await change(page, `${source}\n\n`);
+  await expect(state(page)).toHaveText("Compiles");
+});
+
 test("a mistake put back before the answer leaves the page where the reader has it", async ({ page }) => {
   await page.goto("/learn/something-you-can-add-to");
   await page.getByRole("button", { name: "Make this mistake in the program" }).last().click();

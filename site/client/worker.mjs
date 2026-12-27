@@ -22,18 +22,24 @@ async function ready() {
 
 /** What the compiler says of a program, or why it says nothing. */
 async function answerTo(source, lesson) {
-  try {
-    if (!check) await ready();
-  } catch {
-    return { failed: "load" };
+  // **A check that stops part way is made once more**, by a new instance.
+  // WebKit on Linux stops about one first check in 400, at a place that is
+  // not the program's, and the same check made again answers (ADR-0452). A
+  // program that does stop the compiler stops it both times.
+  for (let asked = 0; asked < 2; asked++) {
+    try {
+      if (!check) await ready();
+    } catch {
+      return { failed: "load" };
+    }
+    try {
+      return { answer: check(source, lesson) };
+    } catch {
+      // An instance that stopped is not asked again.
+      check = null;
+    }
   }
-  try {
-    return { answer: check(source, lesson) };
-  } catch {
-    // An instance that stopped part way is not asked again.
-    check = null;
-    return { failed: "stopped" };
-  }
+  return { failed: "stopped" };
 }
 
 self.onmessage = async ({ origin, data: { id, source, lesson } }) => {
