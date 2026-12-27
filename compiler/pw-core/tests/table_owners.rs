@@ -1448,15 +1448,24 @@ fn pw6927_says_what_to_write_for_the_table_it_is_told_of() {
         bounded[0].contains("its key led by `author` and its `bounded` left out: "),
         "{bounded:#?}"
     );
-    // A message is two users': its owner's, and the one it is sent to.
-    let (_, message) = repairs("sender: UserId, to: UserId", anyone);
-    assert!(
-        message[0].starts_with("declare `owned by sender`")
-            && message[0].ends_with(
-                ": each user reads and writes their own rows, and `shares with to` lets the user \
-                 it names read them too"
-            ),
-        "{message:#?}"
+    // Which of two users owns a row is not known here, nor whether the other
+    // may read it: a message's reader may, and one a report is about may not.
+    // So both are asked, and neither is assumed.
+    let (_, two) = repairs("approver: UserId, author: UserId", anyone);
+    assert_eq!(
+        two[0],
+        "declare `owned by approver`, or by `author` if the row is that user's, in the place of \
+         `written by anyone`, its key led by the same field: the owner alone reads and writes the \
+         row, unless `shares with` another field lets the user it names read it too"
+    );
+    // A list's users are not shared with by their field (PW0370), so it says
+    // how several users read one thing.
+    let (_, group) = repairs("sender: UserId, to: List<UserId>", anyone);
+    assert_eq!(
+        group[0],
+        "declare `owned by sender` in the place of `written by anyone`, its key led by `sender`: \
+         each user reads and writes their own rows alone, and `shares with` takes a field that is \
+         one user's id, so what several users read is a row for each of them"
     );
     // The author is found past a field that names a user and owns nothing.
     let (message, late) = repairs("done: Option<UserId>, author: UserId", anyone);
@@ -1498,7 +1507,7 @@ fn pw6927_says_nothing_untrue_of_a_table_a_guarded_query_reads() {
     assert_eq!(
         d.repairs[1].description,
         "or write `public table Reports`, if its rows are not private to the users they name: a \
-         query that should show them to some readers alone holds that itself, by `requires` or by \
+         query that should show them to some readers alone must limit them itself, by `requires` or by \
          which rows it answers"
     );
     for said in d.repairs.iter().map(|r| r.description.as_str()).chain([
@@ -1533,7 +1542,7 @@ fn pw6927_leads_a_message_between_two_users_to_its_owner() {
     };
     assert_eq!(d.code, "PW6927");
     assert!(d.repairs[0].description.contains("`owned by sender`"));
-    assert!(d.repairs[0].description.contains("`shares with to`"));
+    assert!(d.repairs[0].description.contains("`shares with`"));
     // As the first repair says to write it, each of the two reads it.
     assert_clean(&[(
         "Messages.pw",

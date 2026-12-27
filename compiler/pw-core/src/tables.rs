@@ -2266,8 +2266,8 @@ const WHO_MAY_READ_WHY: &str = "Nothing about a table no one owns keeps a query 
      So a table any reader writes whose rows name a user says which it is. `owned by <field>` \
      gives each row to the user it names, who writes it and reads it, alone or with those it \
      `shares with` (ADR-0395). `public table` says, on purpose, that its rows are not private \
-     to the users they name; a query that should show them to some readers alone holds that \
-     itself.";
+     to the users they name; a query that should show them to some readers alone must \
+     limit them itself.";
 
 /// **Does a type hold a user's id**, wherever it sits (ADR-0462): the type
 /// itself, an argument (`Option<UserId>`), a record's field, a case's
@@ -2318,14 +2318,34 @@ fn who_may_read(
         Some(_) => " and its `bounded` left out",
         None => "",
     };
-    // A message is its sender's and its reader's: one who is not the owner
-    // reads it where the table shares it.
-    let theirs = match named.iter().find(|(f, one_user)| *one_user && *f != field) {
-        Some((other, _)) => format!(
-            "each user reads and writes their own rows, and `shares with {other}` lets the user \
-             it names read them too"
+    // Of two users a row names, the first need not be its owner, nor the other
+    // one who may read it: a message is shown to whom it is sent to, and a
+    // report not to whom it is about. So it asks, and assumes neither.
+    let other = named.iter().find(|(f, one_user)| *one_user && *f != field);
+    // A list of users is shared with by no field (PW0370).
+    let several = match named.iter().any(|(_, one_user)| !one_user) {
+        true => {
+            ", and `shares with` takes a field that is one user's id, so what several users read \
+             is a row for each of them"
+        }
+        false => "",
+    };
+    let owned = match (one_user, other) {
+        (true, Some((other, _))) => format!(
+            "declare `owned by {field}`, or by `{other}` if the row is that user's, in the place \
+             of `written by anyone`, its key led by the same field{unbounded}: the owner alone \
+             reads and writes the row, unless `shares with` another field lets the user it names \
+             read it too"
         ),
-        None => "each user reads and writes their own rows alone".to_string(),
+        (true, None) => format!(
+            "declare `owned by {field}` in the place of `written by anyone`, its key led by \
+             `{field}`{unbounded}: each user reads and writes their own rows alone{several}"
+        ),
+        (false, _) => format!(
+            "hold each row's owner in a field of its own, a `capability.UserId`, and declare \
+             `owned by` it in the place of `written by anyone`, its key led by it{unbounded}: \
+             each user reads and writes their own rows alone{several}"
+        ),
     };
     let mut d = refusal(
         codes::WHO_MAY_READ,
@@ -2342,23 +2362,13 @@ fn who_may_read(
             "`written by anyone` says who writes its rows, and not who reads them",
         )],
         WHO_MAY_READ_WHY,
-        match one_user {
-            true => format!(
-                "declare `owned by {field}` in the place of `written by anyone`, its key led by \
-                 `{field}`{unbounded}: {theirs}"
-            ),
-            false => format!(
-                "hold each row's owner in a field of its own, a `capability.UserId`, and declare \
-                 `owned by` it in the place of `written by anyone`, its key led by \
-                 it{unbounded}: {theirs}"
-            ),
-        },
+        owned,
     );
     d.repairs.push(Repair {
         description: format!(
             "or write `public table {}`, if its rows are not private to the users they name: a \
-             query that should show them to some readers alone holds that itself, by `requires` \
-             or by which rows it answers",
+             query that should show them to some readers alone must limit them itself, by \
+             `requires` or by which rows it answers",
             t.name
         ),
         replacement: None,
