@@ -198,9 +198,10 @@ a place it did not say. A drawn page was `inert`, to keep the Tab key out,
 which kept the reading out too. An answer was "Does not compile", with neither
 line nor reason. The lines a lesson adds were not named, a table and its rows
 had no names, and seven links of the home page were each "Try it". Each is
-said now, and the eight pages compared with the site as it was, at three widths
-in light and dark, are the same to the pixel. The site in an iPad's Safari
-itself, upright and sideways, had nothing to repair.
+said now. Of eight pages compared with the site as it was, at three widths in
+light and dark, seven are the same to the pixel, and `/measured` differs in
+its count of mutants alone. The site in an iPad's Safari itself, upright and
+sideways, had nothing to repair.
 
 ## Not claimed
 
