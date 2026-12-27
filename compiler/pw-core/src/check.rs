@@ -4073,7 +4073,7 @@ impl<'b> Ids<'b> {
                 // through (a correction to ADR-0185).
                 AttrValue::Expr(e) => match body.expr(*e) {
                     Expr::Interpolated { text, .. } => {
-                        let v = text.trim_matches(|c| c == '"' || c == '\'');
+                        let v = hir::unquote(text);
                         match (v.find('{'), v.rfind('}')) {
                             (Some(open), Some(close)) => {
                                 ids.computed.push((&v[..open], &v[close + 1..]))
@@ -5478,10 +5478,7 @@ fn code_in_markup(hir: &Hir) -> Vec<Diagnostic> {
                     .iter()
                     .find(|a| a.name.eq_ignore_ascii_case("attributeName"))
             {
-                let named = match &target.value {
-                    AttrValue::Static(text) => Some(text.trim_matches('"').to_string()),
-                    _ => None,
-                };
+                let named = target.value.text();
                 let runs = |name: &str| {
                     let local = name.rsplit(':').next().unwrap_or(name).to_ascii_lowercase();
                     crate::template_ir::Context::of_attribute(name)
@@ -5491,7 +5488,7 @@ fn code_in_markup(hir: &Hir) -> Vec<Diagnostic> {
                         })
                 };
                 match named {
-                    Some(name) if !runs(&name) => {}
+                    Some(name) if !runs(name) => {}
                     Some(name) => moved.push((
                         target.span.clone(),
                         format!("`<{tag}>` sets `{name}`, past the check its own attribute gets"),
@@ -5563,7 +5560,7 @@ fn code_in_markup(hir: &Hir) -> Vec<Diagnostic> {
                 if let Some(text) = written
                     && crate::template_ir::Context::of_attribute(&a.name)
                         == crate::template_ir::Context::Url
-                    && let Some(why) = executing_url(text.trim_matches(|c| c == '"' || c == '\''))
+                    && let Some(why) = executing_url(hir::unquote(text))
                 {
                     found.push((
                         a.span.clone(),
@@ -11147,10 +11144,7 @@ fn static_attr<'a>(attrs: &'a [hir::Attr], name: &str) -> Option<&'a str> {
     attrs
         .iter()
         .find(|a| a.name.eq_ignore_ascii_case(name))
-        .and_then(|a| match &a.value {
-            AttrValue::Static(v) => Some(v.trim_matches(|c| c == '"' || c == '\'')),
-            _ => None,
-        })
+        .and_then(|a| a.value.text())
 }
 
 fn non_blank(attrs: &[hir::Attr], name: &str) -> bool {

@@ -2062,14 +2062,33 @@ impl<'a> P<'a> {
     /// `/>`, made one token. Until 2026-10-03 it was read as code, so a value
     /// was one word or number, and `href=http://x.y` built `href="http"`: the
     /// `//` began a comment that took the rest of the line.
+    ///
+    /// **In single quotes it goes on to the next one**, as a string in double
+    /// quotes does, on one line (ADR-0464). Until 2026-12-27 it ended at a
+    /// space, so `title='two words'` was sent as `title="'two" words`, and a
+    /// quote that nothing closed was a character of the value.
     fn read_unquoted_value(&mut self) {
         let i = self.pos;
         let start = self.toks[i].span.start;
         let rest = &self.src[start..];
-        let len = rest
-            .char_indices()
-            .find(|(at, c)| c.is_whitespace() || *c == '>' || rest[*at..].starts_with("/>"))
-            .map_or(rest.len(), |(at, _)| at);
+        let quote = rest.chars().next().filter(|c| matches!(c, '"' | '\''));
+        let closed = quote.and_then(|q| {
+            let line = rest[1..].lines().next()?;
+            line.find(q).map(|at| at + 2)
+        });
+        if let (Some(q), None) = (quote, closed) {
+            self.error_help(
+                "PW0006",
+                "an attribute's value has no closing quote",
+                format!("close it with `{q}`, on the line it begins on"),
+            );
+        }
+        let bare = || {
+            rest.char_indices()
+                .find(|(at, c)| c.is_whitespace() || *c == '>' || rest[*at..].starts_with("/>"))
+                .map_or(rest.len(), |(at, _)| at)
+        };
+        let len = closed.unwrap_or_else(bare);
         if len > 0 {
             self.read_again(
                 i,
@@ -4219,6 +4238,16 @@ mod tests {
             ("<input type=text aria-label=Name>", &["text", "Name"][..]),
             ("<img src=x.png alt=x/>", &["x.png", "x"][..]),
             ("<a href=\"/a\" title=b>y</a>", &["\"/a\"", "b"][..]),
+            // In single quotes it goes on to the next, as in double ones.
+            ("<b title='two words' id=a>y</b>", &["'two words'", "a"][..]),
+            (
+                "<b title = 'a > {b} // \"c\"'>y</b>",
+                &["'a > {b} // \"c\"'"][..],
+            ),
+            ("<input value='' name='n'/>", &["''", "'n'"][..]),
+            ("<b title=it's>y</b>", &["it's"][..]),
+            // A `\` is a character of it, as in HTML.
+            ("<b title=\"a\\\">y</b>", &["\"a\\\""][..]),
         ] {
             let src = format!("view V() !{{}} {{\n    <main>{tag}<p>next</p></main>\n}}\n");
             let p = parse_ok(&src);
@@ -4228,6 +4257,30 @@ mod tests {
             assert!(
                 texts(&p, K::Element).contains(&"<p>next</p>".to_string()),
                 "{tag}"
+            );
+        }
+    }
+
+    /// **A quote that nothing closes is said once, where it opens**: until
+    /// 2026-12-27 it was a character of the value, and `<b title="two>` was
+    /// sent as `<b title="&quot;two">`.
+    #[test]
+    fn an_attributes_quote_that_nothing_closes_is_refused() {
+        for (tag, at) in [
+            ("<b title=\"two>y</b>", "\"two"),
+            ("<b title='two words>y</b>", "'two"),
+            ("<b title='>y</b>", "'>"),
+            // One on a later line does not close it.
+            ("<b title='two>y</b>\n    <b title='x'>z</b>", "'two"),
+        ] {
+            let src = format!("view V() !{{}} {{\n    <main>{tag}<p>next</p></main>\n}}\n");
+            let p = parse_tree(&src);
+            assert_lossless(&src, &p);
+            let said: Vec<_> = p.errors.iter().map(|e| (e.code, e.span.start)).collect();
+            assert_eq!(said, [("PW0006", src.find(at).unwrap())], "{tag}");
+            assert_eq!(
+                p.errors[0].message,
+                "an attribute's value has no closing quote"
             );
         }
     }

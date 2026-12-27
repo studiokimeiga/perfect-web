@@ -51,7 +51,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::hir::{AttrValue, Body, DeclId, Expr, ExprId, Hir, Node, NodeId};
+use crate::hir::{AttrValue, Body, DeclId, Expr, ExprId, Hir, Node, NodeId, unquote};
 use crate::resolve::{DefId, Resolution, Workspace};
 use crate::signatures::Signatures;
 use pw_syntax::stylesheet::is_style;
@@ -3806,22 +3806,6 @@ fn schema_of(params: &[String], chunks: &[Chunk]) -> String {
     }
     walk(&mut h, chunks);
     format!("{h:016x}")
-}
-
-/// A source attribute value without its delimiters.
-///
-/// Only a matched pair is removed. `"a"b"` keeps everything, because the value
-/// is then not what the outer quotes suggest and guessing would change it.
-fn unquote(v: &str) -> &str {
-    let bytes = v.as_bytes();
-    if bytes.len() >= 2
-        && (bytes[0] == b'"' || bytes[0] == b'\'')
-        && bytes[0] == bytes[bytes.len() - 1]
-    {
-        &v[1..v.len() - 1]
-    } else {
-        v
-    }
 }
 
 /// Source text between tags, escaped once at build time.

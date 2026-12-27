@@ -12,7 +12,7 @@
 //! head. The address itself is its own node in the HIR, `Expr::Address`,
 //! never a call, so nothing that reads a call reads it.
 
-use crate::hir::{AttrValue, Body, Decl, DeclKind, Expr, ExprId, Node, NodeId};
+use crate::hir::{AttrValue, Body, Decl, DeclKind, Expr, ExprId, Node, NodeId, unquote};
 use crate::resolve::{DefId, Namespace, Resolution, Workspace};
 
 /// Whether `rel`, as written, names `canonical`, compared as HTML compares
@@ -32,7 +32,7 @@ pub(crate) fn is_canonical_link(body: &Body, n: NodeId) -> bool {
         && attrs.iter().any(|a| {
             a.name == "rel"
                 && matches!(&a.value, AttrValue::Static(v)
-                    if names_canonical(v.trim_matches(|c| c == '"' || c == '\'')))
+                    if names_canonical(unquote(v)))
         })
 }
 
