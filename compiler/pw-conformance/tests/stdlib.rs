@@ -314,6 +314,40 @@ fn records_are_sorted_stably_and_built_in_lists() {
     );
 }
 
+/// **Where a text's beginning is met more than once**, and at its ends: what is looked for
+/// is found by its first byte, and each place that has it is looked at whole (ADR-0457).
+#[test]
+fn a_text_is_found_in_another() {
+    let r = compiled("s.Inside");
+    let inside =
+        |text: &str, part: &str| call(&r, &[Val::String(text.into()), Val::String(part.into())]);
+    let texts = [
+        "",
+        "a",
+        "aab",
+        "aaab",
+        "abab",
+        "ababac",
+        "xabay",
+        "é",
+        "èé",
+        "\u{4eba}\u{4eba}\u{5165}",
+    ];
+    for text in texts {
+        for part in texts
+            .iter()
+            .copied()
+            .chain(["b", "ab", "ac", "abc", "aba", "bac", "\u{5165}"])
+        {
+            assert_eq!(
+                inside(text, part),
+                Ok(Val::Bool(text.contains(part))),
+                "{part:?} in {text:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn string_operations_agree_with_str() {
     let names = ["s.Chars", "s.Points", "s.Trimmed", "s.Lower"];

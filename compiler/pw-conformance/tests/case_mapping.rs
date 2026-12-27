@@ -130,3 +130,25 @@ fn a_mapping_that_grows_keeps_what_was_mapped_after_it() {
         text(&format!("{}|{}", upper(a), upper(b)))
     );
 }
+
+/// **ASCII is mapped eight letters at a time** (ADR-0457): each byte of it at each place of
+/// eight, with a letter that is no ASCII before it, within the eight, and after.
+#[test]
+fn ascii_text_is_mapped_at_every_place() {
+    let [lower, upper] = ["c.Lower", "c.Upper"].map(compiled);
+    let ascii: String = (0..0x80u8).map(char::from).collect();
+    let mut texts = Vec::new();
+    for from in 0..8 {
+        texts.push(ascii[from..].to_string());
+        for at in 0..24 {
+            let (a, b) = ascii[64 + from..].split_at(at);
+            texts.push(format!("{a}\u{c9}{b}"));
+        }
+    }
+    for text in texts {
+        let given = [Val::String(text.clone())];
+        let [low, up] = [&lower, &upper].map(|r| call(r, &given));
+        assert_eq!(low, Val::String(text.to_lowercase()), "{text:?}");
+        assert_eq!(up, Val::String(text.to_uppercase()), "{text:?}");
+    }
+}

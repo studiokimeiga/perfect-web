@@ -200,10 +200,7 @@ pub fn core_module_with(
     idents: &BTreeMap<DefId, String>,
 ) -> Encoding<Vec<u8>> {
     // The export, and every function compiled beside it (ADR-0050).
-    let all: Vec<&super::ir::Function> = std::iter::once(function)
-        .chain(function.callees.iter())
-        .chain(function.closures.iter().map(|c| &c.function))
-        .collect();
+    let all: Vec<&super::ir::Function> = function.compiled().collect();
     let mut private = world_resolve.clone();
     let (wit, cells) = internal_types(&mut private, &all, declared, idents);
     let resolve = &private;
@@ -7793,8 +7790,13 @@ fn string_helper(
             ops.extend([I::I32Const(1), I::End]);
             (vec![(2, ValType::I32)], ops)
         }
-        // params 0 p1, 1 l1, 2 p2, 3 l2; locals 4 start, 5 i, 6 last, 7 here
+        // params 0 p1, 1 l1, 2 p2, 3 l2; locals 4 here, 5 i, 6 last, 7 first
         Helper::Contains => {
+            let byte = I::I32Load8U(MemArg {
+                offset: 0,
+                align: 0,
+                memory_index: 0,
+            });
             let mut ops = vec![
                 I::LocalGet(3),
                 I::LocalGet(1),
@@ -7803,23 +7805,42 @@ fn string_helper(
                 I::I32Const(0),
                 I::Return,
                 I::End,
+                // The empty text is in every one, and has no first byte.
+                I::LocalGet(3),
+                I::I32Eqz,
+                I::If(Empty),
+                I::I32Const(1),
+                I::Return,
+                I::End,
+                I::LocalGet(0),
+                I::LocalTee(4),
                 I::LocalGet(1),
+                I::I32Add,
                 I::LocalGet(3),
                 I::I32Sub,
                 I::LocalSet(6),
-                I::I32Const(0),
-                I::LocalSet(4),
+                I::LocalGet(2),
+                byte.clone(),
+                I::LocalSet(7),
                 I::Block(Empty),
                 I::Loop(Empty),
                 I::LocalGet(4),
                 I::LocalGet(6),
                 I::I32GtU,
                 I::BrIf(1),
-                I::LocalGet(0),
+                // Most places in a text differ at the first byte, and cost no more
+                // than that: a search asks this of all that a table says (ADR-0457).
                 I::LocalGet(4),
-                I::I32Add,
-                I::LocalSet(7),
-                I::I32Const(0),
+                byte,
+                I::LocalGet(7),
+                I::I32Ne,
+                I::If(Empty),
+            ];
+            ops.extend(increment(4));
+            ops.extend([
+                I::Br(1),
+                I::End,
+                I::I32Const(1),
                 I::LocalSet(5),
                 I::Block(Empty),
                 I::Loop(Empty),
@@ -7830,8 +7851,8 @@ fn string_helper(
                 I::I32Const(1),
                 I::Return,
                 I::End,
-            ];
-            ops.extend(bytes_differ(7, 2, 5));
+            ]);
+            ops.extend(bytes_differ(4, 2, 5));
             ops.push(I::BrIf(1));
             ops.extend(increment(5));
             ops.extend([I::Br(0), I::End, I::End]);
@@ -8125,7 +8146,9 @@ fn string_helper(
         // params 0 p, 1 l, 2 ranges, 3 ranges', 4 multi, 5 multi'; locals
         // 6 i, 7 out, 8 at (the output's end), 9 b0, 10 cp, 11 n, 12 from,
         // 13 lo, 14 hi, 15 mid, 16 entry, 17 c. Each entry is 16 bytes, its
-        // first word the code point it is found by.
+        // first word the code point it is found by. Then, as eight bytes each:
+        // 18 the text's next, 19 and 20 what a byte past the first range's ends
+        // reaches 0x80 by.
         Helper::CaseMap => {
             let word = |offset: u64| {
                 I::I32Load(MemArg {
@@ -8181,6 +8204,28 @@ fn string_helper(
                 vec![I::LocalGet(1), I::I32Const(case::GROWTH as i32), I::I32Mul],
                 7,
             );
+            // **Eight ASCII bytes at a time** (ADR-0457): only the table's first
+            // range maps any, letters whose other case is one bit away
+            // (`tests/case_mapping.rs`). A letter searched for in the tables was
+            // most of what a search of texts cost.
+            const EACH: i64 = 0x0101_0101_0101_0101;
+            for (past, offset, into) in [(0x80, 0, 19), (0x7f, 4, 20)] {
+                ops.extend([
+                    I::I32Const(past),
+                    I::LocalGet(2),
+                    word(offset),
+                    I::I32Sub,
+                    I::I64ExtendI32U,
+                    I::I64Const(EACH),
+                    I::I64Mul,
+                    I::LocalSet(into),
+                ]);
+            }
+            let eight = MemArg {
+                offset: 0,
+                align: 0,
+                memory_index: 0,
+            };
             ops.extend([
                 I::LocalGet(7),
                 I::LocalSet(8),
@@ -8192,11 +8237,88 @@ fn string_helper(
                 I::LocalGet(1),
                 I::I32GeU,
                 I::BrIf(1),
+                I::LocalGet(1),
+                I::LocalGet(6),
+                I::I32Sub,
+                I::I32Const(8),
+                I::I32GeU,
+                I::If(Empty),
                 I::LocalGet(0),
                 I::LocalGet(6),
                 I::I32Add,
-                I::LocalSet(12),
+                I::I64Load(eight),
+                I::LocalTee(18),
+                I::I64Const(EACH << 7),
+                I::I64And,
+                I::I64Eqz,
+                I::If(Empty),
+                I::LocalGet(8),
+                I::LocalGet(18),
+                // The high bit of each byte that is in the range.
+                I::LocalGet(18),
+                I::LocalGet(19),
+                I::I64Add,
+                I::LocalGet(18),
+                I::LocalGet(20),
+                I::I64Add,
+                I::I64Xor,
+                I::I64Const(EACH << 7),
+                I::I64And,
+                I::I64Const(2),
+                I::I64ShrU,
+                I::I64Xor,
+                I::I64Store(eight),
+                I::LocalGet(8),
+                I::I32Const(8),
+                I::I32Add,
+                I::LocalSet(8),
+                I::LocalGet(6),
+                I::I32Const(8),
+                I::I32Add,
+                I::LocalSet(6),
+                I::Br(2),
+                I::End,
+                I::End,
+                I::LocalGet(0),
+                I::LocalGet(6),
+                I::I32Add,
+                I::LocalTee(12),
+                I::I32Load8U(MemArg {
+                    offset: 0,
+                    align: 0,
+                    memory_index: 0,
+                }),
+                I::LocalTee(10),
+                I::I32Const(0x80),
+                I::I32LtU,
+                // One by itself is mapped by that range too.
+                I::If(Empty),
+                I::LocalGet(8),
+                I::LocalGet(10),
+                I::LocalGet(2),
+                word(8),
+                I::I32Const(0),
+                I::LocalGet(10),
+                I::LocalGet(2),
+                word(0),
+                I::I32Sub,
+                I::LocalGet(2),
+                word(4),
+                I::LocalGet(2),
+                word(0),
+                I::I32Sub,
+                I::I32LeU,
+                I::Select,
+                I::I32Add,
+                I::I32Store8(MemArg {
+                    offset: 0,
+                    align: 0,
+                    memory_index: 0,
+                }),
             ]);
+            ops.extend(increment(8));
+            ops.extend(increment(6));
+            ops.extend([I::Br(1), I::End]);
             ops.extend(decode_utf8(12, 9, 10, 11));
             ops.extend([I::LocalGet(6), I::LocalGet(11), I::I32Add, I::LocalSet(6)]);
             // A code point that maps to more than one: up to three, the
@@ -8280,7 +8402,7 @@ fn string_helper(
                 I::I32Sub,
                 I::End,
             ]);
-            (vec![(12, ValType::I32)], ops)
+            (vec![(12, ValType::I32), (3, ValType::I64)], ops)
         }
         Helper::StrEq
         | Helper::StrCmp
