@@ -177,6 +177,8 @@ pub(crate) fn check_inferred_prepared(
         per_unit.extend(crate::streams::check(workspace, hirs, sigs, i, &u.hir));
         // ADR-0094: a template writes no code.
         per_unit.extend(code_in_markup(&u.hir));
+        // ADR-0464: and a `<style>` is CSS, which holds no value.
+        per_unit.extend(crate::stylesheets::check(&u.hir));
         // ADR-0167: a comment in markup is `<!-- -->`.
         per_unit.extend(comment_as_text(&u.hir));
         // ADR-0183: a page states its title.
@@ -5432,7 +5434,8 @@ fn comment_as_text(hir: &Hir) -> Vec<Diagnostic> {
 /// a style, or raw HTML behind a capability. Four places are none of those.
 /// A `<script>` element's text and an inline handler (`onclick`) are
 /// JavaScript, `srcdoc` is a document whose scripts run on this page's
-/// origin, and a `<style>` element's text is a stylesheet. Until 2026-09-26
+/// origin, and a `<style>` element's text is a stylesheet, which
+/// `stylesheets.rs` asks about (ADR-0464). Until 2026-09-26
 /// a value in each was escaped as text or an attribute, which neutralizes
 /// none of them. Code written there by hand is code the language never
 /// checks, and is refused with it: handlers are bound with `on:`.
@@ -5448,13 +5451,7 @@ fn code_in_markup(hir: &Hir) -> Vec<Diagnostic> {
             }
         }
         for n in body.walk_markup(&roots) {
-            let Node::Element {
-                tag,
-                attrs,
-                children,
-                ..
-            } = body.node(n)
-            else {
+            let Node::Element { tag, attrs, .. } = body.node(n) else {
                 continue;
             };
             let mut found: Vec<(crate::hir::Span, String, &str)> = Vec::new();
@@ -5534,17 +5531,6 @@ fn code_in_markup(hir: &Hir) -> Vec<Diagnostic> {
                     body.node_span(n),
                     "`<script>` is code the language never checks".to_string(),
                     "bind a handler with `on:`, or compute the value in the program",
-                ));
-            }
-            if tag == "style"
-                && children
-                    .iter()
-                    .any(|c| !matches!(body.node(*c), Node::Text(_)))
-            {
-                found.push((
-                    body.node_span(n),
-                    "`<style>` holds a value a program writes, inside a stylesheet".to_string(),
-                    "give the value to a `style` attribute, which escapes it as a style",
                 ));
             }
             for a in attrs {

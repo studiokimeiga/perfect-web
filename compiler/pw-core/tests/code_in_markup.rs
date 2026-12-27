@@ -103,7 +103,12 @@ fn a_template_writes_no_document_inline() {
 
 #[test]
 fn a_stylesheet_holds_no_value_a_program_writes() {
-    one("<style>{msg}</style>", "PW5023 `<style>` holds a value");
+    one(
+        "<style>{msg}</style>",
+        "PW5023 `{msg}` in a `<style>` is no CSS",
+    );
+    // Its own braces are CSS's (ADR-0464).
+    clean("<style>p { color: red }</style>");
     // A value in a `style` attribute is escaped as a style.
     clean("<p style={msg}>x</p>");
 }
