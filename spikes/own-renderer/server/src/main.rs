@@ -3428,16 +3428,13 @@ impl Server {
         } else {
             host
         };
-        let own = self
-            .faults
-            .met(session, tables.functions(contract, &granted)?);
         let results = match self.data.tables() {
             // TRACK SEAM (tables): **a program's tables link through the gate
             // alone** (track `data-path`), each component's host map holding
             // the platform's operations and its own admitted functions.
             Some(manifest) => {
                 let mut linked = host.clone();
-                linked.extend(own);
+                linked.extend(tables.functions(contract, &granted)?);
                 #[cfg(test)]
                 self.table_maps.lock().expect("table maps").push((
                     component_id.to_string(),
@@ -3449,10 +3446,13 @@ impl Server {
                 ));
                 let call = TableCall {
                     manifest,
-                    body: linked
-                        .into_iter()
-                        .filter(|(name, _)| pw_host::tables::is_table_import(name))
-                        .collect(),
+                    body: self.faults.met(
+                        session,
+                        linked
+                            .into_iter()
+                            .filter(|(name, _)| pw_host::tables::is_table_import(name))
+                            .collect(),
+                    ),
                     source: tables,
                 };
                 prepared
@@ -3474,7 +3474,7 @@ impl Server {
                 let manifest = pw_host::tables::Manifest::from_json(r#"{"tables":[]}"#)?;
                 let call = TableCall {
                     manifest: &manifest,
-                    body: own,
+                    body: tables.functions(contract, &granted)?,
                     source: tables,
                 };
                 prepared

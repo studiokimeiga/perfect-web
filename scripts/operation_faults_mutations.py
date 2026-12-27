@@ -51,8 +51,8 @@ SUITES = {
 
 MUTANTS = [
     ("a table's operation is handed as it is", "host", MAIN,
-     "            .met(session, tables.functions(contract, &granted)?);\n",
-     "            .met(\"\", tables.functions(contract, &granted)?);\n"),
+     "                    body: self.faults.met(\n                        session,\n",
+     "                    body: self.faults.met(\n                        \"\",\n"),
     ("the host's own operation is handed as it is", "host", MAIN,
      "            met = self.faults.met(session, host.clone());\n",
      "            met = host.clone();\n"),

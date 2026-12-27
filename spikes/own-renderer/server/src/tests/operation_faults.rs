@@ -234,7 +234,7 @@ fn an_operation_of_the_hosts_fails_as_a_tables_does() {
             let of = [serde_json::json!("tea")];
             s.command_answer("stall.want", "a", &of, Some(interaction))
         };
-        plants(s, "a", notifications::PRINCIPAL_READ, "fail");
+        plants(s, "a", crate::notifications::PRINCIPAL_READ, "fail");
         let failed = wants("i-1");
         assert!(!commits(&failed), "{failed:?}");
         assert_eq!(shows(s, "/", "a"), "nothing");
