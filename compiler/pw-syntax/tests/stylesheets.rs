@@ -378,8 +378,9 @@ fn an_elements_name_holds_its_hyphens() {
     }
 }
 
-/// **What the tree names a `<style>` is read as one**, however its tag is
-/// written: a name read two ways was how a value got into a stylesheet.
+/// **What HTML names a `<style>`, and what the tree does, is read as one**,
+/// however its tag is written: a name read two ways was how a value got into
+/// a stylesheet. HTML's ends at a space, a `/` or a `>`.
 #[test]
 fn no_spelling_of_a_style_holds_a_value() {
     let mut styles = 0;
@@ -393,7 +394,13 @@ fn no_spelling_of_a_style_holds_a_value() {
                 let src = page(&format!("<{name}{after}>{{css}}</{close}>"));
                 let p = parse_tree(&src);
                 assert_eq!(tree_text(&p.green), src);
-                for held in inside(&p.green) {
+                let found = inside(&p.green);
+                let ends = |c: char| c.is_ascii_whitespace() || matches!(c, '/' | '>');
+                let tag = format!("{name}{after}>");
+                if tag.split(ends).next() == Some(name) {
+                    assert_eq!(found.len(), 1, "{src}");
+                }
+                for held in found {
                     styles += 1;
                     let kinds: Vec<K> = held.iter().map(|(kind, _)| *kind).collect();
                     assert!(kinds.iter().all(|k| *k == K::Text), "{src}\n{kinds:?}");
