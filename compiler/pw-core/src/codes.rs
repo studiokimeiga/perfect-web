@@ -1099,6 +1099,11 @@ codes! {
     // holds a command to its handler.
     REQUIRED_QUERY_BOUND_BY_A_PAGE = "PW6926" / required_query_bound_by_a_page / 1, DataPath,
         "a query that `requires` a predicate is read by a page's binding alone, `query Q(..)`, where the host asks its reader: no query, command, function, predicate or materialization calls it, binds it or names it, which would run its body unasked";
+    // ADR-0462, from a stranger's reading of pleris.dev: `author: UserId` and
+    // a forgotten `owned by`, silenced with `written by anyone`, showed every
+    // reader everyone's notes, and nothing said so.
+    WHO_MAY_READ = "PW6927" / who_may_read / 1, DataPath,
+        "a table that says `written by anyone`, and whose rows name a user, says `public table` where its rows are not private to the users they name; where they are, it says `owned by` the field that names each row's owner instead";
     // --- a production host (PW70xx; ADR-0396) ------------------------------
     //
     // The host answers its own routes before a program's: its runtime's

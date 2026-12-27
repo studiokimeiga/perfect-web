@@ -37,7 +37,10 @@ Each mutant undoes one guarantee and must be killed by a test:
    bounded, and written by its owner alone, its key still the owner's, and
    it shares with no one, keeps nothing private and refers as a table no
    one owns; `public` is the one word a table takes; the host holds a
-   public table's manifest whole by the same rules;
+   public table's manifest whole by the same rules; and a table written by
+   anyone whose rows name a user, wherever a row holds them, says who may
+   read it (ADR-0462, PW6927), told alone where PW6920, PW6901, PW0369 or
+   PW0370 asks the same;
 5. L7's G10 (ADR-0440 amended 2026-11-17): what a command works on, by its
    artifact's imports (a claim, a publication or a discard, or a write of a
    table keeping an asset, works on the uploads; an attached read, an asset
@@ -722,6 +725,50 @@ MUTANTS = [
     ("PW6920 is never asked", CHECK,
      "            out.extend(crate::tables::who_may_write(hirs, i, &reader_writes));\n",
      "            let _ = &reader_writes;\n"),
+    # ADR-0462: a table any reader writes whose rows name a user says who may
+    # read it (PW6927).
+    ("PW6927 is never asked", TABLES,
+     "        if out.is_empty() {\n            out.extend(who_may_read(sigs, t, fields));\n",
+     "        if out.is_empty() && false {\n            out.extend(who_may_read(sigs, t, fields));\n"),
+    ("PW6927 is told beside the owner's other refusals", TABLES,
+     "        if out.is_empty() {\n            out.extend(who_may_read(sigs, t, fields));\n",
+     "        if out.is_empty() || true {\n            out.extend(who_may_read(sigs, t, fields));\n"),
+    ("PW6927 a public table is asked too", TABLES,
+     "    let written = t.written.as_ref().filter(|_| !t.public)?;\n",
+     "    let written = t.written.as_ref()?;\n"),
+    ("PW6927 is told beside PW6901 of the same handle", TABLES,
+     "            (handle.is_none() && names_a_user(sigs, ty, &mut BTreeSet::new()))\n",
+     "            ((handle.is_none() || true) && names_a_user(sigs, ty, &mut BTreeSet::new()))\n"),
+    ("PW6927 is told of the first field that names a user, not the owner's", TABLES,
+     "        .find(|(_, one_user)| *one_user)\n",
+     "        .find(|_| true)\n"),
+    ("PW6927 leaves a bound in the owned table it says to write", TABLES,
+     '        Some(_) => " and its `bounded` left out",\n',
+     '        Some(_) => "",\n'),
+    ("PW6927 does not say that either of two users may be the owner", TABLES,
+     "    let other = named.iter().find(|(f, one_user)| *one_user && *f != field);\n",
+     "    let other = named.iter().find(|(f, one_user)| *one_user && *f != field && false);\n"),
+    ("PW6927 does not say how several users read one thing", TABLES,
+     "    let several = match named.iter().any(|(_, one_user)| !one_user) {\n",
+     "    let several = match named.iter().any(|(_, one_user)| !one_user && false) {\n"),
+    ("PW6927 sends a row that is two users' to a public table", TABLES,
+     "`public table {}`, if its rows are not private to the users they name: a \\\n",
+     "`public table {}`, if no row is one user's alone: a \\\n"),
+    ("PW6927 says that every reader is shown every row", TABLES,
+     "             show any of its rows to any reader\",\n",
+     "             shows every row to every reader\",\n"),
+    ("PW6927 reads a row's own fields alone", TABLES,
+     "                .any(|part| names_a_user(sigs, part, seen))\n",
+     "                .any(|part| false && names_a_user(sigs, part, seen))\n"),
+    ("PW6927 reads no type's arguments", TABLES,
+     "    if principal_id(sigs, ty) || ty.args().iter().any(|a| names_a_user(sigs, a, seen)) {\n",
+     "    if principal_id(sigs, ty) || ty.args().iter().any(|a| false && names_a_user(sigs, a, seen)) {\n"),
+    ("PW6927 asks where no user is named", TABLES,
+     "    if principal_id(sigs, ty) || ty.args().iter().any(|a| names_a_user(sigs, a, seen)) {\n",
+     "    if true || principal_id(sigs, ty) || ty.args().iter().any(|a| names_a_user(sigs, a, seen)) {\n"),
+    ("PW6927 asks a table that says nothing of its writers", TABLES,
+     "    let written = t.written.as_ref().filter(|_| !t.public)?;\n",
+     "    let said = Clause { value: (), span: t.span.clone() };\n    let written = Some(t.written.as_ref().unwrap_or(&said)).filter(|_| !t.public)?;\n"),
     ("written by reads any word", TABLES,
      '        Some("anyone") => Ok(()),\n',
      "        Some(_) => Ok(()),\n"),

@@ -3601,6 +3601,22 @@ one before back where it does not serve. A database is copied each night.
 - A production host has its search index before it listens. The first reader of a new
   dictionary had an error page.
 
+**2026-12-26 — a deployment signs its readers in.**
+
+[ADR-0450](DECISIONS/ADR-0450-sign-in-through-a-provider-of-its-own.md):
+`PW_IDENTITY=oidc` names an OpenID provider by its issuer: Google, or another. A
+token is believed for its signature, by a key the provider publishes, and for this
+deployment alone.
+- A provider that is down holds up no page, and signs no one in while it is.
+- The client is registered with the provider by the owner. Its secret is the host's.
+
+**2026-12-27 — a table that names a user says who may read it.**
+
+[ADR-0462](DECISIONS/ADR-0462-a-table-that-names-a-user-says-who-may-read-it.md):
+A table any reader writes, whose rows name a user, says `public table` or `owned by`
+(PW6927, amends ADR-0395). A forgotten owner, answered with `written by anyone`, had
+shown every reader everyone's notes, and nothing said so.
+
 **2026-12-27 — a program holds its own tests.**
 
 [ADR-0465](DECISIONS/ADR-0465-a-program-holds-its-own-tests.md):

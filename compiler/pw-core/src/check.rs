@@ -3183,7 +3183,7 @@ pub(crate) fn handle_in(
 
 /// **The parts of a declared type** (ADR-0264): its record's fields, its
 /// opaque representation and its cases' payloads, each resolved.
-fn declared_parts(
+pub(crate) fn declared_parts(
     sigs: &Signatures,
     def: crate::resolve::DefId,
 ) -> Vec<&crate::resolved::ResolvedType> {

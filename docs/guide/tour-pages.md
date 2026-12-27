@@ -143,7 +143,7 @@ page MenuPage() {
 - `{#each items as item (item.id)}`: every list is keyed by a field of its
   rows (PW5011), so a row keeps its place as rows come and go. There is no
   index variable (PW0016). The list is read by path (a signal, a query's
-  result, a field): a computed list is [a gap](#where-pw-check-stops).
+  result, a field): a computed list [cannot be built yet](#what-cannot-be-built-yet).
 - `{#match v} {:Case} .. {/match}`: one arm a case, every case handled.
 - `view Row(item: Item)`: a view takes props and renders markup. It is
   used as an element, `<Row item={item} />`, and composed in place.
@@ -199,7 +199,7 @@ data comes through the page's queries.
 
 A signal can be read in a part of the page, but not in a `<title>`: `pw
 check` and `pw build` both refuse it
-([where `pw check` stops](#where-pw-check-stops)). A part may compute a value
+([what cannot be built yet](#what-cannot-be-built-yet)). A part may compute a value
 from two signals, as in `{a + b}`, which the section below shows.
 
 ## Forms and `bind:value`
@@ -342,16 +342,13 @@ page About() {
 - A layout has one slot (PW5044) and no parameters (PW0353). Layouts do
   not nest yet.
 
-## Where `pw check` stops
+## What cannot be built yet
 
-`pw check` runs the compiler's checks. `pw build` goes on to the page's
-templates, and refuses some programs `pw check` passes. So a clean check is
-not yet a program that runs: build it, as the [tutorial](tutorial.md) does.
-`pw check` and `pw build` both report PW6601 for programs the executable backends cannot support.
-
-The examples below distinguish semantic refusals from executable support
-limits. Check and build share complete executable-program validation; each
-example states the exact diagnostic that refuses it.
+A program can break no rule and still ask for something the compiler does
+not know how to build. `pw check` says so with PW6601, and so does
+`pw build`: both ask the same questions of a program, so one that checks
+clean builds (ADR-0361). Here is what they refuse today. Beside it are
+one that builds, and one that is refused for a rule it does break.
 
 A `<title>` cannot read a signal, because the browser does not render the
 title again (ADR-0137):
@@ -375,8 +372,7 @@ page Counter() {
 
 A part of a page may compute a value from two signals, or from any of the
 values the browser holds: the browser computes it again when either changes,
-and the host computes its first from their first values (track
-`device-store`, ruling 0073-a's later steps):
+and the server computes the first from their first values:
 
 ```pw
 module shop.sum

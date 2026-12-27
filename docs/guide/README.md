@@ -10,7 +10,8 @@ Read it in this order:
 1. [Learn Pleris](learn.md): one small app, a step at a time. Each step adds
    one idea, and nearly all then break it, to see what the compiler says.
 2. [Why Pleris](why.md): what the compiler refuses that other frameworks
-   let through, and what Pleris does not do yet.
+   let through, and what Pleris does not do yet. [Questions](questions.md)
+   answers what people ask before they try it.
 3. A tour of the language, in three parts:
    - [the language](tour.md): modules, types, records, sum types,
      functions, effects, results, money and tests;
