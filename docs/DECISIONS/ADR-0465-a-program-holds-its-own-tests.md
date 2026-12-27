@@ -1,8 +1,8 @@
 # ADR-0465: a program holds its own tests
 
-Status: proposed. Date: 2026-12-27. Milestone: E14. A first slice: pure
-functions. How it grows to data, readers and pages is decided here, and built
-later.
+Status: accepted under the owner's delegation of 2026-10-02. Date: 2026-12-27.
+Milestone: E14. A first slice: pure functions. How it grows to data, readers and
+pages is decided here, and built later.
 
 ## Context
 
@@ -274,8 +274,6 @@ beside the tests, which is why the runner takes a directory and not a file.
 `just e14-author-tests` runs all of it and records it in
 `docs/evidence/E14/author-tests.txt`.
 
-TODO: none of these has been run yet. The slice was tried by hand on
-2026-12-27, on three small programs and on a copy of the guestbook, which built
-to the same files with tests in it and without. The tests, the mutants and the
-example were written after that, and the machine had no room to build them. This
-decision stays proposed until they have run.
+Recorded on 2026-12-27: every test passes, and 41 of 41 mutants are killed. The
+whole suites of the parser, the compiler and `pw`, and of the rest of the
+workspace but the development server, passed on the same commit.

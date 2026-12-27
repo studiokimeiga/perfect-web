@@ -3603,7 +3603,7 @@ one before back where it does not serve. A database is copied each night.
 
 **2026-12-27 — a program holds its own tests.**
 
-[ADR-0465](DECISIONS/ADR-0465-a-program-holds-its-own-tests.md) (proposed):
+[ADR-0465](DECISIONS/ADR-0465-a-program-holds-its-own-tests.md):
 `test "a name is trimmed" { expect tidy("  Ada ") == "Ada" }` is a declaration
 beside the code it is about, and `pw test` runs each. A miss says the line, what
 came and what should have.
