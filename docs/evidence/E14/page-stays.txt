@@ -1,13 +1,13 @@
 ADR-0445 - a page that was to be left, and was not, is a page still
 
 produced by: just e14-page-stays
-commit: f35c1bd0c2576560dcab839db8c9a3411bbb8739
+commit: b0b6b4a392c407d8196c046ab13bc7e48a3b5c54
 playwright: Version 1.58.0
 
 == the browser (e2e/page-stays.spec.mjs), three engines
 
   9 skipped
-  165 passed (1.9m)
+  165 passed (1.1m)
 
 == mutation controls (scripts/page_stays_mutations.py)
 
@@ -35,7 +35,7 @@ what one is told on its way out is lost to it: KILLED (1 of 56 tests fail)
 one that owes an order's page is let go: KILLED (8 of 56 tests fail)
 a handler's page is not owed: KILLED (5 of 56 tests fail)
 one that a press is to go to as a link is followed is not owed: KILLED (3 of 56 tests fail)
-a page is let go while the one it owes is on its way: KILLED (2 of 56 tests fail)
+a page is let go while the one it owes is on its way: KILLED (3 of 56 tests fail)
 one that is owed no more is waited for, for good: KILLED (1 of 56 tests fail)
 one that is sure to come is waited for as one that may not: KILLED (1 of 56 tests fail)
 one that may not come is waited for, for good: KILLED (1 of 56 tests fail)
@@ -43,9 +43,9 @@ one that did not come is asked for again and again: KILLED (1 of 56 tests fail)
 one that did not come is taken for the next one's: KILLED (1 of 56 tests fail)
 one with no layout asks for the page it owes once: KILLED (3 of 56 tests fail)
 the page owed is asked for once: KILLED (2 of 56 tests fail)
-it stops what the browser is loading: KILLED (16 of 56 tests fail)
+it stops what the browser is loading: KILLED (17 of 56 tests fail)
 a page is taken for one that is left, for good: KILLED (12 of 56 tests fail)
-a page is taken to have stayed as soon as it is to be left: KILLED (20 of 56 tests fail)
+a page is taken to have stayed as soon as it is to be left: KILLED (21 of 56 tests fail)
 one its reader came back to goes there again: KILLED (2 of 56 tests fail)
 a page held for another follows no link: KILLED (2 of 56 tests fail)
 a page is shown in place of one the browser is loading still: KILLED (3 of 56 tests fail)
