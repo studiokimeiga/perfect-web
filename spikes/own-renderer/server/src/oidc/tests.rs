@@ -295,10 +295,16 @@ fn a_token_is_held_to_its_signature_and_its_client() {
     assert!(exchanged(&fake, &fake.provider()).is_ok(), "clocks differ");
     fake.does().forge = |_, _| {};
     let second = Signing::made("second");
-    // One of its name, of another kind, comes first (RFC 7517 §4.5).
+    // Others of its name come first (RFC 7517 §4.5), of its kind and another.
     let mut same = rsa();
     same["kid"] = json!("first");
-    let all = json!([same, fake.does().signing.published(), second.published()]);
+    let older = Signing::made("first").published();
+    let all = json!([
+        same,
+        older,
+        fake.does().signing.published(),
+        second.published()
+    ]);
     fake.does().keys = json!({ "keys": all });
     let provider = fake.provider();
     assert!(exchanged(&fake, &provider).is_ok());
@@ -376,10 +382,14 @@ fn what_a_provider_publishes_is_kept_and_a_new_key_is_read() {
     provider.later(A_MOMENT);
     assert!(exchanged(&fake, &provider).is_ok(), "the only one");
     fake.does().signing = Signing::made("next");
-    let forged = exchanged(&fake, &provider);
     let why = Why::Is("a token was not signed by its provider's key");
-    assert_eq!(forged, Err(why), "read again, and none of its keys");
+    assert_eq!(exchanged(&fake, &provider), Err(why), "just read");
     assert_eq!(fake.asked("/keys"), 4);
+    provider.later(A_MOMENT);
+    assert_eq!(exchanged(&fake, &provider), Err(why), "read again");
+    assert_eq!(fake.asked("/keys"), 5);
+    assert_eq!(exchanged(&fake, &fake.provider()), Err(why), "first read");
+    assert_eq!((fake.asked(DESCRIPTION), fake.asked("/keys")), (2, 6));
     let next = Signing::made("next");
     {
         let mut does = fake.does();
@@ -391,11 +401,26 @@ fn what_a_provider_publishes_is_kept_and_a_new_key_is_read() {
     // An hour later, as it said, both are too old.
     provider.later(KEPT);
     assert!(exchanged(&fake, &provider).is_ok());
-    assert_eq!((fake.asked(DESCRIPTION), fake.asked("/keys")), (2, 5));
+    assert_eq!((fake.asked(DESCRIPTION), fake.asked("/keys")), (3, 7));
     provider.later(KEPT);
     fake.does().keys = json!([]);
     let why = exchanged(&fake, &provider);
     assert_eq!(why, Err(Why::Unread("the provider's keys")), "too old");
+}
+
+/// **A key is its provider's where the provider says its keys are**: those
+/// read at an address it names no more are none of them.
+#[test]
+fn a_key_is_from_where_the_provider_says_its_keys_are() {
+    let fake = Fake::start();
+    let provider = fake.provider();
+    assert!(exchanged(&fake, &provider).is_ok());
+    let moved = format!("{}/moved", fake.issuer());
+    fake.does().description["jwks_uri"] = json!(moved);
+    *provider.endpoints.lock().expect("endpoints") = Kept::default();
+    let why = exchanged(&fake, &provider);
+    assert_eq!(why, Err(Why::Answered("the provider's keys", 404)));
+    assert_eq!((fake.asked("/keys"), fake.asked("/moved")), (1, 1));
 }
 
 /// **A provider that does not answer is not asked by everyone who comes**:

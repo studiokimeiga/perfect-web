@@ -49,7 +49,8 @@ host). The owner chose Google, through generic OpenID Connect (`docs/NEXT.md`,
    among those kept, or that the one it names did not sign: a provider may give a new
    key the old one's name, or none. They are read at most every five seconds, so
    within five of the last reading such a token is refused. No key is believed past
-   its time. An address is: a provider that says nothing, or is not well, is spoken to
+   its time, nor one read at an address the provider names no more. Of keys with one
+   name, any may have signed. An address is: a provider that says nothing, or is not well, is spoken to
    where it was, and the log says so. One that answers with what is refused is not
    spoken to at all, nor once it says nothing after that.
 6. **A provider that is down holds up no one but who signs in.** The host starts,
@@ -106,7 +107,7 @@ host). The owner chose Google, through generic OpenID Connect (`docs/NEXT.md`,
 - `e2e/sign-in-oidc.spec.mjs`, in three engines: readers sign in at another site,
   and at another origin than the issuer's, which the page's policy must let the form
   reach; and tokens are signed with RS256.
-- `scripts/sign_in_oidc_mutations.py`: 63 planted faults, each of which a test must
+- `scripts/sign_in_oidc_mutations.py`: 66 planted faults, each of which a test must
   catch. `just e14-sign-in-oidc` records these and the tests in
   `docs/evidence/E14/sign-in-oidc.txt`.
 
@@ -128,5 +129,11 @@ No test reaches Google, and none has an account anywhere.
 - **A page loaded before the provider was first read, or before it moved where readers
   sign in to another origin**: its policy lets the form go where it said as it was
   sent, until it is loaded again. For Google, both are its issuer's.
+- **A bound on sign-ins begun where they are kept in this process's memory**: each is
+  kept ten minutes, so a flood of them costs memory, and time to whoever signs in.
+  Where a store keeps them for its hosts, this list is not used.
+- **A sign-in kept in every case where no code was exchanged**: where what is kept of
+  the provider grows too old between the place taken and the exchange, and its new
+  description is refused, the sign-in is spent, and is begun again.
 - **Other algorithms** (PS256, EdDSA), a client without a secret, or one that proves
   itself with a key.

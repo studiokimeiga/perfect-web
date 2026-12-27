@@ -37,11 +37,12 @@ layer of their own (L7). Two things stood in the way.
    browser signed out, and for one who signed in to no account.
 3. **`Account` has a `handle`**, as `@ada`: what the sign-in provider gives as
    the reader's username (`preferred_username`), or one made of their id where
-   it gives none. An address, or a name with no letter in it, is not taken for
-   one: some providers give an email or a telephone number there (Microsoft
-   Entra's may be either), and a handle is what other readers are shown. A run
+   it gives none. An address or a telephone number is not taken for one: some
+   providers give either there (Microsoft Entra's may be both), and a handle is
+   what other readers are shown. So is the name, which is held to the same. A run
    on a reader's behalf is answered the same account as their own call.
-4. **A handle names no one for good.** Two accounts may have one handle, and a
+4. **A handle names no one for good.** Two accounts may have one handle, one made
+   here from an id among them, and it is shown as the provider wrote it; and a
    provider may give it to another (OpenID Connect Core, 5.7: only the issuer
    and the subject are to be relied on). A program keeps the id, and shows the
    handle.
@@ -73,6 +74,10 @@ layer of their own (L7). Two things stood in the way.
   After a restart, or on another host, a payment's command and a clock's are
   answered `None` until the reader signs in there. The rows are still the
   payer's, as those are by their id.
+- **A program whose writes no request names is refused too**: a sign-in's command
+  that writes one row whoever signs in, or a payment's that is keyed by the
+  payment's own id. The compiler reads which table is written, and not by what
+  key. Such a table says `written by anyone`.
 - A payment is begun with the development provider alone (ADR-0332).
 
 ## Acceptance
@@ -83,11 +88,11 @@ layer of their own (L7). Two things stood in the way.
   awaits its own payment; one who signed in to no account pays for theirs; a
   payment heard twice is settled once; no request runs the command.
 - `compiler/pw-core/tests/table_owners.rs`: the rule in the three ways a payment
-  is begun, where its command schedules the one that writes, and in the two ways
-  a sign-in's command writes: each with the words and the place it is told at,
+  is begun, where its command schedules the one that writes, itself or through one that
+  schedules itself too, and in the three ways a sign-in's command writes: each with the words and the place it is told at,
   and beside the same program with its table `written by anyone`; and one where
   no payment is begun.
-- `tests/sign_in.rs`: an email and a telephone number given as a username are no
-  handle.
-- `scripts/payer_rows_mutations.py`: 17 mutants, each killed.
+- `tests/sign_in.rs`: an email and a telephone number given as a username or a name
+  are neither.
+- `scripts/payer_rows_mutations.py`: 20 mutants, each killed.
 - `just e14-payer-rows` makes `docs/evidence/E14/payer-rows.txt`.

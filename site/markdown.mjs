@@ -189,6 +189,15 @@ function withoutEdgePipes(s) {
   return s.slice(from, to);
 }
 
+/** **A table**, in a box that scrolls sideways where it is wider than the
+ * page. It has a name, and each row its first cell for a head (`<th
+ * scope="row">`, in `rows`), so that a screen reader says what a table is and
+ * which row a number is in. */
+export function tableBox(name, className, head, rows) {
+  const label = `aria-label="${escapeHtml(name)}"`;
+  return `<div class="table" role="region" ${label} tabindex="0"><table${className ? ` class="${className}"` : ""} ${label}>\n<thead><tr>${head}</tr></thead>\n<tbody>\n${rows.join("\n")}\n</tbody>\n</table></div>`;
+}
+
 function table(rows, ctx) {
   const head = cellsOf(rows[0]);
   const aligns = cellsOf(rows[1]).map((d) => (d.startsWith(":") && d.endsWith(":") ? "center" : d.endsWith(":") ? "right" : null));
@@ -200,11 +209,10 @@ function table(rows, ctx) {
     .slice(2)
     .map((row) => {
       const cells = cellsOf(row);
-      const tds = head.map((_, c) => `<td${style(c)}>${ctx.cell(inline(cells[c] ?? "", ctx), c)}</td>`).join("");
-      return `<tr>${tds}</tr>`;
-    })
-    .join("\n");
-  return `<div class="table" tabindex="0"><table>\n<thead><tr>${th}</tr></thead>\n<tbody>\n${body}\n</tbody>\n</table></div>`;
+      const [first, ...rest] = head.map((_, c) => [style(c), ctx.cell(inline(cells[c] ?? "", ctx), c)]);
+      return `<tr><th scope="row"${first[0]}>${first[1]}</th>${rest.map(([s, cell]) => `<td${s}>${cell}</td>`).join("")}</tr>`;
+    });
+  return tableBox(ctx.heading?.text ?? "Table", "", th, body);
 }
 
 // --- lists -------------------------------------------------------------------
