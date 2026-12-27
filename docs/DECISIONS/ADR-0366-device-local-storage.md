@@ -277,6 +277,7 @@ fn settings_from_1(old: SettingsV1) -> Settings !{} { .. }
   that version's type, runs the functions after it in order, writes the
   result under the new key and only then removes the old one. A failure at
   any step is decision 3's refusal, with the old value left where it was.
+  (Amended 2026-12-27, below: functions that did not load are no refusal.)
 - **An older page stops writing.** A tab still running the build before the
   migration would write the old key, which no newer page reads. A page that
   finds, at boot or by a `storage` event, a version of its value newer than
@@ -972,6 +973,42 @@ The [raw before/after proof](../evidence/tooling/browser-poll-final-interval.txt
 retains commands, source hashes and native output. These local checks do not
 replace the complete hosted browser assertion and device campaigns.
 
+
+## Amended 2026-12-27: a migration that did not load loses nothing
+
+**Found** (the 2026-10-21 review; `KNOWN_LIMITATIONS.md`). The functions of
+decision 4 are in the page's computed module, loaded at boot. Where that load
+failed, the value was refused as one that cannot be read. The first change
+then wrote the new version's key, and every later page read that key: the
+older value was still stored, whole, where nothing would read it again. One
+dropped request was enough.
+
+**Decided.** A load that failed says nothing about the value.
+
+1. Such a value is `unmigrated`, not `unreadable`. The page shows the
+   default, and the older key is left as it is.
+2. The page writes nothing of it, as a page that finds a newer version does.
+   A change is shown, and the reader is told where they made it: "What this
+   device kept did not load. Reload to keep your changes."
+3. The next page that loads the functions takes the value on. So does this
+   one, where another tab has done it: that tab's write is heard as any is.
+
+**A value that cannot be taken on is refused as before**: an older text its
+type does not read, a function that throws, a result unlike the declared type.
+The next page would fail as this one did, so a change is kept under the new
+key. The older text stays under its own key, which is where this decision
+keeps it aside; `name!unreadable` is for text the first write would replace.
+
+**Not chosen.** *Loading again before the first write*: the reader's change
+was made to the default, so the value migrated then would either replace it or
+be replaced by it. *Loading again at boot*: it would mend one dropped request
+and not two, so the rule above is needed with it or without it.
+
+**Held by** two tests of `device-store.spec.mjs` ("version 1's notes outlive a
+page whose migration did not load, and the next page takes them", and
+"version 1's notes that cannot be read stay under their key, and the first
+write is kept") and two mutants in `device_store_mutations.py`. Written
+without a browser: neither the tests nor the mutants have been run.
 
 ## Landing (2026-10-21)
 

@@ -458,6 +458,20 @@ MUTANTS = [
         "      void deviceKey;\n",
     ),
     (
+        "a migration that did not load leaves its value unreadable",
+        "browser",
+        RUNTIME,
+        '      return { state: "unmigrated" };\n',
+        '      return { state: "unreadable" };\n',
+    ),
+    (
+        "a value not migrated is written over",
+        "browser",
+        RUNTIME,
+        '  if (standing === "stale" || standing === "unmigrated") {\n',
+        '  if (standing === "stale") {\n',
+    ),
+    (
         "a newer version does not stop the writes",
         "browser",
         RUNTIME,

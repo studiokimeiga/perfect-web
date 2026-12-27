@@ -4470,7 +4470,7 @@ function followAutofocus() {
 const deviceHeld = new Map((parts.device ?? []).map((h) => [h.signal, h]));
 
 /** Where each stands, for the tests to read: `default`, `read`, `migrated`,
- * `unreadable`, `stale` or `unavailable`. */
+ * `unmigrated`, `unreadable`, `stale` or `unavailable`. */
 const deviceState = {};
 let deviceWrites = 0;
 
@@ -4478,6 +4478,7 @@ let deviceWrites = 0;
 const DEVICE_SAYS = {
   full: "This device has no room to keep that.",
   stale: "This page is out of date. Reload to keep your changes.",
+  unmigrated: "What this device kept did not load. Reload to keep your changes.",
 };
 
 /** The key version `v` of `held` is kept under. */
@@ -4604,9 +4605,17 @@ async function readKept(store, held) {
     if (old === null) continue;
     const got = decodeKept(old, held.schemas[v - 1]);
     if (got.error) return { state: "unreadable", why: `version ${v}: ${got.error}` };
+    // **Not loaded is not unreadable** (ADR-0366, amended 2026-12-27): the
+    // value is good, and a later page takes it on. Nothing is written over it.
+    let page;
+    try {
+      page = await computedValues();
+    } catch {
+      return { state: "unmigrated" };
+    }
     let value = got.value;
     try {
-      const steps = (await computedValues()).migrations?.[held.signal] ?? [];
+      const steps = page.migrations?.[held.signal] ?? [];
       for (let at = v; at < held.version; at++) value = steps[at - 1](value);
     } catch (error) {
       return { state: "unreadable", why: `version ${v} did not migrate: ${error.message}` };
@@ -4626,12 +4635,15 @@ async function readKept(store, held) {
   return { state: "default" };
 }
 
-/** **A change kept**: the whole value, under its version's key. */
+/** **A change kept**: the whole value, under its version's key. Not where a
+ * newer version holds the value, nor where an older one does that this page
+ * could not take on: a write would leave that one where no page reads it. */
 function keep(held, value, source) {
-  if (deviceState[held.signal] === "stale") {
-    if (source?.el) tell(source.el, DEVICE_SAYS.stale, "device-stale");
-    else say(DEVICE_SAYS.stale);
-    REPORT: log.push(`device: ${held.name} not kept: a newer version holds it`);
+  const standing = deviceState[held.signal];
+  if (standing === "stale" || standing === "unmigrated") {
+    if (source?.el) tell(source.el, DEVICE_SAYS[standing], `device-${standing}`);
+    else say(DEVICE_SAYS[standing]);
+    REPORT: log.push(`device: ${held.name} not kept: it is ${standing}`);
     return;
   }
   const store = deviceStore();

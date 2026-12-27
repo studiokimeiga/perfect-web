@@ -9,6 +9,8 @@
 //   decides until the device is read; with scripts off, the default shows;
 // - a value kept survives a reload, and two tabs agree;
 // - version 1's notes are taken to version 2, and the old key goes;
+// - version 1's notes outlive a page whose migration did not load, which
+//   writes nothing over them, and says so;
 // - a page that finds a newer version writes nothing more, and says so;
 // - an unreadable value is refused, kept aside, and never used;
 // - a write the store refuses is said where it was made;
@@ -257,6 +259,59 @@ test("version 1's notes are taken to version 2, and the old key goes", async ({ 
   await page.waitForFunction(() => document.documentElement.dataset.pwReady === "1");
   expect((await state(page)).notes).toBe("read");
   await expect(page.locator("#notes li")).toHaveText(["old", "older"]);
+});
+
+test("version 1's notes outlive a page whose migration did not load, and the next page takes them", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem("seeded")) {
+      sessionStorage.setItem("seeded", "1");
+      localStorage.setItem("demo-notes", JSON.stringify([{ text: "old" }, { text: "older" }]));
+    }
+  });
+  // The page's first request for the module is dropped; its next, under
+  // another specifier (ADR-0382), is answered.
+  const computed = /\/computed\/demo\.device\.DevicePage~ui\.mjs/;
+  await page.route(computed, (route) =>
+    route.request().url().includes("attempt=") ? route.continue() : route.abort(),
+  );
+  await ready(page);
+  expect((await state(page)).notes).toBe("unmigrated");
+  await note(page, "not kept");
+  await expect(page.locator("#count")).toHaveText("1 note");
+  await expect(page.locator(".pw-refusal")).toHaveText(
+    "What this device kept did not load. Reload to keep your changes.",
+  );
+  const kept = await stored(page);
+  expect(keptJson(kept, "demo-notes")).toEqual([{ text: "old" }, { text: "older" }]);
+  expect(kept["demo-notes@2"]).toBe(undefined);
+  // Control: a value with nothing to migrate is kept as ever.
+  await page.locator("#press").click();
+  await expect(page.locator("#presses")).toHaveText("1");
+  expect((await stored(page))["demo-count"]).toBe("1");
+  // The next page loads the migration, and has the notes.
+  await page.unroute(computed);
+  await page.reload();
+  await page.waitForFunction(() => document.documentElement.dataset.pwReady === "1");
+  expect((await state(page)).notes).toBe("migrated");
+  await expect(page.locator("#notes li")).toHaveText(["old", "older"]);
+});
+
+test("version 1's notes that cannot be read stay under their key, and the first write is kept", async ({
+  page,
+}) => {
+  const unread = JSON.stringify([{ text: 7 }]);
+  await page.addInitScript((text) => localStorage.setItem("demo-notes", text), unread);
+  await ready(page);
+  expect((await state(page)).notes).toBe("unreadable");
+  await note(page, "a new start");
+  await expect(page.locator("#count")).toHaveText("1 note");
+  const kept = await stored(page);
+  expect(kept["demo-notes"]).toBe(unread);
+  expect(keptJson(kept, "demo-notes@2")).toEqual([
+    { id: "0-a new start", text: "a new start", pinned: false },
+  ]);
 });
 
 test("a page that finds a newer version writes nothing more, and says so", async ({ page }) => {

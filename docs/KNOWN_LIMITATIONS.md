@@ -1276,12 +1276,13 @@ awaited in order. What remains:
   - the computed values have no deadline: a change whose computed values
     failed to load, or have not come, renders them, and the parts after them
     in that change, only once they load.
-- **A device value whose migration cannot load the page's computed values is
-  lost to the page** (found by the 2026-10-21 review; not repaired; track
-  `device-store`'s, ADR-0366). `readKept` marks it `unreadable`; the first
-  write then stores the new version's key, and the value under the older
-  version's key, which was never migrated, is read by no later page. A
-  failed boot load of the computed values (a dropped request) is enough.
+- **A device value whose migration did not load is not shown, and changes to
+  it are not kept, until a page loads the migration** (ADR-0366, amended
+  2026-12-27, which replaced "lost to the page"). A dropped request for the
+  page's computed values at its start is enough. The page shows the default
+  and does not say why until the reader changes the value; it is then told
+  to reload, and that change is gone with the page. It does not ask for the
+  migration again by itself.
 - **Each Add carries the whole item** (ADR-0172), its description too,
   though the command reads its id and the transition its name and price. A
   narrower record is the program's to declare.

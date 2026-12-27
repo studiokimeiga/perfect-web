@@ -3207,6 +3207,8 @@ is shown, never sent (track `device-store`; train-12).
   the browser computes from several values and inside a block it renders,
   kept apart from a host's value by a test and three mutants (the
   integrator's ruling 3).
+- Amended 2026-12-27: a value whose migration did not load is left where it
+  is; the page writes nothing over it and says so.
 [ADR-0367](DECISIONS/ADR-0367-todomvc.md):
 TodoMVC in Pleris, held to its own spec and its own tests (track
 `todomvc`; train-12).
