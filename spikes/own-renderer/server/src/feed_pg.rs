@@ -108,10 +108,7 @@ pub(crate) enum Isolation {
 /// A database error, as one line: its SQLSTATE and message where the server
 /// sent one.
 pub(crate) fn pg(e: postgres::Error) -> String {
-    match e.as_db_error() {
-        Some(db) => format!("PostgreSQL {}: {}", db.code().code(), db.message()),
-        None => format!("PostgreSQL: {e}"),
-    }
+    pw_table_postgres::pg(&e)
 }
 
 /// An identifier, quoted.
@@ -1125,7 +1122,7 @@ impl crate::data::Staged for Staging<'_> {
         }
         self.authorization_attempted = true;
         self.authorization_failed = true;
-        if matches!(actor.reader, crate::identity::ReaderIdentity::Guest) {
+        if actor.has_no_session() {
             actor.ensure_local_current()?;
             self.actor = Some(actor.clone());
             self.authorization_failed = false;
@@ -1293,7 +1290,7 @@ impl crate::data::Staged for Staging<'_> {
                     .map_err(pg)
                     .and_then(|named| leases.collect(&key, named));
                 if let Err(why) = collected {
-                    eprintln!("pw dev server: blob {key} was not collected: {why}");
+                    crate::production::log("a blob was not collected", &why);
                 }
             }
         }
@@ -1303,7 +1300,7 @@ impl crate::data::Staged for Staging<'_> {
             // committed, and the other hosts read its rows from their
             // cursors; the command is not answered as refused.
             Err(why) => {
-                eprintln!("pw dev server: the feed's outbox was not read back: {why}");
+                crate::production::log("the feed's outbox was not read back", &why);
                 Ok(crate::data::Commit::Applied((
                     events.to_vec(),
                     invalidated.to_vec(),

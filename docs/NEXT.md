@@ -87,15 +87,17 @@ in order:
      cascades reach: it reads a command's own imports alone, and would
      refuse such a cascade's asset write as `Work::Tables` (G4's review,
      L6).
-   - **G6**, `Account`'s handle, and a Payments-invoked command writing its
-     payer's owned rows; ~~**G7**, guest session ids the host alone issues,
+   - ~~**G6**, `Account`'s handle, and a Payments-invoked command writing its
+     payer's owned rows~~, done 2026-12-26 (ADR-0451); ~~**G7**, guest session ids the host alone issues,
      and the provider's issuer kept beside `sub`~~, done 2026-12-24
      (ADR-0258, amended twice); **G8**, an operator's
      invoker for the store's operator writes (an ADR first); **G9**, the
      generic adapters' fault hooks, or a ruling; **G11**, no square root or
      trigonometry for the store's reach (seed reach rows instead);
      **G12**, search over the bounded catalogue (a ruling against
-     ADR-0440's bounded reads).
+     ADR-0440's bounded reads); **G13**, a payment a guest began, and a command
+     they scheduled, follow them to their account (ADR-0451's first limit), in
+     the sign-in command's transaction. Before the store's port.
 
    Then an L7 modeling ADR (its rulings: how much of the hand-written store
    can go, a cascade's authority and depth, sequence order against commit
@@ -266,8 +268,11 @@ lifecycle and owned Clock actions. What stays open, in order:
 5. **L4, bounded reads** (ADR-0440's fifth prerequisite): merge `ff57edc7`,
    its CI records only (1,370 receipts).
 6. **L5, declared uploads** (its fourth): finish `018fad14`, then merge.
-7. **L6, the deploy rewritten** on master (ADR-0396), from the retained
-   outbox's protocol: since platform 0004 an older generic-table worker
+7. **L6, the deploy rewritten** on master (ADR-0396). Its first part is what
+   production refuses and serves (2026-12-25), its second staying up (ADR-0446: a
+   bound on connections, a clean end, a log of requests), its third the packaging
+   (ADR-0447). What is left is the owner's: a machine, and the word. From the
+   retained outbox's protocol: since platform 0004 an older generic-table worker
    beside a newer one is safe, only slower to be heard (it sends no
    NOTIFY), and a deploy still replaces every worker at once.
 8. **L7, the benchmark store on tables**, and the feed: the apps' port,
@@ -427,8 +432,9 @@ guestbook outlives its host in three engines. What stays open, in order:
 3. **L3 to L5**: the platform's prerequisites, bounded reads and declared
    uploads, each numbered after `evidence-fetch`, past ADR-0439; the refusal
    at start of uploads beside declared tables stays until L5's bridge passes.
-4. **L6, a production host** (ADR-0396), rewritten on master: it closes
-   ADR-0397's one open dependency, a production host refusing `/bench/*`.
+4. **L6, a production host** (ADR-0396), rewritten on master: its first part
+   closed ADR-0397's one open dependency, a production host refusing
+   `/bench/*` (2026-12-25).
 5. **What ADR-0397 leaves to the host**: a command run again after a
    serialization failure, for every layer at once; a second host told live
    of the first's commits on this layer, by a tail of its outbox (ADR-0369).
@@ -2513,15 +2519,11 @@ E14 comes before E11-E13. Its plan, controls and task list are
             command caused what; and error messages read by a fresh reader;
           - **the production path**: a deployment, a container image or a
             host target; observability (charter §10.5: causal traces carrying
-            the semantic ids); a real sign-in provider, **Google** (the
+            the semantic ids); ~~a real sign-in provider, **Google** (the
             owner's choice, relayed 2026-10-08), through a generic OIDC
-            relying party behind ADR-0258's `identity::Provider`: discovery,
-            the JWKS fetched and cached, and the ID token's signature,
-            issuer, audience, expiry and nonce checked, with PKCE as built;
-            tested in CI against a local fake provider, no real account in
-            any test; Google's specifics (its discovery URL, its issuer's
-            forms, the `hd` and `email_verified` claims) verified against
-            Google's own Identity documentation. Then migrations across live
+            relying party behind ADR-0258's `identity::Provider`~~ (ADR-0450,
+            `just e14-sign-in-oidc`: `PW_IDENTITY=oidc`; the client at Google,
+            and a first sign-in through it, are the owner's). Then migrations across live
             deploys, secrets management, rate limiting and backups; then
             E11, E12 and E15;
           - **trust**: mechanised proofs of the core privacy and affine

@@ -1934,7 +1934,7 @@ pub mod engine {
             if params.len() != json.len() {
                 return Err(format!(
                     "`{}` takes {} argument(s); {} were sent",
-                    export.join("#"),
+                    export.last().copied().unwrap_or_default(),
                     params.len(),
                     json.len()
                 ));

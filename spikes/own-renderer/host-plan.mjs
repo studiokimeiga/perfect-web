@@ -13,7 +13,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { REGISTRY, PORT, REQUIRED_BUILD, rolesForTest, portsForRole, buildProblem, servable } from "./host-metadata.mjs";
+import { OPENID_CLIENT, REGISTRY, PORT, REQUIRED_BUILD, openIssuer, rolesForTest, portsForRole, buildProblem, servable } from "./host-metadata.mjs";
 
 export const PLAN_SCHEMA = 1;
 const ROOT = fileURLToPath(new URL(".", import.meta.url));
@@ -267,6 +267,12 @@ export function serversForSelection(selection, { root = ROOT, port = PORT } = {}
       PW_IDENTITY: undefined, PW_BLOB_DIR: undefined, PW_PAYMENTS: undefined, PW_PAYMENTS_PORT: undefined,
     };
     if (definition.identity) env.PW_IDENTITY = "dev-accounts";
+    if (definition.openid) {
+      env.PW_IDENTITY = "oidc";
+      env.PW_OIDC_ISSUER = openIssuer(role, engine, port);
+      env.PW_OIDC_CLIENT_ID = OPENID_CLIENT.id;
+      env.PW_OIDC_CLIENT_SECRET = OPENID_CLIENT.secret;
+    }
     if (definition.blobs) env.PW_BLOB_DIR = `${REGISTRY.builds[definition.build].dist}/blobs-${hostPort}`;
     if (definition.provider) {
       env.PW_PAYMENTS = "dev";

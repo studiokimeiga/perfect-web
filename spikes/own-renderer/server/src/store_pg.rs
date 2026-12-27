@@ -1204,7 +1204,7 @@ impl Staging<'_> {
         }
         self.authorization_attempted = true;
         self.authorization_failed = true;
-        if matches!(actor.reader, crate::identity::ReaderIdentity::Guest) {
+        if actor.has_no_session() {
             actor.ensure_local_current()?;
             self.actor = Some(actor.clone());
             self.authorization_failed = false;
@@ -1353,7 +1353,7 @@ impl Staging<'_> {
             // committed, and the other hosts read its rows from their
             // cursors; the command is not answered as refused.
             Err(why) => {
-                eprintln!("pw dev server: the store's outbox was not read back: {why}");
+                crate::production::log("the store's outbox was not read back", &why);
                 Ok(crate::data::Commit::Applied((
                     events.to_vec(),
                     invalidated.to_vec(),

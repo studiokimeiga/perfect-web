@@ -551,6 +551,7 @@ TESTS = [
     ["cargo", "test", "--quiet", "--locked", "-p", "pw-table-postgres", "--test", "compiled_owned"],
     ["cargo", "test", "--quiet", "--locked", "-p", "pw-table-postgres", "--test", "commands"],
     ["cargo", "test", "--quiet", "--locked", "-p", "pw-table-postgres", "--test", "durability"],
+    ["cargo", "test", "--quiet", "--locked", "-p", "pw-table-postgres", "--test", "failed_lately"],
     ["cargo", "test", "--quiet", "--locked", "-p", "pw-table-postgres", "--test", "migrations"],
     ["cargo", "test", "--quiet", "--locked", "-p", "pw-table-postgres", "--test", "parity"],
     # Track `durable-tables`: the platform's runs and sessions, the fence.

@@ -86,8 +86,8 @@ MUTANTS = [
         "a request's render computes no row's value",
         "cargo",
         SERVER,
-        "        self.with_browser_rows(with_signals(env, plan), plan, self.template_of(page))\n",
-        "        Ok::<Env, String>(with_signals(env, plan))\n",
+        "            .with_browser_rows(with_signals(env, plan), plan, self.template_of(page))\n",
+        "            .with_browser_rows(with_signals(env, plan), &serde_json::Value::Null, self.template_of(page))\n",
     ),
     (
         "a page rendered before the host listens computes no row's value",

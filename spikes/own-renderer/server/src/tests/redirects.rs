@@ -14,7 +14,7 @@ use super::*;
 
 /// kiokun's program, `change` applied to its `app.pw`, built as `pw build`
 /// builds it, and served from the repository's sample.
-fn served_with(change: fn(&str) -> String) -> Served {
+pub(super) fn served_with(change: fn(&str) -> String) -> Served {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let dir = tempfile::TempDir::with_prefix("pw-redirect-").expect("a temporary directory");
     let mut paths: Vec<std::path::PathBuf> = Vec::new();
@@ -89,7 +89,7 @@ fn declared(app: &str, how: Option<&str>) -> String {
     )
 }
 
-fn permanent(app: &str) -> String {
+pub(super) fn permanent(app: &str) -> String {
     declared(&moving(app), Some("permanent"))
 }
 

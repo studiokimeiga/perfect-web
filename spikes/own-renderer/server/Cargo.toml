@@ -45,6 +45,9 @@ pw-time = { path = "../../../runtime/pw-time" }
 # Track outbound-https (ADR-0387): the host's one outbound client, which the
 # payments reach their provider with.
 pw-outbound = { path = "../../../runtime/pw-outbound" }
+# ADR-0450: an ID token's signature, RS256 or ES256. The library, and the
+# version, that pw-outbound's TLS already takes: in Cargo.lock, no new crate.
+ring = "=0.17.14"
 # The feed's data in PostgreSQL, where the deployment names one
 # (`PW_FEED_DATABASE_URL`); the in-memory layer otherwise.
 postgres.workspace = true
@@ -69,6 +72,10 @@ miniz_oxide = "0.9.1"
 # document). 9.1.1, BSD-3-Clause AND MIT, checked on crates.io 2026-11-09;
 # dropbox/rust-brotli, pure Rust; for this host alone.
 brotli = "=9.1.1"
+# ADR-0446: a production host is told to stop by a signal, and asks for the
+# files its connections need. libc 0.2.189, MIT OR Apache-2.0, already in
+# Cargo.lock.
+libc = "0.2.189"
 # Track `kiokun` (W6): kiokun.com's search is an FTS5 table, which the
 # workspace's bundled SQLite builds with (libsqlite3-sys's
 # `-DSQLITE_ENABLE_FTS5`). The workspace's crate, already in Cargo.lock

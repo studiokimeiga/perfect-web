@@ -27,6 +27,7 @@
 //! PW66xx   check-is-build: executable program support
 //! PW68xx   the device-store track's: a value the reader's device keeps
 //! PW69xx   the data-path track's: a program's declared tables, served and owned
+//! PW70xx   a production host's (ADR-0396): the paths it answers itself
 //! ```
 //!
 //! A parallel track registers its codes in its own block, with its own
@@ -146,6 +147,9 @@ pub enum Owner {
     /// a predicate's body, `requires` on a query, a reference within one
     /// owner's rows, and a table that says whose its rows are (PW6920).
     DataPath,
+    /// A production host's codes, PW70xx (ADR-0396): the paths the platform's
+    /// host answers itself.
+    Deploy,
 }
 
 impl fmt::Display for Code {
@@ -1070,11 +1074,12 @@ codes! {
     // L2 (ADR-0395, ruling 5; ADR-0407's amendment, after PR #91's
     // `who_may_change`, and ADR-0384's PW6920): a command a reader can run
     // is a request away, and its arguments are the request's, so a table it
-    // writes, itself, through what it calls, or through a command the clock
-    // runs on its behalf, says who may write its rows. Until L2 a table that
-    // said nothing was anyone's to change.
+    // writes, itself, through what it calls, or through a command the
+    // platform runs on its behalf (the clock's, and since ADR-0451 a
+    // payment's, and what runs as they sign in), says who may write its
+    // rows. Until L2 a table that said nothing was anyone's to change.
     WHO_MAY_WRITE = "PW6920" / who_may_write / 1, DataPath,
-        "a table a command a reader can run writes, itself, through what it calls or through a command it schedules, says who may write its rows, once: `owned by <field>`, each row its owner's alone, or `written by anyone`";
+        "a table a command a reader can run writes, or one that runs as they sign in, itself, through what it calls, or through a command it schedules or one that answers a payment it begins, says who may write its rows, once: `owned by <field>`, each row its owner's alone, or `written by anyone`";
     // The review of the track (ADR-0384's H1), finding 1: a database checks
     // a reference across every row of both tables, whoever owns them.
     REFERENCE_WITHIN_ONE_OWNER = "PW6924" / reference_within_one_owner / 1, DataPath,
@@ -1091,6 +1096,15 @@ codes! {
     // holds a command to its handler.
     REQUIRED_QUERY_BOUND_BY_A_PAGE = "PW6926" / required_query_bound_by_a_page / 1, DataPath,
         "a query that `requires` a predicate is read by a page's binding alone, `query Q(..)`, where the host asks its reader: no query, command, function, predicate or materialization calls it, binds it or names it, which would run its body unasked";
+    // --- a production host (PW70xx; ADR-0396) ------------------------------
+    //
+    // The host answers its own routes before a program's: its runtime's
+    // subscription and reads, its build's modules, its commands, its health,
+    // the relying party's sign-in, and a development server's test controls.
+    // A production host serves the program's routes and the platform's own,
+    // and nothing else.
+    ROUTE_RESERVED = "PW7001" / route_reserved / 1, Deploy,
+        "a page's route and an upload's paths are the program's own: none is one the platform's host answers itself";
 }
 
 /// Codes that were registered, are no longer emitted, and whose numbers must
@@ -1188,6 +1202,7 @@ impl Owner {
             Owner::CheckIsBuild => "PW66",
             Owner::DeviceStore => "PW68",
             Owner::DataPath => "PW69",
+            Owner::Deploy => "PW70",
             Owner::Syntax | Owner::Resolution => "PW00",
             Owner::Placement | Owner::Privacy | Owner::Markup => "PW50",
             Owner::Types => "PW06",
@@ -1259,6 +1274,7 @@ mod tests {
                 (Owner::CheckIsBuild, "PW66"),
                 (Owner::DeviceStore, "PW68"),
                 (Owner::DataPath, "PW69"),
+                (Owner::Deploy, "PW70"),
             ] {
                 assert!(
                     !c.id.starts_with(block) || c.owner == owner,

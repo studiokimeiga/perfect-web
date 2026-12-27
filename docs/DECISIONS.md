@@ -3534,6 +3534,25 @@ loaded again. Text not yet sent, an open dialog, focus and every signal stay.
   typed is answered in the document. A keyed read no answer came for is asked
   again.
 
+**2026-12-25 — a production host.**
+
+[ADR-0396](DECISIONS/ADR-0396-a-production-host.md):
+`PW_DEPLOYMENT=production` is refused at start, before it opens anything and with
+every reason at once, where it would lose what readers write, reach its database
+across a network in the clear, or serve a development build. It serves its
+program's routes, its build's files and the platform's own routes, and nothing of
+the development server's: a page at `/{slug}` is not at `/metrics`.
+- What failed is logged, and the words of why are not: they may be a reader's.
+- It names what it sends with a key made from the one that signs its sessions.
+- `PW_IDENTITY=none` is a deployment with no sign-in, and no session its database
+  still keeps is anyone's. It takes no uploads.
+- A development server is refused at a public origin, whoever may sign in: that
+  is what a forgotten `PW_DEPLOYMENT` would have started.
+- PW7001 refuses a page or an upload at a route the server answers itself.
+- It will run on one small server with PostgreSQL on it and Cloudflare in front,
+  first at a preview address. Nothing is rented or moved without the owner's
+  word.
+
 [ADR-0448](DECISIONS/ADR-0448-what-the-browser-drew-is-the-servers-after.md):
 What a press shows before it is answered keeps what is typed in it. A block or a
 row drawn again is read beside what the page has, not replaced, and a row that a
@@ -3559,6 +3578,48 @@ change, and the site's build asks the same module for the words on the page.
   program (amends ADR-0343).
 - `/measured` keeps the standing and the chosen tables; every row is at
   `/measured/every-row` (amends ADR-0408).
+
+**2026-12-25 — a host takes what it can hold.**
+
+[ADR-0446](DECISIONS/ADR-0446-a-host-that-stays-up.md):
+A deployment takes `PW_CONNECTIONS` at once, and one past them is told that it is
+busy, by no thread of its own. Pages that are only open take three quarters of
+them at most, so a press always finds a place.
+- Told to stop, it takes no more, lets go of what waits and finishes what it is
+  answering, for eight seconds at most.
+- It logs one line for each request, by the route the program declares: never an
+  address, a parameter or whose it was. A panic says where it was, and not what.
+
+**2026-12-25 — one machine, set up and released to.**
+
+[ADR-0447](DECISIONS/ADR-0447-one-machine-set-up-and-released-to.md):
+A release is one file made of one commit. A script sets an Ubuntu 26.04 machine up
+with nothing on it but Ubuntu's own, and another puts a release in place, and the
+one before back where it does not serve. A database is copied each night.
+- All of it is tried on one of GitHub's machines. Nothing reaches a real one but by
+  the owner's hand.
+- A production host has its search index before it listens. The first reader of a new
+  dictionary had an error page.
+
+**2026-12-26 — a deployment signs its readers in.**
+
+[ADR-0450](DECISIONS/ADR-0450-sign-in-through-a-provider-of-its-own.md):
+`PW_IDENTITY=oidc` names an OpenID provider by its issuer: Google, or another. A
+token is believed for its signature, by a key the provider publishes, and for this
+deployment alone.
+- A provider that is down holds up no page, and signs no one in while it is.
+- The client is registered with the provider by the owner. Its secret is the host's.
+
+**2026-12-26 — what a payment settles is its payer's.**
+
+[ADR-0451](DECISIONS/ADR-0451-what-a-payment-settles-is-its-payers.md):
+The command that answers a payment runs as the reader who began it, as one that the
+clock runs does. So a table it writes says who may write its rows (PW6920).
+- An `Account` has a `handle`, `@ada`, beside its id and its name. A handle may change
+  hands: a program keeps the id, and shows the handle.
+- What runs as a reader signs in is held to the same rule: it reads what they gave as
+  a guest.
+- A payment a guest began stays the guest's when they sign in (G13, not built yet).
 
 **2026-12-26 — a page that stays.**
 

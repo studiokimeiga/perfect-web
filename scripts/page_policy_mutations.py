@@ -272,8 +272,8 @@ MUTANTS = [
         "a sign-in at another origin is refused",
         SERVER_TESTS,
         SERVER,
-        "            forms: self.identity.sign_in_origin(),\n",
-        "            forms: None,\n",
+        "        self.policy_for_with(needs, None, self.identity.sign_in_origin())\n",
+        "        self.policy_for_with(needs, None, None)\n",
     ),
     (
         "a document written whole is sent no policy",
@@ -286,8 +286,8 @@ MUTANTS = [
         "a streamed document is sent no policy",
         SERVER_TESTS,
         SERVER,
-        "             {build}{delivery}{policy}connection: close\\r\\n\\r\\n\"\n",
-        "             {build}{delivery}connection: close\\r\\n\\r\\n\"\n",
+        "             {build}{delivery}{policy}{AS_IT_IS_SAID}connection: close\\r\\n\\r\\n\"\n",
+        "             {build}{delivery}{AS_IT_IS_SAID}connection: close\\r\\n\\r\\n\"\n",
     ),
     (
         "a document is sent the bare policy",
@@ -307,8 +307,8 @@ MUTANTS = [
         "a page the build rendered is sent no policy",
         SERVER_TESTS,
         SERVER,
-        "    write_response(stream, code, mime, &runs_nothing(mime), body);\n",
-        "    write_response(stream, code, mime, \"\", body);\n",
+        '    let headers = format!("{kept}{}", runs_nothing(mime));\n',
+        "    let headers = kept.to_string();\n",
     ),
     (
         "an answer that is not HTML is sent the bare policy",
@@ -358,7 +358,7 @@ MUTANTS = [
         "a stylesheet the build ships is served as bytes",
         SERVER_TESTS,
         SERVER,
-        "        Some(\"css\") => \"text/css; charset=utf-8\",\n",
+        "        \"css\" => \"text/css; charset=utf-8\",\n",
         "",
     ),
     (

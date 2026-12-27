@@ -338,9 +338,9 @@ MUTANTS = [
         "a look for the runs left that fails counts none",
         POSTGRES,
         SERVER,
-        "                eprintln!(\"pw dev server: the runs left were not read: {why}\");\n",
+        "                production::log(\"the runs left were not read\", &why);\n",
         "                self.counted_runs.left.store(0, std::sync::atomic::Ordering::SeqCst);\n"
-        "                eprintln!(\"pw dev server: the runs left were not read: {why}\");\n",
+        "                production::log(\"the runs left were not read\", &why);\n",
     ),
     (
         "a host is not woken for its own",

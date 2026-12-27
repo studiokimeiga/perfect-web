@@ -24,8 +24,8 @@ MUTANTS = [
         SERVER,
         # Re-anchored by ADR-0190: by its page's plan; and by ADR-0424,
         # its rows' values set after its signals.
-        "        self.with_browser_rows(with_signals(env, plan), plan, self.template_of(page))\n",
-        "        self.with_browser_rows(env, plan, self.template_of(page))\n",
+        "            .with_browser_rows(with_signals(env, plan), plan, self.template_of(page))\n",
+        "            .with_browser_rows(env, plan, self.template_of(page))\n",
     ),
     (
         "the store's document carries no signals",

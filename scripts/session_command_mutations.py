@@ -184,7 +184,7 @@ CONTROLS.extend([
 CONTROLS.extend([
     ("private-trace-error", "memory", "private document recovery trace discloses an escaped backend error and cookie", [
         (MAIN, '        trace(TraceEvent::DocumentRecovery);\n',
-         '        trace(TraceEvent::DocumentRecovery);\n        if std::env::var("PW_TRACE").is_ok() {\n            eprintln!("private recovery {doc:?}: {_why:?}");\n        }\n')]),
+         '        trace(TraceEvent::DocumentRecovery);\n        if std::env::var("PW_TRACE").is_ok() {\n            eprintln!("private recovery {doc:?}: {why:?}");\n        }\n')]),
 ])
 
 MUTANTS = [(identifier, description, path, anchor, replacement)

@@ -165,9 +165,25 @@ fn fingerprint(csv: &[u8]) -> String {
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// What a stage's name begins with.
+const BUILDING: &str = "kiokun-search-building-";
+
+/// **What a builder that was ended left is taken away** (ADR-0447), before a
+/// production host makes its own: one that is ended each time it builds would
+/// fill the disk. A production cache is one host's. Another that builds there
+/// at the same moment loses its stage, says so, and is started again.
+pub(crate) fn clear_abandoned(cache: &Path) {
+    for entry in std::fs::read_dir(cache).into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().starts_with(BUILDING) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
 /// Owns only the exclusively created staging directory. Declaration before
 /// a SQLite connection makes error unwinding close SQLite before cleanup.
-/// A killed process may leave this private stage; other builders ignore it.
+/// A killed process may leave this private stage; other builders ignore it,
+/// and a production host clears it as it starts ([`clear_abandoned`]).
 struct Stage {
     dir: PathBuf,
     published: bool,
@@ -179,7 +195,7 @@ impl Stage {
             let mut random = [0; 16];
             getrandom::fill(&mut random).map_err(|e| e.to_string())?;
             let name: String = random.iter().map(|b| format!("{b:02x}")).collect();
-            let dir = cache.join(format!("kiokun-search-building-{name}"));
+            let dir = cache.join(format!("{BUILDING}{name}"));
             match std::fs::create_dir(&dir) {
                 Ok(()) => {
                     return Ok(Stage {

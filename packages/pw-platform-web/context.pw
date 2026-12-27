@@ -54,8 +54,12 @@ fn current_organization() -> Organization<OrganizationId> !{ session.read }
 
 // **A reader signed in to an account** (track `data-path`): their user's id,
 // which names them and grants nothing (ADR-0263, ADR-0270), and the name
-// their sign-in provider gave them.
-type Account = Account { id: UserId, name: String }
+// and the handle their sign-in provider gave them. A handle is written as
+// readers know one another by it, `@ada` (ADR-0451). It is neither one
+// reader's alone nor theirs for good, as a provider may give it to another
+// (OpenID Connect, 5.7): a program keeps the id. A provider that gives none
+// leaves one made of the id.
+type Account = Account { id: UserId, name: String, handle: String }
 
 // **The account a reader's handle names** (track `data-path`; what
 // ADR-0384's H1 calls `id_of`), for the reader's own handle, as

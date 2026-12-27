@@ -57,10 +57,18 @@ pub(crate) struct Search {
     alias: OnceLock<Result<search::Aliases, String>>,
 }
 
-/// Where the index's cache goes: the workspace's `target/`, gone with
+/// Where the index's cache goes: `KIOKUN_CACHE`, which a production
+/// deployment says (ADR-0396), or else the workspace's `target/`, gone with
 /// `cargo clean` (the integrator's ruling of 2026-10-10, B5).
 fn search_cache() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../target/kiokun-search")
+    search_cache_at(crate::production::environment("KIOKUN_CACHE"))
+}
+
+pub(crate) fn search_cache_at(said: Option<String>) -> PathBuf {
+    said.map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../target/kiokun-search"),
+        PathBuf::from,
+    )
 }
 
 impl Search {
@@ -995,6 +1003,15 @@ impl data::Staged for Nothing {
 }
 
 impl data::DataLayer for KiokunData {
+    /// Its search index, which a new dictionary's first search builds (seconds,
+    /// for kiokun.com's), and its aliases.
+    fn prepare(&self) -> Result<(), String> {
+        search::clear_abandoned(&search_cache());
+        self.search.index()?;
+        self.search.aliases()?;
+        Ok(())
+    }
+
     fn reads(&self, _session: &str, _stopped: Option<Stopped>) -> data::Ops {
         reads_of(self.root.clone(), self.app.clone(), self.search.clone())
     }

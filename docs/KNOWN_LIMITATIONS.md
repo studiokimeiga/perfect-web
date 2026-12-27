@@ -1,5 +1,38 @@
 # Known limitations
 
+## A payment begun before its reader signs in, 2026-12-26 (ADR-0451)
+
+- **It stays the guest's.** One who begins a payment as a guest, signs in, and
+  then pays has paid, and their order is not told so: the payment is settled as
+  the guest, whose order is their account's by then. Their account cannot cancel
+  it either. A program can ask for the sign-in before it begins one.
+- **So does a command they scheduled.** The clock runs it as the guest, whose
+  rows are their account's by then.
+
+## A production deployment, 2026-12-25 (ADR-0396)
+
+- **It is one server on one machine**, its database beside it and its TLS its
+  proxy's. A database across a network is refused at start: the driver has no
+  TLS.
+- **One thread holds each open page** (ADR-0446): of the 2048 connections it
+  takes, 1536 are open pages at most. One more is asked to come back later.
+- **A new version is started once the last has ended**: for a few seconds
+  nothing listens, and the proxy says so to whoever asks then. A press under way
+  for more than eight seconds is cut off, whole or not done at all.
+- **The nightly copies of a database are on its own machine** (ADR-0447), until
+  its owner keeps some elsewhere.
+- **A release goes back only over data it can read**: nothing undoes what a newer
+  one changed in the database.
+- **A new signing key tells every open page to read itself again**: what the
+  server sends is named with a key made from it.
+- **A file whose type the server does not know is not sent**, a JSON file among
+  them: it is 404 in production, and served in development.
+- **No one signs in to it yet**: `PW_IDENTITY=none` is the only identity that
+  starts. What requires a signed-in reader always refuses, and a program that
+  takes uploads, which only such a reader may send, is refused at start.
+- **The log says what failed, and how the database did**, and no other reason: a
+  failure's own words may hold what a reader wrote.
+
 ## Declared uploads and the claim bridge, 2026-11-16 (ADR-0440, L5b)
 
 - **An unknown outcome that in fact rolled back holds its session's lease.**
@@ -764,10 +797,11 @@ awaited in order. What remains:
   that is not a key (a record, a list) checks, and is refused when the
   command runs. `invalidates Cart(_)` is every entry (ADR-0256); `_` in
   a `depends_on` key is a name, and resolves to nothing.
-- **Accounts are a development provider's, and so are lost with its process**
-  (ADR-0258). No production provider adapter: no OIDC discovery, no JWKS, no
-  ID token signature verification; `identity::Provider` is the seam. One
-  issuer; no account linking, email, recovery or sign-in rate limits.
+- **Accounts are the deployment's OpenID provider's** (ADR-0258, ADR-0450), and
+  the development provider's are lost with its process. No sign-in through
+  Google itself has been tried: it needs a client the owner registers. Whoever
+  the provider knows may sign in, of any domain. One issuer; no account
+  linking, email, recovery or sign-in rate limits.
   Hosts sharing a database must be given the same `PW_SESSION_KEYS`: with
   different ones each refuses the other's sessions, and nothing says so.
   Signed-in sessions are kept, and end, only where a layer is on PostgreSQL

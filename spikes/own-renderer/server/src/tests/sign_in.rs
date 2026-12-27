@@ -474,6 +474,34 @@ fn an_account_with_no_name_is_not_shown_by_its_providers_sub() {
         assert_eq!(principal.handle, format!("@{shown}"), "{none}");
         assert_eq!(principal.name, shown, "{none}");
     }
+    static SAID: std::sync::Mutex<&str> = std::sync::Mutex::new("");
+    // Nor by an address or a telephone number, which some give as a username,
+    // or as a name. Control: a username is the handle, digits in it and all.
+    for (said, is_shown) in [
+        ("ada@example.com", false),
+        ("ada\u{ff20}example.com", false),
+        ("+1 555 0100", false),
+        ("+1 555 0100 ext 2", false),
+        ("Tel:15550100", false),
+        ("555 0100", false),
+        ("ada-1815", true),
+        ("tel", true),
+        ("\u{e9}l\u{e9}a", true),
+    ] {
+        let provider = Arc::new(TestProvider::default());
+        *SAID.lock().expect("said") = said;
+        *provider.forge.lock().expect("forge") = Some(|claims| {
+            let said = *SAID.lock().expect("said");
+            claims.preferred_username = Some(said.into());
+            claims.name = Some(said.into());
+        });
+        let s = feed_with(provider.clone());
+        let session = signed_in(&s, &provider, "s-came", "104532");
+        let principal = s.identity.principals().of(&session).expect("signed in");
+        let name = if is_shown { said } else { shown };
+        assert_eq!(principal.handle, format!("@{name}"), "{said}");
+        assert_eq!(principal.name, name, "{said}");
+    }
     // And the feed shows one whose names it was never given the same, as no
     // guest; a guest as one.
     let feeds = |id: &str| match crate::feed::user_record(id, None) {
@@ -579,6 +607,89 @@ fn a_token_not_this_sign_ins_is_refused() {
         assert!(answer.contains(why), "{why}: {answer}");
         assert_eq!(s.identity.principals().signed_in(), 0, "{why}");
     }
+}
+
+/// **What a provider or a database said is logged, and not told**: a code it
+/// did not exchange, and a session that was not kept or not forgotten.
+#[test]
+fn what_a_provider_or_a_database_said_is_logged() {
+    /// A database that answers nothing it is asked to write or take.
+    struct Down(&'static str);
+    impl crate::identity::Kept for Down {
+        fn session(
+            &self,
+            _: &[u8],
+            _: &crate::identity::SessionLifetimes,
+        ) -> Result<Option<crate::identity::SessionIdentity>, String> {
+            Ok(None)
+        }
+        fn inspect(
+            &self,
+            _: &[u8],
+            _: &crate::identity::SessionLifetimes,
+        ) -> Result<Option<crate::identity::SessionIdentity>, String> {
+            Ok(None)
+        }
+        fn open(&self, _: &[u8], _: &Principal, _: &[u8; 16]) -> Result<(), String> {
+            Err(self.0.to_string())
+        }
+        fn close(&self, _: &[u8]) -> Result<(), String> {
+            Err(self.0.to_string())
+        }
+        fn begin_sign_in(&self, _: &[u8], _: &str, _: &str) -> Result<(), String> {
+            Err(self.0.to_string())
+        }
+        fn take_sign_in(
+            &self,
+            _: &[u8],
+        ) -> Result<Option<(String, String, std::time::Duration)>, String> {
+            Err(self.0.to_string())
+        }
+    }
+    let is_logged_alone = |answer: &str, code: &str, what: &str, why: &str| {
+        assert!(
+            answer.starts_with(&format!("HTTP/1.1 {code} ")),
+            "{what}: {answer}"
+        );
+        assert!(!answer.contains(why), "{what}: {answer}");
+        let logged = production::logged();
+        assert!(logged.iter().any(|line| line.starts_with(what)), "{what}");
+        assert!(
+            !logged.iter().any(|line| line.contains(why)),
+            "{what}: {why}"
+        );
+    };
+
+    let provider = Arc::new(TestProvider::default());
+    let s = feed_with(provider.clone());
+    let started = get(&s, "/sign-in", "pw-session=s-a");
+    let (state, _) = set_cookie(&started, "pw-sign-in").expect("state");
+    let answer = get(
+        &s,
+        &format!("/sign-in/callback?code=none&state={state}"),
+        &format!("pw-session=s-a; pw-sign-in={state}"),
+    );
+    let what = "a sign-in's code was not exchanged";
+    is_logged_alone(&answer, "400", what, "invalid_grant: unknown code");
+
+    let why = "PostgreSQL P0001: a trigger of its own";
+    pw_table_postgres::note_failure("P0001");
+    let s = feed_with(provider);
+    s.identity.principals().keep_in(Arc::new(Down(why)));
+    let answer = get(&s, "/sign-in", "pw-session=s-a");
+    is_logged_alone(&answer, "503", "a sign-in was not started", why);
+    let answer = get(
+        &s,
+        "/sign-in/callback?code=a&state=b",
+        "pw-session=s-a; pw-sign-in=b",
+    );
+    is_logged_alone(&answer, "400", "a sign-in was not taken", why);
+    let answer = exchanged(
+        &s,
+        "POST /sign-out HTTP/1.1\r\nHost: t\r\nCookie: pw-session=s-a\r\n\
+         Sec-Fetch-Site: same-origin\r\ncontent-length: 0\r\n\r\n",
+    );
+    is_logged_alone(&answer, "503", "a sign-out was not kept", why);
 }
 
 /// **Signing out forgets the principal and rotates the session**: the old

@@ -308,8 +308,9 @@ Pleris is a research project, and these are true today (2026-12-25):
 - **Whose a value is, is not followed through a table.** A command can copy
   one reader's row into a table that everybody reads, and the compiler does
   not object: each table says for itself whose its rows are (ADR-0129).
-- **Sign-in is a development provider** on this machine (ADR-0258). There is
-  no adapter for a real OpenID Connect provider yet.
+- **Sign-in through a real provider is new.** On your machine it is a
+  development provider (ADR-0258). A deployment names an OpenID Connect
+  provider (ADR-0450), and no one has signed in through Google with it yet.
 - **One server.** A second server on the same database reads what the first
   wrote, but a page open on it is not told of the change (ADR-0397).
 - **No project tooling.** There is no `pw new`, no project file and no
