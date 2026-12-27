@@ -1358,3 +1358,22 @@ Generality at open:        83/83 invariants generality-tested
 | Fixture | Change | Kind |
 |---|---|---|
 | R-127, A-064 | a table any reader writes that names a user and says nothing of who may read it, refused with PW6927, and its control, a public table no one owns | new categories |
+
+## C40: a type named in lowercase, 2026-12-27
+
+Opened because a rule a developer meets grew:
+[ADR-0467](DECISIONS/ADR-0467-a-record-is-opened-by-its-types-name.md), PW0625,
+which held a case to a capital letter and now holds a type to one. C38 and C39
+are two other branches', opened the same week.
+
+```text
+Corpus version:            C40
+Accepted programs:         53
+Rejected programs:         113
+Charter categories:        52/52 accepted, 113/113 rejected
+Generality at open:        83/83 invariants generality-tested
+```
+
+| Fixture | Change | Kind |
+|---|---|---|
+| `case_name_capitalized` | a GENERAL witness, a record type named in lowercase | new witness |

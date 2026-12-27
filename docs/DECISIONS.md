@@ -3607,3 +3607,11 @@ one before back where it does not serve. A database is copied each night.
 A table any reader writes, whose rows name a user, says `public table` or `owned by`
 (PW6927, amends ADR-0395). A forgotten owner, answered with `written by anyone`, had
 shown every reader everyone's notes, and nothing said so.
+
+**2026-12-27 — a record is opened by its type's name.**
+
+[ADR-0467](DECISIONS/ADR-0467-a-record-is-opened-by-its-types-name.md):
+What stands before `{ }` is read, whatever it is: `foo(nosuch) { }` had checked. A record
+is `Dog { age, name }`, its type named with a capital, and in the head of an `if`, a
+`for` or a `match` it is in parentheses (PW0032; builds ruling 1 of ADR-0195).
+- A type written where a value is, `h(Dog)`, is refused (PW0027).
