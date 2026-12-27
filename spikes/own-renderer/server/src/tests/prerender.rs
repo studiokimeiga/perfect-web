@@ -39,7 +39,7 @@ fn home() -> Served {
 }
 
 /// `request` sent over a connection of its own: the answer's head and body.
-fn asked(s: &Server, request: &str) -> (String, Vec<u8>) {
+pub(super) fn asked(s: &Server, request: &str) -> (String, Vec<u8>) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind");
     let at = listener.local_addr().expect("address");
     std::thread::scope(|scope| {
@@ -63,7 +63,7 @@ fn asked(s: &Server, request: &str) -> (String, Vec<u8>) {
 }
 
 /// A `GET` of `path`, with `headers` and no cookie unless they name one.
-fn get(s: &Server, path: &str, headers: &str) -> (String, Vec<u8>) {
+pub(super) fn get(s: &Server, path: &str, headers: &str) -> (String, Vec<u8>) {
     asked(
         s,
         &format!("GET {path} HTTP/1.1\r\nHost: t\r\nConnection: close\r\n{headers}\r\n"),
@@ -71,12 +71,12 @@ fn get(s: &Server, path: &str, headers: &str) -> (String, Vec<u8>) {
 }
 
 /// A header's value in `head`, by its name as the host writes it.
-fn header<'h>(head: &'h str, name: &str) -> Option<&'h str> {
+pub(super) fn header<'h>(head: &'h str, name: &str) -> Option<&'h str> {
     head.lines()
         .find_map(|line| line.strip_prefix(name)?.strip_prefix(": "))
 }
 
-fn status(head: &str) -> &str {
+pub(super) fn status(head: &str) -> &str {
     head.split_whitespace().nth(1).unwrap_or_default()
 }
 
@@ -423,18 +423,16 @@ fn a_page_someone_decides_is_as_it_was() {
     }
 }
 
-/// A host's own route answers before a page's, as it always has: rendering
-/// once changes no precedence.
+/// A development server's own route yields to a page (ADR-0396), one rendered
+/// once too; one of the platform's no program may declare (PW7001).
 #[test]
-fn a_host_route_keeps_its_place() {
-    let app = APP.replace("route \"/\"", "route \"/metrics\"");
-    let s = served(&app);
+fn a_page_where_the_development_server_has_a_route_is_the_programs() {
+    let s = served(&APP.replace("route \"/\"", "route \"/menu\""));
     rendered(&s);
-    let (head, body) = get(&s, "/metrics", "");
+    let (head, body) = get(&s, "/menu", "");
     assert_eq!(status(&head), "200", "{head}");
     let page = String::from_utf8_lossy(&body).to_string();
-    assert!(!page.contains("<title>Home</title>"), "{page}");
-    assert!(page.contains("\"calls\""), "{page}");
+    assert!(page.contains("<title>Home</title>"), "{page}");
 }
 
 /// A request that brings a cookie is admitted as every request is

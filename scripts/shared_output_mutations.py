@@ -50,8 +50,8 @@ MUTANTS = [
         "a file of the build names a session",
         "server",
         SERVER,
-        '    write_response(stream, code, mime, &runs_nothing(mime), body);\n',
-        '    write_response(stream, code, mime, &format!("set-cookie: pw-session=leaked; Path=/\\r\\n{}", runs_nothing(mime)), body);\n',
+        '    let headers = format!("{kept}{}", runs_nothing(mime));\n',
+        '    let headers = format!("{kept}set-cookie: pw-session=leaked; Path=/\\r\\n{}", runs_nothing(mime));\n',
     ),
     (
         "a private query's value is kept for every reader",

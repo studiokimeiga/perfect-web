@@ -885,8 +885,7 @@ fn every_request_is_admitted_and_a_failed_read_refuses_it() {
     assert_eq!(
         *s.refusals.lock().expect("refusals"),
         vec![
-            "pw dev server: session admission refused: session authority source is unavailable"
-                .to_string();
+            "session admission refused: session authority source is unavailable".to_string();
             asked
         ]
     );

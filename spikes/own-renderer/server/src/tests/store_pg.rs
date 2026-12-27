@@ -26,7 +26,7 @@ fn database() -> Option<String> {
 /// **The store, built and served on PostgreSQL**, and its layer, to look at
 /// what it committed. The server is dropped before the layer, which drops
 /// its schema.
-struct OnPostgres {
+pub(super) struct OnPostgres {
     served: Served,
     layer: Arc<StorePg>,
 }
@@ -65,7 +65,7 @@ fn served_with(
 }
 
 /// The canonical store as it is, on PostgreSQL.
-fn served(url: &str) -> OnPostgres {
+pub(super) fn served(url: &str) -> OnPostgres {
     served_with(|app| app.to_string(), &[], || StorePg::for_test(url))
         .expect("served on PostgreSQL")
 }

@@ -60,6 +60,7 @@ TITLES = {
     "Payments": "Payments",
     "Schedules": "Scheduled commands",
     "DataPath": "Declared tables, served",
+    "Deploy": "A production host",
 }
 
 

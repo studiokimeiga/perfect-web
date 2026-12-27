@@ -307,8 +307,8 @@ MUTANTS = [
         "a page the build rendered is sent no policy",
         SERVER_TESTS,
         SERVER,
-        "    write_response(stream, code, mime, &runs_nothing(mime), body);\n",
-        "    write_response(stream, code, mime, \"\", body);\n",
+        '    let headers = format!("{kept}{}", runs_nothing(mime));\n',
+        "    let headers = kept.to_string();\n",
     ),
     (
         "an answer that is not HTML is sent the bare policy",
@@ -358,7 +358,7 @@ MUTANTS = [
         "a stylesheet the build ships is served as bytes",
         SERVER_TESTS,
         SERVER,
-        "        Some(\"css\") => \"text/css; charset=utf-8\",\n",
+        "        \"css\" => \"text/css; charset=utf-8\",\n",
         "",
     ),
     (

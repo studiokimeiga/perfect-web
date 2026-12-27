@@ -52,8 +52,8 @@ pub use platform::{Fence, Lifetimes, Run, Scheduling, Session};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use postgres::error::{Severity, SqlState};
 use pw_core::tables::{Primitive, Schema, TablesJson};
@@ -110,9 +110,30 @@ pub enum Error {
     Unavailable(String),
 }
 
+/// How a database has failed, and when it last did: by SQLSTATE, empty where
+/// none came.
+static FAILED: Mutex<BTreeMap<String, Instant>> = Mutex::new(BTreeMap::new());
+
+/// Notes that a database failed with `code`.
+pub fn note_failure(code: &str) {
+    let mut failed = FAILED.lock().unwrap_or_else(PoisonError::into_inner);
+    failed.insert(code.to_string(), Instant::now());
+}
+
+/// **Whether a database failed with `code` within the last minute** (empty:
+/// without one), as far as [`pg`] was told. What a failure says is text by the
+/// time it is logged, and a reader's words may be beside it: this is what tells
+/// one from them.
+pub fn failed_lately(code: &str) -> bool {
+    let failed = FAILED.lock().unwrap_or_else(PoisonError::into_inner);
+    let at = failed.get(code);
+    at.is_some_and(|at| at.elapsed() < Duration::from_secs(60))
+}
+
 /// A database error, as one line: its SQLSTATE and message where the server
-/// sent one.
-pub(crate) fn pg(e: &postgres::Error) -> String {
+/// sent one. That it came is noted ([`failed_lately`]).
+pub fn pg(e: &postgres::Error) -> String {
+    note_failure(e.code().map_or("", SqlState::code));
     match e.as_db_error() {
         Some(db) => format!("PostgreSQL {}: {}", db.code().code(), db.message()),
         None => format!("PostgreSQL: {e}"),

@@ -177,8 +177,8 @@ MUTANTS = [
         "an origin may carry a path",
         "host",
         IDENTITY,
-        "        if authority.is_empty() || authority.contains(['/', '?', '#', '@']) {\n",
-        "        if authority.is_empty() || authority.contains(['?', '#', '@']) {\n",
+        "matches!(b, b'-' | b'.' | b'_');\n",
+        "matches!(b, b'-' | b'.' | b'_' | b'/');\n",
     ),
     (
         "a production deployment with no origin starts",
