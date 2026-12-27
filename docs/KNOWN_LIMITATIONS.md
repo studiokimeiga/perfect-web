@@ -3,8 +3,9 @@
 ## The store on its own tables, 2026-12-27 (ADR-0457)
 
 - **It holds 200 stores and 1,000 dishes**, which is what one search of them all is known
-  to bear, with 290 characters said of each dish. That was measured on text in ASCII
-  alone: how many dishes it bears in another script is not known, and may be fewer.
+  to bear, with 290 characters said of each dish: in ASCII with half of what one call is
+  given to spare, in Greek, Cyrillic and Japanese with 14 to 23 parts in a hundred, in
+  Vietnamese with six. A menu in several scripts at once was not measured.
   Longer texts are bounded by nothing: they are first rows, and enough of them would have
   a search answered 503.
 - **Nothing changes a store's fees, codes, special dates or delivery range** once its first

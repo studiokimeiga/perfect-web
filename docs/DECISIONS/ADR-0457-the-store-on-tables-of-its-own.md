@@ -33,11 +33,17 @@ over them.
    to what the hand-written layer reckons, whom they reach and in how many minutes.
 8. **A guest's cart joins their account's as they sign in**, by a command that the sign-in
    itself asks (ADR-0453).
-9. **A text costs a search less.** One in ASCII is put in another case eight letters at a
-   time: each was searched for in two tables of Unicode's, which was most of what a search
-   of a menu cost. The first range of each table is all that it says of ASCII, and a test
-   holds it so. And a text is looked for in another by its first byte, so that a place
-   without it costs a few instructions and not thirty.
+9. **A text costs a search less.** Each letter was searched for in two tables of Unicode's,
+   which was most of what a search of a menu cost.
+   - ASCII is put in another case eight letters at a time. The first range of each table is
+     all that it says of ASCII, and a test holds it so.
+   - Other letters are asked of what was found last. A run of letters that keep their case,
+     as the small letters of Cyrillic are and all of Han and of kana, is copied: four
+     letters of two bytes at a time, and one of three without reading it. The rest are
+     remembered, 128 of them for each table, in memory that begins as zeros.
+   - A text is looked for in another sixteen places at a time, by the last byte of its
+     first letter and of its second. A letter's first byte tells little: nearly every
+     letter of a script has the same.
 
 10. **A test that sets the host's clock on ends no read under way.** A query's time limit
    was counted by the same clock, so an hour's jump had every read then in flight count
@@ -89,14 +95,38 @@ over them.
 
 2026-12-27, a debug build in memory, 200 stores, a search that each dish answers. With 290
 characters said of each, 500 dishes were refused one word, out of the instructions one
-call is given. By decision 9, 1,000 are answered six, each in the last thing that is said,
-and 1,200 are not. So a store may hold 1,000 (`Dishes`, `bounded 1000`), the first six
+call is given. By decision 9, 1,000 are answered six, each in the last thing that is said.
+So a store may hold 1,000 (`Dishes`, `bounded 1000`), the first six
 words of a search are looked for, and a test asks that much of that many on both layers.
 
-That was text in ASCII alone. In another script decision 9 may be little help:
-letters that are not ASCII are mapped one at a time, and most begin with one of a few
-bytes. `a_full_menu_in_another_script_is_searched` asks the same of 1,000 dishes in
-Russian. It has not been run, so what a menu in another script may hold is not known.
+A menu in another script holds as many. The first form of decision 9 helped ASCII alone,
+and 1,000 dishes in Russian were refused. One call is given 50 million instructions. The
+same search of 1,000 dishes, with as many letters said of each or more, takes:
+
+| script | millions |
+|---|---|
+| ASCII | 24.3 (it was 42.8) |
+| Greek | 38.7 |
+| Cyrillic | 40.8 |
+| Japanese | 43.0 |
+| Vietnamese | 46.8 |
+
+Instructions a letter, before and after, to put a text in lower case and to look through it
+for a word that it has not (`text_cost.rs`):
+
+| text | lower case | looked through |
+|---|---|---|
+| ASCII | 5.4, 4.4 | 14.7, 6.0 |
+| Cyrillic | 284.4, 26.7 | 37.7, 5.6 |
+| Greek | 272.0, 33.8 | 38.0, 8.5 |
+| Japanese | 351.0, 22.0 | 43.9, 9.2 |
+| Vietnamese | 113.9, 44.2 | 18.8, 4.1 |
+| five scripts in one line | 175.9, 87.2 | 25.2, 4.9 |
+
+A name of a few letters costs no more than it did. A word that is met at once in a longer
+text does: 254 instructions, where it was 124. The search's component is 934 bytes longer than
+it was, 56,529, and one that maps no case and searches no text is what it was. Each table
+takes 2 KiB of memory to remember letters in.
 
 An order takes as long after a hundred as the first.
 
@@ -124,9 +154,10 @@ browser specs on both, and planted faults. The specs are the hand-written store'
 what the store's people do through one helper (`e2e/store-desk.mjs`): the host's control
 there, the operator's command here.
 
-The tests of decisions 13 to 17, of an order taken back, swept or for a time, and of two
-hosts on one database were written on 2026-12-27 and have not been run, and nor have
-their planted faults.
+The tests of decisions 13 to 17, of an order taken back, swept or for a time, of two hosts
+on one database and of a menu in four other scripts were run on 2026-12-27, on memory and
+on PostgreSQL, and so were the planted faults. The browser specs have not been run since
+those decisions, so the evidence file is of the commit it names.
 
 ## Not yet
 
