@@ -48,6 +48,9 @@ HAND = ROOT / "examples/lib/UserOrders.pw"
 WASM = ROOT / "compiler/pw-core/src/backend/wasm.rs"
 
 HOST = [
+    "tests::store_tables::a_dish_is_searched_by_what_is_said_of_it",
+    "tests::store_tables::a_stray_payment_that_is_not_kept_is_logged",
+    "tests::store_tables::the_worst_search_of_a_full_menu_is_answered",
     "tests::store_tables::a_full_menu_in_another_script_is_searched",
     "tests::store_tables::a_guests_cart_joins_their_accounts",
     "tests::store_tables::a_press_is_answered_with_the_cart_that_holds_it",
@@ -66,11 +69,16 @@ HOST = [
     "tests::store_tables::the_places_are_as_far_as_they_were",
     "tests::store_tables::what_is_asked_at_once_is_counted_once",
 ]
-STRAY = "tests::store_payments::another_payment_paid_for_an_order_leaves_it_awaiting_and_is_logged"
+STRAY = [
+    "tests::store_payments::another_payment_paid_for_an_order_leaves_it_awaiting_and_is_logged",
+    "tests::store_payments::the_payment_that_placed_an_order_heard_again_is_not_called_refused",
+]
 CASE = [
+    "a_text_is_mapped_to_the_end_of_memory",
     "ascii_text_is_mapped_at_every_place",
     "every_letter_is_mapped_whatever_is_before_it",
     "letters_at_the_edges_of_a_range_are_mapped",
+    "what_is_remembered_of_upper_case_is_not_of_lower",
 ]
 TEXT = [
     "a_text_is_found_as_rust_finds_it",
@@ -79,6 +87,7 @@ TEXT = [
     "a_text_is_looked_through_to_the_end_of_memory",
 ]
 COST = [
+    "a_letter_of_a_text_that_nearly_has_a_word_costs_little",
     "a_letter_of_any_script_costs_little",
     "a_menu_of_short_texts_costs_as_little",
     "a_short_text_costs_no_more_than_it_did",
@@ -105,8 +114,8 @@ SUITES = {
     },
     "hand": {
         "command": ["cargo", "test", "--quiet", "--locked", "-p", "pw-dev-server", "--bin",
-                    "pw-dev-server", "--", STRAY, "--exact", "--format=pretty"],
-        "names": [STRAY],
+                    "pw-dev-server", "--", *STRAY, "--exact", "--format=pretty"],
+        "names": STRAY,
         "sources": [SERVER / "src/tests/store_payments.rs"],
     },
     "case": of_conformance("case_mapping", CASE),
@@ -181,9 +190,6 @@ MUTANTS = [
     ("what paid for an order is kept as a stray", "host", TABLES / "UserOrders.pw",
      "Canceled => false, _ => o.payment == payment }",
      "Canceled => false, _ => o.payment == payment & false }"),
-    ("a stray payment is refused and the log says nothing", "hand", SERVER / "src/main.rs",
-     "if settled.status == \"succeeded\" && !answered.committed",
-     "if settled.status == \"\" && !answered.committed"),
     ("a store that keeps no strays says it does", "hand", HAND,
      "payment: String) -> Bool !{} {\n    false\n", "payment: String) -> Bool !{} {\n    true\n"),
     ("an order taken back keeps its lines", "host", TABLES / "UserOrders.pw",
@@ -242,9 +248,6 @@ MUTANTS = [
     ("a text is found by its first byte and its third", "text", WASM,
      "            ops.extend(whole(4, 1));\n",
      "            ops.extend(whole(4, 2));\n"),
-    ("a text is found by its last bytes alone", "text", WASM,
-     "            ops.extend(whole(10, 0));\n",
-     "            ops.extend(whole(10, 1 << 30));\n"),
     ("a place that nearly has it hides the next", "text", WASM,
      "                I::I64Const(1),\n                I::I64Sub,\n                I::I64And,\n                I::LocalTee(13),\n",
      "                I::Drop,\n                I::I64Const(0),\n                I::I64And,\n                I::LocalTee(13),\n"),
@@ -281,9 +284,6 @@ MUTANTS = [
     ("Han and kana are read one by one", "cost", WASM,
      "                I::I32And,\n                I::BrIf(0),\n",
      "                I::I32And,\n                I::Drop,\n"),
-    ("a text is looked through for the end of one letter", "cost", WASM,
-     "                vec![I::LocalGet(8), I::I32Const(1), I::I32Add],\n                9,",
-     "                vec![I::LocalGet(8), I::I32Const(0), I::I32Add],\n                9,"),
     ("a text is looked through eight places at a time", "cost", WASM,
      "                I::I32Const(40),\n",
      "                I::I32Const(1 << 30),\n"),
@@ -302,6 +302,42 @@ MUTANTS = [
     ("a letter of a gap is remembered", "cost", WASM,
      "                // would find no gap.\n                I::Br(1),\n",
      "                // would find no gap.\n                I::Br(0),\n"),
+    ("a text is found by its two last bytes alone", "text", WASM,
+     "            ops.extend(whole_at_once());\n",
+     "            ops.extend([I::I32Const(1), I::Return]);\n"),
+    ("a text is found by its last eight bytes", "text", WASM,
+     "                        I::LocalGet(5),\n                        I::I32Eqz,\n                        I::If(Empty),\n                        I::I32Const(1),",
+     "                        I::I32Const(1),\n                        I::If(Empty),\n                        I::I32Const(1),"),
+    ("three bytes are found by two", "text", WASM,
+     "v.extend(same(byte_at(2)));",
+     "v.push(I::Block(Empty));"),
+    ("two bytes are found by their last", "text", WASM,
+     "v.extend(same(two));",
+     "v.push(I::Block(Empty));"),
+    ("what told the last place is not asked first", "cost", WASM,
+     "                        I::LocalGet(5),\n                        I::LocalSet(8),",
+     "                        I::LocalGet(8),\n                        I::LocalSet(8),"),
+    ("a text is looked through for its first letter alone", "cost", WASM,
+     "                I::LocalGet(3),\n                I::I32Const(1),\n                I::I32Sub,\n                I::LocalSet(9),\n",
+     "                I::LocalGet(8),\n                I::LocalSet(9),\n"),
+    ("upper case is remembered where lower is", "case", WASM,
+     "table[2] = end + out.remembered;",
+     "table[2] = end;"),
+    ("a mapping has room for all but its last byte", "case", WASM,
+     "vec![I::LocalGet(1), I::I32Const(case::GROWTH as i32), I::I32Mul],",
+     "vec![I::LocalGet(1), I::I32Const(case::GROWTH as i32), I::I32Mul, I::I32Const(1), I::I32Sub],"),
+    ("a dish is searched by what is said as it is written", "host", TABLES / "Searches.pw",
+     "dish.category_name, dish.said)",
+     "dish.category_name, dish.description)"),
+    ("a stray payment is refused and the log says nothing", "hand", SERVER / "src/main.rs",
+     "_ if settled.status != \"succeeded\" => None,",
+     "_ if settled.status != \"\" => None,"),
+    ("one that is not paid is said to be", "host", SERVER / "src/main.rs",
+     "_ if settled.status != \"succeeded\" => None,",
+     "_ if settled.status == \"\" => None,"),
+    ("a payment that is not kept is not logged", "host", SERVER / "src/main.rs",
+     "            Err(_) => Some(\"nothing is known to be kept of it: its provider is to say so again\"),\n",
+     "            Err(_) => None,\n"),
 ]
 
 
