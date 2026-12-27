@@ -3578,3 +3578,14 @@ change, and the site's build asks the same module for the words on the page.
   program (amends ADR-0343).
 - `/measured` keeps the standing and the chosen tables; every row is at
   `/measured/every-row` (amends ADR-0408).
+
+**2026-12-25 — a host takes what it can hold.**
+
+[ADR-0446](DECISIONS/ADR-0446-a-host-that-stays-up.md):
+A deployment takes `PW_CONNECTIONS` at once, and one past them is told that it is
+busy, by no thread of its own. Pages that are only open take three quarters of
+them at most, so a press always finds a place.
+- Told to stop, it takes no more, lets go of what waits and finishes what it is
+  answering, for eight seconds at most.
+- It logs one line for each request, by the route the program declares: never an
+  address, a parameter or whose it was. A panic says where it was, and not what.
