@@ -1242,6 +1242,8 @@ struct Server {
     /// in every host; a test lengthens it to show that a push, not a slice,
     /// delivers its frames).
     wake_at_least: std::time::Duration,
+    /// How long after a stream's last write an empty line follows it.
+    followed_after: std::time::Duration,
     /// **How long a held subscription waits when nothing happens** (the
     /// longer-holds ADR): a stream's and a long poll's, where its page has
     /// not asked to be held long, and how long where it has (`hold=long`).
@@ -2525,6 +2527,7 @@ impl Server {
             connections: Arc::new(connections::Connections::new(connections::AT_MOST)),
             idle: Mutex::new(BTreeMap::new()),
             wake_at_least: WAKE_AT_LEAST,
+            followed_after: FOLLOWED_AFTER,
             stream_hold: STREAM_HOLD,
             poll_hold: POLL_HOLD,
             long_hold: HOLD,
@@ -13676,6 +13679,8 @@ fn stream_held(
     let look = looks_for(server, hold >= server.long_hold);
     let mut tried = opened;
     let mut pass = 0u64;
+    // When what was written last is followed by a line of nothing.
+    let mut follow: Option<std::time::Instant> = None;
     loop {
         if gone(stream) {
             ended(format_args!("stream's page gone at pass {pass}"));
@@ -13726,11 +13731,27 @@ fn stream_held(
                 if left.is_zero() {
                     break;
                 }
-                drop(server.pending.wait(queue, left.min(look)));
-                continue;
+                let quiet =
+                    follow.map(|at| at.saturating_duration_since(std::time::Instant::now()));
+                if quiet != Some(std::time::Duration::ZERO) {
+                    let most = left.min(look).min(quiet.unwrap_or(look));
+                    drop(server.pending.wait(queue, most));
+                    continue;
+                }
             }
             batch
         };
+
+        if batch.is_none() {
+            follow = None;
+            if stream.write_all(b"\n").is_err() || stream.flush().is_err() {
+                ended(format_args!(
+                    "stream's page gone, all it had written through {written}"
+                ));
+                return;
+            }
+            continue;
+        }
 
         if let Some((reader, cursor, frames, filling)) = batch {
             if !server.delivery_allowed(&doc, reader.as_ref()) {
@@ -13749,6 +13770,7 @@ fn stream_held(
             }
             ended(format_args!("wrote through {cursor}, {} bytes", line.len()));
             written = cursor;
+            follow = Some(std::time::Instant::now() + server.followed_after);
             // Forgotten only when the page says it has them, which is its
             // next request: a long hold ends before what it wrote would make
             // the queue overflow, and the page be told to reload.
@@ -13773,6 +13795,13 @@ fn stream_held(
 /// answer's first byte (Heroku's) and the 60 s a proxy commonly allows a
 /// quiet connection.
 const HOLD: std::time::Duration = std::time::Duration::from_secs(25);
+
+/// **How long after a stream's last write an empty line follows it**
+/// (ADR-0402, amended 2026-12-26). WebKit on Linux was seen to keep a chunk
+/// from its page until the next came, in a page that had been read again: it
+/// showed the answer before its last meanwhile. A page skips an empty line.
+/// Long enough that a burst has one.
+const FOLLOWED_AFTER: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// **How often a subscription held long looks at its table when nothing wakes
 /// it**: often enough to keep its page live ([`LIVE`]) and to see its page gone
