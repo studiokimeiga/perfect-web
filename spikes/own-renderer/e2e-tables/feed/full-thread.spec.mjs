@@ -20,21 +20,30 @@ test("a reply too deep in its thread is refused in words, and kept", async ({ br
       data,
     });
     expect(answer.status()).toBe(202);
-    // The post it wrote, by its own id: other specs write to this host too.
-    const wrote = (await answer.json()).result.value.id;
-    expect(wrote).toMatch(/^p\d+$/);
-    return wrote;
   };
-  let at = await asked("post", ["The first of many"]);
-  for (let deep = 1; deep <= 60; deep++) at = await asked("reply", [at, `Answer ${deep}`]);
+  // Other specs write to this host too, so each post is found by where it is: the first
+  // by its words, and each answer on the page of the post it answers.
+  const reader = await other.newPage();
+  const words = `The first of many ${Date.now()}`;
+  await asked("post", [words]);
+  await reader.goto("/");
+  const first = reader.locator("main > ul > li").filter({ hasText: words });
+  let at = (await first.locator('a[href^="/post/"]').first().getAttribute("href")).slice("/post/".length);
+  for (let deep = 1; deep <= 60; deep++) {
+    await asked("reply", [at, `Answer ${deep}`]);
+    const html = await (await other.request.get(`/post/${at}`)).text();
+    const linked = [...html.matchAll(/href="\/post\/(p\d+)"/g)].map((found) => found[1]);
+    at = linked.find((id) => id !== at);
+    expect(at).toMatch(/^p\d+$/);
+  }
   await other.close();
   await page.goto(`/post/${at}`);
   await expect(page.locator("main")).toContainText("Answer 60");
   await page.waitForFunction(() => document.documentElement.dataset.pwReady === "1");
-  const words = page.getByLabel("Your reply");
-  await words.fill("One more");
+  const reply = page.getByLabel("Your reply");
+  await reply.fill("One more");
   await page.getByRole("button", { name: "Reply", exact: true }).click();
   await expect(page.locator("#full")).toHaveText("This thread is full: no more replies fit here.");
-  await expect(words).toHaveValue("One more");
+  await expect(reply).toHaveValue("One more");
   await expect(page.locator("#counts")).toContainText("0 replies");
 });

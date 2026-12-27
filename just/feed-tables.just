@@ -1,7 +1,7 @@
 # ADR-0456: the feed over tables it declares: a deployment's first rows and the
 # feed's own rules on memory and on PostgreSQL, a record literal held to its
-# type, the feed's five browser specs on it in memory and on PostgreSQL, and the
-# mutation controls. It needs a throwaway PostgreSQL database.
+# type, the feed's five browser specs on it in memory and on PostgreSQL, then its own
+# two on hosts that no other spec counts the events of, and the mutation controls. It needs a throwaway PostgreSQL database.
 e14-feed-tables:
     @if [ -z "${PW_TABLES_DATABASE_URL:-}" ]; then \
        echo "e14-feed-tables: refused, it needs PW_TABLES_DATABASE_URL, a throwaway PostgreSQL database"; \
@@ -22,9 +22,11 @@ e14-feed-tables:
        echo; echo "== a record literal is held to its type (compiler/pw-core/tests/qualified_records.rs)"; echo; \
        cargo test --locked -p pw-core --test qualified_records 2>&1 | grep -E '^(test |test result)|panicked at'; \
        echo; echo "== the feed's specs in three engines on PostgreSQL (playwright.tables.config.mjs)"; echo; \
-       PW_E2E_TABLES_APP=feed bash scripts/run_suite.sh -- pnpm exec playwright test --config playwright.tables.config.mjs --reporter=line; \
+       PW_E2E_TABLES_APP=feed bash scripts/run_suite.sh -- pnpm exec playwright test --config playwright.tables.config.mjs e2e/ --reporter=line; \
+       PW_E2E_TABLES_APP=feed bash scripts/run_suite.sh -- pnpm exec playwright test --config playwright.tables.config.mjs e2e-tables/feed --reporter=line; \
        echo; echo "== and in memory"; echo; \
-       PW_E2E_TABLES_APP=feed PW_TABLES_DATABASE_URL= bash scripts/run_suite.sh -- pnpm exec playwright test --config playwright.tables.config.mjs --reporter=line; \
+       PW_E2E_TABLES_APP=feed PW_TABLES_DATABASE_URL= bash scripts/run_suite.sh -- pnpm exec playwright test --config playwright.tables.config.mjs e2e/ --reporter=line; \
+       PW_E2E_TABLES_APP=feed PW_TABLES_DATABASE_URL= bash scripts/run_suite.sh -- pnpm exec playwright test --config playwright.tables.config.mjs e2e-tables/feed --reporter=line; \
        echo; echo "== mutation controls (scripts/feed_tables_mutations.py)"; echo; \
        CARGO_INCREMENTAL=0 python3 scripts/feed_tables_mutations.py; \
      } > docs/evidence/E14/feed-tables.txt
