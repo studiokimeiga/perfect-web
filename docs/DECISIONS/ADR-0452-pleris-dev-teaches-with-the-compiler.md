@@ -203,8 +203,31 @@ light and dark, seven are the same to the pixel, and `/measured` differs in
 its count of mutants alone. The site in an iPad's Safari itself, upright and
 sideways, had nothing to repair.
 
+**WebKit on Linux runs the compiler wrongly now and then** (Playwright's
+build 2248, x64, 2026-12-26, on hosted runners). The home page's program,
+checked by a new instance each time, stopped part way in 16 of 5,552 first
+checks, at many places. Some said "access to a null reference", and the
+module is valid WebAssembly 2.0, which has no type such an access is of. The
+same check made again by a new instance answered all 16, and of the 587
+answers compared none was wrong. The worker now makes such a check once more;
+before, the page told the reader that the compiler was at fault. How the module
+is loaded does not matter: streamed, from its bytes, or compiled in one step,
+each lost its share (6 of 6,520 in all).
+
+More rarely it ends the page's process. In two pages that went silent, of
+3,717 visits, the worker's thread had crashed it and the kernel was still
+writing its core, so the browser said nothing for as long as that took.
+`e14-site` failed on a runner twice with the same signs, at `78d57c35` and at
+`7b2dae3f`: a page that answered until the check, and then did not. A page
+cannot catch that, and the test fails when it happens. On a Mac, WebKit lost
+none of 890.
+
 ## Not claimed
 
+- That WebKit on Linux always answers: the paragraphs above. Nor what in it
+  is wrong, which was not looked for. With four visits at once on four cores,
+  6 of 3,717 also took over 12 s to open the page, before a script of ours
+  asked for the compiler, and why is not known.
 - That it reads well in every screen reader. VoiceOver was heard on an iPad's
   simulator alone, moved by its own commands and not by a finger, and no
   person who uses one has tried the site. NVDA, JAWS, TalkBack and VoiceOver
