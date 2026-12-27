@@ -138,8 +138,9 @@ Yes, through a provider that speaks OpenID Connect, as Google does (ADR-0450).
 You register your app with the provider and put
 [four settings](../../deploy/README.md) on the server. This is new, and no
 one has signed in through Google with it yet.
-On your own machine a stand-in provider does the job, with nothing to
-register.
+Anyone with an account there can sign in. Your app decides what they may do.
+On your own machine `PW_IDENTITY=dev-accounts` signs in made-up people, with
+nothing to register.
 
 ## When will it be released?
 
