@@ -6,7 +6,9 @@ Each control undoes one rule:
   first, and that none goes with a command under way or while its page may ask
   for it; what goes with it; its turns; its commands' ids; a trace's events;
 - of the documents held for their pages: how long one waits to be subscribed to,
-  how many wait, and how many are kept for pages that left.
+  how many wait, and how many are kept for pages that left;
+- of uploads: when one is counted, how many are sent at once and how large, how
+  long one has to arrive, and that who spent nothing is forgotten.
 
 Strict, as the other controls of this kind: the shared native assertion
 validator (each failing test fails at one `assert` in the named sources), the
@@ -30,6 +32,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SERVER = ROOT / "spikes/own-renderer/server"
 MAIN = SERVER / "src/main.rs"
 VISITS = SERVER / "src/visits.rs"
+UPLOADS = SERVER / "src/uploads.rs"
 RESOURCE = ROOT / "runtime/pw-resource/src/lib.rs"
 
 HOST_NAMES = [
@@ -52,6 +55,15 @@ HOST_NAMES = [
         "what_a_few_sessions_keep_is_counted_too",
     )),
 ]
+UPLOAD_NAMES = [f"uploads::tests::{name}" for name in (
+    "a_budget_is_kept_for_its_hour",
+    "a_larger_upload_has_longer_to_arrive",
+    "a_user_attaches_within_an_hours_budget",
+    "an_upload_arrives_whole_by_its_deadline",
+    "an_upload_is_counted_before_it_is_read",
+    "an_upload_past_the_hours_budget_is_not_read",
+    "as_many_uploads_are_sent_at_once_as_may_be",
+)]
 TRACE_NAMES = ["a_trace_keeps_its_latest_events"]
 TEST = ["cargo", "test", "--quiet", "--locked", "-p"]
 EXACT = ["--exact", "--test-threads=1", "--format=pretty"]
@@ -60,6 +72,11 @@ SUITES = {
         "command": [*TEST, "pw-dev-server", "--bin", "pw-dev-server", "--", *HOST_NAMES, *EXACT],
         "names": HOST_NAMES,
         "sources": [SERVER / "src/tests/kept_bounded.rs", VISITS],
+    },
+    "uploads": {
+        "command": [*TEST, "pw-dev-server", "--bin", "pw-dev-server", "--", *UPLOAD_NAMES, *EXACT],
+        "names": UPLOAD_NAMES,
+        "sources": [UPLOADS],
     },
     "trace": {
         "command": [*TEST, "pw-resource", "--test", "concurrency_regressions", "--",
@@ -150,6 +167,31 @@ MUTANTS = [
      "let most = match w.served && !w.asked {", "let most = match w.served {"),
     ("one that is rendered is kept no longer than one that waits", "host", MAIN,
      "let most = match w.served && !w.asked {", "let most = match !w.asked {"),
+    # --- uploads ------------------------------------------------------------
+    ("an upload is not counted while it is sent", "uploads", UPLOADS,
+     "        state.sending.entry(user.clone()).or_default().push(bytes);\n", ""),
+    ("an upload that failed is counted still", "uploads", UPLOADS,
+     "        if self.is_counted {\n", "        if self.is_counted && false {\n"),
+    ("an upload is counted as sent and as spent", "uploads", UPLOADS,
+     "        sending.ends(&mut state);\n", "        sending.is_counted = false;\n"),
+    ("what is being sent is not counted in the hour", "uploads", UPLOADS,
+     "        let images = spent.map_or(0, |s| s.len()) + sending.map_or(0, Vec::len);\n",
+     "        let images = spent.map_or(0, |s| s.len());\n"),
+    ("one user may send any number at once", "uploads", UPLOADS,
+     "map_or(0, Vec::len) >= SENDING_EACH {", "map_or(0, Vec::len) >= usize::MAX {"),
+    ("any number are sent at once", "uploads", UPLOADS,
+     "all().count() >= SENDING_AT_MOST || ", ""),
+    ("any amount is sent at once", "uploads", UPLOADS,
+     " || all().sum::<u64>() + bytes > SENDING_BYTES", ""),
+    ("each read of an upload has the whole time", "uploads", UPLOADS,
+     "        let left = self.deadline.saturating_duration_since(Instant::now());\n",
+     "        let left = Duration::from_millis(300).max(self.deadline.saturating_duration_since(Instant::now()));\n"),
+    ("an upload has as long whatever it holds", "uploads", UPLOADS,
+     "(Duration::from_secs(30) + at_that_pace)", "(Duration::from_secs(30) + 0 * at_that_pace)"),
+    ("a large upload has any time", "uploads", UPLOADS,
+     ".min(Duration::from_secs(10 * 60))", ".min(Duration::from_secs(100 * 60))"),
+    ("who spent nothing in an hour is remembered", "uploads", UPLOADS,
+     "            !spent.is_empty()\n", "            true\n"),
 ]
 
 

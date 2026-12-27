@@ -90,8 +90,28 @@ const LEASE: Duration = Duration::from_secs(60 * 60);
 /// sweeps.
 const STAGED_CAP: u64 = 128 * 1024 * 1024;
 
-/// How long a sender may take between two reads of its body.
-const READ_TIMEOUT: Duration = Duration::from_secs(30);
+/// **How long an upload may take to arrive, whole** (ADR-0460): half a minute,
+/// and a second more for each 32 KiB it says it has, which is a poor mobile
+/// connection's pace; ten minutes at most. Five megabytes have three minutes.
+/// Until then each read had half a minute of its own, and a sender no end.
+fn arrives_within(length: u64) -> Duration {
+    let at_that_pace = Duration::from_secs(length / (32 * 1024));
+    (Duration::from_secs(30) + at_that_pace).min(Duration::from_secs(10 * 60))
+}
+
+/// How long is waited for what is sent of an upload already refused, so that its
+/// sender reads why.
+const DRAINED_WITHIN: Duration = Duration::from_secs(30);
+
+/// **How many uploads one user may be sending at once** (ADR-0460): a form
+/// sends one, and a reader has a few pages open.
+const SENDING_EACH: usize = 4;
+
+/// How many are taken at once, whoever sends them, and how many bytes together:
+/// an upload is read into memory whole. More than any one may be (100 MB,
+/// ADR-0260).
+const SENDING_AT_MOST: usize = 64;
+const SENDING_BYTES: u64 = 128 * 1024 * 1024;
 
 /// **An upload leased to its session**: ended only by a command's commit or
 /// discard, by a second upload, or by its time.
@@ -159,6 +179,79 @@ impl Drop for PendingLease<'_> {
     }
 }
 
+/// **An upload under way** (ADR-0460), counted against its user's budget and
+/// against what is read at once, from before its body is read until its lease is
+/// spent for or it is refused.
+struct Sending<'a> {
+    shared: &'a Shared,
+    user: String,
+    /// How many bytes it is counted as: no image it may hold is larger.
+    bytes: u64,
+    is_counted: bool,
+}
+
+impl Sending<'_> {
+    /// Counted no more: what it cost is spent, or is given back.
+    fn ends(&mut self, state: &mut State) {
+        if !std::mem::take(&mut self.is_counted) {
+            return;
+        }
+        if let Some(sending) = state.sending.get_mut(&self.user) {
+            if let Some(at) = sending.iter().position(|bytes| *bytes == self.bytes) {
+                sending.swap_remove(at);
+            }
+            if sending.is_empty() {
+                state.sending.remove(&self.user);
+            }
+        }
+    }
+}
+
+impl Drop for Sending<'_> {
+    fn drop(&mut self) {
+        if self.is_counted {
+            let shared = self.shared;
+            self.ends(&mut shared.state.lock().expect("uploads"));
+        }
+    }
+}
+
+/// **A request's body, read until `deadline`** (ADR-0460): each read waits
+/// only for what is left of it.
+struct Arriving<'a> {
+    reader: &'a mut dyn BufRead,
+    stream: &'a super::Conn,
+    deadline: Instant,
+}
+
+impl Arriving<'_> {
+    fn waits_what_is_left(&self) -> std::io::Result<()> {
+        let left = self.deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        self.stream.set_read_timeout(Some(left))
+    }
+}
+
+impl Read for Arriving<'_> {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        self.waits_what_is_left()?;
+        self.reader.read(into)
+    }
+}
+
+impl BufRead for Arriving<'_> {
+    fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+        self.waits_what_is_left()?;
+        self.reader.fill_buf()
+    }
+
+    fn consume(&mut self, read: usize) {
+        self.reader.consume(read);
+    }
+}
+
 type LeaseRefusal = (u16, &'static str, Option<Duration>);
 
 /// **What a page shows of its session's lease**: where, and how large.
@@ -190,6 +283,8 @@ struct State {
     /// What each user leased in the last hour, when and how many bytes: their
     /// budget's spending.
     spent: BTreeMap<String, std::collections::VecDeque<(Instant, u64)>>,
+    /// What each user is sending now, by how many bytes each is counted as.
+    sending: BTreeMap<String, Vec<u64>>,
 }
 
 /// **A user's budget**: at most so many images in an hour, and at most so
@@ -461,9 +556,34 @@ impl Uploads {
         reader: &mut dyn BufRead,
         stream: &mut super::Conn,
     ) {
-        let _ = stream.set_read_timeout(Some(READ_TIMEOUT));
+        let length = header(headers, "content-length").and_then(|v| v.parse().ok());
+        let within = arrives_within(length.unwrap_or(0));
+        self.answer_within(
+            within, method, route, headers, session, fresh, reader, stream,
+        );
+    }
+
+    /// [`Uploads::answer`], the body arriving whole `within` this long or
+    /// refused.
+    #[allow(clippy::too_many_arguments)]
+    fn answer_within(
+        &self,
+        within: Duration,
+        method: &str,
+        route: &str,
+        headers: &str,
+        session: &str,
+        fresh: bool,
+        reader: &mut dyn BufRead,
+        stream: &mut super::Conn,
+    ) {
+        let mut arriving = Arriving {
+            reader: &mut *reader,
+            stream: &*stream,
+            deadline: Instant::now() + within,
+        };
         let answer = match &self.shared {
-            Some(shared) => shared.answer(method, route, headers, session, fresh, reader),
+            Some(shared) => shared.answer(method, route, headers, session, fresh, &mut arriving),
             None => Answer::text(404, "no upload is declared"),
         };
         answer.write(method == "HEAD", stream);
@@ -471,7 +591,12 @@ impl Uploads {
         // declaration allows, so the sender reads the answer and not a
         // reset connection.
         if answer.unread > 0 {
-            let _ = std::io::copy(&mut reader.take(answer.unread), &mut std::io::sink());
+            let rest = Arriving {
+                reader,
+                stream: &*stream,
+                deadline: Instant::now() + DRAINED_WITHIN,
+            };
+            let _ = std::io::copy(&mut rest.take(answer.unread), &mut std::io::sink());
         }
     }
 }
@@ -576,6 +701,15 @@ impl Answer {
         a
     }
 
+    /// A lease refused, as its reader is told, and when to try again.
+    fn not_leased((status, why, retry): LeaseRefusal, back: &str) -> Answer {
+        let mut a = Answer::refused(status, why, back);
+        if let Some(after) = retry {
+            a.set("retry-after", after.as_secs().max(1).to_string());
+        }
+        a
+    }
+
     fn set(&mut self, name: &'static str, value: String) {
         self.headers.retain(|(k, _)| *k != name);
         self.headers.push((name, value));
@@ -614,6 +748,7 @@ fn reason(code: u16) -> &'static str {
         400 => "Bad Request",
         403 => "Forbidden",
         404 => "Not Found",
+        408 => "Request Timeout",
         409 => "Conflict",
         429 => "Too Many Requests",
         411 => "Length Required",
@@ -624,6 +759,12 @@ fn reason(code: u16) -> &'static str {
         503 => "Service Unavailable",
         _ => "",
     }
+}
+
+/// Whether a read ended for its time, as each system says it.
+fn is_late(e: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{TimedOut, WouldBlock};
+    matches!(e.kind(), TimedOut | WouldBlock)
 }
 
 /// `bytes` in megabytes, to a tenth, as a person reads a limit.
@@ -726,9 +867,27 @@ impl Shared {
         let Some(boundary) = header(headers, "content-type").and_then(multipart::boundary) else {
             return Answer::refused(415, "The form is not sent as multipart/form-data.", &back);
         };
+        // Counted before its body is read, and given back where it is refused
+        // (ADR-0460): what an hour allows is no bound on what is being read
+        // otherwise.
+        let mut sending = match self.sending(session, &reader_identity, declared, length) {
+            Ok(sending) => sending,
+            Err(refused) => {
+                let mut a = Answer::not_leased(refused, &back);
+                a.unread = length;
+                return a;
+            }
+        };
         let mut body = Vec::with_capacity(length as usize);
-        if reader.take(length).read_to_end(&mut body).is_err() || body.len() as u64 != length {
-            return Answer::text(400, "the body ended before its length");
+        match reader.take(length).read_to_end(&mut body) {
+            Ok(_) if body.len() as u64 == length => {}
+            Err(e) if is_late(&e) => {
+                let why = "The image took too long to arrive; try again.";
+                let mut a = Answer::refused(408, why, &back);
+                a.unread = length - body.len() as u64;
+                return a;
+            }
+            _ => return Answer::text(400, "the body ended before its length"),
         }
         let parts = match multipart::parts(&body, &boundary) {
             Ok(parts) => parts,
@@ -805,26 +964,64 @@ impl Shared {
             &kept,
             bytes.len() as u64,
             measured,
+            &mut sending,
         ) {
             Ok(()) => {
                 let mut a = Answer::new(303, "text/plain; charset=utf-8", Vec::new());
                 a.set("location", back);
                 a
             }
-            Err((status, why, retry)) => {
-                let mut a = Answer::refused(status, why, &back);
-                if let Some(after) = retry {
-                    a.set("retry-after", after.as_secs().max(1).to_string());
-                }
-                a
-            }
+            Err(refused) => Answer::not_leased(refused, &back),
         }
+    }
+
+    /// **An upload of `length` bytes begins** (ADR-0460), or is refused: its
+    /// user's hour has no room for it, or as many are being sent as may be.
+    fn sending(
+        &self,
+        session: &str,
+        reader: &crate::identity::ReaderIdentity,
+        declared: &Declared,
+        length: u64,
+    ) -> Result<Sending<'_>, LeaseRefusal> {
+        let user = match reader {
+            crate::identity::ReaderIdentity::Account(identity) => identity.principal.user.clone(),
+            _ => crate::identity::guest_user(session),
+        };
+        let bytes = length.min(declared.max_bytes);
+        let mut state = self.state.lock().expect("uploads");
+        Self::budget(&mut state, &user, bytes, declared)?;
+        let soon = Some(Duration::from_secs(10));
+        if state.sending.get(&user).map_or(0, Vec::len) >= SENDING_EACH {
+            return Err((
+                429,
+                "Your other images are still being sent; try again when they are.",
+                soon,
+            ));
+        }
+        let all = || state.sending.values().flatten();
+        if all().count() >= SENDING_AT_MOST || all().sum::<u64>() + bytes > SENDING_BYTES {
+            return Err((
+                503,
+                "Too many images are being sent; try again shortly.",
+                soon,
+            ));
+        }
+        state.sending.entry(user.clone()).or_default().push(bytes);
+        Ok(Sending {
+            shared: self,
+            user,
+            bytes,
+            is_counted: true,
+        })
     }
 
     /// **`bytes` staged, and leased to `session`**, its earlier lease ended.
     /// `sent` is how many bytes its sender sent, which the user's budget and
     /// the staging's cap count: what is kept may be fewer (ADR-0383), and
-    /// what the server read and rewrote is what it cost.
+    /// what the server read and rewrote is what it cost. `sending` holds its
+    /// place in the user's budget, which it takes.
+    #[allow(clippy::too_many_arguments)]
     fn lease(
         &self,
         session: &str,
@@ -833,6 +1030,7 @@ impl Shared {
         bytes: &[u8],
         sent: u64,
         m: Measured,
+        sending: &mut Sending<'_>,
     ) -> Result<(), LeaseRefusal> {
         // Body reads and rewriting hold no gate. Local publication shares the
         // existing gate-before-state order with open/close and command claims.
@@ -849,10 +1047,6 @@ impl Shared {
         if !self.reader_current(session, reader) {
             return Err((403, "Your session changed. Open the page again.", None));
         }
-        let user = match reader {
-            crate::identity::ReaderIdentity::Account(identity) => identity.principal.user.clone(),
-            _ => crate::identity::guest_user(session),
-        };
         let size = sent;
         let staged_size = size.max(bytes.len() as u64);
         let (key, previous) = {
@@ -861,7 +1055,6 @@ impl Shared {
             if state.leases.get(&lease_key).is_some_and(|l| l.claimed) {
                 return Err((409, "The image attached before is being posted.", None));
             }
-            Self::budget(&mut state, &user, size, declared)?;
             // Pending uploads count too. Near the cap a replacement may wait
             // until capacity exists for both its old and prepared image.
             if state.staged_bytes + staged_size > STAGED_CAP {
@@ -912,15 +1105,15 @@ impl Shared {
                 None,
             ));
         }
-        Self::budget(&mut state, &user, size, declared)?;
         if let Some(old) = state.leases.remove(&lease_key) {
             self.end(&mut state, old);
         }
         state.next += 1;
         let id = format!("up-{}", state.next);
+        sending.ends(&mut state);
         state
             .spent
-            .entry(user)
+            .entry(sending.user.clone())
             .or_default()
             .push_back((Instant::now(), size));
         state.leases.insert(
@@ -942,6 +1135,9 @@ impl Shared {
         Ok(())
     }
 
+    /// Whether `user`'s hour has room for `size` bytes more, what they are
+    /// sending now counted as spent. Who spent nothing in the last hour is
+    /// forgotten.
     fn budget(
         state: &mut State,
         user: &str,
@@ -949,18 +1145,19 @@ impl Shared {
         declared: &Declared,
     ) -> Result<(), LeaseRefusal> {
         let now = Instant::now();
-        let spent = state.spent.entry(user.to_string()).or_default();
-        while spent
-            .front()
-            .is_some_and(|(at, _)| now.duration_since(*at) >= BUDGET_WINDOW)
-        {
-            spent.pop_front();
-        }
-        let bytes_spent: u64 = spent.iter().map(|(_, b)| b).sum();
-        if spent.len() >= UPLOADS_AN_HOUR || bytes_spent + size > BYTES_AN_HOUR * declared.max_bytes
-        {
+        state.spent.retain(|_, spent| {
+            spent.retain(|(at, _)| now.duration_since(*at) < BUDGET_WINDOW);
+            !spent.is_empty()
+        });
+        let spent = state.spent.get(user);
+        let sending = state.sending.get(user);
+        let images = spent.map_or(0, |s| s.len()) + sending.map_or(0, Vec::len);
+        let bytes_spent = (spent.into_iter().flatten().map(|(_, bytes)| bytes))
+            .chain(sending.into_iter().flatten())
+            .sum::<u64>();
+        if images >= UPLOADS_AN_HOUR || bytes_spent + size > BYTES_AN_HOUR * declared.max_bytes {
             let retry = spent
-                .front()
+                .and_then(|spent| spent.front())
                 .map(|(at, _)| BUDGET_WINDOW.saturating_sub(now.duration_since(*at)));
             return Err((
                 429,
@@ -2243,7 +2440,12 @@ pub(crate) mod tests {
         let state = shared.state.lock().unwrap();
         assert_eq!(state.staged_bytes, occupied);
         assert!(!state.leases.contains_key(&lease_key("growth", "PostImage")));
-        assert!(state.spent[&crate::identity::guest_user("growth")].is_empty());
+        assert!(
+            !state
+                .spent
+                .contains_key(&crate::identity::guest_user("growth"))
+        );
+        assert!(state.sending.is_empty(), "and what it held is given back");
     }
 
     /// **A user's budget**: so many images an hour, and so many times the
@@ -2281,6 +2483,206 @@ pub(crate) mod tests {
         }
         large[100] = 255;
         assert_eq!(post(&u, "s-3", &large, "a.png", "image/png").status, 429);
+    }
+
+    /// A body that asks, as its first byte is read, what is counted of it; and
+    /// holds nothing.
+    struct Asks<'a>(&'a dyn Fn());
+
+    impl Read for Asks<'_> {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            (self.0)();
+            Ok(0)
+        }
+    }
+
+    impl BufRead for Asks<'_> {
+        fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+            (self.0)();
+            Ok(&[])
+        }
+
+        fn consume(&mut self, _: usize) {}
+    }
+
+    fn posted_as(u: &Uploads, session: &str, length: usize, body: &mut dyn BufRead) -> Answer {
+        let headers = headers_for("multipart/form-data; boundary=b", length);
+        shared(u).answer(
+            "POST",
+            "/uploads/post-image",
+            &headers,
+            session,
+            false,
+            body,
+        )
+    }
+
+    /// **An upload is counted before its body is read** (ADR-0460), and given
+    /// back where it is refused: as many as may fail, and the hour is whole.
+    #[test]
+    fn an_upload_is_counted_before_it_is_read() {
+        let d = dir();
+        let u = uploads(d.path(), declared(), LEASE);
+        let user = crate::identity::guest_user("s-1");
+        for _ in 0..UPLOADS_AN_HOUR + 1 {
+            let asked = std::cell::Cell::new(0);
+            let counted = || {
+                let held = shared(&u).state.lock().unwrap().sending.get(&user).cloned();
+                assert_eq!(held, Some(vec![1000]));
+                asked.set(asked.get() + 1);
+            };
+            let ended = posted_as(&u, "s-1", 1000, &mut Asks(&counted));
+            assert_eq!((ended.status, asked.get() > 0), (400, true));
+            let state = shared(&u).state.lock().unwrap();
+            assert!(state.sending.is_empty() && state.spent.is_empty());
+        }
+        let sent = post(&u, "s-1", &png(2, 2), "a.png", "image/png");
+        assert_eq!(sent.status, 303);
+        let state = shared(&u).state.lock().unwrap();
+        assert!(
+            state.sending.is_empty(),
+            "it is spent, and not counted twice"
+        );
+        assert_eq!(state.spent[&user].len(), 1);
+    }
+
+    /// **An hour with no room left refuses an upload unread**, one being sent
+    /// counted with those that were.
+    #[test]
+    fn an_upload_past_the_hours_budget_is_not_read() {
+        let d = dir();
+        let u = uploads(d.path(), declared(), LEASE);
+        let user = crate::identity::guest_user("s-1");
+        let now = Instant::now();
+        let spent = vec![(now, 1); UPLOADS_AN_HOUR - 1];
+        let mut state = shared(&u).state.lock().unwrap();
+        state.spent.insert(user.clone(), spent.into());
+        state.sending.insert(user.clone(), vec![1]);
+        drop(state);
+        let is_read = std::cell::Cell::new(false);
+        let refused = posted_as(&u, "s-1", 1000, &mut Asks(&|| is_read.set(true)));
+        assert_eq!((refused.status, refused.unread), (429, 1000));
+        assert!(!is_read.get());
+        shared(&u).state.lock().unwrap().sending.clear();
+        let taken = post(&u, "s-1", &png(2, 2), "a.png", "image/png");
+        assert_eq!(taken.status, 303);
+    }
+
+    /// **As many are sent at once as may be**, of one user and of all, by how
+    /// many and by their bytes; and another user's are taken meanwhile.
+    #[test]
+    fn as_many_uploads_are_sent_at_once_as_may_be() {
+        let d = dir();
+        let u = uploads(d.path(), declared(), LEASE);
+        let sends = |sending: Vec<(String, Vec<u64>)>| {
+            shared(&u).state.lock().unwrap().sending = sending.into_iter().collect();
+            let answer = post(&u, "s-1", &png(2, 2), "a.png", "image/png");
+            (answer.status, answer.header("retry-after").is_some())
+        };
+        let me = crate::identity::guest_user("s-1");
+        let others = |n: usize, bytes: u64| -> Vec<(String, Vec<u64>)> {
+            (0..n).map(|i| (format!("u-{i}"), vec![bytes])).collect()
+        };
+        assert_eq!(
+            sends(vec![(me.clone(), vec![1; SENDING_EACH])]),
+            (429, true)
+        );
+        assert_eq!(sends(vec![(me, vec![1; SENDING_EACH - 1])]), (303, false));
+        assert_eq!(sends(others(SENDING_AT_MOST, 1)), (503, true));
+        assert_eq!(sends(others(SENDING_AT_MOST - 1, 1)), (303, false));
+        assert_eq!(sends(others(1, SENDING_BYTES)), (503, true));
+        assert_eq!(sends(others(1, SENDING_BYTES - 4096)), (303, false));
+    }
+
+    /// **Who spent nothing in the last hour is forgotten.**
+    #[test]
+    fn a_budget_is_kept_for_its_hour() {
+        let d = dir();
+        let u = uploads(d.path(), declared(), LEASE);
+        let Some(long_ago) = Instant::now().checked_sub(BUDGET_WINDOW) else {
+            return;
+        };
+        let mut state = shared(&u).state.lock().unwrap();
+        state
+            .spent
+            .insert("left".into(), vec![(long_ago, 1)].into());
+        state
+            .spent
+            .insert("here".into(), vec![(Instant::now(), 1)].into());
+        drop(state);
+        assert_eq!(
+            post(&u, "s-1", &png(2, 2), "a.png", "image/png").status,
+            303
+        );
+        let state = shared(&u).state.lock().unwrap();
+        let kept: Vec<&str> = state.spent.keys().map(String::as_str).collect();
+        assert!(
+            kept.contains(&"here") && !kept.contains(&"left"),
+            "{kept:?}"
+        );
+    }
+
+    /// What a sender reads who sends `body` in eight parts, `pause` apart, to
+    /// a host that waits `within` for all of it.
+    fn sent_slowly(within: Duration, pause: Duration) -> String {
+        let d = dir();
+        let u = uploads(d.path(), declared(), LEASE);
+        let (ct, body) = form(&png(2, 2), "a.png", "image/png");
+        let headers = headers_for(&ct, body.len());
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("bind");
+        let at = listener.local_addr().expect("address");
+        let sender = std::thread::spawn(move || {
+            let mut to = std::net::TcpStream::connect(at).expect("connect");
+            for part in body.chunks(body.len().div_ceil(8)) {
+                std::thread::sleep(pause);
+                if to.write_all(part).is_err() {
+                    break;
+                }
+            }
+            let mut told = String::new();
+            let _ = to.read_to_string(&mut told);
+            told
+        });
+        let taken = listener.accept().expect("accept").0;
+        let mut reader = std::io::BufReader::new(taken.try_clone().expect("clone"));
+        let mut stream = crate::Conn::of(taken);
+        u.answer_within(
+            within,
+            "POST",
+            "/uploads/post-image",
+            &headers,
+            "s-1",
+            false,
+            &mut reader,
+            &mut stream,
+        );
+        assert!(shared(&u).state.lock().unwrap().sending.is_empty());
+        // What came after it was refused is read, so that it is told so.
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+        let _ = stream.shutdown(std::net::Shutdown::Write);
+        let _ = std::io::copy(&mut reader, &mut std::io::sink());
+        sender.join().expect("its sender")
+    }
+
+    /// **An upload has one deadline**, however often something of it comes; and
+    /// one that is as slow and comes within it is taken.
+    #[test]
+    fn an_upload_arrives_whole_by_its_deadline() {
+        let pause = Duration::from_millis(100);
+        let late = sent_slowly(Duration::from_millis(300), pause);
+        assert!(late.starts_with("HTTP/1.1 408"), "{late}");
+        let slow = sent_slowly(Duration::from_secs(60), pause);
+        assert!(slow.starts_with("HTTP/1.1 303"), "{slow}");
+    }
+
+    /// **A larger upload has longer**, at a poor connection's pace, and none
+    /// has more than ten minutes.
+    #[test]
+    fn a_larger_upload_has_longer_to_arrive() {
+        let minutes = |length| arrives_within(length).as_secs_f64() / 60.0;
+        assert_eq!(minutes(1000), 0.5);
+        assert!((3.0..3.2).contains(&minutes(5_000_000)));
+        assert_eq!(minutes(100_000_000), 10.0);
     }
 
     #[test]
