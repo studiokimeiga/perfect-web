@@ -7034,7 +7034,8 @@ if (!window.__pwUnloadWatched) {
   });
   addEventListener("pageshow", () => (window.__pwUnloading = 0));
 }
-addEventListener(
+// A page that talks to no server is owed none, and stops nothing it loads.
+if (PW_SERVER) addEventListener(
   "beforeunload",
   () => {
     loadsOwed = asksForOwed;
