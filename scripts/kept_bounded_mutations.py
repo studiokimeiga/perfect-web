@@ -8,7 +8,8 @@ Each control undoes one rule:
 - of the documents held for their pages: how long one waits to be subscribed to,
   how many wait, and how many are kept for pages that left;
 - of uploads: when one is counted, how many are sent at once and how large, how
-  long one has to arrive, and that who spent nothing is forgotten.
+  long one has to arrive, and that who spent nothing is forgotten;
+- of a page that changes at each reading of it: that no other page waits.
 
 Strict, as the other controls of this kind: the shared native assertion
 validator (each failing test fails at one `assert` in the named sources), the
@@ -40,6 +41,7 @@ HOST_NAMES = [
         "a_command_under_way_keeps_its_session",
         "a_commands_arguments_are_not_kept",
         "a_document_waits_a_minute_for_its_page",
+        "a_page_read_again_keeps_no_other_waiting",
         "a_reader_with_a_page_is_not_let_go_of",
         "a_session_with_no_page_is_let_go_of",
         "a_sessions_turns_are_kept_while_they_are_taken",
@@ -167,6 +169,11 @@ MUTANTS = [
      "let most = match w.served && !w.asked {", "let most = match w.served {"),
     ("one that is rendered is kept no longer than one that waits", "host", MAIN,
      "let most = match w.served && !w.asked {", "let most = match !w.asked {"),
+    ("a page read for the last time keeps every other waiting", "host", MAIN,
+     "for attempt in 1..=DOCUMENT_ATTEMPTS {", "for attempt in 1..DOCUMENT_ATTEMPTS {"),
+    ("a page read for the last time is not read in its turn", "host", MAIN,
+     "(attempt == DOCUMENT_ATTEMPTS).then(|| self.one_at_a_time(session))",
+     "(attempt > DOCUMENT_ATTEMPTS).then(|| self.one_at_a_time(session))"),
     # --- uploads ------------------------------------------------------------
     ("an upload is not counted while it is sent", "uploads", UPLOADS,
      "        state.sending.entry(user.clone()).or_default().push(bytes);\n", ""),

@@ -239,3 +239,59 @@ fn a_document_waits_a_minute_for_its_page() {
     assert_eq!((after(119, true, true), after(120, true, true)), (0, 1));
     assert_eq!((after(119, false, false), after(120, false, false)), (0, 1));
 }
+
+/// **A page that changes at each reading of it keeps no other page waiting**:
+/// the table is free while each is read. The last is read in its session's turn,
+/// so that what comes then comes after it, and is told.
+#[test]
+fn a_page_read_again_keeps_no_other_waiting() {
+    let s = Arc::new(served_feed());
+    let (reading, begun) = std::sync::mpsc::channel::<()>();
+    let (changed, came) = std::sync::mpsc::channel::<()>();
+    let (came, reading) = (Mutex::new(came), Mutex::new(reading));
+    let kept_waiting = Arc::new(Mutex::new(Vec::new()));
+    let (noted, server) = (kept_waiting.clone(), s.clone());
+    // As each of the page's values is read.
+    *s.while_reading.lock().expect("while reading") = Some(Arc::new(move |_: &Server| {
+        // Another reader asks for the table. No one waits for it to end: where
+        // this reading holds the table, it has it once this has ended.
+        let (has_it, answered) = std::sync::mpsc::channel();
+        let server = server.clone();
+        std::thread::spawn(move || {
+            drop(server.pending.lock().expect("pending"));
+            let _ = has_it.send(());
+        });
+        let answer = answered.recv_timeout(std::time::Duration::from_secs(2));
+        noted.lock().expect("noted").push(answer.is_err());
+        // And the session is sent a change, where it may be by now.
+        let _ = reading.lock().expect("reading").send(());
+        let wait = std::time::Duration::from_millis(200);
+        let _ = came.lock().expect("came").recv_timeout(wait);
+    }));
+    let served = std::thread::scope(|scope| {
+        let s = &s;
+        scope.spawn(move || {
+            while begun.recv().is_ok() {
+                let turn = s.one_at_a_time("a");
+                let _one = turn.lock().expect("its turn");
+                for waiting in s.pending.lock().expect("pending").values_mut() {
+                    waiting.push(StreamFrame::Recovery {
+                        protocol: CURRENT,
+                        recovery: Recovery::Reload,
+                    });
+                }
+                let _ = changed.send(());
+            }
+        });
+        let served = s.serve_document_settled("a", "feed.app.Home~ui", &Params::new(), &[]);
+        // Which ends who changes it.
+        *s.while_reading.lock().expect("while reading") = None;
+        served
+    });
+    let (_, doc, _, _) = served.expect("a page");
+    let kept_waiting = kept_waiting.lock().expect("noted");
+    assert!(!kept_waiting.is_empty() && !kept_waiting.contains(&true));
+    let table = s.pending.lock().expect("pending");
+    let waiting = &table[&("a".to_string(), doc)];
+    assert!(!waiting.frames.is_empty(), "what came as it was read last");
+}

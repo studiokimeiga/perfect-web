@@ -8333,7 +8333,14 @@ impl Server {
             // One binding for the whole render, including retries and the last
             // serialized attempt. Regeneration must never rebind an old document.
             let served = (|| {
-                for _ in 1..DOCUMENT_ATTEMPTS {
+                for attempt in 1..=DOCUMENT_ATTEMPTS {
+                    // The last of these is read in the session's turn, as a
+                    // keyed read's last is (ADR-0224): what reaches a session
+                    // reaches it in its turn, so nothing does meanwhile, and
+                    // no other session waits (ADR-0460).
+                    let turn = (attempt == DOCUMENT_ATTEMPTS).then(|| self.one_at_a_time(session));
+                    let _one = (turn.as_ref())
+                        .map(|turn| turn.lock().expect("one change of a session at a time"));
                     let pushed = self.subscribed_for(&doc, &reader);
                     let read = self.render_document(&doc, settled)?;
                     let mut queue = self.pending.lock().expect("pending");
@@ -8343,9 +8350,11 @@ impl Server {
                         return Ok(served);
                     }
                 }
-                // The last attempt is read inside the table, as every document
-                // was before: nothing can reach the session between the read and
-                // the install, so a page is always served.
+                // But for a menu that every page of it is sent at once
+                // (ADR-0178), in no session's turn. Where one came each time,
+                // the document is read inside the table, as every document was
+                // before: nothing can reach the session between the read and the
+                // install, so a page is always served.
                 let mut queue = self.pending.lock().expect("pending");
                 let _held = self.held("a document's last attempt, read in the table");
                 let read = self.render_document(&doc, settled)?;
