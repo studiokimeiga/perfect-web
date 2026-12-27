@@ -693,8 +693,15 @@ test("one that can only be loaded again is, once the load it may be left for has
   });
   await refused(page);
   // Answered, and not only asked for: before that it has nothing to go by, and
-  // would be seen to wait whether it does or not.
-  await expect.poll(() => answered).toBe(1);
+  // would be seen to wait whether it does or not. The clock goes on meanwhile:
+  // WebKit drops what a page asks for while a link's answer is on its way, and
+  // the page asks again within the second.
+  await expect
+    .poll(async () => {
+      await page.clock.runFor(500);
+      return answered;
+    })
+    .toBe(1);
   await later(page, 50_000);
   expect(seen).toEqual([]);
   await later(page, 15_000);
