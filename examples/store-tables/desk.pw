@@ -22,7 +22,7 @@ type DeskError =
     | NoSuchStore
     | AlreadyListed
     | NotAMinute
-    | NotAPrice
+    | NegativePrice
     // Which there are.
     | NoSuchPayment(List<StrayPayment>)
 
@@ -78,7 +78,7 @@ command list_dish(store: StoreId, item: MenuItemId, name: String, price: Int, af
     emits         MenuChanged(store)
 {
     if price < 0 {
-        return Err(DeskError.NotAPrice)
+        return Err(DeskError.NegativePrice)
     }
     if List.length(Dishes.get_many([item])) > 0 {
         return Err(DeskError.AlreadyListed)

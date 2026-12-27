@@ -501,7 +501,7 @@ fn the_desk_keeps_the_menu_and_the_hours() {
             json!(["48", "mocha", "Mocha", 1, "espresso"])
         ));
         let owed = json!(["47", "owed", "Owed", -1, "espresso"]);
-        assert_eq!(desk_says(&desk, "list_dish", owed), no("not-a-price"));
+        assert_eq!(desk_says(&desk, "list_dish", owed), no("negative-price"));
         assert!(!shown(s, "a", "/stores/47").contains("Owed"));
         let free = json!(["47", "water", "Water", 0, "cold-brew"]);
         assert!(
@@ -606,9 +606,34 @@ fn a_search_finds_the_nearest_name_first() {
 const SAID_LAST: &str = "double shots, roasted twice, poured slowly";
 const SAID_FIRST: &str = "Freshly made. ";
 
-/// The same, as long, in letters that are no ASCII.
-const CYRILLIC_LAST: &str = "двойная порция, обжарена дважды, налита медленно";
-const CYRILLIC_FIRST: &str = "Готовим сами. ";
+/// The same, as long, in letters that are no ASCII: the script, what a dish is called, and
+/// what is said of it first and last.
+const OTHER_SCRIPTS: [[&str; 4]; 4] = [
+    [
+        "Cyrillic",
+        "Эспрессо",
+        "Готовим сами. ",
+        "двойная порция, обжарена дважды, налита медленно",
+    ],
+    [
+        "Greek",
+        "Εσπρέσο",
+        "Το φτιάχνουμε. ",
+        "διπλή δόση, καβουρδισμένος δυο φορές, σερβίρεται αργά",
+    ],
+    [
+        "Vietnamese",
+        "Cà phê",
+        "Được pha ở đây. ",
+        "hai phần đậm đặc, được rang hai lần, rót thật chậm",
+    ],
+    [
+        "Japanese",
+        "エスプレッソ",
+        "毎朝お店でいれています。",
+        "二杯分の濃さ, 豆を二度に分けて 深煎りにして, 時間をかけて ゆっくりと 丁寧に注ぎます。香りもお楽しみください。毎日お待ちしております。ぜひどうぞお越しください。",
+    ],
+];
 
 /// As many stores and dishes as the tables take: 199 of the stores have a dish that says
 /// `first` twenty times over, and then `last`.
@@ -680,26 +705,26 @@ fn the_most_the_store_holds_is_shown() {
 }
 
 /// **A full menu in another script is searched too**, with as many letters said of each
-/// dish. Its letters are two bytes long, are put in another case one by one, and begin
-/// with one byte or its neighbour, so neither thing that makes a search of ASCII cost less
-/// (ADR-0457, decision 9) is any help.
+/// dish: letters of two bytes and of three, whose first byte nearly every one shares.
 #[test]
 fn a_full_menu_in_another_script_is_searched() {
     let ascii = SAID_FIRST.chars().count() * 20 + SAID_LAST.chars().count();
-    let mut rows = the_most(CYRILLIC_FIRST, CYRILLIC_LAST);
-    let last = &rows[rows.len() - 1]["row"]["description"];
-    let letters = last.as_str().unwrap_or_default().chars().count();
-    assert!(letters >= ascii, "as much is said: {letters}, and {ascii}");
-    for r in rows.iter_mut().filter(|r| r["into"] == "Dishes") {
-        if r["row"]["name"] == "Espresso" {
-            r["row"]["name"] = json!("Эспрессо");
-            r["row"]["category_name"] = json!("Кофе");
+    for [script, name, first, last] in OTHER_SCRIPTS {
+        let mut rows = the_most(first, last);
+        let said = &rows[rows.len() - 1]["row"]["description"];
+        let letters = said.as_str().unwrap_or_default().chars().count();
+        assert!(letters >= ascii, "{script}: {letters}, and {ascii}");
+        for r in rows.iter_mut().filter(|r| r["into"] == "Dishes") {
+            if r["row"]["name"] == "Espresso" {
+                r["row"]["name"] = json!(name);
+            }
         }
+        on_each("storescript", rows, |s| {
+            let six: Vec<&str> = last.split(' ').take(6).collect();
+            let most = the_most_asked(&six.join(" "));
+            has(s, "a", &most, &["199 stores match", name]);
+        });
     }
-    on_each("storescript", rows, |s| {
-        let most = the_most_asked(CYRILLIC_LAST);
-        has(s, "a", &most, &["199 stores match", "Эспрессо"]);
-    });
 }
 
 /// **An order is settled by the payment it awaits, and by no other**: neither one given up
@@ -723,7 +748,7 @@ fn an_order_is_settled_by_the_payment_it_awaits() {
             ordered(s, "a", "espresso", total_of(350));
             assert_eq!(
                 references(&desk, s, "a"),
-                [order.clone()],
+                std::slice::from_ref(&order),
                 "the same reference"
             );
             has(s, "a", "/order", &["Awaiting your payment"]);
