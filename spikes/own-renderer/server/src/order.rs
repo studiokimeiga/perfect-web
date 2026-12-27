@@ -154,6 +154,12 @@ impl Order {
         }
     }
 
+    /// How many of `session`'s commands it keeps.
+    pub fn kept(&self, session: &str) -> usize {
+        let fates = self.fates.lock().expect("order");
+        fates.get(session).map_or(0, VecDeque::len)
+    }
+
     /// A session forgotten, its commands' fates with it.
     pub fn forget(&self, session: &str) {
         self.fates.lock().expect("order").remove(session);

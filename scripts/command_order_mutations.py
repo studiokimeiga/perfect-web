@@ -130,7 +130,7 @@ MUTANTS = [
         "a session forgotten for idleness keeps its commands' order",
         "server",
         SERVER,
-        "            self.order.forget(&session);\n",
+        "            self.order.forget(session);\n",
         "",
     ),
     (
