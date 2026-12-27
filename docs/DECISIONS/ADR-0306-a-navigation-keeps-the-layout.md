@@ -185,3 +185,9 @@ page's. The swap now takes everything the page states of itself:
 
 The host's own stay. `e2e/canonical.spec.mjs` holds it in three engines,
 and a mutant in `scripts/canonical_mutations.py`.
+
+## Amended, 2026-12-26: a link to what is no page
+
+A link to a file, or to an empty answer, left the page taking no press, and the
+file read whole. It is known by its head now, none of it is read, and the page
+goes on. See ADR-0445.
