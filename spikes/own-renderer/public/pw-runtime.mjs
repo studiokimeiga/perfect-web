@@ -5091,7 +5091,11 @@ const isPast = (sent) => commandsSent !== sent || pressing.size > 0 || navigatin
 function recoverWith(next, times) {
   again = [Date.now(), times];
   if (next?.doc && goesOnAs(next)) reloading = false;
-  else if (isLeft()) setTimeout(recoverNow, 5000, { times, refused: 0 });
+  else recoverWhole(times);
+}
+
+function recoverWhole(times) {
+  if (isLeft()) setTimeout(recoverNow, 5000, { times, refused: 0 });
   else {
     keepTimes();
     location.reload();
@@ -6781,9 +6785,11 @@ function loadWhole(url, how, chosen = false) {
 let owing;
 function loadOwed(after = 0) {
   clearTimeout(owing);
-  // Its reader came back meanwhile, and it is owed no more.
-  if (!owed) return;
-  if (life.signal.aborted) return;
+  // Where it is owed no more, its reader came back meanwhile.
+  if (owed && !life.signal.aborted) loadOwedAfter(after);
+}
+
+function loadOwedAfter(after) {
   if (after || isLeft()) owing = setTimeout(loadOwed, 1000);
   else if (loadsOwed) {
     owed = null;
