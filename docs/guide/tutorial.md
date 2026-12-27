@@ -21,14 +21,19 @@ here is what runs.
 
 ## Before you start
 
-You need the repository and its toolchain (`just doctor` says what is
-missing). Build the compiler once:
+There is no release to install yet, so you build Pleris from its source. You
+need Git and Rust ([rustup](https://rustup.rs) installs Rust, and reads the
+version from the repository), on macOS or Linux:
 
 ```sh
-cargo build -p pw-cli
+git clone https://github.com/studiokimeiga/perfect-web
+cd perfect-web
+cargo build -p pw-cli -p pw-dev-server
 ```
 
-The compiler is then `target/debug/pw`. There is no project file yet:
+The first build compiles everything Pleris is made of, which takes minutes
+and a few gigabytes of disk. The compiler is then `target/debug/pw`, and the
+server that runs an app is `target/debug/pw-dev-server`. There is no project file yet:
 you name the standard packages on the command line each time.
 
 **Where the data lives.** A program declares its data as tables: what a
@@ -36,9 +41,10 @@ row holds, the fields that find it, and how it is read. The compiler
 writes each table's reads and writes as functions of its module, and the
 development server serves every program's tables with one generic adapter
 (ADR-0338). So the guestbook has no data layer of its own to write, in
-Pleris or in anything else. That adapter keeps the tables in memory: they
-are gone when the server stops. A database behind the same declarations
-is the next step (PostgreSQL first).
+Pleris or in anything else. That adapter keeps the tables in memory, which
+is all this tutorial needs: they are gone when the server stops. Start the
+server with `PW_TABLES_DATABASE_URL` naming a PostgreSQL database and it
+keeps them there, behind the same declarations (ADR-0397).
 
 ## 1. The words of an entry
 
@@ -570,8 +576,6 @@ Make a mistake to see what the compiler says. Take the `{#if SignedIn}`
 from around the Remove button, and `pw check` refuses the page, with
 PW5048, naming the button and the predicate the page does not ask.
 
-A clean check is not yet a build: `pw build` refuses some programs
-`pw check` passes ([where `pw check` stops](tour-pages.md#where-pw-check-stops)).
 The next step builds the app.
 
 ## 8. Run it

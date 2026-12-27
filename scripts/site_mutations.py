@@ -3,9 +3,10 @@
 (ADR-0408): the site shows the head-to-head's record as the instrument wrote
 and judged it, every row of it on `/measured/every-row`, and no record the
 instrument refused, measured on a changed tree, or holding a loss that names
-no stack. And what its lessons show (ADR-0452): each mistake is the edit the
-guide writes, refused as `pw check` refuses it, and the lines a lesson marks
-are the ones it adds.
+no stack; and beside the tables, the changes Pleris's own checker misses, how
+many of its wins the tables leave out, and the versions measured. And what its
+lessons show (ADR-0452): each mistake is the edit the guide writes, refused as
+`pw check` refuses it, and the lines a lesson marks are the ones it adds.
 
 Each mutant undoes one rule in `site/`. `site/build.test.mjs` must
 fail each, by an assertion of its witness test in a complete run: a run past
@@ -54,11 +55,39 @@ STOPPED = "a function that takes more than its server would allow draws no page,
 CAPTION = "a drawn page's caption says what that page was given, and nothing it was not"
 SAID = "a lesson's new lines are said by their numbers, those that follow one another together"
 READ = "a table is named and so is each of its rows, and a drawn page is there to be read"
-NAMED = {SAID, READ, STANDING, TABLES, EVERY, CHECKED, WIN, EDIT, REFUSED, PAINTED, ADDED, MUSEUM, DRAWN, WORKED, STOPPED, CAPTION}
+MISSED = "/measured names the changes Pleris's own checker misses, as many as the head-to-head counts"
+ADDS = "/measured says how many of its wins are about the add its tables leave out"
+VERSIONS = "/measured names the versions the other stores were built with, each exact, and says nothing it does not know"
+NAMED = {MISSED, ADDS, VERSIONS, SAID, READ, STANDING, TABLES, EVERY, CHECKED, WIN, EDIT, REFUSED, PAINTED, ADDED, MUSEUM, DRAWN, WORKED, STOPPED, CAPTION}
 
 # (what is undone, file, anchor, replacement); each one's witness test is in
 # WITNESSES.
 MUTANTS = [
+    (
+        "a change Pleris's checker misses is not named",
+        BUILD,
+        "${missed(rec).map((what)",
+        "${missed(rec).slice(1).map((what)",
+    ),
+    ("the misses named need not be as many as the record counts", BUILD, "  if (said !== counted) throw", "  if (false) throw"),
+    (
+        "the ties about the store's add are counted among its wins",
+        BUILD,
+        """r.what.startsWith('interaction "add"') && r.verdict === "win")""",
+        """r.what.startsWith('interaction "add"') && r.verdict !== "loss")""",
+    ),
+    (
+        "a range is given as the version measured",
+        BUILD,
+        r"if (!/^\d+\.\d+\.\d+$/.test(deps[name]",
+        r"if (!/\d+\.\d+\.\d+$/.test(deps[name]",
+    ),
+    (
+        "the longer store's own lines are said to be all of it",
+        HOME,
+        "${lines(own.Pleris)} of Pleris",
+        "${lines(loss.Pleris)} of Pleris",
+    ),
     ("a run the instrument refused is shown", BUILD, "  if (rec.problems.length) throw", "  if (false) throw"),
     ("a run on a changed tree is shown", BUILD, "  if (rec.dirty) throw", "  if (false) throw"),
     ("a drawn page is kept from a screen reader", LEARN, 'sandbox tabindex="-1">', "sandbox inert>"),
@@ -199,6 +228,11 @@ MUTANTS = [
 
 # The test each mutant must fail, by an assertion.
 WITNESSES = {
+    "a change Pleris's checker misses is not named": MISSED,
+    "the misses named need not be as many as the record counts": MISSED,
+    "the ties about the store's add are counted among its wins": ADDS,
+    "a range is given as the version measured": VERSIONS,
+    "the longer store's own lines are said to be all of it": WIN,
     "a run the instrument refused is shown": CHECKED,
     "a run on a changed tree is shown": CHECKED,
     "a drawn page is kept from a screen reader": READ,

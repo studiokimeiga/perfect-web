@@ -371,13 +371,13 @@ error: [PW0367] `delete_post` runs for any reader's request, and says nothing of
 `requires Anyone` is how a command says anyone may run it, where a reviewer
 reads it.
 
-## When the build refuses what the check passed
+## When nothing is wrong and it cannot be built
 
-`pw build` has refusals of its own. It prints them as lines that begin
-`pw:`, and they carry no code. A program can check clean and be refused
-there, so build before you trust a green check. The last section of
-[part 3](tour-pages.md#where-pw-check-stops) shows what `pw check` passes
-and `pw build` refuses, in programs the guide's test compiles.
+PW6601 is a limit of the compiler, and not a mistake of yours: the program
+breaks no rule, and nothing can build it yet. `pw check` and `pw build` both
+say so (ADR-0361). The last section of
+[part 3](tour-pages.md#what-cannot-be-built-yet) shows what they refuse
+today.
 
 ## When the browser refuses a handler
 

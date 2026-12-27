@@ -289,7 +289,7 @@ them, from the compiler's own registry.
 
 ## What it does not do yet
 
-Pleris is a research project, and these are true today (2026-12-25):
+Pleris is a research project, and these are true today (2026-12-27):
 
 - **Your app's tables live in memory unless you name a database.** The
   development server serves the tables a program declares, and their rows
@@ -307,16 +307,19 @@ Pleris is a research project, and these are true today (2026-12-25):
   (ADR-0302).
 - **Whose a value is, is not followed through a table.** A command can copy
   one reader's row into a table that everybody reads, and the compiler does
-  not object: each table says for itself whose its rows are (ADR-0129).
+  not object: each table says for itself whose its rows are (ADR-0129). A
+  table only the platform writes, such as a payment provider's, is not asked
+  who may read it either (ADR-0462).
 - **Sign-in is a development provider** on this machine (ADR-0258). There is
   no adapter for a real OpenID Connect provider yet.
-- **One server.** A second server on the same database reads what the first
-  wrote, but a page open on it is not told of the change (ADR-0397).
+- **One server in production.** Two servers on one database do tell each
+  other's open pages of a change (ADR-0369, ADR-0440), and tests hold them to
+  it, but the production setup is one machine (ADR-0447).
 - **No project tooling.** There is no `pw new`, no project file and no
   editor support yet: you name the standard packages on the command line.
 - **Some programs that make sense cannot be built.** A `<title>` that reads
   a signal and a computed list in an `{#each}` are two. The compiler says so
-  (PW6601) and does not guess. [The tour's last section](tour-pages.md#where-pw-check-stops)
+  (PW6601) and does not guess. [The tour's last section](tour-pages.md#what-cannot-be-built-yet)
   shows more, in programs the guide's test compiles.
 - **Missing features**: offline and real-time collaboration, i18n,
   background jobs beyond a scheduled command (ADR-0334), and charts.

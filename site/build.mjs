@@ -32,6 +32,12 @@ const GUIDE = [
   { name: "README", path: "/guide/", short: "Start here", about: "what the guide covers, and the order to read it in" },
   { name: "learn", path: "/learn/", short: "Learn Pleris", about: "one small app in ten steps, with the mistakes the compiler catches, for a reader new to Pleris" },
   { name: "why", path: "/guide/why", short: "Why Pleris", about: "what the compiler refuses that other frameworks let through, and what Pleris does not do yet" },
+  {
+    name: "questions",
+    path: "/guide/questions",
+    short: "Questions",
+    about: "what people ask before they try it: who makes it, what it works with, styling, testing, where data lives, and what it cannot do",
+  },
   { name: "tour", path: "/guide/tour", short: "The language", about: "modules, types, records, sum types, functions, effects, results and money" },
   {
     name: "tour-server",
@@ -136,7 +142,7 @@ function page({ path, title, description, body, teaches = false }) {
 ${body}
 </main>
 <footer class="foot"><div>
-<p>Pleris is a research project, not released yet, under the MIT or Apache-2.0 license.</p>
+<p>Pleris is a research project, not released yet, under the MIT or Apache-2.0 license. <a href="/guide/questions">Questions</a></p>
 <p>This site sets no cookie and loads nothing from anywhere else. What you type in a program stays in your browser.</p>
 </div></footer>
 </body>
@@ -467,7 +473,30 @@ function record() {
     throw new Error(`${RECORD} is not as it was committed, and the pages link to the committed record: commit it first`);
   }
   const at = `${REPO}/blob/${git("log", "-1", "--format=%H", "--", RECORD)}`;
-  return { ...rec, link: `${at}/${RECORD}`, commands: `${at}/just/head-to-head.just` };
+  return { ...rec, link: `${at}/${RECORD}`, commands: `${at}/just/head-to-head.just`, stores: storesAt(rec.commit, git) };
+}
+
+/** What the two other stores were built with **at the commit measured**, by
+ * their own `package.json`: the versions there now may be newer. A shallow
+ * clone (CI's) may not hold that commit, and its page then names none; any
+ * other clone has to. */
+function storesAt(commit, git) {
+  if (git("rev-parse", "--is-shallow-repository") === "true") return null;
+  const used = (store) => {
+    const { dependencies, devDependencies } = JSON.parse(git("show", `${commit}:benchmarks/baselines/${store}/package.json`));
+    return { ...devDependencies, ...dependencies };
+  };
+  return versionsSaid(used("next-react"), used("sveltekit"));
+}
+
+/** The four versions, in a sentence. One that is a range, or missing, says
+ * nothing exact, and stops the build. */
+export function versionsSaid(next, svelte) {
+  const exact = (deps, name) => {
+    if (!/^\d+\.\d+\.\d+$/.test(deps[name] ?? "")) throw new Error(`the store measured names no exact version of ${name}: ${deps[name]}`);
+    return deps[name];
+  };
+  return `The other stores were Next.js ${exact(next, "next")} with React ${exact(next, "react")}, and SvelteKit ${exact(svelte, "@sveltejs/kit")} with Svelte ${exact(svelte, "svelte")}.`;
 }
 
 /** **A record the site may show.** The build stops on a run the instrument's
@@ -611,12 +640,37 @@ function provenance(rec) {
   return `Measured at <a href="${REPO}/commit/${rec.commit}">${rec.commit.slice(0, 8)}</a> on ${rec.finished.slice(0, 10)}, on one PC (${escapeHtml(rec.machine)}): <a href="${rec.link}">the record</a>, and <a href="${rec.commands}">the commands that wrote it</a>.`;
 }
 
+/** The store's rows about its add that count as Pleris's: the tables leave
+ * them out as not alike, and the standing over the whole record does not. */
+const addsWon = (rec) => rec.rows.filter((r) => r.app === "store" && r.what.startsWith('interaction "add"') && r.verdict === "win").length;
+
+const UNSAFE = "docs/evidence/E14/unsafe-table.txt";
+
+/** **The unsafe changes Pleris's checker lets through**, by what each one is,
+ * from the record of the twelve (`just e14-unsafe-table`). It must count as
+ * many as the head-to-head's row does. */
+export function missed(rec, table = readFileSync(join(ROOT, UNSAFE), "utf8")) {
+  const changes = [...table.matchAll(/^T\d\d {2}(.+?) {2,}controls at .*\n +pleris +(\w+)/gm)];
+  const through = changes.filter(([, , stage]) => stage !== "check").map(([, what]) => what);
+  const row = recordRow(rec, "store", "the twelve changes: unsafe versions the stack's own checker refuses or warns of (more is better)");
+  const said = row.values.find((v) => v.label === "Pleris").shown;
+  const counted = `${changes.length - through.length}/${changes.length}`;
+  if (said !== counted) throw new Error(`the head-to-head says Pleris's checker catches ${said}, and ${UNSAFE} says ${counted}`);
+  return through;
+}
+
 /** **What `/measured` shows**: what its tables are, the tables, and where
  * their numbers come from. */
 export function speed(rec) {
   return `<p class="sub">Three apps against their rivals, by the project's own instrument, on one PC. A time is Chromium's, the median of ${rec.runs} runs; a server's number is the median of ${rec.serverRuns}. Slow 4G is Lighthouse's slow-phone profile, which also slows the CPU four times. A marked number is the instrument's verdict, and the last column names it: Pleris, ahead of both; each framework ahead of Pleris; or none, when neither holds.</p>
 ${SPEED.map((t) => benchTable(t, rec)).join("\n")}
-<p class="note-text">${provenance(rec)} Field performance is not claimed. An idle Pleris page asks for its live updates, which the other two stores do not have. The store's add is left out: Pleris's store shows it before the server answers, and the other two, as their shared contract wrote them, wait for the server. <a href="/measured/every-row">Every row the instrument measures</a>, in three browsers.</p>`;
+<h2 id="missed">What its own checker misses</h2>
+<p>The store’s table counts twelve changes, each written the wrong way on purpose. Pleris’s compiler lets these through, and only a test finds them:</p>
+<ul>
+${missed(rec).map((what) => `<li>${escapeHtml(what[0].toUpperCase() + what.slice(1))}.</li>`).join("\n")}
+</ul>
+<h2 id="where-from">Where the numbers come from</h2>
+<p class="note-text">${provenance(rec)} Field performance is not claimed. An idle Pleris page asks for its live updates, which the other two stores do not have. The store's add is left out: Pleris's store shows it before the server answers, and the other two, as their shared contract wrote them, wait for the server. ${addsWon(rec)} of the rows Pleris is ahead in are about that add.${rec.stores ? ` ${rec.stores}` : ""} <a href="/measured/every-row">Every row the instrument measures</a>, in three browsers.</p>`;
 }
 
 /** **How the checks are checked**, counted when the site is built: the

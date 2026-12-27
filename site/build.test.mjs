@@ -9,11 +9,11 @@
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { PAGE_STYLE_HASH, SPEED, STYLE_HASH, build, checked, compiler, measured, speed, standing, summaryOf, withoutTags } from "./build.mjs";
+import { PAGE_STYLE_HASH, SPEED, STYLE_HASH, build, checked, compiler, measured, missed, speed, standing, summaryOf, versionsSaid, withoutTags } from "./build.mjs";
 import { captionOf, keptCaption } from "./client/caption.mjs";
 import { edited } from "./client/edit.mjs";
 import { escapeHtml, highlightPw, paint } from "./client/highlight.mjs";
@@ -395,6 +395,9 @@ test("the home page's win and its loss are the record's, and a row the record ju
   const html = winAndLoss(rec);
   for (const { shown: value } of win.values) assert.ok(html.includes(value), value);
   for (const { shown: value } of loss.values) assert.ok(html.includes(Number(value).toLocaleString("en-US")), value);
+  // How much of the longer store is Pleris is said, and not only how long it is.
+  const own = rec.rows.find((r) => r.app === "store" && r.what === "source the developer writes: app lines");
+  assert.ok(html.includes(`: ${own.values.find((v) => v.label === "Pleris").shown} of Pleris, and the rest Rust`), html);
   win.verdict = "neither";
   assert.throws(() => winAndLoss(rec), /calls this row a win, and the record a neither/);
 });
@@ -407,6 +410,53 @@ test("the home page says of the museum's bugs what the record says: each shown i
     row.values.find((v) => v.label === stack).shown = value;
     assert.throws(() => museum(rec), /museum/, `${stack}: ${value}`);
   }
+});
+
+/** Each exhibit of the museum, as its own `exhibit.json` has it. */
+const MUSEUM = new URL("../benchmarks/museum/", import.meta.url);
+const exhibits = () =>
+  readdirSync(MUSEUM, { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .map((d) => ({ dir: d.name, ...JSON.parse(readFileSync(new URL(`${d.name}/exhibit.json`, MUSEUM), "utf8")) }));
+
+test("the museum the home page links to says what is in it: every exhibit, its framework, and what refuses it", () => {
+  const lines = readFileSync(new URL("README.md", MUSEUM), "utf8").split("\n").filter((l) => /^\| \[/.test(l));
+  assert.equal(lines.length, exhibits().length);
+  for (const e of exhibits()) {
+    const line = lines.find((l) => l.includes(`](${e.dir}/exhibit.json)`));
+    assert.ok(line, `${e.dir} is not in the museum's README`);
+    assert.ok(line.includes(`| ${{ "next-react": "Next.js", sveltekit: "SvelteKit" }[e.repro.stack]} |`), line);
+    const answer = e.pleris.kind === "diagnostic" ? `refused, [${e.pleris.code}](https://pleris.dev/e/${e.pleris.code})` : "cannot happen";
+    assert.ok(line.includes(answer), line);
+  }
+});
+
+test("/measured names the changes Pleris's own checker misses, as many as the head-to-head counts", () => {
+  const rec = shown();
+  const row = rec.rows.find((r) => r.what.startsWith("the twelve changes: unsafe versions"));
+  const [caught, all] = row.values.find((v) => v.label === "Pleris").shown.split("/").map(Number);
+  assert.equal(missed(rec).length, all - caught);
+  for (const what of missed(rec)) assert.ok(speed(rec).includes(escapeHtml(what.slice(1))), what);
+  // Another count, or a table with one more miss, stops the build.
+  const table = "T01  a thing gone wrong    controls at 0c608dc\n      pleris      hidden\n";
+  assert.throws(() => missed(rec, table), /says Pleris's checker catches 9\/12, and .* says 0\/1/);
+});
+
+test("/measured says how many of its wins are about the add its tables leave out", () => {
+  const won = RECORD.rows.filter((r) => r.app === "store" && r.verdict === "win" && r.what.includes('interaction "add"')).length;
+  assert.ok(won > 0);
+  assert.ok(speed(shown()).includes(`${won} of the rows Pleris is ahead in are about that add.`));
+});
+
+test("/measured names the versions the other stores were built with, each exact, and says nothing it does not know", () => {
+  const next = { next: "16.4.1", react: "19.3.0" };
+  const svelte = { "@sveltejs/kit": "2.70.3", svelte: "5.57.1" };
+  const said = versionsSaid(next, svelte);
+  assert.equal(said, "The other stores were Next.js 16.4.1 with React 19.3.0, and SvelteKit 2.70.3 with Svelte 5.57.1.");
+  assert.ok(speed({ ...shown(), stores: said }).includes(said));
+  assert.doesNotMatch(speed({ ...shown(), stores: null }), /null|The other stores were/);
+  assert.throws(() => versionsSaid({ ...next, react: "^19.3.0" }, svelte), /no exact version of react/);
+  assert.throws(() => versionsSaid(next, { svelte: "5.57.1" }), /no exact version of @sveltejs\/kit/);
 });
 
 test("the standing the home page states is the whole record's: rows ahead, and rows behind", () => {

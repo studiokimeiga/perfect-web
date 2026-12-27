@@ -50,7 +50,7 @@ const REPORTS = [
   {
     said: "I pressed it once and it ordered twice.",
     line: "idempotent_by PressId",
-    closed: "Each press carries its own id, and the server runs a press once.",
+    closed: "Each press carries its own id, and the server runs a press once, however often it arrives. Pressing twice is still two presses.",
     at: "/learn/something-you-can-add-to#forget-that-it-can-arrive-twice",
   },
   {
@@ -99,10 +99,11 @@ function valuesOf(rec, app, what, verdict) {
 export function winAndLoss(rec) {
   const win = valuesOf(rec, "todomvc", "interactive, ms, median (chromium, cold, slow-4g)", "win");
   const loss = valuesOf(rec, "store", "source the developer writes: app lines plus the code it needs in its server in another language", "loss");
+  const own = valuesOf(rec, "store", "source the developer writes: app lines", "loss");
   const lines = (s) => Number(s).toLocaleString("en-US");
   return `<dl class="scores">
 <div><dt>Ahead</dt><dd>TodoMVC on a slow phone network is ready to use in <strong>${win.Pleris}</strong> on a first visit. TodoMVC’s own React app takes ${win.React}, and its Svelte app ${win.Svelte}.</dd></div>
-<div><dt class="behind">Behind</dt><dd>The store app takes <strong>${lines(loss.Pleris)} lines</strong>, most of them Rust that keeps its data. The same store is ${lines(loss["Next.js"])} lines in Next.js and ${lines(loss.SvelteKit)} in SvelteKit.</dd></div>
+<div><dt class="behind">Behind</dt><dd>The store app takes <strong>${lines(loss.Pleris)} lines</strong>: ${lines(own.Pleris)} of Pleris, and the rest Rust that keeps its data. The same store is ${lines(loss["Next.js"])} lines in Next.js and ${lines(loss.SvelteKit)} in SvelteKit.</dd></div>
 </dl>`;
 }
 
@@ -168,7 +169,7 @@ ${hero(check)}
 <div>
 <p>Here the wrong word is <code>public</code>. Every type is right, so TypeScript has nothing to say. The tests pass too, because the tests have one user.</p>
 <p>Nobody was careless. The program had no place to write down that these notes belong to somebody, so the fact stayed in somebody’s head.</p>
-<p>We keep <a href="${repo}/tree/master/benchmarks/museum">a museum of bugs like this one</a>, each reproduced in the framework it came from. ${museum(rec)}</p>
+<p>We keep <a href="${repo}/tree/master/benchmarks/museum">a museum of bugs like this one</a>, each reproduced in Next.js or SvelteKit. ${museum(rec)}</p>
 </div>
 </div>
 </section>
@@ -201,15 +202,15 @@ ${winAndLoss(rec)}
 
 <section class="section" id="status">
 <h2>Should you use it?</h2>
-<p class="sub">Not yet, for anything people depend on. Pleris is a research project and is not released.</p>
+<p class="sub">Not yet, for anything people depend on. Pleris is a research project and is not released. <a href="/guide/questions">Questions people ask first</a> says who makes it, what it works with and what it cannot do.</p>
 <div class="weigh">
 <div><h3>What is missing</h3>
 <ul>
 <li>A release: today you build the compiler from its source.</li>
 <li>Real sign-in. There is a provider for development only.</li>
-<li>A second server, and a static or edge build. An app runs on one server.</li>
+<li>More than one server in production, and a static or edge build.</li>
 <li>A project file, a <code>pw new</code>, and support in your editor.</li>
-<li>Other people’s packages and answers.</li>
+<li>Packages from npm, and other people’s answers.</li>
 </ul>
 <p><a href="/guide/why#what-it-does-not-do-yet">The whole list</a></p></div>
 <div><h3>What is worth doing now</h3>

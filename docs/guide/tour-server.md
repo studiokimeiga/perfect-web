@@ -86,6 +86,9 @@ command keep(note: Note) -> Result<(), Note>
   makes, so a reader reaches their own rows alone; `public table` reads it
   as every reader's, written by its owner (ADR-0395). The
   [tutorial](tutorial.md)'s entries are owned by their author.
+- A table `written by anyone` whose rows name a user, by a `UserId`
+  anywhere in them, says who may read it too (PW6927): `public table`, if
+  every reader may read every row, and `owned by` if not (ADR-0462).
 - The functions are `Notes.get(id)`, `Notes.get_many(ids)`, `Notes.all()`,
   `Notes.insert(note)` (refused, answering the row that holds its key),
   `Notes.put(note)` and `Notes.delete(id)`; an `index` adds reads by other
@@ -95,9 +98,10 @@ command keep(note: Note) -> Result<(), Note>
 - A command's writes are one transaction, committed with its events and
   invalidations or not at all (PW5106 holds it to naming what goes stale).
 - The development server serves every program's tables with one generic
-  adapter, in memory, through a gate that links each component to its own
-  tables' functions alone (ADR-0338, ADR-0385, ADR-0386). The
-  [tutorial](tutorial.md)'s guestbook is built this way.
+  adapter, through a gate that links each component to its own tables'
+  functions alone (ADR-0338, ADR-0385, ADR-0386). It keeps the rows in
+  memory, or in the PostgreSQL database `PW_TABLES_DATABASE_URL` names
+  (ADR-0397). The [tutorial](tutorial.md)'s guestbook is built this way.
 
 ## Sources
 
