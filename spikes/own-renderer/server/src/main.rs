@@ -2711,7 +2711,35 @@ impl Server {
     /// host keeps nothing. The command is held to it in its own transaction
     /// ([`Server::still_payers`]); given to another in between, it is run
     /// again as theirs.
+    ///
+    /// **One that is paid and settles nothing is named in the log** (ADR-0457), for whoever
+    /// runs the deployment to look at: by its id alone, and with what the host knows. It
+    /// does not know that the payment is to be given back. The one that placed an order is
+    /// answered as one that no order awaits, where its word is sent again after what the
+    /// host kept of the first was let go.
     fn settle_payment(&self, settled: &payments::Settled) -> Result<String, String> {
+        let answered = self.settled_by_the_program(settled);
+        let of_it = match &answered {
+            Ok((true, _)) => None,
+            _ if settled.status != "succeeded" => None,
+            Ok((false, _)) => {
+                Some("no order awaits it now: it is to give back, unless it placed one before")
+            }
+            Err(_) => Some("nothing is known to be kept of it: its provider is to say so again"),
+        };
+        if let Some(of_it) = of_it {
+            let payment = &settled.intent;
+            production::say(&format!("the payment {payment} is paid, and {of_it}"));
+        }
+        answered.map(|(_, said)| said)
+    }
+
+    /// What the program did with a payment: whether it committed, and what is answered to
+    /// the provider.
+    fn settled_by_the_program(
+        &self,
+        settled: &payments::Settled,
+    ) -> Result<(bool, String), String> {
         let component_id = self
             .contracts
             .iter()
@@ -2754,23 +2782,15 @@ impl Server {
                 _ => break answered,
             }
         };
-        // Someone has paid, and the program did nothing with it: whoever runs the
-        // deployment is told which payment, to give it back (ADR-0457).
-        if settled.status == "succeeded" && !answered.committed && answered.why.is_none() {
-            production::say(&format!(
-                "the payment {} is paid, and the program refused it",
-                settled.intent
-            ));
-        }
+        let (payment, status) = (&settled.intent, &settled.status);
         match (answered.committed, answered.why) {
-            (true, _) => Ok(format!("{} is {}: settled", settled.intent, settled.status)),
+            (true, _) => Ok((true, format!("{payment} is {status}: settled"))),
             (false, Some(why)) => Err(why),
-            (false, None) => Ok(format!(
-                "{} is {}: the program answered {}",
-                settled.intent,
-                settled.status,
-                answered.result.unwrap_or_default()
-            )),
+            (false, None) => {
+                let answer = answered.result.unwrap_or_default();
+                let said = format!("{payment} is {status}: the program answered {answer}");
+                Ok((false, said))
+            }
         }
     }
 

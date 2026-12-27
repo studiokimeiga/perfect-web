@@ -347,10 +347,57 @@ fn another_payment_paid_for_an_order_leaves_it_awaiting_and_is_logged() {
             Some(("awaiting-payment".to_string(), Some(page.clone())))
         );
         assert_eq!(runs(), 1, "it is still swept");
-        let said = "the payment pi_dev_paid_stray is paid, and the program refused it";
-        assert!(production::logged().iter().any(|line| line == said));
+        let said = not_awaited("pi_dev_paid_stray");
+        assert!(production::logged().iter().any(|line| *line == said));
         let paid = pay(&page, "4242424242424242");
         assert!(paid.contains("Paid."), "{paid}");
+        assert_eq!(status_of(s, "a"), Some(("placed".to_string(), None)));
+    });
+}
+
+/// What the log says of a payment that is paid and that no order awaits.
+fn not_awaited(payment: &str) -> String {
+    format!(
+        "the payment {payment} is paid, and no order awaits it now: \
+         it is to give back, unless it placed one before"
+    )
+}
+
+/// **The payment that placed an order is not said to be one that was refused** (ADR-0457),
+/// where its word comes again after what was kept of the first was let go: this store does
+/// not know which payment placed an order, so the log says that it may have. Nothing is
+/// changed. The control: the first word of it logs nothing.
+#[test]
+fn the_payment_that_placed_an_order_heard_again_is_not_called_refused() {
+    paying(|s, origin| {
+        let page = placed_awaiting(s);
+        let owner = s.owner("a");
+        let order = awaited_reference(s, &owner);
+        assert!(pay(&page, "4242424242424242").contains("Paid."));
+        let its = origin.last_intent().expect("its payment");
+        let logged = || {
+            let lines = production::logged();
+            // Each test's provider names its payments alike.
+            lines
+                .iter()
+                .filter(|line| **line == not_awaited(&its))
+                .count()
+        };
+        assert_eq!(logged(), 0);
+        let again = payments::Settled {
+            intent: its.clone(),
+            order,
+            owner,
+            amount: 1,
+            status: "succeeded".into(),
+        };
+        // The same day, it is answered from what was kept of it.
+        s.settle_payment(&again).expect("answered");
+        assert_eq!(logged(), 0);
+        let days_later = s.now() + 2 * 24 * 60 * 60 * 1000;
+        *s.frozen_now.lock().expect("a test's instant") = Some(days_later);
+        s.settle_payment(&again).expect("answered");
+        assert_eq!(logged(), 1);
         assert_eq!(status_of(s, "a"), Some(("placed".to_string(), None)));
     });
 }
