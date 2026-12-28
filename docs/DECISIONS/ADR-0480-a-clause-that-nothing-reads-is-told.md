@@ -14,8 +14,8 @@ told:
 |---|---|
 | `route "/x"` in a page's `view { .. }` | checked clean, and the page had no route |
 | `cache private` in an `if`, or in a resource's `acquire { .. }` | checked clean |
-| `release(h) { () }` in a function | checked clean, and nothing was released |
 | `placement browser` in a component's `resource map { .. }` | checked clean |
+| `scope component` and then `scope page` in one `resource` | checked clean, and the first was read |
 | `scope page` in a component's `resource` or `observe` | checked clean, though a page outlives its components |
 | `privacy Public` on a page that shows a session's cart | checked clean |
 | `privacy Nonsense` on a page | checked clean |
@@ -28,26 +28,32 @@ The last two are the worst. `privacy` reads as a promise, an author who writes
 1. **A clause is told where its block reads none** (PW5105), at its line, with where it
    belongs: on a line of the declaration's own, outside the `view`, where this
    declaration takes it, and otherwise the declaration that does. Its value is not judged
-   beside that, nor the names in it.
+   beside that, nor the names in it. `requires`, `not_found_on` and `redirect_on`, which
+   other rules place at a declaration's own line, are placed in a block by this one.
 2. **One table says which block reads which** (`policy::read_in`): a component's
    `resource` reads `scope`, `acquire` and `release`; an `observe` and a `subscribe`,
    `scope`; a `subtree`, `intrinsic_height`; an `animate`, `respects`; an
    `unsafe.lifecycle`, its two hooks. Any other block reads none. A rule that reads a
-   clause in a statement's block has its word there.
+   clause in a statement's block has its word there. **And each is written once there**
+   (PW0028), as in a declaration (ADR-0098).
 3. **`scope page` is the route's scope**, by the name an author has for it, so a
    subscription in a component that declares it outlives its owner (PW2004), as
    `scope session` does. A component's `resource` is held to the same: its scope was read
-   by nothing. The help says what to write, `scope component`.
+   by nothing. The help names the scope of what creates it: `scope component` in a
+   component, and `scope page` in a page or its layout.
 4. **A page shows nothing that is more private than its `privacy` says** (PW5057). What it
-   holds is what the shared-cache rule already works out (PW5001): what it reads, what the
-   views it uses show (ADR-0474), its parameters, and its layout. Each has a kind,
-   `Session`, `User`, `Organization` or `Device`, and each must be the one that `privacy`
-   names. The refusal says what is held and what it comes from, and what to write.
+   holds is what the shared-cache rule already works out (PW5001): its own keyword,
+   `session page`, what it reads, what the views it uses show (ADR-0474), its parameters,
+   and its layout. Each has a kind, `Session`, `User` or `Organization`, and each must be
+   the one that `privacy` names. The refusal says what is held and what it comes from, and
+   what to write.
 5. **A page may leave `privacy` out**, and most do. The compiler knows the answer. The
    clause is for an author who wants to be told when a page stops being what it was.
    Where a page holds two kinds, no one word says both, and the help is to leave it out.
-6. **Its value is one of five words** (PW0335): `Public`, `Session`, `User`,
-   `Organization` and `Device`. A secret is no page's to show, whatever it says (PW5003).
+6. **Its value is one of four words** (PW0335): `Public`, `Session`, `User` and
+   `Organization`. A secret is no page's to show, whatever it says (PW5003). What a device
+   keeps, `storage device`, is never sent to the server (ADR-0366), so no page that is
+   sent holds it, and `Device` would promise nothing.
 
 ## Why not
 
@@ -65,13 +71,21 @@ The last two are the worst. `privacy` reads as a promise, an author who writes
 - **A page that says more than it holds is told nothing**: `privacy User` on a page that
   anybody may be shown. It keeps its promise.
 - **A labelled line that is no clause's**, `title: "x"`, is still told nothing (ADR-0473).
+  Nor is one that is, `route: "/x"`, in an `if` or a function: there a label may be a name's.
+- **`intrinsic_height`, `respects`, `on_mount` and `on_unmount`** are taken in the block
+  that is theirs, and nothing acts on them yet (`docs/KNOWN_LIMITATIONS.md`).
+- **A `resource` or a `subscription` declared on its own** may say `scope page` or
+  `scope session`, and only the second is held to who uses it.
+- **`privacy Session` beside `cache shared`** is told by the shared-cache rule where the page
+  holds a session's data, and by nothing where it holds none.
+- **A module's `let`** is not walked for clauses in its blocks.
 
 ## Acceptance
 
 - `compiler/pw-core/tests/clauses_read_by_nothing.rs`: a clause on each line of a `view`,
-  in an `if`, in a clause's block and in a statement's; each statement that reads one, as
-  the corpus writes it; a page's `privacy` against what it reads, its views, its layout
-  and its parameters.
+  in an `if`, in a clause's block and in a statement's; one of another declaration's, and
+  one written twice; each statement that reads one, as the corpus writes it; a page's
+  `privacy` against its keyword, what it reads, its views, its layout and its parameters.
 - `scripts/clauses_read_by_nothing_mutations.py`: each planted bug must fail it.
 - `docs/evidence/E14/clauses-read-by-nothing.txt`, by `just
   e14-clauses-read-by-nothing`.
