@@ -335,6 +335,46 @@ const OWNERSHIP_HEADS: &[&str] = &["owned", "shares", "written"];
 /// `version 2`.
 const COUNTED_HEADS: &[&str] = &["bounded", "version"];
 
+/// **A clause that has no value**: `affine`, alone on its line. Any other head
+/// alone on a line of a block is a value's name there, `key` or `load`.
+const FLAG_HEADS: &[&str] = &["affine"];
+
+/// **Where a block reads its declaration's clauses** (ADR-0473).
+#[derive(Clone, Copy, PartialEq)]
+enum Clauses {
+    /// Nowhere: a function's body, and a block written in a body.
+    Nowhere,
+    /// Before its first other line alone: a query's and a command's, whose
+    /// lines are code, which admits no clause (ADR-0216).
+    First,
+    /// On any line of it. `flags` is whether a clause with no value is one
+    /// there: a resource is `affine`, and to any other block the word is a name.
+    AnyLine { flags: bool },
+}
+
+impl Clauses {
+    /// What a declaration of `noun` reads in its block.
+    fn of(noun: &str) -> Self {
+        match noun {
+            "query" | "command" => Clauses::First,
+            _ => Clauses::AnyLine {
+                flags: noun == "resource",
+            },
+        }
+    }
+}
+
+/// **Where a list of clauses stands.**
+#[derive(Clone, Copy, PartialEq)]
+enum Written {
+    /// Before the brace.
+    BeforeTheBrace,
+    /// First in the block.
+    First,
+    /// After a line of it, where a head the parser does not know is a name.
+    AfterALine { flags: bool },
+}
+
 pub const POLICY_KEYWORDS: &[&str] = &[
     // E8's effect ontology: `capability database.read<T>` and
     // `host "pw:host/database#read"` inside an `effect` block. Policy clauses
@@ -2843,10 +2883,11 @@ impl<'a> P<'a> {
     }
 
     fn block_expr(&mut self) {
-        self.block_expr_with(false);
+        self.block_expr_with(Clauses::Nowhere);
     }
 
-    /// The same block, optionally reading POLICY CLAUSES first.
+    /// The same block, reading a declaration's POLICY CLAUSES where `clauses`
+    /// says.
     ///
     /// One block parser, not two. `policy_block_body` was a second, simplified
     /// loop written for `materialize`, whose bodies are policies and nothing
@@ -2855,15 +2896,15 @@ impl<'a> P<'a> {
     /// rejected for effects their frame phases permit. The parser that decides
     /// what a `.pw` program means is one parser (E6F), and this is the same
     /// lesson inside a single file.
-    fn block_expr_with(&mut self, policies_first: bool) {
-        self.headed(false, |p| p.block_of(policies_first));
+    fn block_expr_with(&mut self, clauses: Clauses) {
+        self.headed(false, |p| p.block_of(clauses));
     }
 
-    fn block_of(&mut self, policies_first: bool) {
+    fn block_of(&mut self, clauses: Clauses) {
         self.start(K::BlockExpr);
         self.bump(); // `{`
-        if policies_first {
-            self.policies(true);
+        if clauses != Clauses::Nowhere {
+            self.policies(Written::First);
         }
         let mut guard = 0;
         // Whether the statement before ended with its separator, or there
@@ -2889,6 +2930,17 @@ impl<'a> P<'a> {
             // second read, so the block means what was written and nothing
             // after fails for it.
             let same_line = !separated && !self.newline_ahead();
+            // **A clause after a line** (ADR-0473) is one as before the first.
+            if let Clauses::AnyLine { flags } = clauses
+                && !same_line
+                && self.at_clause(Written::AfterALine { flags })
+            {
+                let errors = self.errors.len();
+                separated = self.policies(Written::AfterALine { flags });
+                takes = Takes::Nothing;
+                read = self.errors.len() == errors;
+                continue;
+            }
             let block = self.at(Kind::LBrace);
             // A token no expression begins with is the expression parser's
             // to refuse (PW0009), and not a second statement.
@@ -3916,20 +3968,35 @@ impl<'a> P<'a> {
         if self.at_visibility() {
             return false;
         }
-        // A value must follow, on this line. An operator is not one: `a + b`
-        // in a query's body is an expression. Until 2026-09-25 only `<` was
-        // excluded, so `{ a + b }` was an unknown policy `a` with the value
-        // `+ b`, and the body lost its only statement.
-        !matches!(
-            self.nth(1).kind,
+        // A value must follow, on this line.
+        !self.a_value_goes_on() && !self.nth_starts_line(1)
+    }
+
+    /// **Does what follows this word say that it names a value?** An operator, a
+    /// `.`, a call's `(`, a `=` and a separator do, and none begins a clause's
+    /// value: `a + b` in a query's body is an expression. Until 2026-09-25 only
+    /// `<` was asked for, so `{ a + b }` was an unknown policy `a` with the value
+    /// `+ b`, and the body lost its only statement. Until ADR-0473 a head the
+    /// parser knows was not asked at all, and `load.start()`, first in a body, was
+    /// a clause `load.start` that nothing reads.
+    fn a_value_goes_on(&self) -> bool {
+        let next = self.nth(1);
+        // `key as Int`.
+        let cast = next.kind == Kind::Ident && &self.src[next.span.clone()] == "as";
+        cast || matches!(
+            next.kind,
             Kind::Dot
                 | Kind::LParen
                 | Kind::Eq
                 | Kind::LAngle
                 | Kind::Comma
+                | Kind::Semi
                 | Kind::LBrace
                 | Kind::RBrace
+                | Kind::RParen
+                | Kind::RBracket
                 | Kind::Arrow
+                | Kind::FatArrow
                 | Kind::Colon
                 | Kind::Eof
                 | Kind::Plus
@@ -3944,19 +4011,31 @@ impl<'a> P<'a> {
                 | Kind::PipeGt
                 | Kind::Question
                 | Kind::LBracket
-        ) && !self.nth_starts_line(1)
+        )
     }
 
-    /// `in_block` — are we already inside the declaration's braces?
-    ///
-    /// It decides whether a bare `{` after a policy head opens a BLOCK POLICY
-    /// or the declaration's own body. In header position it is always the
-    /// body: `query Store(id) ..\n    offline\n{ .. }` ends its last policy at
-    /// the brace, and reading that as `offline { .. }` swallowed the whole
-    /// declaration body into a flag's value.
-    ///
-    /// The `( .. ) {` form is unambiguous in either position, because a
-    /// declaration's body never follows a parameter list at a policy head.
+    /// **Is a clause here**, where `written` says it stands (ADR-0473)? Before
+    /// the brace only a clause can be, so the head is enough. In a block it is one
+    /// with its value on its line, or its own block: `release(h) { .. }`. The same
+    /// word is a value's name where an operator, a `.` or a call's `(` follows it,
+    /// or where it stands alone.
+    fn at_clause(&self, written: Written) -> bool {
+        let flags = match written {
+            Written::BeforeTheBrace => return self.at_policy_head(),
+            Written::First => true,
+            Written::AfterALine { flags } => flags,
+        };
+        self.at_policy_head()
+            && match self.nth(1).kind {
+                Kind::LBrace => true,
+                Kind::LParen => !self.at_ordinary_call(),
+                _ if self.nth_starts_line(1) => {
+                    flags && FLAG_HEADS.contains(&self.cur_text())
+                }
+                _ => !self.a_value_goes_on(),
+            }
+    }
+
     /// **A head the parser knows, here.** `layout` is one only where a name
     /// follows it on its line, `layout StoreLayout`: the word is also an
     /// effect family's, and `layout.measure` written first in a body is not
@@ -4041,13 +4120,26 @@ impl<'a> P<'a> {
                 )))
     }
 
-    fn policies(&mut self, in_block: bool) {
-        let known = self.at_policy_head();
-        if !known && !self.at_unknown_policy() {
-            return;
+    /// A list of clauses, and whether its last one ended with a `;`.
+    ///
+    /// `written` decides whether a bare `{` after a policy head opens a BLOCK
+    /// POLICY or the declaration's own body. Before the brace it is always the
+    /// body: `query Store(id) ..\n    offline\n{ .. }` ends its last policy at
+    /// the brace, and reading that as `offline { .. }` swallowed the whole
+    /// declaration body into a flag's value.
+    ///
+    /// The `( .. ) {` form is unambiguous in either position, because a
+    /// declaration's body never follows a parameter list at a policy head.
+    fn policies(&mut self, written: Written) -> bool {
+        let in_block = written != Written::BeforeTheBrace;
+        // After a line of a block, a word the parser does not know is a name.
+        let unknown_too = !matches!(written, Written::AfterALine { .. });
+        let mut separated = false;
+        if !self.at_clause(written) && !(unknown_too && self.at_unknown_policy()) {
+            return separated;
         }
         self.start(K::PolicyList);
-        while self.at_policy_head() || self.at_unknown_policy() {
+        while self.at_clause(written) || unknown_too && self.at_unknown_policy() {
             // Recorded as what it is. `Policy` for a head the parser knows,
             // `UnknownPolicy` for one it does not — never nothing.
             let unknown = !POLICY_KEYWORDS.contains(&self.cur_text());
@@ -4082,6 +4174,7 @@ impl<'a> P<'a> {
                     self.block_expr();
                 }
                 self.finish();
+                separated = self.eat(Kind::Semi);
                 continue;
             }
             let mut depth = 0i32;
@@ -4090,6 +4183,10 @@ impl<'a> P<'a> {
             while !self.at_eof() {
                 let k = self.cur();
                 if depth == 0 && k == Kind::LBrace {
+                    break;
+                }
+                // And at a `;`, which ends it as it ends a statement (ADR-0243).
+                if in_block && depth == 0 && k == Kind::Semi {
                     break;
                 }
                 // **Inside a block, a value ends with its line, unless it
@@ -4200,8 +4297,10 @@ impl<'a> P<'a> {
                 self.bump();
             }
             self.finish();
+            separated = in_block && self.eat(Kind::Semi);
         }
         self.finish();
+        separated
     }
 
     fn body(&mut self) {
@@ -4213,7 +4312,8 @@ impl<'a> P<'a> {
         self.finish();
     }
 
-    /// A block whose POLICY CLAUSES are inside its braces.
+    /// A block whose POLICY CLAUSES are inside its braces: a declaration's of
+    /// `noun`, which says on which lines ([`Clauses::of`]).
     ///
     /// `materialize` has written them that way since E6 — corpus A-009 and
     /// R-017 are the specification — and UI declarations joined it on
@@ -4222,12 +4322,12 @@ impl<'a> P<'a> {
     /// used to lower `placement` and `origin` as two unrelated bare names, and
     /// `tests/policy_consumers.rs` measured what that cost: four of six
     /// analyses could not tell a policy value from a term.
-    fn policy_block_body(&mut self) {
+    fn policy_block_body(&mut self, noun: &str) {
         if !self.at(Kind::LBrace) {
             return;
         }
         self.start(K::Body);
-        self.block_expr_with(true);
+        self.block_expr_with(Clauses::of(noun));
         self.finish();
     }
     fn decl(&mut self) -> bool {
@@ -4401,7 +4501,7 @@ impl<'a> P<'a> {
                 self.bump();
                 self.expr(0);
                 if self.at_policy_head() && self.newline_ahead() {
-                    self.policies(false);
+                    self.policies(Written::BeforeTheBrace);
                 } else {
                     self.errors.push(SyntaxError {
                         code: "PW5306",
@@ -4477,7 +4577,7 @@ impl<'a> P<'a> {
             //
             // Read in HEADER position: a `fn`'s body is its implementation, and
             // a host-bound one has none, so there is no brace to be inside.
-            self.policies(false);
+            self.policies(Written::BeforeTheBrace);
             self.body();
             self.finish();
             return true;
@@ -4505,7 +4605,7 @@ impl<'a> P<'a> {
             if self.at(Kind::Bang) {
                 self.effect_row();
             }
-            self.policies(false);
+            self.policies(Written::BeforeTheBrace);
             // **A UI declaration's policies are inside its braces too.**
             //
             // `page StorePage(id) { placement origin  cache private  .. }`.
@@ -4518,7 +4618,7 @@ impl<'a> P<'a> {
             //
             // Architect ruling, 2026-08-11: policy values leave the executable
             // body tree. Same mechanism `materialize` has used since E6.
-            self.policy_block_body();
+            self.policy_block_body(after_vis_text);
             self.finish();
             return true;
         }
@@ -4571,13 +4671,12 @@ impl<'a> P<'a> {
             self.bump(); // `effect`
             self.dotted_name("an effect name");
             self.type_params();
-            self.policy_block_body();
+            self.policy_block_body(after_vis_text);
             self.finish();
             return true;
         }
 
         if after_vis.kind == Kind::Ident && RESOURCE_NOUNS.contains(&after_vis_text) {
-            let materialize = after_vis_text == "materialize";
             self.start(K::ResourceDecl);
             if vis {
                 self.bump();
@@ -4592,15 +4691,14 @@ impl<'a> P<'a> {
             if self.at(Kind::Bang) {
                 self.effect_row();
             }
-            self.policies(false);
+            self.policies(Written::BeforeTheBrace);
             // Every data-operation noun reads its policies inside its braces
             // too, since 2026-08-11. `resource StoreMap(..) { placement browser
             // affine  acquire { .. }  release(h) { .. } }` wrote four policies
             // there and every one of them was a bare name in the executable
             // body — `affine` a `Name`, `acquire` a call-shaped statement whose
             // block bound nothing.
-            self.policy_block_body();
-            let _ = materialize;
+            self.policy_block_body(after_vis_text);
             self.finish();
             return true;
         }
@@ -4609,7 +4707,9 @@ impl<'a> P<'a> {
         if self.at(Kind::Ident) && self.nth_is(1, Kind::LBrace) {
             self.start(K::ErrorDecl);
             self.name("a declaration name");
-            self.body();
+            // Its lines are clauses, `execution sync_required`, and were read as
+            // expressions until ADR-0473.
+            self.policy_block_body(after_vis_text);
             self.finish();
             return true;
         }

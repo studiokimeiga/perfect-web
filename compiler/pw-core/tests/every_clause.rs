@@ -1,0 +1,391 @@
+//! **Every clause of a declaration is read** (ADR-0473): before the brace, first
+//! in it, or after any line of it, and by the rules that judge it at the head.
+//!
+//! A clause in the braces was read by nothing where another stood before the
+//! brace, and one written after a line of a page was read only where a reader of
+//! its own put its words together again. `not_found_on` after a `signal` was told
+//! nothing, and the page answered 200 where it means 404. Each test states one
+//! place, with a control.
+
+use pw_core::check::check_sources;
+use pw_core::lower::lower_file;
+use pw_core::page_values::PageValues;
+use pw_core::resolve::Workspace;
+use pw_core::signatures::Signatures;
+use pw_syntax::parse_tree;
+
+/// What the checker says: each code, and the text it underlines.
+fn told(src: &str) -> Vec<[String; 2]> {
+    check_sources(&[("t.pw".to_string(), src.to_string())])
+        .into_iter()
+        .flat_map(|(_, found)| found)
+        .map(|d| [d.code.to_string(), src[d.primary_span].to_string()])
+        .collect()
+}
+
+#[track_caller]
+fn right(src: &str) {
+    assert_eq!(told(src), Vec::<[String; 2]>::new(), "{src}");
+}
+
+/// The clauses of the declaration `name`, in the order the compiler has them.
+fn clauses(src: &str, name: &str) -> Vec<String> {
+    let hir = lower_file(src, &parse_tree(src).green);
+    let of = hir.all_decls().find(|(_, d)| d.name == name);
+    let (_, of) = of.unwrap_or_else(|| panic!("no `{name}` in {src}"));
+    (of.policies.iter())
+        .map(|p| format!("{} {}", p.name, p.value).trim().to_string())
+        .collect()
+}
+
+/// What a host is told of the page `t.P`.
+fn plan(src: &str) -> PageValues {
+    let hir = lower_file(src, &parse_tree(src).green);
+    let hirs = vec![&hir];
+    let workspace = Workspace::build(&hirs);
+    let signatures = Signatures::build(&workspace, &hirs);
+    let pages = pw_core::page_values::pages(&hirs, &workspace, &signatures);
+    let page = pages.into_iter().find(|p| p.page == "t.P~ui");
+    let plan = page.expect("the page is planned").plan;
+    plan.unwrap_or_else(|why| panic!("{why}\n{src}"))
+}
+
+const SHOWN: &str = "view {\n        <title>a</title>\n        <p>a</p>\n    }";
+
+/// What a page reads that may name nothing, or another address of it.
+const ORDERS: &str = "opaque type OrderId = String\n\ntype Order = Order { name: String }\n\n\
+     type Orders =\n    | Missing\n    | Moved(OrderId)\n\n\
+     public query Read(id: OrderId) -> Result<Order, Orders>\n    freshness 30.seconds\n    \
+     consistency snapshot\n    cache shared\n    key id\n    concurrency one_per_key\n    \
+     on_key_change cancel\n    timeout 2.seconds\n{\n    todo\n}\n\n";
+
+/// A page of an order, with `head` first in it and `after` after its first line.
+fn page_of_an_order(head: &str, after: &str) -> String {
+    format!(
+        "module t\n\n{ORDERS}page P(id: OrderId) {{\n    route \"/orders/{{id}}\"\n    {head}\n    \
+         let order = query Read(id)\n    {after}\n    view {{\n        \
+         <title>{{order.name}}</title>\n        <p>{{order.name}}</p>\n    }}\n}}\n"
+    )
+}
+
+/// **A clause in the braces is read beside one before them.** Two pages with
+/// `cache private` above the `{` could both be served at `route "/d"`.
+#[test]
+fn a_clause_in_the_braces_is_read_beside_one_before_them() {
+    let page = |name: &str, above: &str, within: &str| {
+        format!("page {name}()\n    {above}\n{{\n    {within}\n    {SHOWN}\n}}\n")
+    };
+    let two = |a: &str, b: &str| {
+        let route = |at: &str| format!("route \"{at}\"");
+        let a = page("A", "cache private", &route(a));
+        format!("module t\n\n{a}\n{}", page("B", "cache private", &route(b)))
+    };
+    let same = told(&two("/d", "/d"));
+    assert_eq!(same.len(), 1, "{same:?}");
+    assert_eq!(same[0][0], "PW0341");
+    right(&two("/d", "/e"));
+    let banana = format!("module t\n\n{}", page("A", "route \"/d\"", "cache banana"));
+    assert_eq!(told(&banana), [["PW0335", "cache banana"]]);
+    right(&banana.replace("banana", "private"));
+    // In the order they are written, each once.
+    let both = "cache private\n    partition private\n    signal n: Int = 0\n    revision content_hash";
+    let both = format!("module t\n\n{}", page("A", "route \"/d\"", both));
+    assert_eq!(
+        clauses(&both, "A"),
+        ["route \"/d\"", "cache private", "partition private", "revision content_hash"]
+    );
+    // A query's, whose block is code after its clauses.
+    let query = "module t\n\nquery Q(id: Int) -> Int\n    key id\n{\n    cache banana\n    id\n}\n";
+    assert_eq!(told(query), [["PW0335", "cache banana"]]);
+    right(&query.replace("banana", "private"));
+}
+
+/// **What a clause holds that is code is read too**, wherever the clause is: a
+/// resource with `placement` above the `{` released nothing, and was not told.
+#[test]
+fn a_clause_that_holds_code_is_read_in_every_place() {
+    let g = "fn g() -> () !{} {\n    todo\n}\n";
+    for (above, within) in [
+        ("", "placement browser\n    affine\n    acquire { nowhere(1) }\n    release(h) { g() }"),
+        ("\n    placement browser", "affine\n    acquire { nowhere(1) }\n    release(h) { g() }"),
+        ("\n    affine", "let x = 1\n    acquire { nowhere(1) }\n    release(h) { g() }"),
+        ("\n    affine\n    release(h) { g() }", "acquire { nowhere(1) }"),
+        ("\n    affine\n    release(h) { nowhere(1) }", "acquire { 1 }"),
+        ("", "affine\n    let x = 1\n    acquire { 1 }\n    release(h) { nowhere(1) }"),
+    ] {
+        let src = format!("module t\n\n{g}\nresource R() -> Int{above}\n{{\n    {within}\n}}\n");
+        // Once: the name of a call in a clause was told as a name and as a call.
+        assert_eq!(told(&src), [["PW0021", "nowhere(1)"]], "{src}");
+        right(&src.replace("nowhere(1)", "1"));
+        assert!(clauses(&src, "R").iter().any(|c| c == "affine"), "{src}");
+    }
+    // What a `release` is given has its name there and nowhere else.
+    let named = "acquire { 1 }\n    release(h) { g(h) }";
+    let named = format!(
+        "module t\n\nfn g(n: Int) -> () !{{}} {{\n    todo\n}}\n\nresource R() -> Int\n    affine\n\
+         {{\n    {named}\n}}\n"
+    );
+    right(&named);
+    assert_eq!(told(&named.replace("g(h)", "g(i)")), [["PW0021", "i"]]);
+}
+
+/// **A page's clause after a line is read as before the first**: the page
+/// answers 404 and 308, is shown in its layout, and is its audience's.
+#[test]
+fn a_pages_clause_after_a_line_is_read() {
+    let clauses = "not_found_on Orders.Missing\n    redirect_on Orders.Moved permanent";
+    for src in [page_of_an_order(clauses, ""), page_of_an_order("", clauses)] {
+        right(&src);
+        let order = plan(&src).bindings.remove(0);
+        assert_eq!(order.not_found, ["missing"], "{src}");
+        assert!(order.redirect.is_some_and(|r| r.permanent), "{src}");
+    }
+    // Each is held there to what it is held to at the head.
+    for (clause, code) in [
+        ("not_found_on Orders.Nothing", "PW0342"),
+        ("redirect_on Orders.Missing permanent", "PW0350"),
+        ("cache banana", "PW0335"),
+        ("freshness 1.seconds", "PW5105"),
+        ("layout Order", "PW0352"),
+    ] {
+        let after = told(&page_of_an_order("", clause));
+        assert_eq!(after, told(&page_of_an_order(clause, "")), "{clause}");
+        assert_eq!(after.len(), 1, "{after:?}");
+        assert_eq!(after[0][0], code, "{clause}");
+    }
+    let shell = "layout Shell {\n    view {\n        <main><slot /></main>\n    }\n}";
+    let of = |lines: &str| format!("module t\n\n{shell}\n\npage P() {{\n    {lines}\n    {SHOWN}\n}}\n");
+    let shown = of("signal n: Int = 0\n    route \"/\"\n    layout Shell\n    privacy Public");
+    right(&shown);
+    assert!(plan(&shown).layout.is_some());
+    assert!(plan(&shown.replace("    layout Shell\n", "")).layout.is_none());
+}
+
+/// A page's `fragment` names the signal it binds, which stands before it here.
+#[test]
+fn a_fragment_after_its_signal_binds_it() {
+    let page = |lines: &str| {
+        format!(
+            "module t\n\npage P() {{\n    route \"/\"\n    {lines}\n    view {{\n        \
+             <title>a</title>\n        <p>{{which}}</p>\n    }}\n}}\n"
+        )
+    };
+    let signal = "signal which: String = \"all\"";
+    let clause = "fragment which \"/\" => \"all\",\n        \"/active\" => \"active\"";
+    for lines in [format!("{clause}\n    {signal}"), format!("{signal}\n    {clause}")] {
+        let src = page(&lines);
+        right(&src);
+        assert!(plan(&src).fragment.is_some(), "{src}");
+        let other = src.replace("fragment which", "fragment other");
+        assert_eq!(told(&other).len(), 1, "{other}");
+        assert_eq!(told(&other)[0][0], "PW6101");
+    }
+}
+
+/// **What was right after a line is right**, and is what it was: a route, a
+/// world and a cache, each on a line or after a `;`.
+#[test]
+fn a_clause_that_was_read_after_a_line_still_is() {
+    for lines in [
+        "signal n: Int = 0\n    route \"/x\"\n    cache private\n    placement origin",
+        "signal n: Int = 0\n    route \"/x\"; cache private; placement origin",
+        "signal n: Int = 0; route \"/x\"; cache private\n    placement origin",
+        "signal n: Int = 0\n    // Where it is.\n    route \"/x\" // Here.\n    cache private\n    \
+         placement origin",
+        "route \"/x\"; cache private;\n    placement origin;\n    signal n: Int = 0",
+    ] {
+        let src = format!("module t\n\npage P() {{\n    {lines}\n    {SHOWN}\n}}\n");
+        right(&src);
+        assert_eq!(plan(&src).route.as_deref(), Some("/x"), "{src}");
+        assert_eq!(
+            clauses(&src, "P"),
+            ["route \"/x\"", "cache private", "placement origin"]
+        );
+    }
+    // After the page's `view { .. }` too, and on a line with it.
+    right(&format!("module t\n\npage P() {{\n    {SHOWN}\n    route \"/x\"\n}}\n"));
+    let one = "module t\n\npage P() { route \"/x\"; view { <title>a</title><p>a</p> } }\n";
+    right(one);
+    assert_eq!(plan(one).route.as_deref(), Some("/x"));
+    // Two on one line with nothing between are two statements, as they were.
+    let one = one.replace("route \"/x\";", "signal n: Int = 0 route \"/x\";");
+    assert_eq!(told(&one)[0], ["PW0030", "route"]);
+}
+
+/// **Each kind of declaration reads its clauses on every line of its block**, but
+/// for a query and a command, whose block is code after its clauses (ADR-0216).
+#[test]
+fn each_kind_reads_its_clauses_after_a_line() {
+    for (decl, name) in [
+        ("view V() {\n    LINE\n    placement edge\n    <p>a</p>\n}", "V"),
+        ("component V() {\n    LINE\n    placement edge\n    view { <p>a</p> }\n}", "V"),
+        ("page V() {\n    LINE\n    placement edge\n    view { <title>a</title><p>a</p> }\n}", "V"),
+        ("subscription V() -> Int {\n    LINE\n    placement edge\n    1\n}", "V"),
+        ("resource V() -> Int {\n    LINE\n    placement edge\n    affine\n    acquire { 1 }\n}", "V"),
+        ("materialize V() -> Int {\n    LINE\n    placement edge\n    x\n}", "V"),
+        ("replicated V() -> Int {\n    LINE\n    placement edge\n}", "V"),
+        ("paint V() {\n    LINE\n    placement edge\n    draw(c) { () }\n}", "V"),
+        ("effect V {\n    LINE\n    placement edge\n}", "V"),
+        ("source V {\n    LINE\n    placement edge\n}", "V"),
+        ("table V {\n    LINE\n    placement edge\n}", "V"),
+        ("upload V {\n    LINE\n    placement edge\n}", "V"),
+        ("predicate V() {\n    LINE\n    placement edge\n    true\n}", "V"),
+        ("event V() {\n    LINE\n    placement edge\n}", "V"),
+        ("layout V {\n    LINE\n    placement edge\n    view { <slot /> }\n}", "V"),
+        ("handler_policy {\n    LINE\n    placement edge\n}", "handler_policy"),
+    ] {
+        let decl = format!("module t\n\n{decl}\n");
+        let after = clauses(&decl.replace("LINE", "let x = 1"), name);
+        assert_eq!(after, clauses(&decl.replace("    LINE\n", ""), name), "{decl}");
+        assert_eq!(after[0], "placement edge", "{decl}");
+    }
+    let affine = "module t\n\nresource R() -> Int {\n    let x = 1\n    affine\n    acquire { x }\n}\n";
+    assert_eq!(clauses(affine, "R"), ["affine", "acquire { x }"]);
+    for head in ["query", "command"] {
+        let decl = |lines: &str| format!("module t\n\n{head} V(id: Int) -> Int {{\n    {lines}\n    id\n}}\n");
+        assert_eq!(clauses(&decl("placement edge\n    let x = 1"), "V"), ["placement edge"]);
+        let after = decl("let x = 1\n    placement edge");
+        assert_eq!(clauses(&after, "V"), Vec::<String>::new());
+        assert!(told(&after).contains(&["PW0021".to_string(), "placement".to_string()]));
+    }
+    // A function's body has none.
+    let f = "module t\n\nfn f() -> Int !{} {\n    placement edge\n    1\n}\n";
+    assert_eq!(clauses(f, "f"), Vec::<String>::new());
+}
+
+/// **What the clause of each other kind says is judged after a line** as it is
+/// before the first.
+#[test]
+fn a_clause_of_another_kind_is_judged_after_a_line() {
+    let first = |of: &str, line: &str| of.replace("LINE\n    ", "").replace("CLAUSE", line);
+    let after = |of: &str, line: &str| of.replace("LINE", "let x = 1").replace("CLAUSE", line);
+    let event = "event E(id: Int)\n\nquery Q(id: Int) -> Int {\n    id\n}\n\n";
+    let made = format!(
+        "module t\n\n{event}materialize M(id: Int) {{\n    placement origin\n    partition private\n    \
+         depends_on Q(id)\n    LINE\n    CLAUSE\n    regenerate on_invalidation\n}}\n"
+    );
+    let effect = "module t\n\neffect E {\n    capability c.d\n    LINE\n    CLAUSE\n}\n";
+    for (of, clause, code) in [
+        (&made[..], "invalidates_on Nowhere(id)", "PW5100"),
+        (&made[..], "invalidates_on E(nothing)", "PW5104"),
+        (&made[..], "cache private", "PW5105"),
+        (effect, "cache private", "PW5105"),
+        (effect, "impact banana", "PW0335"),
+    ] {
+        let found = told(&after(of, clause));
+        assert_eq!(found, told(&first(of, clause)), "{of}\n{clause}");
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0][0], code, "{clause}");
+    }
+    right(&after(&made, "invalidates_on E(id)"));
+    let said = "module t\n\npredicate P(n: Int) {\n    let m = n\n    says \"No.\"\n    m == 1\n}\n\n\
+                command C(n: Int) -> Int\n    requires P(n)\n{\n    n\n}\n";
+    right(said);
+    assert_eq!(told(&said.replace("says \"No.\"", "says No"))[0][0], "PW0351");
+}
+
+/// **A clause written twice is told, once**, wherever the two are written, and at
+/// the second (PW0028, ADR-0098): the first is what every reader reads.
+#[test]
+fn a_clause_written_twice_is_told() {
+    let page = |above: &str, lines: &str| {
+        format!("module t\n\npage P(){above}\n{{\n    route \"/x\"\n    {lines}\n    {SHOWN}\n}}\n")
+    };
+    let line = "signal n: Int = 0";
+    for src in [
+        page("", "cache private\n    cache shared"),
+        page("\n    cache private", "cache shared"),
+        page("\n    cache private", &format!("{line}\n    cache shared")),
+        page("", &format!("cache private\n    {line}\n    cache shared")),
+        page("", &format!("{line}\n    cache private\n    cache shared")),
+        page("", &format!("{line}\n    cache private; cache shared")),
+    ] {
+        assert_eq!(told(&src), [["PW0028", "cache shared"]], "{src}");
+        right(&src.replacen("cache shared", "", 1).replace("private; ", "private"));
+    }
+    // The same word twice is told too: one of the two says nothing.
+    let same = page("\n    cache private", "cache private");
+    assert_eq!(told(&same), [["PW0028", "cache private"]]);
+    let handlers = "module t\n\nhandler_policy {\n    load eager\n    load on_first_interaction\n}\n";
+    assert_eq!(told(handlers), [["PW0028", "load on_first_interaction"]]);
+    // An effect has as many impacts as it states, in both places.
+    let effect = "module t\n\neffect E {\n    capability c.d\n    impact dom_write\n    let x = 1\n    \
+                  impact paint_write\n}\n";
+    right(effect);
+    assert_eq!(clauses(effect, "E").len(), 3);
+}
+
+/// **A clause's word is a value's name where what follows says so**: an
+/// operator, a `.`, a call's `(`, a `=`, or nothing. On the first line of a block
+/// it was a clause, and `load.nosuch` was one that nothing read.
+#[test]
+fn a_clauses_word_that_names_a_value_is_a_value() {
+    let made = |line: &str| {
+        format!("module t\n\nmaterialize M(of: Int) -> Int {{\n    partition private\n    {line}\n}}\n")
+    };
+    for word in ["key", "load", "cache", "scope", "revision", "affine", "order", "window"] {
+        for line in [
+            "let W = of\n    W",
+            "let W = of\n    W + 1",
+            "let W = of\n    W - 1",
+            "let W = of\n    W * 2",
+            "let W = of\n    W as Int",
+            "let mut W = of\n    W = 2\n    W",
+            "let W = (n: Int) => n + 1\n    W(of)",
+            "let W = of; W",
+        ] {
+            let src = made(&line.replace('W', word));
+            assert_eq!(parse_tree(&src).errors, [], "{src}");
+            assert_eq!(clauses(&src, "M"), ["partition private"], "{src}");
+            let of_a_name = told(&made(&line.replace('W', "named")));
+            assert_eq!(told(&src).len(), of_a_name.len(), "{:?}\n{src}", told(&src));
+        }
+    }
+    // First in a query's block too, where the word is a parameter.
+    let q = |ty: &str, line: &str| {
+        format!("module t\n\ntype Who = Who {{ email: Int }}\n\nquery Q(key: {ty}) -> Int {{\n    {line}\n}}\n")
+    };
+    right(&q("Int", "key"));
+    right(&q("Int", "key + 1"));
+    right(&q("Int", "key; key"));
+    right(&q("Who", "key.email"));
+    right(&q("fn(Int) -> Int", "key(1)"));
+    assert_eq!(told(&q("Who", "key.nosuch\n    1"))[0][0], "PW0610");
+    // And the control: with its value after it, it is the clause.
+    assert_eq!(clauses(&q("Int", "key key\n    1"), "Q"), ["key key"]);
+}
+
+/// **A clause in a block of its own is that block's**, and not the
+/// declaration's: a `resource` statement's, in a component.
+#[test]
+fn a_clause_in_a_block_of_its_own_is_that_blocks() {
+    let src = "module t\n\nfn g() -> () !{} {\n    todo\n}\n\ncomponent C() {\n    \
+               let x = 1\n    placement browser\n    resource widget {\n        scope component\n        \
+               acquire { g() }\n        release(h) { g() }\n    }\n    view { <p>{x}</p> }\n}\n";
+    right(src);
+    assert_eq!(clauses(src, "C"), ["placement browser"]);
+    let banana = src.replace("scope component", "scope banana");
+    assert_eq!(told(&banana), [["PW0335", "scope banana"]]);
+    // Of its own block, the component's, it is refused as at the head.
+    let own = src.replace("placement browser", "placement browser\n    scope component");
+    assert_eq!(told(&own), [["PW5105", "scope component"]]);
+}
+
+/// **A page formatted keeps every clause and comment**, and formatted again is
+/// the same.
+#[test]
+fn a_page_with_clauses_after_lines_is_formatted_once() {
+    use pw_syntax::fmt::{format_source, meaning_kept};
+    let src = "module t\n\npage P() {\n  route   \"/x\"\n  // Its cache.\n  cache private\n\n  \
+               signal n:Int=0\n  // Where a reader who asks for nothing goes.\n  \
+               not_found_on   Orders.Missing // 404\n  // And who moved.\n  redirect_on Orders.Moved permanent\n\n  \
+               let m=n+1\n  fragment n \"/\"=>\"all\",\n  \"/active\" => \"active\"\n  view { <p>a</p> }\n  \
+               placement origin; partition private\n}\n";
+    let once = format_source(src);
+    assert_eq!(meaning_kept(src, &once), Ok(()), "{once}");
+    assert_eq!(format_source(&once), once);
+    assert_eq!(clauses(&once, "P").len(), 7, "{once}");
+    for comment in ["Its cache.", "goes.", "404", "who moved."] {
+        assert_eq!(once.matches(comment).count(), 1, "{once}");
+    }
+}

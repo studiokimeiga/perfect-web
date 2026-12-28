@@ -2028,14 +2028,12 @@ fn lower_canonical(
     let Expr::Address { page: name, args } = body.expr(e) else {
         return blocked("a canonical address is a page's (PW5051)");
     };
-    let Some((def, page)) = crate::canonical::page_named(ws, unit, name).and_then(|d| {
-        crate::resolve::declaration(hirs, d)
-            .filter(|p| p.kind == crate::hir::DeclKind::Page)
-            .map(|p| (d, p))
+    let Some(page) = crate::canonical::page_named(ws, unit, name).and_then(|d| {
+        crate::resolve::declaration(hirs, d).filter(|p| p.kind == crate::hir::DeclKind::Page)
     }) else {
         return blocked("a canonical address names a page (PW5051)");
     };
-    let Some(route) = crate::routes::declared_route(hirs[def.unit], page) else {
+    let Some(route) = crate::routes::declared_route(page) else {
         return blocked("a canonical address names a page served at a route (PW5051)");
     };
     if route.contains("{?") {

@@ -344,7 +344,7 @@ pub fn check(hirs: &[&Hir], ws: &Workspace, sigs: &Signatures, unit: usize) -> V
         // PW5049: a page served to everyone asks nothing of its reader.
         if decl.kind == DeclKind::Page
             && !asked(hirs, ws, sigs, unit, id).is_empty()
-            && crate::resume::page_scope(hir, decl) == "public"
+            && crate::resume::page_scope(decl) == "public"
         {
             let asked = asked(hirs, ws, sigs, unit, id);
             out.push(Diagnostic {

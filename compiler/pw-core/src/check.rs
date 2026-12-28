@@ -1359,6 +1359,11 @@ fn unresolved_uses(
         // another execution context — so it is added here by name rather than
         // found by walking. It is the SAME rule below, not a second one.
         let mut reachable = body.walk();
+        // Each name of a clause's code that is nothing's, and the calls told
+        // below: a call of such a name is one mistake, told as a call is told
+        // anywhere (ADR-0473).
+        let mut names: Vec<(ExprId, Diagnostic)> = Vec::new();
+        let mut called: BTreeSet<ExprId> = BTreeSet::new();
         for (policy, root) in decl.term_roots() {
             reachable.extend(body.walk_from(root.root));
             // A listener's argument names a parameter or `_`, and its own
@@ -1433,14 +1438,8 @@ fn unresolved_uses(
                 {
                     continue;
                 }
-                out.push(unresolved_in_policy_term(
-                    hir,
-                    decl,
-                    body,
-                    nid,
-                    n,
-                    &policy.name,
-                ));
+                let told = unresolved_in_policy_term(hir, decl, body, nid, n, &policy.name);
+                names.push((nid, told));
             }
         }
 
@@ -1530,6 +1529,7 @@ fn unresolved_uses(
                     // Several: the typer's, by the type expected where the
                     // call is written (ADR-0201).
                     if owners.is_empty() {
+                        called.extend(body.walk_from(*callee));
                         // In a table's own module, a read or a write it does
                         // not give (track `tables`).
                         match crate::tables::undeclared(
@@ -1590,6 +1590,7 @@ fn unresolved_uses(
                 continue;
             }
 
+            called.extend(body.walk_from(*callee));
             out.push(Diagnostic {
                 code: crate::codes::UNRESOLVED_NAME.id,
                 invariant: crate::codes::UNRESOLVED_NAME.invariant,
@@ -1614,6 +1615,8 @@ fn unresolved_uses(
                 }],
             });
         }
+        names.retain(|(name, _)| !called.contains(name));
+        out.extend(names.into_iter().map(|(_, told)| told));
     }
     out
 }
@@ -2894,7 +2897,7 @@ fn handlers_run_in_the_browser(
 fn built_pages_read_no_parameter(hir: &Hir) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     for (id, decl) in hir.all_decls() {
-        if declared_world(hir, decl) != Some(World::Build) || decl.params.is_empty() {
+        if declared_world(decl) != Some(World::Build) || decl.params.is_empty() {
             continue;
         }
         let Some(body) = decl.body.map(|b| hir.body(b)) else {
@@ -5136,7 +5139,7 @@ fn canonical_addresses(
         let Some(def) = def else { continue };
         // Its route, read where the page is declared.
         let route = crate::resolve::declaration(hirs, def)
-            .and_then(|d| crate::routes::declared_route(hirs[def.unit], d));
+            .and_then(|d| crate::routes::declared_route(d));
         match route {
             None => refuse(
                 format!(
@@ -5291,7 +5294,7 @@ fn titles(hir: &Hir) -> Vec<Diagnostic> {
         if !page || !(stated.is_none() || blank) || crate::markup_place::returns(body) {
             continue;
         }
-        let Some(route) = crate::routes::declared_route(hir, decl) else {
+        let Some(route) = crate::routes::declared_route(decl) else {
             continue;
         };
         // Where the title goes: the page's view.
@@ -6989,7 +6992,7 @@ fn check_unit_with(
     // different declarations.
     let mut inherited: BTreeMap<u32, World> = BTreeMap::new();
     for (id, decl) in unit.hir.all_decls() {
-        if let Some(w) = declared_world(&unit.hir, decl) {
+        if let Some(w) = declared_world(decl) {
             for child in &decl.children {
                 inherited.insert(child.0, w);
             }
@@ -7048,7 +7051,7 @@ fn check_unit_with(
         // The layout a page is shown in (ADR-0303), whose values its
         // document holds.
         let layout = (decl.kind == DeclKind::Page)
-            .then(|| crate::layouts::written(&unit.hir, decl))
+            .then(|| crate::layouts::written(decl))
             .flatten()
             .and_then(|(name, _)| {
                 crate::layouts::named(ws, at, &name)
@@ -8416,22 +8419,11 @@ pub(crate) fn label_of(decl: &Decl) -> Label {
     }
 }
 
-/// The world a declaration pins, from either place it can be written.
-///
-/// A `query` puts `placement origin` in its policy block, before the brace. A
-/// `component` writes `placement browser` inside its body. Reading only the
-/// policy block missed every component — which is the charter's opening
-/// example, a database read inside a browser-placed component.
-pub(crate) fn declared_world(hir: &Hir, decl: &Decl) -> Option<World> {
-    if let Some(p) = decl.policy("placement") {
-        let v = p.value.trim();
-        if let Some(w) = ALL_WORLDS.iter().copied().find(|w| w.name() == v) {
-            return Some(w);
-        }
-    }
-    let body = hir.body(decl.body?);
-    let (name, _) = name_pair(body, body.root, "placement")?;
-    ALL_WORLDS.iter().copied().find(|w| w.name() == name)
+/// The world a declaration pins: its `placement` clause, before the brace or on
+/// any line of its block (ADR-0473).
+pub(crate) fn declared_world(decl: &Decl) -> Option<World> {
+    let v = decl.policy("placement")?.value.trim();
+    ALL_WORLDS.iter().copied().find(|w| w.name() == v)
 }
 
 /// `<keyword> <value>` as two adjacent name statements in a block, with the
@@ -8501,7 +8493,7 @@ fn privacy_and_placement(
     };
     let held = label.join(&reads.observed(def));
     if let Some((cache_value, cache_span)) =
-        declared_cache(hir, decl).filter(|(v, _)| v == "shared" && !held.safe_in_shared_cache())
+        declared_cache(decl).filter(|(v, _)| v == "shared" && !held.safe_in_shared_cache())
     {
         let label = &held;
         // The parameter, where one is the source, and the label it states:
@@ -8613,7 +8605,7 @@ fn privacy_and_placement(
         return;
     }
 
-    let world = declared_world(hir, decl).or(inherited);
+    let world = declared_world(decl).or(inherited);
 
     // An effect the row does NOT cover, at a world the author declared, is
     // `DECLARED_PLACEMENT_CANNOT_GRANT`'s to report — against the call that
@@ -9353,21 +9345,12 @@ fn callee_signature<'s>(
         .or_else(|| sigs.by_path(&path))
 }
 
-/// E5 rules that need the body's label, not only the declaration header.
-/// The cache partition a declaration asks for, from either place it can be
-/// written: a `query`'s policy block, or a `page`'s body.
-/// The cache policy a declaration names, from either place it can be written.
-///
-/// A `query` puts `cache private` in its policy block, before the brace; a
-/// `page` writes it inside its body. `pub(crate)` because `resume.rs` needs the
-/// same answer to know what scope a manifest lands in, and reading it a second
+/// The cache policy a declaration names. `pub(crate)` because `resume.rs` needs
+/// the same answer to know what scope a manifest lands in, and reading it a second
 /// way there is how the two would come to disagree about what a private page is.
-pub(crate) fn declared_cache(hir: &Hir, decl: &Decl) -> Option<(String, crate::hir::Span)> {
-    if let Some(p) = decl.policy("cache") {
-        return Some((p.value.trim().to_string(), p.span.clone()));
-    }
-    let body = hir.body(decl.body?);
-    name_pair(body, body.root, "cache")
+pub(crate) fn declared_cache(decl: &Decl) -> Option<(String, crate::hir::Span)> {
+    let p = decl.policy("cache")?;
+    Some((p.value.trim().to_string(), p.span.clone()))
 }
 
 /// Charter §7.8: a sink accepts only what its declared privacy level admits.
@@ -11612,13 +11595,13 @@ fn effect_rows(
     // Charter §7.9, §9.4: is this declaration's output computed once and
     // reused, or recomputed for its reader? A wall-clock read is only a defect
     // in the first case.
-    let reuse = reuse_of(hir, decl);
+    let reuse = reuse_of(decl);
 
     for source in &found.sources {
         let Some(why) = forbidden_in(
             decl,
             reuse,
-            declared_world(hir, decl),
+            declared_world(decl),
             ontology,
             &source.effect,
         ) else {
@@ -11798,7 +11781,7 @@ fn effect_rows(
     // and declares no row at all, so there was nothing to compare and a
     // registered rule sat silent. The effects are inferred; the placement is
     // declared; the check is the intersection.
-    if let Some(world) = declared_world(hir, decl) {
+    if let Some(world) = declared_world(decl) {
         let row = declared.as_deref().unwrap_or(&[]);
         let mut said: BTreeSet<String> = BTreeSet::new();
         for source in &found.sources {
@@ -11943,28 +11926,16 @@ fn has_audit_record(body: &Body) -> bool {
 /// entry serves every reader. Charter §7.9 and §9.4 give them separate words
 /// because they are separate mechanisms — but the same thing goes wrong in
 /// both, so the check asks one question.
-fn reuse_of(hir: &Hir, decl: &Decl) -> crate::effects::Reuse {
+fn reuse_of(decl: &Decl) -> crate::effects::Reuse {
     use crate::effects::Reuse;
-    if declared_world(hir, decl) == Some(World::Build) {
+    if declared_world(decl) == Some(World::Build) {
         return Reuse::Build;
     }
-    // The policy first, the body scan second — the same order as
-    // `declared_world` and `declared_cache`. A `materialize` block's clauses
-    // are policies; a `page` writes `cache private` among its statements and
-    // the scan is what reads those.
     if decl
         .policy("partition")
         .is_some_and(|p| p.value.trim() == "public")
     {
         return Reuse::SharedPartition;
-    }
-    if let Some(body_id) = decl.body {
-        let body = hir.body(body_id);
-        if let Some((v, _)) = name_pair(body, body.root, "partition")
-            && v == "public"
-        {
-            return Reuse::SharedPartition;
-        }
     }
     Reuse::PerReader
 }
