@@ -65,6 +65,8 @@ def programs():
         # The feed over tables it declares (ADR-0456), which `feed-tables.sh`
         # builds from the platform's packages.
         ('feed-tables', std + paths('examples/feed-tables/*.pw')),
+        # An app with tests beside its code (ADR-0465): a build has none of them.
+        ('tested', std + paths('examples/tested/*.pw')),
         # A page in a font its build ships (ADR-0466), which `lettering.sh`
         # builds for the browser suite.
         ('lettering', std + paths('examples/lettering/*.pw')),
