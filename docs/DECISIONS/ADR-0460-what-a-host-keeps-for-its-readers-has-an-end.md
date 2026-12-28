@@ -313,10 +313,14 @@ ADR-0446 left a bound for each address to the proxy, and the proxy had none.
 
 ## Tests
 
-- A command's waits: `order::tests`, and `tests/production.rs` over HTTP, whose clients wait 8 s
-  and so fail where an answer takes the ten; with controls in
-  `scripts/command_order_mutations.py`: the host's 26 of 26 found, 2026-12-27. Its eight of
-  the browser's were not run again.
+- A command's waits, and how many are under way: `order::tests`, `tests::under_way`, whose
+  clients hang up, `e2e/command-order.spec.mjs` in three engines, and `tests/production.rs`
+  over HTTP, whose clients wait 8 s and so fail where an answer takes the ten. A press sent
+  again while the first runs and once it has committed, with `idempotent_by` and without, in
+  memory and on PostgreSQL: `tests::sent_again`, which without this decision counts two for
+  the command that declares nothing. A GET with a body: `tests/production.rs`. Their controls
+  are in `scripts/command_order_mutations.py`: 46 of 46 found, 2026-12-27
+  (`just e14-command-order`, `docs/evidence/E14/command-order.txt`).
 - A 429 as a page reads itself again: `e2e/read-again.spec.mjs`, with a control in
   `scripts/read_again_mutations.py`: three engines, and the control found, 2026-12-27. That
   script's others were not run again.
@@ -333,4 +337,5 @@ ADR-0446 left a bound for each address to the proxy, and the proxy had none.
   in `scripts/production_host_mutations.py`, whose 111 were all found, 2026-12-27.
 - That nginx holds to it, and that a copy is put back by `pleris`, `deploy/try-machine.sh`
   tries on a machine of GitHub's, with a page's files
-  asked for by two hundred at once: not run yet.
+  asked for by two hundred at once, two hundred requests whose bodies do not come, and four
+  hundred presses that are given up on while their table is held: not run yet.
