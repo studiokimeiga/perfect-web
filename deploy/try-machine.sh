@@ -227,6 +227,53 @@ CLASS="$(curl -s --max-time 60 --parallel --parallel-max 100 --resolve "$DOMAIN:
   --cert front.pem --key front.key -H 'CF-Connecting-IP: 198.51.100.11' -w '%{http_code}\n' -K class.txt | sort | uniq -c | xargs || true)"
 is "of a class that opens the page at once, each of its files" "$((200 * $(wc -l < files.txt))) 200" "$CLASS"
 
+step "what one address may hold of the host"
+# How many requests of the proxy's the host has in hand.
+in_hand() { ss -Htn state established "( sport = :8080 )" | wc -l; }
+# The most of them in $1 seconds, looked at four times a second.
+most_in_hand() {
+  local most=0 now
+  for _ in $(seq $(($1 * 4))); do
+    now="$(in_hand)"
+    [ "$now" -le "$most" ] || most="$now"
+    sleep 0.25
+  done
+  echo "$most"
+}
+# Each says it has a body, and sends none of it: two hundred at once, for the
+# file each page needs, for a page, and as a press.
+for asks in "GET $RUNTIME?" "GET /?" "POST /command/notes.app.leave?"; do
+  ask "${asks#* }[1-200]" --http1.1 --parallel --parallel-max 200 --max-time 6 -X "${asks%% *}" \
+    -H 'CF-Connecting-IP: 198.51.100.12' -H 'content-length: 100' -o /dev/null > /dev/null 2>&1 &
+  UNSENT=$!
+  MOST="$(most_in_hand 4)"
+  [ "$MOST" -le 20 ] || fail "${asks% *}: the host waits for $MOST bodies that do not come"
+  ok "${asks%%\?*}, two hundred with bodies that do not come: $MOST in the host's hand"
+  is "a page of another's meanwhile" 200 "$(ask / -H 'CF-Connecting-IP: 198.51.100.13' -o /dev/null -w '%{http_code}')"
+  wait "$UNSENT" || true
+done
+# Presses that are given up on after half a second, while the table they write is
+# held for four: a command is run though whoever sent it has gone, so each stays
+# in the host's hand until its turn.
+sudo -u postgres psql -q pleris -c 'BEGIN; LOCK TABLE "Notes" IN EXCLUSIVE MODE; SELECT pg_sleep(4); COMMIT' > /dev/null &
+HELD=$!
+sleep 0.5
+ask "/command/notes.app.leave?[1-400]" --parallel --parallel-max 400 --max-time 0.5 -o /dev/null \
+  -H 'CF-Connecting-IP: 198.51.100.14' -H 'content-type: application/json' -H "origin: https://$DOMAIN" \
+  --data '[{"id":"first","text":"first"}]' > /dev/null 2>&1 || true
+NOW="$(in_hand)"
+[ "$NOW" -ge 20 ] || fail "the presses did not wait for the table: $NOW in the host's hand"
+[ "$NOW" -le 300 ] || fail "$NOW presses given up on are in the host's hand"
+ok "presses given up on: $NOW of 400 in the host's hand"
+is "a page of another's while they wait" 200 \
+  "$(ask / -H 'CF-Connecting-IP: 198.51.100.15' -o /dev/null -w '%{http_code}')"
+wait "$HELD" || fail "the table was not held"
+for _ in $(seq 40); do [ "$(in_hand)" -le 5 ] && break; sleep 0.5; done
+[ "$(in_hand)" -le 5 ] || fail "the host still has $(in_hand) in hand"
+ok "presses given up on: ended, each in its turn"
+is "a press after them" 202 "$(leave first)"
+is "the notes" "first " "$(notes)"
+
 step "a page's stream, as it is said"
 # It is told of a note while it is open, not once it has ended.
 DOC="$(ask / -b jar -c jar | sed -n 's/.*{"cursor":\([0-9]*\).*/\1/p')"

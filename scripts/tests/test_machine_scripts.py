@@ -477,13 +477,33 @@ class Proxy(unittest.TestCase):
         self.assertEqual(list(locations), ["/", "/stream", "/command/", self.FILES, "/uploads/", "~ ^/sign-(in|up)(/|$)"])
         for where, body in locations.items():
             self.assertIn("proxy_pass http://127.0.0.1:8080;", body)
-            open_at_once = "pleris_loading 1024" if where == self.FILES else "pleris_open 512"
+            open_at_once = "pleris_loading 256" if where == self.FILES else "pleris_open 512"
             self.assertIn(f"limit_conn {open_at_once};", body, where)
             self.assertRegex(body, r"limit_req zone=\w+ burst=\d+ nodelay;", where)
         self.assertIn("limit_conn pleris_streams 256;", locations["/stream"])
         self.assertEqual(self.said.count("proxy_pass"), len(locations))
         asked = [re.search(r"limit_req zone=(\w+)", body)[1] for where, body in locations.items() if where != "/uploads/"]
         self.assertEqual(len(set(asked)), len(asked), "each has a count of its own")
+
+    def test_a_request_is_whole_before_the_host_has_it(self):
+        """But for an upload, which the host reads at a pace of its own."""
+        whole = ["proxy_request_buffering on;", "client_max_body_size 64k;", "client_body_buffer_size 64k;"]
+        as_it_comes = ["proxy_request_buffering off;", "client_max_body_size 0;"]
+        about_bodies = r"(?:proxy_request_buffering|client_max_body_size|client_body_buffer_size) \w+;"
+        locations = self.locations()
+        for where, body in locations.items():
+            self.assertEqual(re.findall(about_bodies, body), as_it_comes if where == "/uploads/" else [], where)
+        self.assertEqual(sorted(re.findall(about_bodies, self.said)), sorted(whole + as_it_comes))
+        host = (MACHINE.parent.parent / "spikes/own-renderer/server/src/main.rs").read_text()
+        self.assertIn("const MAX_BODY: usize = 64 * 1024;", host)
+
+    def test_one_address_holds_well_under_what_the_host_takes(self):
+        """Whatever it asks for: each request is in one of these."""
+        host = (MACHINE.parent.parent / "spikes/own-renderer/server/src/connections.rs").read_text()
+        takes = int(re.search(r"const AT_MOST: usize = (\d+);", host)[1])
+        self.assertEqual(sorted(set(re.findall(r"limit_conn (pleris_(?:open|loading) \d+);", self.said))),
+                         ["pleris_loading 256", "pleris_open 512"])
+        self.assertLessEqual(256 + 512, takes * 3 // 8)
 
     def test_one_address_sends_a_quarter_of_the_uploads(self):
         """And those it looks at are not counted as sent."""
