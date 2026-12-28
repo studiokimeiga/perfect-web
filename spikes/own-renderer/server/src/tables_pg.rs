@@ -387,14 +387,9 @@ impl DataLayer for TablesPg {
             .map_err(|e| format!("the old records were not forgotten: {e:?}"))
     }
 
-    fn count_interactions(&self) -> Result<(u64, u64), String> {
-        (self.tables.count_interactions())
-            .map_err(|e| format!("the records were not counted: {e:?}"))
-    }
-
-    fn digest_interactions(&self, most: usize) -> Result<u64, String> {
-        (self.tables.digest_interactions(most))
-            .map_err(|e| format!("the records' texts were not taken out: {e:?}"))
+    fn look_through_interactions(&self, after: &str, most: usize) -> Result<(u64, String), String> {
+        (self.tables.look_through_interactions(after, most))
+            .map_err(|e| format!("the records were not looked through: {e:?}"))
     }
 
     /// Its runs are the database's, written with its commands' writes.

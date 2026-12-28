@@ -277,16 +277,16 @@ pub(crate) trait DataLayer: Send + Sync {
         Ok(0)
     }
 
-    /// How many records it keeps, and how many of those hold what was sent as
-    /// text, which hosts of before ADR-0460 wrote.
-    fn count_interactions(&self) -> Result<(u64, u64), String> {
-        Ok((0, 0))
-    }
-
-    /// **At most `most` such texts, put as their digests**
-    /// ([`crate::records::sent_digest`]): how many.
-    fn digest_interactions(&self, _most: usize) -> Result<u64, String> {
-        Ok(0)
+    /// **At most `most` of its records looked through, those after the key
+    /// `after`**, in the order of their keys: how many, and the last one's key.
+    /// Of those that hold what was sent as text, which hosts of before ADR-0460
+    /// wrote, each is given its digest ([`crate::records::sent_digest`]).
+    fn look_through_interactions(
+        &self,
+        _after: &str,
+        _most: usize,
+    ) -> Result<(u64, String), String> {
+        Ok((0, String::new()))
     }
 
     /// **The runs its commands schedule, where it keeps them** (the
@@ -446,17 +446,10 @@ impl DataLayer for NoData {
         }
     }
 
-    fn count_interactions(&self) -> Result<(u64, u64), String> {
+    fn look_through_interactions(&self, after: &str, most: usize) -> Result<(u64, String), String> {
         match &self.0 {
-            Some(kept) => kept.count_interactions(),
-            None => Ok((0, 0)),
-        }
-    }
-
-    fn digest_interactions(&self, most: usize) -> Result<u64, String> {
-        match &self.0 {
-            Some(kept) => kept.digest_interactions(most),
-            None => Ok(0),
+            Some(kept) => kept.look_through_interactions(after, most),
+            None => Ok((0, String::new())),
         }
     }
 

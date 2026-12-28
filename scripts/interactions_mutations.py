@@ -14,7 +14,8 @@ Each mutant undoes one piece:
 - the records themselves (ADR-0460): what was sent kept as text, or as a digest
   not bound to its record; one that holds the text refused, or not rid of it, or
   given another digest by the database; the old ones forgotten by commits alone,
-  too early, or one part and no more; and how many there are told each time, or
+  too early, or one part and no more; all of them read each minute, from the first each
+  time, or never again, or the whole table for a part; and how many there are told each time, or
   not kept for the operator.
 
 The tests then fail: the host's in memory, and the store's and the feed's
@@ -119,9 +120,39 @@ MUTANTS = [
     ),
     (
         "a record that holds the text keeps it",
+        TABLES_PG,
+        "ARRAY(SELECT place FROM part WHERE is_text)",
+        "ARRAY(SELECT place FROM part WHERE false)",
+    ),
+    (
+        "a lap over the records begins again with each pass",
         RECORDS,
-        "        let texts = texts > 0 && in_parts(",
-        "        let texts = texts > 0 && false && in_parts(",
+        "            self.records.lock().expect(\"records\").lap = Some(lap.clone());\n",
+        "",
+    ),
+    (
+        "all the records are read each minute",
+        RECORDS,
+        "now >= records.lap_due",
+        "true",
+    ),
+    (
+        "all the records are read once, and never again",
+        RECORDS,
+        "now.saturating_add(LAP_EVERY_MS)",
+        "i64::MAX",
+    ),
+    (
+        "the old records are looked for in the whole table",
+        TABLES_PG,
+        "WHERE at_ms < $1 ORDER BY at_ms LIMIT",
+        "WHERE at_ms + 0 < $1 ORDER BY at_ms LIMIT",
+    ),
+    (
+        "a part of a lap reads the whole table",
+        TABLES_PG,
+        "WHERE key > $1 ORDER BY key LIMIT $2)",
+        "WHERE key || '' > $1 ORDER BY key || '' LIMIT $2)",
     ),
     (
         "the database gives a text another digest than the host",
@@ -144,8 +175,8 @@ MUTANTS = [
     (
         "one part of the old records is forgotten, and no more",
         RECORDS,
-        "    for _ in 0..TIMES {\n",
-        "    for _ in 0..1 {\n",
+        "    for _ in 0..TIMES {\n        if part()?",
+        "    for _ in 0..1 {\n        if part()?",
     ),
     (
         "how many records there are is told each time",
@@ -185,7 +216,13 @@ TESTS = [
             "tests::records_kept::a_record_says_neither_what_was_sent_nor_who_sent_it_on_postgresql",
             "tests::records_kept::a_record_that_holds_the_text_answers_and_is_rid_of_it_on_postgresql",
             "tests::records_kept::a_record_is_forgotten_after_its_day_though_no_press_comes_on_postgresql",
+            "tests::records_kept::the_records_are_looked_through_each_hour_in_parts_on_postgresql",
         ],
+        {},
+    ),
+    (
+        ["cargo", "test", "--quiet", "--locked", "-p", "pw-table-postgres", "--lib", "--",
+         "a_pass_over_many_records_reads_few"],
         {},
     ),
 ]

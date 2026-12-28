@@ -11,8 +11,7 @@ use crate::{Server, identity, production};
 /// is a new request.
 pub(crate) const KEPT_MS: u64 = 24 * 60 * 60 * 1000;
 
-/// The most records one statement of a pass forgets, or takes the text out of,
-/// and the most such statements of a pass.
+/// The most records one statement of a pass forgets, or looks through, and the most such statements of a pass.
 const AT_ONCE: usize = 1_000;
 const TIMES: usize = 10;
 
@@ -32,7 +31,7 @@ const DIGESTED: &str = "sha256:";
 /// **What a press was sent with, as its record keeps it**: a digest, bound to
 /// the record's key, so that one text sent twice is not seen to be one. It is
 /// compared and never read. `pw_table_postgres` writes the same in SQL
-/// (`PgTables::digest_interactions`).
+/// (`PgTables::look_through_interactions`).
 pub(crate) fn sent_digest(key: &str, sent: &str) -> String {
     let bound = format!("{key}\u{1f}{sent}");
     DIGESTED.to_string() + &identity::session_field(identity::SENT_DOMAIN, &bound)
@@ -47,6 +46,17 @@ pub(crate) fn as_digest(key: &str, kept: String) -> String {
     sent_digest(key, &kept)
 }
 
+/// How long after a lap over the records began the next one does. It reads each
+/// of them, and a host of the release before may have written some since.
+const LAP_EVERY_MS: i64 = 60 * 60 * 1000;
+
+/// How far a lap over the records has come.
+#[derive(Clone, Default)]
+struct Lap {
+    after: String,
+    rows: u64,
+}
+
 /// How many records there were when they were last counted, and when they are
 /// next seen to and next told, on the host's clock.
 #[derive(Default)]
@@ -54,6 +64,8 @@ pub(crate) struct Counted {
     pub(crate) rows: u64,
     due: i64,
     told: Option<i64>,
+    lap: Option<Lap>,
+    lap_due: i64,
 }
 
 impl Counted {
@@ -72,9 +84,9 @@ impl Counted {
 }
 
 impl Server {
-    /// **The records seen to**: those past their day forgotten, the text taken
-    /// out of those that hold it, and all of them counted. A bounded part at a
-    /// time, and once a minute where that was all there was.
+    /// **The records seen to**: those past their day forgotten, each minute; and
+    /// each hour all of them counted, and the text taken out of those that hold
+    /// it. A bounded part at a time, from where the last one ended.
     pub(crate) fn see_to_records(&self) {
         let now = self.now();
         if now < self.records.lock().expect("records").due {
@@ -88,7 +100,7 @@ impl Server {
                 if more {
                     counted.due = now;
                 }
-                if let Some(told) = counted.found(rows, now) {
+                if let Some(told) = rows.and_then(|rows| counted.found(rows, now)) {
                     production::say(&told);
                 }
             }
@@ -96,8 +108,9 @@ impl Server {
         }
     }
 
-    /// How many records are left, and whether there is more to do at once.
-    fn records_seen_to(&self, now: i64) -> Result<(u64, bool), String> {
+    /// How many records there are, where they were counted, and whether there is
+    /// more to do at once.
+    fn records_seen_to(&self, now: i64) -> Result<(Option<u64>, bool), String> {
         let before = u64::try_from(now).unwrap_or_default();
         let before = before.saturating_sub(KEPT_MS);
         let theirs = self.data.keeps_interactions();
@@ -106,11 +119,32 @@ impl Server {
             false => Ok(self.materializer.forget_interactions(before, AT_ONCE)),
         })?;
         if !theirs {
-            return Ok((self.materializer.interactions(), more));
+            return Ok((Some(self.materializer.interactions()), more));
         }
-        let (rows, texts) = self.data.count_interactions()?;
-        let texts = texts > 0 && in_parts(|| self.data.digest_interactions(AT_ONCE))?;
-        Ok((rows, more || texts))
+        let Some(mut lap) = self.lap_under_way(now) else {
+            return Ok((None, more));
+        };
+        for _ in 0..TIMES {
+            let (some, last) = self.data.look_through_interactions(&lap.after, AT_ONCE)?;
+            lap.rows += some;
+            if some < AT_ONCE as u64 {
+                self.records.lock().expect("records").lap = None;
+                return Ok((Some(lap.rows), more));
+            }
+            lap.after = last;
+            self.records.lock().expect("records").lap = Some(lap.clone());
+        }
+        Ok((None, true))
+    }
+
+    /// The lap that has not ended, or the next one where it is time.
+    fn lap_under_way(&self, now: i64) -> Option<Lap> {
+        let mut records = self.records.lock().expect("records");
+        if records.lap.is_none() && now >= records.lap_due {
+            records.lap_due = now.saturating_add(LAP_EVERY_MS);
+            records.lap = Some(Lap::default());
+        }
+        records.lap.clone()
     }
 }
 

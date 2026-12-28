@@ -128,6 +128,39 @@ fn a_record_is_forgotten_after_its_day_though_no_press_comes_on_postgresql() {
     assert_eq!(told(&s), 0);
 }
 
+/// **All of them are looked through each hour, in parts that go on from where
+/// the last ended**: more than one pass takes, each with its text.
+#[test]
+fn the_records_are_looked_through_each_hour_in_parts_on_postgresql() {
+    let Some(url) = database() else { return };
+    let (_dir, out) = guestbook();
+    let schema = Schema::new(&url, "laps");
+    let s = serve(&out, &schema);
+    let write = |what: &str, some: usize| {
+        let row = format!("'{what}' || n, '[' || n || ']', '{{}}', {}", s.now());
+        let rows =
+            format!("INSERT INTO pw_interactions SELECT {row} FROM generate_series(1, {some}) n");
+        assert_eq!(schema.sql(&rows), Ok(()));
+    };
+    let texts = || schema.texts("SELECT count(*)::text FROM pw_interactions WHERE sent LIKE '[%'");
+    write("first-", 12_500);
+    s.let_go_of_readers();
+    assert_eq!(texts(), ["2500"], "as many as one pass takes");
+    s.let_go_of_readers();
+    assert_eq!(texts(), ["0"], "and the rest by the next");
+    assert_eq!(told(&s), 12_500);
+    // The next minutes' passes leave them be; the next hour's does not.
+    write("later-", 5);
+    s.query_clock.0.advance(2 * 60 * 1000);
+    s.let_go_of_readers();
+    assert_eq!(texts(), ["5"]);
+    s.query_clock.0.advance(60 * 60 * 1000);
+    s.let_go_of_readers();
+    s.let_go_of_readers();
+    assert_eq!(texts(), ["0"]);
+    assert_eq!(told(&s), 12_505);
+}
+
 /// The same of a host in memory.
 #[test]
 fn a_record_in_memory_is_forgotten_after_its_day_though_no_press_comes() {

@@ -155,8 +155,7 @@ pub(crate) struct Statements {
     sweep_sign_ins: String,
     trim_outbox: String,
     forget_interactions: String,
-    count_interactions: String,
-    digest_interactions: String,
+    look_through_interactions: String,
 }
 
 const RUN: &str = "id, command, args, user_id, due_ms, attempts, failed";
@@ -295,19 +294,25 @@ impl Statements {
                  marked AS (UPDATE {watermark} SET through = greatest(through, \
                      coalesce((SELECT max(id) FROM gone), 0))) SELECT 1 FROM gone"
             ),
+            // Each by the rows' places, never by a join on their keys, for which
+            // the database may read the whole table.
             forget_interactions: format!(
-                "DELETE FROM {records} WHERE key IN (SELECT key FROM {records} \
-                 WHERE at_ms < $1 ORDER BY at_ms LIMIT $2 FOR UPDATE SKIP LOCKED) RETURNING 1"
+                "DELETE FROM {records} WHERE ctid = ANY(ARRAY(SELECT ctid FROM {records} \
+                 WHERE at_ms < $1 ORDER BY at_ms LIMIT $2 FOR UPDATE SKIP LOCKED)) RETURNING 1"
             ),
-            count_interactions: format!(
-                "SELECT count(*), count(*) FILTER (WHERE sent NOT LIKE 'sha256:%') FROM {records}"
-            ),
-            // As the host makes it of the same text (its `records::sent_digest`).
-            digest_interactions: format!(
-                "UPDATE {records} SET sent = 'sha256:' || encode(sha256(convert_to(\
+            // The digest is as the host makes it of the same text (its
+            // `records::sent_digest`).
+            look_through_interactions: format!(
+                "WITH part AS MATERIALIZED (SELECT ctid AS place, key, \
+                     sent NOT LIKE 'sha256:%' AS is_text \
+                     FROM {records} WHERE key > $1 ORDER BY key LIMIT $2), \
+                 held AS MATERIALIZED (SELECT ctid AS place FROM {records} \
+                     WHERE ctid = ANY(ARRAY(SELECT place FROM part WHERE is_text)) \
+                     AND sent NOT LIKE 'sha256:%' FOR UPDATE SKIP LOCKED), \
+                 digested AS (UPDATE {records} SET sent = 'sha256:' || encode(sha256(convert_to(\
                      'pw-sent-v1:' || key || chr(31) || sent, 'UTF8')), 'hex') \
-                 WHERE key IN (SELECT key FROM {records} WHERE sent NOT LIKE 'sha256:%' \
-                 LIMIT $1 FOR UPDATE SKIP LOCKED) RETURNING 1"
+                     WHERE ctid = ANY(ARRAY(SELECT place FROM held))) \
+                 SELECT count(*), coalesce(max(key), '') FROM part"
             ),
         }
     }
@@ -1226,23 +1231,109 @@ impl PgTables {
             .map(|rows| rows.len() as u64)
     }
 
-    /// How many interactions are recorded, and how many of those records hold
-    /// what was sent as text.
-    pub fn count_interactions(&self) -> Result<(u64, u64), Error> {
-        let rows = (self.inner).run_read(&self.inner.places.count_interactions, &[])?;
-        let counted = |column| {
-            let some = rows.first().map_or(0, |row| row.get::<_, i64>(column));
-            u64::try_from(some).unwrap_or_default()
+    /// **At most `limit` of the interactions' records looked through**, those
+    /// after the key `after` in the order of their keys: how many, and the last
+    /// one's key. Of those that hold what was sent as text, each that no
+    /// transaction holds is given its digest instead.
+    pub fn look_through_interactions(
+        &self,
+        after: &str,
+        limit: usize,
+    ) -> Result<(u64, String), Error> {
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let rows = self.inner.run_read(
+            &self.inner.places.look_through_interactions,
+            &[Box::new(after.to_string()), Box::new(limit)],
+        )?;
+        let Some(row) = rows.first() else {
+            return Ok((0, String::new()));
         };
-        Ok((counted(0), counted(1)))
+        let some = u64::try_from(row.get::<_, i64>(0)).unwrap_or_default();
+        Ok((some, row.get(1)))
+    }
+}
+
+#[cfg(test)]
+mod record_plans {
+    use super::*;
+
+    const ROWS: usize = 100_000;
+
+    /// What `statement` read of a table of [`ROWS`] records: its plan, and how
+    /// many pages it touched.
+    fn planned(client: &mut postgres::Client, statement: &str, given: &str) -> (String, u64) {
+        client.batch_execute("DEALLOCATE ALL").unwrap();
+        client
+            .batch_execute(&format!("PREPARE looked AS {statement}"))
+            .unwrap();
+        let asked = format!("EXPLAIN (ANALYZE, BUFFERS) EXECUTE looked({given})");
+        let lines: Vec<String> = (client.simple_query(&asked).unwrap().iter())
+            .filter_map(|line| match line {
+                postgres::SimpleQueryMessage::Row(row) => row.get(0).map(String::from),
+                _ => None,
+            })
+            .collect();
+        // The first line of buffers is the whole statement's.
+        let whole = (lines.iter())
+            .find(|line| line.trim_start().starts_with("Buffers: shared"))
+            .cloned()
+            .unwrap_or_default();
+        let pages = whole
+            .split([' ', ','])
+            .filter_map(|word| {
+                (word.strip_prefix("hit=").or(word.strip_prefix("read=")))?
+                    .parse::<u64>()
+                    .ok()
+            })
+            .sum();
+        (lines.join("\n"), pages)
     }
 
-    /// **Records that hold what was sent as text, given its digest instead**,
-    /// `limit` at most: how many.
-    pub fn digest_interactions(&self, limit: usize) -> Result<u64, Error> {
-        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-        self.inner
-            .run_read(&self.inner.places.digest_interactions, &[Box::new(limit)])
-            .map(|rows| rows.len() as u64)
+    /// **A pass that has nothing to do reads a few pages of the records, and a
+    /// part of a lap its own rows alone**, however many there are; as the
+    /// database plans them for the values given, and for any.
+    #[test]
+    fn a_pass_over_many_records_reads_few() {
+        let Some(url) = [
+            "PW_TABLES_DATABASE_URL",
+            "PW_STORE_DATABASE_URL",
+            "PW_FEED_DATABASE_URL",
+        ]
+        .iter()
+        .find_map(|name| std::env::var(name).ok().filter(|v| !v.is_empty())) else {
+            return;
+        };
+        let schema = format!("pw_plans_{}", std::process::id());
+        let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+        // Its own, and gone with the connection's transaction, whatever fails.
+        client.batch_execute("BEGIN").unwrap();
+        client
+            .batch_execute(&format!(
+                "CREATE SCHEMA {0}; CREATE TABLE {0}.pw_interactions \
+                 (key text PRIMARY KEY, sent text NOT NULL, answer text NOT NULL, at_ms bigint NOT NULL); \
+                 CREATE INDEX pw_interactions_at ON {0}.pw_interactions (at_ms); \
+                 INSERT INTO {0}.pw_interactions SELECT md5(n::text), 'sha256:' || repeat('a', 64), \
+                 repeat('b', 200), n FROM generate_series(1, {ROWS}) n; \
+                 ANALYZE {0}.pw_interactions",
+                ident(&schema)
+            ))
+            .unwrap();
+        let statements = Statements::of(&schema);
+        for mode in ["force_custom_plan", "force_generic_plan"] {
+            client
+                .batch_execute(&format!("SET LOCAL plan_cache_mode = {mode}"))
+                .unwrap();
+            // None is from before 1.
+            let (plan, pages) = planned(&mut client, &statements.forget_interactions, "1, 1000");
+            println!("forgetting none of {ROWS}, {mode}: {pages} pages\n{plan}\n");
+            assert!(pages > 0 && pages < 20, "{pages} pages: {plan}");
+            assert!(!plan.contains("Seq Scan on pw_interactions"), "{plan}");
+            let looked = &statements.look_through_interactions;
+            let (plan, pages) = planned(&mut client, looked, "'8', 1000");
+            println!("looking through 1,000 of {ROWS}, {mode}: {pages} pages\n{plan}\n");
+            assert!(pages > 0 && pages < 1_100, "{pages} pages: {plan}");
+            assert!(!plan.contains("Seq Scan on pw_interactions"), "{plan}");
+        }
+        client.batch_execute("ROLLBACK").unwrap();
     }
 }
