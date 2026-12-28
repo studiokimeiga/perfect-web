@@ -105,8 +105,20 @@ MUTANTS = [
     (
         "a word before a `{` is a clause",
         GRAMMAR,
-        "            Written::AfterALine { flags } => (flags, BLOCK_HEADS.contains(&head)),\n",
+        "            Written::AfterALine { flags } => (flags, false),\n",
         "            Written::AfterALine { flags } => (flags, true),\n",
+    ),
+    (
+        "a block on the next line is not its clause's",
+        GRAMMAR,
+        "            Kind::LBrace if is_block => true,\n",
+        "",
+    ),
+    (
+        "`release(h) { .. }` after a line is a call",
+        GRAMMAR,
+        "            Kind::LParen if is_block => !self.at_ordinary_call(),\n",
+        "",
     ),
     (
         "a call of a clause's word is a clause",

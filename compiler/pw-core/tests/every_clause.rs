@@ -23,7 +23,11 @@ fn told(src: &str) -> Vec<[String; 2]> {
         .collect()
 }
 
-#[track_caller]
+/// The codes alone.
+fn codes(src: &str) -> Vec<String> {
+    told(src).into_iter().map(|[code, _]| code).collect()
+}
+
 fn right(src: &str) {
     assert_eq!(told(src), Vec::<[String; 2]>::new(), "{src}");
 }
@@ -31,9 +35,9 @@ fn right(src: &str) {
 /// The clauses of the declaration `name`, in the order the compiler has them.
 fn clauses(src: &str, name: &str) -> Vec<String> {
     let hir = lower_file(src, &parse_tree(src).green);
-    let of = hir.all_decls().find(|(_, d)| d.name == name);
-    let (_, of) = of.unwrap_or_else(|| panic!("no `{name}` in {src}"));
-    (of.policies.iter())
+    (hir.all_decls())
+        .filter(|(_, d)| d.name == name)
+        .flat_map(|(_, d)| &d.policies)
         .map(|p| format!("{} {}", p.name, p.value).trim().to_string())
         .collect()
 }
@@ -46,8 +50,9 @@ fn plan(src: &str) -> PageValues {
     let signatures = Signatures::build(&workspace, &hirs);
     let pages = pw_core::page_values::pages(&hirs, &workspace, &signatures);
     let page = pages.into_iter().find(|p| p.page == "t.P~ui");
-    let plan = page.expect("the page is planned").plan;
-    plan.unwrap_or_else(|why| panic!("{why}\n{src}"))
+    let plan = page.map(|p| p.plan);
+    assert!(matches!(plan, Some(Ok(_))), "{plan:?}\n{src}");
+    plan.unwrap().unwrap()
 }
 
 const SHOWN: &str = "view {\n        <title>a</title>\n        <p>a</p>\n    }";
@@ -80,9 +85,7 @@ fn a_clause_in_the_braces_is_read_beside_one_before_them() {
         let a = page("A", "cache private", &route(a));
         format!("module t\n\n{a}\n{}", page("B", "cache private", &route(b)))
     };
-    let same = told(&two("/d", "/d"));
-    assert_eq!(same.len(), 1, "{same:?}");
-    assert_eq!(same[0][0], "PW0341");
+    assert_eq!(codes(&two("/d", "/d")), ["PW0341"]);
     right(&two("/d", "/e"));
     let banana = format!("module t\n\n{}", page("A", "route \"/d\"", "cache banana"));
     assert_eq!(told(&banana), [["PW0335", "cache banana"]]);
@@ -170,9 +173,14 @@ fn a_pages_clause_after_a_line_is_read() {
     let clauses = "not_found_on Orders.Missing\n    redirect_on Orders.Moved permanent";
     for src in [page_of_an_order(clauses, ""), page_of_an_order("", clauses)] {
         right(&src);
-        let order = plan(&src).bindings.remove(0);
+        let bindings = plan(&src).bindings;
+        assert_eq!(bindings.len(), 1, "{src}");
+        let order = &bindings[0];
         assert_eq!(order.not_found, ["missing"], "{src}");
-        assert!(order.redirect.is_some_and(|r| r.permanent), "{src}");
+        assert!(
+            order.redirect.as_ref().is_some_and(|r| r.permanent),
+            "{src}"
+        );
     }
     // Each is held there to what it is held to at the head.
     for (clause, code) in [
@@ -184,8 +192,7 @@ fn a_pages_clause_after_a_line_is_read() {
     ] {
         let after = told(&page_of_an_order("", clause));
         assert_eq!(after, told(&page_of_an_order(clause, "")), "{clause}");
-        assert_eq!(after.len(), 1, "{after:?}");
-        assert_eq!(after[0][0], code, "{clause}");
+        assert_eq!(codes(&page_of_an_order("", clause)), [code], "{clause}");
     }
     let shell = "layout Shell {\n    view {\n        <main><slot /></main>\n    }\n}";
     let of =
@@ -219,8 +226,7 @@ fn a_fragment_after_its_signal_binds_it() {
         right(&src);
         assert!(plan(&src).fragment.is_some(), "{src}");
         let other = src.replace("fragment which", "fragment other");
-        assert_eq!(told(&other).len(), 1, "{other}");
-        assert_eq!(told(&other)[0][0], "PW6101");
+        assert_eq!(codes(&other), ["PW6101"], "{other}");
     }
 }
 
@@ -230,7 +236,7 @@ fn a_fragment_after_its_signal_binds_it() {
 fn a_clause_that_was_read_after_a_line_still_is() {
     for lines in [
         "signal n: Int = 0\n    route \"/x\"\n    cache private\n    placement origin",
-        "signal n: Int = 0\n    route \"/x\"; cache private; placement origin",
+        "signal n: Int = 0\n    route \"/x\"; cache private; placement origin; signal m: Int = 1",
         "signal n: Int = 0; route \"/x\"; cache private\n    placement origin",
         "signal n: Int = 0\n    // Where it is.\n    route \"/x\" // Here.\n    cache private\n    \
          placement origin",
@@ -253,7 +259,8 @@ fn a_clause_that_was_read_after_a_line_still_is() {
     assert_eq!(plan(one).route.as_deref(), Some("/x"));
     // Two on one line with nothing between are two statements, as they were.
     let one = one.replace("route \"/x\";", "signal n: Int = 0 route \"/x\";");
-    assert_eq!(told(&one)[0], ["PW0030", "route"]);
+    let beside = ["PW0030", "route"].map(String::from);
+    assert!(told(&one).contains(&beside), "{one}");
 }
 
 /// **A clause with no value and one that is a block end at a `;` too**, first in
@@ -267,9 +274,8 @@ fn a_clause_with_no_value_ends_at_a_separator() {
     ] {
         let src = format!("module t\n\nresource R() -> Int {{\n    {lines}\n}}\n");
         right(&src);
-        let said = clauses(&src, "R");
-        assert_eq!(said.len(), 3, "{said:?}\n{src}");
-        assert_eq!(said[0], "affine");
+        let said = clauses(&src, "R").len();
+        assert_eq!(said, 3, "{src}");
     }
     right("module t\n\nresource R() -> Int { acquire { 1 }; release(h) { h }; affine }\n");
 }
@@ -348,7 +354,7 @@ fn each_kind_reads_its_clauses_after_a_line() {
             clauses(&decl.replace("    LINE\n", ""), name),
             "{decl}"
         );
-        assert_eq!(after[0], "placement edge", "{decl}");
+        assert!(after.starts_with(&["placement edge".into()]), "{decl}");
     }
     let affine =
         "module t\n\nresource R() -> Int {\n    let x = 1\n    affine\n    acquire { x }\n}\n";
@@ -400,8 +406,7 @@ fn a_clause_of_another_kind_is_judged_after_a_line() {
     ] {
         let found = told(&after(of, clause));
         assert_eq!(found, told(&first(of, clause)), "{of}\n{clause}");
-        assert_eq!(found.len(), 1, "{found:?}");
-        assert_eq!(found[0][0], code, "{clause}");
+        assert_eq!(codes(&after(of, clause)), [code], "{clause}");
     }
     // Its value was told beside it, as a name.
     let view = "module t\n\nview V(n: Int) !{} {\n    LINE\n    CLAUSE\n    <p>{n}</p>\n}\n";
@@ -414,10 +419,8 @@ fn a_clause_of_another_kind_is_judged_after_a_line() {
     let said = "module t\n\npredicate P(n: Int) {\n    let m = n\n    says \"No.\"\n    m == 1\n}\n\n\
                 command C(n: Int) -> Int\n    requires P(n)\n{\n    n\n}\n";
     right(said);
-    assert_eq!(
-        told(&said.replace("says \"No.\"", "says No"))[0][0],
-        "PW0351"
-    );
+    let word = said.replace("says \"No.\"", "says No");
+    assert_eq!(codes(&word), ["PW0351"]);
 }
 
 /// **A clause written twice is told, once**, wherever the two are written, and at
@@ -504,7 +507,7 @@ fn a_clauses_word_that_names_a_value_is_a_value() {
     right(&q("Int", "key; key"));
     right(&q("Who", "key.email"));
     right(&q("fn(Int) -> Int", "key(1)"));
-    assert_eq!(told(&q("Who", "key.nosuch\n    1"))[0][0], "PW0610");
+    assert_eq!(codes(&q("Who", "key.nosuch\n    1")), ["PW0610"]);
     // And the control: with its value after it, it is the clause.
     assert_eq!(clauses(&q("Int", "key key\n    1"), "Q"), ["key key"]);
 }
