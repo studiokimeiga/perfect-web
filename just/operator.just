@@ -3,7 +3,8 @@
 # PW_TABLES_DATABASE_URL is set), two processes, and the mutation controls.
 e14-operator:
     @mkdir -p docs/evidence/E14
-    @{ echo "ADR-0454 - an operator's command is asked for on the host's own machine"; echo; \
+    @export PW_TABLES_DATABASE_URL="${PW_TABLES_DATABASE_URL:-${PW_STORE_DATABASE_URL:-${PW_FEED_DATABASE_URL:-}}}"; \
+     { echo "ADR-0454 - an operator's command is asked for on the host's own machine"; echo; \
        echo "produced by: just e14-operator"; \
        echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' ':(exclude)spikes/own-renderer/store-ir.json' || echo ' + uncommitted changes')"; \
        echo "rust: $(rustc --version)"; \
