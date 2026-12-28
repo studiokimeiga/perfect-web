@@ -848,7 +848,7 @@ fn compare_on(
     let dir = temp.path().to_path_buf();
     let ops: BTreeMap<String, HostFn> = BTreeMap::new();
     let mut cases_js = Vec::new();
-    let mut expected: Vec<(String, String, serde_json::Value)> = Vec::new();
+    let mut expected = Vec::new();
     for (id, calls) in cases {
         let module = pw_core::backend::js_pure::module(us, id).unwrap_or_else(|e| panic!("{e}"));
         std::fs::write(dir.join(format!("{id}.mjs")), &module).expect("write");
@@ -863,19 +863,14 @@ fn compare_on(
                 Ok(v) => canonical(&v[0]),
                 Err(why) => serde_json::json!({ "trap": cause(&why) }),
             };
-            let want = match oracle(id, index) {
-                Some(answer) => {
-                    assert_eq!(component, answer, "Wasm {id}{args:?}");
-                    answer
-                }
-                None => component,
-            };
+            let source = oracle(id, index);
             // The runner uses the expected shape to tell Int from Float.
+            let want = source.as_ref().unwrap_or(&component);
             list.push(format!(
                 "{{ args: [{}], want: {want} }}",
                 args.iter().map(js).collect::<Vec<_>>().join(", ")
             ));
-            expected.push((id.clone(), format!("{args:?}"), want));
+            expected.push((id.clone(), format!("{args:?}"), component, source));
         }
         cases_js.push(format!(
             "  {}: [\n    {}\n  ]",
@@ -906,10 +901,18 @@ fn compare_on(
         .collect();
     assert_eq!(lines.len(), expected.len());
     let mut traps = 0;
-    for ((id, args, want), got) in expected.iter().zip(&lines) {
-        assert_eq!(got, want, "JavaScript {id}{args}");
-        traps += usize::from(want.get("trap").is_some());
+    let mut mismatches = 0;
+    for ((id, args, component, source), module) in expected.iter().zip(&lines) {
+        assert_eq!(module, component, "JavaScript vs Wasm {id}{args}");
+        if let Some(answer) = source
+            && component != answer
+        {
+            eprintln!("both backends vs source {id}{args}: {component} vs {answer}");
+            mismatches += 1;
+        }
+        traps += usize::from(component.get("trap").is_some());
     }
+    assert_eq!(mismatches, 0, "shared lowering disagrees with source");
     std::fs::remove_dir_all(&dir).ok();
     (cases.len(), expected.len(), traps)
 }

@@ -2,6 +2,13 @@
 
 <!-- Charter §3.4 requires exactly these sections. Keep them. -->
 
+**Short-circuit lowering, 2026-12-28** (E14 research, #145).
+[Reproduction and proof scope](../research/verification/short-circuit/README.md)
+for the model and the two production encoders. Run
+`bash research/verification/short-circuit/check.sh` for the theorem and fixture,
+then `python3 research/verification/short-circuit/eager.py` for committed HEAD
+and both faults. No milestone gate or production guarantee changes.
+
 **A page's own stylesheet, 2026-12-27** (`wip/styles-in-a-page`, ADR-0464).
 `<style>p { color: red }</style>` was refused at its brace, which opened a
 hole, so no page could hold a stylesheet. Its text is CSS now, as it is
