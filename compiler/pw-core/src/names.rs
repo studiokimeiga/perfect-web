@@ -739,7 +739,8 @@ impl Walk<'_> {
                 // `release(h) { .. }`: the parameters bind in the block.
                 Expr::Call { callee, args }
                     if matches!(self.body.expr(*callee), Expr::Name(h)
-                        if matches!(crate::policy::domain_of(h), Some(crate::policy::Domain::Body)))
+                        if matches!(crate::policy::domain_of(h), Some(crate::policy::Domain::Body))
+                            && self.heads_its_block(h))
                         && next
                             .is_some_and(|n| matches!(self.body.expr(n), Expr::Block { .. })) =>
                 {
@@ -841,6 +842,14 @@ impl Walk<'_> {
     fn is_no_name(&self, head: &str) -> bool {
         self.names_nothing(head)
             && crate::policy::declared_by(head).is_none_or(|(kinds, _)| kinds.contains(&self.kind))
+    }
+
+    /// Is `head`, before `(h) { .. }`, a clause and no call? Where the block that is
+    /// walked reads it, or nothing has the name (ADR-0480): `release(b); { b }` is a
+    /// call of the author's own `release`.
+    fn heads_its_block(&self, head: &str) -> bool {
+        let of = self.block.as_deref().unwrap_or_default();
+        crate::policy::read_in(of).contains(&head) || self.names_nothing(head)
     }
 
     fn names_nothing(&self, head: &str) -> bool {
@@ -1003,7 +1012,10 @@ impl Walk<'_> {
             return false;
         }
         let block_follows = matches!(self.body.expr(next), Expr::Block { .. });
-        if pw_syntax::UI_NOUNS.contains(&head) {
+        // `layout { .. }` is a section, and `layout Shell` a page's clause (ADR-0480).
+        if pw_syntax::UI_NOUNS.contains(&head)
+            && (block_follows || crate::policy::domain_of(head).is_none())
+        {
             return block_follows;
         }
         // **The grammar has read every clause of the declaration's own block**

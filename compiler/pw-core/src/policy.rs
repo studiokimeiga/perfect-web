@@ -509,7 +509,7 @@ pub fn domain_on(head: &str, kind: crate::hir::DeclKind) -> Option<Domain> {
 
 /// **Whose what a page shows may be**, as its `privacy` says (ADR-0480): each is a
 /// label's kind. A replicated value's says which one's, `User(consumer)`.
-pub const PAGE_PRIVACY: &[&str] = &["Public", "Session", "User", "Organization", "Device"];
+pub const PAGE_PRIVACY: &[&str] = &["Public", "Session", "User", "Organization"];
 
 /// **The execution context a block policy's contents run in.**
 ///
@@ -770,6 +770,19 @@ pub fn declared_by(head: &str) -> Option<(&'static [crate::hir::DeclKind], &'sta
         "respects" => (&[], "an `animate` statement"),
         _ => return None,
     })
+}
+
+/// **Which declarations read `head`**, for one in a block that does not (ADR-0480).
+/// [`declared_by`] lists the heads that another rule places for every kind, so that a
+/// declaration's own is told once. In a `view { .. }` or an `if` no other rule asks.
+pub fn taken_by(head: &str) -> Option<(&'static [crate::hir::DeclKind], &'static str)> {
+    use crate::hir::DeclKind as K;
+    match head {
+        "requires" => Some((&[K::Query, K::Command], "a command or a query")),
+        "not_found_on" | "redirect_on" => Some((&[K::Page], "a page")),
+        "rollback" => Some((&[], "")),
+        _ => declared_by(head),
+    }
 }
 
 /// **May `head` be written more than once in one declaration?** An

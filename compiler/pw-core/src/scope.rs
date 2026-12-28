@@ -67,6 +67,14 @@ impl ScopeKind {
             ScopeKind::Block => "block",
         }
     }
+
+    /// The word a `scope` clause has for it: an author's page is a route here.
+    fn word(self) -> &'static str {
+        match self {
+            ScopeKind::Route => "page",
+            other => other.noun(),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -312,11 +320,12 @@ impl ScopeGraph {
 
     /// A subscription whose *declared* scope outlives the component it is
     /// created in. Charter §7.5's rejected case "subscription outlives component
-    /// scope" (corpus R-028).
+    /// scope" (corpus R-028). `inside` is what creates it, as its author calls it.
     pub fn check_declared_scope(
         &self,
         handle: HandleId,
         declared: ScopeId,
+        inside: &str,
         span: std::ops::Range<usize>,
     ) -> Option<ScopeViolation> {
         let h = &self.handles[handle];
@@ -329,14 +338,14 @@ impl ScopeGraph {
                 "{} `{}` declares {} scope inside a {}",
                 h.kind.noun(),
                 h.name,
-                self.scopes[declared].kind.noun(),
-                self.scopes[h.owner].kind.noun()
+                self.scopes[declared].kind.word(),
+                inside,
             ),
             span,
             origin_span: h.span.clone(),
             help: format!(
-                "write `scope {0}`: the {1} then ends with the {0} that creates it",
-                self.scopes[h.owner].kind.noun(),
+                "write `scope {}`: the {} then ends with the {inside} that creates it",
+                self.scopes[h.owner].kind.word(),
                 h.kind.noun()
             ),
         })
@@ -461,7 +470,7 @@ mod tests {
         let (mut g, app, _route, component, _block) = nested();
         let s = g.spawn("OrderTracking", HandleKind::Subscription, component, 5..15);
         let v = g
-            .check_declared_scope(s, app, 30..40)
+            .check_declared_scope(s, app, "component", 30..40)
             .expect("should be rejected");
         assert_eq!(v.code, "PW2004");
         assert!(v.message.contains("application scope"), "{}", v.message);
@@ -471,7 +480,10 @@ mod tests {
     fn subscription_declaring_component_scope_inside_a_component_is_fine() {
         let (mut g, _app, _route, component, _block) = nested();
         let s = g.spawn("OrderTracking", HandleKind::Subscription, component, 5..15);
-        assert!(g.check_declared_scope(s, component, 30..40).is_none());
+        assert!(
+            g.check_declared_scope(s, component, "component", 30..40)
+                .is_none()
+        );
     }
 
     // --- the checker must be able to go red AND green ------------------------

@@ -2124,7 +2124,7 @@ fn read_by_nothing(hir: &Hir, c: &crate::names::Clause) -> Option<Diagnostic> {
     if read.contains(&&c.head[..]) {
         return None;
     }
-    let (kinds, whom) = crate::policy::declared_by(&c.head)?;
+    let (kinds, whom) = crate::policy::taken_by(&c.head)?;
     let (at, inside) = match &block[..] {
         "" => (
             format!("a block inside `{}`", decl.name),
@@ -2139,12 +2139,14 @@ fn read_by_nothing(hir: &Hir, c: &crate::names::Clause) -> Option<Diagnostic> {
             format!(", which reads {}", read.join(", "))
         }
     };
-    let repair = match kinds.contains(&decl.kind) {
-        true => format!(
+    let repair = match kinds {
+        // What is undone is what it held (PW0327).
+        _ if whom.is_empty() => "remove it: the platform restores what it held".to_string(),
+        _ if kinds.contains(&decl.kind) => format!(
             "write it on a line of `{}`'s own, outside the {inside}",
             decl.name
         ),
-        false => format!("move `{}` to {whom}, or remove it", c.head),
+        _ => format!("move `{}` to {whom}, or remove it", c.head),
     };
     Some(out_of_place(
         hir,
@@ -8464,6 +8466,16 @@ fn scopes(decl: &Decl, body: &Body, out: &mut Vec<Diagnostic>) {
         ScopeKind::Component | ScopeKind::Block => component,
     };
 
+    // What creates a handle, as its author calls it, where that is a part of a page.
+    let owner = match decl.kind {
+        DeclKind::View => Some("view"),
+        DeclKind::Component => Some("component"),
+        DeclKind::Page => Some("page"),
+        DeclKind::Layout => Some("layout"),
+        _ => None,
+    };
+    let inside = owner.unwrap_or("component");
+
     let mut declared: Vec<(usize, usize, crate::hir::Span, HandleKind, String)> = Vec::new();
 
     for id in body.walk() {
@@ -8506,6 +8518,10 @@ fn scopes(decl: &Decl, body: &Body, out: &mut Vec<Diagnostic>) {
                 let Some((scope_name, at)) = block_scope(body, *block) else {
                     continue;
                 };
+                // A test's page is its own to end, and a function creates nothing.
+                if owner.is_none() && (keyword == "resource" || scope_name == "page") {
+                    continue;
+                }
                 let Some(kind) = named_scope(&scope_name) else {
                     continue;
                 };
@@ -8535,7 +8551,7 @@ fn scopes(decl: &Decl, body: &Body, out: &mut Vec<Diagnostic>) {
     let mut found = g.check();
     let mut clauses: Vec<Option<(HandleKind, String)>> = vec![None; found.len()];
     for (h, scope, span, holds, clause) in declared {
-        if let Some(v) = g.check_declared_scope(h, scope, span) {
+        if let Some(v) = g.check_declared_scope(h, scope, inside, span) {
             found.push(v);
             // The clause as written, so the diagnostic can quote `scope
             // application` rather than paraphrasing it.
@@ -8546,7 +8562,7 @@ fn scopes(decl: &Decl, body: &Body, out: &mut Vec<Diagnostic>) {
         found
             .into_iter()
             .zip(clauses)
-            .map(|(v, c)| to_diagnostic(v, c)),
+            .map(|(v, c)| to_diagnostic(v, c, inside)),
     );
 }
 
@@ -8577,7 +8593,12 @@ fn path_of(body: &Body, id: ExprId) -> String {
     }
 }
 
-fn to_diagnostic(v: ScopeViolation, clause: Option<(HandleKind, String)>) -> Diagnostic {
+/// `inside` is what creates the handle, as its author calls it: a component, a page.
+fn to_diagnostic(
+    v: ScopeViolation,
+    clause: Option<(HandleKind, String)>,
+    inside: &str,
+) -> Diagnostic {
     Diagnostic {
         code: match v.code {
             "PW2001" => "PW2001",
@@ -8626,12 +8647,12 @@ fn to_diagnostic(v: ScopeViolation, clause: Option<(HandleKind, String)>) -> Dia
                 match holds {
                     HandleKind::Resource => format!(
                         "A resource is held until its declared scope ends. {scope} outlives \
-                         the component that created it, so nothing would release it when that \
-                         component goes."
+                         the {inside} that created it, so nothing would release it when that \
+                         {inside} goes."
                     ),
                     _ => format!(
                         "A subscription keeps pushing updates for as long as its declared \
-                         scope lives. {scope} outlives the component that created it, so the \
+                         scope lives. {scope} outlives the {inside} that created it, so the \
                          subscription would push into something that no longer exists."
                     ),
                 }
@@ -8851,17 +8872,31 @@ fn privacy_and_placement(
             let brought = sources(&|r| reads.cached_from(def, r))
                 .into_iter()
                 .find(brings);
-            let from = brought
-                .as_ref()
-                .map_or("what it reads".to_string(), |s| s.name.clone());
             // One label is one word, and a page may hold what two are.
             let repair = match kinds[..] {
                 [one] => format!("write `privacy {one}`"),
                 _ => "leave `privacy` out, since no one word says all it holds".to_string(),
             };
-            let repair = match brought.map(|s| s.by) {
-                Some(By::Layout) => format!("{repair}, or show it in another layout"),
-                _ => format!("{repair}, or do not show {from} here"),
+            // What no read brings is its own keyword's, `session page`.
+            let keyword = decl.visibility.as_deref().unwrap_or_default();
+            let (from, repair) = match &brought {
+                Some(s) if matches!(s.by, By::Layout) => (
+                    s.name.clone(),
+                    format!("{repair}, or show it in another layout"),
+                ),
+                Some(s) => (
+                    s.name.clone(),
+                    format!("{repair}, or do without {}", s.name),
+                ),
+                None => {
+                    let page = match said {
+                        "Session" => "session page",
+                        "User" => "user page",
+                        _ => "page",
+                    };
+                    let is_a = format!("{repair}, or declare it as `{page} {}`", decl.name);
+                    (format!("its keyword `{keyword}`"), is_a)
+                }
             };
             out.push(says_too_little(hir, id, says, more, &from, repair));
         }
