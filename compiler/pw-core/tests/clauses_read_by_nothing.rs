@@ -341,21 +341,30 @@ fn a_block_in_a_statements_reads_none() {
 /// secret, so it is told of that alone (PW5003).
 #[test]
 fn a_page_is_held_to_what_it_is_given() {
+    let path = |file: &str| format!("{}/../../packages/{file}", env!("CARGO_MANIFEST_DIR"));
     let given = |says: &str| {
         let src = format!(
-            "module t\n\nimport capability.{{ UserId }}\n\nopaque type Name = String\n\n\
-             page P(id: User<UserId>) {{\n    route \"/p/{{id}}\"\n    {says}\n    \
-             view {{ {SHOWN} }}\n}}\n"
+            "module t\n\nimport capability.{{ User, UserId }}\n\n\
+             page P(who: User<UserId>) {{\n    {says}\n    view {{ {SHOWN} }}\n}}\n"
         );
-        let mut found = told(&src);
-        found.retain(|t| t[0] == "PW5057");
+        let library = [
+            "pw-platform-web/capability.pw",
+            "pw-platform-web/context.pw",
+        ];
+        let mut program: Vec<_> = (library.iter().map(|f| path(f)))
+            .map(|f| (f.clone(), std::fs::read_to_string(&f).expect(&f)))
+            .collect();
+        program.push(("t.pw".to_string(), src));
+        let found = check_sources(&program).into_iter();
+        let found = found
+            .filter(|(name, _)| name == "t.pw")
+            .flat_map(|(_, ds)| ds);
         found
+            .filter(|d| d.code == "PW5057")
+            .map(|d| d.message)
+            .collect::<Vec<_>>()
     };
-    assert_eq!(given("privacy User"), Vec::<[String; 4]>::new());
-    let found = given("privacy Public");
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert!(
-        found[0][2].ends_with("from its parameter `id`"),
-        "{found:?}"
-    );
+    assert_eq!(given("privacy User"), Vec::<String>::new());
+    let says = "`P` says `privacy Public`, and holds User<UserId> from its parameter `who`";
+    assert_eq!(given("privacy Public"), [says]);
 }

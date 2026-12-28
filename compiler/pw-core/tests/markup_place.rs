@@ -684,11 +684,11 @@ fn a_clause_after_a_line_is_read_or_is_told() {
                   index names\n        <p>b</p>\n        route \"/x\"\n    }\n}";
     let of_none = ["cache private", "index names", "route \"/x\""];
     assert_eq!(wrong(within), of_none.map(|line| ["PW5105", line]));
-    // One that a page does take is no text there either. It is told nothing, which is a
-    // limit ADR-0473 states.
+    // One that a page does take is told so too: its `view` reads none (ADR-0480).
     let taken = "page Home() {\n    view {\n        <title>Home</title>\n        route \"/x\"\n\
                  \x20       <p>a</p>\n        route \"/y\"\n    }\n}";
-    assert_eq!(wrong(taken), Vec::<[String; 2]>::new());
+    let routes = ["route \"/x\"", "route \"/y\""];
+    assert_eq!(wrong(taken), routes.map(|line| ["PW5105", line]));
     // A resource's or an effect's is told, whose lines are not shown.
     let held = |lines: &str| {
         format!(

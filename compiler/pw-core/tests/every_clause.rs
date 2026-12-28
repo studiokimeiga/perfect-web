@@ -940,13 +940,17 @@ fn a_label_names_nothing_and_a_call_does() {
         let src = format!("module t\n\nview V() {{\n    {word}\n    <p>a</p>\n}}\n");
         assert_eq!(told(&src), [["PW5056", word]]);
     }
-    // No code takes a clause that is a block, on whichever line its block is.
+    // No code takes a clause that is a block, on whichever line its block is, and it is
+    // told whose it is (ADR-0480).
     for lines in [
         "release(1)\n    { 1 }",
         "if true { release(1) { 1 } } else { 2 }",
     ] {
         let src = format!("module t\n\nfn f() -> Int !{{}} {{\n    {lines}\n}}\n");
-        assert_eq!(told(&src), [["PW0021", "release(1)"]], "{src}");
+        let found = told(&src);
+        assert_eq!(found.len(), 1, "{src}");
+        assert_eq!(found[0][0], "PW5105", "{src}");
+        assert!(found[0][1].starts_with("release(1)"), "{found:?}");
     }
 }
 
