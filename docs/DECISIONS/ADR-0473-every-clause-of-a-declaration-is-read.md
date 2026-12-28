@@ -146,7 +146,7 @@ key }` was refused, and `load.nothing`, first in a body, was a clause that nothi
 - **A clause in the `view { .. }` of a page, a component or a layout is read by nothing**,
   as before this. That block is not the declaration's own. One that the declaration does
   not take is told there (PW5105). One that it does take, `route "/x"` in a page's or
-  `placement edge` in a component's, is told nothing: that silence is left.
+  `placement edge` in a component's, is told nothing. *ADR-0480 ends this: each is told.*
 - **A clause after a line of a query or a command is told as names**: `freshness
   30.seconds` is told that `freshness` is nothing, and to put a `;` between.
 - **`placement edge` in a function's body is told once now, as two names.** One of the
@@ -157,7 +157,7 @@ key }` was refused, and `load.nothing`, first in a body, was a clause that nothi
   on a page, which no rule reads, and `depends_on 3` or `invalidates_on "x"`. All were
   silent at the head before this. After a line `Nonsense` was told as a name, and is not
   now, since `privacy Public` there was refused with the same words. The rule for a
-  value of each is its own to write.
+  value of each is its own to write. *ADR-0480 writes the one for a page's `privacy`.*
 - **A statement beside a clause that is a block, first in the braces, is not told to be
   separated**: `acquire { 1 } let y = 2` checks clean there, as before, and is two
   statements on a line after a line.

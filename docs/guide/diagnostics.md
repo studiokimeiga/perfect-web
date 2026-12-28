@@ -183,7 +183,7 @@ number or its symbol.
 | PW2005 | `affine_not_consumed_once` | an affine value must be consumed exactly once, in the scope that acquired it | — |
 | PW2002 | `task_detached` | an ordinary task cannot be detached from its scope | — |
 | PW2003 | `handle_used_late` | a handle cannot be used after its owning scope has exited | — |
-| PW2004 | `scope_outlives_owner` | a subscription cannot declare a scope that outlives its owner | — |
+| PW2004 | `scope_outlives_owner` | a subscription or a resource cannot declare a scope that outlives its owner | — |
 
 ## Privacy
 
@@ -205,7 +205,7 @@ number or its symbol.
 | PW5040 | `handle_to_browser` | a session's handle never reaches the browser: no query's, subscription's or command's answer, and nothing markup prints, holds one | [0264](../DECISIONS/ADR-0264-a-sessions-handle-never-reaches-the-browser.md) |
 | PW5046 | `layout_audience` | a page declares at least its layout's audience: its document holds what its layout shows and its resume manifest what the layout's handlers capture | [0303](../DECISIONS/ADR-0303-a-page-is-shown-in-its-layout.md) |
 | PW5049 | `reader_predicate_shared` | a page that asks a predicate of its reader is its reader's: a page served to everyone asks none | — |
-| PW5057 | `holds_more_than_it_says` | a page shows nothing that is more private than its `privacy` says | 0480 |
+| PW5057 | `holds_more_than_it_says` | a page shows nothing that is more private than its `privacy` says | [0480](../DECISIONS/ADR-0480-a-clause-that-nothing-reads-is-told.md) |
 
 ## Placement
 

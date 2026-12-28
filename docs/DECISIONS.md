@@ -3754,3 +3754,15 @@ a read now, as a call is, and a page reads its layout (PW5001, PW5002, PW5004, t
 contract). A tag names a view beside a type of its name, a page is asked what its
 views ask (PW5049), and a button's command is no read. Amends ADR-0118, ADR-0282,
 ADR-0303, ADR-0307 and ADR-0409.
+
+**2026-12-28 — a clause that nothing reads is told.**
+
+[ADR-0480](DECISIONS/ADR-0480-a-clause-that-nothing-reads-is-told.md):
+`route "/x"` in a page's `view { .. }`, `cache private` in an `if` and `privacy
+Nonsense` on a page each checked clean and did nothing. A clause is told where its block
+reads none (PW5105), and `policy::read_in` says which statement's block reads which.
+- A page that says `privacy Public` and shows a session's cart is refused (PW5057), and
+  told what it holds and what brings it. Leaving `privacy` out is right for most pages.
+- `scope page` in a component outlives it, as `scope session` does (PW2004), and a
+  component's `resource` is held to that too. Amends ADR-0216; ends two limits of
+  ADR-0473.
