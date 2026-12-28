@@ -43,7 +43,9 @@ key }` was refused, and `load.nothing`, first in a body, was a clause that nothi
    separator follows it, and where it stands alone. So a value may be named `key`,
    `load`, `cache`, `scope`, `order` or `window`, and be used first in a block or last.
    `affine` has no value, so alone it is the clause: first in the braces, and on any line
-   of a `resource`, which is what is affine.
+   of a `resource`, which is what is affine. What follows the word says only whether it is
+   a clause. Whether the value is right is its rule's to say: `bounded lots` is no count
+   (PW0335), and `order "x"` on a page is a table's (PW5105), in each place.
 4. **After a line, only a clause that is there to be read is one.** A word that the
    compiler does not know is a name there, as before (PW0021), where at the head it is an
    unknown policy (PW0005). Two on one line with nothing between them are still two
@@ -57,11 +59,18 @@ key }` was refused, and `load.nothing`, first in a body, was a clause that nothi
 6. **A clause in a block of its own is that block's.** The `scope`, `acquire` and
    `release` of a `resource widget { .. }` in a component are the statement's, and the
    names check reads them as it did.
-7. **A call of nothing in a clause is told once.** `acquire { nowhere(1) }` was told as
+7. **A clause's word that heads none is told.** `route; signal n: Int = 0` was told
+   nothing: no list had it, and the names check took it for a clause with no value, which
+   it did not judge. In a declaration's own block that check reads none now, since the
+   list has them all, and the word is a name of nothing (PW0021). In a view, `order {n}`
+   is told as the text it looks like (PW5056).
+8. **`release handle`, a block's clause with no block, is told so** (PW0335). It was told
+   nothing before the brace and first in it, and nothing read it.
+9. **A call of nothing in a clause is told once.** `acquire { nowhere(1) }` was told as
    a name and as a call, at one place.
-8. **The formatter lines up a `handler_policy`'s values**, as it does every other
-   declaration's, since its lines are clauses now. `examples/accepted/A-014` is written
-   so.
+10. **The formatter lines up a `handler_policy`'s values**, as it does every other
+    declaration's, since its lines are clauses now. `examples/accepted/A-014` is written
+    so.
 
 ## Why not
 
@@ -85,6 +94,13 @@ key }` was refused, and `load.nothing`, first in a body, was a clause that nothi
   five readers found it there too, and held the function to the edge beside refusing the
   words. It is held to it when the clause stands where a function's is read. The pre-C8
   text of R-026 is the one program that was told so (`tests/corpus_history.rs`).
+- **Some values are judged nowhere, and so not after a line either**: `privacy Nonsense`
+  on a page, which no rule reads, and `depends_on 3` or `invalidates_on "x"`. All were
+  silent at the head before this. After a line `Nonsense` was told as a name, and is not
+  now, since `privacy Public` there was refused with the same words. The rule for a
+  value of each is its own to write.
+- **A value that begins with `-` is a sum to the grammar**: `freshness -1.seconds` in the
+  braces is told that `freshness` is nothing, and above them that it is no duration.
 - **`placement browser, edge` after a line was read as `browser`.** It is read as it is
   at the head now: two worlds, so it is placed in neither by that line.
 - **A `because` stands with its `unsafe` line.** A clause written between the two parts
