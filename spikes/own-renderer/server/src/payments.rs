@@ -1688,7 +1688,7 @@ pub(crate) struct Payments {
     /// outbound-https): granted the provider's origin and nothing else, so
     /// no request the payments make reaches another; its whole exchange
     /// within `PROVIDER_WAIT`.
-    client: Client,
+    pub(crate) client: Client,
     hearing: Hearing,
     /// Each payment the provider's signed word settled, as read again, in
     /// the order heard: what an order's transition reads (to come, with the
