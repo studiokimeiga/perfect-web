@@ -300,3 +300,12 @@ passed). Nothing PR #63 changed causes it.
   2026-10-18 (what in the server's traffic trips WebKitGTK) would cover
   every case; until then, a test that navigates right after a navigation
   is the pattern to look for.
+
+## Amended, 2026-12-26: a page is held until it goes where it is to go
+
+Decision 4 says that from the navigation on the page takes no press. Where the
+browser was made to load something else meanwhile, and that was no page, it took
+none for good. The page the handler goes to is owed now, and loaded once the
+browser has had a minute for what it began. A link followed in a page that is
+leaving is taken: it is the later choice. And Chromium's word that a load was
+stopped is not believed where a place in the page was followed. See ADR-0445.

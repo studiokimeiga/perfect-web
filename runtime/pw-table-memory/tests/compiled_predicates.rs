@@ -830,9 +830,13 @@ fn a_change_between_a_predicate_and_its_body_waits_for_the_command() {
             if let Ok(mut slot) = other.lock() {
                 *slot = Some(removal);
             }
-            // Until the removal waits its turn, or begins.
-            if let Ok(heard) = heard.lock() {
-                let _ = heard.recv_timeout(Duration::from_secs(30));
+            // Until the removal waits its turn, or begins. It says that it
+            // waits just before it does, so one that then went on without
+            // its turn is given the time to say so, before the body runs.
+            if let Ok(heard) = heard.lock()
+                && heard.recv_timeout(Duration::from_secs(30)) == Ok("waits")
+            {
+                let _ = heard.recv_timeout(Duration::from_millis(200));
             }
         }));
     }

@@ -92,7 +92,7 @@ MUTANTS = [
         "an answer is sent again",
         "browser",
         RUNTIME,
-        "      if (response.ok) body = await response.text();\n",
+        "      if (response.ok) body = await unlessLate(unheard.signal, response.text());\n",
         "      if (!response.ok) throw new Error(`HTTP ${response.status}`);\n"
         "      body = await response.text();\n",
     ),

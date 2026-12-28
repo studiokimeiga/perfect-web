@@ -89,7 +89,7 @@ MUTANTS = [
     (
         "a reader's next choice waits for the navigation in flight",
         RUNTIME,
-        "  if (navigating && !(chosen && pending)) {\n",
+        "  if (navigating && !chosen) {\n",
         "  if (navigating) {\n",
     ),
     (
