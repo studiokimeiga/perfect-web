@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Run from any directory with Lean 4.22.0 on PATH.
+set -euo pipefail
+cd "$(dirname "$0")"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cp ShortCircuit.lean cases.tsv "$tmp/"
+cd "$tmp"
+lean --version
+lean --version | grep -F 'version 4.22.0,' >/dev/null
+lean -DwarningAsError=true -o ShortCircuit.olean ShortCircuit.lean
+printf 'import ShortCircuit\n#print axioms Pleris.preserves\n' > Audit.lean
+LEAN_PATH=. lean -DwarningAsError=true Audit.lean | tee axioms.txt
+grep -Fx "'Pleris.preserves' does not depend on any axioms" axioms.txt
+lean --run ShortCircuit.lean > generated.tsv
+diff -u cases.tsv generated.tsv
