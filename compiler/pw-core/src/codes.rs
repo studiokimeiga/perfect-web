@@ -351,7 +351,7 @@ codes! {
     // ADR-0303: a page is shown in its layout, which the pages that name it
     // share.
     LAYOUT_NAMES_A_LAYOUT = "PW0352" / layout_names_a_layout / 1, DeclarationRules,
-        "a page's `layout` clause names a layout, once";
+        "a page's `layout` clause names a layout";
     LAYOUT_TAKES_NOTHING = "PW0353" / layout_takes_nothing / 1, DeclarationRules,
         "a layout is given nothing by the page it shows: it declares no parameters";
     // ADR-0338 (track `tables`, D1): an app's data, declared as tables, whose

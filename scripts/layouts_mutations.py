@@ -105,12 +105,6 @@ MUTANTS = [
         "        if kind.is_none() && false {\n",
     ),
     (
-        "a page may name two layouts",
-        LAYOUTS,
-        "        if let [_, second, ..] = clauses.as_slice() {\n",
-        "        if let [_, second, _, ..] = clauses.as_slice() {\n",
-    ),
-    (
         "a layout may declare parameters",
         LAYOUTS,
         "        if decl.kind == DeclKind::Layout\n            && let Some(first) = decl.params.first()\n",

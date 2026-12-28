@@ -334,17 +334,13 @@ fn a_page_names_one_layout_and_a_layout_is_given_nothing() {
             .any(|d| d.starts_with("PW0352") && d.contains("names a view")),
         "{said:?}"
     );
-    // Two layouts.
+    // Two layouts, told as any clause written twice is, and once (ADR-0473).
     let twice = PAGES.replacen(
         "    layout Shell\n",
         "    layout Shell\n    layout Shell\n",
         1,
     );
-    assert!(
-        codes(LAYOUT, &twice).contains(&"PW0352".to_string()),
-        "{:?}",
-        codes(LAYOUT, &twice)
-    );
+    assert_eq!(codes(LAYOUT, &twice), ["PW0028"]);
     // A layout with parameters.
     let given = LAYOUT.replace("layout Shell {", "layout Shell(id: StoreId) {");
     assert!(

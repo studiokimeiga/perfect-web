@@ -448,6 +448,14 @@ fn a_clause_written_twice_is_told() {
     let handlers =
         "module t\n\nhandler_policy {\n    load eager\n    load on_first_interaction\n}\n";
     assert_eq!(told(handlers), [["PW0028", "load on_first_interaction"]]);
+    // A page's `layout` had a rule of its own beside this one, and was told twice.
+    let shell = "module t\n\nlayout Shell {\n    view {\n        <main><slot /></main>\n    }\n}\n";
+    for (first, second) in [("", "layout Shell\n    "), ("layout Shell\n    ", "")] {
+        let page = format!(
+            "{shell}\npage P() {{\n    layout Shell\n    {first}{line}\n    {second}{SHOWN}\n}}\n"
+        );
+        assert_eq!(told(&page), [["PW0028", "layout Shell"]], "{page}");
+    }
     // An effect has as many impacts as it states, in both places.
     let effect = "module t\n\neffect E {\n    capability c.d\n    impact dom_write\n    let x = 1\n    \
                   impact paint_write\n}\n";

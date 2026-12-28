@@ -72,7 +72,8 @@ pub fn bound(layout: &str, name: &str) -> String {
 
 /// **What a layout and the pages that name it are held to** (ADR-0303):
 ///
-/// - a page's `layout` names a layout, once (PW0352);
+/// - a page's `layout` names a layout (PW0352), and one written twice is told as
+///   any clause is (PW0028);
 /// - a layout is given nothing: no parameters (PW0353);
 /// - its view holds one `<slot />`, at its top, empty (PW5044, PW5045), and
 ///   nothing else holds one (PW5044);
@@ -113,22 +114,6 @@ pub fn check(hirs: &[&Hir], ws: &Workspace, unit: usize) -> Vec<Diagnostic> {
         }
         if decl.kind != DeclKind::Page {
             continue;
-        }
-        let clauses: Vec<&crate::hir::Policy> = decl
-            .policies
-            .iter()
-            .filter(|p| p.name == "layout")
-            .collect();
-        if let [_, second, ..] = clauses.as_slice() {
-            out.push(diagnostic(
-                crate::codes::LAYOUT_NAMES_A_LAYOUT,
-                "layout_names_a_layout",
-                format!("the page `{}` names two layouts", decl.name),
-                second.span.clone(),
-                "A page is shown in one layout: its markup is placed in that layout's \
-                 `<slot />`.",
-                "remove one `layout` clause",
-            ));
         }
         let Some((name, span)) = written(decl) else {
             continue;

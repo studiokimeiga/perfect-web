@@ -90,7 +90,7 @@ number or its symbol.
 | PW0350 | `redirect_names_a_case` | a page's `redirect_on` names a case a query it reads can answer, which carries the one parameter of the page's route, and says whether the move is permanent | [0295](../DECISIONS/ADR-0295-a-page-at-another-address-of-the-page-is-moved-there.md) |
 | PW0351 | `predicate_declared` | a predicate a program declares says, in one string with no hole, what a reader is told when it refuses, is declared once, and is given its parameters by type wherever a `requires` names it | [0302](../DECISIONS/ADR-0302-a-refusal-is-told-where-the-press-was.md) |
 | PW0313 | `retry_unbounded` | a retry policy must be bounded | — |
-| PW0352 | `layout_names_a_layout` | a page's `layout` clause names a layout, once | [0303](../DECISIONS/ADR-0303-a-page-is-shown-in-its-layout.md) |
+| PW0352 | `layout_names_a_layout` | a page's `layout` clause names a layout | [0303](../DECISIONS/ADR-0303-a-page-is-shown-in-its-layout.md) |
 | PW0353 | `layout_takes_nothing` | a layout is given nothing by the page it shows: it declares no parameters | — |
 | PW0361 | `table_malformed` | a table's row is a record declared beside it, in the module of its name, and its key, order, indexes and references name the row's fields, each of a type every adapter keys a row by | [0338](../DECISIONS/ADR-0338-three-databases.md) |
 | PW0362 | `data_not_declared` | a table's rows are reached only through the functions its declaration gives | — |

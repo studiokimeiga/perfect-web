@@ -1,8 +1,8 @@
 # ADR-0473: Every clause of a declaration is read
 
 Date: 2026-12-27. Status: accepted. Follows ADR-0472 and ends two of its limits. Uses
-ADR-0098's rule for a clause written twice, and keeps ADR-0216's (a code body admits
-no clause).
+ADR-0098's rule for a clause written twice, keeps ADR-0216's (a code body admits no
+clause), and amends ADR-0303 (what a page with two layouts is told).
 
 ## Context
 
@@ -52,7 +52,8 @@ key }` was refused, and `load.nothing`, first in a body, was a clause that nothi
 5. **A clause written twice is told once, at the second** (PW0028), wherever the two
    stand, and whether or not they say the same. This is ADR-0098's rule, which saw only
    the list that was read. An effect may still state several of `impact`, and a table of
-   `index`.
+   `index`. A page with two layouts was told by two rules (PW0028 and PW0352), and is told
+   by the first alone.
 6. **A clause in a block of its own is that block's.** The `scope`, `acquire` and
    `release` of a `resource widget { .. }` in a component are the statement's, and the
    names check reads them as it did.
