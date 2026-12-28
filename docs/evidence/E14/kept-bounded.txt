@@ -1,7 +1,7 @@
 ADR-0460 - what a host keeps for its readers has an end
 
 produced by: just e14-kept-bounded
-commit: a44b8f1084adcddf67a20c11cca61c92cf8d5e41
+commit: 307eaa8a059b40340e5b1af5ef3bfd17f1d17ac3
 rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
 
 == what the host keeps, and the mutation controls (scripts/kept_bounded_mutations.py)
@@ -34,7 +34,7 @@ test visits::tests::a_session_with_a_command_under_way_is_never_let_go_of ... ok
 test visits::tests::past_the_most_the_oldest_without_a_page_go_first ... ok
 test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
 
-test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 8.65s
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 8.46s
 
 
 
@@ -48,7 +48,7 @@ test uploads::tests::an_upload_past_the_hours_budget_is_not_read ... ok
 test uploads::tests::an_upload_that_sends_little_does_not_hold_its_place ... ok
 test uploads::tests::as_many_uploads_are_sent_at_once_as_may_be ... ok
 
-test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 1447 filtered out; finished in 1.76s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 1460 filtered out; finished in 1.71s
 
 
 
@@ -103,7 +103,7 @@ failures:
 
 ---- tests::kept_bounded::a_command_under_way_keeps_its_session stdout ----
 
-thread 'tests::kept_bounded::a_command_under_way_keeps_its_session' (20017497) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:75:5:
+thread 'tests::kept_bounded::a_command_under_way_keeps_its_session' (27161494) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:75:5:
 assertion `left == right` failed
   left: (1, 1, 1)
  right: (0, 0, 0)
@@ -111,14 +111,14 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- tests::kept_bounded::a_session_with_no_page_is_let_go_of stdout ----
 
-thread 'tests::kept_bounded::a_session_with_no_page_is_let_go_of' (20017655) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:41:5:
+thread 'tests::kept_bounded::a_session_with_no_page_is_let_go_of' (27162355) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:41:5:
 assertion `left == right` failed
   left: (1, 1, 1)
  right: (0, 0, 0)
 
 ---- visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer stdout ----
 
-thread 'visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer' (20017927) panicked at spikes/own-renderer/server/src/visits.rs:187:9:
+thread 'visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer' (27164113) panicked at spikes/own-renderer/server/src/visits.rs:187:9:
 assertion `left == right` failed
   left: []
  right: ["s"]
@@ -129,7 +129,7 @@ failures:
     tests::kept_bounded::a_session_with_no_page_is_let_go_of
     visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer
 
-test result: FAILED. 22 passed; 3 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 7.84s
+test result: FAILED. 22 passed; 3 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 10.84s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -166,7 +166,7 @@ failures:
 
 ---- visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer stdout ----
 
-thread 'visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer' (20031797) panicked at spikes/own-renderer/server/src/visits.rs:184:9:
+thread 'visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer' (27170300) panicked at spikes/own-renderer/server/src/visits.rs:184:9:
 assertion failed: visits.let_go(nearly, |_| false).is_empty()
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -174,7 +174,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 11.00s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 10.20s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -211,7 +211,7 @@ failures:
 
 ---- tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of stdout ----
 
-thread 'tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of' (20046823) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:60:5:
+thread 'tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of' (27171921) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:60:5:
 assertion `left == right` failed
   left: (0, 0, 1)
  right: (1, 1, 1)
@@ -219,7 +219,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer stdout ----
 
-thread 'visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer' (20047098) panicked at spikes/own-renderer/server/src/visits.rs:185:9:
+thread 'visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer' (27172244) panicked at spikes/own-renderer/server/src/visits.rs:185:9:
 assertion failed: visits.let_go(then + KEPT_FOR, |_| true).is_empty()
 
 
@@ -227,7 +227,7 @@ failures:
     tests::kept_bounded::a_reader_with_a_page_is_not_let_go_of
     visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer
 
-test result: FAILED. 23 passed; 2 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 9.69s
+test result: FAILED. 23 passed; 2 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 7.98s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -264,7 +264,7 @@ failures:
 
 ---- tests::kept_bounded::a_command_under_way_keeps_its_session stdout ----
 
-thread 'tests::kept_bounded::a_command_under_way_keeps_its_session' (20049127) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:71:5:
+thread 'tests::kept_bounded::a_command_under_way_keeps_its_session' (27174680) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:71:5:
 assertion `left == right` failed
   left: (0, 0, 0)
  right: (1, 1, 1)
@@ -272,7 +272,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- visits::tests::a_session_with_a_command_under_way_is_never_let_go_of stdout ----
 
-thread 'visits::tests::a_session_with_a_command_under_way_is_never_let_go_of' (20051012) panicked at spikes/own-renderer/server/src/visits.rs:200:9:
+thread 'visits::tests::a_session_with_a_command_under_way_is_never_let_go_of' (27175471) panicked at spikes/own-renderer/server/src/visits.rs:200:9:
 assertion failed: visits.let_go(later, |_| false).is_empty()
 
 
@@ -280,7 +280,7 @@ failures:
     tests::kept_bounded::a_command_under_way_keeps_its_session
     visits::tests::a_session_with_a_command_under_way_is_never_let_go_of
 
-test result: FAILED. 23 passed; 2 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 10.02s
+test result: FAILED. 23 passed; 2 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 8.17s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -317,13 +317,13 @@ failures:
 
 ---- tests::kept_bounded::as_many_sessions_are_kept_as_may_be stdout ----
 
-thread 'tests::kept_bounded::as_many_sessions_are_kept_as_may_be' (20054493) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:91:9:
+thread 'tests::kept_bounded::as_many_sessions_are_kept_as_may_be' (27188254) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:91:9:
 10 are kept after 8
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- visits::tests::past_the_most_the_oldest_without_a_page_go_first stdout ----
 
-thread 'visits::tests::past_the_most_the_oldest_without_a_page_go_first' (20054518) panicked at spikes/own-renderer/server/src/visits.rs:214:9:
+thread 'visits::tests::past_the_most_the_oldest_without_a_page_go_first' (27188279) panicked at spikes/own-renderer/server/src/visits.rs:214:9:
 assertion failed: visits.is_full()
 
 
@@ -331,7 +331,7 @@ failures:
     tests::kept_bounded::as_many_sessions_are_kept_as_may_be
     visits::tests::past_the_most_the_oldest_without_a_page_go_first
 
-test result: FAILED. 23 passed; 2 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 8.95s
+test result: FAILED. 23 passed; 2 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 10.01s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -368,13 +368,13 @@ failures:
 
 ---- visits::tests::a_session_with_a_command_under_way_is_never_let_go_of stdout ----
 
-thread 'visits::tests::a_session_with_a_command_under_way_is_never_let_go_of' (20057534) panicked at spikes/own-renderer/server/src/visits.rs:198:9:
+thread 'visits::tests::a_session_with_a_command_under_way_is_never_let_go_of' (27191573) panicked at spikes/own-renderer/server/src/visits.rs:198:9:
 assertion failed: visits.is_full()
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- visits::tests::what_a_few_sessions_keep_is_counted_too stdout ----
 
-thread 'visits::tests::what_a_few_sessions_keep_is_counted_too' (20057536) panicked at spikes/own-renderer/server/src/visits.rs:239:9:
+thread 'visits::tests::what_a_few_sessions_keep_is_counted_too' (27191575) panicked at spikes/own-renderer/server/src/visits.rs:239:9:
 assertion failed: visits.is_full()
 
 
@@ -382,7 +382,7 @@ failures:
     visits::tests::a_session_with_a_command_under_way_is_never_let_go_of
     visits::tests::what_a_few_sessions_keep_is_counted_too
 
-test result: FAILED. 23 passed; 2 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 11.80s
+test result: FAILED. 23 passed; 2 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 8.09s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -419,7 +419,7 @@ failures:
 
 ---- visits::tests::what_a_few_sessions_keep_is_counted_too stdout ----
 
-thread 'visits::tests::what_a_few_sessions_keep_is_counted_too' (20061434) panicked at spikes/own-renderer/server/src/visits.rs:237:9:
+thread 'visits::tests::what_a_few_sessions_keep_is_counted_too' (27194484) panicked at spikes/own-renderer/server/src/visits.rs:237:9:
 assertion failed: !visits.is_full()
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -427,7 +427,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     visits::tests::what_a_few_sessions_keep_is_counted_too
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 8.35s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 9.47s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -464,7 +464,7 @@ failures:
 
 ---- visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer stdout ----
 
-thread 'visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer' (20087701) panicked at spikes/own-renderer/server/src/visits.rs:188:9:
+thread 'visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer' (27196540) panicked at spikes/own-renderer/server/src/visits.rs:188:9:
 assertion `left == right` failed
   left: (0, 100)
  right: (0, 0)
@@ -472,7 +472,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- visits::tests::what_a_few_sessions_keep_is_counted_too stdout ----
 
-thread 'visits::tests::what_a_few_sessions_keep_is_counted_too' (20087704) panicked at spikes/own-renderer/server/src/visits.rs:241:9:
+thread 'visits::tests::what_a_few_sessions_keep_is_counted_too' (27196545) panicked at spikes/own-renderer/server/src/visits.rs:241:9:
 assertion `left == right` failed
   left: ["s0", "s1", "s2", "s3", "s4"]
  right: ["s0"]
@@ -482,7 +482,7 @@ failures:
     visits::tests::a_session_is_kept_while_its_page_may_ask_again_and_no_longer
     visits::tests::what_a_few_sessions_keep_is_counted_too
 
-test result: FAILED. 23 passed; 2 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 10.40s
+test result: FAILED. 23 passed; 2 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 7.89s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -519,7 +519,7 @@ failures:
 
 ---- tests::kept_bounded::as_many_sessions_are_kept_as_may_be stdout ----
 
-thread 'tests::kept_bounded::as_many_sessions_are_kept_as_may_be' (20112410) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:93:5:
+thread 'tests::kept_bounded::as_many_sessions_are_kept_as_may_be' (27205090) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:93:5:
 assertion `left == right` failed
   left: (0, 0, 1)
  right: (1, 1, 1)
@@ -527,7 +527,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- visits::tests::past_the_most_the_oldest_without_a_page_go_first stdout ----
 
-thread 'visits::tests::past_the_most_the_oldest_without_a_page_go_first' (20112492) panicked at spikes/own-renderer/server/src/visits.rs:217:9:
+thread 'visits::tests::past_the_most_the_oldest_without_a_page_go_first' (27205177) panicked at spikes/own-renderer/server/src/visits.rs:217:9:
 assertion `left == right` failed
   left: ["s0", "s1"]
  right: ["s1", "s2"]
@@ -537,7 +537,7 @@ failures:
     tests::kept_bounded::as_many_sessions_are_kept_as_may_be
     visits::tests::past_the_most_the_oldest_without_a_page_go_first
 
-test result: FAILED. 23 passed; 2 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 9.71s
+test result: FAILED. 23 passed; 2 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 8.95s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -574,7 +574,7 @@ failures:
 
 ---- tests::kept_bounded::as_many_sessions_are_kept_as_may_be stdout ----
 
-thread 'tests::kept_bounded::as_many_sessions_are_kept_as_may_be' (20118440) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:93:5:
+thread 'tests::kept_bounded::as_many_sessions_are_kept_as_may_be' (27208167) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:93:5:
 assertion `left == right` failed
   left: (0, 0, 1)
  right: (1, 1, 1)
@@ -582,14 +582,14 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- visits::tests::past_the_most_the_oldest_without_a_page_go_first stdout ----
 
-thread 'visits::tests::past_the_most_the_oldest_without_a_page_go_first' (20118514) panicked at spikes/own-renderer/server/src/visits.rs:218:9:
+thread 'visits::tests::past_the_most_the_oldest_without_a_page_go_first' (27208233) panicked at spikes/own-renderer/server/src/visits.rs:218:9:
 assertion `left == right` failed
   left: ["s0", "s8"]
  right: ["s1", "s2"]
 
 ---- visits::tests::what_a_few_sessions_keep_is_counted_too stdout ----
 
-thread 'visits::tests::what_a_few_sessions_keep_is_counted_too' (20118515) panicked at spikes/own-renderer/server/src/visits.rs:242:9:
+thread 'visits::tests::what_a_few_sessions_keep_is_counted_too' (27208234) panicked at spikes/own-renderer/server/src/visits.rs:242:9:
 assertion `left == right` failed
   left: ["s4", "s3"]
  right: ["s0"]
@@ -600,7 +600,7 @@ failures:
     visits::tests::past_the_most_the_oldest_without_a_page_go_first
     visits::tests::what_a_few_sessions_keep_is_counted_too
 
-test result: FAILED. 22 passed; 3 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 10.11s
+test result: FAILED. 22 passed; 3 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 8.12s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -637,7 +637,7 @@ failures:
 
 ---- visits::tests::past_the_most_the_oldest_without_a_page_go_first stdout ----
 
-thread 'visits::tests::past_the_most_the_oldest_without_a_page_go_first' (20122080) panicked at spikes/own-renderer/server/src/visits.rs:217:9:
+thread 'visits::tests::past_the_most_the_oldest_without_a_page_go_first' (27211886) panicked at spikes/own-renderer/server/src/visits.rs:217:9:
 assertion `left == right` failed
   left: ["s1"]
  right: ["s1", "s2"]
@@ -647,7 +647,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     visits::tests::past_the_most_the_oldest_without_a_page_go_first
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 7.71s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 8.88s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -684,7 +684,7 @@ failures:
 
 ---- tests::kept_bounded::as_many_sessions_are_kept_as_may_be stdout ----
 
-thread 'tests::kept_bounded::as_many_sessions_are_kept_as_may_be' (20125077) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:91:9:
+thread 'tests::kept_bounded::as_many_sessions_are_kept_as_may_be' (27214752) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:91:9:
 10 are kept after 8
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -692,7 +692,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::as_many_sessions_are_kept_as_may_be
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 8.26s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 9.12s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -729,7 +729,7 @@ failures:
 
 ---- tests::kept_bounded::a_commands_arguments_are_not_kept stdout ----
 
-thread 'tests::kept_bounded::a_commands_arguments_are_not_kept' (20127109) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:111:5:
+thread 'tests::kept_bounded::a_commands_arguments_are_not_kept' (27218251) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:111:5:
 260, and then 516
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -737,18 +737,18 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::a_commands_arguments_are_not_kept
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 7.78s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 8.31s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
 what is kept of a session is not counted: KILLED (1 of 25 tests fail)
 warning: method `forget_commands` is never used
-    --> spikes/own-renderer/server/src/main.rs:5469:8
+    --> spikes/own-renderer/server/src/main.rs:5471:8
      |
-2262 | impl Server {
+2254 | impl Server {
      | ----------- method in this implementation
 ...
-5469 |     fn forget_commands(&self, sessions: &[String]) {
+5471 |     fn forget_commands(&self, sessions: &[String]) {
      |        ^^^^^^^^^^^^^^^
      |
      = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
@@ -785,7 +785,7 @@ failures:
 
 ---- tests::kept_bounded::a_command_under_way_keeps_its_session stdout ----
 
-thread 'tests::kept_bounded::a_command_under_way_keeps_its_session' (20129321) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:75:5:
+thread 'tests::kept_bounded::a_command_under_way_keeps_its_session' (27247636) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:75:5:
 assertion `left == right` failed
   left: (1, 1, 0)
  right: (0, 0, 0)
@@ -793,14 +793,14 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- tests::kept_bounded::a_session_with_no_page_is_let_go_of stdout ----
 
-thread 'tests::kept_bounded::a_session_with_no_page_is_let_go_of' (20129573) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:41:5:
+thread 'tests::kept_bounded::a_session_with_no_page_is_let_go_of' (27250690) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:41:5:
 assertion `left == right` failed
   left: (1, 1, 0)
  right: (0, 0, 0)
 
 ---- tests::kept_bounded::as_many_sessions_are_kept_as_may_be stdout ----
 
-thread 'tests::kept_bounded::as_many_sessions_are_kept_as_may_be' (20130766) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:91:9:
+thread 'tests::kept_bounded::as_many_sessions_are_kept_as_may_be' (27262084) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:91:9:
 10 are kept after 8
 
 
@@ -809,7 +809,7 @@ failures:
     tests::kept_bounded::a_session_with_no_page_is_let_go_of
     tests::kept_bounded::as_many_sessions_are_kept_as_may_be
 
-test result: FAILED. 22 passed; 3 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 9.62s
+test result: FAILED. 22 passed; 3 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 29.82s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -846,7 +846,7 @@ failures:
 
 ---- tests::kept_bounded::a_command_under_way_keeps_its_session stdout ----
 
-thread 'tests::kept_bounded::a_command_under_way_keeps_its_session' (20132168) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:75:5:
+thread 'tests::kept_bounded::a_command_under_way_keeps_its_session' (27293700) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:75:5:
 assertion `left == right` failed
   left: (0, 0, 1)
  right: (0, 0, 0)
@@ -854,7 +854,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- tests::kept_bounded::a_session_with_no_page_is_let_go_of stdout ----
 
-thread 'tests::kept_bounded::a_session_with_no_page_is_let_go_of' (20132626) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:41:5:
+thread 'tests::kept_bounded::a_session_with_no_page_is_let_go_of' (27297999) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:41:5:
 assertion `left == right` failed
   left: (0, 0, 1)
  right: (0, 0, 0)
@@ -864,11 +864,27 @@ failures:
     tests::kept_bounded::a_command_under_way_keeps_its_session
     tests::kept_bounded::a_session_with_no_page_is_let_go_of
 
-test result: FAILED. 23 passed; 2 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 7.70s
+test result: FAILED. 23 passed; 2 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 27.06s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
 what a session's pages were shown is kept: KILLED (2 of 25 tests fail)
+warning: unused import: `identity`
+ --> spikes/own-renderer/server/src/records.rs:7:21
+  |
+7 | use crate::{Server, identity, production};
+  |                     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `SENT_DOMAIN` is never used
+   --> spikes/own-renderer/server/src/identity.rs:630:18
+    |
+630 | pub(crate) const SENT_DOMAIN: &str = "pw-sent-v1:";
+    |                  ^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
 
 running 25 tests
 test materializations::tests::past_the_most_the_least_recently_used_entries_go ... ok
@@ -901,17 +917,15 @@ failures:
 
 ---- tests::kept_bounded::a_commands_arguments_are_not_kept stdout ----
 
-thread 'tests::kept_bounded::a_commands_arguments_are_not_kept' (20135216) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:107:5:
-assertion `left == right` failed: a digest's: {"args":[{"available":true,"category":{"id":"coffee","name":"Coffee"},"description":"A double shot, pulled short.","id":"espresso","name":"Espresso","price":350,"store_id":"47"},1],"reader":{"partition":"v2:82e56f259ce6f35d1689ca2f7b6cba243410b8cfe7f8e3a51a7252c6a2d5ecb6:g","principal":null},"v":1}
-  left: 299
- right: 64
+thread 'tests::kept_bounded::a_commands_arguments_are_not_kept' (27341281) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:107:5:
+{"args":[{"available":true,"category":{"id":"coffee","name":"Coffee"},"description":"A double shot, pulled short.","id":"espresso","name":"Espresso","price":350,"store_id":"47"},1],"reader":{"partition":"v2:82e56f259ce6f35d1689ca2f7b6cba243410b8cfe7f8e3a51a7252c6a2d5ecb6:g","principal":null},"v":1}
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 
 failures:
     tests::kept_bounded::a_commands_arguments_are_not_kept
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 8.12s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 44.14s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -948,7 +962,7 @@ failures:
 
 ---- tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken stdout ----
 
-thread 'tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken' (20144570) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:124:5:
+thread 'tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken' (27381446) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:124:5:
 assertion failed: s.sessions.lock().expect("sessions").len() <= 2
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -956,7 +970,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 19.42s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 22.85s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -993,13 +1007,13 @@ failures:
 
 ---- tests::kept_bounded::a_page_read_again_keeps_no_other_waiting stdout ----
 
-thread 'tests::kept_bounded::a_page_read_again_keeps_no_other_waiting' (20151927) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:363:5:
+thread 'tests::kept_bounded::a_page_read_again_keeps_no_other_waiting' (27401259) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:363:5:
 assertion failed: !kept_waiting.is_empty() && !kept_waiting.contains(&true)
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken stdout ----
 
-thread 'tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken' (20154146) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:123:5:
+thread 'tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken' (27406453) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:123:5:
 assertion failed: Arc::ptr_eq(&held, &s.one_at_a_time("held"))
 
 
@@ -1007,7 +1021,7 @@ failures:
     tests::kept_bounded::a_page_read_again_keeps_no_other_waiting
     tests::kept_bounded::a_sessions_turns_are_kept_while_they_are_taken
 
-test result: FAILED. 23 passed; 2 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 21.47s
+test result: FAILED. 23 passed; 2 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 30.90s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -1043,24 +1057,19 @@ test visits::tests::what_a_few_sessions_keep_is_counted_too ... ok
 failures:
 
 ---- tests::kept_bounded::an_interaction_is_held_to_its_form stdout ----
+pw dev server: `store.page.add_to_cart` could not be run
 
-thread 'tests::kept_bounded::an_interaction_is_held_to_its_form' (20158775) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:138:9:
-HTTP/1.1 202 
-content-type: application/json; charset=utf-8
-content-length: 109
-x-content-type-options: nosniff
-cache-control: private, no-store
-connection: keep-alive
-keep-alive: timeout=75
-
-{"basis":[{"entry":"ba70fca34900b1a4681623f444870704","version":1}],"committed":true,"result":{"$case":"ok"}}
+thread 'tests::kept_bounded::an_interaction_is_held_to_its_form' (27455363) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:139:9:
+assertion `left == right` failed: nothing of it is kept
+  left: 1
+ right: 0
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 
 failures:
     tests::kept_bounded::an_interaction_is_held_to_its_form
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 8.17s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 18.05s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -1073,7 +1082,7 @@ failures:
 
 ---- a_trace_keeps_its_latest_events stdout ----
 
-thread 'a_trace_keeps_its_latest_events' (20159434) panicked at runtime/pw-resource/tests/concurrency_regressions.rs:788:5:
+thread 'a_trace_keeps_its_latest_events' (27463227) panicked at runtime/pw-resource/tests/concurrency_regressions.rs:788:5:
 assertion failed: (TRACED..=2 * TRACED).contains(&trace.len())
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -1081,7 +1090,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     a_trace_keeps_its_latest_events
 
-test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 29 filtered out; finished in 0.01s
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 29 filtered out; finished in 0.02s
 
 error: test failed, to rerun pass `-p pw-resource --test concurrency_regressions`
 
@@ -1094,7 +1103,7 @@ failures:
 
 ---- a_trace_keeps_its_latest_events stdout ----
 
-thread 'a_trace_keeps_its_latest_events' (20159639) panicked at runtime/pw-resource/tests/concurrency_regressions.rs:793:5:
+thread 'a_trace_keeps_its_latest_events' (27465393) panicked at runtime/pw-resource/tests/concurrency_regressions.rs:793:5:
 assertion `left == right` failed
   left: Some(CommandApplied { idempotency_key: "c0" })
  right: Some(CommandApplied { idempotency_key: "c3072" })
@@ -1141,7 +1150,7 @@ failures:
 
 ---- tests::kept_bounded::as_many_documents_wait_for_their_page_as_may stdout ----
 
-thread 'tests::kept_bounded::as_many_documents_wait_for_their_page_as_may' (20161743) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:182:5:
+thread 'tests::kept_bounded::as_many_documents_wait_for_their_page_as_may' (27504394) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:182:5:
 assertion `left == right` failed
   left: (10, 31, 31)
  right: (10, 10, 10)
@@ -1151,7 +1160,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::as_many_documents_wait_for_their_page_as_may
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 7.78s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 32.64s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -1199,7 +1208,7 @@ failures:
 
 ---- tests::kept_bounded::as_many_documents_wait_for_their_page_as_may stdout ----
 
-thread 'tests::kept_bounded::as_many_documents_wait_for_their_page_as_may' (20164185) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:182:5:
+thread 'tests::kept_bounded::as_many_documents_wait_for_their_page_as_may' (27555149) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:182:5:
 assertion `left == right` failed
   left: (31, 31, 31)
  right: (10, 10, 10)
@@ -1209,7 +1218,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::as_many_documents_wait_for_their_page_as_may
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 8.62s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 16.16s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -1246,7 +1255,7 @@ failures:
 
 ---- tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be stdout ----
 
-thread 'tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be' (20166482) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:213:5:
+thread 'tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be' (27562445) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:213:5:
 assertion `left == right` failed
   left: [("left", 1), ("left", 2)]
  right: [("left", 5), ("left", 4)]
@@ -1254,7 +1263,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- tests::kept_bounded::as_many_documents_wait_for_their_page_as_may stdout ----
 
-thread 'tests::kept_bounded::as_many_documents_wait_for_their_page_as_may' (20166483) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:188:5:
+thread 'tests::kept_bounded::as_many_documents_wait_for_their_page_as_may' (27562446) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:188:5:
 HTTP/1.1 200 OK
 content-type: application/json; charset=utf-8
 content-length: 24
@@ -1266,7 +1275,7 @@ connection: close
 
 ---- tests::kept_bounded::what_documents_show_is_bounded_in_bytes stdout ----
 
-thread 'tests::kept_bounded::what_documents_show_is_bounded_in_bytes' (20166872) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:259:9:
+thread 'tests::kept_bounded::what_documents_show_is_bounded_in_bytes' (27562621) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:259:9:
 assertion `left == right` failed
   left: [1]
  right: [2]
@@ -1277,7 +1286,7 @@ failures:
     tests::kept_bounded::as_many_documents_wait_for_their_page_as_may
     tests::kept_bounded::what_documents_show_is_bounded_in_bytes
 
-test result: FAILED. 22 passed; 3 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 7.85s
+test result: FAILED. 22 passed; 3 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 9.08s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -1314,7 +1323,7 @@ failures:
 
 ---- tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be stdout ----
 
-thread 'tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be' (20168520) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:213:5:
+thread 'tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be' (27565430) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:213:5:
 assertion `left == right` failed
   left: [("left", 5), ("left", 4), ("left", 3), ("left", 2), ("left", 1), ("asks", 1), ("asks", 2), ("left", 5), ("left", 4)]
  right: [("left", 5), ("left", 4)]
@@ -1322,14 +1331,14 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- tests::kept_bounded::as_many_documents_wait_for_their_page_as_may stdout ----
 
-thread 'tests::kept_bounded::as_many_documents_wait_for_their_page_as_may' (20168521) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:182:5:
+thread 'tests::kept_bounded::as_many_documents_wait_for_their_page_as_may' (27565431) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:182:5:
 assertion `left == right` failed
   left: (9, 9, 9)
  right: (10, 10, 10)
 
 ---- tests::kept_bounded::what_documents_show_is_bounded_in_bytes stdout ----
 
-thread 'tests::kept_bounded::what_documents_show_is_bounded_in_bytes' (20169273) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:251:9:
+thread 'tests::kept_bounded::what_documents_show_is_bounded_in_bytes' (27566291) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:251:9:
 assertion `left == right` failed
   left: 1
  right: 2
@@ -1340,7 +1349,7 @@ failures:
     tests::kept_bounded::as_many_documents_wait_for_their_page_as_may
     tests::kept_bounded::what_documents_show_is_bounded_in_bytes
 
-test result: FAILED. 22 passed; 3 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 8.32s
+test result: FAILED. 22 passed; 3 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 13.01s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -1377,7 +1386,7 @@ failures:
 
 ---- tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be stdout ----
 
-thread 'tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be' (20170750) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:213:5:
+thread 'tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be' (27571103) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:213:5:
 assertion `left == right` failed
   left: [("rendered", 5), ("rendered", 4), ("left", 5), ("left", 4)]
  right: [("left", 5), ("left", 4)]
@@ -1387,7 +1396,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 8.15s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 16.27s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -1442,7 +1451,7 @@ failures:
 
 ---- tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be stdout ----
 
-thread 'tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be' (20172988) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:213:5:
+thread 'tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be' (27594731) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:213:5:
 assertion `left == right` failed
   left: []
  right: [("left", 5), ("left", 4)]
@@ -1450,7 +1459,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- tests::kept_bounded::what_documents_show_is_bounded_in_bytes stdout ----
 
-thread 'tests::kept_bounded::what_documents_show_is_bounded_in_bytes' (20173308) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:259:9:
+thread 'tests::kept_bounded::what_documents_show_is_bounded_in_bytes' (27604260) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:259:9:
 assertion `left == right` failed
   left: [1, 2]
  right: [2]
@@ -1460,7 +1469,7 @@ failures:
     tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be
     tests::kept_bounded::what_documents_show_is_bounded_in_bytes
 
-test result: FAILED. 23 passed; 2 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 8.09s
+test result: FAILED. 23 passed; 2 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 29.62s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -1497,7 +1506,7 @@ failures:
 
 ---- tests::kept_bounded::what_documents_show_is_bounded_in_bytes stdout ----
 
-thread 'tests::kept_bounded::what_documents_show_is_bounded_in_bytes' (20176008) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:259:9:
+thread 'tests::kept_bounded::what_documents_show_is_bounded_in_bytes' (27644013) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:259:9:
 assertion `left == right` failed
   left: [1, 2]
  right: [2]
@@ -1507,7 +1516,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::what_documents_show_is_bounded_in_bytes
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 9.12s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 23.93s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -1544,7 +1553,7 @@ failures:
 
 ---- tests::kept_bounded::what_documents_show_is_bounded_in_bytes stdout ----
 
-thread 'tests::kept_bounded::what_documents_show_is_bounded_in_bytes' (20178382) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:262:9:
+thread 'tests::kept_bounded::what_documents_show_is_bounded_in_bytes' (27687458) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:262:9:
 assertion `left == right` failed
   left: []
  right: [3]
@@ -1554,7 +1563,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::what_documents_show_is_bounded_in_bytes
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 7.98s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 21.99s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -1591,7 +1600,7 @@ failures:
 
 ---- tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be stdout ----
 
-thread 'tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be' (20180249) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:213:5:
+thread 'tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be' (27725737) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:213:5:
 assertion `left == right` failed
   left: [("left", 1), ("left", 2)]
  right: [("left", 5), ("left", 4)]
@@ -1599,7 +1608,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- tests::kept_bounded::what_documents_show_is_bounded_in_bytes stdout ----
 
-thread 'tests::kept_bounded::what_documents_show_is_bounded_in_bytes' (20180700) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:261:9:
+thread 'tests::kept_bounded::what_documents_show_is_bounded_in_bytes' (27732998) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:261:9:
 assertion `left == right` failed
   left: [1, 3]
  right: [3]
@@ -1609,7 +1618,7 @@ failures:
     tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be
     tests::kept_bounded::what_documents_show_is_bounded_in_bytes
 
-test result: FAILED. 23 passed; 2 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 8.48s
+test result: FAILED. 23 passed; 2 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 24.48s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -1646,7 +1655,7 @@ failures:
 
 ---- tests::kept_bounded::what_documents_show_is_bounded_in_bytes stdout ----
 
-thread 'tests::kept_bounded::what_documents_show_is_bounded_in_bytes' (20183205) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:259:9:
+thread 'tests::kept_bounded::what_documents_show_is_bounded_in_bytes' (27766622) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:259:9:
 assertion `left == right` failed
   left: [1, 2]
  right: [2]
@@ -1656,7 +1665,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::what_documents_show_is_bounded_in_bytes
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 7.86s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 16.46s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -1693,7 +1702,7 @@ failures:
 
 ---- tests::kept_bounded::a_document_is_weighed_with_what_it_shows stdout ----
 
-thread 'tests::kept_bounded::a_document_is_weighed_with_what_it_shows' (20185052) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:280:5:
+thread 'tests::kept_bounded::a_document_is_weighed_with_what_it_shows' (27790273) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:280:5:
 0
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -1701,7 +1710,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::a_document_is_weighed_with_what_it_shows
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 7.97s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 18.87s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -1738,7 +1747,7 @@ failures:
 
 ---- tests::kept_bounded::a_document_is_weighed_with_what_it_shows stdout ----
 
-thread 'tests::kept_bounded::a_document_is_weighed_with_what_it_shows' (20187176) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:288:5:
+thread 'tests::kept_bounded::a_document_is_weighed_with_what_it_shows' (27816454) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:288:5:
 assertion `left == right` failed
   left: 6510
  right: 7840
@@ -1748,7 +1757,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::a_document_is_weighed_with_what_it_shows
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 9.24s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 16.32s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -1793,7 +1802,7 @@ failures:
 
 ---- tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be stdout ----
 
-thread 'tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be' (20190163) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:213:5:
+thread 'tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be' (27848815) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:213:5:
 assertion `left == right` failed
   left: [("left", 5), ("left", 4), ("left", 3), ("left", 2), ("left", 1), ("asks", 1), ("asks", 2)]
  right: [("left", 5), ("left", 4)]
@@ -1801,7 +1810,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- tests::kept_bounded::what_documents_show_is_bounded_in_bytes stdout ----
 
-thread 'tests::kept_bounded::what_documents_show_is_bounded_in_bytes' (20190687) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:251:9:
+thread 'tests::kept_bounded::what_documents_show_is_bounded_in_bytes' (27852824) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:251:9:
 assertion `left == right` failed
   left: 1
  right: 2
@@ -1811,7 +1820,7 @@ failures:
     tests::kept_bounded::as_many_documents_are_kept_for_pages_that_left_as_may_be
     tests::kept_bounded::what_documents_show_is_bounded_in_bytes
 
-test result: FAILED. 23 passed; 2 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 8.65s
+test result: FAILED. 23 passed; 2 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 19.56s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -1848,7 +1857,7 @@ failures:
 
 ---- tests::kept_bounded::as_many_documents_wait_for_their_page_as_may stdout ----
 
-thread 'tests::kept_bounded::as_many_documents_wait_for_their_page_as_may' (20192831) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:182:5:
+thread 'tests::kept_bounded::as_many_documents_wait_for_their_page_as_may' (27869984) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:182:5:
 assertion `left == right` failed
   left: (9, 9, 9)
  right: (10, 10, 10)
@@ -1858,7 +1867,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::as_many_documents_wait_for_their_page_as_may
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 7.95s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 16.31s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -1895,7 +1904,7 @@ failures:
 
 ---- tests::kept_bounded::as_many_documents_wait_for_their_page_as_may stdout ----
 
-thread 'tests::kept_bounded::as_many_documents_wait_for_their_page_as_may' (20195515) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:182:5:
+thread 'tests::kept_bounded::as_many_documents_wait_for_their_page_as_may' (27891971) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:182:5:
 assertion `left == right` failed
   left: (31, 31, 31)
  right: (10, 10, 10)
@@ -1905,7 +1914,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::as_many_documents_wait_for_their_page_as_may
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 9.40s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 8.35s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -1950,7 +1959,7 @@ failures:
 
 ---- tests::kept_bounded::a_document_waits_a_minute_for_its_page stdout ----
 
-thread 'tests::kept_bounded::a_document_waits_a_minute_for_its_page' (20198042) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:308:5:
+thread 'tests::kept_bounded::a_document_waits_a_minute_for_its_page' (27894335) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:308:5:
 assertion `left == right` failed
   left: (0, 0)
  right: (0, 1)
@@ -1960,7 +1969,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::a_document_waits_a_minute_for_its_page
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 8.43s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 10.05s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -1997,7 +2006,7 @@ failures:
 
 ---- tests::kept_bounded::a_document_waits_a_minute_for_its_page stdout ----
 
-thread 'tests::kept_bounded::a_document_waits_a_minute_for_its_page' (20199878) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:309:5:
+thread 'tests::kept_bounded::a_document_waits_a_minute_for_its_page' (27897412) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:309:5:
 assertion `left == right` failed
   left: (1, 1)
  right: (0, 1)
@@ -2007,7 +2016,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::a_document_waits_a_minute_for_its_page
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 8.85s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 8.57s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -2044,7 +2053,7 @@ failures:
 
 ---- tests::kept_bounded::a_document_waits_a_minute_for_its_page stdout ----
 
-thread 'tests::kept_bounded::a_document_waits_a_minute_for_its_page' (20204185) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:310:5:
+thread 'tests::kept_bounded::a_document_waits_a_minute_for_its_page' (27900906) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:310:5:
 assertion `left == right` failed
   left: (1, 1)
  right: (0, 1)
@@ -2054,7 +2063,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::a_document_waits_a_minute_for_its_page
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 8.11s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 10.46s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -2091,7 +2100,7 @@ failures:
 
 ---- tests::kept_bounded::a_page_read_again_keeps_no_other_waiting stdout ----
 
-thread 'tests::kept_bounded::a_page_read_again_keeps_no_other_waiting' (20206500) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:363:5:
+thread 'tests::kept_bounded::a_page_read_again_keeps_no_other_waiting' (27906605) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:363:5:
 assertion failed: !kept_waiting.is_empty() && !kept_waiting.contains(&true)
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -2099,7 +2108,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::a_page_read_again_keeps_no_other_waiting
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 20.38s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 18.99s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -2136,7 +2145,7 @@ failures:
 
 ---- tests::kept_bounded::a_page_read_again_keeps_no_other_waiting stdout ----
 
-thread 'tests::kept_bounded::a_page_read_again_keeps_no_other_waiting' (20212565) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:363:5:
+thread 'tests::kept_bounded::a_page_read_again_keeps_no_other_waiting' (27917039) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:363:5:
 assertion failed: !kept_waiting.is_empty() && !kept_waiting.contains(&true)
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -2144,7 +2153,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::a_page_read_again_keeps_no_other_waiting
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 20.53s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 18.18s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -2163,18 +2172,18 @@ failures:
 
 ---- a_change_is_known_of_a_value_that_is_gone stdout ----
 
-thread 'a_change_is_known_of_a_value_that_is_gone' (20221412) panicked at runtime/pw-resource/tests/kept.rs:158:5:
+thread 'a_change_is_known_of_a_value_that_is_gone' (27920677) panicked at runtime/pw-resource/tests/kept.rs:158:5:
 assertion failed: !rt.is_kept(&row(0))
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- a_value_that_is_read_stays stdout ----
 
-thread 'a_value_that_is_read_stays' (20221416) panicked at runtime/pw-resource/tests/kept.rs:104:5:
+thread 'a_value_that_is_read_stays' (27920681) panicked at runtime/pw-resource/tests/kept.rs:104:5:
 assertion failed: rt.stored() <= 8
 
 ---- past_the_most_the_least_recently_used_go stdout ----
 
-thread 'past_the_most_the_least_recently_used_go' (20221418) panicked at runtime/pw-resource/tests/kept.rs:51:5:
+thread 'past_the_most_the_least_recently_used_go' (27920683) panicked at runtime/pw-resource/tests/kept.rs:51:5:
 assertion `left == right` failed: an eighth is free
   left: [0, 1, 2, 3, 4, 5, 6, 7, 8]
  right: [0, 3, 4, 5, 6, 7, 8]
@@ -2204,7 +2213,7 @@ failures:
 
 ---- what_the_values_come_to_is_held_to_the_most_too stdout ----
 
-thread 'what_the_values_come_to_is_held_to_the_most_too' (20221605) panicked at runtime/pw-resource/tests/kept.rs:69:9:
+thread 'what_the_values_come_to_is_held_to_the_most_too' (27920859) panicked at runtime/pw-resource/tests/kept.rs:69:9:
 8330 after 9
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -2231,7 +2240,7 @@ failures:
 
 ---- past_the_most_the_least_recently_used_go stdout ----
 
-thread 'past_the_most_the_least_recently_used_go' (20221876) panicked at runtime/pw-resource/tests/kept.rs:51:5:
+thread 'past_the_most_the_least_recently_used_go' (27921217) panicked at runtime/pw-resource/tests/kept.rs:51:5:
 assertion `left == right` failed: an eighth is free
   left: [0, 2, 3, 4, 5, 6, 7, 8]
  right: [0, 3, 4, 5, 6, 7, 8]
@@ -2241,7 +2250,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     past_the_most_the_least_recently_used_go
 
-test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
 error: test failed, to rerun pass `-p pw-resource --test kept`
 
@@ -2260,7 +2269,7 @@ failures:
 
 ---- past_the_most_the_least_recently_used_go stdout ----
 
-thread 'past_the_most_the_least_recently_used_go' (20222038) panicked at runtime/pw-resource/tests/kept.rs:51:5:
+thread 'past_the_most_the_least_recently_used_go' (27921771) panicked at runtime/pw-resource/tests/kept.rs:51:5:
 assertion `left == right` failed: an eighth is free
   left: [2, 3, 4, 5, 6, 7, 8]
  right: [0, 3, 4, 5, 6, 7, 8]
@@ -2289,25 +2298,25 @@ failures:
 
 ---- a_change_is_known_of_a_value_that_is_gone stdout ----
 
-thread 'a_change_is_known_of_a_value_that_is_gone' (20222277) panicked at runtime/pw-resource/tests/kept.rs:158:5:
+thread 'a_change_is_known_of_a_value_that_is_gone' (27922293) panicked at runtime/pw-resource/tests/kept.rs:158:5:
 assertion failed: !rt.is_kept(&row(0))
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- a_value_that_is_read_stays stdout ----
 
-thread 'a_value_that_is_read_stays' (20222281) panicked at runtime/pw-resource/tests/kept.rs:109:5:
+thread 'a_value_that_is_read_stays' (27922297) panicked at runtime/pw-resource/tests/kept.rs:109:5:
 assertion failed: !is_stored(&rt, &row(0))
 
 ---- past_the_most_the_least_recently_used_go stdout ----
 
-thread 'past_the_most_the_least_recently_used_go' (20222283) panicked at runtime/pw-resource/tests/kept.rs:51:5:
+thread 'past_the_most_the_least_recently_used_go' (27922299) panicked at runtime/pw-resource/tests/kept.rs:51:5:
 assertion `left == right` failed: an eighth is free
   left: [1, 2, 3, 4, 5, 6, 8]
  right: [0, 3, 4, 5, 6, 7, 8]
 
 ---- what_the_values_come_to_is_held_to_the_most_too stdout ----
 
-thread 'what_the_values_come_to_is_held_to_the_most_too' (20222285) panicked at runtime/pw-resource/tests/kept.rs:83:5:
+thread 'what_the_values_come_to_is_held_to_the_most_too' (27922301) panicked at runtime/pw-resource/tests/kept.rs:83:5:
 assertion `left == right` failed
   left: 7
  right: 6
@@ -2338,7 +2347,7 @@ failures:
 
 ---- a_value_that_is_read_stays stdout ----
 
-thread 'a_value_that_is_read_stays' (20222463) panicked at runtime/pw-resource/tests/kept.rs:103:5:
+thread 'a_value_that_is_read_stays' (27922631) panicked at runtime/pw-resource/tests/kept.rs:103:5:
 assertion failed: is_stored(&rt, &row(0))
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -2365,7 +2374,7 @@ failures:
 
 ---- what_the_values_come_to_is_held_to_the_most_too stdout ----
 
-thread 'what_the_values_come_to_is_held_to_the_most_too' (20222610) panicked at runtime/pw-resource/tests/kept.rs:79:5:
+thread 'what_the_values_come_to_is_held_to_the_most_too' (27922820) panicked at runtime/pw-resource/tests/kept.rs:79:5:
 assertion `left == right` failed
   left: 9
  right: 8
@@ -2394,7 +2403,7 @@ failures:
 
 ---- what_the_values_come_to_is_held_to_the_most_too stdout ----
 
-thread 'what_the_values_come_to_is_held_to_the_most_too' (20222772) panicked at runtime/pw-resource/tests/kept.rs:69:9:
+thread 'what_the_values_come_to_is_held_to_the_most_too' (27923005) panicked at runtime/pw-resource/tests/kept.rs:69:9:
 8330 after 9
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -2421,7 +2430,7 @@ failures:
 
 ---- what_the_values_come_to_is_held_to_the_most_too stdout ----
 
-thread 'what_the_values_come_to_is_held_to_the_most_too' (20222925) panicked at runtime/pw-resource/tests/kept.rs:86:5:
+thread 'what_the_values_come_to_is_held_to_the_most_too' (27923196) panicked at runtime/pw-resource/tests/kept.rs:86:5:
 assertion `left == right` failed
   left: (0, 5004)
  right: (0, 0)
@@ -2458,7 +2467,7 @@ failures:
 
 ---- what_no_one_was_given_lately_is_forgotten_where_it_is_named stdout ----
 
-thread 'what_no_one_was_given_lately_is_forgotten_where_it_is_named' (20223136) panicked at runtime/pw-resource/tests/kept.rs:184:5:
+thread 'what_no_one_was_given_lately_is_forgotten_where_it_is_named' (27923353) panicked at runtime/pw-resource/tests/kept.rs:184:5:
 assertion `left == right` failed
   left: [1, 3]
  right: [1, 2, 3]
@@ -2487,7 +2496,7 @@ failures:
 
 ---- what_no_one_was_given_lately_is_forgotten_where_it_is_named stdout ----
 
-thread 'what_no_one_was_given_lately_is_forgotten_where_it_is_named' (20223293) panicked at runtime/pw-resource/tests/kept.rs:184:5:
+thread 'what_no_one_was_given_lately_is_forgotten_where_it_is_named' (27923557) panicked at runtime/pw-resource/tests/kept.rs:184:5:
 assertion `left == right` failed
   left: [2]
  right: [1, 2, 3]
@@ -2524,7 +2533,7 @@ failures:
 
 ---- what_no_one_was_given_lately_is_forgotten_where_it_is_named stdout ----
 
-thread 'what_no_one_was_given_lately_is_forgotten_where_it_is_named' (20223476) panicked at runtime/pw-resource/tests/kept.rs:184:5:
+thread 'what_no_one_was_given_lately_is_forgotten_where_it_is_named' (27923751) panicked at runtime/pw-resource/tests/kept.rs:184:5:
 assertion `left == right` failed
   left: [1, 2]
  right: [1, 2, 3]
@@ -2534,7 +2543,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     what_no_one_was_given_lately_is_forgotten_where_it_is_named
 
-test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
 error: test failed, to rerun pass `-p pw-resource --test kept`
 
@@ -2553,7 +2562,7 @@ failures:
 
 ---- a_value_that_is_awaited_is_computed_once stdout ----
 
-thread 'a_value_that_is_awaited_is_computed_once' (20223618) panicked at runtime/pw-resource/tests/kept.rs:143:5:
+thread 'a_value_that_is_awaited_is_computed_once' (27923891) panicked at runtime/pw-resource/tests/kept.rs:143:5:
 it is asked for
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -2561,7 +2570,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     a_value_that_is_awaited_is_computed_once
 
-test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
 error: test failed, to rerun pass `-p pw-resource --test kept`
 
@@ -2580,7 +2589,7 @@ failures:
 
 ---- only_an_unknown_outcome_is_settled stdout ----
 
-thread 'only_an_unknown_outcome_is_settled' (20223823) panicked at runtime/pw-resource/tests/kept.rs:195:5:
+thread 'only_an_unknown_outcome_is_settled' (27924077) panicked at runtime/pw-resource/tests/kept.rs:195:5:
 assertion failed: !rt.settle_command("known") && !rt.settle_command("never")
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -2625,7 +2634,7 @@ failures:
 
 ---- tests::kept_bounded::as_many_answers_are_kept_as_may_be stdout ----
 
-thread 'tests::kept_bounded::as_many_answers_are_kept_as_may_be' (20234444) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:391:5:
+thread 'tests::kept_bounded::as_many_answers_are_kept_as_may_be' (27928510) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:391:5:
 16484 are kept
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -2633,7 +2642,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::as_many_answers_are_kept_as_may_be
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 11.75s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 8.16s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -2670,7 +2679,7 @@ failures:
 
 ---- tests::kept_bounded::as_many_answers_are_kept_as_may_be stdout ----
 
-thread 'tests::kept_bounded::as_many_answers_are_kept_as_may_be' (20264733) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:402:5:
+thread 'tests::kept_bounded::as_many_answers_are_kept_as_may_be' (27931581) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:402:5:
 14505, of a megabyte or less
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -2678,7 +2687,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::as_many_answers_are_kept_as_may_be
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 10.80s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 7.81s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -2715,7 +2724,7 @@ failures:
 
 ---- tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here stdout ----
 
-thread 'tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here' (20308382) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:462:5:
+thread 'tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here' (27934022) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:462:5:
 assertion `left == right` failed
   left: [(true, true), (true, true), (true, true), (true, true)]
  right: [(true, true), (true, true), (false, false), (true, true)]
@@ -2725,7 +2734,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 13.24s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 7.90s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -2762,7 +2771,7 @@ failures:
 
 ---- tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here stdout ----
 
-thread 'tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here' (20382474) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:462:5:
+thread 'tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here' (27936916) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:462:5:
 assertion `left == right` failed
   left: [(false, false), (false, false), (false, false), (true, true)]
  right: [(true, true), (true, true), (false, false), (true, true)]
@@ -2772,7 +2781,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 16.44s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 7.73s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -2809,7 +2818,7 @@ failures:
 
 ---- tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here stdout ----
 
-thread 'tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here' (20422159) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:462:5:
+thread 'tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here' (27940461) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:462:5:
 assertion `left == right` failed
   left: [(true, true), (true, true), (false, false), (false, false)]
  right: [(true, true), (true, true), (false, false), (true, true)]
@@ -2819,15 +2828,15 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 28.92s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 7.86s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
 a public answer goes with those who left: KILLED (1 of 25 tests fail)
 warning: variable does not need to be mutable
-    --> spikes/own-renderer/server/src/main.rs:5580:13
+    --> spikes/own-renderer/server/src/main.rs:5583:13
      |
-5580 |         let mut here: std::collections::BTreeSet<String> = {
+5583 |         let mut here: std::collections::BTreeSet<String> = {
      |             ----^^^^
      |             |
      |             help: remove this `mut`
@@ -2877,7 +2886,7 @@ failures:
 
 ---- tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here stdout ----
 
-thread 'tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here' (20448838) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:462:5:
+thread 'tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here' (27943253) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:462:5:
 assertion `left == right` failed
   left: [(true, true), (false, false), (false, false), (true, true)]
  right: [(true, true), (true, true), (false, false), (true, true)]
@@ -2887,7 +2896,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 12.08s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 9.38s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -2924,7 +2933,7 @@ failures:
 
 ---- tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here stdout ----
 
-thread 'tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here' (20487765) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:462:5:
+thread 'tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here' (27947041) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:462:5:
 assertion `left == right` failed
   left: [(true, true), (true, true), (false, true), (true, true)]
  right: [(true, true), (true, true), (false, false), (true, true)]
@@ -2934,7 +2943,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 9.85s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 8.03s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -2971,7 +2980,7 @@ failures:
 
 ---- tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here stdout ----
 
-thread 'tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here' (20522756) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:458:5:
+thread 'tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here' (27949172) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:458:5:
 assertion `left == right` failed
   left: [(true, false), (true, false), (true, false), (true, false)]
  right: [(true, true), (true, true), (true, true), (true, true)]
@@ -2981,7 +2990,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::a_private_answer_is_kept_while_its_session_is_here
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 11.64s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 9.83s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -3018,7 +3027,7 @@ failures:
 
 ---- materializations::tests::past_the_most_the_least_recently_used_entries_go stdout ----
 
-thread 'materializations::tests::past_the_most_the_least_recently_used_entries_go' (20553501) panicked at spikes/own-renderer/server/src/materializations.rs:461:9:
+thread 'materializations::tests::past_the_most_the_least_recently_used_entries_go' (27952060) panicked at spikes/own-renderer/server/src/materializations.rs:461:9:
 assertion `left == right` failed
   left: []
  right: [("a", ["4"]), ("a", ["5"])]
@@ -3026,7 +3035,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- tests::kept_bounded::as_many_materializations_are_kept_as_may_be stdout ----
 
-thread 'tests::kept_bounded::as_many_materializations_are_kept_as_may_be' (20553948) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:493:5:
+thread 'tests::kept_bounded::as_many_materializations_are_kept_as_may_be' (27952552) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:493:5:
 44 are kept
 
 
@@ -3034,7 +3043,7 @@ failures:
     materializations::tests::past_the_most_the_least_recently_used_entries_go
     tests::kept_bounded::as_many_materializations_are_kept_as_may_be
 
-test result: FAILED. 23 passed; 2 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 8.59s
+test result: FAILED. 23 passed; 2 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 8.05s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -3071,7 +3080,7 @@ failures:
 
 ---- materializations::tests::what_the_entries_come_to_is_held_to_the_most_too stdout ----
 
-thread 'materializations::tests::what_the_entries_come_to_is_held_to_the_most_too' (20559276) panicked at spikes/own-renderer/server/src/materializations.rs:480:9:
+thread 'materializations::tests::what_the_entries_come_to_is_held_to_the_most_too' (27955197) panicked at spikes/own-renderer/server/src/materializations.rs:480:9:
 assertion failed: kept.is_full()
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -3079,7 +3088,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     materializations::tests::what_the_entries_come_to_is_held_to_the_most_too
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 10.12s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 9.54s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -3116,7 +3125,7 @@ failures:
 
 ---- materializations::tests::past_the_most_the_least_recently_used_entries_go stdout ----
 
-thread 'materializations::tests::past_the_most_the_least_recently_used_entries_go' (20593372) panicked at spikes/own-renderer/server/src/materializations.rs:461:9:
+thread 'materializations::tests::past_the_most_the_least_recently_used_entries_go' (27957897) panicked at spikes/own-renderer/server/src/materializations.rs:461:9:
 assertion `left == right` failed
   left: [("a", ["1"]), ("a", ["4"])]
  right: [("a", ["4"]), ("a", ["5"])]
@@ -3126,7 +3135,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     materializations::tests::past_the_most_the_least_recently_used_entries_go
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 8.71s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 7.97s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -3163,7 +3172,7 @@ failures:
 
 ---- materializations::tests::past_the_most_the_least_recently_used_entries_go stdout ----
 
-thread 'materializations::tests::past_the_most_the_least_recently_used_entries_go' (20626526) panicked at spikes/own-renderer/server/src/materializations.rs:460:9:
+thread 'materializations::tests::past_the_most_the_least_recently_used_entries_go' (27960222) panicked at spikes/own-renderer/server/src/materializations.rs:460:9:
 assertion failed: kept.let_go(before, |n| *n != name(3)).is_empty()
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -3171,7 +3180,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     materializations::tests::past_the_most_the_least_recently_used_entries_go
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 10.31s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 10.73s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -3208,7 +3217,7 @@ failures:
 
 ---- tests::kept_bounded::as_many_materializations_are_kept_as_may_be stdout ----
 
-thread 'tests::kept_bounded::as_many_materializations_are_kept_as_may_be' (20664546) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:494:5:
+thread 'tests::kept_bounded::as_many_materializations_are_kept_as_may_be' (27975609) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:494:5:
 a page shows it
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -3216,7 +3225,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::as_many_materializations_are_kept_as_may_be
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 10.77s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 8.29s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -3261,7 +3270,7 @@ failures:
 
 ---- materializations::tests::past_the_most_the_least_recently_used_entries_go stdout ----
 
-thread 'materializations::tests::past_the_most_the_least_recently_used_entries_go' (20675968) panicked at spikes/own-renderer/server/src/materializations.rs:459:9:
+thread 'materializations::tests::past_the_most_the_least_recently_used_entries_go' (27978126) panicked at spikes/own-renderer/server/src/materializations.rs:459:9:
 assertion failed: kept.let_go(before, |n| *n != name(3)).is_empty()
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -3269,7 +3278,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     materializations::tests::past_the_most_the_least_recently_used_entries_go
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 8.65s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 9.81s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -3306,7 +3315,7 @@ failures:
 
 ---- materializations::tests::what_the_entries_come_to_is_held_to_the_most_too stdout ----
 
-thread 'materializations::tests::what_the_entries_come_to_is_held_to_the_most_too' (20682397) panicked at spikes/own-renderer/server/src/materializations.rs:485:9:
+thread 'materializations::tests::what_the_entries_come_to_is_held_to_the_most_too' (27982484) panicked at spikes/own-renderer/server/src/materializations.rs:485:9:
 no more is counted than is kept
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -3314,7 +3323,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     materializations::tests::what_the_entries_come_to_is_held_to_the_most_too
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 9.33s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 8.38s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -3351,7 +3360,7 @@ failures:
 
 ---- materializations::tests::what_the_entries_come_to_is_held_to_the_most_too stdout ----
 
-thread 'materializations::tests::what_the_entries_come_to_is_held_to_the_most_too' (20687649) panicked at spikes/own-renderer/server/src/materializations.rs:481:9:
+thread 'materializations::tests::what_the_entries_come_to_is_held_to_the_most_too' (27984675) panicked at spikes/own-renderer/server/src/materializations.rs:481:9:
 assertion `left == right` failed
   left: [("a", ["0"]), ("a", ["1"]), ("a", ["2"]), ("a", ["3"]), ("a", ["4"])]
  right: [("a", ["0"])]
@@ -3361,7 +3370,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     materializations::tests::what_the_entries_come_to_is_held_to_the_most_too
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 9.97s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 9.83s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -3398,7 +3407,7 @@ failures:
 
 ---- tests::kept_bounded::as_many_materializations_are_kept_as_may_be stdout ----
 
-thread 'tests::kept_bounded::as_many_materializations_are_kept_as_may_be' (20694532) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:495:5:
+thread 'tests::kept_bounded::as_many_materializations_are_kept_as_may_be' (27994524) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:495:5:
 assertion failed: !is_made("48")
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -3406,7 +3415,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::as_many_materializations_are_kept_as_may_be
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 7.87s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 8.83s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -3444,7 +3453,7 @@ failures:
 ---- tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again stdout ----
 pw dev server: `store.page.add_to_cart` could not be run
 
-thread 'tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again' (20697747) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:573:5:
+thread 'tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again' (27996345) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:573:5:
 assertion `left == right` failed
   left: 0
  right: 1
@@ -3454,7 +3463,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 11.05s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 9.94s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -3492,7 +3501,7 @@ failures:
 ---- tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again stdout ----
 pw dev server: `store.page.add_to_cart` could not be run
 
-thread 'tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again' (20704497) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:576:5:
+thread 'tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again' (27999460) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:576:5:
 assertion `left == right` failed
   left: (1, 0)
  right: (0, 0)
@@ -3500,7 +3509,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read stdout ----
 
-thread 'tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read' (20704955) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:555:5:
+thread 'tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read' (27999858) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:555:5:
 assertion failed: !is_unknown(&s, "one")
 
 
@@ -3508,7 +3517,7 @@ failures:
     tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again
     tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read
 
-test result: FAILED. 23 passed; 2 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 10.08s
+test result: FAILED. 23 passed; 2 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 8.41s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -3546,7 +3555,7 @@ failures:
 ---- tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again stdout ----
 pw dev server: `store.page.add_to_cart` could not be run
 
-thread 'tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again' (20711669) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:576:5:
+thread 'tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again' (28002163) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:576:5:
 assertion `left == right` failed
   left: (0, 1)
  right: (0, 0)
@@ -3556,7 +3565,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::a_command_whose_outcome_is_settled_is_not_run_again
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 9.84s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 9.28s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -3593,7 +3602,7 @@ failures:
 
 ---- tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read stdout ----
 
-thread 'tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read' (20741587) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:548:5:
+thread 'tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read' (28004779) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:548:5:
 assertion failed: is_unknown(&s, "one") && is_unknown(&s, "other")
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -3601,7 +3610,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 10.25s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 8.56s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -3638,7 +3647,7 @@ failures:
 
 ---- tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read stdout ----
 
-thread 'tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read' (20764796) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:552:5:
+thread 'tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read' (28007565) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:552:5:
 its session sends one
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -3646,7 +3655,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 8.97s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 7.96s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -3683,7 +3692,7 @@ failures:
 
 ---- tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read stdout ----
 
-thread 'tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read' (20769552) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:555:5:
+thread 'tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read' (28010233) panicked at spikes/own-renderer/server/src/tests/kept_bounded.rs:555:5:
 assertion failed: !is_unknown(&s, "one")
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -3691,7 +3700,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::kept_bounded::an_unknown_outcome_is_kept_until_its_record_is_read
 
-test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1430 filtered out; finished in 9.87s
+test result: FAILED. 24 passed; 1 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 8.17s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -3711,7 +3720,7 @@ failures:
 
 ---- uploads::tests::an_upload_is_counted_before_it_is_read stdout ----
 
-thread 'uploads::tests::an_upload_is_counted_before_it_is_read' (20787470) panicked at spikes/own-renderer/server/src/uploads.rs:2542:17:
+thread 'uploads::tests::an_upload_is_counted_before_it_is_read' (28012951) panicked at spikes/own-renderer/server/src/uploads.rs:2542:17:
 assertion `left == right` failed
   left: None
  right: Some([1000])
@@ -3721,7 +3730,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     uploads::tests::an_upload_is_counted_before_it_is_read
 
-test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 1447 filtered out; finished in 1.74s
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 1460 filtered out; finished in 1.71s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -3741,13 +3750,13 @@ failures:
 
 ---- uploads::tests::an_upload_arrives_whole_by_its_deadline stdout ----
 
-thread 'uploads::tests::an_upload_arrives_whole_by_its_deadline' (20811936) panicked at spikes/own-renderer/server/src/uploads.rs:2671:9:
+thread 'uploads::tests::an_upload_arrives_whole_by_its_deadline' (28018419) panicked at spikes/own-renderer/server/src/uploads.rs:2671:9:
 assertion failed: shared(&u).state.lock().unwrap().sending.is_empty()
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- uploads::tests::an_upload_is_counted_before_it_is_read stdout ----
 
-thread 'uploads::tests::an_upload_is_counted_before_it_is_read' (20812543) panicked at spikes/own-renderer/server/src/uploads.rs:2549:13:
+thread 'uploads::tests::an_upload_is_counted_before_it_is_read' (28019145) panicked at spikes/own-renderer/server/src/uploads.rs:2549:13:
 assertion failed: state.sending.is_empty() && state.spent.is_empty()
 
 
@@ -3755,7 +3764,7 @@ failures:
     uploads::tests::an_upload_arrives_whole_by_its_deadline
     uploads::tests::an_upload_is_counted_before_it_is_read
 
-test result: FAILED. 6 passed; 2 failed; 0 ignored; 0 measured; 1447 filtered out; finished in 0.90s
+test result: FAILED. 6 passed; 2 failed; 0 ignored; 0 measured; 1460 filtered out; finished in 0.88s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -3775,7 +3784,7 @@ failures:
 
 ---- uploads::tests::a_user_attaches_within_an_hours_budget stdout ----
 
-thread 'uploads::tests::a_user_attaches_within_an_hours_budget' (20847567) panicked at spikes/own-renderer/server/src/uploads.rs:2473:13:
+thread 'uploads::tests::a_user_attaches_within_an_hours_budget' (28023517) panicked at spikes/own-renderer/server/src/uploads.rs:2473:13:
 assertion `left == right` failed: upload 4
   left: 429
  right: 303
@@ -3783,12 +3792,12 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- uploads::tests::an_upload_arrives_whole_by_its_deadline stdout ----
 
-thread 'uploads::tests::an_upload_arrives_whole_by_its_deadline' (20847571) panicked at spikes/own-renderer/server/src/uploads.rs:2671:9:
+thread 'uploads::tests::an_upload_arrives_whole_by_its_deadline' (28023520) panicked at spikes/own-renderer/server/src/uploads.rs:2671:9:
 assertion failed: shared(&u).state.lock().unwrap().sending.is_empty()
 
 ---- uploads::tests::an_upload_is_counted_before_it_is_read stdout ----
 
-thread 'uploads::tests::an_upload_is_counted_before_it_is_read' (20849595) panicked at spikes/own-renderer/server/src/uploads.rs:2554:9:
+thread 'uploads::tests::an_upload_is_counted_before_it_is_read' (28024008) panicked at spikes/own-renderer/server/src/uploads.rs:2554:9:
 it is spent, and not counted twice
 
 
@@ -3797,7 +3806,7 @@ failures:
     uploads::tests::an_upload_arrives_whole_by_its_deadline
     uploads::tests::an_upload_is_counted_before_it_is_read
 
-test result: FAILED. 5 passed; 3 failed; 0 ignored; 0 measured; 1447 filtered out; finished in 1.71s
+test result: FAILED. 5 passed; 3 failed; 0 ignored; 0 measured; 1460 filtered out; finished in 1.73s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -3817,7 +3826,7 @@ failures:
 
 ---- uploads::tests::an_upload_past_the_hours_budget_is_not_read stdout ----
 
-thread 'uploads::tests::an_upload_past_the_hours_budget_is_not_read' (20876894) panicked at spikes/own-renderer/server/src/uploads.rs:2576:9:
+thread 'uploads::tests::an_upload_past_the_hours_budget_is_not_read' (28027957) panicked at spikes/own-renderer/server/src/uploads.rs:2576:9:
 assertion `left == right` failed
   left: (400, 0)
  right: (429, 1000)
@@ -3827,7 +3836,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     uploads::tests::an_upload_past_the_hours_budget_is_not_read
 
-test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 1447 filtered out; finished in 1.73s
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 1460 filtered out; finished in 1.75s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -3847,7 +3856,7 @@ failures:
 
 ---- uploads::tests::as_many_uploads_are_sent_at_once_as_may_be stdout ----
 
-thread 'uploads::tests::as_many_uploads_are_sent_at_once_as_may_be' (20910726) panicked at spikes/own-renderer/server/src/uploads.rs:2598:9:
+thread 'uploads::tests::as_many_uploads_are_sent_at_once_as_may_be' (28029999) panicked at spikes/own-renderer/server/src/uploads.rs:2598:9:
 assertion `left == right` failed
   left: (303, false)
  right: (429, true)
@@ -3857,7 +3866,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     uploads::tests::as_many_uploads_are_sent_at_once_as_may_be
 
-test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 1447 filtered out; finished in 1.75s
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 1460 filtered out; finished in 1.76s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -3877,7 +3886,7 @@ failures:
 
 ---- uploads::tests::as_many_uploads_are_sent_at_once_as_may_be stdout ----
 
-thread 'uploads::tests::as_many_uploads_are_sent_at_once_as_may_be' (20928933) panicked at spikes/own-renderer/server/src/uploads.rs:2603:9:
+thread 'uploads::tests::as_many_uploads_are_sent_at_once_as_may_be' (28032225) panicked at spikes/own-renderer/server/src/uploads.rs:2603:9:
 assertion `left == right` failed
   left: (303, false)
  right: (503, true)
@@ -3887,7 +3896,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     uploads::tests::as_many_uploads_are_sent_at_once_as_may_be
 
-test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 1447 filtered out; finished in 1.76s
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 1460 filtered out; finished in 1.73s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -3907,7 +3916,7 @@ failures:
 
 ---- uploads::tests::as_many_uploads_are_sent_at_once_as_may_be stdout ----
 
-thread 'uploads::tests::as_many_uploads_are_sent_at_once_as_may_be' (20946066) panicked at spikes/own-renderer/server/src/uploads.rs:2605:9:
+thread 'uploads::tests::as_many_uploads_are_sent_at_once_as_may_be' (28033901) panicked at spikes/own-renderer/server/src/uploads.rs:2605:9:
 assertion `left == right` failed
   left: (303, false)
  right: (503, true)
@@ -3917,7 +3926,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     uploads::tests::as_many_uploads_are_sent_at_once_as_may_be
 
-test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 1447 filtered out; finished in 1.72s
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 1460 filtered out; finished in 1.77s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -3937,7 +3946,7 @@ failures:
 
 ---- uploads::tests::an_upload_arrives_whole_by_its_deadline stdout ----
 
-thread 'uploads::tests::an_upload_arrives_whole_by_its_deadline' (20967059) panicked at spikes/own-renderer/server/src/uploads.rs:2685:9:
+thread 'uploads::tests::an_upload_arrives_whole_by_its_deadline' (28035516) panicked at spikes/own-renderer/server/src/uploads.rs:2685:9:
 HTTP/1.1 303 See Other
 x-content-type-options: nosniff
 content-security-policy: default-src 'none'; sandbox
@@ -3952,7 +3961,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- uploads::tests::an_upload_that_sends_little_does_not_hold_its_place stdout ----
 
-thread 'uploads::tests::an_upload_that_sends_little_does_not_hold_its_place' (20967965) panicked at spikes/own-renderer/server/src/uploads.rs:2724:13:
+thread 'uploads::tests::an_upload_that_sends_little_does_not_hold_its_place' (28035533) panicked at spikes/own-renderer/server/src/uploads.rs:2724:13:
 assertion failed: !goes_on(0, buffered) && !goes_on(512 * 1024, buffered)
 
 
@@ -3960,7 +3969,7 @@ failures:
     uploads::tests::an_upload_arrives_whole_by_its_deadline
     uploads::tests::an_upload_that_sends_little_does_not_hold_its_place
 
-test result: FAILED. 6 passed; 2 failed; 0 ignored; 0 measured; 1447 filtered out; finished in 0.91s
+test result: FAILED. 6 passed; 2 failed; 0 ignored; 0 measured; 1460 filtered out; finished in 0.89s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -3980,7 +3989,7 @@ failures:
 
 ---- uploads::tests::an_upload_that_sends_little_does_not_hold_its_place stdout ----
 
-thread 'uploads::tests::an_upload_that_sends_little_does_not_hold_its_place' (20998171) panicked at spikes/own-renderer/server/src/uploads.rs:2724:13:
+thread 'uploads::tests::an_upload_that_sends_little_does_not_hold_its_place' (28037754) panicked at spikes/own-renderer/server/src/uploads.rs:2724:13:
 assertion failed: !goes_on(0, buffered) && !goes_on(512 * 1024, buffered)
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -3988,7 +3997,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     uploads::tests::an_upload_that_sends_little_does_not_hold_its_place
 
-test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 1447 filtered out; finished in 1.73s
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 1460 filtered out; finished in 1.77s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -4008,7 +4017,7 @@ failures:
 
 ---- uploads::tests::an_upload_that_sends_little_does_not_hold_its_place stdout ----
 
-thread 'uploads::tests::an_upload_that_sends_little_does_not_hold_its_place' (21027183) panicked at spikes/own-renderer/server/src/uploads.rs:2724:13:
+thread 'uploads::tests::an_upload_that_sends_little_does_not_hold_its_place' (28039783) panicked at spikes/own-renderer/server/src/uploads.rs:2724:13:
 assertion failed: goes_on(1024 * 1024, buffered)
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -4016,7 +4025,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     uploads::tests::an_upload_that_sends_little_does_not_hold_its_place
 
-test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 1447 filtered out; finished in 1.75s
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 1460 filtered out; finished in 1.75s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -4036,7 +4045,7 @@ failures:
 
 ---- uploads::tests::an_upload_that_sends_little_does_not_hold_its_place stdout ----
 
-thread 'uploads::tests::an_upload_that_sends_little_does_not_hold_its_place' (21058898) panicked at spikes/own-renderer/server/src/uploads.rs:2724:13:
+thread 'uploads::tests::an_upload_that_sends_little_does_not_hold_its_place' (28041170) panicked at spikes/own-renderer/server/src/uploads.rs:2724:13:
 assertion failed: goes_on(1024 * 1024, buffered)
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -4044,7 +4053,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     uploads::tests::an_upload_that_sends_little_does_not_hold_its_place
 
-test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 1447 filtered out; finished in 1.72s
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 1460 filtered out; finished in 1.73s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -4064,13 +4073,13 @@ failures:
 
 ---- uploads::tests::a_larger_upload_has_longer_to_arrive stdout ----
 
-thread 'uploads::tests::a_larger_upload_has_longer_to_arrive' (21082749) panicked at spikes/own-renderer/server/src/uploads.rs:2736:9:
+thread 'uploads::tests::a_larger_upload_has_longer_to_arrive' (28043978) panicked at spikes/own-renderer/server/src/uploads.rs:2736:9:
 assertion failed: (3.0..3.2).contains(&minutes(5_000_000))
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- uploads::tests::an_upload_that_sends_little_does_not_hold_its_place stdout ----
 
-thread 'uploads::tests::an_upload_that_sends_little_does_not_hold_its_place' (21084416) panicked at spikes/own-renderer/server/src/uploads.rs:2725:13:
+thread 'uploads::tests::an_upload_that_sends_little_does_not_hold_its_place' (28044060) panicked at spikes/own-renderer/server/src/uploads.rs:2725:13:
 assertion failed: goes_on(1024 * 1024, buffered)
 
 
@@ -4078,7 +4087,7 @@ failures:
     uploads::tests::a_larger_upload_has_longer_to_arrive
     uploads::tests::an_upload_that_sends_little_does_not_hold_its_place
 
-test result: FAILED. 6 passed; 2 failed; 0 ignored; 0 measured; 1447 filtered out; finished in 1.75s
+test result: FAILED. 6 passed; 2 failed; 0 ignored; 0 measured; 1460 filtered out; finished in 1.76s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -4098,7 +4107,7 @@ failures:
 
 ---- uploads::tests::a_larger_upload_has_longer_to_arrive stdout ----
 
-thread 'uploads::tests::a_larger_upload_has_longer_to_arrive' (21106881) panicked at spikes/own-renderer/server/src/uploads.rs:2737:9:
+thread 'uploads::tests::a_larger_upload_has_longer_to_arrive' (28045945) panicked at spikes/own-renderer/server/src/uploads.rs:2737:9:
 assertion `left == right` failed
   left: 51.35
  right: 10.0
@@ -4108,7 +4117,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     uploads::tests::a_larger_upload_has_longer_to_arrive
 
-test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 1447 filtered out; finished in 1.76s
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 1460 filtered out; finished in 1.72s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -4128,7 +4137,7 @@ failures:
 
 ---- uploads::tests::a_budget_is_kept_for_its_hour stdout ----
 
-thread 'uploads::tests::a_budget_is_kept_for_its_hour' (21132200) panicked at spikes/own-renderer/server/src/uploads.rs:2631:9:
+thread 'uploads::tests::a_budget_is_kept_for_its_hour' (28048151) panicked at spikes/own-renderer/server/src/uploads.rs:2631:9:
 ["here", "left", "u-9a9f52c3b5d383b567c1855352d2b1bd"]
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -4136,7 +4145,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     uploads::tests::a_budget_is_kept_for_its_hour
 
-test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 1447 filtered out; finished in 1.76s
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 1460 filtered out; finished in 1.74s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -4146,27 +4155,31 @@ memory bound: no process was stopped
 
 == what one reader may ask of the proxy (scripts/machine_limits_mutations.py)
 
-baseline: 11 passed
-one that says no address is not counted: KILLED (1 of 11 tests fail)
-each address of an IPv6 network is a reader: KILLED (1 of 11 tests fail)
-each address of one written short is a reader: KILLED (1 of 11 tests fail)
-networks that begin alike are one reader: KILLED (1 of 11 tests fail)
-everyone is one reader: KILLED (1 of 11 tests fail)
-a limit is held to Cloudflare's machine: KILLED (1 of 11 tests fail)
-one reader opens any number of streams: KILLED (1 of 11 tests fail)
-one reader presses as often as it likes: KILLED (2 of 11 tests fail)
-one reader signs in as often as it likes: KILLED (2 of 11 tests fail)
-a class cannot sign in at once: KILLED (1 of 11 tests fail)
-a class cannot open a page at once: KILLED (1 of 11 tests fail)
-what a page runs is counted with its pages: KILLED (1 of 11 tests fail)
-a page of the program's is taken for a file: KILLED (1 of 11 tests fail)
-what was compiled for a page is counted with its pages: KILLED (1 of 11 tests fail)
-one reader sends any number of files: KILLED (1 of 11 tests fail)
-whoever looks at an image is counted as sending one: KILLED (1 of 11 tests fail)
-a copy is put back as the database's own user: KILLED (1 of 11 tests fail)
-an adapter written by hand is set up: KILLED (2 of 11 tests fail)
-one that the settings name is left there: KILLED (2 of 11 tests fail)
-one that the secrets name is left there: KILLED (3 of 11 tests fail)
-the address that the settings name is said: KILLED (4 of 11 tests fail)
-a machine set up before forgets its database: KILLED (1 of 11 tests fail)
-22 of 22 mutants killed
+baseline: 13 passed
+one that says no address is not counted: KILLED (1 of 13 tests fail)
+each address of an IPv6 network is a reader: KILLED (1 of 13 tests fail)
+each address of one written short is a reader: KILLED (1 of 13 tests fail)
+networks that begin alike are one reader: KILLED (1 of 13 tests fail)
+everyone is one reader: KILLED (1 of 13 tests fail)
+a limit is held to Cloudflare's machine: KILLED (1 of 13 tests fail)
+one reader opens any number of streams: KILLED (1 of 13 tests fail)
+one reader presses as often as it likes: KILLED (2 of 13 tests fail)
+one reader signs in as often as it likes: KILLED (2 of 13 tests fail)
+a class cannot sign in at once: KILLED (1 of 13 tests fail)
+a class cannot open a page at once: KILLED (1 of 13 tests fail)
+what a page runs is counted with its pages: KILLED (1 of 13 tests fail)
+a page of the program's is taken for a file: KILLED (1 of 13 tests fail)
+what was compiled for a page is counted with its pages: KILLED (1 of 13 tests fail)
+one reader sends any number of files: KILLED (1 of 13 tests fail)
+a request is passed on before its body is here: KILLED (1 of 13 tests fail)
+a body may be of any size: KILLED (1 of 13 tests fail)
+an upload is kept here until all of it came: KILLED (1 of 13 tests fail)
+one address asks for as many files at once as it did: KILLED (2 of 13 tests fail)
+whoever looks at an image is counted as sending one: KILLED (1 of 13 tests fail)
+a copy is put back as the database's own user: KILLED (1 of 13 tests fail)
+an adapter written by hand is set up: KILLED (2 of 13 tests fail)
+one that the settings name is left there: KILLED (2 of 13 tests fail)
+one that the secrets name is left there: KILLED (3 of 13 tests fail)
+the address that the settings name is said: KILLED (4 of 13 tests fail)
+a machine set up before forgets its database: KILLED (1 of 13 tests fail)
+26 of 26 mutants killed

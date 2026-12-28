@@ -1,7 +1,7 @@
 ADR-0325 - an interaction's answer commits with its writes
 
 produced by: just e14-interactions
-commit: ee0d2d52a7a5fa4f498c0ebfc7792d3692f799a4
+commit: 307eaa8a059b40340e5b1af5ef3bfd17f1d17ac3
 rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
 postgres: 18.6 (Homebrew)
 
@@ -10,12 +10,12 @@ postgres: 18.6 (Homebrew)
 test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
-test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
 test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
 == the host's records, in memory, and on PostgreSQL (store_pg.rs, feed_pg.rs, tables_pg.rs)
@@ -27,6 +27,7 @@ test tests::records_kept::a_record_in_memory_is_forgotten_after_its_day_though_n
 test tests::records_kept::a_record_says_neither_what_was_sent_nor_who_sent_it_on_postgresql ... ok
 test tests::records_kept::a_record_is_forgotten_after_its_day_though_no_press_comes_on_postgresql ... ok
 test tests::records_kept::a_record_that_holds_the_text_answers_and_is_rid_of_it_on_postgresql ... ok
+test tests::records_kept::the_records_are_looked_through_each_hour_in_parts_on_postgresql ... ok
 test tests::an_interactions_record_answers_it_for_a_day ... ok
 test tests::interactions_kept_are_bounded_per_session ... ok
 test tests::feed_pg::on_postgres_a_posts_interaction_outlives_its_host ... ok
@@ -34,32 +35,144 @@ test tests::store_pg::on_postgres_a_second_hosts_commit_answers_what_the_first_c
 test tests::store_pg::on_postgres_an_interactions_answer_outlives_its_host ... ok
 test tests::store_pg::on_postgres_a_retried_interaction_runs_its_command_once ... ok
 test tests::store_pg::on_postgres_an_interactions_record_answers_a_day ... ok
-test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 1454 filtered out; finished in 5.34s
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 1454 filtered out; finished in 5.95s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 0.00s
 
+== what a pass over 100,000 records reads (runtime/pw-table-postgres/src/platform.rs)
+
+forgetting none of 100000, force_custom_plan: 2 pages
+Delete on pw_interactions  (cost=4.33..44.43 rows=10 width=6) (actual time=0.006..0.007 rows=0.00 loops=1)
+  Buffers: shared hit=2
+  InitPlan 1
+    ->  Limit  (cost=0.29..4.32 rows=1 width=20) (actual time=0.002..0.002 rows=0.00 loops=1)
+          Buffers: shared hit=2
+          ->  LockRows  (cost=0.29..4.32 rows=1 width=20) (actual time=0.001..0.001 rows=0.00 loops=1)
+                Buffers: shared hit=2
+                ->  Index Scan using pw_interactions_at on pw_interactions pw_interactions_1  (cost=0.29..4.31 rows=1 width=20) (actual time=0.001..0.001 rows=0.00 loops=1)
+                      Index Cond: (at_ms < '1'::bigint)
+                      Index Searches: 1
+                      Buffers: shared hit=2
+  ->  Tid Scan on pw_interactions  (cost=0.01..40.11 rows=10 width=6) (actual time=0.006..0.006 rows=0.00 loops=1)
+        TID Cond: (ctid = ANY ((InitPlan 1).col1))
+        Buffers: shared hit=2
+Planning:
+  Buffers: shared hit=80
+Planning Time: 0.295 ms
+Execution Time: 0.073 ms
+looking through 1,000 of 100000, force_custom_plan: 1010 pages
+Aggregate  (cost=531.69..531.70 rows=1 width=40) (actual time=1.252..1.253 rows=1.00 loops=1)
+  Buffers: shared hit=1010
+  CTE part
+    ->  Limit  (cost=0.42..406.23 rows=1000 width=40) (actual time=0.037..0.824 rows=1000.00 loops=1)
+          Buffers: shared hit=1010
+          ->  Index Scan using pw_interactions_pkey on pw_interactions  (cost=0.42..20304.99 rows=50034 width=40) (actual time=0.036..0.786 rows=1000.00 loops=1)
+                Index Cond: (key > '8'::text)
+                Index Searches: 1
+                Buffers: shared hit=1010
+  CTE held
+    ->  LockRows  (cost=20.01..60.15 rows=1 width=12) (actual time=0.049..0.049 rows=0.00 loops=1)
+          InitPlan 2
+            ->  CTE Scan on part part_1  (cost=0.00..20.00 rows=500 width=6) (actual time=0.045..0.045 rows=0.00 loops=1)
+                  Filter: is_text
+                  Rows Removed by Filter: 1000
+                  Storage: Memory  Maximum Storage: 79kB
+          ->  Tid Scan on pw_interactions pw_interactions_1  (cost=0.01..40.14 rows=1 width=12) (actual time=0.048..0.048 rows=0.00 loops=1)
+                TID Cond: (ctid = ANY ((InitPlan 2).col1))
+                Filter: (sent !~~ 'sha256:%'::text)
+  CTE digested
+    ->  Update on pw_interactions pw_interactions_2  (cost=0.03..40.31 rows=0 width=0) (actual time=0.052..0.052 rows=0.00 loops=1)
+          InitPlan 4
+            ->  CTE Scan on held  (cost=0.00..0.02 rows=1 width=6) (actual time=0.049..0.049 rows=0.00 loops=1)
+                  Storage: Memory  Maximum Storage: 17kB
+          ->  Tid Scan on pw_interactions pw_interactions_2  (cost=0.01..40.29 rows=10 width=38) (actual time=0.052..0.052 rows=0.00 loops=1)
+                TID Cond: (ctid = ANY ((InitPlan 4).col1))
+  ->  CTE Scan on part  (cost=0.00..20.00 rows=1000 width=32) (actual time=0.038..0.965 rows=1000.00 loops=1)
+        Storage: Memory  Maximum Storage: 79kB
+        Buffers: shared hit=1010
+Planning:
+  Buffers: shared hit=23
+Planning Time: 0.219 ms
+Execution Time: 1.336 ms
+forgetting none of 100000, force_generic_plan: 2 pages
+Delete on pw_interactions  (cost=274.05..314.15 rows=10 width=6) (actual time=0.006..0.006 rows=0.00 loops=1)
+  Buffers: shared hit=2
+  InitPlan 1
+    ->  Limit  (cost=0.29..274.03 rows=3333 width=20) (actual time=0.003..0.004 rows=0.00 loops=1)
+          Buffers: shared hit=2
+          ->  LockRows  (cost=0.29..2737.95 rows=33333 width=20) (actual time=0.003..0.003 rows=0.00 loops=1)
+                Buffers: shared hit=2
+                ->  Index Scan using pw_interactions_at on pw_interactions pw_interactions_1  (cost=0.29..2404.62 rows=33333 width=20) (actual time=0.003..0.003 rows=0.00 loops=1)
+                      Index Cond: (at_ms < $1)
+                      Index Searches: 1
+                      Buffers: shared hit=2
+  ->  Tid Scan on pw_interactions  (cost=0.01..40.11 rows=10 width=6) (actual time=0.005..0.005 rows=0.00 loops=1)
+        TID Cond: (ctid = ANY ((InitPlan 1).col1))
+        Buffers: shared hit=2
+Planning Time: 0.044 ms
+Execution Time: 0.015 ms
+looking through 1,000 of 100000, force_generic_plan: 1010 pages
+Aggregate  (cost=2163.74..2163.75 rows=1 width=40) (actual time=0.897..0.898 rows=1.00 loops=1)
+  Buffers: shared hit=1010
+  CTE part
+    ->  Limit  (cost=0.42..1933.30 rows=3333 width=40) (actual time=0.075..0.459 rows=1000.00 loops=1)
+          Buffers: shared hit=1010
+          ->  Index Scan using pw_interactions_pkey on pw_interactions  (cost=0.42..19330.97 rows=33333 width=40) (actual time=0.073..0.419 rows=1000.00 loops=1)
+                Index Cond: (key > $1)
+                Index Searches: 1
+                Buffers: shared hit=1010
+  CTE held
+    ->  LockRows  (cost=66.67..106.81 rows=1 width=12) (actual time=0.042..0.042 rows=0.00 loops=1)
+          InitPlan 2
+            ->  CTE Scan on part part_1  (cost=0.00..66.66 rows=1666 width=6) (actual time=0.040..0.040 rows=0.00 loops=1)
+                  Filter: is_text
+                  Rows Removed by Filter: 1000
+                  Storage: Memory  Maximum Storage: 79kB
+          ->  Tid Scan on pw_interactions pw_interactions_1  (cost=0.01..40.14 rows=1 width=12) (actual time=0.042..0.042 rows=0.00 loops=1)
+                TID Cond: (ctid = ANY ((InitPlan 2).col1))
+                Filter: (sent !~~ 'sha256:%'::text)
+  CTE digested
+    ->  Update on pw_interactions pw_interactions_2  (cost=0.03..40.31 rows=0 width=0) (actual time=0.046..0.046 rows=0.00 loops=1)
+          InitPlan 4
+            ->  CTE Scan on held  (cost=0.00..0.02 rows=1 width=6) (actual time=0.042..0.042 rows=0.00 loops=1)
+                  Storage: Memory  Maximum Storage: 17kB
+          ->  Tid Scan on pw_interactions pw_interactions_2  (cost=0.01..40.29 rows=10 width=38) (actual time=0.045..0.045 rows=0.00 loops=1)
+                TID Cond: (ctid = ANY ((InitPlan 4).col1))
+  ->  CTE Scan on part  (cost=0.00..66.66 rows=3333 width=32) (actual time=0.077..0.602 rows=1000.00 loops=1)
+        Storage: Memory  Maximum Storage: 79kB
+        Buffers: shared hit=1010
+Planning Time: 0.280 ms
+Execution Time: 0.985 ms
+test platform::record_plans::a_pass_over_many_records_reads_few ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 1.43s
+
 == mutation controls (scripts/interactions_mutations.py)
 
-baseline: 13 passed, 0 failed
-a committed record is not recalled before the command runs: KILLED (1 of 13 tests fail)
-a record recalled with other arguments answers them: KILLED (4 of 13 tests fail)
-the record is not written in the materializer's transaction: KILLED (3 of 13 tests fail)
-older records are not forgotten in the materializer's transaction: KILLED (1 of 13 tests fail)
-a record answers past its day: KILLED (2 of 13 tests fail)
-a commit that met another host's record is answered as refused: KILLED (1 of 13 tests fail)
-on PostgreSQL, the store's record is not written with its writes: KILLED (2 of 13 tests fail)
-on PostgreSQL, the feed's record is not written with its writes: KILLED (1 of 13 tests fail)
-on PostgreSQL, older records are not forgotten in the transaction: KILLED (1 of 13 tests fail)
-on PostgreSQL, a record older than a day is recalled: KILLED (1 of 13 tests fail)
-a record keeps the text that was sent: KILLED (4 of 13 tests fail)
-a record's digest is of what was sent alone: KILLED (3 of 13 tests fail)
-a record that holds the text refuses its press: KILLED (1 of 13 tests fail)
-a record that holds the text keeps it: KILLED (1 of 13 tests fail)
-the database gives a text another digest than the host: KILLED (1 of 13 tests fail)
-old records are forgotten by commits alone: KILLED (3 of 13 tests fail)
-records are forgotten within their day: KILLED (3 of 13 tests fail)
-one part of the old records is forgotten, and no more: KILLED (1 of 13 tests fail)
-how many records there are is told each time: KILLED (1 of 13 tests fail)
-how many records there are is not kept for the operator: KILLED (3 of 13 tests fail)
-20 of 20 mutants killed
+baseline: 15 passed, 0 failed
+a committed record is not recalled before the command runs: KILLED (1 of 15 tests fail)
+a record recalled with other arguments answers them: KILLED (4 of 15 tests fail)
+the record is not written in the materializer's transaction: KILLED (3 of 15 tests fail)
+older records are not forgotten in the materializer's transaction: KILLED (1 of 15 tests fail)
+a record answers past its day: KILLED (2 of 15 tests fail)
+a commit that met another host's record is answered as refused: KILLED (1 of 15 tests fail)
+on PostgreSQL, the store's record is not written with its writes: KILLED (2 of 15 tests fail)
+on PostgreSQL, the feed's record is not written with its writes: KILLED (1 of 15 tests fail)
+on PostgreSQL, older records are not forgotten in the transaction: KILLED (1 of 15 tests fail)
+on PostgreSQL, a record older than a day is recalled: KILLED (1 of 15 tests fail)
+a record keeps the text that was sent: KILLED (4 of 15 tests fail)
+a record's digest is of what was sent alone: KILLED (3 of 15 tests fail)
+a record that holds the text refuses its press: KILLED (1 of 15 tests fail)
+a record that holds the text keeps it: KILLED (2 of 15 tests fail)
+a lap over the records begins again with each pass: KILLED (1 of 15 tests fail)
+all the records are read each minute: KILLED (1 of 15 tests fail)
+all the records are read once, and never again: KILLED (2 of 15 tests fail)
+the old records are looked for in the whole table: KILLED (1 of 15 tests fail)
+a part of a lap reads the whole table: KILLED (1 of 15 tests fail)
+the database gives a text another digest than the host: KILLED (1 of 15 tests fail)
+old records are forgotten by commits alone: KILLED (4 of 15 tests fail)
+records are forgotten within their day: KILLED (4 of 15 tests fail)
+one part of the old records is forgotten, and no more: KILLED (1 of 15 tests fail)
+how many records there are is told each time: KILLED (1 of 15 tests fail)
+how many records there are is not kept for the operator: KILLED (4 of 15 tests fail)
+25 of 25 mutants killed
 memory bound: no process was stopped
