@@ -16,7 +16,8 @@ Each mutant undoes one piece:
   the latest; an early answer taken for a failure; one sent again at once,
   or naming the one before it again; a command kept unanswered after its
   answer; one whose answer never settles what waits for it; and one the host is
-  too busy for sent again at once, or without end.
+  too busy for sent again at once, or without end; and one that may have run told
+  as one that did not, or the other way about.
 
 The server's must fail its tests (`order::`, and the command route's over
 HTTP), or the deployed host's (`tests/production.rs`); the runtime's, `e2e/command-order.spec.mjs` in Chromium. Run from the
@@ -350,15 +351,36 @@ MUTANTS = [
         "one the host is too busy for is sent again without end",
         "browser",
         RUNTIME,
-        '          if (busy > 2) throw new Unreachable(component, "busy");\n',
+        '          if (busy > 2) throw new Unreachable(component, "busy", lost);\n',
         "",
     ),
     (
         "one the host is too busy for is told as failed at once",
         "browser",
         RUNTIME,
-        '          if (busy > 2) throw new Unreachable(component, "busy");\n',
-        '          throw new Unreachable(component, "busy");\n',
+        '          if (busy > 2) throw new Unreachable(component, "busy", lost);\n',
+        '          throw new Unreachable(component, "busy", lost);\n',
+    ),
+    (
+        "one that may have run before the host was too busy is told as never sent",
+        "browser",
+        RUNTIME,
+        'throw new Unreachable(component, "busy", lost);',
+        'throw new Unreachable(component, "busy");',
+    ),
+    (
+        "one that may have run before the host refused it is told that it failed",
+        "browser",
+        RUNTIME,
+        "      if (lost) throw new Unreachable(component, `HTTP ${response.status}`, lost);\n",
+        "",
+    ),
+    (
+        "one that surely did not run is told as one that may have",
+        "browser",
+        RUNTIME,
+        "    this.says = perhaps ? PLATFORM_SAYS.perhaps : PLATFORM_SAYS.unreachable;\n",
+        "    this.says = PLATFORM_SAYS.perhaps;\n",
     ),
     (
         "one the host is too busy for is sent again without a pause",

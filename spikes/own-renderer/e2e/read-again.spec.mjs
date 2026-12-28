@@ -833,13 +833,13 @@ test("what a press was told stays beside it", async ({ page }) => {
   await page.route("**/command/**", (route) => route.abort());
   await page.locator("#clear").click();
   const said = page.locator("#clear + .pw-refusal");
-  await expect(said).toHaveText(/could not be sent/, { timeout: 15_000 });
+  await expect(said).toHaveText(/may have gone through/, { timeout: 15_000 });
   await page.locator("#sent-to").fill("kept");
   await add(page, 1);
   back();
   await expect(page.locator("#count")).toHaveText("2");
   await tookIt(page);
-  await expect(said).toHaveText(/could not be sent/);
+  await expect(said).toHaveText(/may have gone through/);
   await expect(page.locator("#clear")).toHaveAttribute("aria-describedby", await said.getAttribute("id"));
   await expect(page.locator("#sent-to")).toHaveValue("kept");
 });

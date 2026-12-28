@@ -831,12 +831,17 @@ const unlessLate = (signal, answer) =>
  * it the request is aborted, and that is no answer, as a request the network
  * dropped is: until 2026-10-21 a connection held open was waited for without
  * end, its press pending, and every press the page's order put behind it.
+ *
+ * **Told as one that may have gone through** (ADR-0460), where a send of it was
+ * given up, or was lost and sent again, and nothing said since what came of it:
+ * a press made anew is another, and would count twice.
  */
 async function send(component, args, interaction, retry, after, before) {
   commandsSent += 1;
   const sent = JSON.stringify(args);
   const bytes = new Blob([sent]).size;
   let busy = 0;
+  let lost = 0;
   for (let attempt = 0; ; attempt += 1) {
     let response;
     let body;
@@ -875,6 +880,7 @@ async function send(component, args, interaction, retry, after, before) {
       // An answer cut off in transit is no answer.
       if (response.ok) body = await unlessLate(unheard.signal, response.text());
     } catch (error) {
+      lost += 1;
       if (keepalive) keptAlive -= bytes;
       // **Held for the one before it, not lost** (ADR-0381): the host runs a
       // command once the one it names has run (ADR-0305), so a send given up
@@ -888,7 +894,7 @@ async function send(component, args, interaction, retry, after, before) {
         attempt -= 1;
         continue;
       }
-      if (!retry || attempt >= retry.max) throw new Unreachable(component, error);
+      if (!retry || attempt >= retry.max) throw new Unreachable(component, error, lost > 1 || unheard.signal.aborted);
       const why = unheard.signal.aborted ? ` within ${sendDeadline} ms` : ` (${error.message ?? error})`;
       REPORT: log.push(`resent ${component}: no answer${why}`);
       await new Promise((resolve) => setTimeout(resolve, resendDelay(retry, attempt)));
@@ -902,7 +908,7 @@ async function send(component, args, interaction, retry, after, before) {
         await Promise.all(before);
         after = undefined;
         if (early.busy) {
-          if (busy > 2) throw new Unreachable(component, "busy");
+          if (busy > 2) throw new Unreachable(component, "busy", lost);
           await new Promise((resolve) => setTimeout(resolve, resendDelay({ jitter: true }, busy++)));
         }
         attempt -= 1;
@@ -916,6 +922,8 @@ async function send(component, args, interaction, retry, after, before) {
         const refusal = await response.json().catch(() => null);
         if (refusal?.refused) throw new Refused(component, refusal.refused, refusal.says ?? "");
       }
+      // Of this send alone: one before it may have run.
+      if (lost) throw new Unreachable(component, `HTTP ${response.status}`, lost);
       throw new Error(`command ${component} refused: HTTP ${response.status}`);
     }
     return JSON.parse(body);
@@ -4879,16 +4887,18 @@ class Refused extends Error {
   }
 }
 
-/** A command no answer came for, its retries spent. */
+/** A command no answer came for, its retries spent, which `perhaps` ran. */
 class Unreachable extends Error {
-  constructor(component, cause) {
+  constructor(component, cause, perhaps) {
     super(`command ${component} could not be sent: ${cause?.message ?? cause}`);
+    this.says = perhaps ? PLATFORM_SAYS.perhaps : PLATFORM_SAYS.unreachable;
   }
 }
 
 /** The platform's words, where no predicate's apply. */
 const PLATFORM_SAYS = {
   unreachable: "This could not be sent. Check the connection and try again.",
+  perhaps: "No answer came, so this may have gone through. Look before trying again.",
   stale: "This page is out of date. Reload it to go on.",
   failed: "This did not work. Try again.",
 };
@@ -5933,7 +5943,7 @@ async function acted(part, event, modifiers, el, e) {
     if (PW_SERVER && error instanceof Refused) {
       tell(el, error.says || PLATFORM_SAYS.failed, `refused:${error.predicate}`);
     } else if (PW_SERVER && error instanceof Unreachable) {
-      tell(el, PLATFORM_SAYS.unreachable, "unreachable");
+      tell(el, error.says, "unreachable");
     } else {
       tell(el, PLATFORM_SAYS.failed, "failed");
       // **Told the developer, as of an error nothing caught** (ADR-0431):

@@ -249,7 +249,7 @@ MUTANTS = [
         "a press no answer came for is told it failed",
         "browser",
         RUNTIME,
-        '      tell(el, PLATFORM_SAYS.unreachable, "unreachable");\n',
+        '      tell(el, error.says, "unreachable");\n',
         '      tell(el, PLATFORM_SAYS.failed, "unreachable");\n',
     ),
     (

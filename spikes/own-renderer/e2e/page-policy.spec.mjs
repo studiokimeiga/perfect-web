@@ -105,14 +105,14 @@ test("a press reaches its handler under the policy", { annotation: { type: "pw-h
 test("the announcer, served unstyled, is seen by no one when it speaks", { annotation: { type: "pw-host", description: "base" } }, async ({ page }) => {
   // The host writes no style attribute (`pw_render::ANNOUNCER`); the runtime
   // hides the announcer through the CSSOM, which the policy allows, before
-  // it says what a press that could not be sent is told.
+  // it says what a press that no answer came for is told.
   const refused = await watching(page);
   await visit(page, "/stores/47");
   expect(await booted(page)).toBe("1");
   await page.route("**/command/store.page.add_to_cart", (route) => route.abort("failed"));
   await page.getByRole("button", { name: "Add Espresso" }).click();
   const announcer = page.locator(".pw-announcer[role=status]");
-  await expect(announcer).toHaveText(/could not be sent/);
+  await expect(announcer).toHaveText(/may have gone through/);
   const box = await announcer.boundingBox();
   expect(box.width, "one pixel wide at most").toBeLessThanOrEqual(1);
   expect(box.height, "and one high").toBeLessThanOrEqual(1);

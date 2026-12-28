@@ -209,3 +209,33 @@ test("a command the host stays too busy for is sent four times, and its reader i
   await page.getByRole("button", { name: "Add Espresso" }).click();
   await expect(page.locator("#cart-count")).toHaveText("1");
 });
+
+/** What a reader is told of a press that may have run (ADR-0460). */
+const PERHAPS = "No answer came, so this may have gone through. Look before trying again.";
+
+for (const [then, answer] of [
+  ["stays too busy for it", busy],
+  ["refuses it", { status: 503, body: "" }],
+]) {
+  test(`a press whose first sending ran unheard, where the host then ${then}, is told that it may have`, async ({
+    page,
+  }) => {
+    await ready(page, "/stores/47?deadline=1500");
+    // The first runs, and its answer never comes: given up at its deadline.
+    let sends = 0;
+    let ran;
+    const first = new Promise((resolve) => (ran = resolve));
+    await page.route("**/command/store.page.add_to_cart", async (route) => {
+      sends += 1;
+      if (sends > 1) return route.fulfill(answer);
+      ran((await route.fetch()).status());
+    });
+    await page.getByRole("button", { name: "Add Espresso" }).click();
+    expect(await first).toBe(202);
+    await expect(page.locator(".pw-refusal")).toHaveText(PERHAPS, { timeout: 15_000 });
+    // As the reader finds by looking: once, and not to be made again.
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await ready(page, "/stores/47");
+    await expect(page.locator("#cart-count")).toHaveText("1");
+  });
+}
