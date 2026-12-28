@@ -610,6 +610,26 @@ impl Materializer {
         .expect("interactions pruned");
     }
 
+    /// **At most `most` of those, the oldest first, forgotten in a transaction
+    /// of their own** (ADR-0460), where no command comes: how many.
+    pub fn forget_interactions(&self, before_ms: u64, most: usize) -> u64 {
+        let before = i64::try_from(before_ms).unwrap_or(i64::MAX);
+        let most = i64::try_from(most).unwrap_or(i64::MAX);
+        let gone = self.db().execute(
+            "DELETE FROM interactions WHERE key IN \
+             (SELECT key FROM interactions WHERE at_ms < ?1 ORDER BY at_ms LIMIT ?2)",
+            params![before, most],
+        );
+        gone.expect("interactions forgotten") as u64
+    }
+
+    /// How many interactions are recorded.
+    pub fn interactions(&self) -> u64 {
+        let db = self.db();
+        let count = db.query_row("SELECT count(*) FROM interactions", [], |r| r.get(0));
+        u64::try_from(count.unwrap_or(0_i64)).unwrap_or_default()
+    }
+
     /// **An interaction's committed record** (ADR-0325), recorded at
     /// `since_ms` or later: the arguments it was sent with, and what it
     /// answered. One older is forgotten, pruned or not.

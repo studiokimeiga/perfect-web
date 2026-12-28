@@ -332,23 +332,9 @@ fn another_hosts_fast_pruning_cannot_turn_a_committed_missing_receipt_into_rollb
     ));
     drop(inv);
     assert_eq!(raw(&b).asserted_some("A actually committed").answer, answer);
-    let command = b
-        .begin()
-        .asserted("other host starts later in namespace order");
-    command
-        .prepare()
-        .asserted("no new assets needed to prune old receipts")
-        .publish_with(Records {
-            interaction: Some(Interaction {
-                key: "different-interaction",
-                sent: "other arguments",
-                answer: "applied",
-                at_ms: 172_800_001,
-                forget_before_ms: 86_400_001,
-            }),
-            outbox: &[],
-        })
-        .asserted("fast clock actually prunes A");
+    // By its pass over the old records (ADR-0460): its commits forget none.
+    let forgotten = b.forget_interactions(86_400_001, 10);
+    assert_eq!(forgotten, Ok(1), "fast clock actually prunes A");
     assert!(raw(&b).is_none());
     assert!(
         b.read_asset("PostImage", &image.key, "png")

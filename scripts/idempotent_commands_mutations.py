@@ -46,8 +46,8 @@ MUTANTS = [
     (
         "an interaction reused with other arguments shares the first outcome",
         SERVER,
-        "                Some((_, first)) if *first != digest => {\n",
-        "                Some((_, first)) if *first != digest && false => {\n",
+        "                Some((_, first)) if *first != sent => {\n",
+        "                Some((_, first)) if *first != sent && false => {\n",
     ),
     (
         "every interaction is kept",

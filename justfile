@@ -3250,8 +3250,8 @@ e14-interactions:
        echo "postgres: $(psql "$url" -Atc 'SHOW server_version' 2>/dev/null || echo 'unknown (psql is not on PATH)')"; echo; \
        echo "== the materializer's record (runtime/pw-materialize)"; echo; \
        cargo test --locked -p pw-materialize 2>&1 | grep -E '^test result|panicked at'; \
-       echo; echo "== the host's records, in memory, and on PostgreSQL (store_pg.rs, feed_pg.rs)"; echo; \
-       cargo test --locked -p pw-dev-server -- interactions_kept_are_bounded_per_session an_interactions_record_answers_it_for_a_day on_postgres_an_interactions_answer_outlives_its_host on_postgres_a_second_hosts_commit_answers_what_the_first_committed on_postgres_an_interactions_record_answers_a_day on_postgres_a_retried_interaction_runs_its_command_once on_postgres_a_posts_interaction_outlives_its_host 2>&1 | grep -E '^(test |test result)|panicked at'; \
+       echo; echo "== the host's records, in memory, and on PostgreSQL (store_pg.rs, feed_pg.rs, tables_pg.rs)"; echo; \
+       cargo test --locked -p pw-dev-server -- interactions_kept_are_bounded_per_session an_interactions_record_answers_it_for_a_day on_postgres_an_interactions_answer_outlives_its_host on_postgres_a_second_hosts_commit_answers_what_the_first_committed on_postgres_an_interactions_record_answers_a_day on_postgres_a_retried_interaction_runs_its_command_once on_postgres_a_posts_interaction_outlives_its_host records_kept:: records::tests:: 2>&1 | grep -E '^(test |test result)|panicked at'; \
        echo; echo "== mutation controls (scripts/interactions_mutations.py)"; echo; \
        CARGO_INCREMENTAL=0 python3 scripts/interactions_mutations.py; \
      } > docs/evidence/E14/interactions.txt; \

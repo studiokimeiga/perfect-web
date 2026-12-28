@@ -233,7 +233,7 @@ fn the_clock_reads_and_writes_the_scheduling_owners_rows_after_sign_out_on_postg
     );
     let clock = schema.texts(
         "SELECT xmin::text FROM \"GuestCarts\" WHERE convert_from(owner, 'UTF8') = 'alice' \
-         UNION ALL SELECT xmin::text FROM pw_interactions WHERE sent = '[]'",
+         UNION ALL SELECT xmin::text FROM pw_interactions WHERE key LIKE '%schedule-%'",
     );
     assert_eq!(clock.len(), 2, "{clock:?}");
     assert!(

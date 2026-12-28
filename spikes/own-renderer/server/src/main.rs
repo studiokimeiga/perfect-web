@@ -1154,6 +1154,7 @@ mod clock;
 mod visits;
 // ADR-0305: a page's commands run in the order it sent them.
 mod order;
+mod records;
 // TRACK SEAM (store-search): the store's search, in its data layer (W9).
 mod search;
 // TRACK SEAM (store-hours): a store's opening hours (W9).
@@ -1638,11 +1639,14 @@ struct Server {
     visits: Mutex<visits::Visits>,
     /// Per session, the interaction keys held in `commands`, oldest first,
     /// each with the digest of the arguments it was first sent with
-    /// ([`sent_digest`]): they are compared, and never read.
+    /// ([`records::sent_digest`]): they are compared, and never read.
     interactions: Mutex<BTreeMap<String, std::collections::VecDeque<(String, String)>>>,
     /// **The outcomes that are not known** (ADR-0460), each until the record
     /// its commit wrote is read.
     unsettled: Mutex<std::collections::VecDeque<Unsettled>>,
+    /// **How many records of commands' answers there are** (ADR-0460), and
+    /// when they are next seen to.
+    records: Mutex<records::Counted>,
     /// **The host's wall clock at start** (ADR-0304), in milliseconds since
     /// the epoch: [`Server::now`] is it and the query clock since.
     epoch: i64,
@@ -1705,18 +1709,6 @@ const ANSWERS_AT_MOST: pw_resource::Most = pw_resource::Most {
 /// has no page and sent no command** (ADR-0460): longer than a page is read
 /// for, and nothing else reads it again.
 const UNCLAIMED_FOR_MS: u64 = 60_000;
-
-/// What an interaction was sent with, as it is compared with what it is sent
-/// with again (ADR-0121): a command's arguments are up to 64 KiB, and a
-/// session's last 64 are kept.
-fn sent_digest(sent: &str) -> String {
-    identity::hex(&identity::kept_hash(sent))
-}
-
-/// **How long an interaction's committed record answers a retry** (ADR-0325):
-/// a day, as Stripe keeps an idempotency key at least 24 hours. A retry
-/// later than that is a new request.
-const INTERACTIONS_KEPT_MS: u64 = 24 * 60 * 60 * 1000;
 
 /// **A session's partition, as an entry names it** (track `data-path`, the
 /// integrator's ruling of 2026-11-02): the session's handle
@@ -2846,6 +2838,7 @@ impl Server {
             visits: Mutex::new(visits::Visits::new(visits::AT_MOST)),
             interactions: Mutex::new(BTreeMap::new()),
             unsettled: Mutex::default(),
+            records: Mutex::default(),
             epoch: wall_millis(),
             zones: Arc::new(pw_time::Database::system()),
             held: Mutex::new(std::collections::HashMap::new()),
@@ -4155,7 +4148,7 @@ impl Server {
                 sent,
                 answer: &answer,
                 at_ms: now,
-                forget_before_ms: now.saturating_sub(INTERACTIONS_KEPT_MS),
+                forget_before_ms: now.saturating_sub(records::KEPT_MS),
             });
             #[cfg(test)]
             if let Some(hook) = self.before_commit.lock().expect("before commit").take() {
@@ -4435,7 +4428,7 @@ impl Server {
             sent,
             answer: &kept,
             at_ms: now,
-            forget_before_ms: now.saturating_sub(INTERACTIONS_KEPT_MS),
+            forget_before_ms: now.saturating_sub(records::KEPT_MS),
         });
         match self.commit_staged(
             &mut *empty,
@@ -5163,16 +5156,15 @@ impl Server {
         {
             let mut held = self.interactions.lock().expect("interactions");
             let queue = held.entry(session.to_string()).or_default();
-            let digest = sent_digest(&sent);
             match queue.iter().find(|(k, _)| *k == cache_key) {
-                Some((_, first)) if *first != digest => {
+                Some((_, first)) if *first != sent => {
                     return Err(format!(
                         "interaction `{id}` was first sent with other arguments"
                     ));
                 }
                 Some(_) => {}
                 None => {
-                    queue.push_back((cache_key.clone(), digest));
+                    queue.push_back((cache_key.clone(), sent.clone()));
                     while queue.len() > INTERACTIONS_PER_SESSION {
                         if let Some((oldest, _)) = queue.pop_front() {
                             self.commands.forget_command(&oldest);
@@ -5218,7 +5210,8 @@ impl Server {
         let principals = self.identity.principals();
         // TRACK SEAM (data-path): the session's digests, never the session
         // (the integrator's ruling of 2026-11-02): the record keeps the key
-        // and what was sent a day, where a database reader reads them.
+        // a day, where a database reader reads it, and of what was sent a
+        // digest (ADR-0460).
         // What the platform runs of a payment is of the payment, which its
         // session names, whoever it is of by now (ADR-0453): paid as a guest
         // and heard again once they signed in, it is the same outcome.
@@ -5231,22 +5224,24 @@ impl Server {
         let key = identity::interaction_key(session, component, id);
         let cache = format!("receipt-v1:{digest}\u{1f}{component}\u{1f}{id}");
         let sent = serde_json::json!({"v":1,"reader":reader,"args":args}).to_string();
+        let sent = records::sent_digest(&key, &sent);
         (key, cache, sent)
     }
 
     /// **An interaction's committed record** (ADR-0325), kept a day on the
-    /// host's clock: the arguments it was sent with and its answer, from the
+    /// host's clock: the digest of what it was sent with, and its answer, from the
     /// data layer that keeps it beside its writes, or the host's
     /// materializer. One older is a new request's, pruned or not.
     fn recalled_interaction(&self, key: &str) -> Result<Option<(String, String)>, String> {
         let since = u64::try_from(self.now())
             .unwrap_or_default()
-            .saturating_sub(INTERACTIONS_KEPT_MS);
-        if self.data.keeps_interactions() {
-            self.data.recalled(key, since)
+            .saturating_sub(records::KEPT_MS);
+        let kept = if self.data.keeps_interactions() {
+            self.data.recalled(key, since)?
         } else {
-            self.materializer.recalled(key, since)
-        }
+            self.materializer.recalled(key, since)?
+        };
+        Ok(kept.map(|(sent, answer)| (records::as_digest(key, sent), answer)))
     }
 
     /// **Whether a dropped command is armed for `session`** (ADR-0175,
@@ -5539,6 +5534,7 @@ impl Server {
         self.let_go_of_commands(std::time::Instant::now());
         self.settle_outcomes();
         self.let_go_of_answers();
+        self.see_to_records();
     }
 
     /// **The outcomes that were not known, and have a record** (ADR-0460): it
@@ -5712,7 +5708,6 @@ impl Server {
                         _ => Err("interaction outcome could not be confirmed".into()),
                     };
                 }
-                let digest = sent_digest(&sent);
                 let first_sent = self
                     .interactions
                     .lock()
@@ -5721,7 +5716,7 @@ impl Server {
                     .is_some_and(|queue| {
                         queue
                             .iter()
-                            .any(|(k, first)| *k == cache_key && *first == digest)
+                            .any(|(k, first)| *k == cache_key && *first == sent)
                     });
                 if !first_sent {
                     // TRACK SEAM (second-host): **or what the deployment kept**
@@ -6040,7 +6035,7 @@ impl Server {
         }
         let interaction = format!("schedule-{}", run.id);
         let key = identity::interaction_key(session, &run.command, &interaction);
-        let sent = serde_json::Value::Array(json).to_string();
+        let sent = records::sent_digest(&key, &serde_json::Value::Array(json).to_string());
         // One evaluator/commit core; no browser memoization/session history for Clock.
         let result = self.command_recorded_for(
             &run.command,
@@ -14203,6 +14198,8 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
             let body = serde_json::json!({
                 "calls": calls,
                 "kept": server.queries.stored(),
+                // The records of commands' answers, as last counted (ADR-0460).
+                "records": server.records.lock().expect("records").rows,
                 // The scheduled-commands track: how its runs ended.
                 "runs": {
                     "ran": runs.ran.load(std::sync::atomic::Ordering::SeqCst),
@@ -21173,6 +21170,8 @@ public query Store(",
     mod keep_alive;
     // ADR-0460: what it keeps for its readers has an end.
     mod kept_bounded;
+    // What is kept of each press, and for how long (ADR-0460).
+    mod records_kept;
     // A press sent again is run once (ADR-0460).
     mod sent_again;
     // As many commands under way as may be (ADR-0460).

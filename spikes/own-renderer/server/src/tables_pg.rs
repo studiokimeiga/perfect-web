@@ -382,6 +382,21 @@ impl DataLayer for TablesPg {
             .map_err(|e| format!("the interaction's record: {e:?}"))
     }
 
+    fn forget_interactions(&self, before_ms: u64, most: usize) -> Result<u64, String> {
+        (self.tables.forget_interactions(before_ms, most))
+            .map_err(|e| format!("the old records were not forgotten: {e:?}"))
+    }
+
+    fn count_interactions(&self) -> Result<(u64, u64), String> {
+        (self.tables.count_interactions())
+            .map_err(|e| format!("the records were not counted: {e:?}"))
+    }
+
+    fn digest_interactions(&self, most: usize) -> Result<u64, String> {
+        (self.tables.digest_interactions(most))
+            .map_err(|e| format!("the records' texts were not taken out: {e:?}"))
+    }
+
     /// Its runs are the database's, written with its commands' writes.
     fn runs(&self) -> Option<&dyn schedules::Runs> {
         Some(self)

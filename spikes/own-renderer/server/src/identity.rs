@@ -627,6 +627,7 @@ pub(crate) const KEPT_DOMAIN: &str = "pw-kept-v1:";
 pub(crate) const INTERACTION_DOMAIN: &str = "pw-interaction-v1:";
 pub(crate) const PARTITION_DOMAIN: &str = "pw-partition-v1:";
 pub(crate) const STATE_DOMAIN: &str = "pw-state-v1:";
+pub(crate) const SENT_DOMAIN: &str = "pw-sent-v1:";
 pub(crate) const LOG_DOMAIN: &str = "pw-log-v1:";
 pub(crate) const HANDLE_DOMAIN: &str = "pw-handle-v1:";
 

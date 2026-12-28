@@ -39,6 +39,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SERVER = ROOT / "spikes/own-renderer/server"
 MAIN = SERVER / "src/main.rs"
 VISITS = SERVER / "src/visits.rs"
+RECORDS = SERVER / "src/records.rs"
 MATERIALIZATIONS = SERVER / "src/materializations.rs"
 UPLOADS = SERVER / "src/uploads.rs"
 RESOURCE = ROOT / "runtime/pw-resource/src/lib.rs"
@@ -162,8 +163,9 @@ MUTANTS = [
     ("what a session's pages were shown is kept", "host", MAIN,
      "            .retain(|(cookie, _), _| !sessions.contains(cookie));\n",
      "            .retain(|(cookie, _), _| !cookie.is_empty() || sessions.is_empty());\n"),
-    ("a command's arguments are kept", "host", MAIN,
-     "    identity::hex(&identity::kept_hash(sent))\n", "    sent.to_string()\n"),
+    ("a command's arguments are kept", "host", RECORDS,
+     "    DIGESTED.to_string() + &identity::session_field(identity::SENT_DOMAIN, &bound)\n",
+     "    let _ = bound;\n    sent.to_string()\n"),
     ("a session's turns are kept for good", "host", MAIN,
      "        held.retain(|_, turns| turns.strong_count() != 0);\n        if let Some(turns)",
      "        if let Some(turns)"),

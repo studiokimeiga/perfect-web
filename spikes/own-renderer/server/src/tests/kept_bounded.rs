@@ -104,7 +104,7 @@ fn a_commands_arguments_are_not_kept() {
     let first = s.interactions.lock().expect("interactions")["long"][0]
         .1
         .clone();
-    assert_eq!(first.len(), 64, "a digest's: {first}");
+    assert!(first.starts_with("sha256:") && first.len() == 71, "{first}");
     let one = s.kept_of("long");
     adds(&s, "long", "press-2");
     let two = s.kept_of("long");

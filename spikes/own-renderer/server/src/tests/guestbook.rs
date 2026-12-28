@@ -389,7 +389,7 @@ fn a_commit_another_attempt_recorded_first_is_answered_from_its_record() {
         "a",
         &[Val::String("Second".into())],
         Some("i-2"),
-        Some((&key, "[]")),
+        Some((&key, &records::sent_digest(&key, "[]"))),
     );
     assert!(
         matches!(&answered, Ok(answer)
@@ -412,7 +412,7 @@ fn signed_directly(s: &Server, text: &str, interaction: &str) -> Result<Answered
         "a",
         &[Val::String(text.into())],
         Some(interaction),
-        Some((&key, "[]")),
+        Some((&key, &records::sent_digest(&key, "[]"))),
     )
 }
 

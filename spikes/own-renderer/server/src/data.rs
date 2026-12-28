@@ -270,6 +270,25 @@ pub(crate) trait DataLayer: Send + Sync {
         Ok(None)
     }
 
+    /// **At most `most` of the records from before `before_ms`, forgotten**
+    /// (ADR-0460): how many. A layer whose commits forget them all, or that
+    /// keeps none, has none left to forget here.
+    fn forget_interactions(&self, _before_ms: u64, _most: usize) -> Result<u64, String> {
+        Ok(0)
+    }
+
+    /// How many records it keeps, and how many of those hold what was sent as
+    /// text, which hosts of before ADR-0460 wrote.
+    fn count_interactions(&self) -> Result<(u64, u64), String> {
+        Ok((0, 0))
+    }
+
+    /// **At most `most` such texts, put as their digests**
+    /// ([`crate::records::sent_digest`]): how many.
+    fn digest_interactions(&self, _most: usize) -> Result<u64, String> {
+        Ok(0)
+    }
+
     /// **The runs its commands schedule, where it keeps them** (the
     /// scheduled-commands track): written in its own transactions with the
     /// commands' writes ([`Staged::commit`]), by a layer whose writes outlive
@@ -417,6 +436,27 @@ impl DataLayer for NoData {
         match &self.0 {
             Some(kept) => kept.recalled(key, since_ms),
             None => Ok(None),
+        }
+    }
+
+    fn forget_interactions(&self, before_ms: u64, most: usize) -> Result<u64, String> {
+        match &self.0 {
+            Some(kept) => kept.forget_interactions(before_ms, most),
+            None => Ok(0),
+        }
+    }
+
+    fn count_interactions(&self) -> Result<(u64, u64), String> {
+        match &self.0 {
+            Some(kept) => kept.count_interactions(),
+            None => Ok((0, 0)),
+        }
+    }
+
+    fn digest_interactions(&self, most: usize) -> Result<u64, String> {
+        match &self.0 {
+            Some(kept) => kept.digest_interactions(most),
+            None => Ok(0),
         }
     }
 

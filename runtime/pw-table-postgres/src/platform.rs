@@ -154,6 +154,9 @@ pub(crate) struct Statements {
     sweep_sessions: String,
     sweep_sign_ins: String,
     trim_outbox: String,
+    forget_interactions: String,
+    count_interactions: String,
+    digest_interactions: String,
 }
 
 const RUN: &str = "id, command, args, user_id, due_ms, attempts, failed";
@@ -168,6 +171,7 @@ impl Statements {
         let sign_ins = format!("{s}.pw_sign_ins");
         let outbox = format!("{s}.pw_outbox");
         let watermark = format!("{s}.pw_outbox_trimmed");
+        let records = format!("{s}.pw_interactions");
         // A session alive by both lifetimes on the database's clock; and its
         // use due to be recorded, last recorded more than `$4` seconds ago.
         let lifetimes = "opened > clock_timestamp() - make_interval(secs => $2) \
@@ -290,6 +294,20 @@ impl Statements {
                  ORDER BY id LIMIT $2 FOR UPDATE SKIP LOCKED) RETURNING id), \
                  marked AS (UPDATE {watermark} SET through = greatest(through, \
                      coalesce((SELECT max(id) FROM gone), 0))) SELECT 1 FROM gone"
+            ),
+            forget_interactions: format!(
+                "DELETE FROM {records} WHERE key IN (SELECT key FROM {records} \
+                 WHERE at_ms < $1 ORDER BY at_ms LIMIT $2 FOR UPDATE SKIP LOCKED) RETURNING 1"
+            ),
+            count_interactions: format!(
+                "SELECT count(*), count(*) FILTER (WHERE sent NOT LIKE 'sha256:%') FROM {records}"
+            ),
+            // As the host makes it of the same text (its `records::sent_digest`).
+            digest_interactions: format!(
+                "UPDATE {records} SET sent = 'sha256:' || encode(sha256(convert_to(\
+                     'pw-sent-v1:' || key || chr(31) || sent, 'UTF8')), 'hex') \
+                 WHERE key IN (SELECT key FROM {records} WHERE sent NOT LIKE 'sha256:%' \
+                 LIMIT $1 FOR UPDATE SKIP LOCKED) RETURNING 1"
             ),
         }
     }
@@ -1191,6 +1209,40 @@ impl PgTables {
                 &self.inner.places.trim_outbox,
                 &[Box::new(age.as_secs_f64()), Box::new(limit)],
             )
+            .map(|rows| rows.len() as u64)
+    }
+
+    /// **The interactions recorded before `before_ms`, forgotten**, `limit` at
+    /// most and the oldest first: how many. A commit forgets none: a row that
+    /// went while it ran would refuse it.
+    pub fn forget_interactions(&self, before_ms: u64, limit: usize) -> Result<u64, Error> {
+        let before = i64::try_from(before_ms).unwrap_or(i64::MAX);
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        self.inner
+            .run_read(
+                &self.inner.places.forget_interactions,
+                &[Box::new(before), Box::new(limit)],
+            )
+            .map(|rows| rows.len() as u64)
+    }
+
+    /// How many interactions are recorded, and how many of those records hold
+    /// what was sent as text.
+    pub fn count_interactions(&self) -> Result<(u64, u64), Error> {
+        let rows = (self.inner).run_read(&self.inner.places.count_interactions, &[])?;
+        let counted = |column| {
+            let some = rows.first().map_or(0, |row| row.get::<_, i64>(column));
+            u64::try_from(some).unwrap_or_default()
+        };
+        Ok((counted(0), counted(1)))
+    }
+
+    /// **Records that hold what was sent as text, given its digest instead**,
+    /// `limit` at most: how many.
+    pub fn digest_interactions(&self, limit: usize) -> Result<u64, Error> {
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        self.inner
+            .run_read(&self.inner.places.digest_interactions, &[Box::new(limit)])
             .map(|rows| rows.len() as u64)
     }
 }

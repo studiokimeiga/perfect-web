@@ -188,7 +188,7 @@ pub(super) fn served_on(out: &std::path::Path, database: &crate::tables_pg::Data
 }
 
 /// The guestbook, built as `guestbook.sh` builds it.
-fn guestbook() -> (tempfile::TempDir, std::path::PathBuf) {
+pub(super) fn guestbook() -> (tempfile::TempDir, std::path::PathBuf) {
     super::tables::built(&["examples/guestbook"], &[])
 }
 
@@ -1208,7 +1208,7 @@ fn a_command_waiting_for_its_session_holds_no_other_session_up() {
 
 /// The guestbook on PostgreSQL, a reader signing in through its provider's
 /// flow: the session it gives, and the one the browser came with.
-fn signed_in_on_postgresql(s: &Server, came_with: &str) -> String {
+pub(super) fn signed_in_on_postgresql(s: &Server, came_with: &str) -> String {
     let provider = Arc::new(super::sign_in::TestProvider::default());
     s.identity
         .use_provider(provider.clone(), super::sign_in::REDIRECT);
