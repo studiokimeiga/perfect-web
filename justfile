@@ -135,7 +135,7 @@ fmt-check:
 
 # Local pre-publication contract. Slower than CI's rustfmt-only first gate,
 # but catches Clippy and mutation-anchor problems before any PR is opened.
-preflight: fmt-check lint case-check mutation-anchors corpus-categories corpus-counts program-census
+preflight: fmt-check lint python-lint case-check mutation-anchors corpus-categories corpus-counts program-census
     @python3 -m compileall -q scripts research/failures/tools
 
 # Each corpus fixture names a category `corpus-check` lists. Two PRs added a
@@ -158,6 +158,14 @@ corpus-counts:
 # of its own was in none (ADR-0443), which its recipe said two hours later.
 program-census:
     python3 scripts/check_build_programs.py --covered
+
+# What `Python Ruff (new-only)` refuses in CI. A generator's `f = lambda ..` passed
+# this preflight and stopped a pull request (ADR-0471): the check was in CI alone.
+# It needs `ruff`, which nothing here installs, and says so where there is none.
+python-lint:
+    @if command -v ruff >/dev/null; then \
+        python3 scripts/quality_delta.py --base "$(git merge-base origin/master HEAD)"; \
+    else echo "python-lint: NOT RUN, there is no ruff here; CI runs it"; fi
 
 lint:
     cargo clippy --workspace --all-targets -- -D warnings

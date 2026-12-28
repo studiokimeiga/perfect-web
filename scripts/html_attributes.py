@@ -113,7 +113,9 @@ def read(page):
 
 
 def table(listed, both, anything, boolean, updated, read_on):
-    quoted = lambda names: ", ".join(f'"{n}"' for n in names)
+    def quoted(names):
+        return ", ".join(f'"{n}"' for n in names)
+
     every = sorted(a for a, on in both.items() if "*" in on)
     lines = "\n".join(
         f'    ("{a}", &[{quoted(sorted(on - {"*"}))}]),'
