@@ -540,6 +540,27 @@ mod tests {
         assert_eq!(waiting, (false, Turn::Run));
     }
 
+    /// **What became of one that a command waits for is kept until that one has
+    /// heard it**, however many are answered meanwhile, and then goes as any.
+    #[test]
+    fn a_fate_that_is_waited_for_is_kept_past_the_bound() {
+        let order = Order::waiting(SHORT);
+        let first = order.arrive("s", "first");
+        let commands = || order.commands.lock().unwrap();
+        let number = commands().begins_to_wait("s", Some("second"), "first");
+        drop(first);
+        let many_more = |of: &str| {
+            for i in 0..KEPT * 2 {
+                drop(order.arrive("s", &format!("{of}{i}")));
+            }
+        };
+        many_more("a");
+        assert_eq!(commands().fate("s", "first"), Some(Fate::Answered));
+        commands().waits_no_more("s", number);
+        many_more("b");
+        assert_eq!(commands().fate("s", "first"), None);
+    }
+
     #[test]
     fn a_session_forgotten_takes_its_fates() {
         let order = Order::waiting(SHORT);

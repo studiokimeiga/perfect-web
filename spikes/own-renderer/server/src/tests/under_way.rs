@@ -37,6 +37,27 @@ fn press(s: &Server, session: &str, interaction: &str) -> String {
     posted(s, &format!("/command/{ADD}"), session, interaction, &add())
 }
 
+/// What one past those under way is answered at once, while the turns of the
+/// others are held: `lets_go` ends that if it is not, so that a host that lets it
+/// wait with them fails its test, and does not hang it.
+fn past_the_most<'s>(
+    scope: &'s std::thread::Scope<'s, '_>,
+    s: &'s Server,
+    session: &'s str,
+    lets_go: impl FnOnce(),
+) -> String {
+    let over = scope.spawn(move || press(s, session, "over"));
+    let deadline = std::time::Instant::now() + MUST_HAPPEN;
+    while !over.is_finished() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    if !over.is_finished() {
+        lets_go();
+        panic!("one past the most waits with the others");
+    }
+    over.join().expect("answered")
+}
+
 fn is_busy(said: &str) -> bool {
     said.starts_with("HTTP/1.1 409")
         && ["\"committed\":false", "\"early\":true", "\"busy\":true"]
@@ -49,12 +70,12 @@ fn a_session_has_so_many_commands_under_way() {
     let s = rendering_server();
     let turns = s.one_at_a_time("many");
     std::thread::scope(|scope| {
-        let turn = turns.lock().expect("the session's turn");
+        let mut turn = Some(turns.lock().expect("the session's turn"));
         for i in 0..16 {
             abandoned(scope, &s, "many", &format!("press-{i}"));
         }
         until("sixteen under way", || s.order.under_way_in_all() == 16);
-        let over = press(&s, "many", "over");
+        let over = past_the_most(scope, &s, "many", || turn = None);
         assert!(is_busy(&over), "{over}");
         assert_eq!(quantities(&s, "many"), [], "nothing ran");
         let another = press(&s, "another", "press-1");
@@ -76,12 +97,12 @@ fn a_host_has_so_many_commands_under_way_and_serves_its_pages() {
     let sessions = ["one", "two", "three"];
     let turns = sessions.map(|session| s.one_at_a_time(session));
     std::thread::scope(|scope| {
-        let held = turns.each_ref().map(|t| t.lock().expect("its turn"));
+        let mut held = Some(turns.each_ref().map(|t| t.lock().expect("its turn")));
         for session in sessions {
             abandoned(scope, &s, session, "press-1");
         }
         until("three under way", || s.order.under_way_in_all() == 3);
-        let over = press(&s, "four", "press-1");
+        let over = past_the_most(scope, &s, "four", || held = None);
         assert!(is_busy(&over), "{over}");
         let page: String = fetched_as(&s, "/stores/47", Some("four"))
             .into_iter()
@@ -90,6 +111,6 @@ fn a_host_has_so_many_commands_under_way_and_serves_its_pages() {
         assert!(page.starts_with("HTTP/1.1 200"), "{page}");
         drop(held);
     });
-    let again = press(&s, "four", "press-1");
+    let again = press(&s, "four", "over");
     assert!(again.contains("\"committed\":true"), "{again}");
 }
