@@ -3706,8 +3706,11 @@ until that is removed.
   without them.
 - An outcome that was not known goes once its commit's record is read. One with no record
   is kept, and there is one at most for each connection the database lost.
-- A command waits ten seconds at most for the one before it, 64 of a session and a quarter of
-  the host's connections at once, and never for itself. Past that it is answered early.
+- A command waits ten seconds at most for the one before it, and never for itself. An eighth
+  of the host's connections hold commands at once, 16 of a session, and half of them wait.
+  One past that is told that it did not run, and its page sends it again, three times.
+- A press runs once however often it is sent, whatever its command declares.
+- A GET that says it has a body is refused, and the proxy passes on whole requests.
 - As many documents wait for their pages as the host takes connections, a minute each, and
   64 MiB of them.
 - An upload is counted before it is read, has one deadline, and must come at a least pace.

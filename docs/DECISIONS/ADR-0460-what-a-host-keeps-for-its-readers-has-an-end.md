@@ -49,26 +49,100 @@ connection as it waits, so that needs an end too.
 |---|---|---|
 | A command that names itself, or whose names lead back to it | answered early at once | it would wait for itself. No page sends one: each names an earlier |
 | The wait for one that is here | 10 s, from when it began | its page gives a send as long (`sendDeadline`, ADR-0381), and then sends it again once those before it are answered: no one is left to hear a later answer |
-| Commands of one session that wait at once | 64 | as many as it keeps the fates of |
-| Commands of all that wait at once | a quarter of the connections (512 of 2,048) | those they wait for need connections, and so do pages |
+| Commands of all that wait so at once | a sixteenth of the connections (128 of 2,048), half of all that may be under way | those they wait for need the other half |
 
 - **Answered early is what ADR-0305 has**: 409, nothing was run, and the page sends the
   command again when those before it are answered, naming none. A press is late by that
   and is not lost. One past the number that may wait is answered so too, and `busy` with
-  it. It is not the 503 that the host's other bounds answer: a page takes that for a press
-  that failed.
+  it (below).
 - One whose fate others wait for is not let go of before they hear it.
 - **A client that hangs up does not end its command's wait.** A command is run though its
   page has gone (ADR-0268), so that the connection is lost says nothing of whether it is
   wanted. The ten seconds are the bound.
 
-The host's other waits with no time of their own that a request can come to: for the
-first of two sendings of one interaction, for a session's turn, for a command's turn on
-the program's tables, for a query's answer or a materialization that another request is
-making, and for a streamed part whose query declares no time. Each is for work that is
-under way, and none for what another request may send. PostgreSQL's locks are waited for
-5 s, and each call of the program's code has 50 million instructions. How long such a
-thing takes in all has no bound of its own.
+### Commands under way
+
+A command that names none before it waits too: for the first of two sendings of one
+interaction, for its session's turn, and for its turn on the program's tables, of which a
+host runs one command at a time. Those waits have no time of their own, and a command is
+run though its page has gone, so a client that hung up left its command in the line, and
+the proxy counted it no more. The line had no end but the host's last connection.
+
+| | value | why |
+|---|---|---|
+| Commands under way of all | an eighth of the connections (256 of 2,048), and one at least | from before its session is looked up until its answer is written: whatever it waits for |
+| Commands under way of one session | 16 | a page sends one for each press, and few readers have sixteen unanswered; a sixteenth of the host's |
+
+- **One past them is answered 409, `early` and `busy`, before anything is done for it.** So
+  that sending surely did not run. (One before it, that the page had given up on, may have:
+  "A press sent again" keeps that from counting twice.) The 503 that the host's other bounds answer would not do: a page
+  takes that for a press that failed.
+- **Its page sends it again by itself**, once those it sent before are answered and after a
+  pause: up to one, two and four seconds, drawn at random, so that the pages that were
+  refused together do not come back together. Refused a fourth time, the press fails as
+  one that could not be sent, and its reader is told so. While it is sent again the page
+  shows it as pressed. A page that is left meanwhile sends nothing more, and that press is
+  lost.
+- One place holds a command from its first wait to its answer. So one that has waited for
+  its turn is never refused after it.
+
+**What each kind may take of a host's 2,048 connections, and what is left:**
+
+| | of all | at most |
+|---|---|---|
+| Pages' streams (ADR-0446) | three quarters | 1,536 |
+| Commands under way | an eighth | 256, of which 128 wait for the one before them |
+| Always left | an eighth | 256: for pages, reads, files, sign-ins and uploads, of which uploads take 64 at most |
+
+- That holds for requests that have come whole, which behind the machine's proxy each has,
+  but for uploads. A host that is asked with no proxy between has two things more in what
+  is left: requests whose head or body is still coming, ten seconds at most each, and
+  connections kept idle, of which there are 256 at most and none is kept while more than
+  256 are open in all (ADR-0446). The proxy keeps none.
+- Pages and reads have no number of their own. One whose reader hung up is finished, as a
+  command is. Many slow ones at once can take all that is left.
+
+**What several addresses together can still do.** The proxy lets an address send 50
+commands a second, and 500 at once at first. While the tables keep up, those are answered
+as they come. Where commits are slow, one address can fill the 256, from sessions that cost
+nothing to make, until those in the line have run, and several can keep them full. Other
+readers' presses are then told to come again, and fail where that lasts past some seven
+seconds. Their pages, reads and streams go on, which is what the bound is for. Six
+addresses fill the streams, as before.
+
+The host's other waits with no time of their own that a request can come to: for a query's
+answer or a materialization that another request is making, for a session's turn at a
+document's third reading, and for a streamed part whose query declares no time. Each is for
+work that is under way, and none for what another request may send. PostgreSQL's locks are
+waited for 5 s, and each call of the program's code has 50 million instructions. How long
+such a thing takes in all has no bound of its own.
+
+### A press sent again
+
+A page that gives up on a command after ten seconds sends it again where the command's
+`retry` says so, and also where it had named one before it: it takes it to have waited all
+that time (ADR-0381). It may have run for the last two of them. `retry` is written beside
+`idempotent_by` alone (PW0312), but the second case asked nothing of the command, and one
+that declares no `idempotent_by` was run each time it came: a press could count twice.
+
+- **The host runs a press once, whatever its command declares.** What has an interaction
+  is kept by it, as ADR-0121 and ADR-0325 have it: sent again while the first runs, it
+  waits for what that one answers; sent again later, it is answered from memory, or from
+  the record that the commit wrote, on another host too. Under the same interaction with
+  other arguments it is refused.
+- What comes with no interaction, which no page sends, runs as it is written, each time.
+- It costs such a command a record for a day, and the read of one.
+- One that committed nothing leaves no record, as before: past the host's memory of it, it
+  runs again.
+
+### A request that says it has a body
+
+- **A GET or a HEAD that says so is refused** (400) and its connection closed, before a
+  byte of the body is waited for. None is served here that has one.
+- Any other's is read for ten seconds at most, as before, and up to 64 KiB.
+- **The proxy passes a request on once all of it is there**, and 64 KiB at most. A body that
+  does not come holds a connection of nginx's, which has 8,192, and none of the host's. Only
+  `/uploads/` is passed on as it comes, since the host reads that at a pace of its own.
 
 ### An outcome that is not known
 
@@ -165,11 +239,13 @@ ADR-0446 left a bound for each address to the proxy, and the proxy had none.
 | `/stream` | 256 | 50 | 500 |
 | `/command/` | (in the 512) | 50 | 500 |
 | `/sign-in`, `/sign-up` | (in the 512) | 2 | 200 |
-| what a page runs and is drawn with | 1,024 | 500 | 5,000 |
+| what a page runs and is drawn with | 256 | 500 | 5,000 |
 | `/uploads/` | (in the 512), 16 of them sent | (in the 100) | (in the 1,000) |
 
 - They are for a few hundred readers behind one address: a school, an office. A host takes
-  1,536 streams, so one address has a sixth of them.
+  1,536 streams, so one address has a sixth of them. All that one address may have under
+  way is 768, three eighths of what the host takes. A command that was given up on is not
+  among them, and is bounded above.
 - Past one the answer is 429. A page asks for its stream again after a pause. A press that
   is refused is not sent again by itself, and its reader is told that it failed. **A page
   that reads itself again takes a 429 as it takes a 502** (ADR-0443): it asks again, and
@@ -178,7 +254,8 @@ ADR-0446 left a bound for each address to the proxy, and the proxy had none.
   compiled for the page, and scripts, styles, Wasm and fonts beside it. One that is refused
   leaves a page that does nothing, and a page may ask for twenty as it opens, so two hundred
   readers who open one at once were past the thousand. They are the build's, short reads
-  that a browser keeps for as long as the build is the same. A program's page whose own path
+  that a browser keeps for as long as the build is the same, so five thousand may come at
+  once and still few are under way at a time. A program's page whose own path
   is one part and ends as a file's does is held to that larger share.
 - **The address is the one Cloudflare says** (`CF-Connecting-IP`), which it writes over
   whatever a reader sent. What connects must show the origin-pull certificate, and the one

@@ -198,7 +198,7 @@ test("a command the host stays too busy for is sent four times, and its reader i
   });
   await page.getByRole("button", { name: "Add Espresso" }).click();
   await expect(page.locator("[data-pw-handler-error]")).toHaveCount(1, { timeout: 15_000 });
-  await expect(page.getByText("This could not be sent.")).toBeVisible();
+  await expect(page.locator(".pw-refusal")).toHaveText(/^This could not be sent\./);
   expect(added).toHaveLength(4);
   // The three pauses are drawn below one, two and four seconds: together they
   // are this short once in ten thousand runs.

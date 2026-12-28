@@ -74,6 +74,9 @@
 - **What it keeps for its readers has an end** (ADR-0460), but for one: that a
   command's outcome is not known, where the database's answer to its commit was
   lost and no record of it is found. It is refused for as long as the host runs.
+- **It has 256 commands under way at most** (ADR-0460), and runs one at a time on the
+  program's tables. Past that a press is sent again by its page for some seconds, and
+  then fails.
 - **Readers behind one address share its part of the host** (ADR-0460): 256 open
   pages, and 429 past it. An address is Cloudflare's word.
 - **A new version is started once the last has ended**: for a few seconds
