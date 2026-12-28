@@ -76,6 +76,10 @@ test.afterEach(async ({ page }, testInfo) => {
  * error), a failure at once in those words, named by `step`. Bounded by what
  * is left of the test's time, so a page that neither goes nor says fails
  * here, with where it is and its runtime's last lines.
+ *
+ * It has gone once it takes presses, and not once it is at the address: a page
+ * shown in its layout is there before its own runtime is, and a press made
+ * between the two is no one's (ADR-0280).
  */
 async function navigated(page, step, to, said = null) {
   const deadline = started + test.info().timeout - 2_000;
@@ -84,7 +88,9 @@ async function navigated(page, step, to, said = null) {
     try {
       const shown = await page.waitForFunction(
         ({ to, said }) => {
-          if (new RegExp(to).test(location.pathname)) return { went: true };
+          if (new RegExp(to).test(location.pathname)) {
+            return document.documentElement.dataset.pwReady === "1" && { went: true };
+          }
           const words = (selector) =>
             selector ? (document.querySelector(selector)?.textContent ?? "").trim() : "";
           const notice = words(said);
@@ -166,6 +172,12 @@ async function anEspressoAndItsTimes(page) {
     await expect(page.locator("#cart-when")).toContainText("As soon as possible");
   });
   await test.step("the page of times, from the cart's link", async () => {
+    // Its runtime asks which handlers it has before it takes a press. Slow here,
+    // or a press made too early is lost once in many runs (run 52283562879).
+    await page.route("**/pw-handlers", async (route) => {
+      await new Promise((later) => setTimeout(later, 300));
+      await route.continue();
+    });
     await page.getByRole("link", { name: "Choose a time" }).click();
     await navigated(page, "the page of times, from the cart's link", /\/cart\/when$/);
     await expect(page.locator("#when-said")).toHaveText("As soon as possible");
