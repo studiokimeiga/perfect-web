@@ -678,7 +678,18 @@ fn a_clause_after_a_line_is_read_or_is_told() {
         let before = wrong(&format!("view V() {{\n    {line}\n    <p>a</p>\n}}"));
         assert_eq!(before, [["PW5105", line]]);
     }
-    // So is a resource's or an effect's, whose lines are not shown.
+    // So is one in a component's `view { .. }`, whose lines are names to the grammar,
+    // and it is told of nothing else (ADR-0473).
+    let within = "component C() {\n    view {\n        cache private\n        <p>a</p>\n        \
+                  index names\n        <p>b</p>\n        route \"/x\"\n    }\n}";
+    let of_none = ["cache private", "index names", "route \"/x\""];
+    assert_eq!(wrong(within), of_none.map(|line| ["PW5105", line]));
+    // One that a page does take is no text there either. It is told nothing, which is a
+    // limit ADR-0473 states.
+    let taken = "page Home() {\n    view {\n        <title>Home</title>\n        route \"/x\"\n\
+                 \x20       <p>a</p>\n        route \"/y\"\n    }\n}";
+    assert_eq!(wrong(taken), Vec::<[String; 2]>::new());
+    // A resource's or an effect's is told, whose lines are not shown.
     let held = |lines: &str| {
         format!(
             "resource Held() -> Int {{\n    scope component\n    {lines}\n    acquire {{ 1 }}\n    \

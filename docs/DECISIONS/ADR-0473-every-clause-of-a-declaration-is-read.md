@@ -75,9 +75,10 @@ key }` was refused, and `load.nothing`, first in a body, was a clause that nothi
 
 ## Limits
 
-- **`cache private` or `route "/x"` in a page's own `view { .. }` is read by nothing,
-  and told nothing**, as before this. That block is not the page's. One that no page
-  reads, `freshness 1.seconds`, is told there (PW5105).
+- **A clause in the `view { .. }` of a page, a component or a layout is read by nothing**,
+  as before this. That block is not the declaration's own. One that the declaration does
+  not take is told there (PW5105). One that it does take, `route "/x"` in a page's or
+  `placement edge` in a component's, is told nothing: that silence is left.
 - **A clause after a line of a query or a command is told as names**: `freshness
   30.seconds` is told that `freshness` is nothing, and to put a `;` between.
 - **`placement edge` in a function's body is told once now, as two names.** One of the
