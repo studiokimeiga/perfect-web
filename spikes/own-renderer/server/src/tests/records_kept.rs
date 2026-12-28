@@ -150,7 +150,8 @@ fn the_records_are_looked_through_each_hour_in_parts_on_postgresql() {
     assert_eq!(texts(), ["0"], "and the rest by the next");
     assert_eq!(told(&s), 12_500);
     // The next minutes' passes leave them be; the next hour's does not.
-    write("later-", 5);
+    // By their keys they are the first that a lap comes to.
+    write("a-later-", 5);
     s.query_clock.0.advance(2 * 60 * 1000);
     s.let_go_of_readers();
     assert_eq!(texts(), ["5"]);
