@@ -339,6 +339,9 @@ const COUNTED_HEADS: &[&str] = &["bounded", "version"];
 /// alone on a line of a block is a value's name there, `key` or `load`.
 const FLAG_HEADS: &[&str] = &["affine"];
 
+/// **The clauses that are a block of code**: `release(h) { .. }`.
+const BLOCK_HEADS: &[&str] = &["acquire", "draw", "release"];
+
 /// **Where a block reads its declaration's clauses** (ADR-0473).
 #[derive(Clone, Copy, PartialEq)]
 enum Clauses {
@@ -3980,11 +3983,8 @@ impl<'a> P<'a> {
     /// parser knows was not asked at all, and `load.start()`, first in a body, was
     /// a clause `load.start` that nothing reads.
     fn a_value_goes_on(&self) -> bool {
-        let next = self.nth(1);
-        // `key as Int`.
-        let cast = next.kind == Kind::Ident && &self.src[next.span.clone()] == "as";
-        cast || matches!(
-            next.kind,
+        matches!(
+            self.nth(1).kind,
             Kind::Dot
                 | Kind::LParen
                 | Kind::Eq
@@ -4020,20 +4020,26 @@ impl<'a> P<'a> {
     /// word is a value's name where an operator, a `.` or a call's `(` follows it,
     /// or where it stands alone.
     fn at_clause(&self, written: Written) -> bool {
-        let flags = match written {
+        let head = self.cur_text();
+        // After a line a `{` may be a value's, `key {n}` in a view, so only a
+        // clause that is a block has one there.
+        let (flag, block) = match written {
             Written::BeforeTheBrace => return self.at_policy_head(),
-            Written::First => true,
-            Written::AfterALine { flags } => flags,
+            Written::First => (true, true),
+            Written::AfterALine { flags } => (flags, BLOCK_HEADS.contains(&head)),
         };
-        self.at_policy_head()
-            && match self.nth(1).kind {
-                Kind::LBrace => true,
-                Kind::LParen => !self.at_ordinary_call(),
-                _ if self.nth_starts_line(1) => {
-                    flags && FLAG_HEADS.contains(&self.cur_text())
-                }
-                _ => !self.a_value_goes_on(),
-            }
+        if !self.at_policy_head() {
+            return false;
+        }
+        let next = self.nth(1);
+        let alone = self.nth_starts_line(1) || matches!(next.kind, Kind::Semi | Kind::RBrace);
+        match next.kind {
+            _ if alone => flag && FLAG_HEADS.contains(&head),
+            Kind::LBrace => block,
+            Kind::LParen => block && !self.at_ordinary_call(),
+            // `key as Int` is a value too.
+            _ => !self.a_value_goes_on() && &self.src[next.span.clone()] != "as",
+        }
     }
 
     /// **A head the parser knows, here.** `layout` is one only where a name
@@ -4174,7 +4180,7 @@ impl<'a> P<'a> {
                     self.block_expr();
                 }
                 self.finish();
-                separated = self.eat(Kind::Semi);
+                separated = in_block && self.eat(Kind::Semi);
                 continue;
             }
             let mut depth = 0i32;

@@ -520,8 +520,7 @@ pub(crate) fn manifest_scope(decl: &Decl) -> Option<crate::privacy::Label> {
     // in both directions, silently.
     //
     // Read through `check.rs::declared_cache`, as every rule about it is.
-    let privately_cached =
-        crate::check::declared_cache(decl).is_some_and(|(v, _)| v == "private");
+    let privately_cached = crate::check::declared_cache(decl).is_some_and(|(v, _)| v == "private");
 
     match (by_visibility, privately_cached) {
         // A principal is declared. `cache private` beside it adds nothing: it

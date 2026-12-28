@@ -273,8 +273,9 @@ impl<'a> Place<'a> {
     }
 
     /// **A clause is read by the declarations it is written for** (PW5105,
-    /// ADR-0216), after a line of a view as before the first: `cache private` in a
-    /// view is read by nothing, and `placement edge` is. One in a block of its own,
+    /// ADR-0216). One on a line of the declaration's own block is told with its
+    /// policies (ADR-0473). This tells those the grammar keeps as names: a line of a
+    /// component's `view { .. }`, and a hook, `on_mount`. One in a block of its own,
     /// as a `resource`'s `scope` is, is that block's.
     fn clauses_in_place(&self, out: &mut Vec<Diagnostic>) {
         if self.clauses.is_empty() {

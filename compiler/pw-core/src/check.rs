@@ -1752,8 +1752,8 @@ fn policy_values(workspace: &crate::resolve::Workspace, unit: usize, hir: &Hir) 
     out
 }
 
-/// **A clause written in a block is judged as one heading a declaration
-/// is** (ADR-0247), by the same table: the words of ruling 0047-a, checked
+/// **A clause in a block of its own is judged as a declaration's is**
+/// (ADR-0247), by the same table: the words of ruling 0047-a, checked
 /// against the closed set. The names check reads such a clause, `scope
 /// component` in a resource's block, and until ADR-0247 nothing judged what
 /// it held: `scope bogus` checked, and the scope graph, which reads it,
@@ -5138,8 +5138,7 @@ fn canonical_addresses(
         }
         let Some(def) = def else { continue };
         // Its route, read where the page is declared.
-        let route = crate::resolve::declaration(hirs, def)
-            .and_then(|d| crate::routes::declared_route(d));
+        let route = crate::resolve::declaration(hirs, def).and_then(crate::routes::declared_route);
         match route {
             None => refuse(
                 format!(
@@ -8328,10 +8327,22 @@ fn scopes(decl: &Decl, body: &Body, out: &mut Vec<Diagnostic>) {
     );
 }
 
-/// `scope application` inside a block: the scope's name, and the span covering
-/// the pair so a diagnostic can underline the clause rather than the statement.
+/// `scope application` in a statement's block, two names on it: the scope's name,
+/// and the span covering the pair so a diagnostic can underline the clause rather
+/// than the statement.
 fn block_scope(body: &Body, block: ExprId) -> Option<(String, crate::hir::Span)> {
-    name_pair(body, block, "scope")
+    let Expr::Block { stmts } = body.expr(block) else {
+        return None;
+    };
+    stmts
+        .windows(2)
+        .find_map(|two| match (body.expr(two[0]), body.expr(two[1])) {
+            (Expr::Name(head), Expr::Name(scope)) if head == "scope" => {
+                let span = body.expr_span(two[0]).start..body.expr_span(two[1]).end;
+                Some((scope.clone(), span))
+            }
+            _ => None,
+        })
 }
 
 /// A callee's dotted path as written: `task.spawn`, `Analytics.record_view`.
@@ -8424,26 +8435,6 @@ pub(crate) fn label_of(decl: &Decl) -> Label {
 pub(crate) fn declared_world(decl: &Decl) -> Option<World> {
     let v = decl.policy("placement")?.value.trim();
     ALL_WORLDS.iter().copied().find(|w| w.name() == v)
-}
-
-/// `<keyword> <value>` as two adjacent name statements in a block, with the
-/// span covering the pair.
-fn name_pair(body: &Body, block: ExprId, keyword: &str) -> Option<(String, crate::hir::Span)> {
-    let Expr::Block { stmts } = body.expr(block) else {
-        return None;
-    };
-    let mut it = stmts.iter().peekable();
-    while let Some(s) = it.next() {
-        if !matches!(body.expr(*s), Expr::Name(n) if n == keyword) {
-            continue;
-        }
-        let Some(next) = it.peek() else { continue };
-        if let Expr::Name(v) = body.expr(**next) {
-            let span = body.expr_span(*s).start..body.expr_span(**next).end;
-            return Some((v.clone(), span));
-        }
-    }
-    None
 }
 
 /// E5's checks over one declaration.
@@ -11598,13 +11589,8 @@ fn effect_rows(
     let reuse = reuse_of(decl);
 
     for source in &found.sources {
-        let Some(why) = forbidden_in(
-            decl,
-            reuse,
-            declared_world(decl),
-            ontology,
-            &source.effect,
-        ) else {
+        let Some(why) = forbidden_in(decl, reuse, declared_world(decl), ontology, &source.effect)
+        else {
             continue;
         };
         if !at_render_time(&source.span) {

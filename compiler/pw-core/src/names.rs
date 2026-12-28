@@ -24,11 +24,14 @@
 //!
 //! # Clauses the grammar keeps as names
 //!
-//! Inside a body, a clause is written as statements: `scope component` is two
-//! names, `acquire { .. }` a name and a block, `release(h) { .. }` a call and
-//! a block, and a page's `view { .. }` a name and a block. The analyses that
-//! give them meaning read them in that shape (`check::name_pair`), and the
-//! policy table says what each clause's value is (`policy::domain_of`). So:
+//! A declaration's own clauses are its policies, on whatever line of its block
+//! they are (ADR-0473). In a block of its own, a `resource` statement's or a
+//! page's `view { .. }`, a clause is written as statements: `scope component` is
+//! two names, `acquire { .. }` a name and a block, `release(h) { .. }` a call and
+//! a block. So is a page's `view { .. }` itself, a name and a block, and an
+//! `unsafe` statement's hook, `on_mount { .. }`. The analyses that give them
+//! meaning read them in that shape (`check::block_scope`), and the policy table
+//! says what each clause's value is (`policy::domain_of`). So:
 //! - a statement naming a clause, followed by its value on the same line or
 //!   by a block, is syntax and not a use;
 //! - its value is a word of the clause's domain (`component`, from `scope`'s
