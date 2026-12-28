@@ -138,21 +138,46 @@ fn a_statements_block_reads_its_own() {
     }
 }
 
-/// **`scope page` outlives a component**, as `scope session` does (PW2004). The
-/// scope graph knew no scope of that name, and judged none.
+/// **`scope page` outlives a component**, as `scope session` does (PW2004), whether a
+/// subscription declares it or a `resource`. The scope graph knew no scope of that name,
+/// and read no resource's.
 #[test]
 fn a_page_outlives_a_component() {
-    let watched = |scope: &str| {
+    let of_scope = |made: &str, scope: &str| {
+        let made = made.replace("SCOPE", &format!("scope {scope}"));
         let src = format!(
-            "module t\n\ncomponent C() {{\n    let seen = observe intersection(self) -> Bool {{\n        \
-             scope {scope}\n    }}\n    view {{ <p>a</p> }}\n}}\n"
+            "module t\n\ncomponent C(id: Int) {{\n    {made}\n    view {{ <p>a</p> }}\n}}\n"
         );
-        let found = told(&src);
-        found.into_iter().any(|t| t[0] == "PW2004")
+        let mut found = told(&src);
+        found.retain(|t| t[0] == "PW2004");
+        found
     };
-    assert!(!watched("component"));
-    assert!(watched("page"));
-    assert!(watched("session"));
+    for (made, holds) in [
+        (
+            "let seen = observe intersection(self) -> Bool { SCOPE }",
+            "subscription `observe.intersection`",
+        ),
+        (
+            "resource w {\n SCOPE\n acquire { id }\n release(h) { h }\n }",
+            "resource `w`",
+        ),
+    ] {
+        assert_eq!(of_scope(made, "component"), Vec::<[String; 4]>::new());
+        for (scope, named) in [
+            ("page", "route"),
+            ("route", "route"),
+            ("session", "session"),
+            ("application", "application"),
+        ] {
+            let said = format!("{holds} declares {named} scope inside a component");
+            let kind = holds.split(' ').next().expect("a word");
+            let help = format!(
+                "write `scope component`: the {kind} then ends with the component that creates it"
+            );
+            let at = format!("scope {scope}");
+            assert_eq!(of_scope(made, scope), [["PW2004", &at, &said, &help]]);
+        }
+    }
 }
 
 /// What a page may show: a session's cart, a user's name, and everybody's menu.

@@ -8406,7 +8406,7 @@ fn scopes(decl: &Decl, body: &Body, out: &mut Vec<Diagnostic>) {
         ScopeKind::Component | ScopeKind::Block => component,
     };
 
-    let mut declared: Vec<(usize, usize, crate::hir::Span, String)> = Vec::new();
+    let mut declared: Vec<(usize, usize, crate::hir::Span, HandleKind, String)> = Vec::new();
 
     for id in body.walk() {
         match body.expr(id) {
@@ -8436,13 +8436,14 @@ fn scopes(decl: &Decl, body: &Body, out: &mut Vec<Diagnostic>) {
 
             // `observe intersection(self) -> Bool { scope application }` — a
             // subscription declaring a scope that outlives the one it is
-            // created in.
+            // created in. So does a component's `resource`, whose `scope page`
+            // was read by nothing until ADR-0474.
             Expr::Keyword {
                 keyword,
                 modifiers,
                 block,
                 ..
-            } if keyword == "observe" || keyword == "subscribe" => {
+            } if matches!(keyword.as_str(), "observe" | "subscribe" | "resource") => {
                 let Some(block) = block else { continue };
                 let Some((scope_name, at)) = block_scope(body, *block) else {
                     continue;
@@ -8451,11 +8452,22 @@ fn scopes(decl: &Decl, body: &Body, out: &mut Vec<Diagnostic>) {
                     continue;
                 };
                 let label = match modifiers.first() {
+                    Some(m) if keyword == "resource" => m.clone(),
                     Some(m) => format!("{keyword}.{m}"),
                     None => keyword.clone(),
                 };
-                let h = g.spawn(&label, HandleKind::Subscription, here, body.expr_span(id));
-                declared.push((h, by_kind(kind), at.clone(), format!("scope {scope_name}")));
+                let holds = match keyword.as_str() {
+                    "resource" => HandleKind::Resource,
+                    _ => HandleKind::Subscription,
+                };
+                let h = g.spawn(&label, holds, here, body.expr_span(id));
+                declared.push((
+                    h,
+                    by_kind(kind),
+                    at.clone(),
+                    holds,
+                    format!("scope {scope_name}"),
+                ));
             }
 
             _ => {}
@@ -8463,13 +8475,13 @@ fn scopes(decl: &Decl, body: &Body, out: &mut Vec<Diagnostic>) {
     }
 
     let mut found = g.check();
-    let mut clauses: Vec<Option<String>> = vec![None; found.len()];
-    for (h, scope, span, clause) in declared {
+    let mut clauses: Vec<Option<(HandleKind, String)>> = vec![None; found.len()];
+    for (h, scope, span, holds, clause) in declared {
         if let Some(v) = g.check_declared_scope(h, scope, span) {
             found.push(v);
             // The clause as written, so the diagnostic can quote `scope
             // application` rather than paraphrasing it.
-            clauses.push(Some(clause));
+            clauses.push(Some((holds, clause)));
         }
     }
     out.extend(
@@ -8507,7 +8519,7 @@ fn path_of(body: &Body, id: ExprId) -> String {
     }
 }
 
-fn to_diagnostic(v: ScopeViolation, clause: Option<String>) -> Diagnostic {
+fn to_diagnostic(v: ScopeViolation, clause: Option<(HandleKind, String)>) -> Diagnostic {
     Diagnostic {
         code: match v.code {
             "PW2001" => "PW2001",
@@ -8519,7 +8531,7 @@ fn to_diagnostic(v: ScopeViolation, clause: Option<String>) -> Diagnostic {
             "PW2001" => "a handle cannot outlive the scope that owns it",
             "PW2002" => "an ordinary task cannot be detached from its scope",
             "PW2003" => "a handle cannot be used after its owning scope has exited",
-            _ => "a subscription cannot declare a scope that outlives its owner",
+            _ => "a subscription or a resource cannot declare a scope that outlives its owner",
         },
         reason: match v.code {
             "PW2001" => "handle_escape",
@@ -8548,12 +8560,24 @@ fn to_diagnostic(v: ScopeViolation, clause: Option<String>) -> Diagnostic {
             "PW2003" => "A result arriving after its owning scope has exited must not be \
                          committed — there is nothing left to commit it to."
                 .to_string(),
-            _ => format!(
-                "A subscription keeps pushing updates for as long as its declared \
-                 scope lives. `{}` outlives the component that created it, so the \
-                 subscription would push into something that no longer exists.",
-                clause.as_deref().unwrap_or("the declared scope")
-            ),
+            _ => {
+                let (holds, scope) = match &clause {
+                    Some((holds, clause)) => (*holds, format!("`{clause}`")),
+                    None => (HandleKind::Subscription, "The declared scope".to_string()),
+                };
+                match holds {
+                    HandleKind::Resource => format!(
+                        "A resource is held until its declared scope ends. {scope} outlives \
+                         the component that created it, so nothing would release it when that \
+                         component goes."
+                    ),
+                    _ => format!(
+                        "A subscription keeps pushing updates for as long as its declared \
+                         scope lives. {scope} outlives the component that created it, so the \
+                         subscription would push into something that no longer exists."
+                    ),
+                }
+            }
         }),
         repairs: vec![Repair {
             description: v.help,

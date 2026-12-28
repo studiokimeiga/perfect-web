@@ -638,7 +638,7 @@ codes! {
     HANDLE_USED_LATE = "PW2003" / handle_used_late / 1, ScopeGraph,
         "a handle cannot be used after its owning scope has exited";
     SCOPE_OUTLIVES_OWNER = "PW2004" / scope_outlives_owner / 1, ScopeGraph,
-        "a subscription cannot declare a scope that outlives its owner";
+        "a subscription or a resource cannot declare a scope that outlives its owner";
 
     // --- privacy, placement, unsafe boundaries (PW50xx) -------------------
     PRIVATE_IN_SHARED_CACHE = "PW5001" / private_in_shared_cache / 1, Privacy,

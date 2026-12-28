@@ -335,10 +335,8 @@ impl ScopeGraph {
             span,
             origin_span: h.span.clone(),
             help: format!(
-                "{} outlives {}, so the {} would keep pushing updates into a scope that no \
-                 longer exists",
-                self.path(declared),
-                self.path(h.owner),
+                "write `scope {0}`: the {1} then ends with the {0} that creates it",
+                self.scopes[h.owner].kind.noun(),
                 h.kind.noun()
             ),
         })
