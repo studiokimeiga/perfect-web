@@ -40,11 +40,20 @@ fn clean(markup: &str) {
 fn a_template_writes_no_script() {
     one("<script>{msg}</script>", "PW5023 `<script>` is code");
     one("<script>go()</script>", "PW5023 `<script>` is code");
+    // HTML ends a name at a space, so these are that element.
+    one("<script .x>go()</script>", "PW5023 `<script>` is code");
+    one("<script\n.x>{msg}</script>", "PW5023 `<script>` is code");
     clean("<p>{msg}</p>");
 }
 
 #[test]
 fn a_template_writes_no_inline_handler() {
+    // An attribute of its own to HTML, whatever is written before it.
+    for before in ["x- ", "x: ", "x| ", "x -", "x - ", "on: "] {
+        let found = reported(&format!("<button {before}onclick={{msg}}>go</button>"));
+        let code = |t: &String| t.starts_with("PW5023 `onclick` is code");
+        assert!(found.iter().any(code), "{before}\n{found:#?}");
+    }
     one(
         "<button onclick={msg}>go</button>",
         "PW5023 `onclick` is code",
@@ -103,7 +112,12 @@ fn a_template_writes_no_document_inline() {
 
 #[test]
 fn a_stylesheet_holds_no_value_a_program_writes() {
-    one("<style>{msg}</style>", "PW5023 `<style>` holds a value");
+    one(
+        "<style>{msg}</style>",
+        "PW5023 `{msg}` in a `<style>` is no CSS",
+    );
+    // Its own braces are CSS's (ADR-0464).
+    clean("<style>p { color: red }</style>");
     // A value in a `style` attribute is escaped as a style.
     clean("<p style={msg}>x</p>");
 }

@@ -6,6 +6,14 @@
 
 # Next
 
+## After the questions a newcomer asked, 2026-12-27
+
+A table any reader writes whose rows name a user says who may read it
+(ADR-0462, PW6927; corpus C37, generality 83/83). What it leaves open: a table
+read by some readers its rows do not name, as a moderator's reports are, has no
+word of its own; and a value a command copies into another table is not
+followed.
+
 ## After L5, declared uploads, 2026-11-17
 
 L5, the fifth train of the declared data layer's landing (ADR-0440's fourth

@@ -108,6 +108,11 @@ path under another module's upload's, a form posting to an upload without
 multipart, a type taking a generated operation's name) and its neighbour the
 same shape, valid.
 
+ADR-0464, corpus C38: `code_in_markup`, a rule over one element, its
+challenges a loop's binding in a string of a view's stylesheet and an inline
+handler (the invariant is about code, and a stylesheet is one place of
+several), and its neighbour the same wall with every brace CSS's.
+
 All complete at 2 files each. `constructor_arity` is tier 3 with a targeted
 generator, because malformed structure there **did** crash a later phase.
 

@@ -1,0 +1,10 @@
+// @status: GENERAL
+// @invariant: case_name_capitalized
+//
+// Structurally different from R-055: no case at all, and the name in lowercase
+// is a record type's. Its record, `dog { age: a }`, is the name `dog` and then
+// a block, since a `{` opens a record by its type's capital (ADR-0467).
+
+module generality.type_lowercase
+
+type dog = Dog { age: Int }

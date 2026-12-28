@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 
 use crate::codes;
 use crate::diagnostics::{Detector, Diagnostic, Related, Repair, Severity};
-use crate::hir::{AttrValue, Expr, Hir, Node};
+use crate::hir::{AttrValue, Expr, Hir, Node, unquote};
 
 /// **The relying party's routes** (ADR-0258, ADR-0265): Pleris's own, which
 /// every deployment's host serves beside the program's pages, whatever its
@@ -155,7 +155,7 @@ pub fn check(hir: &Hir, table: &Table, out: &mut Vec<Diagnostic>) {
                     },
                     AttrValue::None => continue,
                 };
-                let target = raw.trim_matches('"');
+                let target = unquote(raw);
                 // A link is a GET: a page, or a route the platform or an
                 // upload answers so (ADR-0265).
                 if !is_internal(target) {
@@ -301,10 +301,10 @@ fn form(
             .iter()
             .find(|a| a.name == name)
             .and_then(|a| match &a.value {
-                AttrValue::Static(raw) => Some((raw.trim_matches('"').to_string(), a.span.clone())),
+                AttrValue::Static(raw) => Some((unquote(raw).to_string(), a.span.clone())),
                 AttrValue::Expr(e) => match body.expr(*e) {
                     Expr::Interpolated { text, .. } => {
-                        Some((text.trim_matches('"').to_string(), a.span.clone()))
+                        Some((unquote(text).to_string(), a.span.clone()))
                     }
                     _ => None,
                 },
@@ -317,8 +317,7 @@ fn form(
     let sends_file = body.walk_markup(children).into_iter().any(|c| {
         matches!(body.node(c), Node::Element { tag, attrs, .. }
             if tag == "input"
-                && attrs.iter().any(|a| a.name == "type"
-                    && matches!(&a.value, AttrValue::Static(t) if t.trim_matches('"') == "file")))
+                && attrs.iter().any(|a| a.name == "type" && a.value.text() == Some("file")))
     });
     let to_upload = table
         .answered
@@ -343,8 +342,7 @@ fn form(
                 let Some(a) = attrs.iter().find(|a| a.name == "name") else {
                     continue;
                 };
-                if let AttrValue::Static(raw) = &a.value {
-                    let name = raw.trim_matches('"');
+                if let Some(name) = a.value.text() {
                     unknown_query_name(name, &target, a.span.clone(), decl, &at, table, out);
                 }
             }

@@ -2,10 +2,11 @@
 """Mutation controls for ADR-0094: a template writes no code.
 
 Each mutant undoes one piece: running the rule, each of the places it
-refuses (a script, a stylesheet a value writes into, an inline handler, a
-script URL or a scheme a value writes, a `srcdoc`), reading a URL as a
-browser does, and keeping the `on:` directive apart from an inline handler.
-The tests in `code_in_markup.rs` must then fail.
+refuses (a script, an inline handler, a script URL or a scheme a value
+writes, a `srcdoc`), reading a URL as a browser does, and keeping the `on:`
+directive apart from an inline handler. The tests in `code_in_markup.rs` must
+then fail. A value written into a stylesheet is `stylesheets_mutations.py`'s
+(ADR-0464).
 
 Run from the repository root; `just e10-code-in-markup` records the output.
 The source is restored after every mutant, whatever happens.
@@ -18,6 +19,9 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
+GRAMMAR = ROOT / "compiler/pw-syntax/src/grammar.rs"
+HIR = ROOT / "compiler/pw-core/src/hir.rs"
+ROUTES = ROOT / "compiler/pw-core/src/routes.rs"
 
 # (what is undone, file, anchor, replacement)
 MUTANTS = [
@@ -32,12 +36,6 @@ MUTANTS = [
         CHECK,
         "            if tag == \"script\" {",
         "            if false && tag == \"script\" {",
-    ),
-    (
-        "a stylesheet holds a value",
-        CHECK,
-        "            if tag == \"style\"\n",
-        "            if false && tag == \"style\"\n",
     ),
     (
         "an inline handler is written",
@@ -81,10 +79,41 @@ MUTANTS = [
         "                if name == \"srcdoc\" {",
         "                if false && name == \"srcdoc\" {",
     ),
+    (
+        "a name goes on after a space",
+        GRAMMAR,
+        "        next(0, joint) && next(1, Kind::Ident)\n",
+        "        next(0, joint) && next(1, Kind::Ident) || self.at(joint) && self.nth_is(1, Kind::Ident)\n",
+    ),
+    (
+        "an attribute's name goes on past a hyphen and a space",
+        GRAMMAR,
+        "        while self.name_goes_on(Kind::Minus) {\n",
+        "        while self.at(Kind::Minus) && self.nth_is(1, Kind::Ident) {\n",
+    ),
+    (
+        "a value in single quotes is read with them",
+        HIR,
+        "    quoted('\"').or_else(|| quoted('\\'')).unwrap_or(v)\n",
+        "    quoted('\"').unwrap_or(v)\n",
+    ),
+    (
+        "a link in single quotes goes unchecked",
+        ROUTES,
+        "                let target = unquote(raw);\n",
+        "                let target = raw.trim_matches('\"');\n",
+    ),
+    (
+        "an animated attribute's name is read with its quotes",
+        CHECK,
+        "                let named = target.value.text();\n",
+        "                let named = match &target.value {\n                    AttrValue::Static(t) => Some(t.trim_matches('\"')),\n                    _ => None,\n                };\n",
+    ),
 ]
 
 TESTS = [
     ["cargo", "test", "--quiet", "--locked", "-p", "pw-core", "--test", "code_in_markup"],
+    ["cargo", "test", "--quiet", "--locked", "-p", "pw-core", "--test", "attribute_quotes"],
 ]
 
 def run_tests():

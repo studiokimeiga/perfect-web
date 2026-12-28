@@ -3,6 +3,9 @@
 Status: accepted under the owner's instruction of 2026-09-26 ("keep working
 until its perfect"). Date: 2026-09-26. Milestone: E10 (charter §7.1).
 
+**Amended by [ADR-0467](ADR-0467-a-record-is-opened-by-its-types-name.md)**: a
+name written alone names a value too, by the same code.
+
 ## Context
 
 `resolve::Namespace` says what each kind of declaration is for:

@@ -32,7 +32,9 @@ use std::collections::BTreeSet;
 
 use crate::codes;
 use crate::diagnostics::{Detector, Diagnostic, Related, Repair, Severity};
-use crate::hir::{AttrValue, BinOp, Body, Decl, DeclKind, Expr, ExprId, Hir, Node, Pattern};
+use crate::hir::{
+    AttrValue, BinOp, Body, Decl, DeclKind, Expr, ExprId, Hir, Node, Pattern, unquote,
+};
 use crate::lexical::{Binder, Lexical};
 
 /// One form the fragment takes, and the value the signal takes with it:
@@ -446,7 +448,7 @@ fn links(body: &Body, binding: &Binding, out: &mut Vec<Diagnostic>) {
         let AttrValue::Static(raw) = &href.value else {
             continue;
         };
-        let target = raw.trim_matches(|c| c == '"' || c == '\'');
+        let target = unquote(raw);
         let Some(fragment) = target.strip_prefix('#') else {
             continue;
         };

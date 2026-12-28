@@ -3619,7 +3619,7 @@ clock runs does. So a table it writes says who may write its rows (PW6920).
   hands: a program keeps the id, and shows the handle.
 - What runs as a reader signs in is held to the same rule: it reads what they gave as
   a guest.
-- A payment a guest began stays the guest's when they sign in (G13, not built yet).
+- A payment a guest began stays the guest's when they sign in, until ADR-0453.
 
 **2026-12-26 — a page that stays.**
 
@@ -3638,8 +3638,6 @@ never read again to recover.
   amended).
 - The runtime as written may be 76 KiB with Brotli (ADR-0188, ADR-0439 amended).
 
-- A payment a guest began stays the guest's when they sign in, until ADR-0453.
-
 **2026-12-26 — what a guest set going follows them to their account.**
 
 [ADR-0453](DECISIONS/ADR-0453-what-a-guest-set-going-follows-them-to-their-account.md):
@@ -3649,3 +3647,34 @@ signs them in, with their rows.
   provider is believed only where the platform kept nothing.
 - A settlement that failed runs again when the provider says it again. Its failure had
   been the answer until the host was started again.
+
+**2026-12-27 — a table that names a user says who may read it.**
+
+[ADR-0462](DECISIONS/ADR-0462-a-table-that-names-a-user-says-who-may-read-it.md):
+A table any reader writes, whose rows name a user, says `public table` or `owned by`
+(PW6927, amends ADR-0395). A forgotten owner, answered with `written by anyone`, had
+shown every reader everyone's notes, and nothing said so.
+
+**2026-12-27 — a page's own stylesheet.**
+
+[ADR-0464](DECISIONS/ADR-0464-a-style-is-css-as-it-is-written.md):
+`<style>p { color: red }</style>` was refused at its brace, which opened a hole.
+A `<style>`'s text is CSS now, as it is written, and a page is sent it byte for
+byte. No value can be in it; what was written for one, `{css}`, is still refused
+(PW5023), and so is what it loads from another origin (PW5052). Amends ADR-0094.
+
+**2026-12-27 — a page in a font of its own.**
+
+[ADR-0466](DECISIONS/ADR-0466-a-page-may-load-a-font-its-own-build-ships.md):
+A build could ship a font and no page of it could load one: the policy named no
+source for a font, and nothing but a browser's console said so. A build that ships
+a `.woff2` or a `.woff` now gives its pages `font-src 'self'`; every other build's
+policy is as it was. Amends ADR-0333.
+
+**2026-12-27 — a record is opened by its type's name.**
+
+[ADR-0467](DECISIONS/ADR-0467-a-record-is-opened-by-its-types-name.md):
+What stands before `{ }` is read, whatever it is: `foo(nosuch) { }` had checked. A record
+is `Dog { age, name }`, its type named with a capital, and in the head of an `if`, a
+`for` or a `match` it is in parentheses (PW0032; builds ruling 1 of ADR-0195).
+- A type written where a value is, `h(Dog)`, is refused (PW0027).
