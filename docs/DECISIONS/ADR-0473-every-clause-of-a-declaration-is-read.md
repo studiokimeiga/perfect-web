@@ -19,6 +19,8 @@ So two things were read by nothing, and nobody was told:
 | `not_found_on Orders.Missing` after a page's `signal` | the page answered 200 where it means 404 |
 | `redirect_on ..` and `fragment ..` there | no redirect, and no fragment |
 | `cache private`, then a `signal`, then `cache shared` | the first counted, and the second was told nothing |
+| `requires(Admin(id))` or `route("/x")` on a page, after such a line | a call of nothing, told nothing: no guard, and no route |
+| `cache: private` above the `{` | a clause named `cache:`, which nothing read |
 
 `route`, `placement`, `cache`, `partition` and `layout` after a line were read, because
 five readers each put the words together again from the body. `layout Shell` there was
@@ -48,26 +50,37 @@ key }` was refused, and `load.nothing`, first in a body, was a clause that nothi
    (PW0335), and `order "x"` on a page is a table's (PW5105), in each place.
 4. **After a line, only a clause that is there to be read is one.** A word that the
    compiler does not know is a name there, as before (PW0021), where at the head it is an
-   unknown policy (PW0005). Two on one line with nothing between them are still two
-   statements (PW0030). A `;` ends a clause, as it ends a statement: `route "/d"; cache
-   private` was right after a line, and at the head was one route.
+   unknown policy (PW0005). A `;` in the braces ends a clause, as it ends a statement:
+   `route "/d"; cache private` was right after a line, and first in the braces was one
+   route. With nothing between, what follows a clause's word on its line is its value, so
+   `route "/x" cache private` is no route (PW0340). A clause that is a block ends at its
+   `}`: another may follow it there, and a statement may not (PW0030).
 5. **A clause written twice is told once, at the second** (PW0028), wherever the two
    stand, and whether or not they say the same. This is ADR-0098's rule, which saw only
    the list that was read. An effect may still state several of `impact`, and a table of
    `index`. A page with two layouts was told by two rules (PW0028 and PW0352), and is told
-   by the first alone.
+   by the first alone. The help is to write it once. It said to give the second its own
+   name, and a clause's name is the language's.
 6. **A clause in a block of its own is that block's.** The `scope`, `acquire` and
    `release` of a `resource widget { .. }` in a component are the statement's, and the
    names check reads them as it did.
-7. **A clause's word that heads none is told.** `route; signal n: Int = 0` was told
-   nothing: no list had it, and the names check took it for a clause with no value, which
-   it did not judge. In a declaration's own block that check reads none now, since the
-   list has them all, and the word is a name of nothing (PW0021). In a view, `order {n}`
-   is told as the text it looks like (PW5056).
-8. **`release handle`, a block's clause with no block, is told so** (PW0335). It was told
-   nothing before the brace and first in it, and nothing read it.
-9. **A call of nothing in a clause is told once.** `acquire { nowhere(1) }` was told as
-   a name and as a call, at one place.
+7. **A clause written as another language writes a setting is told so** (PW0335):
+   `route("/x")`, `cache = private`, `route: "/x"`, `cache => private`,
+   `freshness -1.seconds`, and a clause's word alone. To the grammar each is a call, an
+   assignment or a value, and it cannot ask what the word names. In a declaration's own
+   block, where nothing has that name, it is told once, at the whole line, and not once for
+   each name in it: what to write (``write `cache private` ``) where the value is right,
+   what is wrong with the value where it is not, and whose clause it is where this
+   declaration takes none (PW5105). A word that a parameter, a `let` or a function has is
+   used as that. In a view, `cache: {id}` and `order {n}` are told as the text they look
+   like (PW5056). In a query or a command it is the first line that may be one.
+8. **A call of a clause's word is a call of nothing in code** (PW0021), in every body. The
+   rule for calls passed every such word over, so `route("/x")` was told nothing in a
+   function too. The `release(h)` of a `release(h) { .. }` is no call.
+9. **A clause with no value is told so** (PW0335), and so is `release` or `release handle`,
+   a block's clause with no block. Nothing read either one before the brace. A call of
+   nothing in a clause is told once: `acquire { nowhere(1) }` was told as a name and as a
+   call, at one place.
 10. **The formatter lines up a `handler_policy`'s values**, as it does every other
     declaration's, since its lines are clauses now. `examples/accepted/A-014` is written
     so.
@@ -99,8 +112,17 @@ key }` was refused, and `load.nothing`, first in a body, was a clause that nothi
   silent at the head before this. After a line `Nonsense` was told as a name, and is not
   now, since `privacy Public` there was refused with the same words. The rule for a
   value of each is its own to write.
-- **A value that begins with `-` is a sum to the grammar**: `freshness -1.seconds` in the
-  braces is told that `freshness` is nothing, and above them that it is no duration.
+- **Above the `{`, a `;` ends no clause**, as before: `route "/x"; cache private` there is
+  told that it is no route. And `route("/x")` there is read as the declaration's
+  parameters, and told so.
+- **The formatter lines up two clauses on one line as if each had its own**:
+  `route        "/x"; cache        private`, above a longer word. What they say is the same.
+- **A comment inside a value that runs over two lines is read as part of it**, so the
+  value is told to be wrong. A comment after a value is not.
+- **A labelled line that is no clause's, `title: "x"` on a page, is told nothing**, as
+  before: the grammar reads `word: value` on any line.
+- **A comma after a clause was passed over after a line, and is told now**:
+  `cache private,` is no cache. It was told at the head.
 - **`placement browser, edge` after a line was read as `browser`.** It is read as it is
   at the head now: two worlds, so it is placed in neither by that line.
 - **A `because` stands with its `unsafe` line.** A clause written between the two parts
@@ -109,8 +131,9 @@ key }` was refused, and `load.nothing`, first in a body, was a clause that nothi
 ## Acceptance
 
 - `compiler/pw-core/tests/every_clause.rs`: a clause in each place, of each kind of
-  declaration; what a host is told of the page; a clause written twice; a value named as
-  a clause is; and a page formatted twice.
+  declaration; what a host is told of the page; a clause written twice; one written
+  another way, and what to write; a value named as a clause is; and a page formatted
+  twice.
 - `compiler/pw-core/tests/markup_place.rs` and `block_clauses.rs`: a clause that is not
   read there, and one in a block of its own, are told as they were.
 - `scripts/every_clause_mutations.py`: each planted bug must fail the first.
