@@ -53,13 +53,6 @@ HOST = [
     "tests::first_rows::a_store_starts_with_them",
     "tests::first_rows::one_that_is_refused_refuses_them_all",
 ]
-RECORDS = [
-    "a_clause_whose_block_is_empty_names_no_type",
-    "a_name_no_type_has_is_refused",
-    "it_is_compiled",
-    "its_fields_are_held_to_its_type",
-    "its_value_has_its_type",
-]
 SUITES = {
     "host": {
         "command": ["cargo", "test", "--quiet", "--locked", "-p", "pw-dev-server", "--bin",
