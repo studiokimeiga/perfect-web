@@ -102,6 +102,9 @@ fn minimal(kw: &str) -> String {
         "module m\n\nfn X() -> Int !{} { 0 }\n".to_string()
     } else if kw == "let" {
         "module m\n\nlet X: Int = 0\n".to_string()
+    } else if kw == "test" {
+        // Named by a sentence, and expecting something (ADR-0465).
+        "module m\n\ntest \"x is so\" {\n    expect 1 == 1\n}\n".to_string()
     } else {
         format!("module m\n\n{kw} X\n")
     }

@@ -1,0 +1,19 @@
+[package]
+name = "pw-test"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+# The host that runs an app's own tests (ADR-0465), for `pw test`.
+#
+# A binary of its own because `pw` links no engine: a compiler that could run
+# what it builds would be tempted to decide by running (compiler/pw-conformance
+# says the same). `pw test` compiles; this runs what it wrote, by the engine
+# and under the limits an app's server runs it with.
+[dependencies]
+# Only what `pw test` wrote, read back: `testing::Suite`.
+pw-core = { path = "../../compiler/pw-core" }
+pw-host = { path = "../pw-host", features = ["engine"] }
+serde_json.workspace = true

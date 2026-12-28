@@ -265,6 +265,39 @@ fn a_card_declined_leaves_the_order_awaiting_and_the_payment_takes_another() {
     });
 }
 
+/// **Each outcome of a payment is heard as itself** (ADR-0325): one that
+/// comes after another was acted on, a decline told late here, is put to the
+/// program, which changes nothing. Were the two one interaction, the second
+/// would be refused as the first sent with other arguments, and the provider
+/// would send it again for days. The control: the same outcome heard again is
+/// answered as it was.
+#[test]
+fn an_outcome_told_after_another_is_heard_as_its_own() {
+    paying(|s, _| {
+        let page = placed_awaiting(s);
+        let paid = pay(&page, "4242424242424242");
+        assert!(paid.contains("Paid."), "{paid}");
+        assert_eq!(status_of(s, "a"), Some(("placed".to_string(), None)));
+        let payment = payment_of(&page);
+        let taken = s.payments.get().expect("payments");
+        let url = format!("{}/v1/payment_intents/{payment}", taken.provider);
+        let (_, body) = payments::get(&taken.client, &url).expect("read");
+        let read: serde_json::Value = serde_json::from_str(&body).expect("json");
+        let told = |status: &str| {
+            s.settle_payment(&payments::Settled {
+                intent: payment.clone(),
+                order: read["metadata"]["order"].as_str().expect("order").into(),
+                owner: read["metadata"]["owner"].as_str().expect("owner").into(),
+                amount: read["amount"].as_i64().expect("amount"),
+                status: status.into(),
+            })
+        };
+        told("succeeded").expect("heard again");
+        told("requires_payment_method").expect("a late decline is heard");
+        assert_eq!(status_of(s, "a"), Some(("placed".to_string(), None)));
+    });
+}
+
 /// **A payment the reader's order does not await changes nothing**: an
 /// outcome for another order's reference, heard as the provider's word,
 /// leaves the order awaiting. The control: its own reference places it.
