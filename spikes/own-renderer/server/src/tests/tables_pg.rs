@@ -1880,6 +1880,9 @@ fn a_press_that_committed_elsewhere_between_two_runs_is_answered_committed() {
     let schema = Schema::new(&url, "elsewhere");
     let (a, b) = pair(&out, &schema);
     assert!(sign(&a, "owner", "Once", "i-1").committed);
+    // The first host's page shows the entry.
+    assert!(shown(&a, "owner").contains("Once"));
+    let before = waiting_frames(&a, "owner").len();
     // The first commit counted is the first host's removal, refused.
     count_commits(&schema, "n = 1", "40001");
     let other = Arc::new(std::sync::Mutex::new(None));
@@ -1900,9 +1903,60 @@ fn a_press_that_committed_elsewhere_between_two_runs_is_answered_committed() {
     );
     assert_eq!(commits(&schema), ["2"]);
     assert_eq!(schema.count(ENTRIES), "0");
+    // Answered, the first host's page is sent what the other committed, though
+    // its tail has not woken since (`hear` is what it wakes to).
+    let sent = waiting_frames(&a, "owner").split_off(before);
+    assert!(
+        sent.iter()
+            .any(|frame| frame.contains("No one has signed yet")),
+        "its page was told: {sent:?}"
+    );
     let said = "command guestbook.book.remove could not be serialized (attempt 1 of 4); \
                 running it again";
     assert!(crate::production::logged().iter().any(|line| line == said));
+}
+
+/// The frames that wait for `session`'s documents on `s`, as text.
+fn waiting_frames(s: &Server, session: &str) -> Vec<String> {
+    s.pending
+        .lock()
+        .asserted("pending")
+        .iter()
+        .filter(|(doc, _)| doc.0 == session)
+        .flat_map(|(_, waiting)| waiting.frames.iter().map(|(_, f)| format!("{f:?}")))
+        .collect()
+}
+
+/// **A press sent again to another host, answered from its record, leaves
+/// that host showing it** (the review of 2026-12-27): the first host's commit
+/// is taken in before the answer, not when the second's tail next wakes. The
+/// presser's page is sent it, and the second host's other readers are to be
+/// told.
+#[test]
+fn a_press_answered_from_another_hosts_record_is_shown_here() {
+    let Some(url) = database() else { return };
+    let (_dir, out) = guestbook();
+    let schema = Schema::new(&url, "shown");
+    let (a, b) = pair(&out, &schema);
+    assert!(!shown(&b, "owner").contains("Once"));
+    b.telling.lock().asserted("telling").clear();
+    let before = waiting_frames(&b, "owner").len();
+    assert!(sign(&a, "owner", "Once", "i-1").committed);
+    assert_eq!(waiting_frames(&b, "owner").len(), before, "not heard yet");
+    assert!(sign(&b, "owner", "Once", "i-1").committed);
+    let sent = waiting_frames(&b, "owner").split_off(before);
+    assert!(
+        sent.iter().any(|frame| frame.contains("Once")),
+        "its page was told: {sent:?}"
+    );
+    let telling = b.telling.lock().asserted("telling").clone();
+    assert!(
+        telling
+            .iter()
+            .any(|(_, reached)| reached.iter().any(|r| r.resource == LATEST)),
+        "its other readers are to be told: {telling:?}"
+    );
+    assert_eq!(schema.count(ENTRIES), "1");
 }
 
 /// **A press whose session met another's write is run again** (the review of

@@ -4910,6 +4910,8 @@ impl Server {
                     "interaction `{id}` was first sent with other arguments"
                 ));
             }
+            // Kept by another host, perhaps, which this one has not heard.
+            self.refresh_recorded(session);
             return if self.invoked_by_platform(component_id) {
                 Answered::from_kept(&answer)
             } else {
@@ -5008,6 +5010,7 @@ impl Server {
                 return run;
             }
             if let Some(recorded) = self.recorded_elsewhere(record) {
+                self.refresh_recorded(session);
                 let _ = identity::take_refusal();
                 return Ok(recorded);
             }
@@ -5762,6 +5765,15 @@ impl Server {
                 return false;
             }
         };
+        self.take_in(tail, &heard);
+        self.tell_waiting();
+        heard.more
+    }
+
+    /// **What the tail read, dropped from what this host keeps**, and its
+    /// telling left to whoever tells next ([`Server::tell_waiting`]): the
+    /// cursor moved past each commit once that is done.
+    fn take_in(&self, tail: &hosts::Tail, heard: &hosts::Heard) {
         if heard.missed {
             let documents: Vec<Doc> = self
                 .pending
@@ -5788,8 +5800,38 @@ impl Server {
             tail.passed(*last);
         }
         tail.passed(heard.through);
-        self.tell_waiting();
-        heard.more
+    }
+
+    /// **This host's reads made as late as a record it answers from**
+    /// (ADR-0397, amended 2026-12-27): the commit may be another host's, and
+    /// a page drops what it showed of its press once it is answered. What
+    /// other hosts committed is taken in now, not when the tail next wakes,
+    /// and the session's documents are read again and sent what changed, as
+    /// where a commit finds a record. Its caller does not hold the session's
+    /// one change at a time. A layer in memory has no other host.
+    fn refresh_recorded(&self, session: &str) {
+        let Some(tail) = self.data.tail() else {
+            return;
+        };
+        loop {
+            match tail.heard_now() {
+                Ok(heard) => {
+                    self.take_in(tail, &heard);
+                    if !heard.more {
+                        break;
+                    }
+                }
+                Err(why) => {
+                    production::log("the other hosts' commits were not read", &why);
+                    break;
+                }
+            }
+        }
+        let session_lock = self.one_at_a_time(session);
+        let _one = session_lock
+            .lock()
+            .expect("one change of a session at a time");
+        self.refresh_uncertain_browser(session, &[], &[]);
     }
 
     /// TRACK SEAM (second-host): **its pages numbered from `first_page`**,

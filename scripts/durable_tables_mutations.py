@@ -329,6 +329,21 @@ MUTANTS = [
     ("a press that committed on another host is answered as its own run ended", MAIN,
      "            if let Some(recorded) = self.recorded_elsewhere(record) {\n",
      "            if let Some(recorded) = self.recorded_elsewhere(record).filter(|_| false) {\n"),
+    ("a press answered from a record between its runs leaves this host's reads as they were", MAIN,
+     "                self.refresh_recorded(session);\n"
+     "                let _ = identity::take_refusal();\n",
+     "                let _ = identity::take_refusal();\n"),
+    ("a press sent again and answered from its record leaves this host's reads as they were", MAIN,
+     "            self.refresh_recorded(session);\n"
+     "            return if self.invoked_by_platform",
+     "            return if self.invoked_by_platform"),
+    ("a host answering from a record does not take in the other hosts' commits", MAIN,
+     "                    self.take_in(tail, &heard);\n"
+     "                    if !heard.more {\n",
+     "                    if !heard.more {\n"),
+    ("a host answering from a record does not tell the session's pages", MAIN,
+     "        self.refresh_uncertain_browser(session, &[], &[]);\n",
+     "        let _ = session;\n"),
     ("a conflict met at the session's row is not noted", LAYER,
      "                self.conflicted = matches!(e, pw_table_postgres::Error::Serialization(_));\n"
      "                format!(",

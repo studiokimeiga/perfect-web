@@ -382,25 +382,53 @@ impl Tail {
     /// silence.
     pub(crate) fn heard(&self) -> Result<Heard, String> {
         let cursor = self.cursor();
-        let (rows, trimmed) = self.with(|c| {
-            let rows = c.query(
-                &format!(
-                    "SELECT id, host, committed_in::text, kind, name, args::text FROM {} \
+        let (rows, trimmed) = self.with(|c| self.after(c, cursor))?;
+        self.gathered(cursor, &rows, trimmed)
+    }
+
+    /// **[`Tail::heard`], for a request that cannot wait for the next one**:
+    /// read on a connection of its own, as the listening one is held for as
+    /// long as the host waits for a notification ([`WAIT_MS`]).
+    pub(crate) fn heard_now(&self) -> Result<Heard, String> {
+        let cursor = self.cursor();
+        let mut c = Client::connect(&self.url, NoTls).map_err(pg)?;
+        c.batch_execute(&format!(
+            "SET search_path TO {}",
+            ident(&self.outbox.schema)
+        ))
+        .map_err(pg)?;
+        let (rows, trimmed) = self.after(&mut c, cursor).map_err(pg)?;
+        self.gathered(cursor, &rows, trimmed)
+    }
+
+    /// The outbox's rows after `cursor`, a batch at most, then how far it was
+    /// trimmed.
+    fn after(
+        &self,
+        c: &mut Client,
+        cursor: i64,
+    ) -> Result<(Vec<postgres::Row>, i64), postgres::Error> {
+        let rows = c.query(
+            &format!(
+                "SELECT id, host, committed_in::text, kind, name, args::text FROM {} \
                  WHERE id > $1 ORDER BY id LIMIT $2",
-                    self.outbox.rows
-                ),
-                &[&cursor, &BATCH],
-            )?;
-            #[cfg(test)]
-            self.between_reads();
-            let trimmed: i64 = c
-                .query_one(
-                    &format!("SELECT through FROM {}", self.outbox.watermark),
-                    &[],
-                )?
-                .get(0);
-            Ok((rows, trimmed))
-        })?;
+                self.outbox.rows
+            ),
+            &[&cursor, &BATCH],
+        )?;
+        #[cfg(test)]
+        self.between_reads();
+        let trimmed: i64 = c
+            .query_one(
+                &format!("SELECT through FROM {}", self.outbox.watermark),
+                &[],
+            )?
+            .get(0);
+        Ok((rows, trimmed))
+    }
+
+    /// Those rows, by the commit that wrote each.
+    fn gathered(&self, cursor: i64, rows: &[postgres::Row], trimmed: i64) -> Result<Heard, String> {
         let mut heard = Heard {
             missed: trimmed > cursor,
             through: cursor.max(trimmed),
@@ -418,7 +446,7 @@ impl Tail {
             }
             Ok(())
         };
-        for row in &rows {
+        for row in rows {
             let (id, host, txn): (i64, String, String) = (row.get(0), row.get(1), row.get(2));
             heard.through = heard.through.max(id);
             // Its own, which its committing thread told at once; and any at

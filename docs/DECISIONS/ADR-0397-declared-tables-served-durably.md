@@ -734,12 +734,31 @@ conflicted. Today that is this one alone.
   it cannot: a run waits for its session's lock, and the other host may commit
   while it does. A press that did not conflict is not looked up again, so two
   hosts answering one press at once can still differ there, as before.
+- **A host that answers from a record first takes in what the other hosts
+  committed**, and reads the session's open documents again
+  (`Server::refresh_recorded`): here, and where a press sent again is answered
+  from its record before anything runs. The commit may be another host's, and a
+  page drops what it showed of its press once it is answered, so it would have
+  shown the value from before until this host's tail woke. The outbox is read
+  on a connection of its own, as the tail's is held while it waits.
 - **Four runs at most** (`pw_table_postgres::ATTEMPTS`), then the refusal as
   before. Each is a transaction of its own that takes the session's authority
   again.
 
 - **Each rerun is a line of the log**, as a lifecycle's is: the command's name
   and which attempt, nothing a reader wrote and nothing of the database's.
+
+**A lock timeout is refused as before, and the record is not looked at.** A
+command waits five seconds for its session's lock and is then refused, having
+kept nothing. Where the lock's holder is the same press on another host, that
+host may commit afterwards, and the reader was told that it did not work.
+Looking at the record there would find nothing, but for the instant between
+the holder's commit and its giving the lock back: the wait ran out because the
+holder had not finished. Answering
+"not known" would tell the reader nothing more: the page has the same words
+for it ("This did not work. Try again."), and the host keeps an unknown
+outcome for as long as it runs. Pressed again, it is a new interaction, and
+may be done twice. `KNOWN_LIMITATIONS.md` states it.
 
 **What stays refused at the first conflict**: a command that declares no
 `idempotent_by`, which has no interaction to be run again under; and what an
@@ -764,11 +783,11 @@ answered refused.
   Their page is sent the canceled order. This press has no record, as its own
   runs kept nothing, so the rule above does not mend it.
 
-**Held by** five tests of `tests::tables_pg` (`a_press_that_conflicted_is_
+**Held by** six tests of `tests::tables_pg` (`a_press_that_conflicted_is_
 run_again_under_its_interaction`, `a_press_that_conflicts_each_time_is_run_
 four_times`, `a_press_refused_without_a_conflict_is_run_once`, `a_press_that_
 committed_elsewhere_between_two_runs_is_answered_committed`, `a_press_whose_
-session_met_a_write_is_run_again`) and five mutants in
-`durable_tables_mutations.py`. No test holds a conflict met by the last look at
-the session. Written without a build: neither the
-change nor its tests have been compiled or run.
+session_met_a_write_is_run_again`, `a_press_answered_from_another_hosts_
+record_is_shown_here`) and nine mutants in `durable_tables_mutations.py`, each
+killed on 2026-12-27. No test holds a conflict met by the last look at the
+session.
