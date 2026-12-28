@@ -1096,6 +1096,26 @@ pub fn storage(value: &str) -> Option<(&str, Option<&str>)> {
     (!name.contains('"') && !name.contains('\\')).then_some((word, Some(name)))
 }
 
+/// **What a clause's value is meant to be**, written as another language gives a
+/// setting its value (ADR-0473): `private`, of `(private)`, `= private`,
+/// `: private` and `=> private`.
+pub fn meant(value: &str) -> Option<&str> {
+    let value = value.trim();
+    let one = |inner: &&str| {
+        let mut depth = 0i32;
+        inner.chars().all(|c| {
+            depth += i32::from(c == '(') - i32::from(c == ')');
+            depth >= 0
+        })
+    };
+    let after = value
+        .strip_prefix("=>")
+        .or_else(|| value.strip_prefix(':'))
+        .or_else(|| value.strip_prefix('=').filter(|v| !v.starts_with('=')));
+    let in_parentheses = || value.strip_prefix('(')?.strip_suffix(')').filter(one);
+    after.or_else(in_parentheses).map(str::trim)
+}
+
 pub fn value_fault(head: &str, value: &str) -> Option<ValueFault> {
     let value = value.trim();
     match domain_of(head)? {

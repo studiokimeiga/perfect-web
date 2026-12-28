@@ -3973,8 +3973,10 @@ impl<'a> P<'a> {
         if self.at_visibility() {
             return false;
         }
-        // A value must follow, on this line.
-        !self.a_value_goes_on() && !self.nth_starts_line(1)
+        // A value must follow, on this line, and `n as Int` is one named `n`.
+        !self.a_value_goes_on()
+            && !self.nth_starts_line(1)
+            && self.src[self.nth(1).span.clone()] != *"as"
     }
 
     /// **Does what follows this word say that it names a value?** An operator, a
@@ -4033,6 +4035,10 @@ impl<'a> P<'a> {
         // What follows says whether `order` is a clause here, and its rule whether
         // that is a name: `order "x"` is one with a wrong value.
         if !self.at(Kind::Ident) || !POLICY_KEYWORDS.contains(&head) {
+            return false;
+        }
+        // `private fn f()` is a declaration's, whose visibility it is.
+        if head == "private" && !self.private_heads_a_clause() {
             return false;
         }
         let is_block = BLOCK_HEADS.contains(&head);

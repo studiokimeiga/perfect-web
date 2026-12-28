@@ -4,7 +4,8 @@
 Each mutant undoes one part of it: which lines of a block a clause may be on,
 what says that a word is a value's name there, where a clause's value ends, that
 the clauses before the brace and in it are one list, that the code in each is
-read, and that one mistake is told once. Each must fail
+read, that one mistake is told once, and that a clause written as another
+language writes a setting is told so. Each must fail
 `compiler/pw-core/tests/every_clause.rs`, at an `assert`.
 
 Run from the repository root. The source is restored after every mutant,
@@ -230,8 +231,195 @@ MUTANTS = [
     (
         "a call into a module of nothing is told as a name too",
         CHECK,
-        "            called.extend(body.walk_from(*callee));\n            out.push(Diagnostic {\n",
+        "            called.extend(head_of(body, *callee));\n            out.push(Diagnostic {\n",
         "            out.push(Diagnostic {\n",
+    ),
+    # --- a clause written another way
+    (
+        'a clause written another way is told as its names',
+        NAMES,
+        '            if own && let Some((head, value)) = self.written_another_way(',
+        '            if false && own && let Some((head, value)) = self.written_another_way(',
+    ),
+    (
+        '`route("/x")` is a call',
+        NAMES,
+        '            Expr::Call { callee, .. } => is_head(*callee),\n',
+        '            Expr::Call { callee, .. } => false && is_head(*callee),\n',
+    ),
+    (
+        '`cache = private` is an assignment',
+        NAMES,
+        '            } => is_head(*lhs),\n',
+        '            } => false && is_head(*lhs),\n',
+    ),
+    (
+        '`freshness -1.seconds` is a sum',
+        NAMES,
+        '                let glued = value.strip_prefix(\'-\');\n',
+        '                let glued = value.strip_prefix(\'~\');\n',
+    ),
+    (
+        '`cache => private` is a function',
+        NAMES,
+        '            Expr::Lambda { .. } => value.starts_with("=>"),\n',
+        '            Expr::Lambda { .. } => false && value.starts_with("=>"),\n',
+    ),
+    (
+        '`route: "/x"` is a labelled line',
+        NAMES,
+        '                self.kind != DeclKind::View && value.starts_with(\':\')\n',
+        '                false && self.kind != DeclKind::View && value.starts_with(\':\')\n',
+    ),
+    (
+        'a text of a view is a clause',
+        NAMES,
+        '                self.kind != DeclKind::View && value.starts_with(\':\')\n',
+        '                value.starts_with(\':\')\n',
+    ),
+    (
+        'a clause\'s word alone is a name',
+        NAMES,
+        '                !in_text && (line.is_empty()',
+        '                false && !in_text && (line.is_empty()',
+    ),
+    (
+        '`private` before a declaration is a clause with no value',
+        NAMES,
+        '(line.is_empty() || [',
+        '(!line.starts_with(\'~\') || [',
+    ),
+    (
+        'a name that is bound is a clause',
+        NAMES,
+        '        let is_free = !self.bound(head) && matches!(',
+        '        let is_free = matches!(',
+    ),
+    (
+        'a function that is imported is a clause',
+        NAMES,
+        '        let is_free = !self.bound(head) && matches!(self.named(head), Named::Nothing);\n',
+        '        let is_free = !self.bound(head);\n',
+    ),
+    (
+        'a clause is told to a query after its first line',
+        NAMES,
+        '            DeclKind::Query | DeclKind::Command => (first, true),\n',
+        '            DeclKind::Query | DeclKind::Command => (true, true),\n',
+    ),
+    (
+        'a clause is told to a function',
+        NAMES,
+        '            DeclKind::Fn | DeclKind::Task | DeclKind::Test => (false, false),\n',
+        '            DeclKind::Fn | DeclKind::Task | DeclKind::Test => (true, true),\n',
+    ),
+    (
+        'the names of a clause written another way are told too',
+        CHECK,
+        '            d.code != crate::codes::UNRESOLVED_NAME.id || !miswritten.iter().any(within)\n',
+        '            d.code != crate::codes::UNRESOLVED_NAME.id || !miswritten.iter().any(within) || true\n',
+    ),
+    (
+        'a call of a clause\'s word is no call of nothing',
+        CHECK,
+        '    if ["retry",',
+        '    if crate::policy::domain_of(path).is_some() || ["retry",',
+    ),
+    (
+        'the head of a block in a block of its own is a call',
+        CHECK,
+        '                if unowned && !heads.contains(&id) {\n',
+        '                if unowned {\n',
+    ),
+    (
+        'every name in what is called is the call\'s',
+        CHECK,
+        '                        called.insert(*callee);\n                        // In a table',
+        '                        called.extend(body.walk_from(*callee));\n                        // In a table',
+    ),
+    (
+        '`cache: private` above the brace is a clause `cache:`',
+        LOWER,
+        'matches!(c, \'(\' | \':\'))\n',
+        'matches!(c, \'(\'))\n',
+    ),
+    (
+        'what is no route is told twice',
+        CHECK,
+        '                another_way: value.starts_with(\':\') && !told_there,\n',
+        '                another_way: value.starts_with(\':\'),\n',
+    ),
+    (
+        'a clause with no value is told where it is out of place',
+        CHECK,
+        '            if no_value && clause_out_of_place(',
+        '            if false && no_value && clause_out_of_place(',
+    ),
+    (
+        'a block\'s clause with no block is told nothing',
+        CHECK,
+        '    (is_block && written.value.is_empty())\n',
+        '    (false && is_block && written.value.is_empty())\n',
+    ),
+    (
+        'a clause with no value is told nothing',
+        CHECK,
+        '            true => Some("it is given no value".to_string()),\n',
+        '            true => None,\n',
+    ),
+    (
+        'what a value in quotes is meant to be is not said',
+        CHECK,
+        '    let right = [meant, quoted]\n',
+        '    let right = [meant, quoted.filter(|_| false)]\n',
+    ),
+    (
+        '`(private)` is no other way to write one',
+        POLICY,
+        '    after.or_else(in_parentheses).map(str::trim)\n',
+        '    after.or_else(|| in_parentheses().filter(|_| false)).map(str::trim)\n',
+    ),
+    (
+        '`requires` on a page is told to have another value',
+        CHECK,
+        '        (None, Some(why)) if written.head == "requires" && !is_invoked(written) => policy_fault(\n',
+        '        (None, Some(why)) if false && written.head == "requires" && !is_invoked(written) => policy_fault(\n',
+    ),
+    (
+        '`private fn` in a block is a clause',
+        GRAMMAR,
+        '        if head == "private" && !self.private_heads_a_clause() {\n',
+        '        if false && head == "private" && !self.private_heads_a_clause() {\n',
+    ),
+    (
+        '`n as Int` is an unknown policy',
+        GRAMMAR,
+        '            && self.src[self.nth(1).span.clone()] != *"as"\n    }\n',
+        '    }\n',
+    ),
+    (
+        '`n; n` is an unknown policy',
+        GRAMMAR,
+        '                | Kind::Comma\n                | Kind::Semi\n                | Kind::LBrace\n',
+        '                | Kind::Comma\n                | Kind::LBrace\n',
+    ),
+    (
+        'a clause written twice may take another name',
+        CHECK,
+        '                true => "write it once",\n',
+        '                true => "write it once, or give the second its own name",\n',
+    ),
+    (
+        'a clause takes what follows it on its line',
+        GRAMMAR,
+        '                separated = self.policies(Written::AfterALine { flags });\n                takes = Takes::Nothing;\n',
+        '                separated = self.policies(Written::AfterALine { flags });\n                takes = Takes::Rest;\n',
+    ),
+    (
+        'a clause with an error is told of its separator too',
+        GRAMMAR,
+        '                read = self.errors.len() == errors;\n                continue;\n',
+        '                read = self.errors.len() >= errors;\n                continue;\n',
     ),
 ]
 

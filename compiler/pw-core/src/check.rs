@@ -238,6 +238,16 @@ pub(crate) fn check_inferred_prepared(
         // they refuse: R-015's `retry forever` became a component.
         per_unit.extend(crate::rules::check(&u.hir));
         per_unit.append(&mut named[i].diagnostics);
+        // ADR-0473: and a clause written as another language writes a setting is
+        // told as that, and not as the names in it.
+        let miswritten = std::mem::take(&mut named[i].miswritten);
+        per_unit.retain(|d| {
+            let within = |c: &crate::names::Clause| {
+                c.span.start <= d.primary_span.start && d.primary_span.end <= c.span.end
+            };
+            d.code != crate::codes::UNRESOLVED_NAME.id || !miswritten.iter().any(within)
+        });
+        per_unit.extend(miswritten_clauses(workspace, i, &u.hir, &miswritten));
         // ADR-0247: and a clause the walk reads in a block is judged as one
         // heading a declaration is.
         per_unit.extend(clause_values(workspace, i, &u.hir, &named[i].clauses));
@@ -1364,6 +1374,7 @@ fn unresolved_uses(
         // anywhere (ADR-0473).
         let mut names: Vec<(ExprId, Diagnostic)> = Vec::new();
         let mut called: BTreeSet<ExprId> = BTreeSet::new();
+        let heads = heads_of_blocks(body);
         for (policy, root) in decl.term_roots() {
             reachable.extend(body.walk_from(root.root));
             // A listener's argument names a parameter or `_`, and its own
@@ -1505,7 +1516,7 @@ fn unresolved_uses(
                     }
                     _ => bare_call_is_unowned(workspace, unit, &path, &in_scope),
                 };
-                if unowned {
+                if unowned && !heads.contains(&id) {
                     // `Circle(3)`: a case, alone. The types it sees that
                     // declare one: one is the case's type, as for a case
                     // without a payload (ADR-0198, ADR-0195's ruling 5);
@@ -1529,7 +1540,7 @@ fn unresolved_uses(
                     // Several: the typer's, by the type expected where the
                     // call is written (ADR-0201).
                     if owners.is_empty() {
-                        called.extend(body.walk_from(*callee));
+                        called.insert(*callee);
                         // In a table's own module, a read or a write it does
                         // not give (track `tables`).
                         match crate::tables::undeclared(
@@ -1590,7 +1601,7 @@ fn unresolved_uses(
                 continue;
             }
 
-            called.extend(body.walk_from(*callee));
+            called.extend(head_of(body, *callee));
             out.push(Diagnostic {
                 code: crate::codes::UNRESOLVED_NAME.id,
                 invariant: crate::codes::UNRESOLVED_NAME.invariant,
@@ -1737,19 +1748,94 @@ fn policy_values(workspace: &crate::resolve::Workspace, unit: usize, hir: &Hir) 
     let mut out = Vec::new();
     for (id, decl) in hir.all_decls() {
         for p in &decl.policies {
-            out.extend(policy_value(
-                workspace,
-                unit,
+            let value = p.value.trim();
+            // `route` has a rule of its own for what is no route (PW0340).
+            let told_there = p.name == "route" && !value.is_empty();
+            // Where it is no clause of this declaration, that is told (PW5105).
+            let no_value = value.is_empty() || value.starts_with(':');
+            if no_value && clause_out_of_place(hir, id, &p.name, p.span.clone()).is_some() {
+                continue;
+            }
+            let written = Written {
                 hir,
                 id,
-                &p.name,
-                p.value.trim(),
-                &p.span,
-                "a policy of",
-            ));
+                head: &p.name,
+                value,
+                span: &p.span,
+                of: "a policy of",
+                another_way: value.starts_with(':') && !told_there,
+            };
+            out.extend(match is_no_block(&written) {
+                Some(why) => Some(policy_fault(&written, why, A_VALUE_IT_HAS)),
+                None => policy_value(workspace, unit, &written),
+            });
         }
     }
     out
+}
+
+/// What to do about a value that a policy does not have.
+const A_VALUE_IT_HAS: &str = "write a value the policy has";
+
+/// `head value`, as the declaration `id` writes it at `span`.
+struct Written<'a> {
+    hir: &'a Hir,
+    id: crate::hir::DeclId,
+    head: &'a str,
+    value: &'a str,
+    span: &'a crate::hir::Span,
+    /// What it is to the declaration, for a message.
+    of: &'a str,
+    /// Is it no clause as it stands, whatever its value (ADR-0473)?
+    another_way: bool,
+}
+
+/// Is it a command's or a query's, which a request asks for?
+fn is_invoked(written: &Written) -> bool {
+    let kind = written.hir.decl(written.id).kind;
+    matches!(kind, DeclKind::Command | DeclKind::Query)
+}
+
+/// `release` alone, where this declaration takes one: a clause that is a block of
+/// code, with none.
+fn is_no_block(written: &Written) -> Option<String> {
+    let kind = written.hir.decl(written.id).kind;
+    let head = written.head;
+    let is_block = matches!(
+        crate::policy::domain_on(head, kind),
+        Some(crate::policy::Domain::Body)
+    );
+    (is_block && written.value.is_empty())
+        .then(|| format!("`{head}` is a block of code, `{head} {{ .. }}`"))
+}
+
+/// **A clause written as another language writes a setting** (ADR-0473):
+/// `route("/x")`, `cache = private`, `route: "/x"`, or its word alone. It was a call,
+/// or a value, of a name that is nothing's, and nobody was told: `requires(Admin(id))`
+/// guarded nothing.
+fn miswritten_clauses(
+    workspace: &crate::resolve::Workspace,
+    unit: usize,
+    hir: &Hir,
+    found: &[crate::names::Clause],
+) -> Vec<Diagnostic> {
+    let told = |c: &crate::names::Clause| {
+        let written = Written {
+            hir,
+            id: c.decl,
+            head: &c.head,
+            value: &c.value,
+            span: &c.span,
+            of: "a clause in",
+            another_way: true,
+        };
+        clause_out_of_place(hir, c.decl, &c.head, c.span.clone())
+            .or_else(|| {
+                is_no_block(&written).map(|why| policy_fault(&written, why, A_VALUE_IT_HAS))
+            })
+            .or_else(|| policy_value(workspace, unit, &written))
+    };
+    found.iter().filter_map(told).collect()
 }
 
 /// **A clause in a block of its own is judged as a declaration's is**
@@ -1767,39 +1853,86 @@ fn clause_values(
     clauses
         .iter()
         .filter_map(|c| {
-            policy_value(
-                workspace,
-                unit,
+            // One of a block of its own may be its head and the block after it.
+            let written = Written {
                 hir,
-                c.decl,
-                &c.head,
-                &c.value,
-                &c.span,
-                "a clause in",
-            )
+                id: c.decl,
+                head: &c.head,
+                value: &c.value,
+                span: &c.span,
+                of: "a clause in",
+                another_way: false,
+            };
+            policy_value(workspace, unit, &written)
         })
         .collect()
 }
 
-/// `head value`, written in the declaration `id` at `span`, against
-/// `head`'s domain: PW0335 where the domain has no such value.
-#[allow(clippy::too_many_arguments)]
+/// What is written against its head's domain: PW0335 where the domain has no such
+/// value. One that the domain has once it is written as a clause is, `private` of
+/// `cache = private`, is told to be written so.
 fn policy_value(
     workspace: &crate::resolve::Workspace,
     unit: usize,
-    hir: &Hir,
-    id: crate::hir::DeclId,
-    head: &str,
-    value: &str,
-    span: &crate::hir::Span,
-    of: &str,
+    written: &Written,
 ) -> Option<Diagnostic> {
+    let fault = |value: &str| {
+        let empty = value.is_empty()
+            && !matches!(
+                crate::policy::domain_of(written.head),
+                None | Some(crate::policy::Domain::Flag | crate::policy::Domain::Body)
+            );
+        match empty {
+            true => Some("it is given no value".to_string()),
+            false => value_fault(workspace, unit, written, value),
+        }
+    };
+    let why = fault(written.value);
+    if why.is_none() && !written.another_way {
+        return None;
+    }
+    let meant = crate::policy::meant(written.value);
+    let quoted = meant.and_then(|v| v.strip_prefix('"')?.strip_suffix('"'));
+    let right = [meant, quoted]
+        .into_iter()
+        .flatten()
+        .find(|v| fault(v).is_none());
+    const HOW: &str = "a clause is its word, a space and its value";
+    Some(match (right, why) {
+        (Some(value), _) => {
+            let clause = format!("{} {value}", written.head);
+            policy_fault(
+                written,
+                HOW.to_string(),
+                &format!("write `{}`", clause.trim()),
+            )
+        }
+        (None, Some(why)) if written.value.is_empty() => {
+            policy_fault(written, why, "write its value after it, on its line")
+        }
+        (None, Some(why)) if written.head == "requires" && !is_invoked(written) => policy_fault(
+            written,
+            why,
+            "move it to the command or the query it guards",
+        ),
+        (None, why) => policy_fault(written, why.unwrap_or(HOW.to_string()), A_VALUE_IT_HAS),
+    })
+}
+
+/// What is wrong with `value`, of the clause that `written` heads.
+fn value_fault(
+    workspace: &crate::resolve::Workspace,
+    unit: usize,
+    written: &Written,
+    value: &str,
+) -> Option<String> {
     use crate::policy::{Domain, ValueFault};
     use crate::resolve::Resolution;
-    let decl = hir.decl(id);
+    let (head, span) = (written.head, written.span);
+    let decl = written.hir.decl(written.id);
     // A table's `key` names its row's fields, which `tables::check` holds
     // (track `tables`); a query's names its parameters.
-    let fault = match crate::policy::domain_on(head, decl.kind) {
+    match crate::policy::domain_on(head, decl.kind) {
         Some(domain @ (Domain::ParamRef | Domain::ParamList)) => value
             .split(',')
             .map(str::trim)
@@ -1816,10 +1949,7 @@ fn policy_value(
         // A query's too (ADR-0339's ruling 3, built by ADR-0384's H2): who
         // may read it, held where it is read.
         Some(Domain::PredicateRef) => {
-            if !matches!(
-                decl.kind,
-                crate::hir::DeclKind::Command | crate::hir::DeclKind::Query
-            ) {
+            if !is_invoked(written) {
                 Some(
                     "`requires` is an invocation precondition and belongs to a command or a query"
                         .to_string(),
@@ -1913,23 +2043,28 @@ fn policy_value(
                 format!("`{v}` is none of what `{op}` takes: {}", listed(words))
             }
         }),
+    }
+}
+
+/// PW0335, of what is `written`: `why`, and what to do.
+fn policy_fault(written: &Written, why: String, repair: &str) -> Diagnostic {
+    let decl = written.hir.decl(written.id);
+    let said = match (written.value, written.value.starts_with([':', '('])) {
+        ("", _) => written.head.to_string(),
+        (value, true) => format!("{}{value}", written.head),
+        (value, false) => format!("{} {value}", written.head),
     };
-    let why = fault?;
-    let written = match value {
-        "" => head.to_string(),
-        _ => format!("{head} {value}"),
-    };
-    Some(Diagnostic {
+    Diagnostic {
         code: crate::codes::POLICY_VALUE.id,
         invariant: crate::codes::POLICY_VALUE.invariant,
         reason: "policy_value",
         detector: Detector::DeclarationRule,
         severity: Severity::Error,
-        message: format!("`{written}`: {why}"),
-        primary_span: span.clone(),
+        message: format!("`{said}`: {why}"),
+        primary_span: written.span.clone(),
         related: vec![Related::new(
-            hir.decl_span(id),
-            format!("{of} `{}`", decl.name),
+            written.hir.decl_span(written.id),
+            format!("{} `{}`", written.of, decl.name),
         )],
         // Until 2026-09-26 such a value checked, and each reader of the clause
         // decided alone what it meant.
@@ -1945,10 +2080,10 @@ fn policy_value(
                 .to_string(),
         ),
         repairs: vec![Repair {
-            description: "write a value the policy has".to_string(),
+            description: repair.to_string(),
             replacement: None,
         }],
-    })
+    }
 }
 
 /// **A clause belongs to a declaration that reads it** (ADR-0092, ADR-0216).
@@ -3714,6 +3849,8 @@ fn declared_once(hir: &Hir) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     for (id, decl) in hir.all_decls() {
         let mut twice: Vec<(crate::hir::Span, String)> = Vec::new();
+        // Which of them are clauses, whose names are the language's.
+        let mut clauses: Vec<usize> = Vec::new();
         let mut seen = BTreeSet::new();
         for p in &decl.params {
             if !seen.insert(p.name.as_str()) {
@@ -3753,6 +3890,7 @@ fn declared_once(hir: &Hir) -> Vec<Diagnostic> {
         let mut seen = BTreeSet::new();
         for p in &decl.policies {
             if !crate::policy::repeats(&p.name) && !seen.insert(p.name.as_str()) {
+                clauses.push(twice.len());
                 twice.push((
                     p.span.clone(),
                     format!("`{}` declares `{}` twice", decl.name, p.name),
@@ -3804,7 +3942,11 @@ fn declared_once(hir: &Hir) -> Vec<Diagnostic> {
                 }
             }
         }
-        for (span, message) in twice {
+        for (nth, (span, message)) in twice.into_iter().enumerate() {
+            let repair = match clauses.contains(&nth) {
+                true => "write it once",
+                false => "write it once, or give the second its own name",
+            };
             out.push(Diagnostic {
                 code: crate::codes::DECLARED_TWICE.id,
                 invariant: crate::codes::DECLARED_TWICE.invariant,
@@ -3826,7 +3968,7 @@ fn declared_once(hir: &Hir) -> Vec<Diagnostic> {
                         .to_string(),
                 ),
                 repairs: vec![Repair {
-                    description: "write it once, or give the second its own name".to_string(),
+                    description: repair.to_string(),
                     replacement: None,
                 }],
             });
@@ -6786,6 +6928,38 @@ fn ambiguous_bare_call(
     }
 }
 
+/// The heads of the clauses that are a block of code, in blocks of their own:
+/// the `release(h)` of `release(h) { .. }`, which is no call.
+fn heads_of_blocks(body: &Body) -> BTreeSet<ExprId> {
+    let is_a_head = |e: ExprId| {
+        matches!(body.expr(e), Expr::Call { callee, .. }
+            if matches!(body.expr(*callee), Expr::Name(n)
+                if matches!(crate::policy::domain_of(n), Some(crate::policy::Domain::Body))))
+    };
+    let of_a_block = |stmts: &[ExprId]| -> Vec<ExprId> {
+        let pairs = stmts.windows(2);
+        pairs
+            .filter(|two| is_a_head(two[0]) && matches!(body.expr(two[1]), Expr::Block { .. }))
+            .map(|two| two[0])
+            .collect()
+    };
+    body.exprs()
+        .flat_map(|(_, e, _)| match e {
+            Expr::Block { stmts } => of_a_block(stmts),
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
+/// The name that the path `a.b.c` begins with.
+fn head_of(body: &Body, path: ExprId) -> Option<ExprId> {
+    let mut at = path;
+    while let Expr::Field { base, .. } = body.expr(at) {
+        at = *base;
+    }
+    matches!(body.expr(at), Expr::Name(_)).then_some(at)
+}
+
 fn bare_call_is_unowned(
     workspace: &crate::resolve::Workspace,
     unit: usize,
@@ -6800,14 +6974,14 @@ fn bare_call_is_unowned(
     {
         return false;
     }
-    // A policy head, or an operator under one. `merge_by_field(..)` and
-    // `content_address(..)` lower into the body as ordinary calls today; the
-    // `PolicyExpr` split is what will stop them doing so, and until it lands
-    // reporting them would be reporting a policy value as a missing function.
-    if crate::policy::domain_of(path).is_some()
-        || ["retry", "reconnect", "conflict", "identity"]
-            .iter()
-            .any(|h| crate::policy::operator(h, path).is_some())
+    // An operator under a policy. `merge_by_field(..)` and `content_address(..)`
+    // lower into the body as ordinary calls today; the `PolicyExpr` split is what
+    // will stop them doing so, and until it lands reporting them would be reporting a
+    // policy value as a missing function. A clause's word called is a call of
+    // nothing: until ADR-0473 `route("/x")` was told nothing anywhere.
+    if ["retry", "reconnect", "conflict", "identity"]
+        .iter()
+        .any(|h| crate::policy::operator(h, path).is_some())
     {
         return false;
     }

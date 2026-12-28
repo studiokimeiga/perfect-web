@@ -536,12 +536,11 @@ fn a_clauses_word_that_heads_none_is_told() {
         )
     };
     for word in ["route", "not_found_on", "redirect_on", "fragment"] {
-        for after in ["; 1", ", 1", " { 1 }"] {
+        for (after, code) in [("; 1", "PW0335"), (", 1", "PW0335"), (" { 1 }", "PW0021")] {
             let line = format!("signal n: Int = 0\n    {word}{after}");
-            let named = [word.to_string(), "PW0021".to_string()];
             let said = told(&page(&line));
             assert!(
-                said.iter().any(|t| t[0] == named[1] && t[1] == named[0]),
+                said.contains(&[code.to_string(), word.to_string()]),
                 "{line}"
             );
         }
@@ -559,7 +558,7 @@ fn a_clauses_word_that_heads_none_is_told() {
         let said = codes(&effect(&format!(
             "impact style_write\n    capability{after}"
         )));
-        assert!(said.contains(&"PW0021".to_string()), "{after}");
+        assert!(said.contains(&"PW0335".to_string()), "{after}");
     }
     // `release` is its block. With none it is told so, in each place, and `release.now`
     // is a name's.
@@ -601,6 +600,211 @@ fn a_clauses_word_that_heads_none_is_told() {
         assert_eq!(table(&line, ""), [[code, line.trim()]]);
         assert_eq!(table("", &line), [[code, line.trim()]]);
     }
+}
+
+/// Each code told, the text it underlines, and what to do.
+fn helped(src: &str) -> Vec<[String; 3]> {
+    check_sources(&[("t.pw".to_string(), src.to_string())])
+        .into_iter()
+        .flat_map(|(_, found)| found)
+        .map(|d| {
+            let help = d.repairs.first().map(|r| r.description.clone());
+            [
+                d.code.to_string(),
+                src[d.primary_span].to_string(),
+                help.unwrap_or_default(),
+            ]
+        })
+        .collect()
+}
+
+/// **A clause written as another language writes a setting is told so**, once, and
+/// what to write. It was a call, or a value, of a name that is nothing's, and nobody
+/// was told: a page with `requires(Admin(id))` guarded nothing.
+#[test]
+fn a_clause_written_another_way_is_told_how_one_is_written() {
+    let admin = "predicate Admin(id: String) {\n    says \"No.\"\n    id == \"root\"\n}\n\n";
+    let page = |lines: &str| {
+        format!("module t\n\n{admin}page P(id: String) {{\n    {lines}\n    {SHOWN}\n}}\n")
+    };
+    let resource = |lines: &str| {
+        format!(
+            "module t\n\nresource R(id: String) -> Int {{\n    {lines}\n    \
+             acquire {{ 1 }}\n}}\n"
+        )
+    };
+    let view =
+        |lines: &str| format!("module t\n\nview W(id: String) {{\n    {lines}\n    <p>a</p>\n}}\n");
+    let query = |lines: &str| {
+        format!("module t\n\nquery Q(id: String) -> Int {{\n    {lines}\n    1\n}}\n")
+    };
+    // First in the braces, and after a line.
+    let both = |made: &dyn Fn(&str) -> String, line: &str, code: &str, at: &str, help: &str| {
+        for before in ["", "let one = 1\n    "] {
+            let src = made(&format!("{before}{line}"));
+            assert_eq!(helped(&src), [[code, at, help]], "{src}");
+        }
+    };
+    for (line, right) in [
+        ("route(\"/x/{id}\")", "route \"/x/{id}\""),
+        ("route = \"/x/{id}\"", "route \"/x/{id}\""),
+        ("route: \"/x/{id}\"", "route \"/x/{id}\""),
+        ("cache(\"private\")", "cache private"),
+        ("cache(private)", "cache private"),
+        ("cache = private", "cache private"),
+        ("cache = \"private\"", "cache private"),
+        ("cache: private", "cache private"),
+        ("cache => private", "cache private"),
+        ("placement(\"edge\")", "placement edge"),
+    ] {
+        both(&page, line, "PW0335", line, &format!("write `{right}`"));
+        // And what it says to write is taken.
+        let made = page(right);
+        let said = codes(&made);
+        assert!(
+            said.is_empty() || right == "placement edge",
+            "{said:?}\n{made}"
+        );
+    }
+    for (line, right) in [
+        ("key(id)", "key id"),
+        ("freshness(30.seconds)", "freshness 30.seconds"),
+        ("affine()", "affine"),
+    ] {
+        both(&resource, line, "PW0335", line, &format!("write `{right}`"));
+    }
+    // One whose value is wrong as well is told of the value.
+    let has = "write a value the policy has";
+    let line = "freshness -1.seconds";
+    both(&resource, line, "PW0335", line, has);
+    both(&resource, "key(nowhere)", "PW0335", "key(nowhere)", has);
+    both(&resource, "release(1)", "PW0335", "release(1)", has);
+    // One with none, of the value it lacks.
+    let lacks = "write its value after it, on its line";
+    both(&page, "cache", "PW0335", "cache", lacks);
+    both(&page, "route;", "PW0335", "route", lacks);
+    // One of another declaration, whose it is.
+    let guards = "move it to the command or the query it guards";
+    let line = "requires(Admin(id))";
+    both(&page, line, "PW0335", line, guards);
+    let whose = "move `route` to a page or an upload, or remove it";
+    for line in ["route(\"/x\")", "route = \"/x\""] {
+        both(&view, line, "PW5105", line, whose);
+        both(&resource, line, "PW5105", line, whose);
+    }
+    // A view's line may be a text: `cache: {id}` is told as one.
+    assert_eq!(codes(&view("cache: {id}")), ["PW5056"]);
+    // A query reads its clauses before its first line alone. After it a line is code,
+    // where the word is a name.
+    for line in ["cache(private)", "cache = private", "cache: private"] {
+        let help = "write `cache private`";
+        assert_eq!(helped(&query(line)), [["PW0335", line, help]]);
+    }
+    let after = told(&query("let one = 1\n    cache(\"private\")"));
+    assert_eq!(after, [["PW0021", "cache(\"private\")"]]);
+    let after = told("module t\n\nfn f() -> () !{} {\n    route(\"/x\")\n    ()\n}\n");
+    assert_eq!(after, [["PW0021", "route(\"/x\")"]]);
+    // Above the brace too.
+    let above = |clause: &str| format!("module t\n\npage P()\n    {clause}\n{{\n    {SHOWN}\n}}\n");
+    for (line, help) in [
+        ("cache: private", "write `cache private`"),
+        ("cache = private", "write `cache private`"),
+        ("cache", lacks),
+        ("route", lacks),
+    ] {
+        assert_eq!(helped(&above(line)), [["PW0335", line, help]]);
+    }
+    // One of no page's, or of no such word, is told by the rule it has.
+    assert_eq!(codes(&above("route: \"/x\"")), ["PW0340"]);
+    for line in ["key", "key: 1"] {
+        assert_eq!(told(&above(line)), [["PW5105", line]]);
+    }
+    let none = "module t\n\nresource R() -> Int\n    release\n{\n    acquire { 1 }\n}\n";
+    assert_eq!(told(none), [["PW0335", "release"]]);
+    // A name that is something's is used as that, in each form.
+    let called = |line: &str| {
+        format!(
+            "module t\n\nfn cache(n: Int) -> () !{{}} {{\n    ()\n}}\n\n{}",
+            resource(line).trim_start_matches("module t\n\n")
+        )
+    };
+    right(&called("cache(1)"));
+    let other = "module o\n\nfn cache(n: Int) -> () !{} {\n    ()\n}\n".to_string();
+    let here = resource("cache(1)").replace("module t\n", "module t\n\nimport o { cache }\n");
+    let both = [("o.pw".to_string(), other), ("t.pw".to_string(), here)];
+    assert!(check_sources(&both).iter().all(|(_, d)| d.is_empty()));
+    right(&called("let one = 1\n    cache(1)"));
+    right(&resource("let mut key = 1\n    key = 2"));
+    assert_eq!(codes(&resource("let key = 1\n    key -1")).len(), 0);
+    // And a block of a statement's own is one: `release(h) { .. }` is no call.
+    let own = "resource widget {\n        scope component\n        acquire { 1 }\n        \
+               release(h) { () }\n    }";
+    let component =
+        format!("module t\n\ncomponent C() {{\n    {own}\n    view {{ <p>a</p> }}\n}}\n");
+    let said = codes(&component);
+    assert!(!said.contains(&"PW0021".to_string()), "{said:?}");
+}
+
+/// **What a clause's code names is told, and a call of nothing once**: `nowhere` of
+/// `nowhere(1)` is the call's, and `missing`, in a function that is called where it
+/// is written, is its own.
+#[test]
+fn a_name_in_a_function_called_where_it_is_written_is_told() {
+    let resource = |acquired: &str| {
+        format!("module t\n\nresource R() -> Int {{\n    acquire {{ {acquired} }}\n}}\n")
+    };
+    let said = told(&resource("((n: Int) => missing + n)(1)"));
+    let missing = ["PW0021".to_string(), "missing".to_string()];
+    assert!(said.contains(&missing), "{said:?}");
+    assert_eq!(told(&resource("nowhere(1)")), [["PW0021", "nowhere(1)"]]);
+}
+
+/// **A line that goes on after a clause's block is two on one line** (PW0030), and
+/// one that has an error of its own is told that.
+#[test]
+fn a_statement_beside_a_clause_is_told_to_be_separated() {
+    let resource =
+        |line: &str| format!("module t\n\nresource R() -> Int {{\n    let x = 1\n    {line}\n}}\n");
+    let said = codes(&resource("acquire { x } let y = 2"));
+    assert_eq!(said, ["PW0030"]);
+    right(&resource("acquire { x }; let y = 2"));
+    let said = codes(&resource("acquire { x + } let y = 2"));
+    assert_eq!(said, ["PW0009"]);
+}
+
+/// **`private` before a declaration's word is its visibility**, in a block as above
+/// one: `private fn f()` in a component was a table's clause `private fn f() ..`.
+#[test]
+fn private_before_a_declaration_is_no_clause() {
+    let component = |line: &str| {
+        format!(
+            "module t\n\ncomponent P() {{\n    {line}fn f() -> Int !{{}} {{ 1 }}\n    \
+             view {{ <p>{{f()}}</p> }}\n}}\n"
+        )
+    };
+    right(&component(""));
+    assert_eq!(told(&component("private ")), [["PW0021", "private"]]);
+    let after = component("signal n: Int = 0\n    private ");
+    assert_eq!(told(&after), [["PW0021", "private"]]);
+}
+
+/// **A clause written twice is told to be written once.** Its name is the
+/// language's, so there is no other to give the second.
+#[test]
+fn a_clause_written_twice_has_no_other_name_to_take() {
+    let page = |lines: &str| format!("module t\n\npage P() {{\n    {lines}\n    {SHOWN}\n}}\n");
+    let two = page("cache private\n    signal n: Int = 0\n    cache shared");
+    assert_eq!(helped(&two), [["PW0028", "cache shared", "write it once"]]);
+}
+
+/// **What a block's first line is, where its word is no clause's**: a value that
+/// the line goes on with. `n; n` and `n as Int` were an unknown policy `n`.
+#[test]
+fn a_value_first_in_a_query_is_no_unknown_policy() {
+    let query = |line: &str| format!("module t\n\nquery Q(n: Int) -> Int {{\n    {line}\n}}\n");
+    right(&query("n; n"));
+    right(&query("n as Int"));
+    assert_eq!(codes(&query("n private\n    n")), ["PW0005"]);
 }
 
 /// **A clause in a block of its own is that block's**, and not the

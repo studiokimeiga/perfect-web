@@ -86,6 +86,9 @@ pub struct Clause {
 pub struct Names {
     pub diagnostics: Vec<Diagnostic>,
     pub clauses: Vec<Clause>,
+    /// Each line of a declaration's own block that begins with a clause's word,
+    /// names nothing, and is no clause: `route("/x")` (ADR-0473).
+    pub miswritten: Vec<Clause>,
 }
 
 /// Every use of a name that resolves to nothing, in `unit`, and every clause
@@ -146,7 +149,7 @@ pub fn check(workspace: &Workspace, hirs: &[&Hir], unit: UnitId, src: &str) -> N
         }
     }
     let mut out = Vec::new();
-    let mut clauses = Vec::new();
+    let (mut clauses, mut miswritten) = (Vec::new(), Vec::new());
     for (id, decl) in hir.all_decls() {
         let Some(body_id) = decl.body else { continue };
         let body = hir.body(body_id);
@@ -177,6 +180,7 @@ pub fn check(workspace: &Workspace, hirs: &[&Hir], unit: UnitId, src: &str) -> N
             no_value: Vec::new(),
             unseparated: Vec::new(),
             clauses: Vec::new(),
+            miswritten: Vec::new(),
         };
         walk.expr(body.root);
         for (span, name) in walk.found {
@@ -188,12 +192,14 @@ pub fn check(workspace: &Workspace, hirs: &[&Hir], unit: UnitId, src: &str) -> N
         for (head, second) in walk.unseparated {
             out.push(unseparated(head, second, src));
         }
-        clauses.extend(walk.clauses.into_iter().map(|(head, value, span)| Clause {
+        let clause = |(head, value, span)| Clause {
             decl: id,
             head,
             value,
             span,
-        }));
+        };
+        clauses.extend(walk.clauses.into_iter().map(clause));
+        miswritten.extend(walk.miswritten.into_iter().map(clause));
         for (span, name) in walk.immutable {
             // What `bind:value` wrote is PW5304's to refuse (ADR-0142), and
             // what a `provide` names, PW5306's (ADR-0144).
@@ -210,6 +216,7 @@ pub fn check(workspace: &Workspace, hirs: &[&Hir], unit: UnitId, src: &str) -> N
     Names {
         diagnostics: out,
         clauses,
+        miswritten,
     }
 }
 
@@ -275,6 +282,9 @@ struct Walk<'a> {
     unseparated: Vec<(Span, Span)>,
     /// Each clause read: its head, its value, and where (ADR-0247).
     clauses: Vec<(String, String, Span)>,
+    /// And each line that is one written another way: its head, what follows it,
+    /// and where (ADR-0473).
+    miswritten: Vec<(String, String, Span)>,
 }
 
 impl Walk<'_> {
@@ -570,6 +580,10 @@ impl Walk<'_> {
         let mut i = 0;
         while let Some(&s) = stmts.get(i) {
             let next = stmts.get(i + 1).copied();
+            if own && let Some((head, value)) = self.written_another_way(s, i == 0) {
+                let at = self.body.expr_span(s);
+                self.miswritten.push((head, value, at));
+            }
             match self.body.expr(s) {
                 Expr::Name(head) if self.is_clause(head, s, next, own) => {
                     let head = head.clone();
@@ -649,6 +663,65 @@ impl Walk<'_> {
             self.expr(s);
             i += 1;
         }
+    }
+
+    /// **Is the line `s` a clause written as another language writes a setting**
+    /// (ADR-0473)? `route("/x")`, `cache = private`, `route: "/x"`, `key => id`,
+    /// `freshness -1.seconds`, or a head alone. Its head, and what follows it.
+    ///
+    /// The head names nothing here: one that a scope binds, or a function's, is
+    /// used as that. The grammar cannot ask, so it reads such a line as a
+    /// statement, and the page it was meant for had no route and was told nothing.
+    /// `first` is whether no other line is before it.
+    fn written_another_way(&self, s: ExprId, first: bool) -> Option<(String, String)> {
+        use crate::hir::{BinOp, DeclKind};
+        let written = self.src.get(self.body.expr_span(s))?;
+        let ends = written.find(|c: char| !(c.is_alphanumeric() || c == '_'));
+        let (head, rest) = written.split_at(ends.unwrap_or(written.len()));
+        let value = rest.trim();
+        let is_head = |e: ExprId| matches!(self.body.expr(e), Expr::Name(n) if n == head);
+        // A query's and a command's lines are code, where a clause is read before
+        // the first alone, and a name alone is a value's. A view's lines are what
+        // it shows: `total: {n}` is a text there, and told as one.
+        let (is_read, in_text) = match self.kind {
+            DeclKind::Fn | DeclKind::Task | DeclKind::Test => (false, false),
+            DeclKind::Query | DeclKind::Command => (first, true),
+            kind => (true, kind == DeclKind::View),
+        };
+        let is_one = match self.body.expr(s) {
+            // Alone: `private fn f()` and `route { 1 }` go on.
+            Expr::Name(_) => {
+                let after = self.src.get(self.body.expr_span(s).end..);
+                let line = after.and_then(|t| t.lines().next()).unwrap_or_default();
+                let line = line.trim_start();
+                let ends = |end: &str| line.starts_with(end);
+                !in_text && (line.is_empty() || [";", ",", "}", "//"].into_iter().any(ends))
+            }
+            Expr::Call { callee, .. } => is_head(*callee),
+            Expr::Binary {
+                op: BinOp::Assign,
+                lhs,
+                ..
+            } => is_head(*lhs),
+            // `freshness -1.seconds`, and not `total - 1`.
+            Expr::Binary {
+                op: BinOp::Sub,
+                lhs,
+                ..
+            } => {
+                let glued = value.strip_prefix('-');
+                is_head(*lhs) && rest.starts_with(' ') && glued.is_some_and(|v| !v.starts_with(' '))
+            }
+            Expr::Lambda { .. } => value.starts_with("=>"),
+            // A labelled line, `route: "/x"`.
+            Expr::Record { name: None, .. } => {
+                self.kind != DeclKind::View && value.starts_with(':')
+            }
+            _ => false,
+        };
+        let is_free = !self.bound(head) && matches!(self.named(head), Named::Nothing);
+        let is_clause = pw_syntax::POLICY_KEYWORDS.contains(&head);
+        (is_read && is_one && is_clause && is_free).then(|| (head.to_string(), value.to_string()))
     }
 
     /// Is the statement `s`, the bare name `head`, a clause: a policy head

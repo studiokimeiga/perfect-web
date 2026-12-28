@@ -646,9 +646,10 @@ impl Lowerer<'_> {
                 // `(`. A block policy is written `draw(ctx) { .. }` with no
                 // space, and splitting on whitespace alone made the head
                 // `draw(ctx)` — a name `crate::policy` does not know, so the
-                // clause had no domain and no execution context.
+                // clause had no domain and no execution context. Or at `:`:
+                // `cache: private` was a clause `cache:`, which nothing read.
                 let head_end = trimmed
-                    .find(|c: char| c.is_whitespace() || c == '(')
+                    .find(|c: char| c.is_whitespace() || matches!(c, '(' | ':'))
                     .unwrap_or(trimmed.len());
                 let (name, rest) = trimmed.split_at(head_end);
                 let (name, value) = (

@@ -58,15 +58,15 @@ MUTANTS = [
         "a policy heading a declaration is not judged",
         CHECK,
         "        for p in &decl.policies {\n"
-        "            out.extend(policy_value(\n",
+        "            let value = p.value.trim();\n",
         "        for p in decl.policies.iter().filter(|_| false) {\n"
-        "            out.extend(policy_value(\n",
+        "            let value = p.value.trim();\n",
     ),
     (
         "a clause is said to be a policy of its declaration",
         CHECK,
-        '                "a clause in",\n',
-        '                "a policy of",\n',
+        '                of: "a clause in",\n                another_way: false,\n',
+        '                of: "a policy of",\n                another_way: false,\n',
     ),
     (
         "a length is not judged",
