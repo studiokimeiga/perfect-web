@@ -51,8 +51,8 @@ MUTANTS = [
     (
         "an interface's clauses are not parsed",
         LOWER,
-        "            None => self.interface_terms(id, &mut policies, node),\n",
-        "            None => None,\n",
+        "                let terms = self.interface_terms(id, &mut policies, node);\n",
+        "                let terms = None;\n",
     ),
     (
         "an error is left at its place in the clause, not the file",

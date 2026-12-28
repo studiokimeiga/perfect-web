@@ -183,6 +183,7 @@ pub fn generate(hir: &mut Hir) {
             roots: vec![],
             keys: vec![],
             span: span.clone(),
+            another_way: None,
         });
         declarations.push((d, GeneratedKind::Function(operation)));
     }

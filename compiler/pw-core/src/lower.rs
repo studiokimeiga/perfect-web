@@ -569,10 +569,23 @@ impl Lowerer<'_> {
                 Vec::new(),
             ),
         };
-        // An interface's clause terms, in an arena of their own (ADR-0240).
-        let terms = match body {
-            Some(_) => None,
-            None => self.interface_terms(id, &mut policies, node),
+        // An interface's clause terms, in an arena of their own (ADR-0240). One whose
+        // clause is a block of code, `draw(ctx) { .. }` with no braces around it, is
+        // implemented by that block, so what it is in is its body (ADR-0473).
+        let (body, terms) = match body {
+            Some(_) => (body, None),
+            None => {
+                let terms = self.interface_terms(id, &mut policies, node);
+                let is_code = policies
+                    .iter()
+                    .flat_map(|p| &p.roots)
+                    .any(|r| r.context.is_the_declarations_own());
+                if is_code {
+                    (terms, None)
+                } else {
+                    (None, terms)
+                }
+            }
         };
         // Internal invariant, not a claim about the program: `id` was
         // returned by `alloc` four lines up and arenas do not shrink. No `.pw`
@@ -645,23 +658,28 @@ impl Lowerer<'_> {
                 // name is the first word and the value is the rest — with the
                 // run of alignment spaces collapsed, because
                 // `freshness      30.seconds` and `freshness 30.seconds`
-                // declare the same policy. The head ends at whitespace OR at
-                // `(`. A block policy is written `draw(ctx) { .. }` with no
-                // space, and splitting on whitespace alone made the head
-                // `draw(ctx)` — a name `crate::policy` does not know, so the
-                // clause had no domain and no execution context. Or at `:`:
-                // `cache: private` was a clause `cache:`, which nothing read.
+                // declare the same policy. The head ends where its word does.
+                // A block policy is written `draw(ctx) { .. }` with no space,
+                // and splitting on whitespace alone made the head `draw(ctx)`,
+                // a name `crate::policy` does not know, so the clause had no
+                // domain and no execution context. `cache: private` was one
+                // `cache:`, and `route"/x"` one `route"/x"`: nothing read them.
                 let head_end = trimmed
-                    .find(|c: char| c.is_whitespace() || matches!(c, '(' | ':'))
+                    .find(|c: char| !(c.is_alphanumeric() || c == '_'))
                     .unwrap_or(trimmed.len());
                 let (name, rest) = trimmed.split_at(head_end);
-                let (name, value) = (
-                    name.to_string(),
-                    pw_syntax::collapse_policy_whitespace(rest.trim_start()),
-                );
+                let written = pw_syntax::collapse_policy_whitespace(rest.trim_start());
+                let meant = crate::policy::meant_of(name, rest);
+                let meant = meant.map(|v| pw_syntax::collapse_policy_whitespace(rest[v].trim()));
+                let span = span_of(p).start..span_of(p).start + trimmed.len();
+                let after = self.src[span.end..].trim_start();
                 Policy {
-                    name,
-                    value,
+                    name: name.to_string(),
+                    another_way: meant.is_some().then(|| crate::hir::AnotherWay {
+                        written: written.clone(),
+                        comma: after.starts_with(','),
+                    }),
+                    value: meant.unwrap_or(written),
                     roots: Vec::new(),
                     keys: Vec::new(),
                     span: span_of(p),
@@ -968,12 +986,13 @@ impl Lowerer<'_> {
     /// the wrong columns (ADR-0088).
     fn written_value(&self, p: &Policy) -> (String, usize) {
         let whole = self.src[p.span.clone()].trim_end();
-        let head = whole.find(char::is_whitespace).unwrap_or(whole.len());
-        let rest = &whole[head..];
-        let value = rest.trim_start();
+        let rest = &whole[p.name.len()..];
+        let all = 0..rest.len();
+        let meant = crate::policy::meant_of(&p.name, rest).unwrap_or(all);
+        let before = rest[meant.clone()].len() - rest[meant.clone()].trim_start().len();
         (
-            value.to_string(),
-            p.span.start + head + (rest.len() - value.len()),
+            rest[meant.clone()].trim().to_string(),
+            p.span.start + p.name.len() + meant.start + before,
         )
     }
 

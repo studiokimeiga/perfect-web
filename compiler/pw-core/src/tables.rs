@@ -1417,6 +1417,7 @@ fn host_function(
             roots: Vec::new(),
             keys: Vec::new(),
             span: span.clone(),
+            another_way: None,
         }],
         imports: Vec::new(),
         visibility: None,

@@ -442,6 +442,12 @@ pub fn parameters_agree(
                 _ => malformed = true,
             }
         }
+        // `route = "/a" + "/b"` is told that it is a text to write (ADR-0473).
+        let is_told = (decl.policy("route")).is_some_and(|p| p.another_way.is_some())
+            && (!route.starts_with('/') || route.contains('"'));
+        if malformed && is_told {
+            continue;
+        }
         if malformed {
             refuse(
                 &mut out,

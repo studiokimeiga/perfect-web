@@ -57,6 +57,8 @@ fn plan(src: &str) -> PageValues {
 
 const SHOWN: &str = "view {\n        <title>a</title>\n        <p>a</p>\n    }";
 
+const SHELL: &str = "layout Shell {\n    view {\n        <main><slot /></main>\n    }\n}\n\n";
+
 /// What a page reads that may name nothing, or another address of it.
 const ORDERS: &str = "opaque type OrderId = String\n\ntype Order = Order { name: String }\n\n\
      type Orders =\n    | Missing\n    | Moved(OrderId)\n\n\
@@ -678,7 +680,8 @@ fn a_clause_written_another_way_is_told_how_one_is_written() {
     let line = "freshness -1.seconds";
     both(&resource, line, "PW0335", line, has);
     both(&resource, "key(nowhere)", "PW0335", "key(nowhere)", has);
-    both(&resource, "release(1)", "PW0335", "release(1)", has);
+    let held = "write `release(held) { .. }`";
+    both(&resource, "release(1)", "PW0335", "release(1)", held);
     // One with none, of the value it lacks.
     let lacks = "write its value after it, on its line";
     both(&page, "cache", "PW0335", "cache", lacks);
@@ -688,17 +691,18 @@ fn a_clause_written_another_way_is_told_how_one_is_written() {
     let line = "requires(Admin(id))";
     both(&page, line, "PW0335", line, guards);
     let whose = "move `route` to a page or an upload, or remove it";
-    for line in ["route: \"/x\"", "route => \"/x\""] {
+    for line in ["route: \"/x\"", "route => \"/x\"", "route = \"/x\""] {
         both(&resource, line, "PW5105", line, whose);
     }
     both(&view, "route => \"/x\"", "PW5105", "route => \"/x\"", whose);
-    // A call or an assignment there may be of a name that is missing, and is told so.
+    // A call there may be of a name that is missing, and is told so, and so may an
+    // assignment in a view, whose lines are its markup's.
     for made in [&view as &dyn Fn(&str) -> String, &resource] {
         let import = "import the module that declares `route`, or declare it here";
         both(made, "route(\"/x\")", "PW0021", "route(\"/x\")", import);
-        let bind = "bind `route` before this use, declare it, or import it";
-        both(made, "route = \"/x\"", "PW0021", "route", bind);
     }
+    let bind = "bind `route` before this use, declare it, or import it";
+    both(&view, "route = \"/x\"", "PW0021", "route", bind);
     let bind = "bind `order` before this use, declare it, or import it";
     both(&resource, "order", "PW0021", "order", bind);
     // A view's line may be a text: `cache: {id}` is told as one.
@@ -725,8 +729,12 @@ fn a_clause_written_another_way_is_told_how_one_is_written() {
     ] {
         assert_eq!(helped(&above(line)), [["PW0335", line, help]]);
     }
+    let route = "write `route \"/x\"`";
+    assert_eq!(
+        helped(&above("route: \"/x\"")),
+        [["PW0335", "route: \"/x\"", route]]
+    );
     // One of no page's, or of no such word, is told by the rule it has.
-    assert_eq!(codes(&above("route: \"/x\"")), ["PW0340"]);
     for line in ["key", "key: 1"] {
         assert_eq!(told(&above(line)), [["PW5105", line]]);
     }
@@ -812,17 +820,25 @@ fn a_line_written_another_way_is_told_once_at_the_whole_of_it() {
         ("private = by, at", "private by, at"),
         ("private: page", "private page"),
         ("refers: by to T", "refers by to T"),
-        ("owned = by by", "owned by by"),
     ] {
         let help = format!("write `{right}`");
         assert_eq!(of_a_table(line), [["PW0335", line, &help]], "{line}");
     }
+    // It is read as the one it means: the table is owned, and its key is told so.
+    let key = ["PW0368", "key id", "lead the key with `by`: `key by, id`"];
+    let owned = ["PW0335", "owned = by by", "write `owned by by`"];
+    assert_eq!(of_a_table("owned = by by"), [key, owned]);
+    assert_eq!(of_a_table("owned by by")[0], key);
     // Two on a line are two, each its own.
     let two = "cache(private), placement(edge, browser)";
     assert_eq!(
         helped(&page(two)),
         [
-            ["PW0335", "cache(private)", "write `cache private`"],
+            [
+                "PW0335",
+                "cache(private)",
+                "write `cache private`, and no `,` after it"
+            ],
             [
                 "PW0335",
                 "placement(edge, browser)",
@@ -1200,4 +1216,306 @@ fn a_page_with_clauses_after_lines_is_formatted_once() {
     for comment in ["Its cache.", "goes.", "404", "who moved."] {
         assert_eq!(once.matches(comment).count(), 1, "{once}");
     }
+}
+
+/// **A clause's word ends where no name goes on** (the third review's first finding).
+/// After a line, `route"/x"` was a clause whose word was `route"/x"`, read by nothing:
+/// the page had no route, and nobody was told.
+#[test]
+fn a_clauses_word_needs_no_space_after_it() {
+    let page = |line: &str| {
+        format!("module t\n\n{SHELL}page P() {{\n    let one = 1\n    {line}\n    {SHOWN}\n}}\n")
+    };
+    let wrong = "write a value the policy has";
+    right(&page("route\"/x\""));
+    assert_eq!(clauses(&page("route\"/x\""), "P"), ["route \"/x\""]);
+    for (line, code, help) in [
+        ("cache\"private\"", "PW0335", wrong),
+        ("cache[private]", "PW0335", wrong),
+        (
+            "layout[Shell]",
+            "PW0352",
+            "name a `layout` this module declares or imports",
+        ),
+        (
+            "requires!Admin(1)",
+            "PW0335",
+            "move it to the command or the query it guards",
+        ),
+    ] {
+        assert_eq!(helped(&page(line)), [[code, line, help]], "{line}");
+    }
+    let held = "module t\n\nresource R(id: Int) -> Int {\n    let one = 1\n    key[id]\n    acquire { 1 }\n}\n";
+    assert_eq!(helped(held), [["PW0335", "key[id]", wrong]]);
+}
+
+/// **A line that is written another way is read as the one it means**, so nothing that
+/// needs it is told too. `key: id` made a table with no key, and each query of it was
+/// told so; `cache = private` a page served to everyone.
+#[test]
+fn what_needs_a_clause_written_another_way_is_not_told() {
+    let predicate = |line: &str| {
+        format!("module t\n\npredicate May(id: Int) {{\n    {line}\n    id == 1\n}}\n")
+    };
+    let command = |line: &str| {
+        format!(
+            "module t\n\npredicate May(id: Int)\n    says \"No.\"\n\npublic command c(id: Int) -> Int {{\n    {line}\n    idempotent_by Int\n    1\n}}\n"
+        )
+    };
+    let page = |line: &str| {
+        format!(
+            "module t\n\npredicate In\n    says \"No.\"\n\npage P() {{\n    {line}\n    view {{\n        <title>a</title>\n        {{#if In}}<p>a</p>{{/if}}\n    }}\n}}\n"
+        )
+    };
+    let table = |line: &str| {
+        let row = "type Row = Row { id: Int, at: Int }";
+        format!("module T\n\n{row}\n\ntable T {{\n    {line}\n    key at, id\n}}\n")
+    };
+    let key = |line: &str| table("row Row").replace("key at, id", line);
+    for (made, right) in [
+        (&predicate as &dyn Fn(&str) -> String, "says \"No.\""),
+        (&command, "requires May(id)"),
+        (&page, "cache private"),
+        (&table, "row Row"),
+        (&key, "key at, id"),
+    ] {
+        let as_it_is = codes(&made(right));
+        let (word, value) = right.split_once(' ').expect("a value");
+        for line in [
+            format!("{word}: {value}"),
+            format!("{word} = {value}"),
+            format!("{word}({value})"),
+        ] {
+            let src = made(&line);
+            let mut all = helped(&src);
+            all.retain(|t| !as_it_is.contains(&t[0]));
+            let help = format!("write `{right}`");
+            assert_eq!(all, [["PW0335", &line, &help]], "{src}");
+        }
+    }
+}
+
+/// **A right clause below one that is written another way is right.** In a query, whose
+/// clauses are before its first line, the wrong one was a line, and each clause below it
+/// was told as names.
+#[test]
+fn a_right_clause_below_a_wrong_one_is_not_told() {
+    let query = |lines: &str| {
+        format!(
+            "module t\n\nquery Q(id: Int) -> Int {{\n    {lines}\n    key id\n    freshness 30.seconds\n    id\n}}\n"
+        )
+    };
+    for line in ["cache: private", "cache = private", "cache(private)"] {
+        let help = "write `cache private`";
+        assert_eq!(helped(&query(line)), [["PW0335", line, help]]);
+        // Two wrong ones are two.
+        let two = query(&format!("{line}\n    timeout: 1.seconds"));
+        let timeout = ["PW0335", "timeout: 1.seconds", "write `timeout 1.seconds`"];
+        assert_eq!(helped(&two), [["PW0335", line, help], timeout]);
+    }
+    // Under a line of its own it is code still.
+    let code = told(&query("let one = 1"));
+    assert!(
+        code.iter().any(|t| t[0] == "PW0021" && t[1] == "freshness"),
+        "{code:?}"
+    );
+}
+
+/// **What is said to write is taken.** A block has no value, a text is one text, and a
+/// value that the clause may not have is not said to be written.
+#[test]
+fn a_help_says_what_the_clause_takes() {
+    let page =
+        |line: &str| format!("module t\n\n{SHELL}page P() {{\n    {line}\n    {SHOWN}\n}}\n");
+    let resource =
+        |line: &str| format!("module t\n\nresource R(id: Int) -> Int {{\n    {line}\n}}\n");
+    let has = "write a value the policy has";
+    let text = "write its text after it, `route \"/..\"`";
+    for (line, help) in [
+        ("route = \"/a\" + \"/b\"", text),
+        ("route: \"a\"", text),
+        ("privacy = \"A\", \"B\"", has),
+        ("layout(\"main\")", has),
+        ("not_found_on(\"x\")", has),
+        ("redirect_on: \"/login\"", has),
+        ("fragment: \"x\"", has),
+    ] {
+        assert_eq!(helped(&page(line)), [["PW0335", line, help]], "{line}");
+    }
+    for line in [
+        "acquire: { let a = 1; a + id }",
+        "acquire: () => { 1 }",
+        "acquire = () => { 1 }",
+        "acquire = { 1 }",
+    ] {
+        assert_eq!(
+            helped(&resource(line)),
+            [["PW0335", line, "write `acquire { .. }`"]]
+        );
+    }
+    for line in [
+        "release: (h) => { h }",
+        "release = (h) => h",
+        "release: (h) { h }",
+    ] {
+        let src = resource(&format!("acquire {{ 1 }}\n    {line}"));
+        assert_eq!(
+            helped(&src),
+            [["PW0335", line, "write `release(held) { .. }`"]]
+        );
+    }
+    // A `,` that another language ends a setting with goes too.
+    let route = "write `route \"/x\"`";
+    let commas = helped(&page("cache: private, route: \"/x\""));
+    let cache = "write `cache private`, and no `,` after it";
+    assert_eq!(
+        commas,
+        [
+            ["PW0335", "cache: private", cache],
+            ["PW0335", "route: \"/x\"", route]
+        ]
+    );
+    let and = format!("{route}, and no `,` after it");
+    assert_eq!(
+        helped(&page("route: \"/x\",")),
+        [["PW0335", "route: \"/x\"", and.as_str()]]
+    );
+    for line in ["cache: private", "cache(private)"] {
+        let bound = helped(&page(&format!("{line}, let x = nowhere")));
+        assert_eq!(bound[0], ["PW0335", line, cache]);
+        assert_eq!(bound[1][..2], ["PW0021", "nowhere"]);
+    }
+}
+
+/// **`timeout(3.seconds)` above the body's `{` is no block's header.** Its value was read
+/// as a list of parameters and the query's body as its block, and every declaration that
+/// named the query was told that nothing has its name.
+#[test]
+fn a_setting_in_parentheses_above_the_body_takes_no_body() {
+    let query = |line: &str| {
+        format!(
+            "module t\n\nquery Q(id: Int) -> Int\n    cache private\n    {line}\n{{\n    id\n}}\n\nfn f(n: Int) -> Int !{{}} {{ n }}\n"
+        )
+    };
+    for (line, right) in [
+        ("timeout(3.seconds)", "timeout 3.seconds"),
+        ("key(id)", "key id"),
+    ] {
+        let help = format!("write `{right}`");
+        assert_eq!(helped(&query(line)), [["PW0335", line, &help]], "{line}");
+    }
+    // A clause that is a block has its own there, as before.
+    let held = "module t\n\nresource R() -> Int\n    release(h) { h }\n{\n    acquire { 1 }\n}\n";
+    right(held);
+}
+
+/// **A block of a statement's own tells its clauses**: `subtree independent {
+/// intrinsic_height: 24.px }` was read by nothing, and `resource map { scope = component }`
+/// was told that nothing is named `scope`.
+#[test]
+fn a_statements_own_block_tells_a_clause_written_another_way() {
+    let in_a_subtree = |line: &str| {
+        format!(
+            "module t\n\ncomponent C() {{\n    subtree independent {{\n        {line}\n    }}\n    view {{\n        <p>a</p>\n    }}\n}}\n"
+        )
+    };
+    right(&in_a_subtree("intrinsic_height 24.px"));
+    for line in [
+        "intrinsic_height: 24.px",
+        "intrinsic_height = 24.px",
+        "intrinsic_height(24.px)",
+    ] {
+        let help = "write `intrinsic_height 24.px`";
+        assert_eq!(helped(&in_a_subtree(line)), [["PW0335", line, help]]);
+    }
+    let in_a_resource = |line: &str| {
+        format!(
+            "module t\n\ncomponent C() {{\n    let one = 1\n    resource made {{\n        {line}\n        acquire {{ 1 }}\n        release(held) {{ held }}\n    }}\n    view {{\n        <p>{{one}}</p>\n    }}\n}}\n"
+        )
+    };
+    let as_it_is = codes(&in_a_resource("scope component"));
+    for line in ["scope: component", "scope = component", "scope(component)"] {
+        let mut all = helped(&in_a_resource(line));
+        all.retain(|t| !as_it_is.contains(&t[0]));
+        assert_eq!(all, [["PW0335", line, "write `scope component`"]]);
+    }
+    // An animation's labels are what it moves, `order` too, which has its own rule.
+    let animated = "module t\n\ncomponent C() {\n    animate pulse {\n        order: 1 -> 2\n    }\n    view {\n        <p>a</p>\n    }\n}\n";
+    assert!(!codes(animated).contains(&"PW0335".to_string()));
+}
+
+/// **Code in a clause is read with no braces around the clauses**, as it is with them: the
+/// block is what implements the declaration.
+#[test]
+fn a_block_with_no_braces_around_it_is_read_as_code() {
+    let codes_of = |head: &str, block: &str| {
+        let types = "type T =\n    | A\n    | B\n";
+        let bare = format!("module t\n\n{types}\n{head}\n    {block}\n");
+        let braced = format!("module t\n\n{types}\n{head} {{\n    {block}\n}}\n");
+        assert_eq!(codes(&bare), codes(&braced), "{bare}");
+        codes(&bare)
+    };
+    for (head, word) in [
+        ("paint P(x: T)", "draw(ctx)"),
+        ("resource R(x: T) -> Int", "release(h)"),
+    ] {
+        for (code, told) in [
+            ("match x { A => 1 }", "PW0305"),
+            ("let z = 1; z = 2", "PW0611"),
+            ("nowhere(2)", "PW0021"),
+        ] {
+            assert_eq!(
+                codes_of(head, &format!("{word} {{ {code} }}")),
+                [told],
+                "{head}"
+            );
+        }
+    }
+}
+
+/// **A page is served where its miswritten `route` says**, to what is told of links, and
+/// a list goes on over lines as one that is written right does.
+#[test]
+fn a_clause_written_another_way_is_read_as_the_one_it_means() {
+    let pages = |line: &str, head: &str| {
+        let link = "view {\n        <title>b</title>\n        <a href=\"/x\">a</a>\n    }";
+        format!(
+            "module t\n\n{SHELL}page P(){head} {{\n    let one = 1\n    {line}\n    {SHOWN}\n}}\n\n\
+             page Q() {{\n    route \"/y\"\n    {link}\n}}\n"
+        )
+    };
+    let missing = codes(&pages("", ""));
+    assert!(missing.contains(&"PW5009".to_string()), "{missing:?}");
+    for line in ["route: \"/x\"", "route = \"/x\""] {
+        let help = "write `route \"/x\"`";
+        assert_eq!(helped(&pages(line, "")), [["PW0335", line, help]]);
+    }
+    // Above the brace too, where nothing but a clause is, and in quotes.
+    for line in ["layout: Shell", "layout = \"Shell\"", "layout(Shell)"] {
+        let src = pages("route \"/x\"", &format!("\n    {line}\n"));
+        assert_eq!(
+            helped(&src),
+            [["PW0335", line, "write `layout Shell`"]],
+            "{src}"
+        );
+    }
+    let asks = |line: &str| {
+        format!(
+            "module t\n\npredicate In\n    says \"No.\"\n\npage P() {{\n    {line}\n    view {{\n        \
+             <title>a</title>\n        {{#if In}}<p>a</p>{{/if}}\n    }}\n}}\n"
+        )
+    };
+    let help = "write `cache private`";
+    let quoted = "cache: \"private\"";
+    assert_eq!(helped(&asks(quoted)), [["PW0335", quoted, help]]);
+    // A list that a `,` goes on over a line is one.
+    let events = "opaque type Id = Int\n\nevent Made(id: Id)\n\nevent Gone(id: Id)\n\n";
+    let command = |line: &str| {
+        format!("module t\n\n{events}private command c(id: Id) -> Int {{\n    {line}\n    1\n}}\n")
+    };
+    let as_it_is = codes(&command("emits Made(id),\n        Gone(id)"));
+    let list = "emits: Made(id),\n        Gone(id)";
+    let mut all = helped(&command(list));
+    all.retain(|t| !as_it_is.contains(&t[0]));
+    assert_eq!(all, [["PW0335", list, "write `emits Made(id), Gone(id)`"]]);
 }
