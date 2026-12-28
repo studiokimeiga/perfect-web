@@ -269,8 +269,8 @@ fn a_clause_that_was_read_after_a_line_still_is() {
 fn a_clause_with_no_value_ends_at_a_separator() {
     for lines in [
         "affine; acquire { 1 }; release(h) { h }",
-        "let x = 1; affine; acquire { x }; release(h) { h }",
-        "let x = 1\n    affine\n    acquire { x }\n    release(h) { h }",
+        "let x = 1; affine; acquire { 1 }; release(h) { h }",
+        "let x = 1\n    affine\n    acquire { 1 }\n    release(h) { h }",
     ] {
         let src = format!("module t\n\nresource R() -> Int {{\n    {lines}\n}}\n");
         right(&src);
@@ -367,8 +367,8 @@ fn each_kind_reads_its_clauses_after_a_line() {
         assert!(after.starts_with(&["placement edge".into()]), "{decl}");
     }
     let affine =
-        "module t\n\nresource R() -> Int {\n    let x = 1\n    affine\n    acquire { x }\n}\n";
-    assert_eq!(clauses(affine, "R"), ["affine", "acquire { x }"]);
+        "module t\n\nresource R() -> Int {\n    let x = 1\n    affine\n    acquire { 1 }\n}\n";
+    assert_eq!(clauses(affine, "R"), ["affine", "acquire { 1 }"]);
     for head in ["query", "command"] {
         let decl = |lines: &str| {
             format!("module t\n\n{head} V(id: Int) -> Int {{\n    {lines}\n    id\n}}\n")
@@ -759,15 +759,122 @@ fn a_name_in_a_function_called_where_it_is_written_is_told() {
     assert_eq!(told(&resource("nowhere(1)")), [["PW0021", "nowhere(1)"]]);
 }
 
+/// **A clause's code may name what any code may**, on whatever line it stands:
+/// `true`, a type's case, `return`, a secret and a task. Its own rule for names knew
+/// none of them, so `acquire { if true { 1 } else { 2 } }` was refused before the
+/// brace and first in it, and right after a line.
+#[test]
+fn a_clauses_code_names_what_any_code_may() {
+    for code in [
+        "true",
+        "if false { 1 } else { 2 }",
+        "let s = Off\n        1",
+        "match On(1) {\n            On(n) => n,\n            Off => 0,\n        }",
+        "return 1",
+        "secrets.payments\n        1",
+        "task.spawn(id) { 1 }\n        1",
+        "task.spawn(scope = component) { 1 }\n        1",
+    ] {
+        for first in ["", "let one = 1\n    "] {
+            let src = format!(
+                "module t\n\ntype S =\n    | On(Int)\n    | Off\n\n\
+                 resource R(id: Int) -> Int {{\n    {first}acquire {{\n        {code}\n    }}\n}}\n"
+            );
+            let found = codes(&src);
+            assert!(!found.contains(&"PW0021".to_string()), "{found:?}\n{src}");
+        }
+    }
+    let nothing = "module t\n\nresource R() -> Int {\n    acquire { Off }\n}\n";
+    assert_eq!(told(nothing), [["PW0021", "Off"]]);
+}
+
+/// **And is told what any code is**, by its code and by what it underlines, as often
+/// as in a function: a block that is a clause's was no part of its declaration's code
+/// to a hundred rules, and names had a rule of its own there.
+#[test]
+fn a_clauses_code_is_told_what_any_code_is() {
+    const ALSO: &str = "type M =\n    | Has(Int)\n    | Nope\n\n\
+                        fn g(n: Int) -> Int !{} { n }\n\n";
+    for (code, expected) in [
+        // A name that is not bound yet, or no longer.
+        ("let u = y\n let y = 1\n 1", "y"),
+        ("if true { let x = 1 }\n x", "x"),
+        ("let f = (a: Int) => a\n a", "a"),
+        ("for q in [1] { q }\n q", "q"),
+        ("nosuch(1)", "nosuch(1)"),
+        ("nosuch.field", "nosuch"),
+        // What is no value, and what holds no other.
+        ("Int", "Int"),
+        ("M", "M"),
+        ("let z = 1\n z = 2\n z", "z"),
+        ("id = 2\n 1", "id"),
+        // What is given, and what is missed.
+        ("g(1, 2)", "g(1, 2)"),
+        (
+            "match Has(1) { Has(n) => n }",
+            "match Has(1) { Has(n) => n }",
+        ),
+        ("task.spawn(detached) { 1 }\n 1", "detached"),
+        ("nosuch.call()", "nosuch"),
+    ] {
+        let of = |declared: String| told(&format!("module t\n\n{ALSO}{declared}"));
+        let as_a_function = of(format!("fn f(id: Int) -> Int !{{}} {{\n {code}\n}}\n"));
+        assert!(
+            as_a_function.iter().any(|t| t[1] == expected),
+            "{code}: {as_a_function:?}"
+        );
+        let clause = format!("acquire {{\n {code}\n}}");
+        for declared in [
+            format!("resource R(id: Int) -> Int {{\n{clause}\n}}\n"),
+            format!("resource R(id: Int) -> Int {{\nlet one = 1\n{clause}\n}}\n"),
+            format!(
+                "resource R(id: Int) -> Int {{\nacquire {{ 1 }}\nrelease(h) {{\n {code}\n}}\n}}\n"
+            ),
+        ] {
+            assert_eq!(of(declared.clone()), as_a_function, "{declared}");
+        }
+    }
+}
+
+/// **It sees what its declaration takes, and what its header binds**, and nothing
+/// that the body binds: the body's `let` checked clean there, and named nothing.
+#[test]
+fn a_clauses_code_sees_no_let_of_the_body() {
+    let src = "module t\n\nresource R(id: Int) -> Int {\n    let y = x\n    let x = 1\n    acquire { x }\n    \
+               release(h) { h; id; x; k }\n}\n";
+    let found: Vec<_> = check_sources(&[("t.pw".to_string(), src.to_string())])
+        .into_iter()
+        .flat_map(|(_, found)| found)
+        .map(|d| {
+            (
+                src[d.primary_span].to_string(),
+                d.repairs[0].description.clone(),
+            )
+        })
+        .collect();
+    let within = "bind `x` inside the clause".to_string();
+    let before = |name: &str| format!("bind `{name}` before this use, declare it, or import it");
+    assert_eq!(
+        found,
+        [
+            // In the body, before its `let`.
+            ("x".to_string(), before("x")),
+            ("x".to_string(), within.clone()),
+            ("x".to_string(), within),
+            ("k".to_string(), before("k")),
+        ]
+    );
+}
+
 /// **A line that goes on after a clause's block is two on one line** (PW0030), and
 /// one that has an error of its own is told that.
 #[test]
 fn a_statement_beside_a_clause_is_told_to_be_separated() {
     let resource =
         |line: &str| format!("module t\n\nresource R() -> Int {{\n    let x = 1\n    {line}\n}}\n");
-    let said = codes(&resource("acquire { x } let y = 2"));
+    let said = codes(&resource("acquire { 1 } let y = 2"));
     assert_eq!(said, ["PW0030"]);
-    right(&resource("acquire { x }; let y = 2"));
+    right(&resource("acquire { 1 }; let y = 2"));
     let said = codes(&resource("acquire { x + } let y = 2"));
     assert_eq!(said, ["PW0009"]);
 }

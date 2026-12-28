@@ -69,6 +69,7 @@ struct BodyBuilder {
     param_types: std::collections::BTreeMap<PatternId, TypeRefId>,
     bound: std::collections::BTreeSet<ExprId>,
     provides: std::collections::BTreeSet<ExprId>,
+    blocks: Vec<ExprId>,
 }
 
 impl BodyBuilder {
@@ -257,6 +258,7 @@ impl Lowerer<'_> {
             param_types: b.param_types,
             bound: b.bound,
             provides: b.provides,
+            blocks: b.blocks,
         };
         Some(BodyId(self.hir.bodies.alloc(body, span)))
     }
@@ -293,6 +295,7 @@ impl Lowerer<'_> {
             param_types: b.param_types,
             bound: b.bound,
             provides: b.provides,
+            blocks: b.blocks,
         };
         Some(BodyId(self.hir.bodies.alloc(body, span_of(&value))))
     }
@@ -788,6 +791,7 @@ impl Lowerer<'_> {
             param_types: b.param_types,
             bound: b.bound,
             provides: b.provides,
+            blocks: b.blocks,
         };
         (
             Some(BodyId(self.hir.bodies.alloc(body, span_of(node)))),
@@ -838,6 +842,7 @@ impl Lowerer<'_> {
                 })
                 .unwrap_or_default();
             let root = self.expr(b, &body_node);
+            b.blocks.push(root);
             p.roots.push(crate::hir::TermRoot {
                 context,
                 binders,

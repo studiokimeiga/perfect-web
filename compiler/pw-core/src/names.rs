@@ -151,7 +151,10 @@ pub fn check(workspace: &Workspace, hirs: &[&Hir], unit: UnitId, src: &str) -> N
     let mut out = Vec::new();
     let (mut clauses, mut miswritten) = (Vec::new(), Vec::new());
     for (id, decl) in hir.all_decls() {
-        let Some(body_id) = decl.body else { continue };
+        // An interface's terms too, in their own arena (ADR-0240).
+        let Some(body_id) = decl.terms_body() else {
+            continue;
+        };
         let body = hir.body(body_id);
         let mut outer = declared.clone();
         let mut at = id;
@@ -181,10 +184,29 @@ pub fn check(workspace: &Workspace, hirs: &[&Hir], unit: UnitId, src: &str) -> N
             unseparated: Vec::new(),
             clauses: Vec::new(),
             miswritten: Vec::new(),
+            wildcards: Vec::new(),
         };
         walk.expr(body.root);
-        for (span, name) in walk.found {
-            out.push(diagnostic(hir, id, decl, span, &name));
+        // And the code of its clauses, which no statement reaches, by the same
+        // rules. Each sees what the declaration takes and what its own header
+        // binds, and nothing the body does, as `lexical` scopes it.
+        let in_the_body = walk.found.len();
+        for (_, root) in decl.term_roots() {
+            walk.term(root);
+        }
+        let let_by_the_body = crate::resolve::local_bindings_from(body, body.root);
+        for (i, (span, name)) in walk.found.into_iter().enumerate() {
+            let mut told = diagnostic(hir, id, decl, span, &name);
+            if i >= in_the_body && let_by_the_body.contains(&name) {
+                told.explanation = Some(format!(
+                    "`{0}`'s body binds `{name}`, and a clause's code is no part of the \
+                     body: it sees what `{0}` takes, what the clause's own header binds, \
+                     and nothing that the body does.",
+                    decl.name
+                ));
+                told.repairs[0].description = format!("bind `{name}` inside the clause");
+            }
+            out.push(told);
         }
         for (span, name, def) in walk.no_value {
             out.push(no_value(hirs, hir, id, decl, span, &name, def));
@@ -285,9 +307,30 @@ struct Walk<'a> {
     /// And each line that is one written another way: its head, what follows it,
     /// and where (ADR-0473).
     miswritten: Vec<(String, String, Span)>,
+    /// The `_`s of an optimistic clause's target, each the key the page shows
+    /// (ADR-0222).
+    wildcards: Vec<ExprId>,
 }
 
 impl Walk<'_> {
+    /// A clause's code: a block, an optimistic clause's two terms, or a key.
+    fn term(&mut self, root: &crate::hir::TermRoot) {
+        use crate::hir::ExecutionContext as Cx;
+        // A listener's argument names a parameter or `_`, and its own rule says
+        // so (PW5104, ADR-0091). An `invalidates` key's `_` is every value at
+        // its position, and an `emits` key's is told where it is judged
+        // (ADR-0256).
+        if root.context == Cx::Listener
+            || matches!(root.context, Cx::Invalidated | Cx::Emitted)
+                && crate::check::every_value(self.body, root.root)
+        {
+            return;
+        }
+        self.wildcards = crate::check::target_wildcards(self.body, root);
+        let binders = root.binders.iter().map(|(n, _)| n.clone()).collect();
+        self.scoped(binders, |w| w.expr(root.root));
+    }
+
     fn bound(&self, name: &str) -> bool {
         self.scopes.iter().any(|s| s.contains(name))
     }
@@ -409,6 +452,7 @@ impl Walk<'_> {
     fn expr(&mut self, id: ExprId) {
         self.visited.insert(id);
         match self.body.expr(id) {
+            Expr::Name(_) if self.wildcards.contains(&id) => {}
             Expr::Name(n) => self.name(n, self.body.expr_span(id)),
             Expr::Field { .. } => self.path(id),
             Expr::Call { callee, args } => {

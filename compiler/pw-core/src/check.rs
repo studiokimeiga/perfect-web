@@ -1369,88 +1369,19 @@ fn unresolved_uses(
         // another execution context — so it is added here by name rather than
         // found by walking. It is the SAME rule below, not a second one.
         let mut reachable = body.walk();
-        // Each name of a clause's code that is nothing's, and the calls told
-        // below: a call of such a name is one mistake, told as a call is told
-        // anywhere (ADR-0473).
-        let mut names: Vec<(ExprId, Diagnostic)> = Vec::new();
-        let mut called: BTreeSet<ExprId> = BTreeSet::new();
         let heads = heads_of_blocks(body);
-        for (policy, root) in decl.term_roots() {
-            reachable.extend(body.walk_from(root.root));
-            // A listener's argument names a parameter or `_`, and its own
-            // rule says so (PW5104, ADR-0091).
-            if root.context == crate::hir::ExecutionContext::Listener {
-                continue;
+        for (_, root) in decl.term_roots() {
+            // A block of the declaration's own work is in the walk above.
+            if !body.blocks.contains(&root.root) {
+                reachable.extend(body.walk_from(root.root));
             }
-
-            // **Every name inside a named root must come from somewhere.**
-            //
-            // Architect ruling, 2026-08-10, locking the semantic requirement:
-            //
-            // > Every identifier visible inside optimistic/rollback code must
-            // > arise from ordinary lexical scope or from an explicit binder in
-            // > the construct itself. No special-name lookup.
-            //
-            // The binders are the ROOT's own, so they scope to it and nothing
-            // else. An optimistic clause's target is a separate root with no
-            // binders — it is evaluated before the binding exists, so
-            // `Cart(cart)` names nothing, which is correct.
-            let mut scope = in_scope.clone();
-            scope.extend(root.binders.iter().map(|(n, _)| n.clone()));
-            scope.extend(crate::resolve::local_bindings_from(body, root.root));
-
-            // An optimistic clause's target may leave a key unnamed, `_`:
-            // the speculation reaches the entry the page shows, whatever its
-            // key there (ADR-0222, ruling 0105-a).
-            let wildcards = target_wildcards(body, root);
-            // An `invalidates` key's argument written `_` is every value at
-            // its position (ADR-0256, ADR-0195's ruling 10). An `emits` key's
-            // is no value: an event is given one at each parameter.
-            if every_value(body, root.root) {
-                match root.context {
-                    crate::hir::ExecutionContext::Invalidated => continue,
-                    crate::hir::ExecutionContext::Emitted => {
-                        out.push(emitted_no_value(
-                            hirs, workspace, unit, hir, decl, body, root.root,
-                        ));
-                        continue;
-                    }
-                    _ => {}
-                }
-            }
-            // A module a path starts with, `Carts` in `Carts.with_line(..)`,
-            // is no term: the path is the qualified call's, below. Until
-            // ADR-0226 an import's name was in scope here, which is what let
-            // it pass, and every member of an imported module with it.
-            let heads: BTreeSet<ExprId> = body
-                .walk_from(root.root)
-                .into_iter()
-                .filter_map(|x| match body.expr(x) {
-                    Expr::Field { base, .. } => match body.expr(*base) {
-                        Expr::Name(h) if workspace.sees_module(unit, h) => Some(*base),
-                        _ => None,
-                    },
-                    _ => None,
-                })
-                .collect();
-            for nid in body.walk_from(root.root) {
-                let Expr::Name(n) = body.expr(nid) else {
-                    continue;
-                };
-                if wildcards.contains(&nid) || heads.contains(&nid) {
-                    continue;
-                }
-                if scope.contains(n)
-                    || crate::resolve::INTRINSIC_CALLS.contains(&n.as_str())
-                    || !matches!(
-                        workspace.resolve(unit, n),
-                        crate::resolve::Resolution::Unresolved
-                    )
-                {
-                    continue;
-                }
-                let told = unresolved_in_policy_term(hir, decl, body, nid, n, &policy.name);
-                names.push((nid, told));
+            // An `emits` key's argument written `_` is no value: an event is
+            // given one at each parameter (ADR-0256).
+            if root.context == crate::hir::ExecutionContext::Emitted && every_value(body, root.root)
+            {
+                out.push(emitted_no_value(
+                    hirs, workspace, unit, hir, decl, body, root.root,
+                ));
             }
         }
 
@@ -1540,7 +1471,6 @@ fn unresolved_uses(
                     // Several: the typer's, by the type expected where the
                     // call is written (ADR-0201).
                     if owners.is_empty() {
-                        called.insert(*callee);
                         // In a table's own module, a read or a write it does
                         // not give (track `tables`).
                         match crate::tables::undeclared(
@@ -1601,7 +1531,6 @@ fn unresolved_uses(
                 continue;
             }
 
-            called.extend(head_of(body, *callee));
             out.push(Diagnostic {
                 code: crate::codes::UNRESOLVED_NAME.id,
                 invariant: crate::codes::UNRESOLVED_NAME.invariant,
@@ -1626,8 +1555,6 @@ fn unresolved_uses(
                 }],
             });
         }
-        names.retain(|(name, _)| !called.contains(name));
-        out.extend(names.into_iter().map(|(_, told)| told));
     }
     out
 }
@@ -6833,45 +6760,6 @@ fn every_entry_repair(
     }
 }
 
-/// A name inside an `optimistic` or `rollback` term that nothing binds.
-fn unresolved_in_policy_term(
-    hir: &Hir,
-    decl: &Decl,
-    body: &Body,
-    id: ExprId,
-    name: &str,
-    policy: &str,
-) -> Diagnostic {
-    Diagnostic {
-        code: crate::codes::UNRESOLVED_NAME.id,
-        invariant: crate::codes::UNRESOLVED_NAME.invariant,
-        reason: "unresolved_in_policy_term",
-        detector: Detector::DeclarationRule,
-        severity: Severity::Error,
-        message: format!("`{name}` does not resolve"),
-        primary_span: body.expr_span(id),
-        related: vec![Related::new(
-            hir.decl_span(decl_id_of(hir, decl)),
-            format!("written in `{policy}` on `{}`", decl.name),
-        )],
-        // This value was kept as unparsed text until 2026-08-10, so nothing
-        // had ever asked.
-        explanation: Some(format!(
-            "An `{policy}` value is executable code: it runs on the client, and \
-             its names come from lexical scope like any other term's. `{name}` \
-             is not a parameter, not a local, and not a declaration this file \
-             can see.\n\nThe value is checked as any term is: no ambient binding \
-             is supplied because the policy is spelled `{policy}`."
-        )),
-        repairs: vec![Repair {
-            description: format!(
-                "bind `{name}` explicitly, or write a value whose names are in scope"
-            ),
-            replacement: None,
-        }],
-    }
-}
-
 /// Does this bare call name something nothing in the language owns?
 ///
 /// The owners, in the order `tests/semantic_ownership.rs` establishes them:
@@ -6949,15 +6837,6 @@ fn heads_of_blocks(body: &Body) -> BTreeSet<ExprId> {
             _ => Vec::new(),
         })
         .collect()
-}
-
-/// The name that the path `a.b.c` begins with.
-fn head_of(body: &Body, path: ExprId) -> Option<ExprId> {
-    let mut at = path;
-    while let Expr::Field { base, .. } = body.expr(at) {
-        at = *base;
-    }
-    matches!(body.expr(at), Expr::Name(_)).then_some(at)
 }
 
 fn bare_call_is_unowned(

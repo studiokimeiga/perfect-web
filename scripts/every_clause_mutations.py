@@ -4,7 +4,7 @@
 Each mutant undoes one part of it: which lines of a block a clause may be on,
 what says that a word is a value's name there, where a clause's value ends, that
 the clauses before the brace and in it are one list, that the code in each is
-read, that one mistake is told once, and that a clause written as another
+read, and told what any code is, and that a clause written as another
 language writes a setting is told so. Each must fail
 `compiler/pw-core/tests/every_clause.rs`, at an `assert`.
 
@@ -23,6 +23,7 @@ GRAMMAR = ROOT / "compiler/pw-syntax/src/grammar.rs"
 LOWER = ROOT / "compiler/pw-core/src/lower.rs"
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
 NAMES = ROOT / "compiler/pw-core/src/names.rs"
+HIR = ROOT / "compiler/pw-core/src/hir.rs"
 POLICY = ROOT / "compiler/pw-core/src/policy.rs"
 
 SUITES = [
@@ -215,24 +216,54 @@ MUTANTS = [
         "                || crate::policy::execution_context(&p.name).is_some()\n",
         "",
     ),
-    # --- told once
+    # --- told what any code is
     (
-        "a call of nothing is told as a name too",
-        CHECK,
-        "        names.retain(|(name, _)| !called.contains(name));\n",
+        "a clause's code is not read for its names",
+        NAMES,
+        "            walk.term(root);\n",
+        "            let _ = root;\n",
+    ),
+    (
+        "what a clause's header binds is nothing",
+        NAMES,
+        "        let binders = root.binders.iter().map(",
+        "        let binders = root.binders.iter().take(0).map(",
+    ),
+    (
+        "a clause's code sees what the body binds",
+        NAMES,
+        "            walk.term(root);\n",
+        "            walk.bind(crate::resolve::local_bindings_from(body, body.root));\n            walk.term(root);\n",
+    ),
+    (
+        "a name that the body binds is told as any other",
+        NAMES,
+        "            if i >= in_the_body && let_by_the_body",
+        "            if false && i >= in_the_body && let_by_the_body",
+    ),
+    (
+        "a name read in the body is told as a clause's",
+        NAMES,
+        "            if i >= in_the_body && let_by_the_body",
+        "            if i < usize::MAX && let_by_the_body",
+    ),
+    (
+        "a clause's block is no part of its declaration's code",
+        LOWER,
+        "            b.blocks.push(root);\n",
         "",
     ),
     (
-        "no call of nothing in a clause is told",
-        CHECK,
-        "        out.extend(names.into_iter().map(|(_, told)| told));\n",
-        "",
+        "the walk leaves out a clause's block",
+        HIR,
+        "std::iter::once(self.root).chain(self.blocks.iter().copied())",
+        "std::iter::once(self.root).chain(self.blocks.iter().copied().take(0))",
     ),
     (
-        "a call into a module of nothing is told as a name too",
+        "a call in a clause's block is told twice",
         CHECK,
-        "            called.extend(head_of(body, *callee));\n            out.push(Diagnostic {\n",
-        "            out.push(Diagnostic {\n",
+        "            if !body.blocks.contains(&root.root) {\n",
+        "            if true || !body.blocks.contains(&root.root) {\n",
     ),
     # --- a clause written another way
     (
@@ -330,12 +361,6 @@ MUTANTS = [
         CHECK,
         '                if unowned && !heads.contains(&id) {\n',
         '                if unowned {\n',
-    ),
-    (
-        'every name in what is called is the call\'s',
-        CHECK,
-        '                        called.insert(*callee);\n                        // In a table',
-        '                        called.extend(body.walk_from(*callee));\n                        // In a table',
     ),
     (
         '`cache: private` above the brace is a clause `cache:`',
