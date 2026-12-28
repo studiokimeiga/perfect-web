@@ -3619,7 +3619,7 @@ clock runs does. So a table it writes says who may write its rows (PW6920).
   hands: a program keeps the id, and shows the handle.
 - What runs as a reader signs in is held to the same rule: it reads what they gave as
   a guest.
-- A payment a guest began stays the guest's when they sign in (G13, not built yet).
+- A payment a guest began stays the guest's when they sign in, until ADR-0453.
 
 **2026-12-26 — a page that stays.**
 
@@ -3637,6 +3637,16 @@ never read again to recover.
 - A page is read again in place whatever the browser is loading (ADR-0444
   amended).
 - The runtime as written may be 76 KiB with Brotli (ADR-0188, ADR-0439 amended).
+
+**2026-12-26 — what a guest set going follows them to their account.**
+
+[ADR-0453](DECISIONS/ADR-0453-what-a-guest-set-going-follows-them-to-their-account.md):
+A guest's payments and pending runs become their account's in the transaction that
+signs them in, with their rows.
+- The platform keeps whose a payment is, and settles and cancels it as theirs. The
+  provider is believed only where the platform kept nothing.
+- A settlement that failed runs again when the provider says it again. Its failure had
+  been the answer until the host was started again.
 
 **2026-12-27 — a table that names a user says who may read it.**
 
