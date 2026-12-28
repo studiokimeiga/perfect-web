@@ -117,3 +117,9 @@ Milestone: E14. Amends ADR-0118 (its fifth decision) and corrects ADR-0128.
 - **A secret laundered through a materialization's body.** ADR-0129's
   summaries cover functions, queries, commands, subscriptions and
   resources, and not a materialization's body.
+
+## Amended by ADR-0474 (2026-12-28)
+
+What a page's markup holds follows this rule in the shared cache too: a secret that
+a query uses to fetch what anybody may see is not the page's. PW5001 had read it as
+the page's, where placement did not.

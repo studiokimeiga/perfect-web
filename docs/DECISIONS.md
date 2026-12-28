@@ -3744,3 +3744,13 @@ it, and after any line of it now, and by one set of rules.
 - A query's and a command's lines are code, and still admit none (ADR-0216).
 - A value may be named `key` or `load` and be used on a block's first line. Amends
   ADR-0472, whose two limits this ends.
+
+**2026-12-28 — a page holds what the views it uses show.**
+
+[ADR-0474](DECISIONS/ADR-0474-a-page-holds-what-the-views-it-uses-show.md):
+A page that showed a user's query inside `<Panel />` passed `cache shared` and
+`placement build`, and was refused both with the same markup written in it. A tag is
+a read now, as a call is, and a page reads its layout (PW5001, PW5002, PW5004, the
+contract). A tag names a view beside a type of its name, a page is asked what its
+views ask (PW5049), and a button's command is no read. Amends ADR-0118, ADR-0282,
+ADR-0303, ADR-0307 and ADR-0409.

@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Mutation controls for ADR-0118: what a declaration reads, it reads through
-what it calls.
+"""Mutation controls for ADR-0118 and ADR-0474: what a declaration reads, it
+reads through what it calls, and a page through all that shows in it.
 
 Each mutant undoes one piece: following a read's own reads, joining a read's
-declared label, leaving a command's reads to it, PW5101 reading them,
-leaving a secret out, and the contract reading the same labels. The tests in
-`reads_through_calls.rs` must then fail.
+declared label, leaving a command's reads to it, PW5101 reading them, and
+leaving a secret out; and, for a page, reading the views its markup uses and
+its layout, a tag naming a view and nothing else, a button's command being no
+read, the source that a message names and the label it brings, and a predicate
+asked in what the page shows. The tests in `reads_through_calls.rs` must then
+fail.
 
 "A body reads one call deep" is retired (2026-10-07): it dropped what a
 body's reads return from `body_label`, whose one reader, the shared-cache
@@ -24,7 +27,9 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
 GRAPH = ROOT / "compiler/pw-core/src/graph.rs"
-CONTRACT = ROOT / "compiler/pw-core/src/contract.rs"
+HOLDS = ROOT / "compiler/pw-core/src/holds.rs"
+RESUME = ROOT / "compiler/pw-core/src/resume.rs"
+SIGNALS = ROOT / "compiler/pw-core/src/signals.rs"
 
 # (what is undone, file, anchor, replacement)
 MUTANTS = [
@@ -59,6 +64,121 @@ MUTANTS = [
         # but those it answers.
         "        without_secrets(&self.observed(def)).join(&answered)\n",
         "        self.observed(def).join(&answered)\n",
+    ),
+    # ADR-0474: what a page shows, whatever shows it.
+    (
+        "a view a body uses is no read of it",
+        CHECK,
+        "    called.chain(shown.map(|(_, view, _, _)| view)).collect()\n",
+        "    called.chain(shown.filter_map(|_| None)).collect()\n",
+    ),
+    (
+        "a tag names whatever has its name first",
+        SIGNALS,
+        "                        sigs.workspace().resolve_in(unit, Namespace::Ui, tag)\n",
+        "                        { let _ = Namespace::Ui; sigs.workspace().resolve(unit, tag) }\n",
+    ),
+    (
+        "and what a view renders at its top",
+        CHECK,
+        "        workspace.resolve_in(unit, crate::resolve::Namespace::Ui, tag)\n    else {\n",
+        "        workspace.resolve(unit, tag)\n    else {\n",
+    ),
+    (
+        "and the prop that its handler keeps",
+        RESUME,
+        "            ws.resolve_in(at, crate::resolve::Namespace::Ui, tag)\n",
+        "            ws.resolve(at, tag)\n",
+    ),
+    (
+        "a page does not read its layout",
+        CHECK,
+        "                read.extend(crate::layouts::of(hirs, sigs.workspace(), unit, decl));\n",
+        "",
+    ),
+    (
+        "a command that a button sends is a read",
+        CHECK,
+        "            read.retain(|r| !me.commands.contains(r));\n",
+        "            read.retain(|_| true);\n",
+    ),
+    (
+        "a command's keyword labels the page with its button",
+        CHECK,
+        "            .filter(|(d, l)| !l.is_public() && !self.commands.contains(d))\n",
+        "            .filter(|(_, l)| !l.is_public())\n",
+    ),
+    (
+        "a secret that a query uses is shown by its page",
+        CHECK,
+        "        true => reads.holds(def),\n        false => reads.observed(def),\n",
+        "        true => reads.observed(def),\n        false => reads.observed(def),\n",
+    ),
+    (
+        "a secret that a view shows is the view's alone",
+        CHECK,
+        "                if self.markup.contains(r) && seen.insert(*r) {\n",
+        "                if false && seen.insert(*r) {\n",
+    ),
+    (
+        "a message names the first source, whatever it brings",
+        CHECK,
+        "            .find(|s| !s.label.safe_in_shared_cache());\n",
+        "            .next();\n",
+    ),
+    (
+        "and says that it brings all that the page holds",
+        CHECK,
+        "        let source = from.as_ref().map_or(label, |s| &s.label);\n",
+        "        let source = label;\n",
+    ),
+    (
+        "PW5002 names the first source, whatever it brings",
+        CHECK,
+        "    let from = sources().into_iter().find(brings);\n",
+        "    let _ = brings;\n    let from = sources().into_iter().next();\n",
+    ),
+    (
+        "a layout is not named",
+        CHECK,
+        "    out.extend(layout.map(|(l, name)| {\n",
+        "    out.extend(layout.filter(|_| false).map(|(l, name)| {\n",
+    ),
+    (
+        "a view is not named",
+        CHECK,
+        "    for (_, view, tag, _) in crate::signals::composed(sigs, at, body) {\n        out.push(source(",
+        "    for (_, view, tag, _) in crate::signals::composed(sigs, at, body).into_iter().take(0) {\n        out.push(source(",
+    ),
+    (
+        "a view that shows what a keyword alone labels brings nothing",
+        CHECK,
+        "        out.push(source(format!(\"what `<{tag}>` shows\"), reads.holds(view)));\n",
+        "        out.push(source(format!(\"what `<{tag}>` shows\"), reads.through(view)));\n",
+    ),
+    (
+        "a call in the markup is named by the binding before it",
+        CHECK,
+        "            .filter(|(b, _)| b.start <= at.start && at.end <= b.end)\n",
+        "            .filter(|(b, _)| b.start <= at.start)\n",
+    ),
+    (
+        "a predicate is asked in the page's own markup alone",
+        HOLDS,
+        "        next.extend(views(shown).into_iter().map(|(_, view, tag, _)| {\n",
+        "        next.extend(views(shown).into_iter().take(0).map(|(_, view, tag, _)| {\n",
+    ),
+    (
+        "and not in its layout",
+        HOLDS,
+        "    next.extend(layout.map(|l| {\n",
+        "    next.extend(layout.filter(|_| false).map(|l| {\n",
+    ),
+    (
+        "a predicate a view asks is said to be the page's",
+        HOLDS,
+        "                true => format!(\" in `<{tag}>`\"),\n",
+        "                true => String::new(),\n",
     ),
     # "the contract reads declared labels only" is retired, equivalent since
     # ADR-0282: the contract's demand joins `Reads::holds`, whose declared
