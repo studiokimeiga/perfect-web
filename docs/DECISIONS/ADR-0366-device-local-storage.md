@@ -1009,13 +1009,21 @@ dropped request was enough.
 6. **The store is asked at each change, not only what was heard.** Another
    tab's write is heard a moment late, and by a page brought back from the
    back-forward cache only once it has read everything again.
-   - Before the first write of the new key, an older one found there makes the
-     value `unmigrated`: the change is shown and not kept, and the reader is
-     told so where they made it. The older note is shown in its place once the
+   - Where nothing is under the new key, an older one whose text this page has
+     not read makes the value `unmigrated`, whatever it was: `default`, or
+     `unreadable`, or `migrated` with no room to keep it. Then the change is
+     shown and not kept, and the reader is told so where they made it. The older note is shown in its place once the
      page has taken it on, and changes are kept from then on.
    - A newer version found there makes the page `stale`, and it writes nothing.
      So a tab of an earlier build writes nothing under the older key once the
      newer one is there, and tells its reader to reload.
+   - A store whose reading throws keeps nothing: the change
+     is shown, and said not to be kept.
+   - The newer versions are not known by name, so the origin's keys are looked
+     through, asked for all at once. With a thousand keys that takes about
+     0.1 ms at a change in Chromium and Firefox and 0.05 ms in WebKit; asked
+     one by one it took 0.24 ms, and 3.5 ms in Firefox, where it grows with
+     the square (2026-12-27, medians, one Mac).
 7. **Where both are written all the same, the newer key is the value.** Two
    tabs may write in the same instant, and a build from before this amendment
    does not ask the store. The older text stays whole under its own key. No
@@ -1040,23 +1048,27 @@ was made to the default, so the value migrated then would either replace it or
 be replaced by it. *Loading again at boot*: it would mend one dropped request
 and not two, so the rule above is needed with it or without it.
 
-**Held by** twelve tests of `device-store.spec.mjs`: five of the first five
+**Held by** eighteen tests of `device-store.spec.mjs`: five of the first five
 points ("version 1's notes outlive a
 page whose migration did not load, and the next page takes them"; "what
 another tab wrote while this one's migration was awaited is kept", its module
 late and its module failed; "a page that could not take a value on keeps
 changes again once another tab removes it"; "version 1's notes that cannot be
-read stay under their key, and the first write is kept"), and seven of the
+read stay under their key, and the first write is kept"), and thirteen of the
 others ("a note an earlier build's tab saves while this page is open is taken
 on"; "a change made before an older note is taken on is not written over it",
 the page hearing of it and brought back to it; "an older note saved once this
 page's own is kept stays under its key, and this page's is shown"; "a page
 writes nothing beside a newer version it has not heard of yet, and says so";
 "a page whose migration never came takes presses once the deadline has
-passed", and its computed values), in three engines; and by nine mutants in
+passed", and its computed values; "an older note … saved again by another tab,
+is not lost", for one with no room and one unreadable, each heard and unheard;
+"a change is kept once there is room for an older note taken on"; "a change
+made while the store cannot be read is shown, and said not to be kept"), in
+three engines; and by thirteen mutants in
 `device_store_mutations.py`, each killed on 2026-12-27. Without points 5's
-second case, 6 and 8, six of the seven fail in each engine; the older note
-kept under its key passes either way.
+second case, 6 and 8, six of the first seven of those thirteen fail in
+each engine; the older note kept under its key passes either way.
 
 ## Landing (2026-10-21)
 

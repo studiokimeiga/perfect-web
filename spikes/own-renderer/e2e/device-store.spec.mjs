@@ -436,6 +436,81 @@ for (const [how, save] of [
   });
 }
 
+for (const [what, seed, before] of [
+  ["taken on with no room to keep it", [{ text: "old" }], "migrated"],
+  ["that could not be read", [{ text: 7 }], "unreadable"],
+]) {
+  for (const heard of [true, false]) {
+    test(`an older note ${what}, saved again by another tab, is not lost: ${heard ? "heard" : "unheard"}`, async ({
+      context,
+    }) => {
+      const page = await context.newPage();
+      await page.addInitScript((text) => {
+        localStorage.setItem("demo-notes", text);
+        window.__full = true;
+        const setItem = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+          if (window.__full && key === "demo-notes@2") throw new DOMException("No room.", "QuotaExceededError");
+          return setItem.call(this, key, value);
+        };
+      }, JSON.stringify(seed));
+      await ready(page);
+      expect((await state(page)).notes).toBe(before);
+      await page.evaluate(() => (window.__full = false));
+      if (heard) {
+        await older(await holdsNothing(context), "saved again");
+      } else {
+        // Written by this document, which hears no event of its own writes.
+        await older(page, "saved again");
+        await note(page, "typed over it");
+        await expect(page.locator(".pw-refusal")).toHaveText(
+          "What this device kept did not load. Reload to keep your changes.",
+        );
+        const kept = await stored(page);
+        expect(keptJson(kept, "demo-notes")).toEqual([{ text: "saved again" }]);
+        expect(kept["demo-notes@2"]).toBe(undefined);
+        await page.evaluate(() => dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+      }
+      await expect(page.locator("#notes li")).toHaveText(["saved again"]);
+      await note(page, "typed after");
+      await expect(page.locator("#notes li")).toHaveText(["saved again", "typed after"]);
+      expect(keptJson(await stored(page), "demo-notes@2").map((n) => n.text)).toEqual(["saved again", "typed after"]);
+    });
+  }
+}
+
+test("a change is kept once there is room for an older note taken on", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("demo-notes", JSON.stringify([{ text: "old" }]));
+    window.__full = true;
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (window.__full && key === "demo-notes@2") throw new DOMException("No room.", "QuotaExceededError");
+      return setItem.call(this, key, value);
+    };
+  });
+  await ready(page);
+  await page.evaluate(() => (window.__full = false));
+  await note(page, "new");
+  await expect(page.locator("#notes li")).toHaveText(["old", "new"]);
+  expect(keptJson(await stored(page), "demo-notes@2").map((n) => n.text)).toEqual(["old", "new"]);
+});
+
+test("a change made while the store cannot be read is shown, and said not to be kept", async ({ page }) => {
+  await ready(page);
+  await page.evaluate(() => {
+    Storage.prototype.getItem = () => {
+      throw new DOMException("The operation is insecure.", "SecurityError");
+    };
+  });
+  await page.locator("#press").click();
+  await expect(page.locator("#presses")).toHaveText("1");
+  await expect(page.locator(".pw-refusal")).toHaveText(
+    "What this device kept did not load. Reload to keep your changes.",
+  );
+  expect(await page.evaluate(() => "demo-count" in localStorage)).toBe(false);
+});
+
 test("an older note saved once this page's own is kept stays under its key, and this page's is shown", async ({
   context,
 }) => {

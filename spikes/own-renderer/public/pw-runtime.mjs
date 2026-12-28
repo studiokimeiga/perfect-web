@@ -4585,9 +4585,10 @@ function decodeKept(text, schema) {
 function newerKept(store, held) {
   const prefix = `${held.name}@`;
   let newest = 0;
-  for (let i = 0; i < store.length; i++) {
-    const key = store.key(i);
-    if (!key?.startsWith(prefix)) continue;
+  // Its keys at once: asked one by one, Firefox walks to each, and a thousand
+  // took 3.5 ms at every change where these take a tenth of one (ADR-0366).
+  for (const key of Object.keys(store)) {
+    if (!key.startsWith(prefix)) continue;
     const v = Number(key.slice(prefix.length));
     if (Number.isInteger(v) && v > held.version && v > newest) newest = v;
   }
@@ -4617,18 +4618,29 @@ function keptNow(store, held, page) {
   return text !== null ? heardValue(held, text) : earlierNow(store, held, page);
 }
 
-/** The newest earlier version of `held` there is, taken on. */
-function earlierNow(store, held, page) {
+/** The newest earlier version of `held` there is: `{ v, text }`, or none. */
+function olderKept(store, held) {
   for (let v = held.version - 1; v >= 1; v--) {
-    const old = store.getItem(deviceKey(held, v));
-    if (old !== null) return page === undefined ? { state: "older" } : takenOn(store, held, v, old, page);
+    const text = store.getItem(deviceKey(held, v));
+    if (text !== null) return { v, text };
   }
-  return { state: "default" };
 }
+
+/** That version, taken on. */
+function earlierNow(store, held, page) {
+  const old = olderKept(store, held);
+  if (!old) return { state: "default" };
+  return page === undefined ? { state: "older" } : takenOn(store, held, old.v, old.text, page);
+}
+
+/** The earlier version's text each signal was last read from. It may still be
+ * the only one stored: one unreadable, or taken on with no room to keep it. */
+const olderSeen = new Map();
 
 /** `old`, the text of `held` at version `v`, taken to this page's version
  * and kept there. */
 function takenOn(store, held, v, old, page) {
+  olderSeen.set(held.signal, old);
   const got = decodeKept(old, held.schemas[v - 1]);
   if (got.error) return { state: "unreadable", why: `version ${v}: ${got.error}` };
   // **Not loaded is not unreadable** (ADR-0366, amended 2026-12-27): the
@@ -4665,39 +4677,42 @@ function migrated(held, v, value, page) {
 }
 
 /** **A change kept**: the whole value, under its version's key. Not where a
- * newer version holds the value, nor where an older one does that this page
- * has not taken on: a write would leave that one where no page reads it.
- * The store is asked, not only what was heard: another tab's write is heard
- * late, and by a page brought back not at all (ADR-0366). */
+ * newer version holds the value, nor where an older one alone does, with a
+ * text this page has not read: a write would leave that where no page reads
+ * it. The store is asked, not only what was heard: another tab's write is
+ * heard late, and by a page brought back not at all (ADR-0366). A store that
+ * cannot be read is said as one that refuses the write is. */
 function keep(held, value, source) {
   const store = deviceStore();
   if (!store) return;
-  let standing = deviceState[held.signal];
-  if (standing === "default" && keptNow(store, held).state === "older") standing = "unmigrated";
-  if (newerKept(store, held)) standing = "stale";
-  deviceState[held.signal] = standing;
-  if (standing === "stale" || standing === "unmigrated") {
-    if (source?.el) tell(source.el, DEVICE_SAYS[standing], `device-${standing}`);
-    else say(DEVICE_SAYS[standing]);
-    REPORT: log.push(`device: ${held.name} not kept: it is ${standing}`);
-    REPORT: window.__pw.device = { state: { ...deviceState }, writes: deviceWrites };
-    return;
-  }
   const key = deviceKey(held, held.version);
+  const refused = (why) => {
+    if (source?.el) tell(source.el, DEVICE_SAYS[why], `device-${why}`);
+    else say(DEVICE_SAYS[why]);
+  };
+  let why = "unmigrated";
   try {
-    // An unreadable value is kept aside before the first write replaces it.
-    if (deviceState[held.signal] === "unreadable") {
-      const unread = store.getItem(key);
-      if (unread !== null) store.setItem(`${key}!unreadable`, unread);
+    const own = store.getItem(key);
+    const older = own === null && olderKept(store, held);
+    if (older && older.text !== olderSeen.get(held.signal)) deviceState[held.signal] = "unmigrated";
+    if (newerKept(store, held)) deviceState[held.signal] = "stale";
+    const standing = deviceState[held.signal];
+    if (standing === "stale" || standing === "unmigrated") {
+      refused(standing);
+      REPORT: log.push(`device: ${held.name} not kept: it is ${standing}`);
+      REPORT: window.__pw.device = { state: { ...deviceState }, writes: deviceWrites };
+      return;
     }
+    why = "full";
+    // An unreadable value is kept aside before the first write replaces it.
+    if (standing === "unreadable" && own !== null) store.setItem(`${key}!unreadable`, own);
     store.setItem(key, wire(value));
     deviceState[held.signal] = "read";
     deviceWrites++;
   } catch (error) {
     // The store refused it: what was kept stays (the HTML algorithm throws
     // before the map changes), and the page holds what the person did.
-    if (source?.el) tell(source.el, DEVICE_SAYS.full, "device-full");
-    else say(DEVICE_SAYS.full);
+    refused(why);
     REPORT: log.push(`device: ${held.name} not kept: ${error.name}`);
   }
   REPORT: window.__pw.device = { state: { ...deviceState }, writes: deviceWrites };
@@ -4711,12 +4726,11 @@ function heardValue(held, text) {
 }
 
 /** Whether `key`'s change has `held` read again whole: a `clear()`, whose
- * event has no key, or a change of an earlier version, where this page holds
- * nothing (an earlier build's tab saved it) or could not take it on (it may
- * be gone). */
-function readWhole(held, key) {
+ * event has no key, or a change of an earlier version where nothing is kept
+ * at this page's (an earlier build's tab saved it, or it is gone). */
+function readWhole(store, held, key) {
   const earlier = () => Array.from({ length: held.version - 1 }, (_, i) => deviceKey(held, i + 1));
-  return key === null || (["default", "unmigrated"].includes(deviceState[held.signal]) && earlier().includes(key));
+  return key === null || (earlier().includes(key) && store.getItem(deviceKey(held, held.version)) === null);
 }
 
 /** **Another tab's write**: shown here, written nowhere. */
@@ -4724,7 +4738,7 @@ async function heardKept(e) {
   const store = deviceStore();
   if (!store || e.storageArea !== store) return;
   for (const held of deviceHeld.values()) {
-    const again = readWhole(held, e.key);
+    const again = readWhole(store, held, e.key);
     if (again || e.key === deviceKey(held, held.version)) {
       // What the device holds now, which may be later than what the event
       // said: it waited for this tab to be idle.
