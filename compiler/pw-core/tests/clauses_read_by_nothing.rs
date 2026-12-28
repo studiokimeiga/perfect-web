@@ -164,8 +164,8 @@ fn a_page_outlives_a_component() {
     ] {
         assert_eq!(of_scope(made, "component"), Vec::<[String; 4]>::new());
         for (scope, named) in [
-            ("page", "route"),
-            ("route", "route"),
+            ("page", "page"),
+            ("route", "page"),
             ("session", "session"),
             ("application", "application"),
         ] {
@@ -216,26 +216,26 @@ fn a_page_holds_no_more_than_it_says() {
             "privacy Public",
             "{query Cart(id)}",
             "Session<SessionId> from `Cart`",
-            "write `privacy Session`, or do not show `Cart` here",
+            "write `privacy Session`, or do without `Cart`",
         ),
         (
             "privacy User",
             "{query Cart(id)}",
             "Session<SessionId> from `Cart`",
-            "write `privacy Session`, or do not show `Cart` here",
+            "write `privacy Session`, or do without `Cart`",
         ),
         (
             "privacy Public",
             "{query Mine(id)}",
             "User<UserId> from `Mine`",
-            "write `privacy User`, or do not show `Mine` here",
+            "write `privacy User`, or do without `Mine`",
         ),
         // The one it does not say, and not the first it reads.
         (
             "privacy Session",
             "{query Cart(id)}{query Mine(id)}",
             "User<UserId> from `Mine`",
-            "leave `privacy` out, since no one word says all it holds, or do not show `Mine` here",
+            "leave `privacy` out, since no one word says all it holds, or do without `Mine`",
         ),
     ] {
         let said = format!("`P` says `{says}`, and holds {holds}");
@@ -262,7 +262,7 @@ fn a_page_holds_no_more_than_it_says() {
         found.retain(|t| t[0] == "PW5057");
         found
     };
-    let help = "write `privacy User`, or do not show what `<Panel>` shows here";
+    let help = "write `privacy User`, or do without what `<Panel>` shows";
     let said = "`P` says `privacy Public`, and holds User<UserId> from what `<Panel>` shows";
     let found = panel("privacy Public", "<Panel n={1} />");
     assert_eq!(found, [["PW5057", "privacy Public", said, help]]);
@@ -280,7 +280,7 @@ fn a_page_holds_no_more_than_it_says() {
     assert_eq!(after.len(), 1);
 }
 
-/// **A page's `privacy` is one of five words** (PW0335).
+/// **A page's `privacy` is one of four words** (PW0335).
 #[test]
 fn a_pages_privacy_is_a_labels_name() {
     for value in [
@@ -289,16 +289,17 @@ fn a_pages_privacy_is_a_labels_name() {
         "\"Public\"",
         "Session<SessionId>",
         "Secret",
+        // What a device keeps is in no page that is sent.
+        "Device",
     ] {
         let clause = format!("privacy {value}");
         let said = format!(
-            "`{clause}`: `{value}` is not one of `Public`, `Session`, `User`, `Organization` or \
-             `Device`"
+            "`{clause}`: `{value}` is not one of `Public`, `Session`, `User` or `Organization`"
         );
         let help = "write a value the policy has";
         assert_eq!(showing(&clause, "b"), [["PW0335", &clause, &said, help]]);
     }
-    for value in ["Public", "Session", "User", "Organization", "Device"] {
+    for value in ["Public", "Session", "User", "Organization"] {
         let found = showing(&format!("privacy {value}"), "b");
         assert_eq!(found, Vec::<[String; 4]>::new());
     }
@@ -306,6 +307,153 @@ fn a_pages_privacy_is_a_labels_name() {
     assert_eq!(found.len(), 1);
     assert_eq!(found[0][3], "write `privacy Public`");
 }
+
+/// **A page's own keyword is what it holds too**: `session page` holds its reader's
+/// session, whatever it shows.
+#[test]
+fn a_page_is_held_to_its_keyword() {
+    let of = |keyword: &str, says: &str| {
+        let src = page(&format!("{says}\n    view {{ {SHOWN} }}"));
+        let mut found = told(&src.replace("page P", &format!("{keyword}page P")));
+        found.retain(|t| t[0] == "PW5057");
+        found
+    };
+    for (keyword, says, holds, help) in [
+        (
+            "session ",
+            "privacy Public",
+            "Session<SessionId>",
+            "write `privacy Session`, or declare it as `page P`",
+        ),
+        (
+            "user ",
+            "privacy Public",
+            "User<UserId>",
+            "write `privacy User`, or declare it as `page P`",
+        ),
+        (
+            "session ",
+            "privacy User",
+            "Session<SessionId>",
+            "write `privacy Session`, or declare it as `user page P`",
+        ),
+        (
+            "user ",
+            "privacy Session",
+            "User<UserId>",
+            "write `privacy User`, or declare it as `session page P`",
+        ),
+    ] {
+        let word = keyword.trim();
+        let said = format!("`P` says `{says}`, and holds {holds} from its keyword `{word}`");
+        assert_eq!(of(keyword, says), [["PW5057", says, &said, help]]);
+    }
+    for (keyword, says) in [
+        ("session ", "privacy Session"),
+        ("user ", "privacy User"),
+        ("", "privacy Public"),
+    ] {
+        assert_eq!(of(keyword, says), Vec::<[String; 4]>::new(), "{keyword}");
+    }
+}
+
+/// **A clause that another rule places at a declaration's own line is placed in a block
+/// too**, where no other rule asks: `requires` in a page's `view`.
+#[test]
+fn a_clause_of_another_declaration_is_told_which() {
+    let of = |kind: &str, line: &str| {
+        let src = format!(
+            "module t\n\n{kind} P() {{\n    view {{\n        {line}\n        <p>b</p>\n    }}\n}}\n"
+        );
+        let found = told(&src).into_iter().filter(|t| t[1] == line);
+        found
+            .map(|t| [t[0].clone(), t[3].clone()])
+            .collect::<Vec<_>>()
+    };
+    for (kind, line, help) in [
+        (
+            "component",
+            "requires Admin",
+            "move `requires` to a command or a query, or remove it",
+        ),
+        (
+            "component",
+            "not_found_on Missing",
+            "move `not_found_on` to a page, or remove it",
+        ),
+        (
+            "component",
+            "redirect_on Moved",
+            "move `redirect_on` to a page, or remove it",
+        ),
+        (
+            "component",
+            "layout Shell",
+            "move `layout` to a page, or remove it",
+        ),
+        (
+            "page",
+            "not_found_on Missing",
+            "write it on a line of `P`'s own, outside the `view`",
+        ),
+        (
+            "page",
+            "layout Shell",
+            "write it on a line of `P`'s own, outside the `view`",
+        ),
+        // What is undone is what the platform held (PW0327).
+        (
+            "component",
+            "rollback cart",
+            "remove it: the platform restores what it held",
+        ),
+    ] {
+        assert_eq!(of(kind, line), [["PW5105", help]], "{kind}: {line}");
+    }
+}
+
+/// **An author's own `release` is called before a block**, and is no clause there.
+#[test]
+fn a_function_named_as_a_clause_is_called() {
+    let of = |declared: &str| {
+        let src = format!(
+            "module t\n\n{declared}fn f(b: Int) -> Int !{{}} {{\n    release(b)\n    {{ b }}\n}}\n"
+        );
+        let mut found = told(&src);
+        found.retain(|t| t[0] == "PW5105");
+        found.len()
+    };
+    assert_eq!(of("fn release(b: Int) -> Int !{} { b }\n\n"), 0);
+    assert_eq!(of(""), 1);
+}
+
+/// **What creates a handle is called what it is** (PW2004): a page's own subscription
+/// may live as long as the page, and `scope session` outlives a page and a layout.
+#[test]
+fn a_scope_is_told_of_what_creates_it() {
+    let of = |kind: &str, scope: &str| {
+        let src = format!(
+            "module t\n\n{kind} P() {{\n    let seen = observe intersection(self) -> Bool {{ \
+             scope {scope} }}\n    view {{ {SHOWN} }}\n}}\n"
+        );
+        let mut found = told(&src);
+        found.retain(|t| t[0] == "PW2004");
+        found
+    };
+    for kind in ["page", "layout", "view", "component"] {
+        let said =
+            format!("subscription `observe.intersection` declares session scope inside a {kind}");
+        let found = of(kind, "session");
+        assert_eq!(found.len(), 1, "{kind}: {found:?}");
+        assert_eq!(found[0][2], said);
+        assert!(found[0][3].contains(&format!("the {kind} that creates it")));
+    }
+    assert_eq!(of("page", "page"), Vec::<[String; 4]>::new());
+    // The help is right where it is followed.
+    let found = of("page", "session");
+    assert!(found[0][3].starts_with("write `scope page`"), "{found:?}");
+}
+
 /// **A clause in a block of a statement's block is not the statement's.** `release(h)
 /// { .. }` is a block of its own, and what follows it stands in the `resource` again.
 #[test]
