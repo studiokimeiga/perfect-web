@@ -3689,4 +3689,7 @@ is `Dog { age, name }`, its type named with a capital, and in the head of an `if
 [ADR-0474](DECISIONS/ADR-0474-a-page-holds-what-the-views-it-uses-show.md):
 A page that showed a user's query inside `<Panel />` passed `cache shared` and
 `placement build`, and was refused both with the same markup written in it. A tag is
-a read now, as a call is (PW5001, PW5002, PW5004, the contract). Amends ADR-0118.
+a read now, as a call is, and a page reads its layout (PW5001, PW5002, PW5004, the
+contract). A tag names a view beside a type of its name, a page is asked what its
+views ask (PW5049), and a button's command is no read. Amends ADR-0118, ADR-0282,
+ADR-0303, ADR-0307 and ADR-0409.

@@ -93,3 +93,9 @@ query *answers*, by its result type or by what its body's value carries, is
 now held; one it only *uses*, as a key to fetch something public, is not
 (ADR-0085). A `public query` answering `Secret<Payments>`, kept by a shared
 fragment at the edge, checked clean until then.
+
+## Amended by ADR-0474 (2026-12-28)
+
+A body also reads the views its markup uses, and a page reads its layout, in this
+derivation. Decision 3 holds for a command's keyword too: a `session command` that
+a page's button sends does not label the page.
