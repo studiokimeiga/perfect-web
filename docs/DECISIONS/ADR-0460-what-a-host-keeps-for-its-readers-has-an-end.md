@@ -362,11 +362,12 @@ ADR-0446 left a bound for each address to the proxy, and the proxy had none.
   memory and on PostgreSQL: `tests::sent_again`, which without this decision counts two for
   the command that declares nothing. What a reader is told of a press that may have run:
   `e2e/command-order.spec.mjs` and `e2e/command-deadline.spec.mjs`. A GET with a body: `tests/production.rs`. Their controls
-  are in `scripts/command_order_mutations.py`: 46 of 46 found, 2026-12-27
+  are in `scripts/command_order_mutations.py`: 49 of 49 found, 2026-12-27
   (`just e14-command-order`, `docs/evidence/E14/command-order.txt`).
 - What a record holds, one that holds the text, and that they are forgotten where no press
   comes: `tests::records_kept`, on PostgreSQL and in memory, and `records::tests`, with
-  controls in `scripts/interactions_mutations.py`: @@.
+  controls in `scripts/interactions_mutations.py`: 20 of
+  20 found, 2026-12-27 (`just e14-interactions`, `docs/evidence/E14/interactions.txt`).
 - A 429 as a page reads itself again: `e2e/read-again.spec.mjs`, with a control in
   `scripts/read_again_mutations.py`: three engines, and the control found, 2026-12-27. That
   script's others were not run again.
@@ -374,7 +375,8 @@ ADR-0446 left a bound for each address to the proxy, and the proxy had none.
   `uploads::tests`, `runtime/pw-resource/tests/kept.rs` and
   `a_trace_keeps_its_latest_events`, with `scripts/kept_bounded_mutations.py`:
   92 of its 92 controls found, 2026-12-27 (`just e14-kept-bounded`,
-  `docs/evidence/E14/kept-bounded.txt`).
+  `docs/evidence/E14/kept-bounded.txt`). One of them, that arguments are kept, has had a new
+  anchor since, and that script was not run again.
 - `scripts/tests/test_machine_scripts.py`, with `scripts/machine_limits_mutations.py`: run,
   2026-12-27. They read what `nginx.conf` says, play `pg_restore`, and run `setup.sh` as
   far as the first package it would install.

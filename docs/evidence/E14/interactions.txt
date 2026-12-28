@@ -1,48 +1,65 @@
 ADR-0325 - an interaction's answer commits with its writes
 
 produced by: just e14-interactions
-commit: 44e55a2efe12de1ef6b7b0a63665f32e23adef2b
-ci: https://github.com/studiokimeiga/perfect-web/actions/runs/44051793903 (Ubuntu 24.04.5 LTS on GitHub Actions, x86_64, PostgreSQL 18.6)
+commit: ee0d2d52a7a5fa4f498c0ebfc7792d3692f799a4
 rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
-postgres: 18.6 (Debian 18.6-1.pgdg13+2)
+postgres: 18.6 (Homebrew)
 
 == the materializer's record (runtime/pw-materialize)
 
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
 test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-== the host's records, in memory, and on PostgreSQL (store_pg.rs, feed_pg.rs)
+== the host's records, in memory, and on PostgreSQL (store_pg.rs, feed_pg.rs, tables_pg.rs)
 
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test records::tests::many_records_are_told_once_an_hour ... ok
+test records::tests::one_text_sent_under_two_names_has_two_digests ... ok
+test tests::records_kept::a_record_in_memory_is_forgotten_after_its_day_though_no_press_comes ... ok
+test tests::records_kept::a_record_says_neither_what_was_sent_nor_who_sent_it_on_postgresql ... ok
+test tests::records_kept::a_record_is_forgotten_after_its_day_though_no_press_comes_on_postgresql ... ok
+test tests::records_kept::a_record_that_holds_the_text_answers_and_is_rid_of_it_on_postgresql ... ok
 test tests::an_interactions_record_answers_it_for_a_day ... ok
 test tests::interactions_kept_are_bounded_per_session ... ok
 test tests::feed_pg::on_postgres_a_posts_interaction_outlives_its_host ... ok
-test tests::store_pg::on_postgres_an_interactions_answer_outlives_its_host ... ok
-test tests::store_pg::on_postgres_an_interactions_record_answers_a_day ... ok
 test tests::store_pg::on_postgres_a_second_hosts_commit_answers_what_the_first_committed ... ok
+test tests::store_pg::on_postgres_an_interactions_answer_outlives_its_host ... ok
 test tests::store_pg::on_postgres_a_retried_interaction_runs_its_command_once ... ok
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1231 filtered out; finished in 9.19s
+test tests::store_pg::on_postgres_an_interactions_record_answers_a_day ... ok
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 1454 filtered out; finished in 5.34s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 0.00s
 
 == mutation controls (scripts/interactions_mutations.py)
 
-baseline: 7 passed, 0 failed
-a committed record is not recalled before the command runs: KILLED (1 of 7 tests fail)
-a record recalled with other arguments answers them: KILLED (2 of 7 tests fail)
-the record is not written in the materializer's transaction: KILLED (2 of 7 tests fail)
-older records are not forgotten in the materializer's transaction: KILLED (1 of 7 tests fail)
-a record answers past its day: KILLED (2 of 7 tests fail)
-a commit that met another host's record is answered as refused: KILLED (1 of 7 tests fail)
-on PostgreSQL, the store's record is not written with its writes: KILLED (2 of 7 tests fail)
-on PostgreSQL, the feed's record is not written with its writes: KILLED (1 of 7 tests fail)
-on PostgreSQL, older records are not forgotten in the transaction: KILLED (1 of 7 tests fail)
-on PostgreSQL, a record older than a day is recalled: KILLED (1 of 7 tests fail)
-10 of 10 mutants killed
+baseline: 13 passed, 0 failed
+a committed record is not recalled before the command runs: KILLED (1 of 13 tests fail)
+a record recalled with other arguments answers them: KILLED (4 of 13 tests fail)
+the record is not written in the materializer's transaction: KILLED (3 of 13 tests fail)
+older records are not forgotten in the materializer's transaction: KILLED (1 of 13 tests fail)
+a record answers past its day: KILLED (2 of 13 tests fail)
+a commit that met another host's record is answered as refused: KILLED (1 of 13 tests fail)
+on PostgreSQL, the store's record is not written with its writes: KILLED (2 of 13 tests fail)
+on PostgreSQL, the feed's record is not written with its writes: KILLED (1 of 13 tests fail)
+on PostgreSQL, older records are not forgotten in the transaction: KILLED (1 of 13 tests fail)
+on PostgreSQL, a record older than a day is recalled: KILLED (1 of 13 tests fail)
+a record keeps the text that was sent: KILLED (4 of 13 tests fail)
+a record's digest is of what was sent alone: KILLED (3 of 13 tests fail)
+a record that holds the text refuses its press: KILLED (1 of 13 tests fail)
+a record that holds the text keeps it: KILLED (1 of 13 tests fail)
+the database gives a text another digest than the host: KILLED (1 of 13 tests fail)
+old records are forgotten by commits alone: KILLED (3 of 13 tests fail)
+records are forgotten within their day: KILLED (3 of 13 tests fail)
+one part of the old records is forgotten, and no more: KILLED (1 of 13 tests fail)
+how many records there are is told each time: KILLED (1 of 13 tests fail)
+how many records there are is not kept for the operator: KILLED (3 of 13 tests fail)
+20 of 20 mutants killed
 memory bound: no process was stopped
