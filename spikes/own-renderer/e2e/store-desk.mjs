@@ -11,17 +11,24 @@ export const ON_TABLES = process.env.PW_E2E_TABLES_APP === "store";
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const ASKS = resolve(ROOT, process.env.CARGO_TARGET_DIR ?? "target", "debug", "pleris-operate");
 
-/** `command` asked of the host that `request` reaches. Whether it committed. */
-async function asked(request, command, args) {
+/** `command` asked of the host that `request` reaches: whether it committed, and what it
+ * said, which is the refusal where it did not. */
+async function answered(request, command, args) {
   const { port } = new URL((await request.get("/bench/clock")).url());
   const env = { ...process.env, PW_OPERATOR_SOCKET: deskSocket(port) };
   try {
     await promisify(execFile)(ASKS, [`store.desk.${command}`, ...args.map((arg) => JSON.stringify(arg))], { env });
-    return true;
+    return { committed: true, said: "" };
   } catch (error) {
-    console.warn(`${command}: ${error.stdout ?? ""}${error.stderr ?? ""}`);
-    return false;
+    return { committed: false, said: error.stdout ?? "", why: error.stderr ?? "" };
   }
+}
+
+/** `command` asked of the host that `request` reaches. Whether it committed. */
+async function asked(request, command, args) {
+  const { committed, said, why } = await answered(request, command, args);
+  if (!committed) console.warn(`${command}: ${said}${why}`);
+  return committed;
 }
 
 const posted = async (request, path) => (await request.post(path)).ok();
@@ -64,9 +71,22 @@ export async function hours(request, store, opens, closes) {
   return asked(request, "keep_hours", [store, opens, closes]);
 }
 
-/** The order of the reader whose session `request` has, delivered. */
+/** The latest of the orders that the desk says there are, or nothing. */
+function latestSaid(said) {
+  const orders = said.trim() ? JSON.parse(said).value?.value : null;
+  return orders?.[0];
+}
+
+/** The latest order of the reader whose session `request` has, delivered. The desk names an
+ * order, and says which there are where it is asked for one that there is not. */
 export async function delivered(request) {
   if (!ON_TABLES) return posted(request, "/bench/order?status=delivered");
   const { reader } = await (await request.get("/bench/reader")).json();
-  return asked(request, "move_order", [reader, { $case: "delivered" }]);
+  const { said, why } = await answered(request, "move_order", [reader, "none-such", { $case: "delivered" }]);
+  const latest = latestSaid(said);
+  if (!latest) {
+    console.warn(`move_order: the reader has no order: ${said}${why}`);
+    return false;
+  }
+  return asked(request, "move_order", [reader, latest, { $case: "delivered" }]);
 }

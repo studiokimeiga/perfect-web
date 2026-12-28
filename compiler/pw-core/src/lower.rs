@@ -46,6 +46,13 @@ pub fn lower_file(src: &str, root: &SyntaxNode) -> Hir {
     lo.hir
 }
 
+/// [`lower_file`], for what makes some part of a build: without the file's
+/// tests, which no build has (ADR-0465).
+pub fn lower_for_a_build(src: &str, root: &SyntaxNode) -> Hir {
+    let hir = lower_file(src, root);
+    hir.without_tests().unwrap_or(hir)
+}
+
 struct Lowerer<'a> {
     hir: Hir,
     src: &'a str,
@@ -111,6 +118,20 @@ fn first_name_span(n: &SyntaxNode) -> Option<Span> {
         .map(|c| span_of(&c))
 }
 
+/// A test's name, the text its string holds, and where it is written.
+fn test_name(n: &SyntaxNode) -> Option<(String, Span)> {
+    if n.kind() != K::TestDecl {
+        return None;
+    }
+    let token = own_tokens(n).into_iter().find(|t| t.kind() == K::Str)?;
+    let name = pw_syntax::strings::value(token.text()).ok().flatten();
+    let at = token.text_range();
+    Some((
+        name.unwrap_or_default(),
+        usize::from(at.start())..usize::from(at.end()),
+    ))
+}
+
 /// Significant (non-trivia) tokens of a node, excluding those inside children.
 fn own_tokens(n: &SyntaxNode) -> Vec<pw_syntax::SyntaxToken> {
     n.children_with_tokens()
@@ -137,6 +158,7 @@ fn decl_kind_of(node: &SyntaxNode, src: &str) -> DeclKind {
         K::TypeDecl | K::RecordDecl | K::UnionDecl => DeclKind::Type,
         // `view`/`component`/`page` and the resource nouns are distinguished by
         // their leading keyword, which the grammar keeps as a bare token.
+        K::TestDecl => DeclKind::Test,
         K::EffectDecl => DeclKind::Effect,
         K::PreludeDecl => DeclKind::Prelude,
 
@@ -448,6 +470,7 @@ impl Lowerer<'_> {
                 | K::UnionDecl
                 | K::OpaqueDecl
                 | K::ImportDecl
+                | K::TestDecl
                 | K::ErrorDecl
         ) {
             return None;
@@ -458,8 +481,14 @@ impl Lowerer<'_> {
         // provided to (ADR-0144).
         let mutable = kind == DeclKind::Signal
             || kind == DeclKind::Let && own_tokens(node).iter().any(|t| t.text() == "mut");
-        let name = first_name(node).unwrap_or_default();
-        let name_span = first_name_span(node).unwrap_or_else(|| span_of(node));
+        // A test is named by its sentence (ADR-0465).
+        let (name, name_span) = match test_name(node) {
+            Some(named) => named,
+            None => (
+                first_name(node).unwrap_or_default(),
+                first_name_span(node).unwrap_or_else(|| span_of(node)),
+            ),
+        };
         let declared_effects = node
             .children()
             .find(|c| c.kind() == K::EffectRow)
@@ -1295,19 +1324,28 @@ impl Lowerer<'_> {
             }
 
             K::RecordExpr => {
-                // The type, by its name or by a path to it (`Posts.Post { .. }`):
-                // until 2026-12-26 a path was dropped, and nothing held the
-                // fields to a type (ADR-0456).
-                let name = node
-                    .children()
-                    .find(|c| matches!(c.kind(), K::NameExpr | K::FieldExpr))
-                    .map(|n| n.text().to_string().trim().to_string());
+                let head = node.children().find(|c| is_expr(c.kind()));
+                let name = head.as_ref().map(|n| {
+                    n.descendants_with_tokens()
+                        .filter_map(|e| e.into_token())
+                        .filter(|t| !t.kind().is_trivia())
+                        .map(|t| t.text().to_string())
+                        .collect::<String>()
+                });
+                let name_span = head.as_ref().map_or_else(|| span.clone(), span_of);
                 let fields = node
                     .children()
                     .filter(|c| c.kind() == K::Field)
                     .map(|f| self.field_init(b, &f))
                     .collect();
-                b.expr(Expr::Record { name, fields }, span)
+                b.expr(
+                    Expr::Record {
+                        name,
+                        name_span,
+                        fields,
+                    },
+                    span,
+                )
             }
 
             K::ListExpr | K::TupleExpr => {
@@ -1319,8 +1357,12 @@ impl Lowerer<'_> {
             // the same node kind as a record field, because it is the same shape.
             K::Field => {
                 let f = self.field_init(b, node);
-                let fields = vec![f];
-                b.expr(Expr::Record { name: None, fields }, span)
+                let record = Expr::Record {
+                    name: None,
+                    name_span: f.span.clone(),
+                    fields: vec![f],
+                };
+                b.expr(record, span)
             }
 
             K::LetStmt => self.let_or_keyword(b, node, span),
@@ -1545,11 +1587,9 @@ impl Lowerer<'_> {
             .children()
             .find(|c| is_expr(c.kind()))
             .map(|e| self.expr(b, &e));
-        FieldInit {
-            name,
-            value,
-            span: span_of(node),
-        }
+        let span = span_of(node);
+        let value = value.unwrap_or_else(|| b.expr(Expr::Name(name.clone()), span.clone()));
+        FieldInit { name, value, span }
     }
 
     fn args(&mut self, b: &mut BodyBuilder, list: &SyntaxNode) -> Vec<Arg> {
@@ -1832,9 +1872,7 @@ impl Lowerer<'_> {
         };
         named_rel
             && v.children().all(|c| c.kind() != K::Interpolation)
-            && crate::canonical::names_canonical(
-                text(self.src, &v).trim_matches(|c| c == '"' || c == '\''),
-            )
+            && crate::canonical::names_canonical(crate::hir::unquote(&text(self.src, &v)))
     }
 
     /// **A page's address** (ADR-0311): a call of a path, `StorePage(id)`, in

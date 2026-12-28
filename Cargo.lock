@@ -1312,6 +1312,8 @@ dependencies = [
  "serde_json",
  "sha2 0.11.0",
  "tempfile",
+ "tokio",
+ "tokio-postgres",
 ]
 
 [[package]]
@@ -1472,6 +1474,15 @@ dependencies = [
 [[package]]
 name = "pw-tasks"
 version = "0.0.0"
+
+[[package]]
+name = "pw-test"
+version = "0.0.0"
+dependencies = [
+ "pw-core",
+ "pw-host",
+ "serde_json",
+]
 
 [[package]]
 name = "pw-time"

@@ -3207,6 +3207,8 @@ is shown, never sent (track `device-store`; train-12).
   the browser computes from several values and inside a block it renders,
   kept apart from a host's value by a test and three mutants (the
   integrator's ruling 3).
+- Amended 2026-12-27: a value whose migration did not load is left where it
+  is; the page writes nothing over it and says so.
 [ADR-0367](DECISIONS/ADR-0367-todomvc.md):
 TodoMVC in Pleris, held to its own spec and its own tests (track
 `todomvc`; train-12).
@@ -3471,6 +3473,7 @@ A planned row that is one element is its own anchor: the packaging says so, in t
 
 [ADR-0397](DECISIONS/ADR-0397-declared-tables-served-durably.md):
 A program's declared tables served durably from PostgreSQL, one transaction a command: where the deployment names a database (`PW_TABLES_DATABASE_URL`), the development server serves them through the same gate as memory (`TablesPg`, over ADR-0393's adapter); a command's rows, its runs, its interaction's record and its outbox commit together or not at all, a render reads one state, the reader's session is the database's and each command is fenced on it, and the platform's records stay bounded by the host's sweeps. The guestbook outlives its host, killed or stopped, in three engines. Its landing found what git did not show: two test commands without `requires` (PW0367), the conformance suite counting a transaction's `BEGIN` against its first write and its first read in a render, and master's user-keyed runs (ADR-0334, amended) held by no test of the layer.
+- Amended 2026-12-27: a press's command the database could not serialize runs again under its interaction, at most four times, where it is `idempotent_by` one.
 
 **2026-11-12 — L2, row ownership.** The second train of the declared data layer's landing: track `row-ownership` and the integration's slice up to `a9a8d79e` merged onto L1, numbered as train-14 reserved it, with ADR-0407's amendments carried.
 
@@ -3619,7 +3622,7 @@ clock runs does. So a table it writes says who may write its rows (PW6920).
   hands: a program keeps the id, and shows the handle.
 - What runs as a reader signs in is held to the same rule: it reads what they gave as
   a guest.
-- A payment a guest began stays the guest's when they sign in (G13, not built yet).
+- A payment a guest began stays the guest's when they sign in, until ADR-0453.
 
 **2026-12-26 — a page that stays.**
 
@@ -3637,8 +3640,6 @@ never read again to recover.
 - A page is read again in place whatever the browser is loading (ADR-0444
   amended).
 - The runtime as written may be 76 KiB with Brotli (ADR-0188, ADR-0439 amended).
-
-- A payment a guest began stays the guest's when they sign in, until ADR-0453.
 
 **2026-12-26 — what a guest set going follows them to their account.**
 
@@ -3722,3 +3723,49 @@ until that is removed.
   (`PW_FEED_DATABASE_URL`, `PW_STORE_DATABASE_URL`): it is given `PW_TABLES_DATABASE_URL`.
 - The proxy holds each address to a share, so the zone's own origin-pull certificate is
   required.
+
+**2026-12-27 — a table that names a user says who may read it.**
+
+[ADR-0462](DECISIONS/ADR-0462-a-table-that-names-a-user-says-who-may-read-it.md):
+A table any reader writes, whose rows name a user, says `public table` or `owned by`
+(PW6927, amends ADR-0395). A forgotten owner, answered with `written by anyone`, had
+shown every reader everyone's notes, and nothing said so.
+
+**2026-12-27 — a page's own stylesheet.**
+
+[ADR-0464](DECISIONS/ADR-0464-a-style-is-css-as-it-is-written.md):
+`<style>p { color: red }</style>` was refused at its brace, which opened a hole.
+A `<style>`'s text is CSS now, as it is written, and a page is sent it byte for
+byte. No value can be in it; what was written for one, `{css}`, is still refused
+(PW5023), and so is what it loads from another origin (PW5052). Amends ADR-0094.
+
+**2026-12-27 — a program holds its own tests.**
+
+[ADR-0465](DECISIONS/ADR-0465-a-program-holds-its-own-tests.md):
+`test "a name is trimmed" { expect tidy("  Ada ") == "Ada" }` is a declaration
+beside the code it is about, and `pw test` runs each. A miss says the line, what
+came and what should have.
+- It runs on what production runs: a component, on the engine that serves the
+  app, within what the server gives one call. The engine is in `pw-test`, a file
+  beside `pw`, which still links none.
+- A test that fails, stops, never ends, reaches no `expect` or cannot be run is
+  told as that, and never as a pass. A run of no test ends with 2.
+- No build has a test in it.
+- Pure functions only, so far. Tables, readers and pages are given by the host of
+  tests later, and what is written today does not change.
+
+**2026-12-27 — a page in a font of its own.**
+
+[ADR-0466](DECISIONS/ADR-0466-a-page-may-load-a-font-its-own-build-ships.md):
+A build could ship a font and no page of it could load one: the policy named no
+source for a font, and nothing but a browser's console said so. A build that ships
+a `.woff2` or a `.woff` now gives its pages `font-src 'self'`; every other build's
+policy is as it was. Amends ADR-0333.
+
+**2026-12-27 — a record is opened by its type's name.**
+
+[ADR-0467](DECISIONS/ADR-0467-a-record-is-opened-by-its-types-name.md):
+What stands before `{ }` is read, whatever it is: `foo(nosuch) { }` had checked. A record
+is `Dog { age, name }`, its type named with a capital, and in the head of an `if`, a
+`for` or a `match` it is in parentheses (PW0032; builds ruling 1 of ADR-0195).
+- A type written where a value is, `h(Dog)`, is refused (PW0027).

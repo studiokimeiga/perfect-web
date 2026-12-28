@@ -265,6 +265,39 @@ fn a_card_declined_leaves_the_order_awaiting_and_the_payment_takes_another() {
     });
 }
 
+/// **Each outcome of a payment is heard as itself** (ADR-0325): one that
+/// comes after another was acted on, a decline told late here, is put to the
+/// program, which changes nothing. Were the two one interaction, the second
+/// would be refused as the first sent with other arguments, and the provider
+/// would send it again for days. The control: the same outcome heard again is
+/// answered as it was.
+#[test]
+fn an_outcome_told_after_another_is_heard_as_its_own() {
+    paying(|s, _| {
+        let page = placed_awaiting(s);
+        let paid = pay(&page, "4242424242424242");
+        assert!(paid.contains("Paid."), "{paid}");
+        assert_eq!(status_of(s, "a"), Some(("placed".to_string(), None)));
+        let payment = payment_of(&page);
+        let taken = s.payments.get().expect("payments");
+        let url = format!("{}/v1/payment_intents/{payment}", taken.provider);
+        let (_, body) = payments::get(&taken.client, &url).expect("read");
+        let read: serde_json::Value = serde_json::from_str(&body).expect("json");
+        let told = |status: &str| {
+            s.settle_payment(&payments::Settled {
+                intent: payment.clone(),
+                order: read["metadata"]["order"].as_str().expect("order").into(),
+                owner: read["metadata"]["owner"].as_str().expect("owner").into(),
+                amount: read["amount"].as_i64().expect("amount"),
+                status: status.into(),
+            })
+        };
+        told("succeeded").expect("heard again");
+        told("requires_payment_method").expect("a late decline is heard");
+        assert_eq!(status_of(s, "a"), Some(("placed".to_string(), None)));
+    });
+}
+
 /// **A payment the reader's order does not await changes nothing**: an
 /// outcome for another order's reference, heard as the provider's word,
 /// leaves the order awaiting. The control: its own reference places it.
@@ -320,6 +353,85 @@ fn another_payment_given_up_for_an_order_leaves_it_awaiting() {
         assert!(paid.contains("Paid."), "{paid}");
         assert_eq!(status_of(s, "a"), Some(("placed".to_string(), None)));
         assert!(runs().is_empty());
+    });
+}
+
+/// **A payment that is paid and that the order does not await places nothing**, though it
+/// was begun for that order's reference, and of another total (ADR-0457): the host's log
+/// names it, as this store keeps nothing of it. The control: the one that it awaits places
+/// it.
+#[test]
+fn another_payment_paid_for_an_order_leaves_it_awaiting_and_is_logged() {
+    paying(|s, _| {
+        let page = placed_awaiting(s);
+        let runs = || s.runs().all_runs().expect("the runs").len();
+        assert_eq!(runs(), 1);
+        let owner = s.owner("a");
+        let stray = payments::Settled {
+            intent: "pi_dev_paid_stray".into(),
+            order: awaited_reference(s, &owner),
+            owner,
+            amount: 1,
+            status: "succeeded".into(),
+        };
+        s.settle_payment(&stray).expect("answered");
+        assert_eq!(
+            status_of(s, "a"),
+            Some(("awaiting-payment".to_string(), Some(page.clone())))
+        );
+        assert_eq!(runs(), 1, "it is still swept");
+        let said = not_awaited("pi_dev_paid_stray");
+        assert!(production::logged().contains(&said));
+        let paid = pay(&page, "4242424242424242");
+        assert!(paid.contains("Paid."), "{paid}");
+        assert_eq!(status_of(s, "a"), Some(("placed".to_string(), None)));
+    });
+}
+
+/// What the log says of a payment that is paid and that no order awaits.
+fn not_awaited(payment: &str) -> String {
+    format!(
+        "the payment {payment} is paid, and no order awaits it now: \
+         it is to give back, unless it placed one before"
+    )
+}
+
+/// **The payment that placed an order is not said to be one that was refused** (ADR-0457),
+/// where its word comes again after what was kept of the first was let go: this store does
+/// not know which payment placed an order, so the log says that it may have. Nothing is
+/// changed. The control: the first word of it logs nothing.
+#[test]
+fn the_payment_that_placed_an_order_heard_again_is_not_called_refused() {
+    paying(|s, origin| {
+        let page = placed_awaiting(s);
+        let owner = s.owner("a");
+        let order = awaited_reference(s, &owner);
+        assert!(pay(&page, "4242424242424242").contains("Paid."));
+        let its = origin.last_intent().expect("its payment");
+        let logged = || {
+            let lines = production::logged();
+            // Each test's provider names its payments alike.
+            lines
+                .iter()
+                .filter(|line| **line == not_awaited(&its))
+                .count()
+        };
+        assert_eq!(logged(), 0);
+        let again = payments::Settled {
+            intent: its.clone(),
+            order,
+            owner,
+            amount: 1,
+            status: "succeeded".into(),
+        };
+        // The same day, it is answered from what was kept of it.
+        s.settle_payment(&again).expect("answered");
+        assert_eq!(logged(), 0);
+        let days_later = s.now() + 2 * 24 * 60 * 60 * 1000;
+        *s.frozen_now.lock().expect("a test's instant") = Some(days_later);
+        s.settle_payment(&again).expect("answered");
+        assert_eq!(logged(), 1);
+        assert_eq!(status_of(s, "a"), Some(("placed".to_string(), None)));
     });
 }
 

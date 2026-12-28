@@ -61,6 +61,7 @@ TITLES = {
     "Schedules": "Scheduled commands",
     "DataPath": "Declared tables, served",
     "Deploy": "A production host",
+    "Testing": "Tests beside the code",
 }
 
 

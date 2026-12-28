@@ -1686,6 +1686,12 @@ struct Server {
     payments: std::sync::OnceLock<Arc<payments::Payments>>,
 }
 
+/// **How long a press's runs wait for its session's lock, all together**: a
+/// second under the ten its page gives a send (`sendDeadline`, ADR-0381). It
+/// bounds those waits alone: not what comes before the first run, nor a run's
+/// work, nor the reading again after it, so an answer may still come too late.
+const LOCKS_WITHIN: std::time::Duration = std::time::Duration::from_secs(9);
+
 /// How many interactions' outcomes one session keeps (ADR-0121). A retry of
 /// an interaction older than this many later ones runs again: the bound's
 /// cost, stated rather than unbounded memory.
@@ -2711,6 +2717,7 @@ impl Server {
             needs.styles.insert(device::UNSCRIPTED.to_string());
         }
         needs.data_images = stylesheets_draw_with_data(&dist);
+        needs.fonts = ships_a_font(&dist);
         // TRACK SEAM (second-host): its pages numbered in its instance.
         let first_page = hosts::first_page(data.instance());
         // How its files are named on the wire (ADR-0399).
@@ -2927,7 +2934,35 @@ impl Server {
     /// host keeps nothing. The command is held to it in its own transaction
     /// ([`Server::still_payers`]); given to another in between, it is run
     /// again as theirs.
+    ///
+    /// **One that is paid and settles nothing is named in the log** (ADR-0457), for whoever
+    /// runs the deployment to look at: by its id alone, and with what the host knows. It
+    /// does not know that the payment is to be given back. The one that placed an order is
+    /// answered as one that no order awaits, where its word is sent again after what the
+    /// host kept of the first was let go.
     fn settle_payment(&self, settled: &payments::Settled) -> Result<String, String> {
+        let answered = self.settled_by_the_program(settled);
+        let of_it = match &answered {
+            Ok((true, _)) => None,
+            _ if settled.status != "succeeded" => None,
+            Ok((false, _)) => {
+                Some("no order awaits it now: it is to give back, unless it placed one before")
+            }
+            Err(_) => Some("nothing is known to be kept of it: its provider is to say so again"),
+        };
+        if let Some(of_it) = of_it {
+            let payment = &settled.intent;
+            production::say(&format!("the payment {payment} is paid, and {of_it}"));
+        }
+        answered.map(|(_, said)| said)
+    }
+
+    /// What the program did with a payment: whether it committed, and what is answered to
+    /// the provider.
+    fn settled_by_the_program(
+        &self,
+        settled: &payments::Settled,
+    ) -> Result<(bool, String), String> {
         let component_id = self
             .contracts
             .iter()
@@ -2970,15 +3005,15 @@ impl Server {
                 _ => break answered,
             }
         };
+        let (payment, status) = (&settled.intent, &settled.status);
         match (answered.committed, answered.why) {
-            (true, _) => Ok(format!("{} is {}: settled", settled.intent, settled.status)),
+            (true, _) => Ok((true, format!("{payment} is {status}: settled"))),
             (false, Some(why)) => Err(why),
-            (false, None) => Ok(format!(
-                "{} is {}: the program answered {}",
-                settled.intent,
-                settled.status,
-                answered.result.unwrap_or_default()
-            )),
+            (false, None) => {
+                let answer = answered.result.unwrap_or_default();
+                let said = format!("{payment} is {status}: the program answered {answer}");
+                Ok((false, said))
+            }
         }
     }
 
@@ -3211,9 +3246,8 @@ impl Server {
 
     /// **An identity's lifecycle, answered** (ADR-0440), and **run again
     /// where the database could not serialize it** (NEXT after L3, item 3):
-    /// no client sends it again, as a browser's client does a refused press,
-    /// and the proof it runs under ends with the sign-in's request, so a
-    /// lifecycle that met the account's own write on another device (a
+    /// no reader presses it again, as they do a refused command, and the
+    /// proof it runs under ends with the sign-in's request, so a lifecycle that met the account's own write on another device (a
     /// serialization failure, SQLSTATE 40001) left the guest's rows where
     /// nothing would read them again. Run again in a transaction of its own
     /// while its proof holds, under the same interaction, whose record
@@ -3972,7 +4006,10 @@ impl Server {
             };
             let mut staging = self.data.begin_for(session, self.work_of(component_id));
             if let Some(actor) = &actor {
-                staging.authorize(actor)?;
+                // Met a conflict here, it has read and written nothing yet.
+                staging.authorize(actor).inspect_err(|_| {
+                    data::note_conflicted(component_id, staging.conflicted());
+                })?;
             }
             // Whose payments it is for, held first (ADR-0453): the one it
             // settles, or those of the guest it signs in.
@@ -4065,8 +4102,8 @@ impl Server {
             let out = match self.run(component_id, session, &host, &tables, args) {
                 Ok(out) => out,
                 // A statement the database could not serialize failed it:
-                // said, for the one caller that runs it again (NEXT after
-                // L3, item 3).
+                // said, for the callers that run it again
+                // (`command_serialized`, `identity_answer`).
                 Err(why) => {
                     data::note_conflicted(component_id, staging.conflicted());
                     return Err(why);
@@ -4074,7 +4111,10 @@ impl Server {
             };
             let result = out.first().map(answer_json);
             if let [Val::Result(Err(_))] = out.as_slice() {
-                staging.revalidate()?;
+                // A declared error commits nothing, so neither does this.
+                staging.revalidate().inspect_err(|_| {
+                    data::note_conflicted(component_id, staging.conflicted());
+                })?;
                 if let Some(actor) = actor.as_ref().filter(|actor| actor.is_local()) {
                     actor.ensure_local_current()?;
                 }
@@ -5131,6 +5171,8 @@ impl Server {
                     "interaction `{id}` was first sent with other arguments"
                 ));
             }
+            // Kept by another host, perhaps, which this one has not heard.
+            self.refresh_recorded(session);
             return if self.invoked_by_platform(component_id) {
                 Answered::from_kept(&answer)
             } else {
@@ -5176,28 +5218,99 @@ impl Server {
         let outcome = self
             .commands
             .try_command_result(&cache_key, || {
-                answered(self.command_recorded_for(
-                    component_id,
-                    session,
-                    &args,
-                    Some(id),
-                    Some((&key, &sent)),
-                    None,
-                ))
-                .map(|answer| answer.kept())
-                .map_err(|_| {
-                    let unsettled = Unsettled {
-                        outcome: cache_key.clone(),
-                        session: session.to_string(),
-                        record: key.clone(),
-                    };
-                    let mut all = self.unsettled.lock().expect("unsettled");
-                    all.push_back(unsettled);
-                    pw_resource::CommandError::OutcomeUnknown
-                })
+                answered(self.command_serialized(component_id, session, &args, id, (&key, &sent)))
+                    .map(|answer| answer.kept())
+                    .map_err(|_| {
+                        let unsettled = Unsettled {
+                            outcome: cache_key.clone(),
+                            session: session.to_string(),
+                            record: key.clone(),
+                        };
+                        let mut all = self.unsettled.lock().expect("unsettled");
+                        all.push_back(unsettled);
+                        pw_resource::CommandError::OutcomeUnknown
+                    })
             })
             .map_err(|e| format!("interaction `{id}`'s outcome is unknown: {e:?}"))?;
         Answered::from_kept(&outcome)
+    }
+
+    /// **A press's command, run again where the database could not serialize
+    /// it** (ADR-0397, amended 2026-12-27), at most as many times as the data
+    /// layer runs a transaction of its own. Each run is under the one
+    /// interaction, whose outcome stays reserved until the last ends, so the
+    /// same press sent again meanwhile waits for it. Only a run known to have
+    /// kept nothing is noted as a conflict: one that may have committed is
+    /// answered as it ended. An identity's lifecycle is run again by its own
+    /// caller (`Server::identity_answer`), which reads the note.
+    ///
+    /// **A run that waited too long for its session's lock is run again too**:
+    /// the lock's holder may be the same press on another host. Its waits and
+    /// the next runs' end within [`LOCKS_WITHIN`] of the first, together.
+    ///
+    /// **Once a run has conflicted, the interaction's record is asked after
+    /// each that did not commit**: the same press may have reached another
+    /// host, and committed there between two runs. The next run then reads
+    /// that commit's rows, and would answer a press that committed with a
+    /// declared error. Asked after the run and not only before it: a run waits
+    /// for its session's lock, and the other host commits while it does.
+    fn command_serialized(
+        &self,
+        component_id: &str,
+        session: &str,
+        args: &[Val],
+        id: &str,
+        record: (&str, &str),
+    ) -> Result<CommandOutcome, String> {
+        let mut attempt = 1;
+        let lifecycle = self.identity_lifecycle(component_id);
+        let until = std::time::Instant::now() + LOCKS_WITHIN;
+        loop {
+            // Whatever another command left noted is not this run's.
+            data::take_conflicted(component_id);
+            let run = data::with_locks_until((!lifecycle).then_some(until), || {
+                self.command_recorded_for(component_id, session, args, Some(id), Some(record), None)
+            });
+            if lifecycle || matches!(&run, Ok(CommandOutcome::Answered(answer)) if answer.committed)
+            {
+                return run;
+            }
+            let conflicted = data::take_conflicted(component_id);
+            if attempt == 1 && !conflicted {
+                return run;
+            }
+            if let Some(recorded) = self.recorded_elsewhere(record) {
+                self.refresh_recorded(session);
+                let _ = identity::take_refusal();
+                return Ok(recorded);
+            }
+            let last = attempt == pw_table_postgres::ATTEMPTS || std::time::Instant::now() >= until;
+            if !conflicted || last {
+                return run;
+            }
+            production::say(&format!(
+                "command {component_id} met another's work and kept nothing (attempt {attempt} of {}); \
+                 running it again",
+                pw_table_postgres::ATTEMPTS
+            ));
+            // What a predicate said in a run that kept nothing goes with it.
+            let _ = identity::take_refusal();
+            attempt += 1;
+        }
+    }
+
+    /// **What the interaction's record answers**, where one holds it for this
+    /// very request; unknown where the records cannot be read.
+    fn recorded_elsewhere(&self, (key, sent): (&str, &str)) -> Option<CommandOutcome> {
+        let decoded = match self.recalled_interaction(key) {
+            Ok(Some((first, answer))) if first == sent => Answered::from_browser_receipt(&answer),
+            Ok(_) => return None,
+            Err(why) => Err(why),
+        };
+        Some(match decoded {
+            Ok(answer) => CommandOutcome::Answered(answer),
+            Err(why) => CommandOutcome::Uncertain(why),
+        })
     }
 
     fn receipt_keys(
@@ -6089,6 +6202,15 @@ impl Server {
                 return false;
             }
         };
+        self.take_in(tail, &heard);
+        self.tell_waiting();
+        heard.more
+    }
+
+    /// **What the tail read, dropped from what this host keeps**, and its
+    /// telling left to whoever tells next ([`Server::tell_waiting`]): the
+    /// cursor moved past each commit once that is done.
+    fn take_in(&self, tail: &hosts::Tail, heard: &hosts::Heard) {
         if heard.missed {
             let documents: Vec<Doc> = self
                 .pending
@@ -6115,8 +6237,28 @@ impl Server {
             tail.passed(*last);
         }
         tail.passed(heard.through);
-        self.tell_waiting();
-        heard.more
+    }
+
+    /// **This host's reads made as late as a record it answers from**
+    /// (ADR-0397, amended 2026-12-27): the commit may be another host's, and
+    /// a page drops what it showed of its press once it is answered. What
+    /// other hosts committed is taken in now, not when the tail next wakes,
+    /// and the session's documents are read again and sent what changed, as
+    /// where a commit finds a record. Its caller does not hold the session's
+    /// one change at a time. A layer in memory has no other host.
+    fn refresh_recorded(&self, session: &str) {
+        let Some(tail) = self.data.tail() else {
+            return;
+        };
+        // Not read, the answer stands as it is: the tail reads them later.
+        if let Err(why) = tail.heard_now(|heard| self.take_in(tail, heard)) {
+            production::log("the other hosts' commits were not read", &why);
+        }
+        let session_lock = self.one_at_a_time(session);
+        let _one = session_lock
+            .lock()
+            .expect("one change of a session at a time");
+        self.refresh_uncertain_browser(session, &[], &[]);
     }
 
     /// TRACK SEAM (second-host): **its pages numbered from `first_page`**,
@@ -16161,6 +16303,17 @@ fn draws_with_data(css: &str) -> bool {
     })
 }
 
+/// **Whether a build ships a font** (ADR-0466): a file beside its documents
+/// that this host serves as one ([`type_of`]). What it says of a build, the
+/// policy of its pages allows.
+fn ships_a_font(dist: &std::path::Path) -> bool {
+    std::fs::read_dir(dist)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|entry| type_of(&entry.path()).is_some_and(|mime| mime.starts_with("font/")))
+}
+
 /// How much of a page's stylesheets may be part of its document, as Brotli
 /// sends them (ADR-0415).
 const INLINE_AT_MOST: usize = 4 * 1024;
@@ -16379,7 +16532,9 @@ impl Delivery {
     /// versioned build named the file there too (the first press's review).
     /// Text cannot open a tag, its `<` escaped, and within a tag an
     /// attribute's value escapes `"` (`&quot;`): there only markup writes the
-    /// quoted address this replaces.
+    /// quoted address this replaces. A `<style>`'s text is the one that is sent
+    /// as it is (ADR-0464), a tag in a comment or a string of it too, and the
+    /// page's policy allows it by its hash: nothing is named in it.
     fn name_files(&self, document: String) -> String {
         if self.version.is_none() || self.files.is_empty() {
             return document;
@@ -16392,6 +16547,12 @@ impl Delivery {
             let (tag, after) = from.split_at(from.find('>').map_or(from.len(), |at| at + 1));
             self.name_in(tag, &mut named);
             rest = after;
+            if opens_a_style(tag) {
+                let ends = rest.to_ascii_lowercase().find("</style");
+                let (css, after) = rest.split_at(ends.unwrap_or(rest.len()));
+                named.push_str(css);
+                rest = after;
+            }
         }
         named.push_str(rest);
         named
@@ -16519,6 +16680,14 @@ impl Delivery {
             "public, no-cache"
         }
     }
+}
+
+/// Is `tag` a `<style>`'s opening tag? HTML reads its name in any case, and
+/// `<style-guide>` is an element of its own.
+fn opens_a_style(tag: &str) -> bool {
+    let name = tag.get(1..6).unwrap_or_default();
+    name.eq_ignore_ascii_case("style")
+        && tag[6..].starts_with(|c: char| c.is_ascii_whitespace() || matches!(c, '>' | '/'))
 }
 
 /// **Its text**, which a document's policy allows by its hash (`csp`).
@@ -21940,6 +22109,45 @@ public query Store(",
             "public, no-cache"
         );
         assert_eq!(delivery.cache_policy(""), "public, no-cache");
+    }
+
+    /// **A `<style>`'s text is delivered as it is written** (ADR-0464),
+    /// whatever its comments and strings hold: the page's policy allows it by
+    /// its hash. The addresses after it are still named.
+    #[test]
+    fn a_production_build_names_no_file_in_a_stylesheet() {
+        let dir = tempfile::tempdir().expect("a directory");
+        for (file, bytes) in [
+            ("delivery.json", "{\"warm\": true, \"versioned\": true}\n"),
+            ("pw-runtime.mjs", "export {};\n"),
+            ("app.css", "p{}"),
+        ] {
+            std::fs::write(dir.path().join(file), bytes).expect("written");
+        }
+        let delivery = Delivery::of(dir.path(), &dir.path().join("build"), "b1");
+        let version = delivery.version.clone().expect("a delivery id");
+        let css = "/* was <link rel=\"stylesheet\" href=\"/app.css\"> */ ul > li {} \
+                   p::before { content: '<img src=\"/app.css\">' }";
+        for (open, close) in [
+            ("<style>", "</style>"),
+            ("<style media=\"print\">", "</STYLE>"),
+            ("<sTyLe\n>", "</style>"),
+        ] {
+            let page = |href: &str| {
+                format!(
+                    "<head>\n{BOOT}</head><body>{open}{css}{close}\
+                     <style-guide><img src=\"{href}\"></style-guide>\n{RUNTIME}\n</body>"
+                )
+            };
+            let delivered = delivery.deliver(page("/app.css"));
+            let named = page(&format!("/app.css?b={version}"));
+            let body = |html: &str| {
+                let from = html.find("<body>").expect("a body");
+                let to = html.rfind("</style-guide>").expect("its element");
+                html[from..to].to_string()
+            };
+            assert_eq!(body(&delivered), body(&named), "{open}");
+        }
     }
 
     /// **The delivery id is the build's and its files'**: the same for the

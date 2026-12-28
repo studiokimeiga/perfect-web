@@ -78,9 +78,10 @@ its reader does something in it.** That a load began says neither.
     the press never ended.
 11. **The interactive route's activation is bounded at 76 KiB** (ADR-0188's gate item
     7b, as ADR-0439 amended it). The development host sends the runtime as it is
-    written, its comments in it: 75,389 bytes with Brotli, of which this decision is
-    1,843. Minified and without its reports it went from 28,846 to 29,446 (`esbuild`,
-    2026-12-26).
+    written, its comments in it: 75,627 bytes with Brotli, of which this decision is
+    2,081. Minified and without its reports it went from 28,883 to 29,502 (`esbuild`,
+    2026-12-27). A page that talks to no server (ADR-0413) is owed nothing, and does
+    not hear its own leaving: its runtime has none of this but a mark.
 
 ## Not chosen
 
@@ -132,10 +133,14 @@ its reader does something in it.** That a load began says neither.
   2026-12-24). Such a press says that it did not work.
 - A link to a file is asked for twice, once by the runtime and once by the browser, as
   before.
+- **What a browser does with a file it is given is its own.** Playwright's WebKit on Linux
+  shows a type that it can, such as a page or a table, though its
+  `content-disposition` says to keep it. There the page is left, as after any link. The
+  tests keep a type that no engine shows, and one says what that WebKit does.
 
 ## Acceptance
 
-- **`e2e/page-stays.spec.mjs`**, 54 tests, three of them for Chromium alone, one for
+- **`e2e/page-stays.spec.mjs`**, 58 tests, three of them for Chromium alone, one for
   WebKit, and one not for Chromium: a
   file, a page to keep by either word, and nothing, each leaving the page as it was;
   what the browser alone knows to be a file; a text, which is shown; links of the
@@ -146,8 +151,9 @@ its reader does something in it.** That a load began says neither.
   reader came back to, which does not; the later of two choices, just
   before the page owed is gone to among them; a browser that does not say that it leaves; a press that the
   page's leaving cut off; what the page is told on its way out, over both transports;
-  and a page read again to recover, in place or whole.
-- **`scripts/page_stays_mutations.py`**, 49 mutants, each killed.
+  a page read again to recover, in place or whole; and a layout's link that has a
+  press, before, while and after the next page's runtime loads.
+- **`scripts/page_stays_mutations.py`**, 53 mutants, each killed.
 
 A host of the test's own answers for the links: Chromium and WebKit ask for a file to
 keep past `page.route`.

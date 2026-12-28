@@ -283,8 +283,8 @@ interface store-page-send-to-store-api {
 }
 
 interface store-page-settle-payment-api {
-    use pw:types/types.{domain-order-error, domain-order-status, payments-settled};
-    settle-payment: func(arg0: payments-settled) -> result<domain-order-status, domain-order-error>;
+    use pw:types/types.{domain-order-status, payments-settled, store-page-settle-error};
+    settle-payment: func(arg0: payments-settled) -> result<option<domain-order-status>, store-page-settle-error>;
 }
 
 interface store-rate-may-rate-api {
@@ -1201,6 +1201,10 @@ package pw:types {
         record store-page-menu-count {
             sections: s64,
             items: s64,
+        }
+        variant store-page-settle-error {
+            not-awaited,
+            no-order,
         }
         variant store-page-order-charge {
             to-pay,

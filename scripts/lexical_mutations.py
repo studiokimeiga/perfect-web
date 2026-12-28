@@ -17,6 +17,7 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+HIR = ROOT / "compiler/pw-core/src/lower.rs"
 LEXICAL = ROOT / "compiler/pw-core/src/lexical.rs"
 VALUES = ROOT / "compiler/pw-core/src/values.rs"
 INFER = ROOT / "compiler/pw-core/src/infer.rs"
@@ -95,10 +96,10 @@ MUTANTS = [
         "                            let _ = (name, i);",
     ),
     (
-        "a record's shorthand field names no binding",
-        LEXICAL,
-        "                                self.out.shorthand.insert((id, i), b);",
-        "                                let _ = (id, i, b);",
+        "a record's field given alone names no binding",
+        HIR,
+        "b.expr(Expr::Name(name.clone()), span.clone())",
+        "b.expr(Expr::Error, span.clone())",
     ),
     (
         "a `for` loop's name is not its list's element",
@@ -120,15 +121,6 @@ MUTANTS = [
         VALUES,
         "                added |= self.bind(Binder::Arm(node, i), f);",
         "                let _ = (node, i, f);",
-    ),
-    (
-        "a record's shorthand is read by its name",
-        VALUES,
-        "                None => match self.lexical.shorthand(id, i) {\n"
-        "                    Some(b) => self.local(b),\n"
-        "                    None => self.global(&init.name),\n"
-        "                },",
-        "                None => self.global(&init.name),",
     ),
     (
         "the declared-type environment reads no local's binding",

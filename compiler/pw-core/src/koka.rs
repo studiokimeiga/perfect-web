@@ -96,6 +96,7 @@ fn lower_decl(hir: &Hir, decl: &Decl) -> Result<Option<String>, &'static str> {
         DeclKind::Table => Err("a table — an app's data, declared, no body"),
         // Track `uploads`: what a form may post, and its limits.
         DeclKind::Upload => Err("an upload — a file's limits, no body"),
+        DeclKind::Test => Err("a test — `pw test` runs it, and no build has it"),
         DeclKind::Predicate => Err("a predicate — the deployment's, with its words, no body"),
 
         DeclKind::Type => {

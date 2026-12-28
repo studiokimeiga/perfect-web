@@ -31,8 +31,6 @@ ROOT = Path(__file__).resolve().parent.parent
 SERVER = ROOT / "spikes/own-renderer/server"
 FIRST = SERVER / "src/first_rows.rs"
 BACKEND = ROOT / "compiler/pw-core/src/backend/lower.rs"
-LOWER = ROOT / "compiler/pw-core/src/lower.rs"
-NAMED = ROOT / "compiler/pw-core/src/names.rs"
 APP = ROOT / "examples/feed-tables/app.pw"
 FEED = ROOT / "examples/feed-tables/Feed.pw"
 
@@ -55,13 +53,6 @@ HOST = [
     "tests::first_rows::a_store_starts_with_them",
     "tests::first_rows::one_that_is_refused_refuses_them_all",
 ]
-RECORDS = [
-    "a_clause_whose_block_is_empty_names_no_type",
-    "a_name_no_type_has_is_refused",
-    "it_is_compiled",
-    "its_fields_are_held_to_its_type",
-    "its_value_has_its_type",
-]
 SUITES = {
     "host": {
         "command": ["cargo", "test", "--quiet", "--locked", "-p", "pw-dev-server", "--bin",
@@ -70,12 +61,6 @@ SUITES = {
         "names": HOST,
         "sources": [SERVER / "src/tests/feed_tables.rs", SERVER / "src/tests/first_rows.rs",
                     SERVER / "src/tests/tables.rs", SERVER / "src/tests/uploads.rs"],
-    },
-    "records": {
-        "command": ["cargo", "test", "--quiet", "--locked", "-p", "pw-core", "--test",
-                    "qualified_records", "--", "--test-threads=4", "--format=pretty"],
-        "names": RECORDS,
-        "sources": [ROOT / "compiler/pw-core/tests/qualified_records.rs"],
     },
     "maps": {
         "command": ["cargo", "test", "--quiet", "--locked", "-p", "pw-conformance", "--test",
@@ -94,15 +79,6 @@ MUTANTS = [
      "#[serde(deny_unknown_fields)]\n", ""),
     ("a program with no tables is passed over", "host", FIRST,
      "    if layer.is_none() && first.is_some() {\n", "    if false {\n"),
-    ("a path to a type is dropped", "records", LOWER,
-     "                    .find(|c| matches!(c.kind(), K::NameExpr | K::FieldExpr))\n",
-     "                    .find(|c| matches!(c.kind(), K::NameExpr))\n"),
-    ("a record of a type nothing declares passes", "records", NAMED,
-     "                    self.built(name, self.body.expr_span(id));\n",
-     "                    let _ = (name, Self::built);\n"),
-    ("a clause whose block is empty names a type", "records", NAMED,
-     "        if !name.contains('.') && !name.starts_with(char::is_uppercase) {\n",
-     "        if name.is_empty() {\n"),
     ("a refused first row says whose it met", "host", SERVER / "src/tables.rs",
      "Error::Conflict { table, .. } => {\n                    format!(\"`{table}` has a row by one's key already\")\n",
      "Error::Conflict { existing, .. } => {\n                    format!(\"a row by one's key already: {existing}\")\n"),

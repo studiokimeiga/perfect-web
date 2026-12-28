@@ -6,60 +6,18 @@
 // for one that is leaving from then on. It took no press, followed no link in
 // place, and was never read again to recover.
 
-import http from "node:http";
 import { test as base, expect } from "@playwright/test";
+import { frontOf } from "./front.mjs";
 
 /** The host behind a server of the test's own, which answers `/export` and
- * what else a test says. Chromium and WebKit ask for a file to keep past
- * `page.route`. */
+ * what else a test says. */
 const test = base.extend({
   front: async ({ baseURL }, use) => {
-    const answers = new Map();
-    const asked = [];
-    const server = http.createServer(async (request, response) => {
-      const { pathname } = new URL(request.url, baseURL);
-      const isPage = request.headers["sec-fetch-mode"] === "navigate";
-      const one = { pathname, isPage, isCut: false };
-      asked.push(one);
-      response.on("close", () => (one.isCut = !response.writableFinished));
-      const answer = answers.get(pathname);
-      if (answer && (await answer(request, response, isPage))) return;
-      const { hostname, port } = new URL(baseURL);
-      const { method, url, headers } = request;
-      const passed = http.request({ hostname, port, method, path: url, headers }, (its) => {
-        response.writeHead(its.statusCode, its.headers);
-        its.pipe(response);
-      });
-      passed.on("error", () => response.destroy());
-      response.on("close", () => passed.destroy());
-      request.pipe(passed);
-    });
-    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-    await use({
-      at: `http://127.0.0.1:${server.address().port}`,
-      /** `answer` is given as `route.fulfill` takes one, or a function of
-       * whether the browser asks for a page, which may take its time, and
-       * leaves the host to answer where it gives nothing. What it has a `rest`
-       * of ends once that is done. */
-      on(path, answer) {
-        const of = typeof answer === "function" ? answer : () => answer;
-        answers.set(path, async (request, response, isPage) => {
-          const { status = 200, headers = {}, body = "", rest } = (await of(isPage)) ?? {};
-          if (!headers["content-type"]) return false;
-          response.writeHead(status, headers);
-          response.write(body);
-          await rest?.();
-          response.end();
-          return true;
-        });
-      },
-      asked: (path) => asked.filter(({ pathname }) => pathname === path),
-    });
-    server.closeAllConnections();
-    server.close();
+    const front = await frontOf(baseURL);
+    await use(front);
+    front.close();
   },
 });
-
 
 const ready = (page) =>
   page.waitForFunction(() => document.documentElement.dataset.pwReady === "1");
@@ -104,14 +62,17 @@ async function followOut(page, attributes = { "data-pw-reload": "" }) {
 const pressIn = (page, selector, after) =>
   page.evaluate(([selector, after]) => void setTimeout(() => document.querySelector(selector).click(), after), [selector, after]);
 
+/** Of a type no engine shows. Playwright's WebKit on Linux shows a type that it
+ * can, a table or a page, whatever `content-disposition` says of it: it is the
+ * program around that engine that saves a file (run 52173384526). */
 const FILE = {
-  headers: { "content-type": "text/csv", "content-disposition": 'attachment; filename="orders.csv"' },
-  body: "order,total\n",
+  headers: { "content-type": "application/zip", "content-disposition": 'attachment; filename="orders.zip"' },
+  body: "PK",
 };
 /** One the browser keeps by its type alone. */
 const ARCHIVE = { headers: { "content-type": "application/zip" }, body: "PK" };
 const PAGE_TO_KEEP = {
-  headers: { "content-type": "text/html; charset=utf-8", "content-disposition": 'attachment; filename="orders.csv"' },
+  headers: { "content-type": "text/html; charset=utf-8", "content-disposition": 'attachment; filename="orders.zip"' },
   body: "<!doctype html><title>A report</title>",
 };
 /** Any word but `inline` says to keep it (RFC 6266). WebKit shows this one. */
@@ -147,12 +108,18 @@ for (const [what, answer] of [
   ["a file", FILE],
   ["a page to keep", PAGE_TO_KEEP],
 ]) {
-  test(`a link to ${what} gives it to the browser, and the page is as it was`, async ({ page, front }) => {
+  test(`a link to ${what} gives it to the browser, and the page is as it was`, async ({ page, front, browserName }) => {
     front.on("/export", answer);
     await store(page, front);
+    if (answer === PAGE_TO_KEEP && browserName === "webkit" && process.platform === "linux") {
+      await follow(page);
+      await expect(page, "the browser's to show, and not read into this page").toHaveTitle("A report");
+      expect(await left(page)).toBeUndefined();
+      return;
+    }
     const kept = page.waitForEvent("download");
     await follow(page);
-    expect((await kept).suggestedFilename(), "the name its host gives it").toBe("orders.csv");
+    expect((await kept).suggestedFilename(), "the name its host gives it").toBe("orders.zip");
     await goesOn(page);
   });
 }
@@ -261,7 +228,7 @@ test("a file that is there but once is still there for the browser", async ({ pa
   await store(page, front);
   const kept = page.waitForEvent("download");
   await follow(page);
-  expect((await kept).suggestedFilename()).toBe("orders.csv");
+  expect((await kept).suggestedFilename()).toBe("orders.zip");
   await goesOn(page);
 });
 
@@ -457,6 +424,22 @@ const sped = (page) =>
     performance.now = () => now() * 60;
   });
 
+/** Over a minute goes by in the page's own time, its timers aside, in the second
+ * after it is first about to be left, and never two, however slow this machine
+ * is: where a page is `sped`, two seconds in which nothing moves are those two
+ * minutes. In the page, as Chromium has a test wait for a load. */
+const minutePassesOnceLeft = (page) =>
+  page.evaluate(() => {
+    const now = performance.now.bind(performance);
+    let by = 0;
+    performance.now = () => now() + by;
+    const passes = (ms) => () => (by += ms);
+    addEventListener("beforeunload", () => {
+      setTimeout(passes(45_000), 300);
+      setTimeout(passes(20_000), 1000);
+    }, { once: true });
+  });
+
 /** `/export` once the browser may have it, and how often it asked. */
 function slowly(front, answer) {
   const { until, open } = gate();
@@ -593,8 +576,8 @@ for (const [what, answer] of [
       await until();
       return committed(route);
     });
-    await sped(page);
     await page.evaluate(link);
+    await minutePassesOnceLeft(page);
     // The page waits for the order, and then asks what the link is.
     await page.evaluate(() => {
       window.__press();
@@ -603,7 +586,7 @@ for (const [what, answer] of [
     await expect.poll(() => sent.times).toBe(1);
     await page.waitForTimeout(500);
     commit();
-    await page.waitForTimeout(700);
+    await page.waitForTimeout(1200);
     expect(sent.times, "no second order").toBe(1);
     slow.open();
     open();
@@ -726,15 +709,24 @@ test("one that can only be loaded again is, once the load it may be left for has
   const seen = await documentsAfter(page, front);
   await followOut(page);
   // From here its document is another reader's.
-  let asked = 0;
+  let answered = 0;
   await page.route("**/stores/47", async (route) => {
     if (route.request().isNavigationRequest()) return route.fallback();
-    asked++;
     const response = await route.fetch();
     await route.fulfill({ response, body: (await response.text()).replace(/"mark":"[^"]*"/, '"mark":"another"') });
+    answered++;
   });
   await refused(page);
-  await expect.poll(() => asked).toBe(1);
+  // Answered, and not only asked for: before that it has nothing to go by, and
+  // would be seen to wait whether it does or not. The clock goes on meanwhile:
+  // WebKit drops what a page asks for while a link's answer is on its way, and
+  // the page asks again within the second.
+  await expect
+    .poll(async () => {
+      await page.clock.runFor(500);
+      return answered;
+    })
+    .toBe(1);
   await later(page, 50_000);
   expect(seen).toEqual([]);
   await later(page, 15_000);
@@ -1036,4 +1028,90 @@ test("a page whose next one did not start is read again, once the browser has ke
   expect(seen).toEqual([]);
   await later(page, 13_000);
   await expect.poll(() => seen).toEqual(["/cart"]);
+});
+
+/** The store's page, whose layout's link to the cart also has a press, `Add
+ * Espresso`'s own, which keeps the browser from following it: as
+ * `on:press|prevent` on it is served. No layout here has one. */
+async function storeWithPressedLink(page, front) {
+  await page.route("**/stores/47", async (route) => {
+    const response = await route.fetch();
+    const html = await response.text();
+    const add = /<button[^>]*aria-label="Add Espresso"[^>]*>/.exec(html)[0];
+    const [owner] = /(?<= data-pw=")\d+/.exec(add);
+    const [captures] = / data-pw-captures=("[^"]*"|'[^']*')/.exec(add);
+    const body = html
+      .replace('<a id="header-cart"', () => `<a id="header-cart" data-pw="9000"${captures}`)
+      .replace(/(<script[^>]*id="pw-parts"[^>]*>)(.*?)(<\/script>)/s, (_, open, json, close) => {
+        const parts = JSON.parse(json);
+        const its = parts.parts.find((p) => p.kind === "event" && String(p.owner) === owner);
+        parts.parts.push({ ...its, id: 9001, owner: 9000, modifiers: ["prevent"] });
+        return open + JSON.stringify(parts).replaceAll("<", "\\u003c") + close;
+      });
+    await route.fulfill({ response, body });
+  });
+  await store(page, front);
+  await expect(page.locator("#header-cart")).toHaveAttribute("data-pw", "9000");
+}
+
+test("a layout's link that has a press takes it, and is not followed", async ({ page, front }) => {
+  await storeWithPressedLink(page, front);
+  await page.locator("#header-cart").click();
+  await expect(page.locator("#header-cart-count")).toHaveText("1");
+  await page.locator("#header-cart").click();
+  await expect(page.locator("#header-cart-count")).toHaveText("2");
+  await expect(page).toHaveURL(/\/stores\/47$/);
+  expect(await left(page)).toBe(0);
+});
+
+test("a layout's link that has a press is followed where the next page did not start, and was not loaded", async ({ page, front }) => {
+  await storeWithPressedLink(page, front);
+  await page.route(/\/pw-runtime\.mjs\?(.*&)?document=1\b/, (route) => route.abort());
+  // Read in place, and nothing as the browser loads it again.
+  front.on("/", (isPage) => (isPage ? NOTHING : null));
+  await page.locator('header a[href="/"]').click();
+  await expect.poll(() => front.asked("/").filter(({ isPage }) => isPage).length).toBe(1);
+  await page.waitForTimeout(300);
+  await expect(page).toHaveURL(`${front.at}/`);
+  expect(await left(page), "the page is the one it was").toBe(1);
+  await page.locator("#header-cart").click({ noWaitAfter: true });
+  await expect(page).toHaveURL(/\/cart$/);
+  await ready(page);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your cart");
+});
+
+test("a layout's link that has a press is not followed while the next page starts, and is by one that gives it none", async ({ page, front }) => {
+  await storeWithPressedLink(page, front);
+  const { until, open } = gate();
+  await page.route(/\/pw-runtime\.mjs\?(.*&)?document=1\b/, async (route) => {
+    await until();
+    await route.continue();
+  });
+  await page.locator('header a[href="/"]').click();
+  await expect(page).toHaveURL(`${front.at}/`);
+  await page.locator("#header-cart").click({ noWaitAfter: true });
+  await page.waitForTimeout(300);
+  expect(front.asked("/cart")).toEqual([]);
+  open();
+  await ready(page);
+  await expect(page).toHaveURL(`${front.at}/`);
+  expect(await left(page)).toBe(0);
+  await page.locator("#header-cart").click();
+  await expect(page).toHaveURL(/\/cart$/);
+});
+
+test("a layout's link that has a press is followed where the next page did not start", async ({ page, front }) => {
+  await storeWithPressedLink(page, front);
+  await page.evaluate(() => {
+    const mark = performance.mark.bind(performance);
+    performance.mark = (name, ...rest) => {
+      if (name === "pw:activate:start") throw new Error("a runtime that does not start");
+      return mark(name, ...rest);
+    };
+  });
+  await page.locator('header a[href="/"]').click();
+  await expect(page.locator("html")).toHaveAttribute("data-pw-ready", "failed");
+  await page.locator("#header-cart").click();
+  await expect(page).toHaveURL(/\/cart$/);
+  await ready(page);
 });

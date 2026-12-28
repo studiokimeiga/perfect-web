@@ -25,7 +25,7 @@
 
 use crate::codes;
 use crate::diagnostics::{Detector, Diagnostic, Related, Repair, Severity};
-use crate::hir::{AttrValue, DeclKind, Expr, Hir, Node};
+use crate::hir::{AttrValue, DeclKind, Expr, Hir, Node, unquote};
 
 /// **What a browser fetches, or sends to**, by element and attribute: a
 /// resource it loads, a frame, a submission, a ping.
@@ -136,14 +136,6 @@ fn with_values_unread(text: &str) -> String {
     out
 }
 
-/// An attribute value's text as written, its quotes removed.
-fn unquoted(v: &str) -> &str {
-    v.strip_prefix('"')
-        .and_then(|v| v.strip_suffix('"'))
-        .or_else(|| v.strip_prefix('\'').and_then(|v| v.strip_suffix('\'')))
-        .unwrap_or(v)
-}
-
 /// **What `hir` loads from another origin**, and each `<link>` whose address
 /// a value chooses.
 pub fn check(hir: &Hir) -> Vec<Diagnostic> {
@@ -183,7 +175,7 @@ pub fn check(hir: &Hir) -> Vec<Diagnostic> {
                     continue;
                 }
                 let written = |text: &str| -> Option<String> {
-                    addresses(&name, unquoted(text))
+                    addresses(&name, unquote(text))
                         .into_iter()
                         .find_map(another_origin)
                 };
@@ -193,7 +185,7 @@ pub fn check(hir: &Hir) -> Vec<Diagnostic> {
                             "`<{tag} {}=\"{}\">` in `{}` loads from {}, another origin: \
                              a page loads from its own",
                             a.name,
-                            unquoted(text),
+                            unquote(text),
                             decl.name,
                             describe(&origin)
                         )
@@ -202,13 +194,13 @@ pub fn check(hir: &Hir) -> Vec<Diagnostic> {
                         // An address built from text and values: read whole, each
                         // value a placeholder that names nothing.
                         Expr::Interpolated { text, .. } => {
-                            let start = unquoted(text).split('{').next().unwrap_or_default();
-                            match written(with_values_unread(unquoted(text)).as_str()) {
+                            let start = unquote(text).split('{').next().unwrap_or_default();
+                            match written(with_values_unread(unquote(text)).as_str()) {
                                 Some(origin) => Some(format!(
                                     "`<{tag} {}=\"{}\">` in `{}` loads from {}, another \
                                      origin: a page loads from its own",
                                     a.name,
-                                    unquoted(text),
+                                    unquote(text),
                                     decl.name,
                                     describe(&origin)
                                 )),
@@ -253,7 +245,7 @@ fn computed(tag: &str, attribute: &str, decl: &str) -> String {
     )
 }
 
-fn diagnostic(
+pub(crate) fn diagnostic(
     hir: &Hir,
     decl_id: crate::hir::DeclId,
     decl: &str,

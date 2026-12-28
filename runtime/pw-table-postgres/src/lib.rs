@@ -85,6 +85,9 @@ pub enum Error {
     /// (SQLSTATE 40001, or a deadlock, 40P01): nothing of it is kept, and the
     /// whole command may run again from its beginning (PostgreSQL 18, 13.2.3).
     Serialization(String),
+    /// **A command waited for its session's lock, or its row, as long as it
+    /// may** (SQLSTATE 55P03): nothing of it ran, and it may run again.
+    Locked(String),
     /// The database refused the commit for another reason: nothing is kept.
     Refused(String),
     /// **The interaction's record is kept already** (ADR-0325): the same
@@ -756,10 +759,9 @@ impl PgTables {
     /// could not serialize it (PostgreSQL's advice, 13.2.3), [`ATTEMPTS`]
     /// times at most. A refused write, a missing reference, or `action`'s own
     /// error keeps no application changes. Already issued IDs remain spent
-    /// on refusal and retry. (The host runs a
-    /// compiled command once per interaction, and answers its refused commit
-    /// refused: its client's retry is answered once by the interaction's
-    /// record, ADR-0246 and ADR-0325.)
+    /// on refusal and retry. (A compiled command is not run through this: the
+    /// host begins it, and runs one a reader pressed again itself, as many
+    /// times and under its one interaction, ADR-0397, amended 2026-12-27.)
     pub fn transaction<T>(
         &self,
         action: impl FnMut(&mut Command) -> Result<T, Error>,

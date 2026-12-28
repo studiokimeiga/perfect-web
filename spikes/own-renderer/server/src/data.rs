@@ -625,10 +625,13 @@ pub(crate) trait Staged {
     /// against another** (a serialization failure or a deadlock, SQLSTATE
     /// 40001 or 40P01; NEXT after L3, item 3): a statement of it or its
     /// commit met it, its transaction kept nothing, and run again from its
-    /// beginning it may commit. A browser's client runs such a command again
-    /// (its refusal), and the platform runs again the one no client sends,
-    /// an identity's lifecycle (`Server::identity_answer`). Only a layer
-    /// whose commands run beside each other's has one; by default, never.
+    /// beginning it may commit. The host runs such a command again: one a
+    /// reader pressed, where it is `idempotent_by` its interaction
+    /// (`Server::command_serialized`), and an identity's lifecycle
+    /// (`Server::identity_answer`). The browser never does: a command that
+    /// did not commit is an answer, and an answer is not sent again. Only a
+    /// layer whose commands run beside each other's has one; by default,
+    /// never.
     fn conflicted(&self) -> bool {
         false
     }
@@ -697,13 +700,40 @@ pub(crate) type PublishUpload = Arc<
 thread_local! {
     /// The component of the last command this thread ran that failed in a
     /// conflict, as [`Staged::conflicted`] said of it: its error is a
-    /// `String` from there on, as it is answered, and the one caller that
-    /// runs such a command again (`Server::identity_answer`) reads it here,
-    /// as the refusal's predicate is read (`identity::take_refusal`). Kept
-    /// by component, so that another command run on the thread meanwhile (a
+    /// `String` from there on, as it is answered, and the callers that run
+    /// such a command again (`Server::command_serialized`,
+    /// `Server::identity_answer`) read it here, as the refusal's predicate is
+    /// read (`identity::take_refusal`). Kept by component, so that another command run on the thread meanwhile (a
     /// second host's, nested in a test's hook) is never taken for the
     /// lifecycle's own (the review of 2026-11-16).
     static CONFLICTED: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+thread_local! {
+    /// When the waits for a session's lock end, of the command this thread
+    /// runs, where its caller bounds them ([`with_locks_until`]).
+    static LOCKS_END: std::cell::Cell<Option<std::time::Instant>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// **`run`, its waits for its session's lock ending at `until`** at the
+/// latest, where one is given.
+pub(crate) fn with_locks_until<T>(until: Option<std::time::Instant>, run: impl FnOnce() -> T) -> T {
+    /// What the thread's was before, given back however `run` ends.
+    struct Before(Option<std::time::Instant>);
+    impl Drop for Before {
+        fn drop(&mut self) {
+            LOCKS_END.set(self.0);
+        }
+    }
+    let _before = Before(LOCKS_END.replace(until));
+    run()
+}
+
+/// When this thread's command's waits for its session's lock end, where its
+/// caller bounds them.
+pub(crate) fn locks_end() -> Option<std::time::Instant> {
+    LOCKS_END.get()
 }
 
 /// Note what the failed command of `component` said of a conflict: one that

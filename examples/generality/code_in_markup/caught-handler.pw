@@ -1,0 +1,12 @@
+// @status: GENERAL
+// @invariant: code_in_markup
+// @dimension: equivalent syntax — a value run as code by an inline handler, in no stylesheet
+//
+// The invariant is that a template writes no code, and a stylesheet is one
+// place of several. An inline handler's text is JavaScript, which escaping an
+// attribute does nothing to. Handlers are bound with `on:`.
+module generality.inline_handler
+
+view Dismiss(script: String) !{} {
+    <button type="button" onclick={script}>Dismiss</button>
+}

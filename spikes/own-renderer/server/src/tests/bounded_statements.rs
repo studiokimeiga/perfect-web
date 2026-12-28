@@ -996,6 +996,8 @@ fn placing_and_settling_where_payments_are_taken_is_bounded() {
 // transactions keep their previous budgets.
 // ADR-0457: `settle_payment` first reads which payment the order awaits (3: the order,
 // its lines and its payment), since one given up takes back only the order that awaits it.
+// Once the command that canceled the payment has taken the order back, none awaits it, so
+// the provider's word of that cancel reads and writes nothing more (7, was 15).
 const AWAITING: &[(&str, u64)] = &[
     ("place_order, taking payments: its transaction", 39),
     (
@@ -1005,12 +1007,12 @@ const AWAITING: &[(&str, u64)] = &[
     ("cancel_order: its transaction", 26),
     (
         "settle_payment, on the provider's word of the cancel: its transaction",
-        18,
+        7,
     ),
     ("expire_order, run thirty minutes on: its transaction", 29),
     (
         "settle_payment, on the provider's word of the sweep's cancel: its transaction",
-        18,
+        7,
     ),
     // Track `scheduled-orders`: an order for a time. Its time chosen, held
     // to the windows its cart's stores take an order at when they are told:
@@ -1120,7 +1122,7 @@ fn a_pending_real_payment_webhook_is_not_a_complete_statement_count() {
             );
             // Each with its commit's lock and notify on the outbox (track
             // `second-host`, ADR-0369), as `AWAITING`'s.
-            assert_eq!(finished, [26, 18], "the exact completed transactions");
+            assert_eq!(finished, [26, 7], "the exact completed transactions");
         });
     });
 }
@@ -1309,7 +1311,7 @@ fn sweep_cleanup_and_payment_commit_share_the_same_write_guard() {
             // `second-host`, ADR-0369), as `AWAITING`'s.
             assert_eq!(
                 finished,
-                [29, 18],
+                [29, 7],
                 "the exact completed clock and payment transactions"
             );
             assert_eq!(

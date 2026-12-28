@@ -412,15 +412,9 @@ impl<'p, 'i> Reads<'p, 'i> {
                     .chain(args.iter().map(|a| a.value))
                     .find_map(|x| self.depends(cx, x, wanted, elements, seen))
             }
-            Expr::Record { fields, .. } => {
-                fields.iter().enumerate().find_map(|(i, f)| match f.value {
-                    Some(v) => self.depends(cx, v, wanted, elements, seen),
-                    None => cx
-                        .lexical
-                        .shorthand(e, i)
-                        .and_then(|b| self.bound_depends(cx, b, wanted, elements, seen)),
-                })
-            }
+            Expr::Record { fields, .. } => fields
+                .iter()
+                .find_map(|f| self.depends(cx, f.value, wanted, elements, seen)),
             // A block's value is its last statement's.
             Expr::Block { stmts } => stmts
                 .last()

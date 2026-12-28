@@ -13,7 +13,7 @@ module document
 
 import browser.{ Element }
 
-fn query(selector: String) -> Element !{ dom.read } { Element }
+fn query(selector: String) -> Element !{ dom.read } { todo }
 
 fn query_all(selector: String) -> List<Element> !{ dom.read } { [] }
 

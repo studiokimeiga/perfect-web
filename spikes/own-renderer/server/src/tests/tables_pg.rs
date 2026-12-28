@@ -1788,6 +1788,505 @@ fn a_commit_the_database_rolled_back_is_answered_refused() {
     assert_eq!(schema.count("pw_interactions"), "0");
 }
 
+/// A guestbook's host on a schema of its own, Ada signed in on session `a`,
+/// its commits counted ([`count_commits`]).
+fn refusing_commits(
+    url: &str,
+    what: &str,
+    refused: &str,
+    errcode: &str,
+) -> (tempfile::TempDir, Server, Schema) {
+    let (dir, out) = guestbook();
+    let schema = Schema::new(url, what);
+    let s = serve(&out, &schema);
+    s.identity.signed_in_for_test("a", "u-ada", "Ada");
+    count_commits(&schema, refused, errcode);
+    (dir, s, schema)
+}
+
+/// Each commit that adds or removes an entry counted by a sequence, which no
+/// rollback takes back, and refused with SQLSTATE `errcode` where `refused`
+/// holds of its count, `n`.
+fn count_commits(schema: &Schema, refused: &str, errcode: &str) {
+    schema
+        .sql(&format!(
+            "CREATE SEQUENCE commits START 1; \
+             CREATE FUNCTION counted() RETURNS trigger LANGUAGE plpgsql AS \
+             $$ DECLARE n bigint := nextval(quote_ident(TG_TABLE_SCHEMA) || '.commits'); \
+             BEGIN IF {refused} THEN RAISE EXCEPTION 'fixture refuses commit %', n \
+             USING ERRCODE = '{errcode}'; END IF; RETURN NULL; END $$; \
+             CREATE CONSTRAINT TRIGGER counted AFTER INSERT OR DELETE ON \"Entries\" \
+             DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION counted();"
+        ))
+        .asserted("a trigger counting the commits");
+}
+
+/// How many commits were tried ([`count_commits`]).
+fn commits(schema: &Schema) -> Vec<String> {
+    schema.texts("SELECT last_value::text FROM commits")
+}
+
+/// **A press whose commit the database could not serialize is run again**
+/// (ADR-0397, amended 2026-12-27), under its own interaction: the second run
+/// commits, once, and the reader is told so. Until then it was answered
+/// refused, and nothing ran it again but another press.
+#[test]
+fn a_press_that_conflicted_is_run_again_under_its_interaction() {
+    let Some(url) = database() else { return };
+    let (_dir, s, schema) = refusing_commits(&url, "again", "n = 1", "40001");
+    let landed = sign(&s, "a", "Once", "i-1");
+    assert!(landed.committed, "{landed:?}");
+    assert_eq!(commits(&schema), ["2"]);
+    assert_eq!(schema.count(ENTRIES), "1");
+    assert_eq!(schema.count("pw_interactions"), "1");
+    // Sent again, it is answered as it was, and nothing runs.
+    assert_eq!(sign(&s, "a", "Once", "i-1"), landed);
+    assert_eq!(commits(&schema), ["2"]);
+}
+
+/// **And at most as many times as the data layer runs its own**: one that
+/// conflicts each time is run four times, then answered refused.
+#[test]
+fn a_press_that_conflicts_each_time_is_run_four_times() {
+    let Some(url) = database() else { return };
+    let (_dir, s, schema) = refusing_commits(&url, "each", "true", "40001");
+    let refused = sign(&s, "a", "Never", "i-1");
+    assert!(!refused.committed, "{refused:?}");
+    assert_eq!(commits(&schema), ["4"]);
+    assert_eq!(schema.count(ENTRIES), "0");
+}
+
+/// **One the database refuses otherwise is run once**: a refusal of its own
+/// (SQLSTATE P0001) is the press's answer, though a second run would commit.
+#[test]
+fn a_press_refused_without_a_conflict_is_run_once() {
+    let Some(url) = database() else { return };
+    let (_dir, s, schema) = refusing_commits(&url, "once", "n = 1", "P0001");
+    let refused = sign(&s, "a", "Refused", "i-1");
+    assert!(!refused.committed, "{refused:?}");
+    assert_eq!(commits(&schema), ["1"]);
+    assert_eq!(schema.count(ENTRIES), "0");
+}
+
+/// **A press that committed on another host between two runs is answered
+/// committed** (the review of 2026-12-27). It reaches two hosts: the first's
+/// run meets a conflict, and the second removes the entry as the first's next
+/// run begins, past any look at the records before it. That run finds no
+/// entry, and its own answer would be the declared `NotFound`.
+#[test]
+fn a_press_that_committed_elsewhere_between_two_runs_is_answered_committed() {
+    let Some(url) = database() else { return };
+    let (_dir, out) = guestbook();
+    let schema = Schema::new(&url, "elsewhere");
+    let (a, b) = pair(&out, &schema);
+    assert!(sign(&a, "owner", "Once", "i-1").committed);
+    // The first host's page shows the entry.
+    assert!(shown(&a, "owner").contains("Once"));
+    let before = waiting_frames(&a, "owner").len();
+    // The first commit counted is the first host's removal, refused.
+    count_commits(&schema, "n = 1", "40001");
+    let other = Arc::new(std::sync::Mutex::new(None));
+    let seen = Arc::clone(&other);
+    *a.before_command_authority.lock().asserted("the hook") = Some(Box::new(move |s: &Server| {
+        // The first run's, which leaves one for the second.
+        *s.before_command_authority.lock().asserted("the hook") = Some(Box::new(move |_| {
+            *seen.lock().asserted("what it saw") = Some(remove(&b, "owner", 1, "i-2"));
+        }));
+    }));
+    let answered = remove(&a, "owner", 1, "i-2");
+    let elsewhere = other.lock().asserted("what it saw").take();
+    assert!(
+        elsewhere
+            .as_ref()
+            .is_some_and(|e| e.committed && answered.committed && e.result == answered.result),
+        "answered {answered:?}, and on the other host {elsewhere:?}"
+    );
+    assert_eq!(commits(&schema), ["2"]);
+    assert_eq!(schema.count(ENTRIES), "0");
+    // Answered, the first host's page is sent what the other committed, though
+    // its tail has not woken since (`hear` is what it wakes to).
+    let sent = waiting_frames(&a, "owner").split_off(before);
+    assert!(
+        sent.iter()
+            .any(|frame| frame.contains("No one has signed yet")),
+        "its page was told: {sent:?}"
+    );
+    let said = "command guestbook.book.remove met another's work and kept nothing \
+                (attempt 1 of 4); running it again";
+    assert!(crate::production::logged().iter().any(|line| line == said));
+}
+
+/// The frames that wait for `session`'s documents on `s`, as text.
+fn waiting_frames(s: &Server, session: &str) -> Vec<String> {
+    s.pending
+        .lock()
+        .asserted("pending")
+        .iter()
+        .filter(|(doc, _)| doc.0 == session)
+        .flat_map(|(_, waiting)| waiting.frames.iter().map(|(_, f)| format!("{f:?}")))
+        .collect()
+}
+
+/// **A press sent again to another host, answered from its record, leaves
+/// that host showing it** (the review of 2026-12-27): the first host's commit
+/// is taken in before the answer, not when the second's tail next wakes. The
+/// presser's page is sent it, and the second host's other readers are to be
+/// told.
+#[test]
+fn a_press_answered_from_another_hosts_record_is_shown_here() {
+    let Some(url) = database() else { return };
+    let (_dir, out) = guestbook();
+    let schema = Schema::new(&url, "shown");
+    let (a, b) = pair(&out, &schema);
+    assert!(!shown(&b, "owner").contains("Once"));
+    b.telling.lock().asserted("telling").clear();
+    let before = waiting_frames(&b, "owner").len();
+    assert!(sign(&a, "owner", "Once", "i-1").committed);
+    assert_eq!(waiting_frames(&b, "owner").len(), before, "not heard yet");
+    assert!(sign(&b, "owner", "Once", "i-1").committed);
+    let sent = waiting_frames(&b, "owner").split_off(before);
+    assert!(
+        sent.iter().any(|frame| frame.contains("Once")),
+        "its page was told: {sent:?}"
+    );
+    let telling = b.telling.lock().asserted("telling").clone();
+    assert!(
+        telling
+            .iter()
+            .any(|(_, reached)| reached.iter().any(|r| r.resource == LATEST)),
+        "its other readers are to be told: {telling:?}"
+    );
+    assert_eq!(schema.count(ENTRIES), "1");
+}
+
+/// **An answer from a record stands where the other hosts' commits cannot be
+/// read**: the read's connection ends under it, the press is answered as it
+/// was, and the tail takes the commit in when it next wakes.
+#[test]
+fn a_press_is_answered_from_its_record_though_the_outbox_cannot_be_read() {
+    let Some(url) = database() else { return };
+    let (_dir, out) = guestbook();
+    let schema = Schema::new(&url, "unread");
+    let (a, b) = pair(&out, &schema);
+    shown(&b, "owner");
+    assert!(sign(&a, "owner", "Once", "i-1").committed);
+    let ended = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (seen, admin) = (Arc::clone(&ended), schema.client().asserted("a client"));
+    let (mut admin, application) = (admin, schema.application.clone());
+    generic_tail(&b).between_reads_once(move || {
+        let rows = admin.query(
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity \
+             WHERE application_name = $1 AND query LIKE '%committed_in::text%'",
+            &[&application],
+        );
+        *seen.lock().asserted("what it ended") =
+            rows.iter().flatten().map(|r| r.get::<_, bool>(0)).collect();
+    });
+    let answered = sign(&b, "owner", "Once", "i-1");
+    assert_eq!(*ended.lock().asserted("what it ended"), [true]);
+    assert!(answered.committed, "{answered:?}");
+    assert!(
+        crate::production::logged()
+            .iter()
+            .any(|line| line.contains("the other hosts' commits were not read"))
+    );
+    assert_eq!(schema.count(ENTRIES), "1");
+    let left = || {
+        let heard = generic_tail(&b).heard().asserted("read");
+        heard.commits.len()
+    };
+    assert_eq!(left(), 1, "still to be heard");
+    b.hear();
+    assert_eq!(left(), 0);
+}
+
+/// **Many answers from records read the outbox once or twice between them**,
+/// on one connection: those who ask while a read is under way share the next.
+#[test]
+fn answers_from_records_at_once_share_one_read_of_the_outbox() {
+    let Some(url) = database() else { return };
+    let (_dir, out) = guestbook();
+    let schema = Schema::new(&url, "shared");
+    let (_a, b) = pair(&out, &schema);
+    let tail = generic_tail(&b);
+    let (entered, reached) = std::sync::mpsc::channel();
+    let (release, go) = std::sync::mpsc::channel::<()>();
+    tail.between_reads_once(move || {
+        let _ = entered.send(());
+        let _ = go.recv_timeout(Duration::from_secs(20));
+    });
+    let waiting = AtomicUsize::new(0);
+    let read = std::thread::scope(|scope| {
+        let ask = || {
+            waiting.fetch_add(1, Ordering::SeqCst);
+            tail.heard_now(|_| ())
+        };
+        let first = scope.spawn(ask);
+        let held = reached.recv_timeout(Duration::from_secs(20)).is_ok();
+        let rest: Vec<_> = (0..12).map(|_| scope.spawn(ask)).collect();
+        while waiting.load(Ordering::SeqCst) < 13 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // Each has said so just before it asks.
+        std::thread::sleep(Duration::from_millis(300));
+        let _ = release.send(());
+        let all = std::iter::once(first).chain(rest);
+        held && all.into_iter().all(|t| matches!(t.join(), Ok(Ok(()))))
+    });
+    assert!(read, "each was answered");
+    assert_eq!(tail.asks(), 2);
+}
+
+/// The next read of `tail`'s outbox, held between its two statements: told
+/// once it is there, and let go on by the sender or its end.
+fn next_read_held(
+    tail: &crate::hosts::Tail,
+) -> (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>) {
+    let (entered, reached) = std::sync::mpsc::channel();
+    let (release, go) = std::sync::mpsc::channel::<()>();
+    tail.between_reads_once(move || {
+        let _ = entered.send(());
+        let _ = go.recv_timeout(Duration::from_secs(20));
+    });
+    (reached, release)
+}
+
+const REACHED: Duration = Duration::from_secs(20);
+
+/// **A read that ran out of its own asker's time is no word on the
+/// database**: one asker waited most of its two seconds for the read before,
+/// and began its own with the rest; who shared that one, and has time left,
+/// reads again and is answered.
+#[test]
+fn an_answer_does_not_share_a_failure_that_was_another_askers_time_ending() {
+    let Some(url) = database() else { return };
+    let (_dir, out) = guestbook();
+    let schema = Schema::new(&url, "short");
+    let (_a, b) = pair(&out, &schema);
+    let tail = generic_tail(&b);
+    // Which of the two that wait reads next is the system's to say: where it
+    // was the later one, nothing was cut short, and it is tried again.
+    let cut_short = (0..10).any(|_| {
+        let [whole, short, shares] = one_cut_short(tail);
+        assert!(whole.is_ok(), "{whole:?}");
+        assert!(short.is_err(), "its own time ended: {short:?}");
+        assert!(shares.is_ok(), "it had time to read again: {shares:?}");
+        short != Err("the reads before took all of its time".into())
+    });
+    assert!(cut_short, "the one with less time left never read first");
+}
+
+/// Three askers' answers: the first's read lasts 1.6 s, the second asked with
+/// it, the third at 1.1 s, and the read after it is held past the second's end.
+fn one_cut_short(tail: &crate::hosts::Tail) -> [Result<(), String>; 3] {
+    let (first, release_first) = next_read_held(tail);
+    std::thread::scope(|scope| {
+        let begun = Instant::now();
+        let until =
+            |ms| std::thread::sleep(Duration::from_millis(ms).saturating_sub(begun.elapsed()));
+        let ask = || scope.spawn(|| tail.heard_now(|_| ()));
+        let whole = ask();
+        first.recv_timeout(REACHED).asserted("the first read");
+        let (second, release_second) = next_read_held(tail);
+        let short = ask();
+        until(1100);
+        let shares = ask();
+        until(1600);
+        let _ = release_first.send(());
+        second.recv_timeout(REACHED).asserted("the second read");
+        // Past the two seconds of the one that reads.
+        until(2300);
+        let _ = release_second.send(());
+        [whole, short, shares].map(|t| t.join().asserted("an asker"))
+    })
+}
+
+/// **Whoever's shared read has ended is answered then**, though another has
+/// begun by the time it looks: here the reader asks again as soon as it is
+/// answered, before the one who shared its read has woken.
+#[test]
+fn an_answer_whose_shared_read_has_ended_waits_for_no_later_one() {
+    let Some(url) = database() else { return };
+    let (_dir, out) = guestbook();
+    let schema = Schema::new(&url, "ended");
+    let (_a, b) = pair(&out, &schema);
+    let tail = generic_tail(&b);
+    let (first, release_first) = next_read_held(tail);
+    std::thread::scope(|scope| {
+        let alone = scope.spawn(|| tail.heard_now(|_| ()));
+        first.recv_timeout(REACHED).asserted("the first read");
+        let (second, release_second) = next_read_held(tail);
+        // One of the two reads next, and the other shares it.
+        let two = [(); 2].map(|()| {
+            scope.spawn(|| {
+                let read = tail.heard_now(|_| ());
+                let at = Instant::now();
+                (read, at, tail.heard_now(|_| ()))
+            })
+        });
+        std::thread::sleep(Duration::from_millis(200));
+        let _ = release_first.send(());
+        second.recv_timeout(REACHED).asserted("the second read");
+        let (third, release_third) = next_read_held(tail);
+        let _ = release_second.send(());
+        third.recv_timeout(REACHED).asserted("the third read");
+        std::thread::sleep(Duration::from_millis(500));
+        let released = Instant::now();
+        let _ = release_third.send(());
+        let two = two.map(|t| t.join().asserted("an asker"));
+        for (read, at, _) in &two {
+            assert!(
+                read.is_ok() && *at < released,
+                "answered after the third read: {two:?}, let go on at {released:?}"
+            );
+        }
+        assert!(alone.join().asserted("an asker").is_ok());
+    });
+}
+
+/// **A server that accepts and says nothing holds no answer up**: the read is
+/// given up within its bound, its connection dropped, and one who asked while
+/// it was under way is answered within the same bound, not after it.
+#[test]
+fn a_database_that_accepts_and_says_nothing_holds_no_answer_from_a_record() {
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").asserted("a listener");
+    let url = format!(
+        "postgres://pw@{}/pw",
+        silent.local_addr().asserted("its address")
+    );
+    let (accepted, connections) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for stream in silent.incoming().flatten() {
+            if accepted.send(stream).is_err() {
+                return;
+            }
+        }
+    });
+    let tail = Arc::new(hosts::Tail::at(
+        &url,
+        hosts::Outbox::of("pw"),
+        "h-silent",
+        0,
+    ));
+    let (answer, answers) = std::sync::mpsc::channel();
+    let ask = || {
+        let (tail, answer) = (Arc::clone(&tail), answer.clone());
+        std::thread::spawn(move || {
+            let begun = Instant::now();
+            let read = tail.heard_now(|_| ());
+            let _ = answer.send((read.is_err(), begun.elapsed()));
+        });
+    };
+    ask();
+    let mut first = connections
+        .recv_timeout(Duration::from_secs(5))
+        .asserted("the first read's connection");
+    ask();
+    // A second over the bound, for a busy machine.
+    let bound = hosts::ASKED_WITHIN + Duration::from_secs(1);
+    for _ in 0..2 {
+        let (failed, took) = answers.recv_timeout(bound).asserted("an answer in time");
+        assert!(failed && took < bound, "{failed}, after {took:?}");
+    }
+    // What it was sent, then its end: the read let its connection go.
+    first
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .asserted("a read timeout");
+    let sent = std::io::Read::read_to_end(&mut first, &mut Vec::new());
+    assert!(sent.is_ok(), "still open: {sent:?}");
+}
+
+/// The same press sent to two hosts, the second's held `held` long once it
+/// has its session's lock: what the first answers, and how long it took.
+fn pressed_on_both(
+    url: &str,
+    name: &str,
+    held: Duration,
+) -> (Schema, Answered, Answered, Duration) {
+    let (_dir, out) = guestbook();
+    let schema = Schema::new(url, name);
+    let (a, b) = pair(&out, &schema);
+    let (entered, reached) = std::sync::mpsc::channel();
+    *b.after_command_authority.lock().asserted("the hook") = Some(Box::new(move |_, _, _| {
+        let _ = entered.send(());
+        std::thread::sleep(held);
+    }));
+    let (here, there, took) = std::thread::scope(|scope| {
+        let there = scope.spawn(|| sign(&b, "owner", "Once", "i-1"));
+        reached
+            .recv_timeout(Duration::from_secs(20))
+            .asserted("the other host has the session's lock");
+        let started = Instant::now();
+        let here = sign(&a, "owner", "Once", "i-1");
+        let took = started.elapsed();
+        let there = there
+            .join()
+            .unwrap_or_else(|failed| std::panic::resume_unwind(failed));
+        (here, there, took)
+    });
+    (schema, here, there, took)
+}
+
+/// **A press that waited too long for the same press on another host is
+/// answered as that one committed** (ADR-0397, amended 2026-12-27): the wait
+/// for the session's lock runs out after five seconds, the press is run
+/// again, and the other's commit is found.
+#[test]
+fn a_press_that_outwaited_its_sessions_lock_finds_the_other_hosts_commit() {
+    let Some(url) = database() else { return };
+    let (schema, here, there, took) = pressed_on_both(&url, "outwaited", Duration::from_secs(6));
+    assert!(there.committed, "{there:?}");
+    assert!(here.committed && here.result == there.result, "{here:?}");
+    assert!(took > Duration::from_secs(5), "a wait ran out: {took:?}");
+    assert_eq!(schema.count(ENTRIES), "1");
+}
+
+/// **And is refused within its page's deadline** where the lock is not given
+/// up in time: all its waits together end nine seconds after the first began.
+#[test]
+fn a_press_waits_for_its_sessions_lock_no_longer_than_its_page_waits() {
+    let Some(url) = database() else { return };
+    let (schema, here, there, took) = pressed_on_both(&url, "bounded", Duration::from_secs(12));
+    assert!(there.committed, "{there:?}");
+    assert!(!here.committed, "{here:?}");
+    assert!(
+        took > Duration::from_secs(8) && took < Duration::from_secs(10),
+        "{took:?}"
+    );
+    assert_eq!(schema.count(ENTRIES), "1");
+}
+
+/// **A press whose session met another's write is run again** (the review of
+/// 2026-12-27): the session's row, which its command locks first, is written
+/// by another transaction while the command waits for it, and the database
+/// answers 40001 before anything of the command has run.
+#[test]
+fn a_press_whose_session_met_a_write_is_run_again() {
+    let Some(url) = database() else { return };
+    let (_dir, s, schema) = refusing_commits(&url, "session", "false", "40001");
+    let mut writer = schema.client().asserted("another writer");
+    writer
+        .batch_execute("BEGIN; UPDATE pw_sessions SET seen = seen")
+        .asserted("the session's row written");
+    let (waited, landed) = std::thread::scope(|scope| {
+        let pressed = scope.spawn(|| sign(&s, "a", "Once", "i-1"));
+        while !pressed.is_finished() && !schema.waits_for_a_row() {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let waited = !pressed.is_finished();
+        let committed = writer.batch_execute("COMMIT");
+        let landed = pressed
+            .join()
+            .unwrap_or_else(|failed| std::panic::resume_unwind(failed));
+        committed.asserted("the write committed");
+        (waited, landed)
+    });
+    assert!(waited, "the press waited for its session's row");
+    assert!(landed.committed, "{landed:?}");
+    assert_eq!(commits(&schema), ["1"], "the first run reached no commit");
+    assert_eq!(schema.count(ENTRIES), "1");
+}
+
 /// **The sessions past their lifetimes and the sign-ins past theirs are
 /// swept by the host** (the review of 3ccd083a, finding 4), not only where
 /// the same cookie comes back: the scheduler's passes sweep them, a minute

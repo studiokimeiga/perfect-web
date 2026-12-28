@@ -20,6 +20,7 @@ members = [
     "runtime/pw-table-memory",
     "runtime/pw-table-postgres",
     "runtime/pw-tasks",
+    "runtime/pw-test",
     "runtime/pw-time",
     "spikes/compiler-diagnostic",
     "spikes/kiokun/server",
@@ -94,6 +95,12 @@ tempfile = "3.27.0"
 # `build_transaction().isolation_level(..).start()`, `Transaction::commit`)
 # checked against docs.rs for 0.19.14 and the crate's source.
 postgres = "=0.19.14"
+# What `postgres` runs on, both in its graph already, so nothing downloaded:
+# asked directly for the one read that must end by a deadline whole, its
+# connection's handshake included, which the synchronous client cannot bound
+# (ADR-0397, amended 2026-12-27; `hosts.rs`, `Tail::heard_now`).
+tokio-postgres = "=0.7.18"
+tokio = { version = "=1.53.2", default-features = false, features = ["rt", "time"] }
 # The identity track's development provider (track `identity`, ADR-0258):
 # argon2 0.6.0 (RustCrypto, 2026-08-27), the newest on crates.io and not
 # yanked, MIT OR Apache-2.0, rust-version 1.85; checked 2026-10-07, and its
