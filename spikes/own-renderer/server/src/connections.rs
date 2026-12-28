@@ -7,8 +7,8 @@
 //!   answered 503 by the thread that accepts, which starts none for it
 //!   ([`turn_away`]);
 //! - subscriptions take three quarters of them at most ([`Connections::hold`]),
-//!   and those kept for a next request an eighth ([`Connections::may_keep`]),
-//!   so that readers who only have a page open never keep another's press out;
+//!   those kept for a next request an eighth ([`Connections::may_keep`]), and
+//!   commands an eighth (`order::Order::under_way`, ADR-0460), so that readers who only have a page open never keep another's press out;
 //! - told to stop, a host takes no more, lets go of those that wait for
 //!   something, and finishes those that are being answered
 //!   ([`Connections::stop`], [`Connections::closed_within`]).

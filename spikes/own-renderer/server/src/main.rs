@@ -4940,11 +4940,11 @@ impl Server {
     /// runs. The outer error is a malformed request (the arguments); the inner
     /// one is a command that ran and did not commit.
     ///
-    /// An idempotent command (its contract's `idempotent_by`, ADR-0121) runs
-    /// at most once per `interaction`: a retried request gets the first
-    /// request's outcome, and nothing runs again. Without an interaction it is
-    /// refused before anything runs, and so is an interaction sent again with
-    /// other arguments.
+    /// A command runs at most once per `interaction` (ADR-0121, ADR-0460): a
+    /// retried request gets the first request's outcome, and nothing runs again.
+    /// An interaction sent again with other arguments is refused before anything
+    /// runs, and so is an idempotent command (its contract's `idempotent_by`)
+    /// without one. Any other runs each time it comes without one.
     #[cfg(test)]
     fn command_json(
         &self,
@@ -5110,15 +5110,22 @@ impl Server {
             }
             Ok::<_, String>(answered)
         };
-        let Some(key_type) = &export.idempotent_by else {
-            return answered(self.command_recorded_for(
-                component_id,
-                session,
-                &args,
-                interaction,
-                None,
-                None,
-            ));
+        // **A press is run once, whatever its command declares** (ADR-0460): its
+        // page sends it again where no answer came, and cannot tell whether it
+        // ran. What no page sent, it names no interaction, and runs as written.
+        let key_type = match (&export.idempotent_by, interaction) {
+            (Some(key_type), _) => key_type.as_str(),
+            (None, Some(_)) => "its press",
+            (None, None) => {
+                return answered(self.command_recorded_for(
+                    component_id,
+                    session,
+                    &args,
+                    interaction,
+                    None,
+                    None,
+                ));
+            }
         };
         let id = Self::command_interaction(component_id, key_type, interaction)?;
         let (key, cache_key, sent) = self.receipt_keys(session, component_id, id, json);
@@ -12674,6 +12681,12 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
             return;
         }
     };
+    // **No GET has a body here, nor a HEAD** (ADR-0460): one that says so is not
+    // waited for, and its connection is closed.
+    if method == "GET" && length > 0 {
+        respond_no_one(&mut stream, 400, b"a GET has no body here");
+        return;
+    }
     // What a production deployment does not serve it answers for no session
     // (ADR-0396), and says that it serves to whoever watches it.
     if server.production && !production::serves(server, method, route) {
@@ -12886,6 +12899,16 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
             }) =>
         {
             let id = &route["/command/".len()..];
+            // **As many commands are under way as may be** (ADR-0460), of its
+            // session and of all: from here on this one may wait, for its
+            // session's row, the one before it, its session's turn or the
+            // tables', and it is run though its client hangs up. One past them
+            // surely did not run, and its page sends it again after a pause.
+            let Some(_under_way) = server.order.under_way(&session) else {
+                let busy = serde_json::json!({ "committed": false, "early": true, "busy": true });
+                respond_json(&mut stream, 409, &session, fresh, &busy.to_string());
+                return;
+            };
             let principals = server.identity.principals();
             let reader_identity = match principals.admit(&session) {
                 Ok(reader) => reader,
@@ -13006,7 +13029,7 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
                     }
                     // Past as many as may wait it is answered so too (ADR-0460),
                     // which loses nothing: its page sends it again, once those
-                    // before it are answered.
+                    // before it are answered and after a pause.
                     let mut early =
                         serde_json::json!({ "committed": false, "early": true, "after": after });
                     if turn == order::Turn::Busy {
@@ -21150,6 +21173,10 @@ public query Store(",
     mod keep_alive;
     // ADR-0460: what it keeps for its readers has an end.
     mod kept_bounded;
+    // A press sent again is run once (ADR-0460).
+    mod sent_again;
+    // As many commands under way as may be (ADR-0460).
+    mod under_way;
     // ADR-0409: a page no reader decides is one document.
     mod prerender;
     // ADR-0396: what a production deployment refuses, and what it serves.

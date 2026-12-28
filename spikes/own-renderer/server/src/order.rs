@@ -17,9 +17,14 @@
 //!
 //! **Every wait ends** (ADR-0460). One whose names lead back to it would wait
 //! for itself, and is answered early at once; one that waits for a command
-//! that runs is answered early after [`RUNS`]; and past so many that wait, of
-//! one session ([`SESSION_WAITS`]) and of the host ([`Order::among`]), the next
-//! is answered [`Turn::Busy`] rather than hold its connection.
+//! that runs is answered early after [`RUNS`]; and past so many of the host's
+//! that wait ([`Order::among`]), the next is answered [`Turn::Busy`] rather than
+//! hold its connection.
+//!
+//! **And so many are under way at a time** ([`Order::under_way`]), of one session
+//! and of the host, whatever they wait for: the one before them, their
+//! session's turn, or the tables'. A command is run though its page has gone, so
+//! one whose client hung up holds its connection until its turn has come.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Condvar, Mutex};
@@ -43,9 +48,9 @@ const KEPT: usize = 64;
 /// nobody is left to hear what a longer wait would end in.
 pub const RUNS: Duration = Duration::from_secs(10);
 
-/// **How many commands of one session wait at a time** (ADR-0460): as many as
-/// it keeps the fates of.
-const SESSION_WAITS: usize = KEPT;
+/// **How many commands of one session are under way at a time** (ADR-0460):
+/// more than a page has unanswered, and a sixteenth of all.
+const OF_A_SESSION: usize = 16;
 
 /// What became of a command the server was sent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,6 +90,9 @@ struct Commands {
     waiting: BTreeMap<String, Vec<Waits>>,
     waiting_in_all: usize,
     next: u64,
+    /// How many of each session's are under way, and of all sessions'.
+    under_way: BTreeMap<String, usize>,
+    under_way_in_all: usize,
 }
 
 impl Commands {
@@ -145,7 +153,8 @@ pub struct Order {
     /// How long one waits for a command that is not here, and in all.
     wait: Duration,
     runs: Duration,
-    /// How many wait at a time, of all sessions.
+    /// How many are under way at a time, and how many wait, of all sessions.
+    host_commands: usize,
     host_waits: usize,
     /// How many times a command has begun to wait for the one it names: a
     /// test hears that one waits (and that another does not) from this, where
@@ -172,7 +181,8 @@ impl Order {
             changed: Condvar::new(),
             wait,
             runs: wait.max(RUNS),
-            host_waits: crate::connections::AT_MOST / 4,
+            host_commands: commands_among(crate::connections::AT_MOST),
+            host_waits: commands_among(crate::connections::AT_MOST) / 2,
             #[cfg(test)]
             waits: std::sync::atomic::AtomicUsize::new(0),
             #[cfg(test)]
@@ -180,13 +190,40 @@ impl Order {
         }
     }
 
-    /// **In a host that holds `connections`** (ADR-0460), a quarter of them may
-    /// wait here: the commands they wait for need connections of their own.
+    /// **In a host that holds `connections`** (ADR-0460), an eighth of them may
+    /// hold commands, and half of those wait here: the ones they wait for need
+    /// the other half.
     pub fn among(self, connections: usize) -> Order {
         Order {
-            host_waits: connections / 4,
+            host_commands: commands_among(connections),
+            host_waits: commands_among(connections) / 2,
             ..self
         }
+    }
+
+    /// **One more of `session`'s commands under way, until what is answered here
+    /// is dropped** (ADR-0460); none where as many are as may be, of its session
+    /// or of the host. Asked before the command waits for anything.
+    pub fn under_way(&self, session: &str) -> Option<UnderWay<'_>> {
+        let mut commands = self.commands.lock().expect("order");
+        let of_session = commands.under_way.get(session).map_or(0, |n| *n);
+        if of_session >= OF_A_SESSION || commands.under_way_in_all >= self.host_commands {
+            return None;
+        }
+        commands
+            .under_way
+            .insert(session.to_string(), of_session + 1);
+        commands.under_way_in_all += 1;
+        Some(UnderWay {
+            order: self,
+            session: session.to_string(),
+        })
+    }
+
+    /// **A test's: how many commands are under way.**
+    #[cfg(test)]
+    pub fn under_way_in_all(&self) -> usize {
+        self.commands.lock().expect("order").under_way_in_all
     }
 
     /// **A test's: how many times a command has begun to wait** for the one
@@ -232,8 +269,7 @@ impl Order {
         if interaction.is_some_and(|own| commands.leads_back(session, own, after)) {
             return Turn::Early;
         }
-        let of_session = commands.waiting.get(session).map_or(0, Vec::len);
-        if of_session >= SESSION_WAITS || commands.waiting_in_all >= self.host_waits {
+        if commands.waiting_in_all >= self.host_waits {
             return Turn::Busy;
         }
         let number = commands.begins_to_wait(session, interaction, after);
@@ -309,6 +345,31 @@ impl Order {
             }
         }
         self.changed.notify_all();
+    }
+}
+
+/// How many commands may be under way in a host that holds `connections`: an
+/// eighth of them, and one at least, or none could ever run.
+fn commands_among(connections: usize) -> usize {
+    (connections / 8).max(1)
+}
+
+/// A command under way, while this lives.
+pub struct UnderWay<'a> {
+    order: &'a Order,
+    session: String,
+}
+
+impl Drop for UnderWay<'_> {
+    fn drop(&mut self) {
+        let mut commands = self.order.commands.lock().expect("order");
+        commands.under_way_in_all -= 1;
+        if let Some(left) = commands.under_way.get_mut(&self.session) {
+            *left -= 1;
+            if *left == 0 {
+                commands.under_way.remove(&self.session);
+            }
+        }
     }
 }
 
@@ -596,38 +657,46 @@ mod tests {
         assert!(waited >= SHORT * 2, "answered early after {waited:?}");
     }
 
-    /// **As many of a session wait as may**, and the next is told so at once;
-    /// another session's waits meanwhile, and a place is free again once its
-    /// command's wait has ended.
+    /// **As many of a session are under way as may be**, and the next is told so
+    /// at once; another session's are meanwhile, and a place is free again once
+    /// its command is answered.
     #[test]
-    fn as_many_commands_of_a_session_wait_as_may() {
-        let order = patient();
-        let first = order.arrive("s", "first");
-        let waiting: Vec<Told> = (0..SESSION_WAITS)
-            .map(|i| sent(&order, &format!("w{i}"), "first"))
+    fn as_many_commands_of_a_session_are_under_way_as_may_be() {
+        let order = Order::default();
+        let mut here: Vec<_> = (0..OF_A_SESSION)
+            .map(|_| order.under_way("s").expect("a place"))
             .collect();
-        until_waits(&order, SESSION_WAITS);
-        assert_eq!(sent(&order, "over", "first").turn(), Turn::Busy);
-        let another = order.arrive("other", "first");
-        let others = told(&order, |order| order.follow("other", None, "first"));
-        until_waits(&order, SESSION_WAITS + 1);
-        drop(another);
-        assert_eq!(others.turn(), Turn::Run);
-        drop(first);
-        for one in &waiting {
-            assert_eq!(one.turn(), Turn::Run);
-        }
-        let _second = order.arrive("s", "second");
-        let _waits = sent(&order, "again", "second");
-        until_waits(&order, SESSION_WAITS + 2);
+        assert!(order.under_way("s").is_none());
+        assert!(order.under_way("other").is_some());
+        here.pop();
+        here.push(order.under_way("s").expect("its place, free again"));
+        assert!(order.under_way("s").is_none());
+        drop(here);
+        let commands = order.commands.lock().unwrap();
+        assert!(commands.under_way.is_empty() && commands.under_way_in_all == 0);
     }
 
-    /// **As many of the host's wait as may**, a quarter of its connections; one
-    /// that need not wait runs meanwhile.
+    /// **As many of the host's are as may be**: an eighth of its connections,
+    /// and one at least.
+    #[test]
+    fn as_many_commands_of_all_are_under_way_as_may_be() {
+        assert_eq!(Order::default().host_commands, 256);
+        assert!(Order::default().among(4).under_way("s").is_some());
+        let order = Order::default().among(24);
+        let mut here: Vec<_> = (0..3)
+            .map(|i| order.under_way(&format!("s{i}")).expect("a place"))
+            .collect();
+        assert!(order.under_way("over").is_none());
+        here.pop();
+        assert!(order.under_way("over").is_some());
+    }
+
+    /// **As many of the host's wait as may**, half of those under way; one that
+    /// need not wait runs meanwhile.
     #[test]
     fn as_many_commands_of_all_wait_as_may() {
-        assert_eq!(Order::default().host_waits, 512);
-        let order = Arc::new(Order::waiting(Duration::from_secs(60)).among(12));
+        assert_eq!(Order::default().host_waits, 128);
+        let order = Arc::new(Order::waiting(Duration::from_secs(60)).among(48));
         let waiting: Vec<Told> = (0..3)
             .map(|i| {
                 told(&order, move |order| {

@@ -822,7 +822,9 @@ const unlessLate = (signal, answer) =>
  * **Answered early** (ADR-0305): the one before it, `after`, had not reached
  * the server in time, and this one ran nothing. That is no outcome: it is sent
  * again once each command sent `before` it is answered, naming none, and it
- * is no resend of the `retry` clause's.
+ * is no resend of the `retry` clause's. Where the host has as many commands
+ * under way as it takes (`busy`, ADR-0460), it is sent again after a pause too,
+ * three times, and is then told as one that could not be sent.
  *
  * **Answered within its deadline, or not at all** (ADR-0381): each send has
  * `sendDeadline` for its whole answer, its body's last byte included. Past
@@ -834,6 +836,7 @@ async function send(component, args, interaction, retry, after, before) {
   commandsSent += 1;
   const sent = JSON.stringify(args);
   const bytes = new Blob([sent]).size;
+  let busy = 0;
   for (let attempt = 0; ; attempt += 1) {
     let response;
     let body;
@@ -898,6 +901,10 @@ async function send(component, args, interaction, retry, after, before) {
         REPORT: log.push(`${component} sent again: the one before it had not arrived`);
         await Promise.all(before);
         after = undefined;
+        if (early.busy) {
+          if (busy > 2) throw new Unreachable(component, "busy");
+          await new Promise((resolve) => setTimeout(resolve, resendDelay({ jitter: true }, busy++)));
+        }
         attempt -= 1;
         continue;
       }

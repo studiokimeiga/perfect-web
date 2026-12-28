@@ -10,11 +10,13 @@ Each mutant undoes one piece:
   one named; one in flight let go past the bound; a session forgotten that
   keeps its commands' order; an early answer that is no refusal; and the end
   of every wait (ADR-0460): commands that wait for themselves, one that runs
-  waited for with no end, any number that wait, a place not given back;
+  waited for with no end, any number that wait or are under way, a place not
+  given back; a press run each time it is sent; a GET's body waited for;
 - the runtime's: a command that names none before it, or the first and not
   the latest; an early answer taken for a failure; one sent again at once,
   or naming the one before it again; a command kept unanswered after its
-  answer; one whose answer never settles what waits for it.
+  answer; one whose answer never settles what waits for it; and one the host is
+  too busy for sent again at once, or without end.
 
 The server's must fail its tests (`order::`, and the command route's over
 HTTP), or the deployed host's (`tests/production.rs`); the runtime's, `e2e/command-order.spec.mjs` in Chromium. Run from the
@@ -167,18 +169,18 @@ MUTANTS = [
         "                Some(Fate::Here) => deadline,\n",
     ),
     (
-        "any number of a session's commands wait",
+        "any number of a session's commands are under way",
         "server",
         ORDER,
-        "of_session >= SESSION_WAITS || commands",
+        "of_session >= OF_A_SESSION || commands",
         "commands",
     ),
     (
         "any number of the host's commands wait",
         "server",
         ORDER,
-        " || commands.waiting_in_all >= self.host_waits {",
-        " {",
+        "        if commands.waiting_in_all >= self.host_waits {\n",
+        "        if false {\n",
     ),
     (
         "a place is not given back in its session",
@@ -193,6 +195,71 @@ MUTANTS = [
         ORDER,
         "        self.waiting_in_all -= 1;\n",
         "",
+    ),
+    (
+        "any number of the host's commands are under way",
+        "server",
+        ORDER,
+        " || commands.under_way_in_all >= self.host_commands {",
+        " {",
+    ),
+    (
+        "a command answered is still under way in its session",
+        "server",
+        ORDER,
+        "            *left -= 1;\n",
+        "",
+    ),
+    (
+        "a command answered is still under way in the host",
+        "server",
+        ORDER,
+        "        commands.under_way_in_all -= 1;\n",
+        "",
+    ),
+    (
+        "a small host runs no command",
+        "server",
+        ORDER,
+        "    (connections / 8).max(1)\n",
+        "    connections / 8\n",
+    ),
+    (
+        "every command under way may wait",
+        "server",
+        ORDER,
+        "            host_waits: commands_among(connections) / 2,\n",
+        "            host_waits: commands_among(connections),\n",
+    ),
+    (
+        "a command under way is not counted",
+        "server",
+        SERVER,
+        "            let Some(_under_way) = server.order.under_way(&session) else {\n",
+        "            let Some(_) = server.order.under_way(&session) else {\n",
+    ),
+    (
+        "one past those under way is not told that it ran nothing",
+        "server",
+        SERVER,
+        '                let busy = serde_json::json!({ "committed": false, "early": true, "busy": true });\n',
+        '                let busy = serde_json::json!({ "committed": false });\n',
+    ),
+    # --- a press is run once, whatever its command declares (ADR-0460) -------
+    (
+        "a press of a command that declares nothing runs each time it is sent",
+        "server",
+        SERVER,
+        "            (None, Some(_)) => \"its press\",\n            (None, None) => {\n",
+        "            (None, _) => {\n",
+    ),
+    # --- a request that says it has a body (ADR-0460) ------------------------
+    (
+        "a GET's body is waited for",
+        "process",
+        SERVER,
+        '    if method == "GET" && length > 0 {\n',
+        '    if method == "GET" && length > 1 << 20 {\n',
     ),
     (
         "a deployment's order does not know its connections",
@@ -280,6 +347,27 @@ MUTANTS = [
         "        await Promise.all(before);\n",
     ),
     (
+        "one the host is too busy for is sent again without end",
+        "browser",
+        RUNTIME,
+        '          if (busy > 2) throw new Unreachable(component, "busy");\n',
+        "",
+    ),
+    (
+        "one the host is too busy for is told as failed at once",
+        "browser",
+        RUNTIME,
+        '          if (busy > 2) throw new Unreachable(component, "busy");\n',
+        '          throw new Unreachable(component, "busy");\n',
+    ),
+    (
+        "one the host is too busy for is sent again without a pause",
+        "browser",
+        RUNTIME,
+        "setTimeout(resolve, resendDelay({ jitter: true }, busy++))",
+        "setTimeout(resolve, 0 * busy++)",
+    ),
+    (
         "a command is kept unanswered after its answer",
         "browser",
         RUNTIME,
@@ -299,12 +387,14 @@ CARGO = {
     "server": [
         "cargo", "test", "--quiet", "--locked", "-p", "pw-dev-server", "--",
         "order::", "a_pages_command", "a_session_forgotten_takes_its_commands_order",
+        "tests::under_way::", "tests::sent_again::",
     ],
     # The host as it is deployed, over HTTP.
     "process": [
         "cargo", "test", "--quiet", "--locked", "-p", "pw-dev-server", "--test",
         "production", "--", "commands_that_name_each_other_are_answered",
         "a_deployment_keeps_connections_for_the_commands_that_run",
+        "a_get_with_a_body_is_not_waited_for",
     ],
 }
 BROWSER = ["e2e/command-order.spec.mjs", "--project=chromium"]

@@ -5520,7 +5520,7 @@ e14-command-order:
        echo "rust: $(rustc --version)"; echo "node: $(node --version)"; \
        echo "playwright: $(cd spikes/own-renderer && pnpm exec playwright --version)"; echo; \
        echo "== a command runs once the one its page sent before it has (server/src/order.rs, the command route)"; echo; \
-       cargo test --locked -p pw-dev-server -- order:: a_pages_command a_session_forgotten_takes_its_commands_order 2>&1 \
+       cargo test --locked -p pw-dev-server -- order:: a_pages_command a_session_forgotten_takes_its_commands_order tests::under_way:: tests::sent_again:: 2>&1 \
          | grep -E '^(test |test result)|panicked at'; \
        echo; echo "== in three engines (e2e/command-order.spec.mjs; optimistic.spec, navigate.spec)"; echo; \
        bash scripts/run_suite.sh -- pnpm exec playwright test e2e/command-order.spec.mjs --reporter=line; \

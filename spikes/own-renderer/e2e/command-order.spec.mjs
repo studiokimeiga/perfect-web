@@ -155,3 +155,57 @@ test("three presses, each later one on a quicker way, run in the order pressed",
   await expect(page.locator("#cart-lines")).toContainText("Cold Brew");
   await expect(page.locator("#cart-lines")).not.toContainText("Espresso");
 });
+
+/** What the host answers a command past those it takes at once (ADR-0460):
+ * nothing ran. */
+const busy = {
+  status: 409,
+  contentType: "application/json",
+  body: JSON.stringify({ committed: false, early: true, busy: true, after: null }),
+};
+
+test("a command the host is too busy for is sent again after a pause, and runs once", async ({
+  page,
+}) => {
+  await ready(page, "/stores/47");
+  const added = sent(page, "add_to_cart");
+  const at = [];
+  await page.route("**/command/store.page.add_to_cart", (route) => {
+    at.push(Date.now());
+    return at.length <= 2 ? route.fulfill(busy) : route.continue();
+  });
+  await page.getByRole("button", { name: "Add Espresso" }).click();
+  // Shown while it is sent again, and kept once it is answered.
+  await expect(page.locator("#cart-lines li")).toHaveCount(1);
+  await expect.poll(() => page.evaluate(() => window.__pw.pressing()), { timeout: 10_000 }).toBe(0);
+  expect(added).toHaveLength(3);
+  expect(new Set(added.map((a) => a.interaction)).size).toBe(1);
+  await expect(page.locator("[data-pw-handler-error]")).toHaveCount(0);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await ready(page, "/stores/47");
+  await expect(page.locator("#cart-count")).toHaveText("1");
+});
+
+test("a command the host stays too busy for is sent four times, and its reader is told", async ({
+  page,
+}) => {
+  await ready(page, "/stores/47");
+  const added = sent(page, "add_to_cart");
+  const at = [];
+  await page.route("**/command/store.page.add_to_cart", (route) => {
+    at.push(Date.now());
+    return route.fulfill(busy);
+  });
+  await page.getByRole("button", { name: "Add Espresso" }).click();
+  await expect(page.locator("[data-pw-handler-error]")).toHaveCount(1, { timeout: 15_000 });
+  await expect(page.getByText("This could not be sent.")).toBeVisible();
+  expect(added).toHaveLength(4);
+  // The three pauses are drawn below one, two and four seconds: together they
+  // are this short once in ten thousand runs.
+  expect(at[3] - at[0]).toBeGreaterThan(150);
+  await expect(page.locator("#cart-count")).toHaveText("0");
+  // The next press is as any other.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await page.getByRole("button", { name: "Add Espresso" }).click();
+  await expect(page.locator("#cart-count")).toHaveText("1");
+});

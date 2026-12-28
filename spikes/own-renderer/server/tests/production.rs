@@ -910,13 +910,13 @@ fn commands_that_name_each_other_are_answered() {
     assert!(said.starts_with("HTTP/1.1 202"), "{said}");
 }
 
-/// **A quarter of a deployment's connections may wait for a command that has
+/// **A sixteenth of a deployment's connections may wait for a command that has
 /// not come** (ADR-0460); the next is told so, and a press that waits for none
 /// runs meanwhile.
 #[test]
 fn a_deployment_keeps_connections_for_the_commands_that_run() {
     let (_built, build) = built_of(&NOTES, Vec::new(), false);
-    let serves = Deployed::start(&build, &[("PW_CONNECTIONS", "8")]);
+    let serves = Deployed::start(&build, &[("PW_CONNECTIONS", "32")]);
     // Each of a session of its own, as none says one.
     let waits: Vec<TcpStream> = (0..3)
         .map(|i| pressed(&serves, "", &format!("waits-{i}"), Some("lost")))
@@ -930,6 +930,45 @@ fn a_deployment_keeps_connections_for_the_commands_that_run() {
     );
     let busy = said.iter().filter(|one| one.contains("\"busy\":true"));
     assert_eq!(busy.count(), 1, "{said:?}");
+}
+
+/// **A GET that says it has a body, and sends none, is answered at once**
+/// (ADR-0460), and so is a HEAD: the client here waits eight seconds, and the
+/// host reads a body for ten. One that says it has none is served, and a press
+/// is read whole though it comes in parts.
+#[test]
+fn a_get_with_a_body_is_not_waited_for() {
+    let (_built, build) = built_of(&NOTES, Vec::new(), false);
+    let serves = Deployed::start(&build, &[]);
+    let of = |method: &str, path: &str, length: usize| {
+        let mut one = serves.asked(&format!(
+            "{method} {path} HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\
+             Content-Length: {length}\r\n\r\n"
+        ));
+        let _ = one.set_read_timeout(Some(Duration::from_secs(8)));
+        rest(&mut one)
+    };
+    for path in ["/", "/pw-runtime.mjs", "/stream?doc=1&since=0", "/health"] {
+        for method in ["GET", "HEAD"] {
+            let said = of(method, path, 5);
+            assert!(
+                said.starts_with("HTTP/1.1 400"),
+                "{method} {path}: `{said}`"
+            );
+        }
+    }
+    assert!(of("GET", "/", 0).starts_with("HTTP/1.1 200"));
+    let note = "[{\"id\":\"slow\",\"text\":\"slow\"}]";
+    let mut press = serves.asked(&format!(
+        "POST /command/notes.app.leave HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\
+         Sec-Fetch-Site: same-origin\r\nContent-Type: application/json\r\n\
+         Content-Length: {}\r\n\r\n",
+        note.len()
+    ));
+    std::thread::sleep(Duration::from_millis(200));
+    let _ = press.write_all(note.as_bytes());
+    let said = rest(&mut press);
+    assert!(said.starts_with("HTTP/1.1 202"), "{said}");
 }
 
 /// A deployment takes none where it names no socket, and does not start where
