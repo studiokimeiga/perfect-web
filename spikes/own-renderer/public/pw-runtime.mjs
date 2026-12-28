@@ -4238,8 +4238,8 @@ function computedValues() {
   if (computedModule) return computedModule;
   // Not kept failed (ADR-0382): the next change asks again, under another
   // specifier, as a speculation's load does. No deadline: a press does not
-  // wait for it, and a page's boot does, where a value the device keeps is
-  // migrated by it; a slow load there is better waited for than failed.
+  // wait for it, and a page's boot, which does where a value the device keeps
+  // needs it, waits within its own (`readKept`, `readDevice`).
   const url = attempted(parts.computed, computedAttempts);
   computedModule = pageCode("computed", url, computedAttempts).then(
     (module) => {
@@ -4602,7 +4602,8 @@ async function readKept(store, values) {
   const read = (page) => values.map((held) => [held, keptNow(store, held, page)]);
   const first = read();
   if (!first.some(([, got]) => got.state === "older")) return first;
-  return read(await computedValues().catch(() => null));
+  // Never answered, it is as one that failed: the page starts without it.
+  return read(await within(computedValues(), "the migrations").catch(() => null));
 }
 
 /** **One value, as the device holds it now**, waiting for nothing: at this
@@ -4665,17 +4666,23 @@ function migrated(held, v, value, page) {
 
 /** **A change kept**: the whole value, under its version's key. Not where a
  * newer version holds the value, nor where an older one does that this page
- * could not take on: a write would leave that one where no page reads it. */
+ * has not taken on: a write would leave that one where no page reads it.
+ * The store is asked, not only what was heard: another tab's write is heard
+ * late, and by a page brought back not at all (ADR-0366). */
 function keep(held, value, source) {
-  const standing = deviceState[held.signal];
+  const store = deviceStore();
+  if (!store) return;
+  let standing = deviceState[held.signal];
+  if (standing === "default" && keptNow(store, held).state === "older") standing = "unmigrated";
+  if (newerKept(store, held)) standing = "stale";
+  deviceState[held.signal] = standing;
   if (standing === "stale" || standing === "unmigrated") {
     if (source?.el) tell(source.el, DEVICE_SAYS[standing], `device-${standing}`);
     else say(DEVICE_SAYS[standing]);
     REPORT: log.push(`device: ${held.name} not kept: it is ${standing}`);
+    REPORT: window.__pw.device = { state: { ...deviceState }, writes: deviceWrites };
     return;
   }
-  const store = deviceStore();
-  if (!store) return;
   const key = deviceKey(held, held.version);
   try {
     // An unreadable value is kept aside before the first write replaces it.
@@ -4704,11 +4711,12 @@ function heardValue(held, text) {
 }
 
 /** Whether `key`'s change has `held` read again whole: a `clear()`, whose
- * event has no key, or a change of the earlier version this page could not
- * take on, which may be gone. */
+ * event has no key, or a change of an earlier version, where this page holds
+ * nothing (an earlier build's tab saved it) or could not take it on (it may
+ * be gone). */
 function readWhole(held, key) {
   const earlier = () => Array.from({ length: held.version - 1 }, (_, i) => deviceKey(held, i + 1));
-  return key === null || (deviceState[held.signal] === "unmigrated" && earlier().includes(key));
+  return key === null || (["default", "unmigrated"].includes(deviceState[held.signal]) && earlier().includes(key));
 }
 
 /** **Another tab's write**: shown here, written nowhere. */
@@ -4760,7 +4768,8 @@ async function readDevice() {
     // write falls between what was read and what is heard.
     addEventListener("storage", heardLater, { signal: life.signal });
     if (PW_FRAGMENT && parts.fragment) followFragment(parts.fragment);
-    if (flushing) await flushing;
+    // Within the deadline too: what it computes may never come.
+    if (flushing) await within(flushing, "the computed values").catch(() => {});
   } finally {
     document.documentElement.dataset.pwDevice = "read";
     REPORT: window.__pw.device = { state: { ...deviceState }, writes: deviceWrites };
