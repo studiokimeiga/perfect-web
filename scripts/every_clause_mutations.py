@@ -62,7 +62,7 @@ MUTANTS = [
         "a function's lines are clauses",
         GRAMMAR,
         "        self.block_expr_with(Clauses::Nowhere);\n",
-        "        self.block_expr_with(Clauses::AnyLine { flags: false });\n",
+        "        self.block_expr_with(Clauses::AnyLine { flags: false, labels: false });\n",
     ),
     (
         "a handler policy's clauses are names",
@@ -586,6 +586,12 @@ MUTANTS = [
         '                read = self.errors.len() >= errors;\n                continue;\n',
     ),
     # --- a clause written another way is read as the one it means (the third review)
+    (
+        "a painter with no braces has no body",
+        LOWER,
+        "                if is_code {\n",
+        "                if false && is_code {\n",
+    ),
     (
         '`route"/x"` is a clause whose word is all of it',
         LOWER,

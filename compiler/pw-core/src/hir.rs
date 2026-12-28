@@ -494,6 +494,13 @@ pub enum ExecutionContext {
 }
 
 impl ExecutionContext {
+    /// Is it a block of the declaration's own work, `draw(ctx) { .. }`? The others are
+    /// a clause's terms.
+    pub fn is_the_declarations_own(self) -> bool {
+        use ExecutionContext as X;
+        matches!(self, X::Draw | X::Acquire | X::Release)
+    }
+
     /// The world this context runs in, where it has one.
     pub fn placement(self) -> Option<&'static str> {
         match self {

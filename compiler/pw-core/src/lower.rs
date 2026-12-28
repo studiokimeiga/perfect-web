@@ -569,10 +569,23 @@ impl Lowerer<'_> {
                 Vec::new(),
             ),
         };
-        // An interface's clause terms, in an arena of their own (ADR-0240).
-        let terms = match body {
-            Some(_) => None,
-            None => self.interface_terms(id, &mut policies, node),
+        // An interface's clause terms, in an arena of their own (ADR-0240). One whose
+        // clause is a block of code, `draw(ctx) { .. }` with no braces around it, is
+        // implemented by that block, so what it is in is its body (ADR-0473).
+        let (body, terms) = match body {
+            Some(_) => (body, None),
+            None => {
+                let terms = self.interface_terms(id, &mut policies, node);
+                let is_code = policies
+                    .iter()
+                    .flat_map(|p| &p.roots)
+                    .any(|r| r.context.is_the_declarations_own());
+                if is_code {
+                    (terms, None)
+                } else {
+                    (None, terms)
+                }
+            }
         };
         // Internal invariant, not a claim about the program: `id` was
         // returned by `alloc` four lines up and arenas do not shrink. No `.pw`

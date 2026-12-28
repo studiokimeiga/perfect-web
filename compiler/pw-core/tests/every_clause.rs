@@ -1440,6 +1440,35 @@ fn a_statements_own_block_tells_a_clause_written_another_way() {
     assert!(!codes(animated).contains(&"PW0335".to_string()));
 }
 
+/// **Code in a clause is read with no braces around the clauses**, as it is with them: the
+/// block is what implements the declaration.
+#[test]
+fn a_block_with_no_braces_around_it_is_read_as_code() {
+    let codes_of = |head: &str, block: &str| {
+        let types = "type T =\n    | A\n    | B\n";
+        let bare = format!("module t\n\n{types}\n{head}\n    {block}\n");
+        let braced = format!("module t\n\n{types}\n{head} {{\n    {block}\n}}\n");
+        assert_eq!(codes(&bare), codes(&braced), "{bare}");
+        codes(&bare)
+    };
+    for (head, word) in [
+        ("paint P(x: T)", "draw(ctx)"),
+        ("resource R(x: T) -> Int", "release(h)"),
+    ] {
+        for (code, told) in [
+            ("match x { A => 1 }", "PW0305"),
+            ("let z = 1; z = 2", "PW0611"),
+            ("nowhere(2)", "PW0021"),
+        ] {
+            assert_eq!(
+                codes_of(head, &format!("{word} {{ {code} }}")),
+                [told],
+                "{head}"
+            );
+        }
+    }
+}
+
 /// **A page is served where its miswritten `route` says**, to what is told of links, and
 /// a list goes on over lines as one that is written right does.
 #[test]
