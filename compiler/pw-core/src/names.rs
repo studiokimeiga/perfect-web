@@ -766,8 +766,24 @@ impl Walk<'_> {
     /// **The clauses of a statement's own block that are written another way**
     /// (ADR-0473): `subtree independent { intrinsic_height: 24.px }`, read by nothing.
     fn clauses_of_a_block(&mut self, stmts: &[ExprId]) {
+        let mut of_a_right_one = None;
         for i in 0..stmts.len() {
             let next = stmts.get(i + 1).copied();
+            // The value of one that is right, `private` of `cache private`, is no clause.
+            let goes_on = |at| {
+                let ends = self.separators(stmts[i - 1], stmts[i]);
+                self.same_line(at, stmts[i]) && !ends.contains(&pw_syntax::Kind::Semi)
+            };
+            if of_a_right_one.is_some_and(goes_on) {
+                continue;
+            }
+            of_a_right_one = match self.body.expr(stmts[i]) {
+                Expr::Name(head) if self.is_clause(head, stmts[i], next, false) => Some(stmts[i]),
+                _ => None,
+            };
+            if of_a_right_one.is_some() {
+                continue;
+            }
             // The statement takes them, and not the declaration that it is in.
             let head = self.sets_a_clause(stmts[i], next, |head| self.names_nothing(head));
             if let Some(clause) = head.and_then(|head| self.the_line(head, stmts, i)) {

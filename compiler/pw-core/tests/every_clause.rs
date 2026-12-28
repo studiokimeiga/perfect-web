@@ -1429,6 +1429,12 @@ fn a_statements_own_block_tells_a_clause_written_another_way() {
             "module t\n\ncomponent C() {{\n    let one = 1\n    resource made {{\n        {line}\n        acquire {{ 1 }}\n        release(held) {{ held }}\n    }}\n    view {{\n        <p>{{one}}</p>\n    }}\n}}\n"
         )
     };
+    // The value of one that is right is a clause's word too, and no clause.
+    let kept = codes(&in_a_resource("scope component\n        cache private"));
+    assert!(!kept.contains(&"PW0335".to_string()), "{kept:?}");
+    let ended = told(&in_a_resource("scope component; order: 1"));
+    let order = ["PW0335", "order: 1"].map(String::from);
+    assert!(ended.contains(&order), "{ended:?}");
     let as_it_is = codes(&in_a_resource("scope component"));
     for line in ["scope: component", "scope = component", "scope(component)"] {
         let mut all = helped(&in_a_resource(line));
