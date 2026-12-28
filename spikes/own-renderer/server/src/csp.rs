@@ -48,13 +48,15 @@ pub(crate) struct Needs {
     /// A `style` attribute, written or a value's, or markup a capability
     /// lets through whole (`Part::RawHtml`), which may hold one.
     pub(crate) style_attributes: bool,
-    /// Each `<style>` element's text, which only text may be (PW5023's
-    /// neighbour in `check.rs`): each allowed by its hash.
+    /// Each `<style>` element's text, which no value is ever in (ADR-0464):
+    /// each allowed by its hash.
     pub(crate) styles: BTreeSet<String>,
     /// An `<iframe>`: the page frames the deployment's payment provider.
     pub(crate) frames: bool,
     /// A `data:` image in one of the build's own stylesheets.
     pub(crate) data_images: bool,
+    /// A font among the build's own files (ADR-0466).
+    pub(crate) fonts: bool,
 }
 
 impl Needs {
@@ -97,7 +99,8 @@ impl Needs {
 
     /// The tags of markup the compiler wrote, where every `<` is a tag's: it
     /// writes a text's as `&lt;` (ADR-0094), and quotes each attribute's
-    /// value with `"`, which a value writes as `&quot;`.
+    /// value with `"`, which a value writes as `&quot;`. A `<style>`'s text is
+    /// the one it writes as it is (ADR-0464), and is read to its end here.
     fn markup(&mut self, html: &str) {
         let mut rest = html;
         while let Some(open) = rest.find('<') {
@@ -234,6 +237,10 @@ pub(crate) fn document_with(
         }
         .to_string(),
     );
+    // From this origin, whoever's stylesheet asks: a `<style>`'s, or a file's.
+    if needs.fonts {
+        directives.push("font-src 'self'".to_string());
+    }
     directives.push("connect-src 'self'".to_string());
     if let (true, Some(provider)) = (needs.frames, &deployment.frames) {
         directives.push(format!("frame-src {provider}"));
@@ -363,6 +370,23 @@ mod tests {
         );
     }
 
+    /// **A `<style>`'s text is hashed as it is written** (ADR-0464), whatever
+    /// its CSS holds: a `>`, braces, a tag in a string. What it holds is no
+    /// markup, and what follows it is.
+    #[test]
+    fn a_styles_css_is_read_whole_and_as_no_markup() {
+        let css = "\n ul > li { --x: {} }\n q::before { content: \"<iframe style='a'> &gt;\" }\n";
+        let needs = Needs::of(&[template(vec![stat(&format!(
+            "<main><style media=\"print\">{css}</style><p>a</p></main>"
+        ))])]);
+        assert_eq!(needs.styles.iter().collect::<Vec<_>>(), [css]);
+        assert!(!needs.frames && !needs.style_attributes);
+        let after = Needs::of(&[template(vec![stat(&format!(
+            "<style>{css}</style><p style=\"color:red\">a</p>"
+        ))])]);
+        assert!(after.style_attributes && !after.frames);
+    }
+
     /// **Markup a capability lets through whole may hold a style attribute**
     /// (`Part::RawHtml`), which nothing reads before it is rendered.
     #[test]
@@ -393,6 +417,7 @@ mod tests {
             style_attributes: true,
             styles: ["@import \"/a.css\";".to_string()].into(),
             data_images: false,
+            fonts: false,
             frames: true,
         };
         let deployment = Deployment {

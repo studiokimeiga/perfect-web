@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Mutation controls for ADR-0111: a shorthand field reads its capture.
 
-Each mutant undoes one piece: the capture paths counting a shorthand field
-(what the document carries and the handler binds), the handler artifact
-counting it as mentioned (what PW5017 compares), and the backend reading a
-shorthand field from what the handler captured. The tests in
-`capture_shorthand.rs` must then fail.
+The capture paths (what the document carries and the handler binds), the
+handler artifact (what PW5017 compares) and the backend each read a field's
+value. A field given alone has one since ADR-0467, its name, where each of the
+three had a case of its own for it; the mutant takes that value away, and the
+tests in `capture_shorthand.rs` must then fail.
 
 Run from the repository root; `just e10-capture-shorthand` records the
 output. The source is restored after every mutant, whatever happens.
@@ -17,31 +17,15 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-RESUME = ROOT / "compiler/pw-core/src/resume.rs"
-ARTIFACTS = ROOT / "compiler/pw-core/src/resume_artifacts.rs"
-LOWER = ROOT / "compiler/pw-core/src/backend/lower.rs"
+HIR = ROOT / "compiler/pw-core/src/lower.rs"
 
 # (what is undone, file, anchor, replacement)
 MUTANTS = [
     (
-        "a shorthand field is no capture path",
-        RESUME,
-        "        if let Expr::Record { fields, .. } = body.expr(e) {\n"
-        "            for f in fields.iter().filter(|f| f.value.is_none()) {\n",
-        "        if let Expr::Record { fields, .. } = body.expr(e) {\n"
-        "            for f in fields.iter().filter(|f| f.value.is_none() && false) {\n",
-    ),
-    (
-        "a shorthand field mentions nothing",
-        ARTIFACTS,
-        "            Expr::Record { fields, .. } => fields\n",
-        "            Expr::Record { fields, .. } if false => fields\n",
-    ),
-    (
-        "a shorthand field reads bindings only",
-        LOWER,
-        "                None => match self.locals.get(field).or_else(|| self.captured.get(field)) {",
-        "                None => match self.locals.get(field) {",
+        "a field given alone has no value",
+        HIR,
+        "b.expr(Expr::Name(name.clone()), span.clone())",
+        "b.expr(Expr::Error, span.clone())",
     ),
 ]
 

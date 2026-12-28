@@ -529,7 +529,10 @@ fn the_trusted_platform_contract_is_hashed() {
     // 2026-12-26 (L7 G6, ADR-0451): `context`'s `Account` declares `handle`,
     // what readers know one another by: a program that declares its data
     // shows its reader's, which the feed read through its own layer.
-    const EXPECTED: u64 = 0x427062643951012d;
+    // 2026-12-27 (ADR-0467): `document.query`'s stand-in body is `{ todo }`,
+    // as its neighbours' are, where it was `{ Element }`, a type written as a
+    // value. What it takes, answers and does is as it was.
+    const EXPECTED: u64 = 0x8d17466b3d47af37;
     eprintln!(
         "  platform contract: {} files, hash {hash:#018x}",
         names.len()

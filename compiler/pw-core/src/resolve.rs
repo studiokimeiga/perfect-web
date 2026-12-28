@@ -65,7 +65,8 @@ pub enum Namespace {
     /// query that happens to share the spelling.
     Event,
     /// `predicate` (ADR-0302). Its own namespace, as an event's is: a
-    /// predicate is named only in `requires`, never in an expression.
+    /// predicate is named in `requires`, and in an expression a page asks
+    /// whether it holds, `{#if SignedIn}` (ADR-0307).
     Predicate,
 }
 
