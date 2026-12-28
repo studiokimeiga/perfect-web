@@ -238,16 +238,6 @@ pub(crate) fn check_inferred_prepared(
         // they refuse: R-015's `retry forever` became a component.
         per_unit.extend(crate::rules::check(&u.hir));
         per_unit.append(&mut named[i].diagnostics);
-        // ADR-0473: and a clause written as another language writes a setting is
-        // told as that, and not as the names in it.
-        let miswritten = std::mem::take(&mut named[i].miswritten);
-        per_unit.retain(|d| {
-            let within = |c: &crate::names::Clause| {
-                c.span.start <= d.primary_span.start && d.primary_span.end <= c.span.end
-            };
-            d.code != crate::codes::UNRESOLVED_NAME.id || !miswritten.iter().any(within)
-        });
-        per_unit.extend(miswritten_clauses(workspace, i, &u.hir, &miswritten));
         // ADR-0247: and a clause the walk reads in a block is judged as one
         // heading a declaration is.
         per_unit.extend(clause_values(workspace, i, &u.hir, &named[i].clauses));
@@ -404,6 +394,16 @@ pub(crate) fn check_inferred_prepared(
                 &visible_types[i],
                 u,
             ));
+            // ADR-0473: a clause written as another language writes a setting is told
+            // as that, and nothing in its line as what it would be there.
+            let miswritten = &named[i].miswritten;
+            out.retain(|d| {
+                let within = |c: &crate::names::Clause| {
+                    c.span.start <= d.primary_span.start && d.primary_span.end <= c.span.end
+                };
+                !miswritten.iter().any(within)
+            });
+            out.extend(miswritten_clauses(workspace, i, &u.hir, miswritten));
             told_by_its_own_rule(&mut out);
             crate::markup_place::told_once(&mut out, &placed[i]);
             out.sort_by_key(|d| d.primary_span.start);
@@ -1369,7 +1369,7 @@ fn unresolved_uses(
         // another execution context — so it is added here by name rather than
         // found by walking. It is the SAME rule below, not a second one.
         let mut reachable = body.walk();
-        let heads = heads_of_blocks(body);
+        let heads = heads_of_blocks(body, decl.kind);
         for (_, root) in decl.term_roots() {
             // A block of the declaration's own work is in the walk above.
             if !body.blocks.contains(&root.root) {
@@ -1679,7 +1679,8 @@ fn policy_values(workspace: &crate::resolve::Workspace, unit: usize, hir: &Hir) 
             // `route` has a rule of its own for what is no route (PW0340).
             let told_there = p.name == "route" && !value.is_empty();
             // Where it is no clause of this declaration, that is told (PW5105).
-            let no_value = value.is_empty() || value.starts_with(':');
+            let is_set = value.starts_with([':', '=']);
+            let no_value = value.is_empty() || is_set;
             if no_value && clause_out_of_place(hir, id, &p.name, p.span.clone()).is_some() {
                 continue;
             }
@@ -1690,7 +1691,7 @@ fn policy_values(workspace: &crate::resolve::Workspace, unit: usize, hir: &Hir) 
                 value,
                 span: &p.span,
                 of: "a policy of",
-                another_way: value.starts_with(':') && !told_there,
+                another_way: is_set && !told_there,
             };
             out.extend(match is_no_block(&written) {
                 Some(why) => Some(policy_fault(&written, why, A_VALUE_IT_HAS)),
@@ -1819,11 +1820,16 @@ fn policy_value(
         return None;
     }
     let meant = crate::policy::meant(written.value);
-    let quoted = meant.and_then(|v| v.strip_prefix('"')?.strip_suffix('"'));
-    let right = [meant, quoted]
-        .into_iter()
-        .flatten()
-        .find(|v| fault(v).is_none());
+    let unquoted = meant.and_then(|v| v.strip_prefix('"')?.strip_suffix('"'));
+    // `privacy("Public")` means `privacy Public`: what is in quotes is a clause's
+    // value only where it is a text, as a route is.
+    let right = match crate::policy::text_of(written.head) {
+        Some(begins) => meant.filter(|_| unquoted.is_some_and(|v| v.starts_with(begins))),
+        None => [unquoted, meant]
+            .into_iter()
+            .flatten()
+            .find(|v| fault(v).is_none()),
+    };
     const HOW: &str = "a clause is its word, a space and its value";
     Some(match (right, why) {
         (Some(value), _) => {
@@ -1837,6 +1843,11 @@ fn policy_value(
         (None, Some(why)) if written.value.is_empty() => {
             policy_fault(written, why, "write its value after it, on its line")
         }
+        (None, _) if let Some(begins) = crate::policy::text_of(written.head) => policy_fault(
+            written,
+            HOW.to_string(),
+            &format!("write its text after it, `{} \"{begins}..\"`", written.head),
+        ),
         (None, Some(why)) if written.head == "requires" && !is_invoked(written) => policy_fault(
             written,
             why,
@@ -6817,8 +6828,17 @@ fn ambiguous_bare_call(
 }
 
 /// The heads of the clauses that are a block of code, in blocks of their own:
-/// the `release(h)` of `release(h) { .. }`, which is no call.
-fn heads_of_blocks(body: &Body) -> BTreeSet<ExprId> {
+/// the `release(h)` of `release(h) { .. }`, which is no call. A block that is code,
+/// a function's or an `if`'s, holds no clause (ADR-0216).
+fn heads_of_blocks(body: &Body, kind: DeclKind) -> BTreeSet<ExprId> {
+    use DeclKind as K;
+    let is_code = matches!(kind, K::Fn | K::Query | K::Command | K::Task | K::Test);
+    let own = (!is_code).then_some(body.root);
+    let of_statements = body.exprs().filter_map(|(_, e, _)| match e {
+        Expr::Keyword { block, .. } => *block,
+        _ => None,
+    });
+    let clauses: BTreeSet<ExprId> = own.into_iter().chain(of_statements).collect();
     let is_a_head = |e: ExprId| {
         matches!(body.expr(e), Expr::Call { callee, .. }
             if matches!(body.expr(*callee), Expr::Name(n)
@@ -6831,8 +6851,9 @@ fn heads_of_blocks(body: &Body) -> BTreeSet<ExprId> {
             .map(|two| two[0])
             .collect()
     };
-    body.exprs()
-        .flat_map(|(_, e, _)| match e {
+    clauses
+        .into_iter()
+        .flat_map(|b| match body.expr(b) {
             Expr::Block { stmts } => of_a_block(stmts),
             _ => Vec::new(),
         })

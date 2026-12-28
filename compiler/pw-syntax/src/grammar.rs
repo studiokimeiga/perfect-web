@@ -3006,6 +3006,12 @@ impl<'a> P<'a> {
             takes = match self.one_word(before) {
                 Some("return") => Takes::One,
                 Some(word) if heads_a_clause(word) => Takes::Rest,
+                // `redirect_on = Orders.Moved permanent` is a clause written as
+                // another language writes a setting, or is not: the names check
+                // knows (ADR-0473), and says either.
+                _ if matches!(clauses, Clauses::AnyLine { .. }) && self.sets_a_clause(before) => {
+                    Takes::Rest
+                }
                 // A clause's value runs to its line's end, or to a block,
                 // its body, as the names check reads it.
                 _ if takes == Takes::Rest && same_line && !block => Takes::Rest,
@@ -4114,16 +4120,30 @@ impl<'a> P<'a> {
         self.nth_is(1, Kind::Ident) && !self.nth_starts_line(1)
     }
 
+    /// Did the statement that began at `from` give a clause's word a value as
+    /// another language gives a setting one: `route = "/x"`, `route: "/x"`?
+    fn sets_a_clause(&self, from: usize) -> bool {
+        let mut words = self.toks[from..].iter().filter(|t| !t.kind.is_trivia());
+        let mut next = || words.next().map(|t| (t.kind, &self.src[t.span.clone()]));
+        next().is_some_and(|(kind, word)| kind == Kind::Ident && POLICY_KEYWORDS.contains(&word))
+            && next().is_some_and(|(kind, _)| matches!(kind, Kind::Eq | Kind::Colon))
+    }
+
     /// **Does the `private` here head a table's clause** (track
     /// `row-ownership`, ADR-0384): `private sent, day`, a field's name after
-    /// it on its line? Anywhere a declaration's word follows it, `private fn`,
-    /// `private query`, `private user query`, it is that declaration's
-    /// visibility, as it always was.
+    /// it on its line? Where a declaration follows it, `private fn f`,
+    /// `private query Q`, `private user query Q`, it is that declaration's
+    /// visibility, as it always was. A declaration's word with nothing after it
+    /// declares nothing: `private page` is a field named `page` (ADR-0473).
     fn private_heads_a_clause(&self) -> bool {
         if !self.a_name_follows_on_its_line() {
             return false;
         }
         let next = &self.src[self.nth(1).span.clone()];
+        let ends = [Kind::Comma, Kind::Semi, Kind::RBrace, Kind::Eof];
+        if self.nth_starts_line(2) || ends.contains(&self.nth(2).kind) {
+            return true;
+        }
         if self.begins_a_declaration(1) || UI_NOUNS.contains(&next) {
             return false;
         }

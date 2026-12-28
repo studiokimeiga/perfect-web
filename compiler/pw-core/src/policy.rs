@@ -1110,10 +1110,19 @@ pub fn meant(value: &str) -> Option<&str> {
     };
     let after = value
         .strip_prefix("=>")
-        .or_else(|| value.strip_prefix(':'))
-        .or_else(|| value.strip_prefix('=').filter(|v| !v.starts_with('=')));
+        .or_else(|| value.strip_prefix([':', '=']));
     let in_parentheses = || value.strip_prefix('(')?.strip_suffix(')').filter(one);
     after.or_else(in_parentheses).map(str::trim)
+}
+
+/// Is a clause's value a text, `route "/x"` and `says "Try again"`? What the text
+/// begins with, then.
+pub fn text_of(head: &str) -> Option<&'static str> {
+    match domain_of(head)? {
+        Domain::RoutePattern => Some("/"),
+        Domain::Str => Some(""),
+        _ => None,
+    }
 }
 
 pub fn value_fault(head: &str, value: &str) -> Option<ValueFault> {

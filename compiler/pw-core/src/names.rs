@@ -624,9 +624,8 @@ impl Walk<'_> {
         let mut i = 0;
         while let Some(&s) = stmts.get(i) {
             let next = stmts.get(i + 1).copied();
-            if own && let Some((head, value)) = self.written_another_way(s, i == 0) {
-                let at = self.body.expr_span(s);
-                self.miswritten.push((head, value, at));
+            if own {
+                self.miswritten.extend(self.written_another_way(stmts, i));
             }
             match self.body.expr(s) {
                 Expr::Name(head) if self.is_clause(head, s, next, own) => {
@@ -693,9 +692,13 @@ impl Walk<'_> {
             // some scope binds, or a word in a code body (ADR-0216). The
             // grammar takes what follows such a word on its line for its
             // clause's value, as it must where a clause can be; read as
-            // statements, they are two on one line.
-            if let Expr::Name(head) = self.body.expr(s)
-                && pw_syntax::heads_a_clause(head)
+            // statements, they are two on one line. So are they after one given
+            // a value, `order = 2 b` where `order` is a signal (ADR-0473).
+            let heads = match self.body.expr(s) {
+                Expr::Name(head) => pw_syntax::heads_a_clause(head),
+                _ => own && self.gives_a_word_a_value(s),
+            };
+            if heads
                 && let Some(n) = next
                 && self.same_line(s, n)
                 && !matches!(self.body.expr(n), Expr::Block { .. })
@@ -709,44 +712,106 @@ impl Walk<'_> {
         }
     }
 
-    /// **Is the line `s` a clause written as another language writes a setting**
-    /// (ADR-0473)? `route("/x")`, `cache = private`, `route: "/x"`, `key => id`,
-    /// `freshness -1.seconds`, or a head alone. Its head, and what follows it.
+    /// **Is the line that `stmts[i]` begins a clause written as another language
+    /// writes a setting** (ADR-0473)? `route("/x")`, `cache = private`,
+    /// `route: "/x"`, `key => id`, `freshness -1.seconds`, or a head alone. Its
+    /// head, what follows it on the line, and where the line is.
     ///
-    /// The head names nothing here: one that a scope binds, or a function's, is
-    /// used as that. The grammar cannot ask, so it reads such a line as a
-    /// statement, and the page it was meant for had no route and was told nothing.
-    /// `first` is whether no other line is before it.
-    fn written_another_way(&self, s: ExprId, first: bool) -> Option<(String, String)> {
-        use crate::hir::{BinOp, DeclKind};
+    /// The grammar cannot ask what a head names, so it reads such a line as
+    /// statements, and the page it was meant for had no route and was told nothing.
+    fn written_another_way(&self, stmts: &[ExprId], i: usize) -> Option<(String, String, Span)> {
+        // A query's and a command's lines are code, where a clause is read before
+        // the first alone.
+        let is_code = matches!(self.kind, DeclKind::Query | DeclKind::Command);
+        if is_code && i > 0 {
+            return None;
+        }
+        let head = self.sets_a_clause(stmts[i], stmts.get(i + 1).copied())?;
+        let start = self.body.expr_span(stmts[i]).start;
+        // The value is what is on its line, `edge, browser` of `placement: edge,
+        // browser`: to a `;`, a block, or another clause written so.
+        let mut last = stmts[i];
+        if !matches!(self.body.expr(last), Expr::Name(_)) {
+            for (n, &s) in stmts.iter().enumerate().skip(i + 1) {
+                if !self.same_line(last, s)
+                    || self.separators(last, s).contains(&pw_syntax::Kind::Semi)
+                    || matches!(self.body.expr(s), Expr::Block { .. })
+                    || self.sets_a_clause(s, stmts.get(n + 1).copied()).is_some()
+                {
+                    break;
+                }
+                last = s;
+            }
+        }
+        let mut end = self.body.expr_span(last).end;
+        // A value in parentheses ends before its `)`.
+        let opened = |end: usize| {
+            let on = self.src.get(start..end).unwrap_or_default();
+            on.matches('(').count() > on.matches(')').count()
+        };
+        while opened(end) && self.src.get(end..).is_some_and(|t| t.starts_with(')')) {
+            end += 1;
+        }
+        let value = self.src.get(start + head.len()..end)?;
+        Some((
+            head.to_string(),
+            pw_syntax::collapse_policy_whitespace(value.trim()),
+            start..end,
+        ))
+    }
+
+    /// The clause's word that the statement `s` gives a value as another language
+    /// gives a setting one, or writes alone; `next` is the statement after it.
+    ///
+    /// A label's word, `route: "/x"`, names nothing, whoever takes the clause. In
+    /// every other form the word is a name, so it is a clause's only where nothing
+    /// has that name and this declaration takes the clause. `load(id)` in a
+    /// subscription is a call of a function that is missing.
+    fn sets_a_clause(&self, s: ExprId, next: Option<ExprId>) -> Option<&str> {
+        use crate::hir::BinOp;
         let written = self.src.get(self.body.expr_span(s))?;
         let ends = written.find(|c: char| !(c.is_alphanumeric() || c == '_'));
         let (head, rest) = written.split_at(ends.unwrap_or(written.len()));
+        if !pw_syntax::POLICY_KEYWORDS.contains(&head)
+            || matches!(self.kind, DeclKind::Fn | DeclKind::Task | DeclKind::Test)
+        {
+            return None;
+        }
         let value = rest.trim();
-        let is_head = |e: ExprId| matches!(self.body.expr(e), Expr::Name(n) if n == head);
-        // A query's and a command's lines are code, where a clause is read before
-        // the first alone, and a name alone is a value's. A view's lines are what
-        // it shows: `total: {n}` is a text there, and told as one.
-        let (is_read, in_text) = match self.kind {
-            DeclKind::Fn | DeclKind::Task | DeclKind::Test => (false, false),
-            DeclKind::Query | DeclKind::Command => (first, true),
-            kind => (true, kind == DeclKind::View),
-        };
+        let names = |e: ExprId| matches!(self.body.expr(e), Expr::Name(n) if n == head);
+        let is_a_name = !self.bound(head)
+            && matches!(self.named(head), Named::Nothing)
+            && crate::policy::declared_by(head).is_none_or(|(kinds, _)| kinds.contains(&self.kind));
         let is_one = match self.body.expr(s) {
+            Expr::Record { name: None, .. } => {
+                // `total: {n}` in a view is a text there, and told as one.
+                self.kind != DeclKind::View && value.starts_with(':')
+            }
+            // `key => key + 1` is a function, whose parameter it uses.
+            Expr::Lambda { .. } => {
+                value.starts_with("=>") && !self.body.walk_from(s).into_iter().any(names)
+            }
+            _ if !is_a_name => false,
             // Alone: `private fn f()` and `route { 1 }` go on.
             Expr::Name(_) => {
                 let after = self.src.get(self.body.expr_span(s).end..);
                 let line = after.and_then(|t| t.lines().next()).unwrap_or_default();
                 let line = line.trim_start();
                 let ends = |end: &str| line.starts_with(end);
-                !in_text && (line.is_empty() || [";", ",", "}", "//"].into_iter().any(ends))
+                let is_alone = line.is_empty() || [";", ",", "}", "//"].into_iter().any(ends);
+                match self.kind {
+                    DeclKind::View => false,
+                    // The last line of a query is its value.
+                    DeclKind::Query | DeclKind::Command => is_alone && next.is_some(),
+                    _ => is_alone,
+                }
             }
-            Expr::Call { callee, .. } => is_head(*callee),
+            Expr::Call { callee, .. } => names(*callee),
             Expr::Binary {
                 op: BinOp::Assign,
                 lhs,
                 ..
-            } => is_head(*lhs),
+            } => names(*lhs),
             // `freshness -1.seconds`, and not `total - 1`.
             Expr::Binary {
                 op: BinOp::Sub,
@@ -754,18 +819,23 @@ impl Walk<'_> {
                 ..
             } => {
                 let glued = value.strip_prefix('-');
-                is_head(*lhs) && rest.starts_with(' ') && glued.is_some_and(|v| !v.starts_with(' '))
-            }
-            Expr::Lambda { .. } => value.starts_with("=>"),
-            // A labelled line, `route: "/x"`.
-            Expr::Record { name: None, .. } => {
-                self.kind != DeclKind::View && value.starts_with(':')
+                names(*lhs) && rest.starts_with(' ') && glued.is_some_and(|v| !v.starts_with(' '))
             }
             _ => false,
         };
-        let is_free = !self.bound(head) && matches!(self.named(head), Named::Nothing);
-        let is_clause = pw_syntax::POLICY_KEYWORDS.contains(&head);
-        (is_read && is_one && is_clause && is_free).then(|| (head.to_string(), value.to_string()))
+        is_one.then_some(head)
+    }
+
+    /// Is `s` a clause's word given a value with a `=` or a `:`, `order = 2`? The
+    /// grammar takes the rest of such a line for its value.
+    fn gives_a_word_a_value(&self, s: ExprId) -> bool {
+        let written = self.src.get(self.body.expr_span(s)).unwrap_or_default();
+        let ends = written.find(|c: char| !(c.is_alphanumeric() || c == '_'));
+        let (head, rest) = written.split_at(ends.unwrap_or(written.len()));
+        pw_syntax::POLICY_KEYWORDS.contains(&head)
+            && rest.trim_start().starts_with([':', '='])
+            && !rest.trim_start().starts_with("==")
+            && !rest.trim_start().starts_with("=>")
     }
 
     /// Is the statement `s`, the bare name `head`, a clause: a policy head

@@ -67,7 +67,8 @@ key }` was refused, and `load.nothing`, first in a body, was a clause that nothi
    `route "/d"; cache private` was right after a line, and first in the braces was one
    route. With nothing between, what follows a clause's word on its line is its value, so
    `route "/x" cache private` is no route (PW0340). A clause that is a block ends at its
-   `}`: another may follow it there, and a statement may not (PW0030).
+   `}`: another may follow it there. A statement there is told to be separated (PW0030)
+   where the clause stands after a line.
 5. **A clause written twice is told once, at the second** (PW0028), wherever the two
    stand, and whether or not they say the same. This is ADR-0098's rule, which saw only
    the list that was read. An effect may still state several of `impact`, and a table of
@@ -77,19 +78,36 @@ key }` was refused, and `load.nothing`, first in a body, was a clause that nothi
 6. **A clause in a block of its own is that block's.** The `scope`, `acquire` and
    `release` of a `resource widget { .. }` in a component are the statement's, and the
    names check reads them as it did.
-7. **A clause written as another language writes a setting is told so** (PW0335):
-   `route("/x")`, `cache = private`, `route: "/x"`, `cache => private`,
-   `freshness -1.seconds`, and a clause's word alone. To the grammar each is a call, an
-   assignment or a value, and it cannot ask what the word names. In a declaration's own
-   block, where nothing has that name, it is told once, at the whole line, and not once for
-   each name in it: what to write (``write `cache private` ``) where the value is right,
-   what is wrong with the value where it is not, and whose clause it is where this
-   declaration takes none (PW5105). A word that a parameter, a `let` or a function has is
-   used as that. In a view, `cache: {id}` and `order {n}` are told as the text they look
-   like (PW5056). In a query or a command it is the first line that may be one.
+7. **A clause written as another language writes a setting is told so** (PW0335), once
+   and at its whole line, and nothing in the line is told as what it would be there:
+   ``write `cache private` `` where the value is right, what is wrong with it where it is
+   not. To the grammar each of these is a call, an assignment or a value, and it cannot
+   ask what the word names.
+   - **A label is one whoever has the name**: `route: "/x"` and `cache => private`. The
+     word before a `:` or a `=>` is no use of a name. Where this declaration takes no such
+     clause, it is told whose it is (PW5105). `key => key + 1` is a function, whose
+     parameter it uses.
+   - **A call, an assignment, a `-1` and a word alone are one only where nothing has that
+     name and this declaration takes the clause**: `route("/x")`, `cache = private`,
+     `freshness -1.seconds`, `cache`. Anywhere else the name is a name. `load(id)` in a
+     subscription is a call of a function that is missing (PW0021), since `load` is a
+     handler policy's.
+   - **The value is what is on the line**, to a `;`, a block or another clause:
+     `placement: edge, browser`, `redirect_on = Orders.Moved permanent`. Where `order` is
+     a signal, `order = 2 3` is two statements on a line (PW0030).
+   - **What is in quotes is the value without them**, `privacy("Public")`, but where the
+     value is a text: a `route`'s, which begins with `/`, and a predicate's `says`. For
+     one of those that is no text, the help is the form, ``write its text after it,
+     `route "/.."` ``.
+   - **In a query or a command it is the first line that may be one**, and a word alone
+     only where another line follows it. The last line of a query is its value.
+   - In a view, `cache: {id}`, `order {n}` and `order` alone are told as the text they
+     look like (PW5056).
 8. **A call of a clause's word is a call of nothing in code** (PW0021), in every body. The
    rule for calls passed every such word over, so `route("/x")` was told nothing in a
-   function too. The `release(h)` of a `release(h) { .. }` is no call.
+   function too. The `release(h)` of a `release(h) { .. }` is no call in the block of a
+   declaration that reads clauses, or of a statement. In code, a function's or an `if`'s,
+   it is one.
 9. **A clause with no value is told so** (PW0335), and so is `release` or `release handle`,
    a block's clause with no block. Nothing read either one before the brace. A call of
    nothing in a clause is told once: `acquire { nowhere(1) }` was told as a name and as a
@@ -106,6 +124,10 @@ key }` was refused, and `load.nothing`, first in a body, was a clause that nothi
 11. **The formatter lines up a `handler_policy`'s values**, as it does every other
     declaration's, since its lines are clauses now. `examples/accepted/A-014` is written
     so.
+12. **`private page` in a table is a field named `page`.** `private` heads a clause or a
+    declaration, by what follows it (ADR-0384), and a declaration's word with nothing
+    after it declares nothing. So a field may be named `page`, `type`, `event` or `source`
+    and be private, alone or in a list.
 
 ## Why not
 
@@ -136,6 +158,15 @@ key }` was refused, and `load.nothing`, first in a body, was a clause that nothi
   silent at the head before this. After a line `Nonsense` was told as a name, and is not
   now, since `privacy Public` there was refused with the same words. The rule for a
   value of each is its own to write.
+- **A statement beside a clause that is a block, first in the braces, is not told to be
+  separated**: `acquire { 1 } let y = 2` checks clean there, as before, and is two
+  statements on a line after a line.
+- **Two words in parentheses are a syntax error**: `redirect_on(Orders.Moved permanent)`
+  is told of its argument list (PW0010, PW0009), and not that it is a clause. The grammar
+  has no call with two words in one argument.
+- **In a view, a label with a bare word is told of the word**: `cache: private` is told
+  that `private` is nothing (PW0021). A view's line may be a text, `total: {n}`, so a
+  label there is not taken for a clause.
 - **What `acquire` gives is not held to what the resource declares**: `resource R() ->
   Int { acquire { true } }` is clean, as before, wherever the clause stands.
 - **Above the `{`, a `;` ends no clause**, as before: `route "/x"; cache private` there is
@@ -158,7 +189,8 @@ key }` was refused, and `load.nothing`, first in a body, was a clause that nothi
 
 - `compiler/pw-core/tests/every_clause.rs`: a clause in each place, of each kind of
   declaration; what a host is told of the page; a clause written twice; one written
-  another way, and what to write; a value named as a clause is; fourteen mistakes told in
+  another way, at the whole of its line, and what to write; a value named as a clause is;
+  a private field named as a declaration is; fourteen mistakes told in
   a clause's code as in a function's; and a page formatted twice.
 - `compiler/pw-core/tests/markup_place.rs` and `block_clauses.rs`: a clause that is not
   read there, and one in a block of its own, are told as they were.

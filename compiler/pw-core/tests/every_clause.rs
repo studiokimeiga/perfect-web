@@ -688,10 +688,19 @@ fn a_clause_written_another_way_is_told_how_one_is_written() {
     let line = "requires(Admin(id))";
     both(&page, line, "PW0335", line, guards);
     let whose = "move `route` to a page or an upload, or remove it";
-    for line in ["route(\"/x\")", "route = \"/x\""] {
-        both(&view, line, "PW5105", line, whose);
+    for line in ["route: \"/x\"", "route => \"/x\""] {
         both(&resource, line, "PW5105", line, whose);
     }
+    both(&view, "route => \"/x\"", "PW5105", "route => \"/x\"", whose);
+    // A call or an assignment there may be of a name that is missing, and is told so.
+    for made in [&view as &dyn Fn(&str) -> String, &resource] {
+        let import = "import the module that declares `route`, or declare it here";
+        both(made, "route(\"/x\")", "PW0021", "route(\"/x\")", import);
+        let bind = "bind `route` before this use, declare it, or import it";
+        both(made, "route = \"/x\"", "PW0021", "route", bind);
+    }
+    let bind = "bind `order` before this use, declare it, or import it";
+    both(&resource, "order", "PW0021", "order", bind);
     // A view's line may be a text: `cache: {id}` is told as one.
     assert_eq!(codes(&view("cache: {id}")), ["PW5056"]);
     // A query reads its clauses before its first line alone. After it a line is code,
@@ -709,6 +718,8 @@ fn a_clause_written_another_way_is_told_how_one_is_written() {
     for (line, help) in [
         ("cache: private", "write `cache private`"),
         ("cache = private", "write `cache private`"),
+        ("privacy = Public", "write `privacy Public`"),
+        ("privacy: \"Public\"", "write `privacy Public`"),
         ("cache", lacks),
         ("route", lacks),
     ] {
@@ -743,6 +754,241 @@ fn a_clause_written_another_way_is_told_how_one_is_written() {
         format!("module t\n\ncomponent C() {{\n    {own}\n    view {{ <p>a</p> }}\n}}\n");
     let said = codes(&component);
     assert!(!said.contains(&"PW0021".to_string()), "{said:?}");
+}
+
+/// **The whole line is the clause's**, and is told once: a value of more than one word,
+/// or with a comma in it, and nothing in it as what it would be in a statement.
+#[test]
+fn a_line_written_another_way_is_told_once_at_the_whole_of_it() {
+    let shell = "layout Shell {\n    view {\n        <main><slot /></main>\n    }\n}\n\n";
+    let page = |line: &str| {
+        let made = page_of_an_order("signal tab: String = \"a\"", line);
+        made.replacen("page P(", &format!("{shell}page P("), 1)
+    };
+    let of = |line: &str| {
+        let row = "type Row = Row { id: String, by: String, at: Int }";
+        format!("module T\n\n{row}\n\ntable T {{\n    row Row\n    key id\n    {line}\n}}\n")
+    };
+    let of_a_table = |line: &str| {
+        let all = helped(&of(line)).into_iter();
+        // No source here holds the table.
+        all.filter(|t| t[0] != "PW5201").collect::<Vec<_>>()
+    };
+    for (line, right) in [
+        ("layout(Shell)", "layout Shell"),
+        ("layout(\"Shell\")", "layout Shell"),
+        ("layout = Shell", "layout Shell"),
+        ("layout: Shell", "layout Shell"),
+        ("placement: edge, browser", "placement edge, browser"),
+        ("placement = edge, browser", "placement edge, browser"),
+        ("placement(edge, browser)", "placement edge, browser"),
+        (
+            "not_found_on(\"Orders.Missing\")",
+            "not_found_on Orders.Missing",
+        ),
+        (
+            "redirect_on = Orders.Moved permanent",
+            "redirect_on Orders.Moved permanent",
+        ),
+        (
+            "redirect_on: Orders.Moved permanent",
+            "redirect_on Orders.Moved permanent",
+        ),
+        (
+            "fragment = tab \"/\" => \"a\"",
+            "fragment tab \"/\" => \"a\"",
+        ),
+        ("privacy(\"Public\")", "privacy Public"),
+        ("privacy = Public", "privacy Public"),
+        ("cache =\u{20}\u{20}private", "cache private"),
+    ] {
+        let src = page(line);
+        let help = format!("write `{right}`");
+        assert_eq!(helped(&src), [["PW0335", line, &help]], "{src}");
+    }
+    for (line, right) in [
+        ("order: at", "order at"),
+        ("index = at", "index at"),
+        ("private = by, at", "private by, at"),
+        ("private: page", "private page"),
+        ("refers: by to T", "refers by to T"),
+        ("owned = by by", "owned by by"),
+    ] {
+        let help = format!("write `{right}`");
+        assert_eq!(of_a_table(line), [["PW0335", line, &help]], "{line}");
+    }
+    // Two on a line are two, each its own.
+    let two = "cache(private), placement(edge, browser)";
+    assert_eq!(
+        helped(&page(two)),
+        [
+            ["PW0335", "cache(private)", "write `cache private`"],
+            [
+                "PW0335",
+                "placement(edge, browser)",
+                "write `placement edge, browser`"
+            ]
+        ]
+    );
+    let two = "cache: private; placement: edge, browser";
+    assert_eq!(helped(&page(two)).len(), 2);
+    // And a line ends at a `;`, whatever follows it.
+    let one = "cache: private; let _other = 2";
+    assert_eq!(
+        helped(&page(one)),
+        [["PW0335", "cache: private", "write `cache private`"]]
+    );
+    // A value that is no one thing in parentheses is not what is in them.
+    let line = "placement(edge), (browser)";
+    let has = "write a value the policy has";
+    assert_eq!(helped(&page(line)), [["PW0335", line, has]]);
+    let line = "route(\"/a\"), (\"/b\")";
+    let src = format!("module t\n\npage P() {{\n    {line}\n    {SHOWN}\n}}\n");
+    let text = "write its text after it, `route \"/..\"`";
+    assert_eq!(helped(&src), [["PW0335", line, text]]);
+    // What is no text where one goes is told what to write there, and no value over
+    // lines makes a message over lines.
+    for line in [
+        "route(x)",
+        "route(\"x\")",
+        "route: {\n        path: \"/x\" }",
+    ] {
+        let src = format!("module t\n\npage P() {{\n    {line}\n    {SHOWN}\n}}\n");
+        let help = "write its text after it, `route \"/..\"`";
+        assert_eq!(helped(&src), [["PW0335", line, help]]);
+        let all = check_sources(&[("t.pw".to_string(), src)]);
+        assert!(!all[0].1[0].message.contains('\n'), "{:?}", all[0].1[0]);
+    }
+    // And a word that something has is a value's, whose line is two statements.
+    let named = "let order = 1\n    order = 2 3";
+    let src = format!("module t\n\ncomponent C() {{\n    {named}\n    view {{ <p>a</p> }}\n}}\n");
+    assert!(codes(&src).contains(&"PW0030".to_string()), "{src}");
+}
+
+/// **The form a message says is the one that is meant**, in its words.
+#[test]
+fn what_is_said_of_a_line_written_another_way() {
+    let page = |line: &str| format!("module t\n\npage P() {{\n    {line}\n    {SHOWN}\n}}\n");
+    let held = |line: &str| {
+        format!(
+            "module t\n\nresource R(id: Int) -> Int {{\n    let one = 1\n    {line}\n    \
+             acquire {{ 1 }}\n}}\n"
+        )
+    };
+    let how = "a clause is its word, a space and its value";
+    for (src, message) in [
+        (page("cache(private)"), format!("`cache(private)`: {how}")),
+        (page("cache = private"), format!("`cache = private`: {how}")),
+        (page("cache: private"), format!("`cache: private`: {how}")),
+        (
+            page("cache: banana"),
+            "`cache: banana`: `: banana` is not one of `shared` or `private`".to_string(),
+        ),
+        (page("cache"), "`cache`: it is given no value".to_string()),
+        (
+            held("release"),
+            "`release`: `release` is a block of code, `release { .. }`".to_string(),
+        ),
+    ] {
+        let all = check_sources(&[("t.pw".to_string(), src)]);
+        let said: Vec<&str> = all[0].1.iter().map(|d| d.message.as_str()).collect();
+        assert_eq!(said, [message.as_str()]);
+    }
+}
+
+/// **A label is no use of a name, and every other form is**: `route: "/x"` beside a
+/// function `route` was told nothing, and gave the page no route. `load(id)` in a
+/// subscription, which has no such clause, is a call of a function that is missing.
+#[test]
+fn a_label_names_nothing_and_a_call_does() {
+    let beside = "module t\n\nfn route(n: Int) -> Int !{} { n }\n\n";
+    let page = format!("{beside}page P() {{\n    route: \"/x\"\n    {SHOWN}\n}}\n");
+    assert_eq!(told(&page), [["PW0335", "route: \"/x\""]]);
+    let made = |line: &str| {
+        format!("module t\n\nsubscription S(id: Int) -> Int {{\n    let one = 1\n    {line}\n}}\n")
+    };
+    assert_eq!(told(&made("load(id)")), [["PW0021", "load(id)"]]);
+    assert_eq!(told(&made("order")), [["PW0021", "order"]]);
+    assert_eq!(told(&made("order: 2")), [["PW5105", "order: 2"]]);
+    assert_eq!(told(&made("cache - 1")), [["PW0021", "cache"]]);
+    // One that a function's parameter names is the function's own.
+    right(&made("let f = (key: Int) => key\n    f(id)"));
+    let returned =
+        |line: &str| format!("module t\n\nresource R() -> fn(Int) -> Int {{\n    {line}\n}}\n");
+    assert_eq!(codes(&returned("key => key + 1")), Vec::<String>::new());
+    assert_eq!(
+        told(&returned("cache => private")),
+        [["PW0335", "cache => private"]]
+    );
+    // A query's first line alone is a clause's only where another line follows it: the
+    // last is its value.
+    let query = |lines: &str| format!("module t\n\nquery Q(id: Int) -> Int {{\n    {lines}\n}}\n");
+    for word in ["cache", "freshness"] {
+        let lacks = "write its value after it, on its line";
+        assert_eq!(
+            helped(&query(&format!("{word}\n    id"))),
+            [["PW0335", word, lacks]]
+        );
+        assert_eq!(told(&query(word)), [["PW0021", word]]);
+    }
+    assert_eq!(told(&query("order\n    id")), [["PW0021", "order"]]);
+    // A function takes no clause, so a label in one is told what any code is.
+    let labelled = "module t\n\nfn f() -> Int !{} {\n    placement: edge\n    1\n}\n";
+    assert_eq!(told(labelled), [["PW0021", "edge"]]);
+    // And a view's word alone is a text that is no markup, clause's word or not.
+    for word in ["cache", "placement", "freshness"] {
+        let src = format!("module t\n\nview V() {{\n    {word}\n    <p>a</p>\n}}\n");
+        assert_eq!(told(&src), [["PW5056", word]]);
+    }
+    // No code takes a clause that is a block, on whichever line its block is.
+    for lines in [
+        "release(1)\n    { 1 }",
+        "if true { release(1) { 1 } } else { 2 }",
+    ] {
+        let src = format!("module t\n\nfn f() -> Int !{{}} {{\n    {lines}\n}}\n");
+        assert_eq!(told(&src), [["PW0021", "release(1)"]], "{src}");
+    }
+}
+
+/// **`private page` keeps a field named `page`**: a declaration's word declares
+/// something only where a name follows it.
+#[test]
+fn a_private_field_may_be_named_as_a_declaration_is() {
+    let table = |above: &str, within: &str| {
+        let row = "type Row = Row { by: String, id: String, W: String, at: Int }";
+        format!(
+            "module T\n\nimport capability.{{ UserId }}\n\n{row}\n\ntable T{above} {{\n    row Row\n    key id\n    {within}\n}}\n"
+        )
+    };
+    for word in [
+        "page", "type", "source", "event", "view", "layout", "query", "user", "fn",
+    ] {
+        for line in [
+            "private W",
+            "private W, at",
+            "private at, W",
+            "private W; order at",
+        ] {
+            let src = table("", line).replace('W', word);
+            let said = clauses(&src, "T");
+            let kept = line.split(';').next().unwrap().replace('W', word);
+            assert!(said.contains(&kept), "{said:?}\n{src}");
+            assert_eq!(parse_tree(&src).errors, [], "{src}");
+        }
+        let above = format!("module T\n\ntable T\n    row Row\n    private {word}\n");
+        for after in [
+            "",
+            "\nfn f() -> Int !{} { 1 }\n",
+            "\nprivate fn f() -> Int !{} { 1 }\n",
+        ] {
+            let src = format!("{above}{after}");
+            assert_eq!(
+                clauses(&src, "T"),
+                ["row Row".to_string(), format!("private {word}")]
+            );
+            assert_eq!(parse_tree(&src).errors, [], "{src}");
+        }
+    }
 }
 
 /// **What a clause's code names is told, and a call of nothing once**: `nowhere` of

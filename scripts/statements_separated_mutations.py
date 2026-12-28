@@ -187,8 +187,8 @@ MUTANTS = [
     (
         "a clause's head that is no clause is not refused",
         NAMES,
-        "                && pw_syntax::heads_a_clause(head)\n",
-        "                && pw_syntax::heads_a_clause(head)\n                && false\n",
+        "                Expr::Name(head) => pw_syntax::heads_a_clause(head),\n",
+        "                Expr::Name(_) => false,\n",
     ),
     (
         "a statement on the next line is taken for the head's",
