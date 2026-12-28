@@ -101,6 +101,7 @@ import 'just/payer-rows.just'
 import 'just/habits.just'
 import 'just/attribute-names.just'
 import 'just/markup-place.just'
+import 'just/guests-work.just'
 
 default:
     @just --list

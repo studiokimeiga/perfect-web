@@ -8,6 +8,8 @@ comparison), ADR-0325 (an interaction's answer committed with its writes),
 ADR-0332 (`invoked_by Payments`, a command the platform runs on a reader's
 behalf) and ADR-0280 (`navigate`, a statement that names a declaration and
 checks its arguments as a call's).
+Amended 2026-12-26 by ADR-0453: a run a guest scheduled is their account's once they
+sign in.
 
 ## Context
 

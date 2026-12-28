@@ -76,10 +76,6 @@ test.afterEach(async ({ page }, testInfo) => {
  * error), a failure at once in those words, named by `step`. Bounded by what
  * is left of the test's time, so a page that neither goes nor says fails
  * here, with where it is and its runtime's last lines.
- *
- * It has gone once it takes presses, and not once it is at the address: a page
- * shown in its layout is there before its own runtime is, and a press made
- * between the two is no one's (ADR-0280).
  */
 async function navigated(page, step, to, said = null) {
   const deadline = started + test.info().timeout - 2_000;
@@ -88,9 +84,7 @@ async function navigated(page, step, to, said = null) {
     try {
       const shown = await page.waitForFunction(
         ({ to, said }) => {
-          if (new RegExp(to).test(location.pathname)) {
-            return document.documentElement.dataset.pwReady === "1" && { went: true };
-          }
+          if (new RegExp(to).test(location.pathname)) return { went: true };
           const words = (selector) =>
             selector ? (document.querySelector(selector)?.textContent ?? "").trim() : "";
           const notice = words(said);
@@ -115,6 +109,9 @@ async function navigated(page, step, to, said = null) {
   }
   if (outcome.went) {
     await page.waitForURL(to);
+    // The address is the page's before its runtime is, and a press made
+    // between the two does nothing (ADR-0272).
+    await isReady(page);
     return;
   }
   const where = page.url();
@@ -124,13 +121,18 @@ async function navigated(page, step, to, said = null) {
   throw new Error(`${step}: did not go to ${to}, at ${where}: ${JSON.stringify(outcome)}; runtime: ${log}`);
 }
 
-/** A page, ready to be pressed. Polled: WebKit runs no animation frame
+/** The page there is can be pressed. Polled: WebKit runs no animation frame
  * before its first paint (`slots.spec.mjs`). */
-async function ready(page, path) {
-  await page.goto(path);
+async function isReady(page) {
   await page.waitForFunction(() => document.documentElement.dataset.pwReady === "1", null, {
     polling: 50,
   });
+}
+
+/** A page asked for, ready to be pressed. */
+async function ready(page, path) {
+  await page.goto(path);
+  await isReady(page);
 }
 
 /** "Mon 6:30 pm" and "6:30 pm": an instant as the store's zone says it, a time

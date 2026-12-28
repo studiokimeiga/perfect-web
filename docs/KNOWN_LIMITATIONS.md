@@ -1,13 +1,17 @@
 # Known limitations
 
-## A payment begun before its reader signs in, 2026-12-26 (ADR-0451)
+## What a guest set going, 2026-12-26 (ADR-0453)
 
-- **It stays the guest's.** One who begins a payment as a guest, signs in, and
-  then pays has paid, and their order is not told so: the payment is settled as
-  the guest, whose order is their account's by then. Their account cannot cancel
-  it either. A program can ask for the sign-in before it begins one.
-- **So does a command they scheduled.** The clock runs it as the guest, whose
-  rows are their account's by then.
+- **It stays the guest's where the program declares no command `invoked_by
+  Identity`**, as their rows do. The hand-written store has none.
+- **A file a guest chose and has not sent** is not carried to their account.
+- **A payment that the platform did not keep**, begun before this or by a command
+  that did not commit, stays the one's who began it.
+- **A sign-in's command that fails** leaves them the guest's for good, with their
+  rows.
+- **Not beside hosts of an earlier build**, and not across going back to one: a
+  guest who signs in at it leaves the payments they began the guest's, and each is
+  settled as the guest once this build runs again.
 
 ## A production deployment, 2026-12-25 (ADR-0396)
 
