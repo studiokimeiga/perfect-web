@@ -193,7 +193,7 @@ MUTANTS = [
         "a refusal's predicate is not read",
         "browser",
         RUNTIME,
-        '        if (refusal?.refused) throw new Refused(component, refusal.refused, refusal.says ?? "");\n',
+        '      if (response.status === 403 && said?.refused) throw new Refused(component, said.refused, said.says ?? "");\n',
         "",
     ),
     (
@@ -263,7 +263,7 @@ MUTANTS = [
         "a failed handler is told nothing",
         "browser",
         RUNTIME,
-        '      tell(el, PLATFORM_SAYS.failed, "failed");\n',
+        '      tell(el, error?.says ?? PLATFORM_SAYS.failed, "failed");\n',
         '      el.dataset.pwHandlerError = "failed";\n',
     ),
     (

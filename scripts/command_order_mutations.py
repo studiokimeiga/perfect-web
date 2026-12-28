@@ -17,7 +17,8 @@ Each mutant undoes one piece:
   or naming the one before it again; a command kept unanswered after its
   answer; one whose answer never settles what waits for it; and one the host is
   too busy for sent again at once, or without end; and one that may have run told
-  as one that did not, or the other way about.
+  as one that did not, or the other way about; one the host does not know the outcome
+  of told as one that failed.
 
 The server's must fail its tests (`order::`, and the command route's over
 HTTP), or the deployed host's (`tests/production.rs`); the runtime's, `e2e/command-order.spec.mjs` in Chromium. Run from the
@@ -372,8 +373,43 @@ MUTANTS = [
         "one that may have run before the host refused it is told that it failed",
         "browser",
         RUNTIME,
-        "      if (lost) throw new Unreachable(component, `HTTP ${response.status}`, lost);\n",
+        "      else if (lost) throw new Unreachable(component, `HTTP ${response.status}`, lost);\n",
         "",
+    ),
+    (
+        "one whose only send had no answer is told as never sent",
+        "browser",
+        RUNTIME,
+        "attempt >= retry.max) throw new Unreachable(component, error, lost);",
+        "attempt >= retry.max) throw new Unreachable(component, error, lost > 1);",
+    ),
+    (
+        "the network is asked after a send has failed, and not as it begins",
+        "browser",
+        RUNTIME,
+        "      if (leaves || response || ",
+        "      if (navigator.onLine || ",
+    ),
+    (
+        "one sent with no network is told as one that may have run",
+        "browser",
+        RUNTIME,
+        "      if (leaves || response || unheard.signal.aborted) lost += 1;\n",
+        "      lost += 1;\n",
+    ),
+    (
+        "one whose outcome the host does not know is told that it failed",
+        "browser",
+        RUNTIME,
+        '      if (said?.outcome === "unknown") failed.says = PLATFORM_SAYS.unknown;\n      // Of this send alone: one before it may have run.\n      else if (lost)',
+        '      if (lost)',
+    ),
+    (
+        "one that ran as its session changed is told to reload alone",
+        "server",
+        SERVER,
+        "Reload the page. Look before trying again.",
+        "Reload the page.",
     ),
     (
         "one that surely did not run is told as one that may have",
@@ -410,6 +446,7 @@ CARGO = {
         "cargo", "test", "--quiet", "--locked", "-p", "pw-dev-server", "--",
         "order::", "a_pages_command", "a_session_forgotten_takes_its_commands_order",
         "tests::under_way::", "tests::sent_again::",
+        "logout_after_commit_refuses_private_delivery",
     ],
     # The host as it is deployed, over HTTP.
     "process": [

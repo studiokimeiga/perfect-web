@@ -85,8 +85,8 @@ MUTANTS = [
         "nothing is sent again",
         "browser",
         RUNTIME,
-        "      if (!retry || attempt >= retry.max) throw new Unreachable(component, error, lost > 1 || unheard.signal.aborted);\n",
-        "      throw new Unreachable(component, error, lost > 1 || unheard.signal.aborted);\n",
+        "      if (!retry || attempt >= retry.max) throw new Unreachable(component, error, lost);\n",
+        "      throw new Unreachable(component, error, lost);\n",
     ),
     (
         "an answer is sent again",
@@ -101,8 +101,8 @@ MUTANTS = [
         "there is no bound",
         "browser",
         RUNTIME,
-        "      if (!retry || attempt >= retry.max) throw new Unreachable(component, error, lost > 1 || unheard.signal.aborted);\n",
-        "      if (!retry) throw new Unreachable(component, error, lost > 1 || unheard.signal.aborted);\n",
+        "      if (!retry || attempt >= retry.max) throw new Unreachable(component, error, lost);\n",
+        "      if (!retry) throw new Unreachable(component, error, lost);\n",
     ),
     (
         # Re-anchored by ADR-0305: a request names the one its page sent

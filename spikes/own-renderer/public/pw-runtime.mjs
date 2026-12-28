@@ -832,9 +832,9 @@ const unlessLate = (signal, answer) =>
  * dropped is: until 2026-10-21 a connection held open was waited for without
  * end, its press pending, and every press the page's order put behind it.
  *
- * **Told as one that may have gone through** (ADR-0460), where a send of it was
- * given up, or was lost and sent again, and nothing said since what came of it:
- * a press made anew is another, and would count twice.
+ * **Told as one that may have gone through** (ADR-0460), where a send of it left
+ * and had no answer, or the host does not know what came of it: a press made
+ * anew is another, and would count twice.
  */
 async function send(component, args, interaction, retry, after, before) {
   commandsSent += 1;
@@ -845,6 +845,10 @@ async function send(component, args, interaction, retry, after, before) {
   for (let attempt = 0; ; attempt += 1) {
     let response;
     let body;
+    let said;
+    // Offline as it begins, it surely does not leave. Read now and not once it has
+    // failed: what loses its answer takes the network away too.
+    const leaves = navigator.onLine;
     const keepalive = keptAlive + bytes <= keepaliveBudget;
     if (keepalive) keptAlive += bytes;
     // A controller and a timer, which every browser this runtime runs in has
@@ -879,8 +883,10 @@ async function send(component, args, interaction, retry, after, before) {
       response = await unlessLate(unheard.signal, asked);
       // An answer cut off in transit is no answer.
       if (response.ok) body = await unlessLate(unheard.signal, response.text());
+      // What the host says of one it refused, where it says it in time.
+      else said = await unlessLate(unheard.signal, response.json()).catch(() => null);
     } catch (error) {
-      lost += 1;
+      if (leaves || response || unheard.signal.aborted) lost += 1;
       if (keepalive) keptAlive -= bytes;
       // **Held for the one before it, not lost** (ADR-0381): the host runs a
       // command once the one it names has run (ADR-0305), so a send given up
@@ -894,7 +900,7 @@ async function send(component, args, interaction, retry, after, before) {
         attempt -= 1;
         continue;
       }
-      if (!retry || attempt >= retry.max) throw new Unreachable(component, error, lost > 1 || unheard.signal.aborted);
+      if (!retry || attempt >= retry.max) throw new Unreachable(component, error, lost);
       const why = unheard.signal.aborted ? ` within ${sendDeadline} ms` : ` (${error.message ?? error})`;
       REPORT: log.push(`resent ${component}: no answer${why}`);
       await new Promise((resolve) => setTimeout(resolve, resendDelay(retry, attempt)));
@@ -902,12 +908,11 @@ async function send(component, args, interaction, retry, after, before) {
     }
     if (keepalive) keptAlive -= bytes;
     if (response.status === 409) {
-      const early = await response.json().catch(() => null);
-      if (early?.early) {
+      if (said?.early) {
         REPORT: log.push(`${component} sent again: the one before it had not arrived`);
         await Promise.all(before);
         after = undefined;
-        if (early.busy) {
+        if (said.busy) {
           if (busy > 2) throw new Unreachable(component, "busy", lost);
           await new Promise((resolve) => setTimeout(resolve, resendDelay({ jitter: true }, busy++)));
         }
@@ -918,13 +923,12 @@ async function send(component, args, interaction, retry, after, before) {
     if (!response.ok) {
       // **Refused by its `requires`** (ADR-0302): the predicate and the words
       // a reader is told, which the host that refused sends.
-      if (response.status === 403) {
-        const refusal = await response.json().catch(() => null);
-        if (refusal?.refused) throw new Refused(component, refusal.refused, refusal.says ?? "");
-      }
+      if (response.status === 403 && said?.refused) throw new Refused(component, said.refused, said.says ?? "");
+      const failed = new Error(`command ${component} refused: HTTP ${response.status}`);
+      if (said?.outcome === "unknown") failed.says = PLATFORM_SAYS.unknown;
       // Of this send alone: one before it may have run.
-      if (lost) throw new Unreachable(component, `HTTP ${response.status}`, lost);
-      throw new Error(`command ${component} refused: HTTP ${response.status}`);
+      else if (lost) throw new Unreachable(component, `HTTP ${response.status}`, lost);
+      throw failed;
     }
     return JSON.parse(body);
   }
@@ -4899,6 +4903,7 @@ class Unreachable extends Error {
 const PLATFORM_SAYS = {
   unreachable: "This could not be sent. Check the connection and try again.",
   perhaps: "No answer came, so this may have gone through. Look before trying again.",
+  unknown: "It is not known whether this went through. Look before trying again.",
   stale: "This page is out of date. Reload it to go on.",
   failed: "This did not work. Try again.",
 };
@@ -5945,7 +5950,7 @@ async function acted(part, event, modifiers, el, e) {
     } else if (PW_SERVER && error instanceof Unreachable) {
       tell(el, error.says, "unreachable");
     } else {
-      tell(el, PLATFORM_SAYS.failed, "failed");
+      tell(el, error?.says ?? PLATFORM_SAYS.failed, "failed");
       // **Told the developer, as of an error nothing caught** (ADR-0431):
       // to the console and to whatever hears the window's errors. A
       // refusal is the host's answer and no answer the network's, each

@@ -12485,6 +12485,18 @@ fn session_changed(stream: &mut Conn, session: &str, fresh: bool) {
     );
 }
 
+/// The same, once the command has run: its reader is told to look before they
+/// press again, since that would be another press (ADR-0460).
+fn session_changed_since(stream: &mut Conn, session: &str, fresh: bool) {
+    respond_json(
+        stream,
+        403,
+        session,
+        fresh,
+        r#"{"refused":"session-changed","outcome":"unknown","says":"Your session changed. Reload the page. Look before trying again."}"#,
+    );
+}
+
 /// **A request's body length, as its head frames it** (ADR-0401;
 /// RFC 9112 §6.3): none, or one `content-length` of digits. Refused, and its
 /// connection closed, so that no request is ever read out of another's
@@ -13075,7 +13087,7 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
                     return;
                 }
                 if !server.delivery_allowed(&(session.clone(), 0), Some(&reader_identity)) {
-                    session_changed(&mut stream, &session, fresh);
+                    session_changed_since(&mut stream, &session, fresh);
                     return;
                 }
                 // TRACK SEAM (identity): the refusal, where `requires` refused,
@@ -13145,7 +13157,7 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
                             }
                         }
                         if !server.delivery_allowed(&(session.clone(), 0), Some(&reader_identity)) {
-                            session_changed(&mut stream, &session, fresh);
+                            session_changed_since(&mut stream, &session, fresh);
                             return;
                         }
                         if hold_at == Some(HoldAt::Body) {

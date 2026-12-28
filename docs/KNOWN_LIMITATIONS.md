@@ -81,8 +81,13 @@
   so that its press sent again is answered and not run twice; and longer in the
   last 14 nightly copies. What was sent is kept as a digest, against which who has the database
   can try a guess. No number bounds these records: past 250,000 the log says so.
+- **A command set for later is kept readable** (ADR-0334): its arguments, twice, and its
+  user's id, in the database's `pw_runs`. Until it has run or is cancelled, however far off
+  that is. One that failed six times is kept with why, with no end, until the same is set
+  again or cancelled by its user, or the operator removes it. And 14 nightly copies longer.
 - **A press that had no answer may have run**, and its reader is told to look before
-  trying again: made anew, it is another.
+  trying again: made anew, it is another. One that never left is told so where the browser
+  knew that it had no network.
 - **Readers behind one address share its part of the host** (ADR-0460): 256 open
   pages, and 429 past it. An address is Cloudflare's word.
 - **A new version is started once the last has ended**: for a few seconds

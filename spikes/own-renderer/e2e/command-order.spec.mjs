@@ -239,3 +239,89 @@ for (const [then, answer] of [
     await expect(page.locator("#cart-count")).toHaveText("1");
   });
 }
+
+/** `demo.pick`, whose command declares no `retry`: a press is one send. */
+const PICKS = "/page/demo.pick.PickPage~ui?first=espresso&second=cortado";
+const NOT_SENT = "This could not be sent. Check the connection and try again.";
+
+for (const [how, dropped] of [
+  ["before its answer", async () => {}],
+  // The page's own word for the network, by the time the send fails.
+  ["and the network with it", (page) => page.context().setOffline(true)],
+]) {
+  test(`a press with no resend whose connection is lost ${how} is told that it may have run`, async ({
+    page,
+  }) => {
+    await ready(page, PICKS);
+    let ran;
+    await page.route("**/command/demo.pick.pick", async (route) => {
+      ran = (await route.fetch()).status();
+      await dropped(page);
+      await route.abort("connectionreset");
+    });
+    await page.locator("#first button").click();
+    await expect(page.locator(".pw-refusal")).toHaveText(PERHAPS);
+    expect(ran).toBe(202);
+    await page.context().setOffline(false);
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  });
+}
+
+test("a press with no resend whose answer is cut off is told that it may have run", async ({ page }) => {
+  // The host answers whole, and the page is given an answer whose body breaks.
+  await page.addInitScript(() => {
+    const fetched = window.fetch;
+    window.fetch = async function (input, init) {
+      const answer = await fetched.call(this, input, init);
+      if (!String(input).includes("/command/")) return answer;
+      window.__ran = answer.status;
+      const broken = new ReadableStream({ start: (c) => c.error(new TypeError("cut off")) });
+      return new Response(broken, { status: answer.status });
+    };
+  });
+  await ready(page, PICKS);
+  await page.locator("#first button").click();
+  await expect(page.locator(".pw-refusal")).toHaveText(PERHAPS);
+  expect(await page.evaluate(() => window.__ran)).toBe(202);
+});
+
+for (const [what, path, press] of [
+  ["with no resend", PICKS, (page) => page.locator("#first button")],
+  ["sent again each time", "/stores/47", (page) => page.getByRole("button", { name: "Add Espresso" })],
+]) {
+  test(`a press made offline, ${what}, is told that it could not be sent`, async ({ page }) => {
+    await ready(page, path);
+    // Its handler is here before the network goes.
+    await press(page).click();
+    await expect.poll(() => page.evaluate(() => window.__pw.pressing())).toBe(0);
+    await expect(page.locator(".pw-refusal")).toHaveCount(0);
+    await page.context().setOffline(true);
+    try {
+      await press(page).click();
+      await expect(page.locator(".pw-refusal")).toHaveText(NOT_SENT, { timeout: 15_000 });
+    } finally {
+      await page.context().setOffline(false);
+    }
+  });
+}
+
+test("a press whose outcome the host does not know is told so, and one that failed is told that", async ({
+  page,
+}) => {
+  await ready(page, PICKS);
+  const said = page.locator(".pw-refusal");
+  for (const [status, body, words] of [
+    [503, { outcome: "unknown", error: "x" }, "It is not known whether this went through. Look before trying again."],
+    [500, { error: "x" }, "This did not work. Try again."],
+    [400, { outcome: "unknown", error: "x" }, "It is not known whether this went through. Look before trying again."],
+    [500, null, "This did not work. Try again."],
+    [403, { outcome: "unknown", refused: "session-changed", says: "Reload." }, "Reload."],
+  ]) {
+    await page.route("**/command/demo.pick.pick", (route) =>
+      route.fulfill({ status, contentType: "application/json", body: body ? JSON.stringify(body) : "" }),
+    );
+    await page.locator("#first button").click();
+    await expect(said, `${status} ${JSON.stringify(body)}`).toHaveText(words);
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  }
+});

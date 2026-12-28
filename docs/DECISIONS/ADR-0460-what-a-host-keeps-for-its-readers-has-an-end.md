@@ -142,9 +142,17 @@ that declares no `idempotent_by` was run each time it came: a press could count 
 - **A reader is told what is known.** A press that is given up on after a sending that had
   no answer may have run, and one made anew is another. It was told that it "could not be
   sent" and to try again. It is now told: "No answer came, so this may have gone through.
-  Look before trying again." So is one whose later sending the host refused. One whose
-  only sending the network failed, and one that the host was too busy for each time, are
-  told as before.
+  Look before trying again." One such sending is enough, and so is one whose answer broke
+  off. So is one whose later sending the host refused.
+- **"This could not be sent" is for what surely did not run**: each sending of it began with
+  the browser saying that it had no network, or the host was too busy for it each time. The
+  browser is asked as a sending begins, and not once it has failed: the drop that loses an
+  answer takes the network away too. A browser that says it has a network may still reach no
+  host, so a press that never left can read as one that may have.
+- **Where the host itself does not know** (`outcome: "unknown"`), its page said "This did not
+  work. Try again." It now says: "It is not known whether this went through. Look before
+  trying again." A reader whose session changed after the command had run is told to look too,
+  and one whose session changed before it is told, as before, to reload.
 
 ### What is kept of a press
 
@@ -157,6 +165,7 @@ its reader's id, handle and name, as text: a note deleted a minute later was the
 | Of what was answered | the answer, readable | it is what the press sent again is answered |
 | Kept | a day, and a minute or so | ADR-0325's |
 | Forgotten | each minute, 10,000 at most, and at once again where that many were | until now only as another command committed, so a quiet site kept them |
+| Counted, and looked through for text | once an hour, 1,000 at a time and 10,000 at most each ten seconds, from where the last ended | it reads each of them |
 | Told in the log | past 250,000 records, once an hour | three presses a second for a day |
 
 - **The answer can hold what a command returns of its reader's**, and is as readable to who
@@ -167,11 +176,11 @@ its reader's id, handle and name, as text: a note deleted a minute later was the
   have to have the same one.
 - **Records that hold the text** are compared by the digest of it, so that a press made
   before this release is neither run twice nor refused, and the text is replaced by that
-  digest within a minute or so of the start. No migration: a host of the release before may
-  still be writing them. Such a host refuses a press that this one recorded, and does not
+  digest from the start on, at some 60,000 records a minute. No migration: a host of the
+  release before may still be writing them, and those are found within the hour. Such a host refuses a press that this one recorded, and does not
   run it.
 - **None is let go of before its day**, however many there are: its press could run twice.
-  How many there are is `records` at the development host's `/metrics`, beside `kept`, and
+  How many there were when last counted is `records` at the development host's `/metrics`, beside `kept`, and
   in that line of the log. Neither names anything.
 - On a program's tables a commit forgets none any longer. A row that the sweep removed as a
   command ran would have refused that command's commit. In memory, and in the two adapters
