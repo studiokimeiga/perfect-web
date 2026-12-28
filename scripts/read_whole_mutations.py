@@ -51,7 +51,7 @@ MUTANTS = [
     (
         "an interface's clauses are not parsed",
         LOWER,
-        "            None => self.interface_terms(id, &mut policies, span_of(node)),\n",
+        "            None => self.interface_terms(id, &mut policies, node),\n",
         "            None => None,\n",
     ),
     (

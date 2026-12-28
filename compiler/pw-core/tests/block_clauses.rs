@@ -181,16 +181,16 @@ fn a_clause_in_a_resources_block_is_judged() {
 
 #[test]
 fn a_handler_policys_clauses_are_judged() {
-    // A-014's `handler_policy { .. }`.
+    // A-014's `handler_policy { .. }`, its values in one column (ADR-0473).
     assert_eq!(found("A-014", |s| s.to_string()), vec![]);
     for (from, to, why) in [
         (
-            "captures serializable_only",
+            "captures            serializable_only",
             "captures bogus",
             "`bogus` is not one of `serializable_only`",
         ),
         (
-            "load on_first_interaction",
+            "load                on_first_interaction",
             "load bogus",
             "`bogus` is not one of `on_first_interaction` or `eager`",
         ),
@@ -209,7 +209,7 @@ fn a_handler_policys_clauses_are_judged() {
     // An operator's arguments, as a header's are.
     let f = found("A-014", |s| {
         s.replace(
-            "identity content_address(code, captures)",
+            "identity            content_address(code, captures)",
             "identity content_address(bogus)",
         )
     });

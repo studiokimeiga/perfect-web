@@ -111,7 +111,7 @@ MUTANTS = [
         "a page served to everyone asks its reader",
         "core",
         HOLDS,
-        '            && crate::resume::page_scope(hir, decl) == "public"\n',
+        '            && crate::resume::page_scope(decl) == "public"\n',
         "            && false\n",
     ),
     (

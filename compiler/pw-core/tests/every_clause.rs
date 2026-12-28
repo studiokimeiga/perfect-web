@@ -136,6 +136,11 @@ fn a_clause_that_holds_code_is_read_in_every_place() {
             "",
             "affine\n    let x = 1\n    acquire { 1 }\n    release(h) { nowhere(1) }",
         ),
+        ("", "affine\n    acquire\n    { nowhere(1) }"),
+        (
+            "",
+            "let x = 1\n    affine\n    acquire { 1 }\n    release(h)\n    { nowhere(1) }",
+        ),
     ] {
         let src = format!("module t\n\n{g}\nresource R() -> Int{above}\n{{\n    {within}\n}}\n");
         // Once: the name of a call in a clause was told as a name and as a call.
@@ -143,6 +148,11 @@ fn a_clause_that_holds_code_is_read_in_every_place() {
         right(&src.replace("nowhere(1)", "1"));
         assert!(clauses(&src, "R").iter().any(|c| c == "affine"), "{src}");
     }
+    // So is one of an interface, a declaration with no braces.
+    let interface = "module t\n\nresource R() -> Int\n    affine\n    release(h) { nowhere(1) }\n";
+    assert_eq!(told(interface), [["PW0021", "nowhere(1)"]]);
+    let into = interface.replace("nowhere", "Nowhere.at");
+    assert_eq!(told(&into), [["PW0021", "Nowhere.at(1)"]]);
     // What a `release` is given has its name there and nowhere else.
     let named = "acquire { 1 }\n    release(h) { g(h) }";
     let named = format!(
@@ -261,6 +271,7 @@ fn a_clause_with_no_value_ends_at_a_separator() {
         assert_eq!(said.len(), 3, "{said:?}\n{src}");
         assert_eq!(said[0], "affine");
     }
+    right("module t\n\nresource R() -> Int { acquire { 1 }; release(h) { h }; affine }\n");
 }
 
 /// **A `{` after a value's name is a text's hole**: `key {n}`, written with no
@@ -354,6 +365,15 @@ fn each_kind_reads_its_clauses_after_a_line() {
         assert_eq!(clauses(&after, "V"), Vec::<String>::new());
         assert!(told(&after).contains(&["PW0021".to_string(), "placement".to_string()]));
     }
+    // A word that is no clause's is no unknown one after a line, beside a clause or
+    // not.
+    let word = "module t\n\npage P() {\n    let x = 1\n    cache private\n    nosuch word\n    \
+                view { <title>a</title><p>a</p> }\n}\n";
+    assert_eq!(told(word), [["PW0030", "word"]]);
+    assert_eq!(
+        told(&word.replace("    cache private\n", "")),
+        [["PW0030", "word"]]
+    );
     // A function's body has none.
     let f = "module t\n\nfn f() -> Int !{} {\n    placement edge\n    1\n}\n";
     assert_eq!(clauses(f, "f"), Vec::<String>::new());

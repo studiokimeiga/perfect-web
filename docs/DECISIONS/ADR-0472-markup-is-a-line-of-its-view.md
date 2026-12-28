@@ -104,11 +104,12 @@ One of the repository's own programs, `examples/accepted/A-002`, was written so.
   too.
 - **Three of a page's clauses are read at its head alone**: `not_found_on`,
   `redirect_on` and `fragment`, written after a `signal`, are neither read nor told, as
-  before this. A page that means to answer 404 answers 200. That is a rule of its own to
-  write, and is not in this one.
+  before this. A page that means to answer 404 answers 200. ADR-0473 ends this limit:
+  they are read on every line of the page's block.
 - **Nor is a clause read that is first in the braces where another stands before the
   brace**, as before this: with `cache private` above the `{`, two pages may both write
-  `route "/d"` in it, and `cache banana` is told nothing. It is the same rule to write.
+  `route "/d"` in it, and `cache banana` is told nothing. ADR-0473 ends this one too: all
+  of a declaration's clauses are one list.
 - **`return if open { <p>a</p> } ..` is told two things**, since it is two mistakes: the
   `return` goes, and the `if` is a block.
 - **A function cannot return markup**, and there is no type for it. A view is what

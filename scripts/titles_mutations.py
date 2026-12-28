@@ -113,8 +113,8 @@ MUTANTS = [
         PLAN,
         # Re-anchored by ADR-0300, whose plan names its scope after the
         # title, and by the layouts' ADR, whose plan names its layout after it.
-        "            title,\n            scope: crate::resume::page_scope(hir, decl).to_string(),\n",
-        "            title: None,\n            scope: crate::resume::page_scope(hir, decl).to_string(),\n",
+        "            title,\n            scope: crate::resume::page_scope(decl).to_string(),\n",
+        "            title: None,\n            scope: crate::resume::page_scope(decl).to_string(),\n",
     ),
     (
         "a title that reads a speculated value is let through",

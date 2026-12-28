@@ -109,8 +109,8 @@ MUTANTS = [
     (
         "a statement after one read with an error is refused as a second",
         GRAMMAR,
-        "            read = self.errors.len() == errors;\n",
-        "            read = self.errors.len() == errors || true;\n",
+        "            read = self.errors.len() == errors;\n            let comma",
+        "            read = self.errors.len() == errors || true;\n            let comma",
     ),
     (
         "a token no expression begins with is refused as a statement",

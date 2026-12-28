@@ -50,7 +50,7 @@ MUTANTS = [
     (
         "an interface's terms are not lowered",
         LOWER,
-        "            None => self.interface_terms(id, &mut policies, span_of(node)),\n",
+        "            None => self.interface_terms(id, &mut policies, node),\n",
         "            None => None,\n",
     ),
     (

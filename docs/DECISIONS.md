@@ -3732,3 +3732,15 @@ paragraphs, after the rest of it. Markup in an `if`, a `match`, a `for`, a list,
   refused (PW5056), and told how a value of its type is shown.
 - `return <p>Hi</p>` is told at the `return`.
 - A clause a view does not read, `cache private`, is told so after a line of it too.
+
+**2026-12-27 — every clause of a declaration is read.**
+
+[ADR-0473](DECISIONS/ADR-0473-every-clause-of-a-declaration-is-read.md): a page's
+`not_found_on` after a `signal` was read by nothing, and the page answered 200 where it
+means 404. So was a clause in the braces where another stands before the brace: two
+pages could both be served at `route "/d"`. A clause is read before the brace, first in
+it, and after any line of it now, and by one set of rules.
+- One written twice is told at the second, wherever the two stand (PW0028).
+- A query's and a command's lines are code, and still admit none (ADR-0216).
+- A value may be named `key` or `load` and be used on a block's first line. Amends
+  ADR-0472, whose two limits this ends.

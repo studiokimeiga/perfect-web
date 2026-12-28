@@ -4020,20 +4020,23 @@ impl<'a> P<'a> {
     /// word is a value's name where an operator, a `.` or a call's `(` follows it,
     /// or where it stands alone.
     fn at_clause(&self, written: Written) -> bool {
-        let head = self.cur_text();
         // After a line a `{` may be a value's, `key {n}` in a view, so only a
         // clause that is a block has one there.
         let (flag, block) = match written {
             Written::BeforeTheBrace => return self.at_policy_head(),
             Written::First => (true, true),
-            Written::AfterALine { flags } => (flags, BLOCK_HEADS.contains(&head)),
+            Written::AfterALine { flags } => (flags, false),
         };
         if !self.at_policy_head() {
             return false;
         }
-        let next = self.nth(1);
+        let (head, next) = (self.cur_text(), self.nth(1));
+        let is_block = BLOCK_HEADS.contains(&head);
         let alone = self.nth_starts_line(1) || matches!(next.kind, Kind::Semi | Kind::RBrace);
         match next.kind {
+            // `release(h)`, and its `{` on that line or the next.
+            Kind::LBrace if is_block => true,
+            Kind::LParen if is_block => !self.at_ordinary_call(),
             _ if alone => flag && FLAG_HEADS.contains(&head),
             Kind::LBrace => block,
             Kind::LParen => block && !self.at_ordinary_call(),
