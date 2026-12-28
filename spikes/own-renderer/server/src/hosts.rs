@@ -33,6 +33,10 @@ use std::sync::Mutex;
 /// what a notification lost to a dropped connection costs at most.
 pub(crate) const WAIT_MS: u64 = 1000;
 
+/// How long a read made for an answer waits for its connection, and for each
+/// statement ([`Tail::heard_now`]).
+const ASKED_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// **How long a commit's rows are kept** for the hosts that have not read
 /// them, on the database's clock.
 pub(crate) const KEPT: &str = "10 minutes";
@@ -174,6 +178,11 @@ pub(crate) struct Tail {
     cursor: Mutex<i64>,
     /// The listening connection, made again when it drops.
     conn: Mutex<Option<Client>>,
+    /// The reads made for answers that could not wait ([`Tail::heard_now`]):
+    /// one at a time, its lock held through each.
+    asked: Mutex<Result<(), String>>,
+    /// How many of those were begun.
+    asks: std::sync::atomic::AtomicU64,
     /// When it last trimmed.
     trimmed: Mutex<Option<std::time::Instant>>,
     /// A test's step between [`Tail::heard`]'s two reads, run once.
@@ -283,6 +292,8 @@ impl Tail {
             host: host.to_string(),
             cursor: Mutex::new(highest),
             conn: Mutex::new(None),
+            asked: Mutex::new(Ok(())),
+            asks: std::sync::atomic::AtomicU64::new(0),
             trimmed: Mutex::new(None),
             #[cfg(test)]
             between: Mutex::new(None),
@@ -388,17 +399,54 @@ impl Tail {
 
     /// **[`Tail::heard`], for a request that cannot wait for the next one**:
     /// read on a connection of its own, as the listening one is held for as
-    /// long as the host waits for a notification ([`WAIT_MS`]).
-    pub(crate) fn heard_now(&self) -> Result<Heard, String> {
-        let cursor = self.cursor();
-        let mut c = Client::connect(&self.url, NoTls).map_err(pg)?;
+    /// long as the host waits for a notification ([`WAIT_MS`]). Each batch is
+    /// given to `take`, which moves the cursor, until none is left.
+    ///
+    /// **One such connection a host, however many ask.** Those who asked
+    /// before a read began share it, its failure too: it read every commit
+    /// they could have been told of. So many presses sent again at once make
+    /// two reads, and a database that does not answer is waited for twice at
+    /// most, [`ASKED_WITHIN`] for each step.
+    pub(crate) fn heard_now(&self, take: impl Fn(&Heard)) -> Result<(), String> {
+        use std::sync::atomic::Ordering::SeqCst;
+        let begun = self.asks.load(SeqCst);
+        let mut asked = self.asked.lock().unwrap_or_else(|p| p.into_inner());
+        if self.asks.load(SeqCst) > begun {
+            return asked.clone();
+        }
+        self.asks.fetch_add(1, SeqCst);
+        // What the next in line is told, should this one panic.
+        *asked = Err("the read before did not end".into());
+        *asked = self.ask(take);
+        asked.clone()
+    }
+
+    fn ask(&self, take: impl Fn(&Heard)) -> Result<(), String> {
+        let mut to: postgres::Config = self.url.parse().map_err(pg)?;
+        to.connect_timeout(ASKED_WITHIN)
+            .tcp_user_timeout(ASKED_WITHIN);
+        let mut c = to.connect(NoTls).map_err(pg)?;
         c.batch_execute(&format!(
-            "SET search_path TO {}",
-            ident(&self.outbox.schema)
+            "SET search_path TO {}; SET statement_timeout = {}",
+            ident(&self.outbox.schema),
+            ASKED_WITHIN.as_millis()
         ))
         .map_err(pg)?;
-        let (rows, trimmed) = self.after(&mut c, cursor).map_err(pg)?;
-        self.gathered(cursor, &rows, trimmed)
+        loop {
+            let cursor = self.cursor();
+            let (rows, trimmed) = self.after(&mut c, cursor).map_err(pg)?;
+            let heard = self.gathered(cursor, &rows, trimmed)?;
+            take(&heard);
+            if !heard.more {
+                return Ok(());
+            }
+        }
+    }
+
+    /// How many reads were begun for answers that could not wait.
+    #[cfg(test)]
+    pub(crate) fn asks(&self) -> u64 {
+        self.asks.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// The outbox's rows after `cursor`, a batch at most, then how far it was

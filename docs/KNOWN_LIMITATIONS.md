@@ -202,9 +202,9 @@ memory adapter does (ADR-0338's D3), with these limits:
   - a cancel whose first run conflicted may be answered `NotAwaitingPayment`
     though the order was canceled, where the provider's word of it was
     committed between the runs;
-  - a press that waited five seconds for its session's lock is told "This did
-    not work. Try again.", though the lock's holder may be the same press on
-    another host, which commits afterwards. Pressed again, it may be done
+  - a press whose session's lock is held for more than nine seconds is told
+    "This did not work. Try again.", though the holder may be the same press
+    on another host, which commits afterwards. Pressed again, it may be done
     twice.
 - **References of a composite key or across sources** are refused, as
   memory refuses them; CockroachDB (T5) is not tried.

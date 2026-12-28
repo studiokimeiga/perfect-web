@@ -676,6 +676,33 @@ thread_local! {
     static CONFLICTED: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
+thread_local! {
+    /// When the waits for a session's lock end, of the command this thread
+    /// runs, where its caller bounds them ([`with_locks_until`]).
+    static LOCKS_END: std::cell::Cell<Option<std::time::Instant>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// **`run`, its waits for its session's lock ending at `until`** at the
+/// latest, where one is given.
+pub(crate) fn with_locks_until<T>(until: Option<std::time::Instant>, run: impl FnOnce() -> T) -> T {
+    /// What the thread's was before, given back however `run` ends.
+    struct Before(Option<std::time::Instant>);
+    impl Drop for Before {
+        fn drop(&mut self) {
+            LOCKS_END.set(self.0);
+        }
+    }
+    let _before = Before(LOCKS_END.replace(until));
+    run()
+}
+
+/// When this thread's command's waits for its session's lock end, where its
+/// caller bounds them.
+pub(crate) fn locks_end() -> Option<std::time::Instant> {
+    LOCKS_END.get()
+}
+
 /// Note what the failed command of `component` said of a conflict: one that
 /// conflicted is noted, one that did not forgets any noted before it.
 pub(crate) fn note_conflicted(component: &str, conflicted: bool) {

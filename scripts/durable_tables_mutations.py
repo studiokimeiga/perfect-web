@@ -84,6 +84,7 @@ SERVER = ROOT / "spikes/own-renderer/server"
 LAYER = SERVER / "src/tables_pg.rs"
 MAIN = SERVER / "src/main.rs"
 DATA = SERVER / "src/data.rs"
+HOSTS = SERVER / "src/hosts.rs"
 
 MUTANTS = [
     # 1. the routing
@@ -223,9 +224,9 @@ MUTANTS = [
      "                 AND failed IS NOT DISTINCT FROM $10 \\\n"),
     # 6. the review of 3ccd083a
     ("a command waits for its session holding its host's turn", PLATFORM,
-     "        let place = self.inner.lock_session(key)?;\n",
+     "        let place = self.inner.lock_session(key, fence.until)?;\n",
      "        let holding = self.begin()?;\n"
-     "        let place = self.inner.lock_session(key)?;\n"
+     "        let place = self.inner.lock_session(key, fence.until)?;\n"
      "        drop(holding);\n"),
     ("a command holding the turn waits for a connection", LIB,
      "        let lease = open.lease.as_mut().ok_or(Error::Ended)?;\n",
@@ -324,8 +325,17 @@ MUTANTS = [
      "            let conflicted = data::take_conflicted(component_id);\n",
      "            let conflicted = data::take_conflicted(component_id) || true;\n"),
     ("a press is run once more than the layer's attempts", MAIN,
-     "            if !conflicted || attempt == pw_table_postgres::ATTEMPTS {\n",
-     "            if !conflicted || attempt > pw_table_postgres::ATTEMPTS {\n"),
+     "            let last = attempt == pw_table_postgres::ATTEMPTS ",
+     "            let last = attempt > pw_table_postgres::ATTEMPTS "),
+    ("a press that waited too long for its session is not run again", LAYER,
+     "                    pw_table_postgres::Error::Locked(_) => data::locks_end().is_some(),\n",
+     "                    pw_table_postgres::Error::Locked(_) => false,\n"),
+    ("a press's waits for its session are not bounded together", LAYER,
+     "            until: data::locks_end(),\n",
+     "            until: None,\n"),
+    ("each answer from a record reads the outbox for itself", HOSTS,
+     "        if self.asks.load(SeqCst) > begun {\n",
+     "        if self.asks.load(SeqCst) > begun && false {\n"),
     ("a press that committed on another host is answered as its own run ended", MAIN,
      "            if let Some(recorded) = self.recorded_elsewhere(record) {\n",
      "            if let Some(recorded) = self.recorded_elsewhere(record).filter(|_| false) {\n"),
@@ -338,17 +348,14 @@ MUTANTS = [
      "            return if self.invoked_by_platform",
      "            return if self.invoked_by_platform"),
     ("a host answering from a record does not take in the other hosts' commits", MAIN,
-     "                    self.take_in(tail, &heard);\n"
-     "                    if !heard.more {\n",
-     "                    if !heard.more {\n"),
+     "        if let Err(why) = tail.heard_now(|heard| self.take_in(tail, heard)) {\n",
+     "        if let Err(why) = tail.heard_now(|heard| tail.passed(heard.through)) {\n"),
     ("a host answering from a record does not tell the session's pages", MAIN,
      "        self.refresh_uncertain_browser(session, &[], &[]);\n",
      "        let _ = session;\n"),
     ("a conflict met at the session's row is not noted", LAYER,
-     "                self.conflicted = matches!(e, pw_table_postgres::Error::Serialization(_));\n"
-     "                format!(",
-     "                self.conflicted = false;\n"
-     "                format!("),
+     "                    pw_table_postgres::Error::Serialization(_) => true,\n",
+     "                    pw_table_postgres::Error::Serialization(_) => false,\n"),
     ("a statement's conflict is not noted for the lifecycle", MAIN,
      "                Err(why) => {\n"
      "                    data::note_conflicted(component_id, staging.conflicted());\n",

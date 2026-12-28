@@ -1534,6 +1534,11 @@ struct Server {
     payments: std::sync::OnceLock<Arc<payments::Payments>>,
 }
 
+/// **How long a press's runs wait for its session's lock, all together**: a
+/// second under the ten its page gives a send (`sendDeadline`, ADR-0381), so
+/// that the last run's answer still reaches it.
+const LOCKS_WITHIN: std::time::Duration = std::time::Duration::from_secs(9);
+
 /// How many interactions' outcomes one session keeps (ADR-0121). A retry of
 /// an interaction older than this many later ones runs again: the bound's
 /// cost, stated rather than unbounded memory.
@@ -4974,6 +4979,10 @@ impl Server {
     /// answered as it ended. An identity's lifecycle is run again by its own
     /// caller (`Server::identity_answer`), which reads the note.
     ///
+    /// **A run that waited too long for its session's lock is run again too**:
+    /// the lock's holder may be the same press on another host. Its waits and
+    /// the next runs' end within [`LOCKS_WITHIN`] of the first, together.
+    ///
     /// **Once a run has conflicted, the interaction's record is asked after
     /// each that did not commit**: the same press may have reached another
     /// host, and committed there between two runs. The next run then reads
@@ -4989,19 +4998,15 @@ impl Server {
         record: (&str, &str),
     ) -> Result<CommandOutcome, String> {
         let mut attempt = 1;
+        let lifecycle = self.identity_lifecycle(component_id);
+        let until = std::time::Instant::now() + LOCKS_WITHIN;
         loop {
             // Whatever another command left noted is not this run's.
             data::take_conflicted(component_id);
-            let run = self.command_recorded_for(
-                component_id,
-                session,
-                args,
-                Some(id),
-                Some(record),
-                None,
-            );
-            if self.identity_lifecycle(component_id)
-                || matches!(&run, Ok(CommandOutcome::Answered(answer)) if answer.committed)
+            let run = data::with_locks_until((!lifecycle).then_some(until), || {
+                self.command_recorded_for(component_id, session, args, Some(id), Some(record), None)
+            });
+            if lifecycle || matches!(&run, Ok(CommandOutcome::Answered(answer)) if answer.committed)
             {
                 return run;
             }
@@ -5014,11 +5019,12 @@ impl Server {
                 let _ = identity::take_refusal();
                 return Ok(recorded);
             }
-            if !conflicted || attempt == pw_table_postgres::ATTEMPTS {
+            let last = attempt == pw_table_postgres::ATTEMPTS || std::time::Instant::now() >= until;
+            if !conflicted || last {
                 return run;
             }
             production::say(&format!(
-                "command {component_id} could not be serialized (attempt {attempt} of {}); \
+                "command {component_id} met another's work and kept nothing (attempt {attempt} of {}); \
                  running it again",
                 pw_table_postgres::ATTEMPTS
             ));
@@ -5813,19 +5819,9 @@ impl Server {
         let Some(tail) = self.data.tail() else {
             return;
         };
-        loop {
-            match tail.heard_now() {
-                Ok(heard) => {
-                    self.take_in(tail, &heard);
-                    if !heard.more {
-                        break;
-                    }
-                }
-                Err(why) => {
-                    production::log("the other hosts' commits were not read", &why);
-                    break;
-                }
-            }
+        // Not read, the answer stands as it is: the tail reads them later.
+        if let Err(why) = tail.heard_now(|heard| self.take_in(tail, heard)) {
+            production::log("the other hosts' commits were not read", &why);
         }
         let session_lock = self.one_at_a_time(session);
         let _one = session_lock

@@ -1911,8 +1911,8 @@ fn a_press_that_committed_elsewhere_between_two_runs_is_answered_committed() {
             .any(|frame| frame.contains("No one has signed yet")),
         "its page was told: {sent:?}"
     );
-    let said = "command guestbook.book.remove could not be serialized (attempt 1 of 4); \
-                running it again";
+    let said = "command guestbook.book.remove met another's work and kept nothing \
+                (attempt 1 of 4); running it again";
     assert!(crate::production::logged().iter().any(|line| line == said));
 }
 
@@ -1955,6 +1955,144 @@ fn a_press_answered_from_another_hosts_record_is_shown_here() {
             .iter()
             .any(|(_, reached)| reached.iter().any(|r| r.resource == LATEST)),
         "its other readers are to be told: {telling:?}"
+    );
+    assert_eq!(schema.count(ENTRIES), "1");
+}
+
+/// **An answer from a record stands where the other hosts' commits cannot be
+/// read**: the read's connection ends under it, the press is answered as it
+/// was, and the tail takes the commit in when it next wakes.
+#[test]
+fn a_press_is_answered_from_its_record_though_the_outbox_cannot_be_read() {
+    let Some(url) = database() else { return };
+    let (_dir, out) = guestbook();
+    let schema = Schema::new(&url, "unread");
+    let (a, b) = pair(&out, &schema);
+    shown(&b, "owner");
+    assert!(sign(&a, "owner", "Once", "i-1").committed);
+    let ended = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (seen, admin) = (Arc::clone(&ended), schema.client().asserted("a client"));
+    let (mut admin, application) = (admin, schema.application.clone());
+    generic_tail(&b).between_reads_once(move || {
+        let rows = admin.query(
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity \
+             WHERE application_name = $1 AND query LIKE '%committed_in::text%'",
+            &[&application],
+        );
+        *seen.lock().asserted("what it ended") =
+            rows.iter().flatten().map(|r| r.get::<_, bool>(0)).collect();
+    });
+    let answered = sign(&b, "owner", "Once", "i-1");
+    assert_eq!(*ended.lock().asserted("what it ended"), [true]);
+    assert!(answered.committed, "{answered:?}");
+    assert!(
+        crate::production::logged()
+            .iter()
+            .any(|line| line.contains("the other hosts' commits were not read"))
+    );
+    assert_eq!(schema.count(ENTRIES), "1");
+    let left = || {
+        let heard = generic_tail(&b).heard().asserted("read");
+        heard.commits.len()
+    };
+    assert_eq!(left(), 1, "still to be heard");
+    b.hear();
+    assert_eq!(left(), 0);
+}
+
+/// **Many answers from records read the outbox once or twice between them**,
+/// on one connection: those who ask while a read is under way share the next.
+#[test]
+fn answers_from_records_at_once_share_one_read_of_the_outbox() {
+    let Some(url) = database() else { return };
+    let (_dir, out) = guestbook();
+    let schema = Schema::new(&url, "shared");
+    let (_a, b) = pair(&out, &schema);
+    let tail = generic_tail(&b);
+    let (entered, reached) = std::sync::mpsc::channel();
+    let (release, go) = std::sync::mpsc::channel::<()>();
+    tail.between_reads_once(move || {
+        let _ = entered.send(());
+        let _ = go.recv_timeout(Duration::from_secs(20));
+    });
+    let waiting = AtomicUsize::new(0);
+    let read = std::thread::scope(|scope| {
+        let ask = || {
+            waiting.fetch_add(1, Ordering::SeqCst);
+            tail.heard_now(|_| ())
+        };
+        let first = scope.spawn(ask);
+        let held = reached.recv_timeout(Duration::from_secs(20)).is_ok();
+        let rest: Vec<_> = (0..12).map(|_| scope.spawn(ask)).collect();
+        while waiting.load(Ordering::SeqCst) < 13 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // Each has said so just before it asks.
+        std::thread::sleep(Duration::from_millis(300));
+        let _ = release.send(());
+        let all = std::iter::once(first).chain(rest);
+        held && all.into_iter().all(|t| matches!(t.join(), Ok(Ok(()))))
+    });
+    assert!(read, "each was answered");
+    assert_eq!(tail.asks(), 2);
+}
+
+/// The same press sent to two hosts, the second's held `held` long once it
+/// has its session's lock: what the first answers, and how long it took.
+fn pressed_on_both(
+    url: &str,
+    name: &str,
+    held: Duration,
+) -> (Schema, Answered, Answered, Duration) {
+    let (_dir, out) = guestbook();
+    let schema = Schema::new(url, name);
+    let (a, b) = pair(&out, &schema);
+    let (entered, reached) = std::sync::mpsc::channel();
+    *b.after_command_authority.lock().asserted("the hook") = Some(Box::new(move |_, _, _| {
+        let _ = entered.send(());
+        std::thread::sleep(held);
+    }));
+    let (here, there, took) = std::thread::scope(|scope| {
+        let there = scope.spawn(|| sign(&b, "owner", "Once", "i-1"));
+        reached
+            .recv_timeout(Duration::from_secs(20))
+            .asserted("the other host has the session's lock");
+        let started = Instant::now();
+        let here = sign(&a, "owner", "Once", "i-1");
+        let took = started.elapsed();
+        let there = there
+            .join()
+            .unwrap_or_else(|failed| std::panic::resume_unwind(failed));
+        (here, there, took)
+    });
+    (schema, here, there, took)
+}
+
+/// **A press that waited too long for the same press on another host is
+/// answered as that one committed** (ADR-0397, amended 2026-12-27): the wait
+/// for the session's lock runs out after five seconds, the press is run
+/// again, and the other's commit is found.
+#[test]
+fn a_press_that_outwaited_its_sessions_lock_finds_the_other_hosts_commit() {
+    let Some(url) = database() else { return };
+    let (schema, here, there, took) = pressed_on_both(&url, "outwaited", Duration::from_secs(6));
+    assert!(there.committed, "{there:?}");
+    assert!(here.committed && here.result == there.result, "{here:?}");
+    assert!(took > Duration::from_secs(5), "a wait ran out: {took:?}");
+    assert_eq!(schema.count(ENTRIES), "1");
+}
+
+/// **And is refused within its page's deadline** where the lock is not given
+/// up in time: all its waits together end nine seconds after the first began.
+#[test]
+fn a_press_waits_for_its_sessions_lock_no_longer_than_its_page_waits() {
+    let Some(url) = database() else { return };
+    let (schema, here, there, took) = pressed_on_both(&url, "bounded", Duration::from_secs(12));
+    assert!(there.committed, "{there:?}");
+    assert!(!here.committed, "{here:?}");
+    assert!(
+        took > Duration::from_secs(8) && took < Duration::from_secs(10),
+        "{took:?}"
     );
     assert_eq!(schema.count(ENTRIES), "1");
 }

@@ -85,6 +85,9 @@ pub enum Error {
     /// (SQLSTATE 40001, or a deadlock, 40P01): nothing of it is kept, and the
     /// whole command may run again from its beginning (PostgreSQL 18, 13.2.3).
     Serialization(String),
+    /// **A command waited for its session's lock, or its row, as long as it
+    /// may** (SQLSTATE 55P03): nothing of it ran, and it may run again.
+    Locked(String),
     /// The database refused the commit for another reason: nothing is kept.
     Refused(String),
     /// **The interaction's record is kept already** (ADR-0325): the same
