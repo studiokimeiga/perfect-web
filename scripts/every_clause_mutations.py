@@ -220,8 +220,8 @@ MUTANTS = [
     (
         "a clause's code is not read for its names",
         NAMES,
-        "            walk.term(root);\n",
-        "            let _ = root;\n",
+        "            walk.term(&policy.name, root);\n",
+        "            let _ = (policy, root);\n",
     ),
     (
         "what a clause's header binds is nothing",
@@ -232,8 +232,8 @@ MUTANTS = [
     (
         "a clause's code sees what the body binds",
         NAMES,
-        "            walk.term(root);\n",
-        "            walk.bind(crate::resolve::local_bindings_from(body, body.root));\n            walk.term(root);\n",
+        "            walk.term(&policy.name, root);\n",
+        "            walk.bind(crate::resolve::local_bindings_from(body, body.root));\n            walk.term(&policy.name, root);\n",
     ),
     (
         "a name that the body binds is told as any other",
@@ -437,8 +437,8 @@ MUTANTS = [
     (
         "what is in the line of a clause written another way is told too",
         CHECK,
-        "                !miswritten.iter().any(within)\n",
-        "                !miswritten.iter().any(within) || true\n",
+        "                !miswritten.iter().any(within) &&",
+        "                true &&",
     ),
     (
         'a call of a clause\'s word is no call of nothing',

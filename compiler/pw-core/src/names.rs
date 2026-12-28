@@ -80,7 +80,7 @@ pub struct Clause {
     pub value: String,
     pub span: Span,
     /// The block it stands in, where that is not the declaration's own: `view`, a
-    /// statement's `resource`, or empty, for one that no word opens (ADR-0474).
+    /// statement's `resource`, or empty, for one that no word opens (ADR-0480).
     pub block: Option<String>,
 }
 
@@ -309,7 +309,7 @@ struct Walk<'a> {
     /// statement after it on its line (ADR-0243).
     unseparated: Vec<(Span, Span)>,
     /// Each clause read: its head, its value, and where (ADR-0247), and the block
-    /// it stands in (ADR-0474).
+    /// it stands in (ADR-0480).
     clauses: Vec<((String, String, Span), Option<String>)>,
     /// And each line that is one written another way: its head, what follows it,
     /// and where (ADR-0473).

@@ -1,5 +1,5 @@
 //! A clause that nothing reads is told, wherever it is written, and a page's
-//! `privacy` is a promise that is kept (ADR-0474).
+//! `privacy` is a promise that is kept (ADR-0480).
 //!
 //! `route "/x"` in a page's `view { .. }`, `cache private` in an `if`, and
 //! `privacy Nonsense` on a page each checked clean, and none did a thing.
@@ -250,6 +250,31 @@ fn a_page_holds_no_more_than_it_says() {
     assert_eq!(found, [["PW5057", "privacy Public", said, help]]);
     let found = showing("privacy Session\n    layout Shell", "b");
     assert_eq!(found, Vec::<[String; 4]>::new());
+    // And what a view it uses shows (ADR-0474), or a view in its layout.
+    let panel = |clauses: &str, shown: &str| {
+        let src = format!(
+            "{READ}view Panel(n: Int) {{\n    <p>{{query Mine(n)}}</p>\n}}\n\n\
+             layout Nav {{\n    view {{ <nav><Panel n={{1}} /></nav><slot /> }}\n}}\n\n\
+             page P() {{\n    route \"/p\"\n    {clauses}\n    \
+             view {{ <title>a</title>{shown} }}\n}}\n"
+        );
+        let mut found = told(&src);
+        found.retain(|t| t[0] == "PW5057");
+        found
+    };
+    let help = "write `privacy User`, or do not show what `<Panel>` shows here";
+    let said = "`P` says `privacy Public`, and holds User<UserId> from what `<Panel>` shows";
+    let found = panel("privacy Public", "<Panel n={1} />");
+    assert_eq!(found, [["PW5057", "privacy Public", said, help]]);
+    let found = panel("privacy Public\n    layout Nav", "<p>b</p>");
+    assert!(
+        found[0][2].ends_with("from what its layout `Nav` shows"),
+        "{found:?}"
+    );
+    for shown in ["<Panel n={1} />", "<p>b</p>"] {
+        let found = panel("privacy User\n    layout Nav", shown);
+        assert_eq!(found, Vec::<[String; 4]>::new());
+    }
     // Above the brace, and after a line, as any clause (ADR-0473).
     let after = showing("signal n: Int = 0\n    privacy Public", "{query Cart(id)}");
     assert_eq!(after.len(), 1);
@@ -280,4 +305,57 @@ fn a_pages_privacy_is_a_labels_name() {
     let found = showing("privacy = Public", "b");
     assert_eq!(found.len(), 1);
     assert_eq!(found[0][3], "write `privacy Public`");
+}
+/// **A clause in a block of a statement's block is not the statement's.** `release(h)
+/// { .. }` is a block of its own, and what follows it stands in the `resource` again.
+#[test]
+fn a_block_in_a_statements_reads_none() {
+    let within = |code: &str, after: &str| {
+        format!(
+            "module t\n\ncomponent C(id: Int) {{\n    resource map {{\n        \
+             scope component\n        acquire {{ id }}\n        \
+             release(h) {{\n            {code}\n            h\n        }}{after}\n    }}\n    \
+             view {{ <p>a</p> }}\n}}\n"
+        )
+    };
+    let of_order = |src: &str| -> Vec<[String; 4]> {
+        let found = told(src).into_iter();
+        found.filter(|t| t[0] == "PW5105").collect()
+    };
+    let said = "`cache` is written in `C`'s `release`, where no clause is read";
+    let help = "move `cache` to a page, a query or a materialization, or remove it";
+    let found = of_order(&within("cache private", ""));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0][..3], ["PW5105", "cache private", said]);
+    assert!(
+        found[0][3].starts_with("move `cache` to "),
+        "{help}: {found:?}"
+    );
+    let found = of_order(&within("()", "\n        placement edge"));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0][2].contains("`C`'s `resource`"), "{found:?}");
+}
+
+/// **What a page is given is held too, and a secret is told as one.** A parameter that
+/// carries a label is what the page shows of it; and no `privacy` lets a page show a
+/// secret, so it is told of that alone (PW5003).
+#[test]
+fn a_page_is_held_to_what_it_is_given() {
+    let given = |says: &str| {
+        let src = format!(
+            "module t\n\nimport capability.{{ UserId }}\n\nopaque type Name = String\n\n\
+             page P(id: User<UserId>) {{\n    route \"/p/{{id}}\"\n    {says}\n    \
+             view {{ {SHOWN} }}\n}}\n"
+        );
+        let mut found = told(&src);
+        found.retain(|t| t[0] == "PW5057");
+        found
+    };
+    assert_eq!(given("privacy User"), Vec::<[String; 4]>::new());
+    let found = given("privacy Public");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0][2].ends_with("from its parameter `id`"),
+        "{found:?}"
+    );
 }

@@ -45,8 +45,8 @@ MUTANTS = [
     (
         "a clause is placed at its head alone",
         NAMES,
-        "                        self.clauses.push((head, written, start.start..end));\n",
-        "                        self.clauses.push((head, written, start.clone()));\n",
+        "                        let clause = (head, written, start.start..end);\n",
+        "                        let _ = end;\n                        let clause = (head, written, start.clone());\n",
     ),
     (
         "a clause written in a block is not judged",

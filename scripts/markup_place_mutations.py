@@ -138,24 +138,9 @@ MUTANTS = [
         "    clauses.sort_by_key(|at| at.start);\n",
         "    clauses.sort_by_key(|at| std::cmp::Reverse(at.start));\n",
     ),
-    (
-        "a clause a view does not read is told nothing",
-        RULE,
-        "        place.clauses_in_place(&mut out.found);\n",
-        "",
-    ),
-    (
-        "a clause in a block of its own is the view's",
-        RULE,
-        "self.clauses.iter().filter(|c| heads.contains(&c.1.start));",
-        "self.clauses.iter().filter(|_| !heads.is_empty());",
-    ),
-    (
-        "a clause in a page's own block is told nothing",
-        RULE,
-        "        let shown = self.lines.iter().chain([&self.body.root]);\n",
-        "        let shown = self.lines.iter();\n",
-    ),
+    # Three of a clause that its block does not read are retired with their code
+    # (ADR-0480): `clauses_read_by_nothing_mutations.py` plants them where the one
+    # rule for every block is.
     (
         "a block on the next line is a call's",
         RULE,

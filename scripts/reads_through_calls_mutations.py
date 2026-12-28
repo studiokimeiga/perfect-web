@@ -141,20 +141,20 @@ MUTANTS = [
     (
         "a layout is not named",
         CHECK,
-        "    out.extend(layout.map(|(l, name)| {\n",
-        "    out.extend(layout.filter(|_| false).map(|(l, name)| {\n",
+        "    out.extend(layout.map(|(l, name)| HeldFrom {\n",
+        "    out.extend(layout.filter(|_| false).map(|(l, name)| HeldFrom {\n",
     ),
     (
         "a view is not named",
         CHECK,
-        "    for (_, view, tag, _) in crate::signals::composed(sigs, at, body) {\n        out.push(source(",
-        "    for (_, view, tag, _) in crate::signals::composed(sigs, at, body).into_iter().take(0) {\n        out.push(source(",
+        "    for (_, view, tag, _) in crate::signals::composed(sigs, at, body) {\n        out.push(read(",
+        "    for (_, view, tag, _) in crate::signals::composed(sigs, at, body).into_iter().take(0) {\n        out.push(read(",
     ),
     (
         "a view that shows what a keyword alone labels brings nothing",
         CHECK,
-        "        out.push(source(format!(\"what `<{tag}>` shows\"), reads.holds(view)));\n",
-        "        out.push(source(format!(\"what `<{tag}>` shows\"), reads.through(view)));\n",
+        "        out.push(read(format!(\"what `<{tag}>` shows\"), reads.holds(view)));\n",
+        "        out.push(read(format!(\"what `<{tag}>` shows\"), reads.through(view)));\n",
     ),
     (
         "a call in the markup is named by the binding before it",

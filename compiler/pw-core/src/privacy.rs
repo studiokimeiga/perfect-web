@@ -48,7 +48,7 @@ pub enum Restriction {
 }
 
 impl Restriction {
-    /// Whose it is, as a page's `privacy` says it (ADR-0474).
+    /// Whose it is, as a page's `privacy` says it (ADR-0480).
     pub fn kind(&self) -> &'static str {
         match self {
             Restriction::Session(_) => "Session",

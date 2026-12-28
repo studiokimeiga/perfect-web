@@ -1777,7 +1777,7 @@ fn miswritten_clauses(
 /// it held: `scope bogus` checked, and the scope graph, which reads it,
 /// found nothing to refuse.
 ///
-/// **And one that its block does not read is told so** (ADR-0474), whatever it holds.
+/// **And one that its block does not read is told so** (ADR-0480), whatever it holds.
 fn clause_values(
     workspace: &crate::resolve::Workspace,
     unit: usize,
@@ -2056,7 +2056,7 @@ fn clauses_in_place(hir: &Hir) -> Vec<Diagnostic> {
         .collect()
 }
 
-/// The clause `c`, where the block it stands in reads no such one (ADR-0474).
+/// The clause `c`, where the block it stands in reads no such one (ADR-0480).
 fn read_by_nothing(hir: &Hir, c: &crate::names::Clause) -> Option<Diagnostic> {
     let decl = hir.decl(c.decl);
     let Some(block) = &c.block else {
@@ -8437,7 +8437,7 @@ fn scopes(decl: &Decl, body: &Body, out: &mut Vec<Diagnostic>) {
             // `observe intersection(self) -> Bool { scope application }` — a
             // subscription declaring a scope that outlives the one it is
             // created in. So does a component's `resource`, whose `scope page`
-            // was read by nothing until ADR-0474.
+            // was read by nothing until ADR-0480.
             Expr::Keyword {
                 keyword,
                 modifiers,
@@ -8615,7 +8615,7 @@ pub(crate) fn declared_world(decl: &Decl) -> Option<World> {
 }
 
 /// PW5057: the page `id` shows what is `more` than it `says`, from `from`
-/// (ADR-0474).
+/// (ADR-0480).
 fn says_too_little(
     hir: &Hir,
     id: crate::hir::DeclId,
@@ -8642,7 +8642,7 @@ fn says_too_little(
             "`privacy` is a promise about all that a page shows, its layout's markup \
              included. The compiler works out whose that is from what the page reads. A \
              page that states less than it holds would be taken for one that anybody may \
-             be shown (ADR-0474)."
+             be shown (ADR-0480)."
                 .to_string(),
         ),
         repairs: vec![Repair {
@@ -8774,7 +8774,7 @@ fn privacy_and_placement(
         }
     }
 
-    // 1b. What a page says of itself (ADR-0474): what it shows, its layout's
+    // 1b. What a page says of itself (ADR-0480): what it shows, its layout's
     // markup included, is no more private than its `privacy`.
     let says = decl
         .policy("privacy")

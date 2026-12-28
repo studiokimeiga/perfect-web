@@ -205,7 +205,7 @@ number or its symbol.
 | PW5040 | `handle_to_browser` | a session's handle never reaches the browser: no query's, subscription's or command's answer, and nothing markup prints, holds one | [0264](../DECISIONS/ADR-0264-a-sessions-handle-never-reaches-the-browser.md) |
 | PW5046 | `layout_audience` | a page declares at least its layout's audience: its document holds what its layout shows and its resume manifest what the layout's handlers capture | [0303](../DECISIONS/ADR-0303-a-page-is-shown-in-its-layout.md) |
 | PW5049 | `reader_predicate_shared` | a page that asks a predicate of its reader is its reader's: a page served to everyone asks none | — |
-| PW5057 | `holds_more_than_it_says` | a page shows nothing that is more private than its `privacy` says | 0474 |
+| PW5057 | `holds_more_than_it_says` | a page shows nothing that is more private than its `privacy` says | 0480 |
 
 ## Placement
 
