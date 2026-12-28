@@ -372,8 +372,8 @@ MUTANTS = [
     (
         "a missing name is a clause of another declaration's",
         NAMES,
-        "is_none_or(|(kinds, _)| kinds.contains(&self.kind))\n    }\n\n    fn names_nothing",
-        "is_none_or(|_| true)\n    }\n\n    fn names_nothing",
+        "            && crate::policy::declared_by(head).is_none_or(|(kinds, _)| kinds.contains(&self.kind))\n",
+        "",
     ),
     (
         "a clause is told to a query after its first line",
@@ -438,8 +438,8 @@ MUTANTS = [
     (
         "what is in the line of a clause written another way is told too",
         CHECK,
-        "                !miswritten.iter().any(within) &&",
-        "                true &&",
+        "                !miswritten.iter().any(within)\n",
+        "                (miswritten.is_empty() || true)\n",
     ),
     (
         'a call of a clause\'s word is no call of nothing',

@@ -169,13 +169,6 @@ MUTANTS = [
         "        match from.iter_mut().find(|(n, _)| *n == name && false) {\n",
     ),
     (
-        "PW5004 reads the clause at a page's head alone",
-        CHECK,
-        "    let Some((_, cache_span)) = declared_cache(hir, decl).filter(|(v, _)| v == \"shared\") else {\n",
-        "    let at_the_head = decl.policy(\"cache\").map(|c| (c.value.clone(), c.span.clone()));\n"
-        "    let Some((_, cache_span)) = at_the_head.filter(|(v, _)| v == \"shared\") else {\n",
-    ),
-    (
         "a layout is not named",
         CHECK,
         "    out.extend(layout.map(|(l, name)| HeldFrom {\n",

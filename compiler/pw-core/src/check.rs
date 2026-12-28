@@ -8915,14 +8915,13 @@ fn privacy_and_placement(
             // What no read brings is its own keyword's, `session page`.
             let keyword = decl.visibility.as_deref().unwrap_or_default();
             let (from, repair) = match &brought {
-                Some(s) if matches!(s.by, By::Layout) => (
-                    s.name.clone(),
-                    format!("{repair}, or show it in another layout"),
-                ),
-                Some(s) => (
-                    s.name.clone(),
-                    format!("{repair}, or do without {}", s.name),
-                ),
+                Some(s) => {
+                    let instead = match s.by {
+                        By::Layout => "show it in another layout".to_string(),
+                        _ => format!("do without {}", s.name),
+                    };
+                    (s.name.clone(), format!("{repair}, or {instead}"))
+                }
                 None => {
                     let page = match said {
                         "Session" => "session page",

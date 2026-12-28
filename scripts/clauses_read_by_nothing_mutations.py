@@ -79,8 +79,8 @@ MUTANTS = [
     (
         "the names in it are told too",
         CHECK,
-        "&& !(unnamed && unread.iter().any(|c| within(c)))",
-        "&& !(false && unnamed && unread.iter().any(|c| within(c)))",
+        "(of_its_place || !unread.iter().any(|c| is_in(&c.span)))\n",
+        "(of_its_place || unread.is_empty() || true)\n",
     ),
     (
         "a clause its block reads is told",
@@ -91,14 +91,56 @@ MUTANTS = [
     (
         "one that this declaration takes is told to move to another",
         CHECK,
-        "    let repair = match kinds.contains(&decl.kind) {\n",
-        "    let repair = match false && kinds.contains(&decl.kind) {\n",
+        "        _ if kinds.contains(&decl.kind) => format!(\n",
+        "        _ if false && kinds.contains(&decl.kind) => format!(\n",
     ),
     (
         "one that it does not take is told to be written on its own lines",
         CHECK,
-        "    let repair = match kinds.contains(&decl.kind) {\n",
-        "    let repair = match true || kinds.contains(&decl.kind) {\n",
+        "        _ if kinds.contains(&decl.kind) => format!(\n",
+        "        _ if true || kinds.contains(&decl.kind) => format!(\n",
+    ),
+    (
+        "`rollback` is told to move to nothing",
+        CHECK,
+        "        _ if whom.is_empty() => \"remove it",
+        "        _ if false && whom.is_empty() => \"remove it",
+    ),
+    (
+        "`requires` belongs to any declaration, in a block too",
+        POLICY,
+        '        "requires" => Some((&[K::Query, K::Command], "a command or a query")),\n',
+        "",
+    ),
+    (
+        "`not_found_on` belongs to any declaration, in a block too",
+        POLICY,
+        '        "not_found_on" | "redirect_on" => Some((&[K::Page], "a page")),\n',
+        "",
+    ),
+    (
+        "`layout Shell` in a `view` is no clause",
+        NAMES,
+        "            && (block_follows || crate::policy::domain_of(head).is_none())\n",
+        "",
+    ),
+    (
+        "an author's own `release` before a block is a clause",
+        NAMES,
+        "                            && self.heads_its_block(h))\n",
+        "                            && (true || self.heads_its_block(h)))\n",
+    ),
+    (
+        "a statement's block may say a clause twice",
+        CHECK,
+        "        if read && !seen.insert((c.decl, c.within, &c.head)) {\n",
+        "        if false && read && !seen.insert((c.decl, c.within, &c.head)) {\n",
+    ),
+    (
+        "two blocks may not say one clause each",
+        CHECK,
+        "        if read && !seen.insert((c.decl, c.within, &c.head)) {\n",
+        "        if read && !seen.insert((c.decl, None::<()>, &c.head)) {\n",
     ),
     # --- which block reads which
     (
@@ -182,10 +224,10 @@ MUTANTS = [
         "        Some(Domain::LabelCtor) if false && decl.kind == DeclKind::Page => {\n",
     ),
     (
-        "`Device` is no page's",
+        "`Device` is a page's",
         POLICY,
-        '&["Public", "Session", "User", "Organization", "Device"];',
         '&["Public", "Session", "User", "Organization"];',
+        '&["Public", "Session", "User", "Organization", "Device"];',
     ),
     (
         "a page is held to nothing that it says",
@@ -208,7 +250,19 @@ MUTANTS = [
     (
         "what its layout shows is said to be the page's",
         CHECK,
-        "                Some(By::Layout) => format!(\"{repair}, or show it in another layout\"),\n",
+        '                        By::Layout => "show it in another layout".to_string(),\n',
+        "",
+    ),
+    (
+        "a page is not told of its own keyword",
+        CHECK,
+        '(format!("its keyword `{keyword}`"), is_a)',
+        '("what it reads".to_string(), is_a)',
+    ),
+    (
+        "each page is told to be declared as a `page`",
+        CHECK,
+        '                        "Session" => "session page",\n                        "User" => "user page",\n',
         "",
     ),
     (
