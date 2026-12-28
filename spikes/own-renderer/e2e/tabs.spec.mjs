@@ -5,23 +5,18 @@
 // cleared what the first was waiting for, and the two tabs shared one queue,
 // whose frames either tab's request acknowledged.
 import { expect, test } from "@playwright/test";
+import { documentsAsked } from "./documents-asked.mjs";
 
 // Each adapter names the document it is for, so the test runs on both.
 for (const transport of ["stream", "poll"]) {
   test(`two tabs of one session each hear the other's add (${transport})`, async ({ context }) => {
-    // How many times each tab navigated to the store: a tab told to reload
-    // would show the right count from a fresh document, and hide the frames
-    // it never heard. Navigations, not `load` events: Firefox reports the new
-    // tab's `about:blank` as a second load.
-    const loads = new Map();
+    // How many times each tab asked for the store: a tab told to read itself
+    // again would show the right count from a fresh document, and hide the
+    // frames it never heard.
+    const asked = new Map();
     const opened = async () => {
       const page = await context.newPage();
-      loads.set(page, 0);
-      page.on("framenavigated", (frame) => {
-        if (frame === page.mainFrame() && frame.url().includes("/StorePage.html")) {
-          loads.set(page, loads.get(page) + 1);
-        }
-      });
+      asked.set(page, documentsAsked(page));
       await page.goto(`/StorePage.html?transport=${transport}`);
       await page.waitForFunction(() => document.documentElement.dataset.pwReady);
       return page;
@@ -42,7 +37,7 @@ for (const transport of ["stream", "poll"]) {
     await first.locator("#menu button").first().click();
     await expect(count(first)).toHaveText("2");
     await expect(count(second)).toHaveText("2");
-    // Heard, not reloaded: each tab loaded once.
-    expect([loads.get(first), loads.get(second)]).toEqual([1, 1]);
+    // Heard, not read again: each tab asked once.
+    expect([asked.get(first).count, asked.get(second).count]).toEqual([1, 1]);
   });
 }
