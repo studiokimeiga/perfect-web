@@ -3675,6 +3675,21 @@ A `<style>`'s text is CSS now, as it is written, and a page is sent it byte for
 byte. No value can be in it; what was written for one, `{css}`, is still refused
 (PW5023), and so is what it loads from another origin (PW5052). Amends ADR-0094.
 
+**2026-12-27 — a program holds its own tests.**
+
+[ADR-0465](DECISIONS/ADR-0465-a-program-holds-its-own-tests.md):
+`test "a name is trimmed" { expect tidy("  Ada ") == "Ada" }` is a declaration
+beside the code it is about, and `pw test` runs each. A miss says the line, what
+came and what should have.
+- It runs on what production runs: a component, on the engine that serves the
+  app, within what the server gives one call. The engine is in `pw-test`, a file
+  beside `pw`, which still links none.
+- A test that fails, stops, never ends, reaches no `expect` or cannot be run is
+  told as that, and never as a pass. A run of no test ends with 2.
+- No build has a test in it.
+- Pure functions only, so far. Tables, readers and pages are given by the host of
+  tests later, and what is written today does not change.
+
 **2026-12-27 — a page in a font of its own.**
 
 [ADR-0466](DECISIONS/ADR-0466-a-page-may-load-a-font-its-own-build-ships.md):

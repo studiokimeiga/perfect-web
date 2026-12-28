@@ -77,6 +77,7 @@ it is done, [STATUS](../STATUS.md) and the ADRs are the current record.
 | Structured concurrency and affine resources | 0016, 0045, 0211, 0250, 0251, 0269 | Checked statically (PW20xx). | The `pw-tasks` runtime is not wired into the host. |
 | Layout and frame phases | 0187; R-034, R-038, R-040, R-043 | Checked at compile time. | No frame scheduler in the runtime: no `requestAnimationFrame` or observers. |
 | Developer experience | 0013, 0149, 0276, 0321, 0322, 0343, 0345 | The compiler's feedback: `pw check` (coded diagnostics with spans, and notes shown in the file they belong to), `pw explain` (types, effects, privacy, placement), `pw fmt` (one canonical layout), `pw diff` (what a change means), `pw build`. A guide and a tutorial, `docs/guide/`, whose every example the real `pw` checks, its tutorial the guestbook a browser test drives, and the codes' reference generated from the registry (0343). `&&` and `||` are refused with the hint that Pleris writes `&` and `|` (PW0009, 0322), and an effect in a loop's head is refused as anywhere else, which the guide now shows (0345). | The guide covers what a newcomer needs first, not the language (no streams, materializations, uploads, payments, resources or WIT components yet), and `docs/SEMANTICS.md` still reads as the M0-era status; `pw check` passes programs `pw build` refuses, a pure computed list among them (the guide holds them as examples; `track/check-is-build`, train-11); no editor support or language server ("none exists yet", 0321; the charter asks for one); no `pw new`; no live reload (a host serves one build, 0317); a small standard library (no `split`, no `range`); no debugging aid beyond `PW_TRACE` lines, `GET /metrics` and the development server's per-document trail (0296). |
+| Testing tools for app authors | 0465 | A test beside the code it is about, `test "a name is trimmed" { expect tidy("  Ada ") == "Ada" }`, for functions that are given all they need. `pw test` runs each as the server runs the app's code, says the line, what came and what should have, and never tells a test that stopped, checked nothing or could not be run as a pass; an `expect` a passing test did not reach is told. A run of no test fails. No test, nor anything written in one, is in a build. Recorded by `just e14-author-tests`. | A test cannot reach a table, a signed-in user, the clock, the log, a query or a predicate (each is told as not run), nor name a command, a view or a page (refused by `pw check`); some values cannot be compared yet, `()` and `Held<Int>` among them; no fixtures, fake data, browser harness or coverage; a function the browser runs is tested on the server's engine alone; `pw-test`, which runs them, is not packaged with `pw` (notes below). |
 
 ## Missing
 
@@ -95,7 +96,6 @@ it is done, [STATUS](../STATUS.md) and the ADRs are the current record.
 | A second host, horizontal scale | A second host on one database hears nothing of the first's commits (0246). A session and a sign-in under way are in one host's memory (0258), and a page's command order is its host's (0305). An interaction's answer is committed with the writes (0325), and a scheduled run is keyed the same on every host (0334). | `track/second-host` (in flight). |
 | Production | Pieces, not a deployment: `PW_DEPLOYMENT` and `PW_ORIGIN`, a generated Content-Security-Policy, SQL migrations applied at start, `GET /metrics`. The host is the development server (notes below). | kiokun.com, the owner's production target (ADR-0285): served first on a preview origin, with no cutover without the owner's go (NEXT). |
 | Interop: JavaScript components and npm libraries in a page; incremental adoption into an existing site | Nothing loads JavaScript into a page, and nothing adopts Pleris into an existing site (notes below). | The Google Docs-shaped app's mounted editor (ruled, 0339) is the first use of a resource. |
-| Testing tools for app authors | `pw check` and `pw fmt --check`; no `test` declaration, no `pw test`, no fixtures or browser harness for an author (notes below). | No planned app yet. |
 | A data layer declared in Pleris, not hand-written Rust per app | A `source` declares guarantees only (0207); the layer behind it is about 5,800 lines of Rust for the feed and the store. A `table` declaration generates its reads and writes, its schema's metadata and a migration's lock, its generated pairs held by the bounded checker (D1, 0350); the memory adapter (D2, 0385, 0386) and the PostgreSQL adapter (D3, 0393) serve any program's tables behind one interface, and the development server routes neither yet (notes below). | Ruled (0338): one generic adapter per database; the server's routing (`data-path`), then the store and the feed declared (D4, D5). |
 
 ### The new rows, in detail
@@ -151,9 +151,11 @@ it is done, [STATUS](../STATUS.md) and the ADRs are the current record.
 - The reference apps' test controls are their own: `/bench/clock` moves the
   host's clock forward (0304), `/bench/records` answers a document's trail
   (0296), and `store::Faults` injects delays and failures into the store.
-- The language has no `test` declaration and the CLI no `pw test`. There are
-  no fixtures or fake-data helper, no browser harness shipped to authors, and
-  no coverage.
+- `test` and `pw test` run an app's own functions (0465). How the
+  same declaration grows to in-memory tables, a chosen reader and a second one,
+  the clock and a rendered page is written there, and none of it is built.
+- There are no fixtures or fake-data helper, no browser harness shipped to
+  authors, and no coverage.
 - The guide compiles its examples with a test and drives its tutorial's
   app in browsers (0343), and `track/todomvc` (in flight) holds TodoMVC to
   the upstream Cypress suite, which it does not pass yet (3 of 29). Each

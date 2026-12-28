@@ -1550,7 +1550,10 @@ impl<'a> Typer<'a> {
             // A navigation produces nothing (ADR-0280): the page goes. Nor does
             // a schedule: the run comes later (the scheduled-commands track).
             Expr::Keyword { keyword, .. }
-                if matches!(keyword.as_str(), "navigate" | "schedule" | "unschedule") =>
+                if matches!(
+                    keyword.as_str(),
+                    "navigate" | "schedule" | "unschedule" | crate::testing::EXPECT
+                ) =>
             {
                 Ty::Primitive(Primitive::Unit)
             }
@@ -4250,6 +4253,17 @@ impl<'a> Typer<'a> {
                     Some(t) => self.operand(id, *operand, what, &t),
                     None => self.number(id, *operand, what),
                 });
+            }
+            // What a test expects holds or does not (ADR-0465).
+            Expr::Keyword { keyword, args, .. } if keyword == crate::testing::EXPECT => {
+                out.extend(args.first().map(|a| {
+                    self.operand(
+                        id,
+                        *a,
+                        "what a test expects",
+                        &Ty::Primitive(Primitive::Bool),
+                    )
+                }));
             }
             Expr::If { cond, .. } => {
                 out.push(self.operand(

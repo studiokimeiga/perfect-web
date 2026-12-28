@@ -127,7 +127,7 @@ impl Type {
         out
     }
 
-    fn walk(&self, f: &mut impl FnMut(&Type)) {
+    pub(crate) fn walk(&self, f: &mut impl FnMut(&Type)) {
         f(self);
         match self {
             Type::Result(a, b) | Type::Map(a, b) => {
@@ -614,6 +614,23 @@ pub enum BinaryOp {
 }
 
 impl BinaryOp {
+    /// As the program writes it, for a message.
+    pub fn symbol(self) -> &'static str {
+        match self {
+            BinaryOp::Add => "+",
+            BinaryOp::Sub => "-",
+            BinaryOp::Mul => "*",
+            BinaryOp::Div => "/",
+            BinaryOp::Rem => "%",
+            BinaryOp::Eq => "==",
+            BinaryOp::Ne => "!=",
+            BinaryOp::Lt => "<",
+            BinaryOp::Le => "<=",
+            BinaryOp::Gt => ">",
+            BinaryOp::Ge => ">=",
+        }
+    }
+
     /// Does this operator produce a `Bool` rather than its operands' type?
     pub fn compares(self) -> bool {
         matches!(

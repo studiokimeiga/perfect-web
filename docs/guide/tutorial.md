@@ -29,12 +29,13 @@ the repository.
 ```sh
 git clone https://github.com/studiokimeiga/perfect-web
 cd perfect-web
-cargo build -p pw-cli -p pw-dev-server
+cargo build -p pw-cli -p pw-dev-server -p pw-test
 ```
 
 The first build compiles everything Pleris is made of, which takes minutes
 and a few gigabytes of disk. The compiler is then `target/debug/pw`, and the
-server that runs an app is `target/debug/pw-dev-server`. There is no project file yet:
+server that runs an app is `target/debug/pw-dev-server`; `pw-test` runs the tests
+that you write (`pw test`). There is no project file yet:
 you name the standard packages on the command line each time.
 
 **Where the data lives.** A program declares its data as tables: what a

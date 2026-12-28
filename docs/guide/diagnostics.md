@@ -14,7 +14,7 @@ code the compiler can emit, from its registry, `compiler/pw-core/src/codes.rs`.
 - **What the program must hold to**: the registry's own sentence.
 - **ADR**: the decisions its registry entry cites, where it cites one.
 
-239 codes are registered; 111 of them cite an ADR in the registry.
+245 codes are registered; 117 of them cite an ADR in the registry.
 A code whose entry cites none is marked `—`: search `docs/DECISIONS/` for its
 number or its symbol.
 
@@ -371,6 +371,17 @@ number or its symbol.
 | Code | Symbol | What the program must hold to | ADR |
 |---|---|---|---|
 | PW7001 | `route_reserved` | a page's route and an upload's paths are the program's own: none is one the platform's host answers itself | [0396](../DECISIONS/ADR-0396-a-production-host.md) |
+
+## Tests beside the code
+
+| Code | Symbol | What the program must hold to | ADR |
+|---|---|---|---|
+| PW7101 | `test_expects` | a `test` says at least one thing it expects | [0465](../DECISIONS/ADR-0465-a-program-holds-its-own-tests.md) |
+| PW7102 | `expect_in_a_test` | `expect` is written in a `test`, and in no function the test makes | [0465](../DECISIONS/ADR-0465-a-program-holds-its-own-tests.md) |
+| PW7103 | `test_named` | a `test` is named by a plain sentence, one no other test of its module has | [0465](../DECISIONS/ADR-0465-a-program-holds-its-own-tests.md) |
+| PW7104 | `test_declares_nothing` | a `test` is written inside no other declaration, and declares nothing | [0465](../DECISIONS/ADR-0465-a-program-holds-its-own-tests.md) |
+| PW7105 | `expect_says_one` | an `expect` says one thing, which holds or does not, and ends with its line | [0465](../DECISIONS/ADR-0465-a-program-holds-its-own-tests.md) |
+| PW7106 | `test_answers_nothing` | a `test` answers nothing: it drops no `Bool` it works out, and has no `return` and no `?` | [0465](../DECISIONS/ADR-0465-a-program-holds-its-own-tests.md) |
 
 ## Retired codes
 

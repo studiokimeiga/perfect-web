@@ -20,6 +20,7 @@ members = [
     "runtime/pw-table-memory",
     "runtime/pw-table-postgres",
     "runtime/pw-tasks",
+    "runtime/pw-test",
     "runtime/pw-time",
     "spikes/compiler-diagnostic",
     "spikes/kiokun/server",
