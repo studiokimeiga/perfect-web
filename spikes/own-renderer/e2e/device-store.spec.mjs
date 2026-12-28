@@ -467,7 +467,8 @@ test("a note an earlier build's tab saves in the instant this page takes the old
   );
   await ready(page);
   await saved;
-  expect(await page.evaluate(() => window.__held)).toBeLessThan(at);
+  // Held before that save, and at all: a page that wrote no key never was.
+  expect(await page.evaluate((at) => window.__held < at, at)).toBe(true);
   await expect(page.locator("#notes li")).toHaveText(["saved meanwhile"]);
   const kept = await stored(page);
   expect(kept["demo-notes"]).toBe(undefined);
