@@ -80,7 +80,8 @@ the proxy counted it no more. The line had no end but the host's last connection
 - **Its page sends it again by itself**, once those it sent before are answered and after a
   pause: up to one, two and four seconds, drawn at random, so that the pages that were
   refused together do not come back together. Refused a fourth time, the press fails as
-  one that could not be sent, and its reader is told so. While it is sent again the page
+  one that could not be sent, and its reader is told so, or, where an earlier sending of
+  it had no answer, that it may have gone through ("A press sent again"). While it is sent again the page
   shows it as pressed. A page that is left meanwhile sends nothing more, and that press is
   lost.
 - One place holds a command from its first wait to its answer. So one that has waited for
@@ -92,8 +93,12 @@ the proxy counted it no more. The line had no end but the host's last connection
 |---|---|---|
 | Pages' streams (ADR-0446) | three quarters | 1,536 |
 | Commands under way | an eighth | 256, of which 128 wait for the one before them |
-| Always left | an eighth | 256: for pages, reads, files, sign-ins and uploads, of which uploads take 64 at most |
+| Left | an eighth | 256, near enough: for pages, reads, files, sign-ins and uploads, of which uploads take 64 at most |
 
+- **It is not strict.** A command's place comes back with its answer, and its connection is
+  open for as long after that as it takes to tell other readers of the change. So while
+  many are told, fewer than 256 are left. The place is not held until they are: readers who
+  are slow to be told would then keep others' commands out.
 - That holds for requests that have come whole, which behind the machine's proxy each has,
   but for uploads. A host that is asked with no proxy between has two things more in what
   is left: requests whose head or body is still coming, ten seconds at most each, and
@@ -134,6 +139,43 @@ that declares no `idempotent_by` was run each time it came: a press could count 
 - It costs such a command a record for a day, and the read of one.
 - One that committed nothing leaves no record, as before: past the host's memory of it, it
   runs again.
+- **A reader is told what is known.** A press that is given up on after a sending that had
+  no answer may have run, and one made anew is another. It was told that it "could not be
+  sent" and to try again. It is now told: "No answer came, so this may have gone through.
+  Look before trying again." So is one whose later sending the host refused. One whose
+  only sending the network failed, and one that the host was too busy for each time, are
+  told as before.
+
+### What is kept of a press
+
+So every command's commit writes a record (ADR-0325). It held the press's arguments, and
+its reader's id, handle and name, as text: a note deleted a minute later was there still.
+
+| | value | why |
+|---|---|---|
+| Of what was sent | a SHA-256 of it and the record's key | it is compared, and never read. Bound to the key, one text sent twice is not seen to be one |
+| Of what was answered | the answer, readable | it is what the press sent again is answered |
+| Kept | a day, and a minute or so | ADR-0325's |
+| Forgotten | each minute, 10,000 at most, and at once again where that many were | until now only as another command committed, so a quiet site kept them |
+| Told in the log | past 250,000 records, once an hour | three presses a second for a day |
+
+- **The answer can hold what a command returns of its reader's**, and is as readable to who
+  reads the database as the program's tables are. The nightly copies hold it for as long as
+  they are kept, the last 14 of them, and whatever the records of an earlier build held too.
+- **A digest hides nothing that can be guessed.** Who has the table can try short arguments,
+  a number or a yes, against it. A key would stop that, and each host and each release would
+  have to have the same one.
+- **Records that hold the text** are compared by the digest of it, so that a press made
+  before this release is neither run twice nor refused, and the text is replaced by that
+  digest within a minute or so of the start. No migration: a host of the release before may
+  still be writing them. Such a host refuses a press that this one recorded, and does not
+  run it.
+- **None is let go of before its day**, however many there are: its press could run twice.
+  How many there are is `records` at the development host's `/metrics`, beside `kept`, and
+  in that line of the log. Neither names anything.
+- On a program's tables a commit forgets none any longer. A row that the sweep removed as a
+  command ran would have refused that command's commit. In memory, and in the two adapters
+  written by hand, a commit does as before.
 
 ### A request that says it has a body
 
@@ -318,9 +360,13 @@ ADR-0446 left a bound for each address to the proxy, and the proxy had none.
   over HTTP, whose clients wait 8 s and so fail where an answer takes the ten. A press sent
   again while the first runs and once it has committed, with `idempotent_by` and without, in
   memory and on PostgreSQL: `tests::sent_again`, which without this decision counts two for
-  the command that declares nothing. A GET with a body: `tests/production.rs`. Their controls
+  the command that declares nothing. What a reader is told of a press that may have run:
+  `e2e/command-order.spec.mjs` and `e2e/command-deadline.spec.mjs`. A GET with a body: `tests/production.rs`. Their controls
   are in `scripts/command_order_mutations.py`: 46 of 46 found, 2026-12-27
   (`just e14-command-order`, `docs/evidence/E14/command-order.txt`).
+- What a record holds, one that holds the text, and that they are forgotten where no press
+  comes: `tests::records_kept`, on PostgreSQL and in memory, and `records::tests`, with
+  controls in `scripts/interactions_mutations.py`: @@.
 - A 429 as a page reads itself again: `e2e/read-again.spec.mjs`, with a control in
   `scripts/read_again_mutations.py`: three engines, and the control found, 2026-12-27. That
   script's others were not run again.

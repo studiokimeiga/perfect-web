@@ -77,6 +77,12 @@
 - **It has 256 commands under way at most** (ADR-0460), and runs one at a time on the
   program's tables. Past that a press is sent again by its page for some seconds, and
   then fails.
+- **What a command answered is kept readable for a day** (ADR-0460), in the database,
+  so that its press sent again is answered and not run twice; and longer in the
+  last 14 nightly copies. What was sent is kept as a digest, against which who has the database
+  can try a guess. No number bounds these records: past 250,000 the log says so.
+- **A press that had no answer may have run**, and its reader is told to look before
+  trying again: made anew, it is another.
 - **Readers behind one address share its part of the host** (ADR-0460): 256 open
   pages, and 429 past it. An address is Cloudflare's word.
 - **A new version is started once the last has ended**: for a few seconds

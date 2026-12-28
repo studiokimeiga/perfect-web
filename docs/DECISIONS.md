@@ -3709,7 +3709,10 @@ until that is removed.
 - A command waits ten seconds at most for the one before it, and never for itself. An eighth
   of the host's connections hold commands at once, 16 of a session, and half of them wait.
   One past that is told that it did not run, and its page sends it again, three times.
-- A press runs once however often it is sent, whatever its command declares.
+- A press runs once however often it is sent, whatever its command declares. Its record
+  keeps the answer readable for a day, and of what was sent a digest; it is forgotten
+  whether or not another press comes.
+- A reader whose press may have run is told so, and to look before trying again.
 - A GET that says it has a body is refused, and the proxy passes on whole requests.
 - As many documents wait for their pages as the host takes connections, a minute each, and
   64 MiB of them.
