@@ -59,6 +59,10 @@
     "notes": {
       "dist": "dist-notes",
       "prerequisite": "notes.sh"
+    },
+    "lettering": {
+      "dist": "dist-lettering",
+      "prerequisite": "lettering.sh"
     }
   },
   "roles": {
@@ -369,6 +373,14 @@
       },
       "build": "notes",
       "identity": true
+    },
+    "lettering": {
+      "offsets": {
+        "chromium": 206,
+        "firefox": 207,
+        "webkit": 208
+      },
+      "build": "lettering"
     }
   },
   "mutable": {
@@ -404,7 +416,8 @@
     "REVIEWS_PORTS": "reviews",
     "GUESTBOOK_PORTS": "guestbook",
     "OWNED_PORTS": "owned",
-    "NOTES_PORTS": "notes"
+    "NOTES_PORTS": "notes",
+    "LETTERING_PORTS": "lettering"
   },
   "specs": {
     "wit-unique.spec.mjs": {
@@ -508,6 +521,11 @@
     "notes.spec.mjs": {
       "roles": [
         "notes"
+      ]
+    },
+    "lettering.spec.mjs": {
+      "roles": [
+        "lettering"
       ]
     },
     "idempotent-command.spec.mjs": {
@@ -756,6 +774,11 @@
     "stream.spec.mjs": {
       "roles": [
         "mutable:stream"
+      ]
+    },
+    "styled.spec.mjs": {
+      "roles": [
+        "base"
       ]
     },
     "tabs.spec.mjs": {

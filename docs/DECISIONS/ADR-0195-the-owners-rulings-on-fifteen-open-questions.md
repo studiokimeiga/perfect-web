@@ -30,6 +30,7 @@ limitation it rules on stands as KNOWN_LIMITATIONS states it.
    parentheses.
    - **Checked:** the Rust Reference's `if` conditions are "Expression
      except StructExpression", for this very ambiguity.
+   - **Built** 2026-12-27 (ADR-0467).
 2. **A binding and a constructor are told apart by capitalization**
    (ADR-0038), as in Haskell, OCaml and Elm:
    - a case name starts uppercase;

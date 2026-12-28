@@ -2499,6 +2499,7 @@ impl<'a> Lower<'a> {
             Expr::Record {
                 name: Some(name),
                 fields,
+                ..
             } => self.record(body, name, fields, expected, span),
             Expr::List { items } => self.list(body, items, expected, span),
             // **A read in a materialization's body** (ADR-0277).
@@ -3017,21 +3018,7 @@ impl<'a> Lower<'a> {
                     span,
                 };
             };
-            given.push(match init.value {
-                Some(e) => Given::Expr(e),
-                // `Point { x, y }`: the shorthand names a binding, or, in a
-                // handler, what it captured (ADR-0111), unless a binding
-                // shadows it, as for a path.
-                None => match self.locals.get(field).or_else(|| self.captured.get(field)) {
-                    Some(v) => Given::Value(*v),
-                    None => {
-                        return Lowering::Blocked {
-                            why: format!("`{field}` is not bound here"),
-                            span,
-                        };
-                    }
-                },
-            });
+            given.push(Given::Expr(init.value));
         }
         let resolutions: Vec<TypeResolution> = declared.into_iter().map(|(_, r)| r).collect();
         let (args, instance) =
@@ -4209,21 +4196,11 @@ impl<'a> Lower<'a> {
         // holds, as it holds it now.
         let mut captured: BTreeMap<String, ValueId> = BTreeMap::new();
         for id in body.walk_from(inner) {
-            let read: Vec<&String> = match body.expr(id) {
-                Expr::Name(n) => vec![n],
-                Expr::Record { fields, .. } => fields
-                    .iter()
-                    .filter(|f| f.value.is_none())
-                    .map(|f| &f.name)
-                    .collect(),
-                _ => Vec::new(),
-            };
-            for n in read {
-                if !names.contains(n)
-                    && let Some(v) = self.locals.get(n)
-                {
-                    captured.insert(n.clone(), *v);
-                }
+            if let Expr::Name(n) = body.expr(id)
+                && !names.contains(n)
+                && let Some(v) = self.locals.get(n)
+            {
+                captured.insert(n.clone(), *v);
             }
         }
         let mut values = Vec::new();
@@ -6515,7 +6492,7 @@ fn exits_early(body: &Body) -> bool {
 
 /// An argument to an intrinsic, as it arrives: a piped value already lowered,
 /// or an expression written in the call. A field of a record or a case
-/// arrives so too, a record's shorthand as the binding it names (ADR-0062).
+/// arrives so too (ADR-0062).
 enum Given {
     Value(ValueId),
     Expr(ExprId),

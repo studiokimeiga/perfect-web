@@ -39,7 +39,7 @@ use std::collections::BTreeMap;
 
 use crate::codes;
 use crate::diagnostics::{Detector, Diagnostic, Related, Repair, Severity};
-use crate::hir::{AttrValue, DeclKind, Expr, Hir, Node};
+use crate::hir::{DeclKind, Expr, Hir, Node};
 
 /// The heads an upload states, each once.
 const CLAUSES: [&str; 6] = [
@@ -526,10 +526,7 @@ fn static_attr<'a>(attrs: &'a [crate::hir::Attr], name: &str) -> Option<&'a str>
     attrs
         .iter()
         .find(|a| a.name == name)
-        .and_then(|a| match &a.value {
-            AttrValue::Static(raw) => Some(raw.trim_matches('"')),
-            _ => None,
-        })
+        .and_then(|a| a.value.text())
 }
 
 fn forms(hir: &Hir, uploads: &[String], out: &mut Vec<Diagnostic>) {

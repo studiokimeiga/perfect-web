@@ -1,0 +1,27 @@
+// @status: NEIGHBOUR
+// @invariant: who_may_read
+// @dimension: valid neighbour — the same optional record, which names a desk and no user
+//
+// A rule that refused every table written by anyone, or every row that
+// holds a record or a name of the program's own, would refuse this.
+
+module Rooms
+
+opaque type RoomId = String
+opaque type DeskId = String
+
+type Booking = Booking { at: DeskId, note: String }
+
+type Room = Room { id: RoomId, floor: Int, booked: Option<Booking> }
+
+table Rooms
+    row     Room
+    key     id
+    written by anyone
+
+command book(room: Room) -> ()
+    requires    Anyone
+    transaction serializable
+{
+    Rooms.put(room)
+}

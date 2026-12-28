@@ -21,6 +21,7 @@ use pw_core::backend::component::{self, Built};
 use pw_core::build::Build;
 use pw_core::page_values::{PageValues, Step};
 use pw_render::ir::{Chunk, Part};
+use pw_syntax::stylesheet;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
 use wit_parser::{Resolve, Type, TypeDefKind};
@@ -320,17 +321,49 @@ fn read_by(chunks: &[Chunk], id: u32) -> Option<String> {
 }
 
 /// `html` without its comments, which mark where a page's parts begin and
-/// end for the runtime, and which a renderer writes nowhere else.
+/// end for the runtime. A renderer writes the text of one nowhere else but in
+/// a `<style>`, which is sent as it is written (ADR-0464), and stays.
 fn without_comments(html: &str) -> String {
     let mut out = String::with_capacity(html.len());
     let mut rest = html;
-    while let Some(at) = rest.find("<!--") {
+    while let Some(at) = rest.find('<') {
         out.push_str(&rest[..at]);
-        rest = match rest[at..].find("-->") {
-            Some(end) => &rest[at + end + 3..],
-            None => "",
+        rest = &rest[at..];
+        if rest.starts_with("<!--") {
+            rest = rest.find("-->").map_or("", |end| &rest[end + 3..]);
+            continue;
+        }
+        let kept = match stylesheet::opens(rest) {
+            true => stylesheet::end(rest).unwrap_or(rest.len()),
+            false => 1,
         };
+        out.push_str(&rest[..kept]);
+        rest = &rest[kept..];
     }
     out.push_str(rest);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::without_comments;
+
+    #[test]
+    fn a_comment_is_taken_out_and_a_stylesheets_text_stays() {
+        for (html, left) in [
+            ("<!--p0--><p>a<!--/p0--></p>", "<p>a</p>"),
+            ("a<!--never closed", "a"),
+            (
+                "<style>p::before { content: \"<!--\" }</style><!--p0--><p>a</p>",
+                "<style>p::before { content: \"<!--\" }</style><p>a</p>",
+            ),
+            (
+                "<style media=\"print\">/* <!-- a --> */</STYLE>",
+                "<style media=\"print\">/* <!-- a --> */</STYLE>",
+            ),
+            ("<style-guide><!--p0-->x", "<style-guide>x"),
+        ] {
+            assert_eq!(without_comments(html), left, "{html}");
+        }
+    }
 }

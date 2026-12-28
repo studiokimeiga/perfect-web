@@ -127,6 +127,27 @@ MUTANTS = [
         "            }\n",
     ),
     (
+        "a value in single quotes ends at a space",
+        "syntax",
+        GRAMMAR,
+        "        let quote = rest.chars().next().filter(|c| matches!(c, '\"' | '\\''));\n",
+        "        let quote = rest.chars().next().filter(|c| matches!(c, '\"'));\n",
+    ),
+    (
+        "a quote that nothing closes is a character",
+        "syntax",
+        GRAMMAR,
+        "        if let (Some(q), None) = (quote, closed) {\n",
+        "        if let (Some(q), None, true) = (quote, closed, false) {\n",
+    ),
+    (
+        "a value's closing quote may be on a later line",
+        "syntax",
+        GRAMMAR,
+        "            let line = rest[1..].lines().next()?;\n",
+        "            let line = &rest[1..];\n",
+    ),
+    (
         "a line that reads as a comment is let be",
         "core",
         CHECK,

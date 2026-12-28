@@ -143,7 +143,7 @@ page MenuPage() {
 - `{#each items as item (item.id)}`: every list is keyed by a field of its
   rows (PW5011), so a row keeps its place as rows come and go. There is no
   index variable (PW0016). The list is read by path (a signal, a query's
-  result, a field): a computed list is [a gap](#where-pw-check-stops).
+  result, a field): a computed list [cannot be built yet](#what-cannot-be-built-yet).
 - `{#match v} {:Case} .. {/match}`: one arm a case, every case handled.
 - `view Row(item: Item)`: a view takes props and renders markup. It is
   used as an element, `<Row item={item} />`, and composed in place.
@@ -199,7 +199,7 @@ data comes through the page's queries.
 
 A signal can be read in a part of the page, but not in a `<title>`: `pw
 check` and `pw build` both refuse it
-([where `pw check` stops](#where-pw-check-stops)). A part may compute a value
+([what cannot be built yet](#what-cannot-be-built-yet)). A part may compute a value
 from two signals, as in `{a + b}`, which the section below shows.
 
 ## Forms and `bind:value`
@@ -234,6 +234,83 @@ page Note() {
   `<form on:submit|prevent={() => ..}>`. A plain `<form method action>`
   must go where something answers that method (PW5041): a page answers
   `GET`.
+
+## Styling a page
+
+A `<style>` holds CSS, written as in any HTML page (ADR-0464). What changes
+with a value is a class, and the stylesheet has a rule for each:
+
+```pw
+module shop.opening
+
+page Opening() {
+    route "/opening"
+    cache private
+
+    signal open: Bool = true
+
+    view {
+        <title>Opening hours</title>
+        <style>
+            main > p { color: dimgray }
+            .open { color: darkgreen; font-weight: 700 }
+            @media (min-width: 40rem) { main { padding: 2rem } }
+        </style>
+        <main>
+            <p class={if open { "open" } else { "shut" }}>9 to 5</p>
+            <button type="button" on:press={() => open = !open}>Change</button>
+        </main>
+    }
+}
+```
+
+No value goes into the stylesheet itself: one could restyle the page and
+read out what it shows, and no escaping prevents it. Braces that are no CSS
+are refused:
+
+```pw fails=PW5023
+module shop.accent
+
+page Accent(color: String) {
+    route "/accent/{color}"
+    cache private
+
+    view {
+        <title>Accent</title>
+        <style>
+            h1 { color: {color} }
+        </style>
+        <main>
+            <h1>Accent</h1>
+        </main>
+    }
+}
+```
+
+- An element can be given whole declarations as its `style`, `style={css}`,
+  which is escaped as one. A signal chooses a class, and no `style`.
+- A `<style>` in a view applies to the whole page, not to the view alone.
+- What a stylesheet loads, with `url(..)` or `@import`, is at a path of your
+  own site (PW5052).
+
+Styles that pages share go in a file, and so does a font. A build puts each
+beside the pages under the name you give it:
+
+```sh
+pw build --dist dist --asset styles/shop.css=shop.css --asset fonts/shop.woff2=shop.woff2 examples/shop/app.pw
+```
+
+A page links to the stylesheet by its name, and a stylesheet, that one or a
+`<style>`, to the font by its own:
+
+```text
+<link rel="stylesheet" href="/shop.css" />
+
+@font-face { font-family: Shop; src: url(/shop.woff2) format("woff2") }
+```
+
+A font is a `.woff2` or a `.woff` (ADR-0466). A page loads one its own build
+ships, and none from another site.
 
 ## Reading data on a page
 
@@ -342,16 +419,13 @@ page About() {
 - A layout has one slot (PW5044) and no parameters (PW0353). Layouts do
   not nest yet.
 
-## Where `pw check` stops
+## What cannot be built yet
 
-`pw check` runs the compiler's checks. `pw build` goes on to the page's
-templates, and refuses some programs `pw check` passes. So a clean check is
-not yet a program that runs: build it, as the [tutorial](tutorial.md) does.
-`pw check` and `pw build` both report PW6601 for programs the executable backends cannot support.
-
-The examples below distinguish semantic refusals from executable support
-limits. Check and build share complete executable-program validation; each
-example states the exact diagnostic that refuses it.
+A program can break no rule and still ask for something the compiler does
+not know how to build. `pw check` says so with PW6601, and so does
+`pw build`: both ask the same questions of a program, so one that checks
+clean builds (ADR-0361). Here is what they refuse today. Beside it are
+one that builds, and one that is refused for a rule it does break.
 
 A `<title>` cannot read a signal, because the browser does not render the
 title again (ADR-0137):
@@ -375,8 +449,7 @@ page Counter() {
 
 A part of a page may compute a value from two signals, or from any of the
 values the browser holds: the browser computes it again when either changes,
-and the host computes its first from their first values (track
-`device-store`, ruling 0073-a's later steps):
+and the server computes the first from their first values:
 
 ```pw
 module shop.sum

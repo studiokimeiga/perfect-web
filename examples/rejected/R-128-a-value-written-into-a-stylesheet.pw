@@ -1,0 +1,34 @@
+// @corpus: rejected
+// @id: R-128
+// @category: a value written into a stylesheet
+// @rule: PW5023
+// @invariant: code_in_markup
+// @charter: §7.8, §8.1
+// @milestone: 14
+// @expect-error: `{accent}` in a `<style>` is no CSS: no value is written into a stylesheet
+// @expect-error: let the value choose the element's
+//
+// A template writes no code, and no value into a stylesheet (ADR-0094). A
+// `<style>`'s text is CSS as it is written (ADR-0464), so `{accent}` would be
+// sent as those eight characters, and a browser would drop the declaration
+// and say nothing. A value there could restyle the page and read out what it
+// shows, and no escaping makes one harmless. A-065 lets a value choose its
+// element's class, or gives the element a `style`.
+
+module corpus.accent
+
+page Shop(accent: String) {
+    route "/shops/{accent}"
+    cache private
+
+    view {
+        <title>Shop</title>
+        <style>
+            :root { --accent: {accent} }
+            h1 { color: var(--accent) }
+        </style>
+        <main>
+            <h1>Shop</h1>
+        </main>
+    }
+}

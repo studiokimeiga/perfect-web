@@ -371,13 +371,13 @@ error: [PW0367] `delete_post` runs for any reader's request, and says nothing of
 `requires Anyone` is how a command says anyone may run it, where a reviewer
 reads it.
 
-## When the build refuses what the check passed
+## When it cannot be built yet
 
-`pw build` has refusals of its own. It prints them as lines that begin
-`pw:`, and they carry no code. A program can check clean and be refused
-there, so build before you trust a green check. The last section of
-[part 3](tour-pages.md#where-pw-check-stops) shows what `pw check` passes
-and `pw build` refuses, in programs the guide's test compiles.
+PW6601 says that nothing can build the program yet. Most often that is a limit
+of the compiler, and not a mistake of yours. It is also what you see where a
+body is still `todo`. `pw check` and `pw build` both say so (ADR-0361). The last section of
+[part 3](tour-pages.md#what-cannot-be-built-yet) shows what they refuse
+today.
 
 ## When the browser refuses a handler
 

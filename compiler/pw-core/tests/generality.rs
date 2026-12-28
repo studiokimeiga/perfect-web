@@ -595,10 +595,15 @@ fn generality_is_reported_separately_from_conformance() {
     // `upload_route_taken` and `file_form_posts_to_no_upload` (ADR-0260),
     // and ADR-0440's `upload_identity_taken`, `upload_claim_not_idempotent`
     // and `table_asset_malformed`, which no fixture exercised until then.
+    // 83 / 83 on 2026-12-27: ADR-0462's `who_may_read`, a table that names a
+    // user says who may read it (PW6927, corpus C37).
+    // 84 / 84 on 2026-12-27: ADR-0464's fixtures of `code_in_markup`, a
+    // template that writes no code, a value into a stylesheet among it
+    // (corpus C38).
     // Measured below; update STATUS and NEXT with the integrated result.
     assert_eq!(
         (general.len(), narrow.len(), untested.len()),
-        (82, 0, 0),
+        (84, 0, 0),
         "the published figure moved. If that is intended, update
          docs/STATUS.md and docs/NEXT.md in the same commit — a number in a
          status report that no test holds is a number that drifts."
