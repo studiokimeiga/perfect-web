@@ -15,6 +15,9 @@ use pw_conformance::{Runnable, compile, units};
 use pw_host::engine::{HostFn, Val};
 use wasmtime::component::types::{ComponentItem, Type};
 
+#[path = "javascript/short_circuit.rs"]
+mod short_circuit;
+
 const PROGRAM: &str = "module j
 
 import List
@@ -829,6 +832,17 @@ fn agree_on(
     cases: &[(String, Vec<Vec<Val>>)],
     tag: u64,
 ) -> (usize, usize, usize) {
+    compare_on(us, cases, tag, |_, _| None)
+}
+
+// The usual test asks whether the encoders agree. A source oracle can also
+// contradict both encoders when their shared lowering made the same mistake.
+fn compare_on(
+    us: &[pw_core::check::Unit],
+    cases: &[(String, Vec<Vec<Val>>)],
+    tag: u64,
+    oracle: impl Fn(&str, usize) -> Option<serde_json::Value>,
+) -> (usize, usize, usize) {
     let temp =
         tempfile::TempDir::with_prefix(format!("pw-js-{tag:x}-")).expect("a temporary directory");
     let dir = temp.path().to_path_buf();
@@ -840,17 +854,23 @@ fn agree_on(
         std::fs::write(dir.join(format!("{id}.mjs")), &module).expect("write");
         let r = Runnable::new(compile(us, id));
         let mut list = Vec::new();
-        for args in calls {
+        for (index, args) in calls.iter().enumerate() {
             // As the program holds the result: a type that contains itself
             // nested, as the module's values are (ADR-0194).
             // A trap by its cause, as the host says it (ADR-0267): the
             // module and the component stop for the same reason.
-            let want = match r.call_untangled(&ops, args) {
+            let component = match r.call_untangled(&ops, args) {
                 Ok(v) => canonical(&v[0]),
                 Err(why) => serde_json::json!({ "trap": cause(&why) }),
             };
-            // Each call with what the component answered, by which the
-            // runner tells an `Int` from a `Float`.
+            let want = match oracle(id, index) {
+                Some(answer) => {
+                    assert_eq!(component, answer, "Wasm {id}{args:?}");
+                    answer
+                }
+                None => component,
+            };
+            // The runner uses the expected shape to tell Int from Float.
             list.push(format!(
                 "{{ args: [{}], want: {want} }}",
                 args.iter().map(js).collect::<Vec<_>>().join(", ")
@@ -887,7 +907,7 @@ fn agree_on(
     assert_eq!(lines.len(), expected.len());
     let mut traps = 0;
     for ((id, args, want), got) in expected.iter().zip(&lines) {
-        assert_eq!(got, want, "{id}{args}");
+        assert_eq!(got, want, "JavaScript {id}{args}");
         traps += usize::from(want.get("trap").is_some());
     }
     std::fs::remove_dir_all(&dir).ok();
