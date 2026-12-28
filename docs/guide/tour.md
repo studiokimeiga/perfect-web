@@ -422,9 +422,9 @@ shop/prices.pw
   stopped.
 - A test must expect something (PW7101), in its own braces (PW7102), under a
   name no other test of its module has (PW7103).
-- Each `expect` holds one comparison, and ends with its line (PW7105). A test
-  declares no function (PW7104) and answers nothing: a `total(cart) == 1200`
-  with no `expect` before it is refused (PW7106).
+- Each `expect` holds one comparison, and ends with its line or at a `;`
+  (PW7105). A test declares no function (PW7104) and answers nothing: a
+  `total(cart) == 1200` with no `expect` before it is refused (PW7106).
 - `pw build` leaves every test out.
 
 A test runs your functions as your app's server would run them. It cannot reach

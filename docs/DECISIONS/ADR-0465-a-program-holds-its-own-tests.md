@@ -54,9 +54,9 @@ pages is decided here, and built later.
    - a test is written at the top level of its file, and declares nothing
      (PW7104). A `fn` with a name, in a body, is a declaration of the whole
      module: one in a test would be in the build;
-   - an `expect` says one thing, and ends with its line (PW7105). `expect a == b,
-     "why"` and `expect a == b, a == c` are refused, since what followed the
-     comma was dropped and the test passed. So are the ways other languages
+   - an `expect` says one thing, and ends with its line, or at a `;` (PW7105).
+     `expect a == b, "why"` and `expect a == b, a == c` are refused, since what
+     followed the comma was dropped and the test passed. So are the ways other languages
      write one, `expect a = b`, `expect(a, b)`, `expect(a).toBe(b)` and
      `expect { a }`, each with the comparison to write;
    - a test answers nothing (PW7106). A `Bool` it works out and drops is most
@@ -281,7 +281,9 @@ beside the tests, which is why the runner takes a directory and not a file.
 - **Some values cannot be compared at all yet**: a function; a `()`, alone or
   held, as in `Ok(())`; a record of no fields; and a record or a case of a type
   that is given another, `Held<Int>`. An `expect` of one is `NOT RUN`, and says
-  which. An opaque type is compared as what it is made of, `Money<USD>` too.
+  which. An opaque type is compared as what it is made of, `Money<USD>` too,
+  where that is one value: one made of a list or a set, `opaque type Ids =
+  List<Int>`, is `NOT RUN`, as is one made of its own argument.
 - **An `expect` that was not reached does not fail a test** that reached
   another. The `ok` line says it, and the count of passes does not. An arm of
   two cases, `Box(1, _) | Dot => expect ..`, holds one `expect`, which either
@@ -339,6 +341,6 @@ beside the tests, which is why the runner takes a directory and not a file.
 `just e14-author-tests` runs all of it and records it in
 `docs/evidence/E14/author-tests.txt`.
 
-Recorded on 2026-12-27: every test passes, and 63 of 63 mutants are killed. On
-the same code every suite of the parser, the compiler, `pw`, `pw-test` and
-`pw-conformance` passed.
+Recorded on 2026-12-27: every test passes, and 63 of 63 mutants are killed. The
+whole suites of the parser, the compiler, `pw`, `pw-test` and `pw-conformance`
+were a run of their own on the same code, which passed and is not in that file.
