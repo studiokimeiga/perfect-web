@@ -313,7 +313,8 @@ test("the edit field is focused as it appears, and is the one typed in", async (
   await items(page).nth(1).locator("label").dblclick();
   await expect(items(page).nth(1).locator(".edit")).toBeFocused();
   // Typed in with no click on it: at the end of the title, then Enter.
-  await page.keyboard.press("End");
+  // On a Mac, End moves no caret in Firefox or WebKit.
+  await page.keyboard.press(process.platform === "darwin" ? "Meta+ArrowRight" : "End");
   await page.keyboard.type("!");
   await page.keyboard.press("Enter");
   await expect(items(page).nth(1).locator("label")).toHaveText(`${TWO}!`);

@@ -107,6 +107,12 @@ const ACCEPTED_CATEGORIES: &[&str] = &[
     // asset (A-062), the controls of PW5601 to PW5605 and PW0371.
     "an upload that states its limits, and a form that posts a file to it",
     "a public table that keeps an upload as its asset, by a command that claims it once",
+    // ADR-0462, corpus C37: a table no one owns, read by every reader on
+    // purpose (A-064), the control of PW6927.
+    "a public table no one owns whose rows name a user",
+    // ADR-0464, corpus C38: a `<style>`'s text is CSS (A-065), the control of
+    // PW5023's R-128.
+    "a page's stylesheet, written in its markup",
 ];
 
 /// Charter §16.2: "Create at least one minimal file for each".
@@ -281,6 +287,11 @@ const REJECTED_CATEGORIES: &[&str] = &[
     "a declaration that emits a name an upload generates",
     "a command that claims an upload with no idempotency key",
     "an asset held in a field that is not its upload's reference",
+    // ADR-0462, corpus C37: PW6927 (R-127), beside A-064.
+    "a table any reader writes that names a user and says nothing of who may read it",
+    // ADR-0464, corpus C38: PW5023, a template writes no code (ADR-0094),
+    // which no fixture exercised until then (R-128, beside A-065).
+    "a value written into a stylesheet",
 ];
 
 /// Milestone 0 gate (charter §14 M0): ">= 10 accepted and 20 rejected".

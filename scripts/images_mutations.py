@@ -228,8 +228,8 @@ MUTANTS = [
     (
         "an attribute written as text is found by its name case by case",
         CHECK,
-        "        .find(|a| a.name.eq_ignore_ascii_case(name))\n        .and_then(|a| match &a.value {\n",
-        "        .find(|a| a.name == name)\n        .and_then(|a| match &a.value {\n",
+        "        .find(|a| a.name.eq_ignore_ascii_case(name))\n        .and_then(|a| a.value.text())\n",
+        "        .find(|a| a.name == name)\n        .and_then(|a| a.value.text())\n",
     ),
 ]
 

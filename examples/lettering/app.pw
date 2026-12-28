@@ -1,0 +1,33 @@
+// @corpus: fixture
+// @id: LETTERING-app
+// @category: styling — a page shown in a font its own build ships
+// @charter: §7.8, §8.1
+// @milestone: E14
+//
+// ADR-0466: a build that ships a font lets its pages load one. The font is
+// `blocks.woff`, which `scripts/make_blocks_font.py` makes: every character is
+// a block two ems wide, so what is shown in it has a width no other font gives.
+// The page names it twice, in the stylesheet file beside it and in a `<style>`
+// of its own, and the same letters are shown a third time without it.
+
+module lettering.app
+
+page Lettering() {
+    route     "/"
+    placement origin
+
+    view {
+        <title>Lettering</title>
+        <link rel="stylesheet" href="/lettering.css" />
+        <style>
+            @font-face { font-family: Written; src: url(/blocks.woff) format("woff") }
+            #written { font-family: Written, monospace }
+        </style>
+        <main>
+            <h1>Lettering</h1>
+            <p><span id="filed">iiii</span></p>
+            <p><span id="written">iiii</span></p>
+            <p><span id="plain">iiii</span></p>
+        </main>
+    }
+}

@@ -146,6 +146,12 @@ fn the_corpus_writes_exactly_these_terms_in_policy_position() {
         // declaration rule reads it and refuses any other value (PW6805,
         // `device_store.rs`).
         ("privacy", "Device"),
+        // New 2026-12-27 (ADR-0462, R-127 and A-064): two queries that take no
+        // key, `Everyones()` and `Everything()`. No argument, so no term, and
+        // not an unchecked call: a name that is no query is refused, one given
+        // an argument is refused, and so is the clause left out (PW5106).
+        ("invalidates", "Everyones()"),
+        ("invalidates", "Everything()"),
         // `invalidates_on` left this list on 2026-09-26: each argument is a
         // parameter its listener binds, or `_` (ADR-0091). Three of its
         // values named nothing (`item`, `_item: MenuItemId`), and one gave a

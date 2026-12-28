@@ -51,9 +51,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::hir::{AttrValue, Body, DeclId, Expr, ExprId, Hir, Node, NodeId};
+use crate::hir::{AttrValue, Body, DeclId, Expr, ExprId, Hir, Node, NodeId, unquote};
 use crate::resolve::{DefId, Resolution, Workspace};
 use crate::signatures::Signatures;
+use pw_syntax::stylesheet::is_style;
 
 /// Where a value sits in the document, which decides how it is escaped.
 ///
@@ -72,7 +73,8 @@ pub enum Context {
     /// `formaction`, `poster`, `cite`. A `javascript:` scheme here is a script
     /// tag with extra steps, and no amount of character escaping prevents it.
     Url,
-    /// Inside a `style` attribute or element.
+    /// Inside a `style` attribute. No value is written in a `<style>` element
+    /// (ADR-0464).
     Style,
     /// Emitted verbatim. Reachable only from a value that carries the
     /// capability, never from an ordinary string — see [`Part::RawHtml`].
@@ -2311,8 +2313,43 @@ fn as_shown<'t>(text: &'t str, parents: &[String]) -> std::borrow::Cow<'t, str> 
     Cow::Owned(out)
 }
 
+/// **Would HTML read `css` as markup where `parents` are?** Inside an `<svg>`,
+/// a `<math>` or a `<select>` a `<style>` is no raw text: a `<` in it begins a
+/// tag, and a `&` a character reference. An `<svg>`'s `<foreignObject>` holds
+/// HTML again. HTML reads each of their names in any case.
+fn read_as_markup(css: &str, parents: &[String]) -> bool {
+    let mut within = "";
+    for p in parents {
+        match p.to_ascii_lowercase().as_str() {
+            "svg" => within = "svg",
+            "math" => within = "math",
+            "select" => within = "select",
+            "foreignobject" if within == "svg" => within = "",
+            _ => {}
+        }
+    }
+    let reference = |(at, _): (usize, &str)| {
+        css[at + 1..].starts_with(|c: char| c == '#' || c.is_ascii_alphanumeric())
+    };
+    !within.is_empty() && (css.contains('<') || css.match_indices('&').any(reference))
+}
+
 fn lower_node(body: &Body, id: NodeId, ctx: &Lowering<'_>, ix: &mut Indexer, out: &mut Vec<Chunk>) {
     match body.node(id) {
+        // **A `<style>`'s text is CSS** (ADR-0464): sent as it is written, since
+        // HTML reads no escape in it. `ul &gt; li` is no selector.
+        Node::Text(css) if ix.parents.last().is_some_and(|p| is_style(p)) => {
+            out.push(match read_as_markup(css, &ix.parents) {
+                true => Chunk::Dynamic(Part::Blocked {
+                    reason: "HTML reads a `<style>` inside an `<svg>`, a `<math>` or a `<select>` \
+                             as markup, and this one holds a `<` or a `&` it would read so; a \
+                             `<style>` outside it applies to it as well"
+                        .to_string(),
+                    at: "<style>".to_string(),
+                }),
+                false => Chunk::Static(css.clone()),
+            });
+        }
         Node::Text(t) => {
             let text = as_shown(t, &ix.parents);
             if !text.is_empty() {
@@ -3769,22 +3806,6 @@ fn schema_of(params: &[String], chunks: &[Chunk]) -> String {
     }
     walk(&mut h, chunks);
     format!("{h:016x}")
-}
-
-/// A source attribute value without its delimiters.
-///
-/// Only a matched pair is removed. `"a"b"` keeps everything, because the value
-/// is then not what the outer quotes suggest and guessing would change it.
-fn unquote(v: &str) -> &str {
-    let bytes = v.as_bytes();
-    if bytes.len() >= 2
-        && (bytes[0] == b'"' || bytes[0] == b'\'')
-        && bytes[0] == bytes[bytes.len() - 1]
-    {
-        &v[1..v.len() - 1]
-    } else {
-        v
-    }
 }
 
 /// Source text between tags, escaped once at build time.
