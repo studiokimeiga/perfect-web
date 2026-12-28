@@ -219,17 +219,19 @@ memory adapter does (ADR-0338's D3), with these limits:
   trigger or rule another hand puts on them is met at a commit (a dropped
   outbox row refuses it).
 - **Two hosts' concurrent growth of one bounded table conflict** (each
-  growth write counts the table to its bound), and one keeps nothing; the
-  interaction record's forgetting, in every command that records one, may
-  make two hosts' commands conflict too. The host runs the one that kept
+  growth write counts the table to its bound), and one keeps nothing. (A
+  commit no longer forgets old records on a program's tables, which made two
+  hosts' commands conflict too: the host's sweep does, ADR-0460.) The host
+  runs the one that kept
   nothing again, four runs at most, then refuses it (ADR-0397, amended
-  2026-12-27). Neither is measured under load;
+  2026-12-27). It is not measured under load;
   latency and throughput are not claimed (statement counts only).
 - **What running a press again does not mend** (ADR-0397, amended
   2026-12-27):
-  - a command that declares no `idempotent_by` is refused at its first
-    conflict, as it has no interaction to be run again under, and so is what
-    an operator asks;
+  - what no page sent and declares no `idempotent_by` is refused at its first
+    conflict, as it has no interaction to be run again under, and so are what
+    an operator asks and a payment's settlement, until it is asked again. A
+    press is run again whatever its command declares (ADR-0460);
   - a payment begun by a run that kept nothing may be left unpaid at the
     provider, where the next run names another order: no order here names it.
     The same press committed by another host between the runs does this too;
@@ -1293,10 +1295,9 @@ awaited in order. What remains:
   remains pending" of ADR-0173). Each send has ten seconds for its whole
   answer, its body included, and is sent again as `retry` allows; a press
   therefore settles within its sends' deadlines, but:
-  - a press whose sends are all given up is told it "could not be sent"
-    (ADR-0302's words), though it may have reached the host and committed;
-    the page shows what its subscription brings, and nothing says the
-    outcome was unknown;
+  - a press whose sends are all given up is told that it may have gone
+    through, and to look before trying again (ADR-0460). The page shows what
+    its subscription brings, and does not find out for the reader;
   - the host never hears that a page gave up: a command still running, or
     arriving late, can run after the next command its page sent, naming none;
   - the host's own side has no deadline (a command's run, the session's turn,

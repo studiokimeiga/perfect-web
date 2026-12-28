@@ -49,7 +49,12 @@ anywhere but an assertion is no kill):
 8. one count of a transaction's boundaries (ADR-0395, amended 2026-11-16):
    the layer's count charging them to the operation that begins the
    transaction, which the conformance suite, with no read of its own to
-   begin it first, sees as a write of two statements.
+   begin it first, sees as a write of two statements;
+9. a press run again (ADR-0397, amended 2026-12-27; ADR-0460): only one whose
+   command says `idempotent_by`; one that kept nothing here held for good
+   where its record could not be read, and one that may have committed let go
+   of; an answer from a record waiting for another press of its session, or
+   that session's pages never read again.
 
 The tests: the adapter's (`runtime/pw-table-postgres/tests/platform.rs`),
 the server's on PostgreSQL (`tests::tables_pg::`, the conformance suite over
@@ -324,6 +329,43 @@ MUTANTS = [
     ("a press is run again whatever refused it", MAIN,
      "            let conflicted = data::take_conflicted(component_id);\n",
      "            let conflicted = data::take_conflicted(component_id) || true;\n"),
+    ("a press is run again only where its command says `idempotent_by`", MAIN,
+     "                let run = self.command_serialized(component_id, session, &args, id, (&key, &sent));\n",
+     "                let run = if export.idempotent_by.is_some() {\n"
+     "                        self.command_serialized(component_id, session, &args, id, (&key, &sent))\n"
+     "                    } else {\n"
+     "                        self.command_recorded_for(\n"
+     "                            component_id, session, &args, Some(id), Some((&key, &sent)), None)\n"
+     "                    };\n"),
+    ("one that kept nothing is held for good where its record was not read", MAIN,
+     "                Ok(None) => one.kept_nothing,\n",
+     "                Ok(None) => one.kept_nothing && false,\n"),
+    ("one that kept nothing is let go of before the records are read", MAIN,
+     "                Err(_) => false,\n            };\n            if is_known {\n",
+     "                Err(_) => one.kept_nothing,\n            };\n            if is_known {\n"),
+    ("one that conflicted and may have committed is let go of", MAIN,
+     "                let may_have_committed = matches!(run, Ok(CommandOutcome::Uncertain(_)));\n",
+     "                let may_have_committed = matches!(run, Ok(CommandOutcome::NotCurrent));\n"),
+    ("an answer from a record waits for another press of its session", MAIN,
+     "        if let Some(_one) = session_lock.lock_now() {\n"
+     "            self.refresh_uncertain_browser(session, &[], &[]);\n",
+     "        if let Ok(_one) = session_lock.lock() {\n"
+     "            self.refresh_uncertain_browser(session, &[], &[]);\n"),
+    ("an answer from a record is sent to its pages out of their session's turn", MAIN,
+     "        let is_free = tickets.0 == tickets.1;\n",
+     "        let is_free = tickets.0 >= tickets.1;\n"),
+    ("what is told waits for a session whose turn is taken", MAIN,
+     "            if let Some(_one) = session_lock.lock_now() {\n"
+     "                self.refresh_uncertain_browser(&session, &[], &[]);\n",
+     "            if let Ok(_one) = session_lock.lock() {\n"
+     "                self.refresh_uncertain_browser(&session, &[], &[]);\n"),
+    ("pages whose turn is still taken are owed nothing more", MAIN,
+     "            let mut owed = self.rereading.lock().expect(\"rereading\");\n"
+     "            owed.insert(session);\n", ""),
+    ("pages left to be read again are not", MAIN,
+     "        self.reread_owed();\n", ""),
+    ("no one knows that pages are left to be read again", MAIN,
+     "            || !self.rereading.lock().expect(\"rereading\").is_empty()\n", ""),
     ("a press is run once more than the layer's attempts", MAIN,
      "            let last = attempt == pw_table_postgres::ATTEMPTS ",
      "            let last = attempt > pw_table_postgres::ATTEMPTS "),

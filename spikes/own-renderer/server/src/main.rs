@@ -1495,6 +1495,10 @@ struct Server {
     /// with the session that committed: told once the request that
     /// committed is answered (`tell_waiting`).
     telling: Mutex<Vec<(String, Vec<Reached>)>>,
+    /// **The sessions whose pages are owed a reading** (ADR-0460): a press of
+    /// each was answered from its record while another held the session's turn
+    /// ([`Server::refresh_recorded`]). Whoever tells next reads them.
+    rereading: Mutex<std::collections::BTreeSet<String>>,
     /// **A test's telling made slow**: how long `tell_waiting` waits before
     /// it tells, so a test can show what does not wait on it.
     #[cfg(test)]
@@ -1881,14 +1885,17 @@ struct Turns {
     served: std::sync::Condvar,
 }
 
-/// A command that was sent to its commit and has no answer
-/// ([`Server::settle_outcomes`]).
+/// A command whose outcome is not known ([`Server::settle_outcomes`]).
 struct Unsettled {
     /// Its reservation, which keeps it from running again.
     outcome: String,
     session: String,
     /// The key its commit records it by.
     record: String,
+    /// Whether no run of it here can have committed: only its record, which
+    /// another host's commit may have written, could not be read. Otherwise
+    /// it was sent to its commit, and has no answer.
+    kept_nothing: bool,
 }
 
 /// A session's command under way ([`Server::visiting`]).
@@ -2026,6 +2033,18 @@ impl Turns {
             tickets = self.served.wait(tickets).expect("tickets");
         }
         Ok(Turn(self))
+    }
+
+    /// This caller's turn where nobody has it or waits for it, and none
+    /// otherwise.
+    fn lock_now(&self) -> Option<Turn<'_>> {
+        let mut tickets = self.tickets.lock().expect("tickets");
+        let is_free = tickets.0 == tickets.1;
+        if is_free {
+            tickets.0 += 1;
+        }
+        drop(tickets);
+        is_free.then(|| Turn(self))
     }
 }
 
@@ -2775,6 +2794,7 @@ impl Server {
             pages: Mutex::new(BTreeMap::new()),
             answers: Mutex::new(BTreeMap::new()),
             telling: Mutex::new(Vec::new()),
+            rereading: Mutex::default(),
             #[cfg(test)]
             telling_delay: Mutex::new(std::time::Duration::ZERO),
             #[cfg(test)]
@@ -5125,7 +5145,9 @@ impl Server {
         let answered = |run: Result<CommandOutcome, String>| {
             let mut answered = match run {
                 Ok(CommandOutcome::Answered(answered)) => answered,
-                Ok(CommandOutcome::Uncertain(why)) => return Err(why),
+                Ok(CommandOutcome::Uncertain(why) | CommandOutcome::Unread(why)) => {
+                    return Err(why);
+                }
                 Ok(CommandOutcome::NotCurrent) => {
                     return Err("unexpected scheduled disposition on a browser command".into());
                 }
@@ -5218,18 +5240,19 @@ impl Server {
         let outcome = self
             .commands
             .try_command_result(&cache_key, || {
-                answered(self.command_serialized(component_id, session, &args, id, (&key, &sent)))
-                    .map(|answer| answer.kept())
-                    .map_err(|_| {
-                        let unsettled = Unsettled {
-                            outcome: cache_key.clone(),
-                            session: session.to_string(),
-                            record: key.clone(),
-                        };
-                        let mut all = self.unsettled.lock().expect("unsettled");
-                        all.push_back(unsettled);
-                        pw_resource::CommandError::OutcomeUnknown
-                    })
+                let run = self.command_serialized(component_id, session, &args, id, (&key, &sent));
+                let kept_nothing = matches!(run, Ok(CommandOutcome::Unread(_)));
+                answered(run).map(|answer| answer.kept()).map_err(|_| {
+                    let unsettled = Unsettled {
+                        outcome: cache_key.clone(),
+                        session: session.to_string(),
+                        record: key.clone(),
+                        kept_nothing,
+                    };
+                    let mut all = self.unsettled.lock().expect("unsettled");
+                    all.push_back(unsettled);
+                    pw_resource::CommandError::OutcomeUnknown
+                })
             })
             .map_err(|e| format!("interaction `{id}`'s outcome is unknown: {e:?}"))?;
         Answered::from_kept(&outcome)
@@ -5282,7 +5305,13 @@ impl Server {
             if let Some(recorded) = self.recorded_elsewhere(record) {
                 self.refresh_recorded(session);
                 let _ = identity::take_refusal();
-                return Ok(recorded);
+                // The runs before this one kept nothing: they conflicted.
+                let may_have_committed = matches!(run, Ok(CommandOutcome::Uncertain(_)));
+                return Ok(match recorded {
+                    Err(why) if may_have_committed => CommandOutcome::Uncertain(why),
+                    Err(why) => CommandOutcome::Unread(why),
+                    Ok(answer) => CommandOutcome::Answered(answer),
+                });
             }
             let last = attempt == pw_table_postgres::ATTEMPTS || std::time::Instant::now() >= until;
             if !conflicted || last {
@@ -5300,17 +5329,15 @@ impl Server {
     }
 
     /// **What the interaction's record answers**, where one holds it for this
-    /// very request; unknown where the records cannot be read.
-    fn recorded_elsewhere(&self, (key, sent): (&str, &str)) -> Option<CommandOutcome> {
-        let decoded = match self.recalled_interaction(key) {
-            Ok(Some((first, answer))) if first == sent => Answered::from_browser_receipt(&answer),
-            Ok(_) => return None,
-            Err(why) => Err(why),
-        };
-        Some(match decoded {
-            Ok(answer) => CommandOutcome::Answered(answer),
-            Err(why) => CommandOutcome::Uncertain(why),
-        })
+    /// very request; why not, where the records cannot be read.
+    fn recorded_elsewhere(&self, (key, sent): (&str, &str)) -> Option<Result<Answered, String>> {
+        match self.recalled_interaction(key) {
+            Ok(Some((first, answer))) if first == sent => {
+                Some(Answered::from_browser_receipt(&answer))
+            }
+            Ok(_) => None,
+            Err(why) => Some(Err(why)),
+        }
     }
 
     fn receipt_keys(
@@ -5654,16 +5681,27 @@ impl Server {
     /// is what a command sent again is answered by, whoever keeps what in
     /// memory, so its reservation is let go of.
     ///
-    /// One with no record is kept, for as long as the host runs. Its commit may
-    /// be under way in the database still, and to let go of it could run the
-    /// command twice.
+    /// One with no record is kept, for as long as the host runs, where it was
+    /// sent to its commit. That may be under way in the database still, and to
+    /// let go of it could run the command twice.
+    ///
+    /// **Where no run of it here can have committed**, that its records are
+    /// read and hold none of it is enough. Another host may be running the same
+    /// press, and commit it after this. So may it where this host never had the
+    /// press at all: sent here again, it finds that commit's record, or its own
+    /// commit does, as each writes one under the interaction's one key.
     fn settle_outcomes(&self) {
         let waiting = self.unsettled.lock().expect("unsettled").len();
         for _ in 0..waiting.min(SETTLED_AT_ONCE) {
             let next = self.unsettled.lock().expect("unsettled").pop_front();
             let Some(one) = next else { return };
             let recorded = self.recalled_interaction(&one.record);
-            if matches!(recorded, Ok(Some(_))) {
+            let is_known = match &recorded {
+                Ok(Some(_)) => true,
+                Ok(None) => one.kept_nothing,
+                Err(_) => false,
+            };
+            if is_known {
                 // Not while its session sends one: that may have looked for the
                 // record before there was any, and be about to run. One that
                 // begins after this finds it.
@@ -6077,7 +6115,7 @@ impl Server {
             Ok(CommandOutcome::Answered(answer)) => answer
                 .why
                 .unwrap_or_else(|| "scheduled answer was refused".into()),
-            Err(why) | Ok(CommandOutcome::Uncertain(why)) => why,
+            Err(why) | Ok(CommandOutcome::Uncertain(why) | CommandOutcome::Unread(why)) => why,
         };
         let failures = run.attempts.saturating_add(1);
         let terminal = run.attempts >= schedules::RETRIES;
@@ -6246,6 +6284,11 @@ impl Server {
     /// and the session's documents are read again and sent what changed, as
     /// where a commit finds a record. Its caller does not hold the session's
     /// one change at a time. A layer in memory has no other host.
+    ///
+    /// **The answer is known, and waits for no other press of the session**
+    /// (ADR-0460): where one has its turn, the documents are read once that one
+    /// has ended, by whoever tells next: its own connection once it has
+    /// answered, or the listener to the other hosts, each [`hosts::WAIT_MS`].
     fn refresh_recorded(&self, session: &str) {
         let Some(tail) = self.data.tail() else {
             return;
@@ -6255,10 +6298,34 @@ impl Server {
             production::log("the other hosts' commits were not read", &why);
         }
         let session_lock = self.one_at_a_time(session);
-        let _one = session_lock
-            .lock()
-            .expect("one change of a session at a time");
-        self.refresh_uncertain_browser(session, &[], &[]);
+        if let Some(_one) = session_lock.lock_now() {
+            self.refresh_uncertain_browser(session, &[], &[]);
+            return;
+        }
+        let mut owed = self.rereading.lock().expect("rereading");
+        owed.insert(session.to_string());
+    }
+
+    /// The readings that [`Server::refresh_recorded`] left owed, each in its
+    /// session's turn. One whose turn is still taken stays owed: no other
+    /// session's telling waits for it.
+    fn reread_owed(&self) {
+        let owed = std::mem::take(&mut *self.rereading.lock().expect("rereading"));
+        for session in owed {
+            let session_lock = self.one_at_a_time(&session);
+            if let Some(_one) = session_lock.lock_now() {
+                self.refresh_uncertain_browser(&session, &[], &[]);
+                continue;
+            }
+            let mut owed = self.rereading.lock().expect("rereading");
+            owed.insert(session);
+        }
+    }
+
+    /// Whether anything waits to be told ([`Server::tell_waiting`]).
+    fn has_to_tell(&self) -> bool {
+        !self.telling.lock().expect("telling").is_empty()
+            || !self.rereading.lock().expect("rereading").is_empty()
     }
 
     /// TRACK SEAM (second-host): **its pages numbered from `first_page`**,
@@ -7053,6 +7120,7 @@ impl Server {
     /// again, so a burst of posts was a burst of renders for each reader,
     /// and a reader's own read waited behind them.
     fn tell_waiting(&self) {
+        self.reread_owed();
         let waiting = std::mem::take(&mut *self.telling.lock().expect("telling"));
         #[cfg(test)]
         if !waiting.is_empty() {
@@ -12538,7 +12606,7 @@ fn handle(server: &Server, stream: TcpStream) {
             // carries its context's cookie, so the session's own.
             let session = conn.answered_for();
             let _idle = Idle::listed(server, &conn, &session);
-            if !server.telling.lock().expect("telling").is_empty() {
+            if server.has_to_tell() {
                 scope.spawn(|| server.tell_waiting());
             }
             // **A drop armed between this answer and its listing** (ADR-0175,
@@ -16961,14 +17029,18 @@ fn command_trace(answered: &Answered) -> Option<TraceEvent> {
 enum CommandOutcome {
     Answered(Answered),
     NotCurrent,
+    /// It was sent to its commit, and may have committed.
     Uncertain(String),
+    /// It kept nothing, and the record that says whether the same press
+    /// committed on another host could not be read.
+    Unread(String),
 }
 #[cfg(test)]
 impl CommandOutcome {
     fn into_answer(self) -> Result<Answered, String> {
         match self {
             Self::Answered(a) => Ok(a),
-            Self::Uncertain(why) => Err(why),
+            Self::Uncertain(why) | Self::Unread(why) => Err(why),
             Self::NotCurrent => Err("unexpected scheduled disposition on a client command".into()),
         }
     }

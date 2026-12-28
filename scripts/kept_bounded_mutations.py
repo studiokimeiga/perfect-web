@@ -313,7 +313,7 @@ MUTANTS = [
      "                        queue.retain(|(key, _)| *key != one.outcome);\n",
      "                        queue.retain(|(key, _)| *key != one.outcome || true);\n"),
     ("an outcome with no record goes", "host", MAIN,
-     "if matches!(recorded, Ok(Some(_))) {", "if matches!(recorded, Ok(_)) {"),
+     "                Ok(None) => one.kept_nothing,\n", "                Ok(None) => true,\n"),
     ("an outcome goes while its session sends a command", "host", MAIN,
      "if !visits.is_under_way(&one.session) {",
      "if !visits.is_under_way(&one.session) || visits.holds(&one.session) {"),

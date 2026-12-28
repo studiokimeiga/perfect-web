@@ -147,7 +147,7 @@ MUTANTS = [
      "    stream.answering_for(&session);\n",
      ""),
     ("a commit is told only when its connection closes", MAIN,
-     "            if !server.telling.lock().expect(\"telling\").is_empty() {\n"
+     "            if server.has_to_tell() {\n"
      "                scope.spawn(|| server.tell_waiting());\n"
      "            }\n"
      "            // **A drop armed between this answer and its listing** (ADR-0175,\n"

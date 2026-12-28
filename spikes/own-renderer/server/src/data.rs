@@ -625,8 +625,8 @@ pub(crate) trait Staged {
     /// against another** (a serialization failure or a deadlock, SQLSTATE
     /// 40001 or 40P01; NEXT after L3, item 3): a statement of it or its
     /// commit met it, its transaction kept nothing, and run again from its
-    /// beginning it may commit. The host runs such a command again: one a
-    /// reader pressed, where it is `idempotent_by` its interaction
+    /// beginning it may commit. The host runs such a command again: each a
+    /// reader pressed, under its interaction, whatever it declares
     /// (`Server::command_serialized`), and an identity's lifecycle
     /// (`Server::identity_answer`). The browser never does: a command that
     /// did not commit is an answer, and an answer is not sent again. Only a

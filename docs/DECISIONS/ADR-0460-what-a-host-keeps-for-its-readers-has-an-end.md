@@ -149,10 +149,25 @@ that declares no `idempotent_by` was run each time it came: a press could count 
   browser is asked as a sending begins, and not once it has failed: the drop that loses an
   answer takes the network away too. A browser that says it has a network may still reach no
   host, so a press that never left can read as one that may have.
+- **An answer that it kept nothing speaks for that sending alone.** The one before it may
+  have reached another host, which held the session for longer than this one waits (nine
+  seconds, ADR-0397), and commits after. So a press answered so, where a sending before it had
+  no answer, may have gone through too. An error that the command declares is told as it is.
 - **Where the host itself does not know** (`outcome: "unknown"`), its page said "This did not
   work. Try again." It now says: "It is not known whether this went through. Look before
   trying again." A reader whose session changed after the command had run is told to look too,
   and one whose session changed before it is told, as before, to reload.
+
+### An answer that is known
+
+- **An answer from a record waits for no other press of its session.** Before it the host
+  reads the session's pages again, in the session's turn, so that they show what the press
+  did (ADR-0397). Another tab's press can have that turn for as long as it runs. Where one
+  does, the answer is given at once, and the pages are read once that one has ended: by its
+  own connection, when it has answered, or by the listener to the other hosts, which wakes
+  each second whatever it hears. No other session's telling waits for it meanwhile. It is noted that they are owed it, and not left to
+  what the other host said of its commit, as nothing is said to a host of its own commit
+  whose answer it lost. The page may show for that long what it showed before the press.
 
 ### What is kept of a press
 
@@ -204,7 +219,15 @@ again, so its outcome is kept, and is let go of by neither bound above.
   for 16 at once. Where it did, the outcome is known: the record answers the command
   sent again, as it does every other's, and what was kept in memory goes. Never while
   its session sends a command, which may have looked for the record before there was one.
-- **One with no record is kept as long as the host runs.** That there is none proves
+- **A press that kept nothing here is let go of with no record too.** Each of its runs met
+  another's work and was rolled back, and then the records could not be read, which say
+  whether the same press committed on another host (ADR-0397). Its page is told that the
+  outcome is not known. Once the records can be read, no run of this host's can still commit.
+  Another host's can, and nothing is lost by it: sent here again, the press finds that
+  commit's record, or waits for that host's turn on the session and finds it then. Of two
+  commits only one can write the interaction's record, so only one stands. It was held until
+  the host stopped, with nothing that could settle it.
+- **One sent to its commit, with no record, is kept as long as the host runs.** That there is none proves
   nothing: the database may be at that commit still. Run again, the command could take
   effect twice.
 - **There are few of those.** On a program's tables a host has one command in its

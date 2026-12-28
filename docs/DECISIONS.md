@@ -3473,7 +3473,7 @@ A planned row that is one element is its own anchor: the packaging says so, in t
 
 [ADR-0397](DECISIONS/ADR-0397-declared-tables-served-durably.md):
 A program's declared tables served durably from PostgreSQL, one transaction a command: where the deployment names a database (`PW_TABLES_DATABASE_URL`), the development server serves them through the same gate as memory (`TablesPg`, over ADR-0393's adapter); a command's rows, its runs, its interaction's record and its outbox commit together or not at all, a render reads one state, the reader's session is the database's and each command is fenced on it, and the platform's records stay bounded by the host's sweeps. The guestbook outlives its host, killed or stopped, in three engines. Its landing found what git did not show: two test commands without `requires` (PW0367), the conformance suite counting a transaction's `BEGIN` against its first write and its first read in a render, and master's user-keyed runs (ADR-0334, amended) held by no test of the layer.
-- Amended 2026-12-27: a press's command the database could not serialize runs again under its interaction, at most four times, where it is `idempotent_by` one.
+- Amended 2026-12-27: a press's command the database could not serialize runs again under its interaction, at most four times, whatever the command declares (ADR-0460).
 
 **2026-11-12 — L2, row ownership.** The second train of the declared data layer's landing: track `row-ownership` and the integration's slice up to `a9a8d79e` merged onto L1, numbered as train-14 reserved it, with ADR-0407's amendments carried.
 

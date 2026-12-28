@@ -88,12 +88,12 @@ page Home() {
 
 const COMMANDS: [&str; 2] = ["tally.app.keyed", "tally.app.plain"];
 
-fn program() -> (tempfile::TempDir, std::path::PathBuf) {
+pub(super) fn program() -> (tempfile::TempDir, std::path::PathBuf) {
     super::tables::built(&[], &[("Tallies.pw", TALLIES), ("app.pw", APP)])
 }
 
 /// `command`, sent to count its own runs, and answered as one that committed.
-fn sent(s: &Server, command: &str, interaction: Option<&str>) {
+pub(super) fn sent(s: &Server, command: &str, interaction: Option<&str>) {
     let answer = s
         .command_answer(
             command,
@@ -106,7 +106,7 @@ fn sent(s: &Server, command: &str, interaction: Option<&str>) {
 }
 
 /// Whether `command` has run so many times, as the page says it.
-fn ran(s: &Server, command: &str, times: usize) {
+pub(super) fn ran(s: &Server, command: &str, times: usize) {
     let page: String = fetched_as(s, "/", Some("reader"))
         .into_iter()
         .map(|(_, part)| part)

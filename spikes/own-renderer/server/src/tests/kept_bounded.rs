@@ -518,12 +518,22 @@ fn unknown(s: &Server, session: &str, key: &str) {
         outcome: key.to_string(),
         session: session.to_string(),
         record: key.to_string(),
+        kept_nothing: false,
     });
 }
 
-/// The record a commit writes of `key`.
+/// The record a commit writes of `key`, where the layer under test keeps them.
 fn recorded(s: &Server, key: &str) {
     let at = u64::try_from(s.now()).expect("after the epoch");
+    if s.data.keeps_interactions() {
+        let row = format!(
+            "INSERT INTO interactions (key, sent, answer, at_ms) \
+             VALUES ($key${key}$key$, '[]', '{{}}', {at})"
+        );
+        let kept = s.data.execute_for_test(&row);
+        assert!(kept.is_ok(), "{kept:?}");
+        return;
+    }
     let kept = s.materializer.command(|tx| {
         pw_materialize::Materializer::record_interaction(tx, key, "[]", "{}", at)?;
         Ok::<_, String>(Vec::new())
