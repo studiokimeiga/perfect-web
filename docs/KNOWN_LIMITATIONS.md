@@ -1316,11 +1316,17 @@ awaited in order. What remains:
   migration again only where another tab changes the older value or clears
   the store, or where the browser brings the page back from its back-forward
   cache; a module that comes late is not enough.
-- **A device value saved under an older key once the newer one is there is
-  kept and never shown** (ADR-0366, amended 2026-12-27). A tab of this build
-  looks before it writes, and says that it is out of date; one of a build from
-  before the amendment does not, and two tabs writing in the same instant may
-  each miss the other's.
+- **A device value that a tab of an earlier build saves once the newer key is
+  there may not be shown, and may be lost** (ADR-0366, amended 2026-12-27). A
+  tab of this build looks before it writes, and says that it is out of date;
+  one of a build from before the amendment does not, and two tabs writing in
+  the same instant may each miss the other's. Then:
+  - an open page that took the older value on, and has changed nothing since,
+    takes the save on and shows it;
+  - otherwise it is kept under the older key and not shown, and no page says so;
+  - a save made in the instant the older value was taken on is lost where that
+    page closes or is frozen in the back-forward cache before it hears of it,
+    or has no room to put it back (point 9).
 - **Each Add carries the whole item** (ADR-0172), its description too,
   though the command reads its id and the transition its name and price. A
   narrower record is the program's to declare.

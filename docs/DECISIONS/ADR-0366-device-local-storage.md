@@ -1047,10 +1047,21 @@ dropped request was enough.
    of three in each (2026-12-27). The write is heard afterwards all the same,
    with its text. The page puts that back under the older key, and takes it on
    where its own key still holds what it wrote there; changed since, both stay,
-   as in point 7. **This narrows the gap and does not close it**: a page closed,
-   or frozen in the back-forward cache, before it hears of the write loses it
-   as before. Firefox tells a page only of writes made once it listens, so the
-   page listens before it reads.
+   as in point 7. So a note the reader deleted from this page's value since may
+   be in storage again, in the text put back under the older key: it is not
+   shown while the newer key is there, and nothing takes it away. **This
+   narrows the gap and does not close it**:
+   - a page closed, or frozen in the back-forward cache, before it hears of the
+     write loses it as before;
+   - so does one whose store has no room to put it back, and the reader is not
+     told: only a development build's log says so;
+   - where it was put back and the newer key could not be written again for lack
+     of room, the page shows the note, but the newer key still holds the value
+     from before it. After a reload the page shows that one, and the note is
+     left under the older key, unless a change made meanwhile was kept.
+
+   Firefox tells a page only of writes made once it listens, so the page listens
+   before it reads.
 
 **A value that cannot be taken on is refused as before**: an older text its
 type does not read, a function that throws, a result unlike the declared type.
