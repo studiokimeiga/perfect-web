@@ -585,6 +585,8 @@ fn a_search_finds_the_nearest_name_first() {
             "caf%C3%89%E2%80%89bakery",
             &["1 store matches", "Harbor Coffee"],
         );
+        // By a word that is written with a capital in what is said, and nowhere else.
+        order("steeped", &["1 store matches", "Blue Bottle", "Cold Brew"]);
         order("tofu", &["No stores or dishes match"]);
         order(&"x".repeat(100), &["No stores or dishes match"]);
         // Said before it is read: five thousand would not fit in one call.
@@ -642,9 +644,9 @@ fn in_lower_case(text: &str) -> String {
 }
 
 /// **What is said of a dish is kept in lower case too**, which is what a search reads: one
-/// that says something else is not found by its own words.
+/// whose row says something else is not found by its own words.
 #[test]
-fn a_dish_is_searched_by_what_is_said_of_it() {
+fn what_is_said_of_a_dish_is_kept_in_lower_case() {
     let rows = first_rows();
     let dishes: Vec<_> = rows.iter().filter(|r| r["into"] == "Dishes").collect();
     assert!(!dishes.is_empty());
@@ -874,7 +876,7 @@ fn a_stray_payment_that_is_not_kept_is_logged() {
         };
         // One that is not paid is no one's to give back.
         hears("processing").asserted("heard");
-        assert_eq!(logged(), [String::new(); 0]);
+        assert!(logged().is_empty());
         assert!(hears("succeeded").is_err(), "it is said again");
         let said = format!(
             "the payment {payment} is paid, and nothing is known to be kept of it: \

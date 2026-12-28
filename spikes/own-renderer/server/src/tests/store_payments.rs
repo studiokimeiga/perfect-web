@@ -348,7 +348,7 @@ fn another_payment_paid_for_an_order_leaves_it_awaiting_and_is_logged() {
         );
         assert_eq!(runs(), 1, "it is still swept");
         let said = not_awaited("pi_dev_paid_stray");
-        assert!(production::logged().iter().any(|line| *line == said));
+        assert!(production::logged().contains(&said));
         let paid = pay(&page, "4242424242424242");
         assert!(paid.contains("Paid."), "{paid}");
         assert_eq!(status_of(s, "a"), Some(("placed".to_string(), None)));

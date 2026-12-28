@@ -350,6 +350,29 @@ fn a_text_is_found_in_another() {
     }
 }
 
+/// **A place that is only taken for one is looked at whole** (ADR-0457). Eight are told
+/// together, and two kinds are told wrongly: one after a place that has both ends of the
+/// part, and is itself one bit from having them; and a byte with its highest bit changed.
+#[test]
+fn a_place_is_not_taken_for_one_that_has_the_part() {
+    let r = compiled("s.Inside");
+    for (part, text) in [
+        ("abb", "aabc--------"),
+        ("abcb", "aaabcc--------"),
+        ("C", "ééééééééé"),
+    ] {
+        let args = [text, part].map(|s| Val::String(s.into()));
+        assert_eq!(
+            call(&r, &args),
+            Ok(Val::Bool(false)),
+            "{part:?} in {text:?}"
+        );
+        let both = format!("{text}{part}");
+        let args = [&both, part].map(|s| Val::String(s.into()));
+        assert_eq!(call(&r, &args), Ok(Val::Bool(true)), "{part:?} in {both:?}");
+    }
+}
+
 /// Letters of one to four bytes that share some: a byte with the one below it, a first byte
 /// with another's, a last byte with another's, and all but the last or the third.
 const ALIKE: [char; 14] = [

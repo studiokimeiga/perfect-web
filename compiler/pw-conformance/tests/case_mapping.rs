@@ -34,6 +34,8 @@ public query Both(a: String, b: String) -> String {
     let y = String.to_lower(b)
     \"{x}|{y}\"
 }
+
+public query First(a: String, b: String) -> String { String.to_upper(a) }
 ";
 
 fn compiled(id: &str) -> Runnable {
@@ -240,11 +242,17 @@ fn what_is_remembered_of_upper_case_is_not_of_lower() {
 /// a byte more is a trap.
 #[test]
 fn a_text_is_mapped_to_the_end_of_memory() {
-    let up = compiled("c.Upper");
-    // What goes before in memory is some thousands of bytes, and each is eight more.
+    let first = compiled("c.First");
+    // What goes before in memory is some thousands of bytes, and each letter is eight
+    // more: two, and six for what it maps to. The other text only takes up room before
+    // that, so that there is an end at every byte.
     for n in 6_000..=8_192 {
         let s = "\u{390}".repeat(n);
-        let mapped = call(&up, &[text(&s)]);
-        assert!(mapped == text(&upper(&s)), "{n} letters");
+        let mapped = upper(&s);
+        for more in 0..8 {
+            let other = "x".repeat(more);
+            let said = call(&first, &[text(&s), text(&other)]);
+            assert!(said == text(&mapped), "{n} letters, {more}");
+        }
     }
 }

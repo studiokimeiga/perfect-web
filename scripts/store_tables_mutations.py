@@ -10,8 +10,9 @@ price is not below nothing; a code is used once; a store is rated by who was
 brought its order, once; a search puts a name before what is said, and its words are
 apart by any white space; and the desk changes what it names and no other store's. A
 text is put in another case several letters at a time, by what was found last, and is
-looked through sixteen places at a time: without the first a search of the most dishes
-the store may hold is refused, and either finds what a letter at a time does. What a helper that leaves early uses is
+looked through sixteen places at a time: both cost little, and find
+what a letter at a time does. A payment that is paid and settles nothing is named in the
+log. What a helper that leaves early uses is
 built. A test that sets the clock on
 ends no read that is under way.
 
@@ -48,7 +49,7 @@ HAND = ROOT / "examples/lib/UserOrders.pw"
 WASM = ROOT / "compiler/pw-core/src/backend/wasm.rs"
 
 HOST = [
-    "tests::store_tables::a_dish_is_searched_by_what_is_said_of_it",
+    "tests::store_tables::what_is_said_of_a_dish_is_kept_in_lower_case",
     "tests::store_tables::a_stray_payment_that_is_not_kept_is_logged",
     "tests::store_tables::the_worst_search_of_a_full_menu_is_answered",
     "tests::store_tables::a_full_menu_in_another_script_is_searched",
@@ -81,6 +82,7 @@ CASE = [
     "what_is_remembered_of_upper_case_is_not_of_lower",
 ]
 TEXT = [
+    "a_place_is_not_taken_for_one_that_has_the_part",
     "a_text_is_found_as_rust_finds_it",
     "a_text_is_found_at_every_place",
     "a_text_is_found_in_another",
@@ -296,7 +298,7 @@ MUTANTS = [
     ("a gap of one letter puts out one of many", "cost", WASM,
      "                I::I32Const(16),\n                I::I32LtU,\n                I::BrIf(0),\n",
      "                I::I32Const(0),\n                I::I32LtU,\n                I::BrIf(0),\n"),
-    ("nothing is remembered", "host", WASM,
+    ("nothing is remembered", "cost", WASM,
      "                I::LocalGet(10),\n                I::I32Store(at(0)),\n",
      "                I::I32Const(0),\n                I::I32Store(at(0)),\n"),
     ("a letter of a gap is remembered", "cost", WASM,
@@ -308,6 +310,9 @@ MUTANTS = [
     ("a text is found by its last eight bytes", "text", WASM,
      "                        I::LocalGet(5),\n                        I::I32Eqz,\n                        I::If(Empty),\n                        I::I32Const(1),",
      "                        I::I32Const(1),\n                        I::If(Empty),\n                        I::I32Const(1),"),
+    ("one byte is found where another is", "text", WASM,
+     "v.extend(same(byte_at(0)));",
+     "v.push(I::Block(Empty));"),
     ("three bytes are found by two", "text", WASM,
      "v.extend(same(byte_at(2)));",
      "v.push(I::Block(Empty));"),
