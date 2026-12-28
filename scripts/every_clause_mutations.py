@@ -21,6 +21,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 GRAMMAR = ROOT / "compiler/pw-syntax/src/grammar.rs"
 LOWER = ROOT / "compiler/pw-core/src/lower.rs"
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
+NAMES = ROOT / "compiler/pw-core/src/names.rs"
+POLICY = ROOT / "compiler/pw-core/src/policy.rs"
 
 SUITES = [
     ("every_clause", ROOT / "compiler/pw-core/tests/every_clause.rs"),
@@ -137,6 +139,42 @@ MUTANTS = [
         GRAMMAR,
         "            _ => !self.a_value_goes_on() && &self.src[next.span.clone()] != \"as\",\n",
         "            _ => !self.a_value_goes_on(),\n",
+    ),
+    (
+        "a word that heads no block has one, first in the braces",
+        GRAMMAR,
+        "            Written::First => (true, self.at_policy_head()),\n",
+        "            Written::First => (true, true),\n",
+    ),
+    (
+        "a `[` after a word says that it is a value",
+        GRAMMAR,
+        "            Kind::LBracket => true,\n",
+        "",
+    ),
+    (
+        "a word that heads no clause is one with no value",
+        NAMES,
+        "        if own && pw_syntax::POLICY_KEYWORDS.contains(&head) {\n",
+        "        if false && own && pw_syntax::POLICY_KEYWORDS.contains(&head) {\n",
+    ),
+    (
+        "a block clause with no block is told nothing",
+        POLICY,
+        "        Domain::Body => (!value.is_empty() && !value.ends_with('}')).then_some(ValueFault::Block),\n",
+        "        Domain::Body => None,\n",
+    ),
+    (
+        "nor is its block one",
+        POLICY,
+        "        Domain::Body => (!value.is_empty() && !value.ends_with('}')).then_some(ValueFault::Block),\n",
+        "        Domain::Body => (!value.is_empty()).then_some(ValueFault::Block),\n",
+    ),
+    (
+        "a block clause of another declaration's is told of its value too",
+        CHECK,
+        "                .is_some_and(|(kinds, _)| !kinds.contains(&decl.kind)) =>\n",
+        "                .is_some_and(|(kinds, _)| false && !kinds.contains(&decl.kind)) =>\n",
     ),
     # --- where a value ends
     (

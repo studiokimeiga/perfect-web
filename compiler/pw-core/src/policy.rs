@@ -997,6 +997,8 @@ pub enum ValueFault {
     World(String),
     /// A flag written with a value.
     Flag,
+    /// No block, where the clause is one: `release handle` (ADR-0473).
+    Block,
     /// Not a whole number greater than zero, as digits (track `uploads`).
     Count,
     /// Not an operation a host provides (ADR-0262), and why.
@@ -1123,6 +1125,9 @@ pub fn value_fault(head: &str, value: &str) -> Option<ValueFault> {
             .find(|w| !crate::placement::ALL_WORLDS.iter().any(|x| x.name() == *w))
             .map(|w| ValueFault::World(w.to_string())),
         Domain::Flag => (!value.is_empty()).then_some(ValueFault::Flag),
+        // A block's value is written to its `}`. One that is kept as statements has
+        // none here, and its block is the next.
+        Domain::Body => (!value.is_empty() && !value.ends_with('}')).then_some(ValueFault::Block),
         Domain::Count => count(value).is_none().then_some(ValueFault::Count),
         Domain::HostOp => host_op(value).err().map(ValueFault::HostOp),
         Domain::Operator(ops, words) => {

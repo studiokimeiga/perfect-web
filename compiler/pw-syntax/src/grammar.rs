@@ -4024,13 +4024,15 @@ impl<'a> P<'a> {
         // clause that is a block has one there.
         let (flag, block) = match written {
             Written::BeforeTheBrace => return self.at_policy_head(),
-            Written::First => (true, true),
+            Written::First => (true, self.at_policy_head()),
             Written::AfterALine { flags } => (flags, false),
         };
-        if !self.at_policy_head() {
+        let (head, next) = (self.cur_text(), self.nth(1));
+        // What follows says whether `order` is a clause here, and its rule whether
+        // that is a name: `order "x"` is one with a wrong value.
+        if !self.at(Kind::Ident) || !POLICY_KEYWORDS.contains(&head) {
             return false;
         }
-        let (head, next) = (self.cur_text(), self.nth(1));
         let is_block = BLOCK_HEADS.contains(&head);
         let alone = self.nth_starts_line(1) || matches!(next.kind, Kind::Semi | Kind::RBrace);
         match next.kind {
@@ -4040,6 +4042,8 @@ impl<'a> P<'a> {
             _ if alone => flag && FLAG_HEADS.contains(&head),
             Kind::LBrace => block,
             Kind::LParen => block && !self.at_ordinary_call(),
+            // No value takes a `[` after it.
+            Kind::LBracket => true,
             // `key as Int` is a value too.
             _ => !self.a_value_goes_on() && &self.src[next.span.clone()] != "as",
         }

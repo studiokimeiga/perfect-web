@@ -290,6 +290,16 @@ fn a_brace_after_a_word_of_a_view_is_a_value() {
         );
         assert_eq!(told(&src), [["PW5056", word]], "{src}");
     }
+    // Nor is a word that would name a table's field a clause there: it is the text it
+    // looks like, and is told so once, in each place.
+    for text in ["order {n}", "row, n", "bounded {n}"] {
+        for first in ["", "let a = n\n    "] {
+            let src = format!(
+                "module t\n\nview V(n: Int) !{{}} {{\n    {first}{text}\n    <p>a</p>\n}}\n"
+            );
+            assert_eq!(told(&src), [["PW5056", text]], "{src}");
+        }
+    }
 }
 
 /// **Each kind of declaration reads its clauses on every line of its block**, but
@@ -510,6 +520,87 @@ fn a_clauses_word_that_names_a_value_is_a_value() {
     assert_eq!(codes(&q("Who", "key.nosuch\n    1")), ["PW0610"]);
     // And the control: with its value after it, it is the clause.
     assert_eq!(clauses(&q("Int", "key key\n    1"), "Q"), ["key key"]);
+}
+
+/// **A clause's word that heads none is told**, in each place. The grammar reads no
+/// clause there, and the names check took the word for one with no value, which it did
+/// not judge: `route; "/x"` was told nothing.
+#[test]
+fn a_clauses_word_that_heads_none_is_told() {
+    let page = |lines: &str| format!("module t\n\npage P() {{\n    {lines}\n    {SHOWN}\n}}\n");
+    let effect = |lines: &str| format!("module t\n\neffect E {{\n    {lines}\n}}\n");
+    let held = |lines: &str| {
+        format!(
+            "module t\n\nresource R() -> Int {{\n    {lines}\n    \
+             acquire {{ 1 }}\n}}\n"
+        )
+    };
+    for word in ["route", "not_found_on", "redirect_on", "fragment"] {
+        for after in ["; 1", ", 1", " { 1 }"] {
+            let line = format!("signal n: Int = 0\n    {word}{after}");
+            let named = [word.to_string(), "PW0021".to_string()];
+            let said = told(&page(&line));
+            assert!(
+                said.iter().any(|t| t[0] == named[1] && t[1] == named[0]),
+                "{line}"
+            );
+        }
+        // Nothing takes a `[` after it, so what heads a list is a clause.
+        let list = format!("{word} [1]");
+        let first = codes(&page(&list));
+        assert_eq!(first.len(), 1, "{first:?}");
+        assert_ne!(first, ["PW0021"], "{list}");
+        assert_eq!(
+            codes(&page(&format!("signal n: Int = 0\n    {list}"))),
+            first
+        );
+    }
+    for after in ["; 1", ", 1"] {
+        let said = codes(&effect(&format!(
+            "impact style_write\n    capability{after}"
+        )));
+        assert!(said.contains(&"PW0021".to_string()), "{after}");
+    }
+    // `release` is its block. With none it is told so, in each place, and `release.now`
+    // is a name's.
+    for none in ["release nowhere", "release 3"] {
+        assert_eq!(told(&held(none)), [["PW0335", none]]);
+        assert_eq!(
+            told(&held(&format!("let x = 1\n    {none}"))),
+            [["PW0335", none]]
+        );
+        let above =
+            format!("module t\n\nresource R() -> Int\n    {none}\n{{\n    acquire {{ 1 }}\n}}\n");
+        assert_eq!(told(&above), [["PW0335", none]]);
+    }
+    assert_eq!(told(&held("release.now")), [["PW0021", "release"]]);
+    // On a page it is told that it is a resource's, and no more.
+    let misplaced = "release nowhere";
+    assert_eq!(told(&page(misplaced)), [["PW5105", misplaced]]);
+    // A clause that takes a name, or a count, is one with a wrong value too.
+    for line in ["order \"x\"", "order 3", "index [1]"] {
+        assert_eq!(told(&page(line)), [["PW5105", line]]);
+        assert_eq!(
+            told(&page(&format!("signal n: Int = 0\n    {line}"))),
+            [["PW5105", line]]
+        );
+    }
+    let table = |first: &str, after: &str| {
+        let row = "type Row = Row { id: String, name: String }";
+        let src =
+            format!("module T\n\n{row}\n\ntable T {{{first}\n    row Row\n    key id{after}\n}}\n");
+        let all = told(&src).into_iter();
+        all.filter(|t| t[0] != "PW5201").collect::<Vec<_>>()
+    };
+    assert_eq!(
+        table("", "\n    order name\n    bounded 100"),
+        Vec::<[String; 2]>::new()
+    );
+    for (line, code) in [("bounded lots", "PW0335"), ("order [name]", "PW0361")] {
+        let line = format!("\n    {line}");
+        assert_eq!(table(&line, ""), [[code, line.trim()]]);
+        assert_eq!(table("", &line), [[code, line.trim()]]);
+    }
 }
 
 /// **A clause in a block of its own is that block's**, and not the

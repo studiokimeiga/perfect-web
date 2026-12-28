@@ -423,7 +423,8 @@ impl Walk<'_> {
             }
             Expr::Block { stmts } => {
                 let stmts = stmts.clone();
-                self.scoped(BTreeSet::new(), |w| w.statements(&stmts));
+                let own = id == self.body.root;
+                self.scoped(BTreeSet::new(), |w| w.statements(&stmts, own));
             }
             Expr::Let { pat, init, .. } => {
                 if let Some(init) = *init {
@@ -565,12 +566,12 @@ impl Walk<'_> {
 
     /// A block's statements, in order, with the clauses the grammar keeps as
     /// names read as clauses (see the module header).
-    fn statements(&mut self, stmts: &[ExprId]) {
+    fn statements(&mut self, stmts: &[ExprId], own: bool) {
         let mut i = 0;
         while let Some(&s) = stmts.get(i) {
             let next = stmts.get(i + 1).copied();
             match self.body.expr(s) {
-                Expr::Name(head) if self.is_clause(head, s, next) => {
+                Expr::Name(head) if self.is_clause(head, s, next, own) => {
                     let head = head.clone();
                     self.visited.insert(s);
                     i += 1;
@@ -654,7 +655,7 @@ impl Walk<'_> {
     /// with a value on its line or a block after it, or a UI section such as
     /// a page's `view { .. }`? A name some scope binds is a use, whatever its
     /// spelling.
-    fn is_clause(&self, head: &str, s: ExprId, next: Option<ExprId>) -> bool {
+    fn is_clause(&self, head: &str, s: ExprId, next: Option<ExprId>, own: bool) -> bool {
         let Some(next) = next else { return false };
         if self.bound(head) {
             return false;
@@ -677,6 +678,12 @@ impl Walk<'_> {
         let block_follows = matches!(self.body.expr(next), Expr::Block { .. });
         if pw_syntax::UI_NOUNS.contains(&head) {
             return block_follows;
+        }
+        // **The grammar has read every clause of the declaration's own block**
+        // (ADR-0473). A head left there names nothing: `route; "/x"` was a clause
+        // with no value here, which nothing judged.
+        if own && pw_syntax::POLICY_KEYWORDS.contains(&head) {
+            return false;
         }
         crate::policy::domain_of(head).is_some() && (block_follows || self.same_line(s, next))
     }

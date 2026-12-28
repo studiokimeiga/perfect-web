@@ -1853,6 +1853,13 @@ fn policy_value(
         }
         Some(Domain::DeclRef) => (workspace.resolve(unit, value) == Resolution::Unresolved)
             .then(|| format!("`{value}` names no declaration visible here")),
+        // Where it is no clause of this declaration, that is what is told (PW5105).
+        Some(Domain::Body)
+            if crate::policy::declared_by(head)
+                .is_some_and(|(kinds, _)| !kinds.contains(&decl.kind)) =>
+        {
+            None
+        }
         _ => crate::policy::value_fault(head, value).map(|f| match f {
             ValueFault::Word(words) => format!("`{value}` is not one of {}", listed(words)),
             ValueFault::Duration => {
@@ -1874,6 +1881,7 @@ fn policy_value(
                 )
             ),
             ValueFault::Flag => format!("`{head}` takes no value"),
+            ValueFault::Block => format!("`{head}` is a block of code, `{head} {{ .. }}`"),
             ValueFault::Count => format!(
                 "`{value}` is not a count: a whole number greater than zero, as digits, \
                  `5_000_000`"
