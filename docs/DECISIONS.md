@@ -3693,3 +3693,14 @@ What stands before `{ }` is read, whatever it is: `foo(nosuch) { }` had checked.
 is `Dog { age, name }`, its type named with a capital, and in the head of an `if`, a
 `for` or a `match` it is in parentheses (PW0032; builds ruling 1 of ADR-0195).
 - A type written where a value is, `h(Dog)`, is refused (PW0027).
+
+**2026-12-28 — a page holds what the views it uses show.**
+
+[ADR-0474](DECISIONS/ADR-0474-a-page-holds-what-the-views-it-uses-show.md):
+A page that showed a user's query inside `<Panel />` passed `cache shared` and
+`placement build`, and was refused both with the same markup written in it. A tag is
+a read now, as a call is, and a page reads its layout (PW5001, PW5002, PW5004, the
+contract). A tag names a view beside a type of its name, a page is asked what its
+views ask (PW5049), and a button's command is no read. What a materialization's body
+makes is labelled. Amends ADR-0118, ADR-0129, ADR-0282, ADR-0303, ADR-0307 and
+ADR-0409.
