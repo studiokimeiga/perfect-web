@@ -79,6 +79,9 @@ pub struct Clause {
     /// block follows it instead.
     pub value: String,
     pub span: Span,
+    /// The block it stands in, where that is not the declaration's own: `view`, a
+    /// statement's `resource`, or empty, for one that no word opens (ADR-0474).
+    pub block: Option<String>,
 }
 
 /// What the walk finds: each name that resolves to nothing, and each clause
@@ -185,14 +188,16 @@ pub fn check(workspace: &Workspace, hirs: &[&Hir], unit: UnitId, src: &str) -> N
             clauses: Vec::new(),
             miswritten: Vec::new(),
             wildcards: Vec::new(),
+            opens: None,
+            block: None,
         };
         walk.expr(body.root);
         // And the code of its clauses, which no statement reaches, by the same
         // rules. Each sees what the declaration takes and what its own header
         // binds, and nothing the body does, as `lexical` scopes it.
         let in_the_body = walk.found.len();
-        for (_, root) in decl.term_roots() {
-            walk.term(root);
+        for (policy, root) in decl.term_roots() {
+            walk.term(&policy.name, root);
         }
         let let_by_the_body = crate::resolve::local_bindings_from(body, body.root);
         for (i, (span, name)) in walk.found.into_iter().enumerate() {
@@ -214,14 +219,15 @@ pub fn check(workspace: &Workspace, hirs: &[&Hir], unit: UnitId, src: &str) -> N
         for (head, second) in walk.unseparated {
             out.push(unseparated(head, second, src));
         }
-        let clause = |(head, value, span)| Clause {
+        let clause = |(head, value, span), block| Clause {
             decl: id,
             head,
             value,
             span,
+            block,
         };
-        clauses.extend(walk.clauses.into_iter().map(clause));
-        miswritten.extend(walk.miswritten.into_iter().map(clause));
+        clauses.extend(walk.clauses.into_iter().map(|(c, of)| clause(c, of)));
+        miswritten.extend(walk.miswritten.into_iter().map(|c| clause(c, None)));
         for (span, name) in walk.immutable {
             // What `bind:value` wrote is PW5304's to refuse (ADR-0142), and
             // what a `provide` names, PW5306's (ADR-0144).
@@ -302,19 +308,24 @@ struct Walk<'a> {
     /// A clause's head that is no clause where it is written, and the
     /// statement after it on its line (ADR-0243).
     unseparated: Vec<(Span, Span)>,
-    /// Each clause read: its head, its value, and where (ADR-0247).
-    clauses: Vec<(String, String, Span)>,
+    /// Each clause read: its head, its value, and where (ADR-0247), and the block
+    /// it stands in (ADR-0474).
+    clauses: Vec<((String, String, Span), Option<String>)>,
     /// And each line that is one written another way: its head, what follows it,
     /// and where (ADR-0473).
     miswritten: Vec<(String, String, Span)>,
     /// The `_`s of an optimistic clause's target, each the key the page shows
     /// (ADR-0222).
     wildcards: Vec<ExprId>,
+    /// The word that opens the block walked next, and the block walked now, as
+    /// `Clause::block` says it.
+    opens: Option<String>,
+    block: Option<String>,
 }
 
 impl Walk<'_> {
     /// A clause's code: a block, an optimistic clause's two terms, or a key.
-    fn term(&mut self, root: &crate::hir::TermRoot) {
+    fn term(&mut self, word: &str, root: &crate::hir::TermRoot) {
         use crate::hir::ExecutionContext as Cx;
         // A listener's argument names a parameter or `_`, and its own rule says
         // so (PW5104, ADR-0091). An `invalidates` key's `_` is every value at
@@ -327,6 +338,8 @@ impl Walk<'_> {
             return;
         }
         self.wildcards = crate::check::target_wildcards(self.body, root);
+        let is_a_block = matches!(self.body.expr(root.root), Expr::Block { .. });
+        self.opens = is_a_block.then(|| word.to_string());
         let binders = root.binders.iter().map(|(n, _)| n.clone()).collect();
         self.scoped(binders, |w| w.expr(root.root));
     }
@@ -478,7 +491,10 @@ impl Walk<'_> {
             Expr::Block { stmts } => {
                 let stmts = stmts.clone();
                 let own = id == self.body.root;
+                let opened = self.opens.take().unwrap_or_default();
+                let outer = std::mem::replace(&mut self.block, (!own).then_some(opened));
                 self.scoped(BTreeSet::new(), |w| w.statements(&stmts, own));
+                self.block = outer;
             }
             Expr::Let { pat, init, .. } => {
                 if let Some(init) = *init {
@@ -584,16 +600,19 @@ impl Walk<'_> {
             // and for its own block. `observe resize` binds nothing, and a
             // modifier bound needlessly can only make this walk quieter.
             Expr::Keyword {
+                keyword,
                 modifiers,
                 args,
                 block,
                 ..
             } => {
                 let first: BTreeSet<String> = modifiers.first().cloned().into_iter().collect();
+                let keyword = keyword.clone();
                 for a in args.clone() {
                     self.expr(a);
                 }
                 if let Some(b) = *block {
+                    self.opens = Some(keyword);
                     self.scoped(first.clone(), |w| w.expr(b));
                 }
                 self.bind(first);
@@ -649,6 +668,11 @@ impl Walk<'_> {
                         value = Some(value.map_or(at.clone(), |w| w.start..at.end));
                         i += 1;
                     }
+                    let section = matches!(
+                        stmts.get(i).map(|n| self.body.expr(*n)),
+                        Some(Expr::Block { .. })
+                    );
+                    self.opens = section.then(|| head.clone());
                     // A policy's head, for its value to be judged; a UI
                     // section has none.
                     if crate::policy::domain_of(&head).is_some() {
@@ -657,7 +681,8 @@ impl Walk<'_> {
                         let written = value
                             .map(|v| pw_syntax::collapse_policy_whitespace(&self.src[v]))
                             .unwrap_or_default();
-                        self.clauses.push((head, written, start.start..end));
+                        let clause = (head, written, start.start..end);
+                        self.clauses.push((clause, self.block.clone()));
                     }
                     continue;
                 }
@@ -671,6 +696,11 @@ impl Walk<'_> {
                     let (callee, args) = (*callee, args.clone());
                     self.visited.insert(s);
                     self.visited.insert(callee);
+                    let at = self.body.expr_span(s);
+                    let head = self.src[self.body.expr_span(callee)].to_string();
+                    self.opens = Some(head.clone());
+                    let clause = (head, String::new(), at);
+                    self.clauses.push((clause, self.block.clone()));
                     let mut names = BTreeSet::new();
                     for a in args {
                         match self.body.expr(a.value) {

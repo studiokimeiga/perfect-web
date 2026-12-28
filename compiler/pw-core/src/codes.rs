@@ -847,6 +847,10 @@ codes! {
         "a control whose command requires a predicate is shown where the page asks that predicate of its reader and it holds";
     READER_PREDICATE_SHARED = "PW5049" / reader_predicate_shared / 1, Privacy,
         "a page that asks a predicate of its reader is its reader's: a page served to everyone asks none";
+    // ADR-0474: `privacy Public` on a page that shows a session's cart checked, and
+    // so did `privacy Nonsense`: no rule read a page's.
+    HOLDS_MORE_THAN_IT_SAYS = "PW5057" / holds_more_than_it_says / 1, Privacy,
+        "a page shows nothing that is more private than its `privacy` says";
 
     // --- the resource dependency graph (PW51xx, E6) -----------------------
     //

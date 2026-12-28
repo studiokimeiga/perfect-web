@@ -73,7 +73,6 @@ pub(crate) fn check(hir: &Hir, src: &str, sigs: &Signatures, names: &Names) -> P
         let before = out.found.len();
         let clauses = clauses.remove(&id).unwrap_or_default();
         let place = Place::of(hir, id, hir.body(b), src, sigs, &undeclared, clauses);
-        place.clauses_in_place(&mut out.found);
         place.operands(&mut out.found);
         place.in_a_value(&mut out);
         place.shown_nowhere(&mut out);
@@ -174,8 +173,6 @@ struct Place<'a> {
     types: OnceCell<Types<'a>>,
     /// The names nothing declares.
     undeclared: &'a Words,
-    /// Each clause its blocks write, by its head: `placement edge`.
-    clauses: Vec<(&'a str, Span)>,
     /// What holds markup, and where each name is read: these too.
     holding: OnceCell<BTreeSet<ExprId>>,
     uses: OnceCell<BTreeMap<&'a str, Vec<Span>>>,
@@ -242,7 +239,6 @@ impl<'a> Place<'a> {
             lines,
             blocks,
             undeclared,
-            clauses,
             in_braces,
             props,
             attributes,
@@ -270,28 +266,6 @@ impl<'a> Place<'a> {
 
     fn is_markup(&self, e: ExprId) -> bool {
         matches!(self.body.expr(e), Expr::Template { roots, .. } if !roots.is_empty())
-    }
-
-    /// **A clause is read by the declarations it is written for** (PW5105,
-    /// ADR-0216). One on a line of the declaration's own block is told with its
-    /// policies (ADR-0473). This tells those the grammar keeps as names: a line of a
-    /// component's `view { .. }`, and a hook, `on_mount`. One in a block of its own,
-    /// as a `resource`'s `scope` is, is that block's.
-    fn clauses_in_place(&self, out: &mut Vec<Diagnostic>) {
-        if self.clauses.is_empty() {
-            return;
-        }
-        let shown = self.lines.iter().chain([&self.body.root]);
-        let mut heads = BTreeSet::new();
-        for block in shown {
-            if let Expr::Block { stmts } = self.body.expr(*block) {
-                heads.extend(stmts.iter().map(|s| self.body.expr_span(*s).start));
-            }
-        }
-        let written = self.clauses.iter().filter(|c| heads.contains(&c.1.start));
-        out.extend(written.filter_map(|(head, at)| {
-            crate::check::clause_out_of_place(self.hir, self.id, head, at.clone())
-        }));
     }
 
     /// **Markup is no operand** (PW5047). `<p>a</p> + 1` checked, rendered the

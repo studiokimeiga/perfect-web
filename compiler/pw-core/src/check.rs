@@ -397,11 +397,15 @@ pub(crate) fn check_inferred_prepared(
             // ADR-0473: a clause written as another language writes a setting is told
             // as that, and nothing in its line as what it would be there.
             let miswritten = &named[i].miswritten;
+            // ADR-0480: and one in a block that reads none names nothing in it.
+            let unread = (named[i].clauses.iter()).filter(|c| read_by_nothing(&u.hir, c).is_some());
+            let unread: Vec<_> = unread.collect();
             out.retain(|d| {
                 let within = |c: &crate::names::Clause| {
                     c.span.start <= d.primary_span.start && d.primary_span.end <= c.span.end
                 };
-                !miswritten.iter().any(within)
+                let unnamed = d.code == crate::codes::UNRESOLVED_NAME.id;
+                !miswritten.iter().any(within) && !(unnamed && unread.iter().any(|c| within(c)))
             });
             out.extend(miswritten_clauses(workspace, i, &u.hir, miswritten));
             told_by_its_own_rule(&mut out);
@@ -1772,6 +1776,8 @@ fn miswritten_clauses(
 /// component` in a resource's block, and until ADR-0247 nothing judged what
 /// it held: `scope bogus` checked, and the scope graph, which reads it,
 /// found nothing to refuse.
+///
+/// **And one that its block does not read is told so** (ADR-0474), whatever it holds.
 fn clause_values(
     workspace: &crate::resolve::Workspace,
     unit: usize,
@@ -1781,6 +1787,9 @@ fn clause_values(
     clauses
         .iter()
         .filter_map(|c| {
+            if let Some(unread) = read_by_nothing(hir, c) {
+                return Some(unread);
+            }
             // One of a block of its own may be its head and the block after it.
             let written = Written {
                 hir,
@@ -1928,6 +1937,11 @@ fn value_fault(
         {
             None
         }
+        Some(Domain::LabelCtor) if decl.kind == DeclKind::Page => {
+            let labels = crate::policy::PAGE_PRIVACY;
+            (!labels.contains(&value))
+                .then(|| format!("`{value}` is not one of {}", listed(labels)))
+        }
         _ => crate::policy::value_fault(head, value).map(|f| match f {
             ValueFault::Word(words) => format!("`{value}` is not one of {}", listed(words)),
             ValueFault::Duration => {
@@ -2042,6 +2056,47 @@ fn clauses_in_place(hir: &Hir) -> Vec<Diagnostic> {
         .collect()
 }
 
+/// The clause `c`, where the block it stands in reads no such one (ADR-0474).
+fn read_by_nothing(hir: &Hir, c: &crate::names::Clause) -> Option<Diagnostic> {
+    let decl = hir.decl(c.decl);
+    let Some(block) = &c.block else {
+        return clause_out_of_place(hir, c.decl, &c.head, c.span.clone());
+    };
+    let read = crate::policy::read_in(block);
+    if read.contains(&&c.head[..]) {
+        return None;
+    }
+    let (kinds, whom) = crate::policy::declared_by(&c.head)?;
+    let (at, inside) = match &block[..] {
+        "" => (
+            format!("a block inside `{}`", decl.name),
+            "block".to_string(),
+        ),
+        word => (format!("`{}`'s `{word}`", decl.name), format!("`{word}`")),
+    };
+    let reads = match read {
+        [] => ", where no clause is read".to_string(),
+        _ => {
+            let read: Vec<String> = read.iter().map(|r| format!("`{r}`")).collect();
+            format!(", which reads {}", read.join(", "))
+        }
+    };
+    let repair = match kinds.contains(&decl.kind) {
+        true => format!(
+            "write it on a line of `{}`'s own, outside the {inside}",
+            decl.name
+        ),
+        false => format!("move `{}` to {whom}, or remove it", c.head),
+    };
+    Some(out_of_place(
+        hir,
+        c.decl,
+        c.span.clone(),
+        format!("`{}` is written in {at}{reads}", c.head),
+        repair,
+    ))
+}
+
 /// `head`, written at `at` in the declaration `id`, where that declaration does
 /// not read it.
 pub(crate) fn clause_out_of_place(
@@ -2055,17 +2110,32 @@ pub(crate) fn clause_out_of_place(
     if kinds.contains(&decl.kind) {
         return None;
     }
-    Some(Diagnostic {
+    let kind = described(decl.kind);
+    Some(out_of_place(
+        hir,
+        id,
+        at,
+        format!("`{}` is {kind}, and `{head}` belongs to {whom}", decl.name),
+        format!("move `{head}` to {whom}, or remove it"),
+    ))
+}
+
+/// PW5105, at `at` in the declaration `id`.
+fn out_of_place(
+    hir: &Hir,
+    id: hir::DeclId,
+    at: hir::Span,
+    message: String,
+    repair: String,
+) -> Diagnostic {
+    let decl = hir.decl(id);
+    Diagnostic {
         code: crate::codes::CLAUSE_OUT_OF_PLACE.id,
         invariant: crate::codes::CLAUSE_OUT_OF_PLACE.invariant,
         reason: "clause_out_of_place",
         detector: Detector::ResourceGraph,
         severity: Severity::Error,
-        message: format!(
-            "`{}` is {}, and `{head}` belongs to {whom}",
-            decl.name,
-            described(decl.kind),
-        ),
+        message,
         primary_span: at,
         related: vec![Related::new(
             hir.decl_span(id),
@@ -2079,10 +2149,10 @@ pub(crate) fn clause_out_of_place(
                 .to_string(),
         ),
         repairs: vec![Repair {
-            description: format!("move `{head}` to {whom}, or remove it"),
+            description: repair,
             replacement: None,
         }],
-    })
+    }
 }
 
 /// A cached reader of the database, whose entries a write has to reach
@@ -8300,7 +8370,7 @@ fn named_scope(name: &str) -> Option<ScopeKind> {
     Some(match name {
         "application" => ScopeKind::Application,
         "session" => ScopeKind::Session,
-        "route" => ScopeKind::Route,
+        "route" | "page" => ScopeKind::Route,
         "request" => ScopeKind::Request,
         "component" => ScopeKind::Component,
         _ => return None,
@@ -8520,6 +8590,44 @@ pub(crate) fn declared_world(decl: &Decl) -> Option<World> {
     ALL_WORLDS.iter().copied().find(|w| w.name() == v)
 }
 
+/// PW5057: the page `id` shows what is `more` than it `says`, from `from`
+/// (ADR-0474).
+fn says_too_little(
+    hir: &Hir,
+    id: crate::hir::DeclId,
+    says: &crate::hir::Policy,
+    more: &crate::privacy::Restriction,
+    from: &str,
+    repair: String,
+) -> Diagnostic {
+    let name = &hir.decl(id).name;
+    let said = says.value.trim();
+    Diagnostic {
+        code: crate::codes::HOLDS_MORE_THAN_IT_SAYS.id,
+        invariant: crate::codes::HOLDS_MORE_THAN_IT_SAYS.invariant,
+        reason: "holds_more_than_it_says",
+        detector: Detector::DeclarationRule,
+        severity: Severity::Error,
+        message: format!("`{name}` says `privacy {said}`, and holds {more} from {from}"),
+        primary_span: says.span.clone(),
+        related: vec![Related::new(
+            hir.decl_span(id),
+            format!("`{name}` is declared here"),
+        )],
+        explanation: Some(
+            "`privacy` is a promise about all that a page shows, its layout's markup \
+             included. The compiler works out whose that is from what the page reads. A \
+             page that states less than it holds would be taken for one that anybody may \
+             be shown (ADR-0474)."
+                .to_string(),
+        ),
+        repairs: vec![Repair {
+            description: repair,
+            replacement: None,
+        }],
+    }
+}
+
 /// E5's checks over one declaration.
 ///
 /// Each is a *flow* question answered by the algebra in `crate::privacy` and
@@ -8581,7 +8689,10 @@ fn privacy_and_placement(
         let source = from.as_ref().map_or(label, |s| &s.label);
         // The parameter, where one is the source: the related span is where
         // it is declared, not the whole declaration.
-        let param = from.as_ref().and_then(|s| s.param).map(|p| (p, source));
+        let param = from.as_ref().and_then(|s| match s.by {
+            By::Param(p) => Some((p, source)),
+            By::Read | By::Layout => None,
+        });
         {
             let cache = crate::hir::Policy {
                 name: "cache".to_string(),
@@ -8636,6 +8747,39 @@ fn privacy_and_placement(
                     }]
                 },
             });
+        }
+    }
+
+    // 1b. What a page says of itself (ADR-0474): what it shows, its layout's
+    // markup included, is no more private than its `privacy`.
+    let says = decl
+        .policy("privacy")
+        .filter(|_| decl.kind == DeclKind::Page);
+    // One that is no label's name is told of its value (PW0335).
+    let says = says.filter(|p| crate::policy::PAGE_PRIVACY.contains(&p.value.trim()));
+    if let Some(says) = says {
+        let said = says.value.trim();
+        // A secret is no page's to show, whatever it says (PW5003).
+        let labels = crate::policy::PAGE_PRIVACY;
+        let kinds: BTreeSet<_> = held.restrictions().map(|r| r.kind()).collect();
+        let kinds: Vec<_> = kinds.iter().filter(|k| labels.contains(k)).collect();
+        let mut beyond = held.restrictions().filter(|r| labels.contains(&r.kind()));
+        if let Some(more) = beyond.find(|r| r.kind() != said) {
+            let brings = |s: &HeldFrom| s.label.restrictions().any(|r| r == more);
+            let brought = sources().into_iter().find(brings);
+            let from = brought
+                .as_ref()
+                .map_or("what it reads".to_string(), |s| s.name.clone());
+            // One label is one word, and a page may hold what two are.
+            let repair = match kinds[..] {
+                [one] => format!("write `privacy {one}`"),
+                _ => "leave `privacy` out, since no one word says all it holds".to_string(),
+            };
+            let repair = match brought.map(|s| s.by) {
+                Some(By::Layout) => format!("{repair}, or show it in another layout"),
+                _ => format!("{repair}, or do not show {from} here"),
+            };
+            out.push(says_too_little(hir, id, says, more, &from, repair));
         }
     }
 
@@ -9285,8 +9429,15 @@ fn called_at(
 struct HeldFrom<'a> {
     name: String,
     label: Label,
-    /// The parameter, where it is one.
-    param: Option<&'a hir::Param>,
+    by: By<'a>,
+}
+
+/// What a [`HeldFrom`] is, where a message says more of it than its name.
+enum By<'a> {
+    Param(&'a hir::Param),
+    Layout,
+    /// A call, a query or a view.
+    Read,
 }
 
 /// **What makes a declaration hold what it holds**, in the order a message looks
@@ -9305,36 +9456,37 @@ fn held_from<'a>(
     decl: &'a Decl,
     layout: Option<(crate::resolve::DefId, &str)>,
 ) -> Vec<HeldFrom<'a>> {
-    let source = |name: String, label: Label| HeldFrom {
+    let read = |name: String, label: Label| HeldFrom {
         name,
         label,
-        param: None,
+        by: By::Read,
     };
     let mut out: Vec<HeldFrom> = labelled_reads(hir, labels, inference, at, decl)
         .into_iter()
-        .map(|(name, read, _)| source(format!("`{name}`"), reads.observed(read)))
+        .map(|(name, def, _)| read(format!("`{name}`"), reads.observed(def)))
         .collect();
     out.extend(reads.given_by(def).and_then(|(name, own)| {
         let param = decl.params.iter().find(|p| p.name == name)?;
         Some(HeldFrom {
             name: format!("its parameter `{name}`"),
             label: own.clone(),
-            param: Some(param),
+            by: By::Param(param),
         })
     }));
-    out.extend(layout.map(|(l, name)| {
-        let shows = format!("what its layout `{name}` shows");
-        source(shows, reads.holds(l))
+    out.extend(layout.map(|(l, name)| HeldFrom {
+        name: format!("what its layout `{name}` shows"),
+        label: reads.holds(l),
+        by: By::Layout,
     }));
     let Some(body) = decl.body.map(|b| hir.body(b)) else {
         return out;
     };
-    for (called, read) in called_in(body, inference, at) {
+    for (called, def) in called_in(body, inference, at) {
         let name = called.rsplit('.').next().unwrap_or(&called);
-        out.push(source(format!("`{name}`"), reads.through(read)));
+        out.push(read(format!("`{name}`"), reads.through(def)));
     }
     for (_, view, tag, _) in crate::signals::composed(sigs, at, body) {
-        out.push(source(format!("what `<{tag}>` shows"), reads.holds(view)));
+        out.push(read(format!("what `<{tag}>` shows"), reads.holds(view)));
     }
     out
 }

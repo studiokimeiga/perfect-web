@@ -1,0 +1,258 @@
+//! A clause that nothing reads is told, wherever it is written, and a page's
+//! `privacy` is a promise that is kept (ADR-0474).
+//!
+//! `route "/x"` in a page's `view { .. }`, `cache private` in an `if`, and
+//! `privacy Nonsense` on a page each checked clean, and none did a thing.
+
+use pw_core::check::check_sources;
+
+/// Each error: its code, the text it underlines, what it says, and what to do.
+fn told(src: &str) -> Vec<[String; 4]> {
+    check_sources(&[("t.pw".to_string(), src.to_string())])
+        .into_iter()
+        .flat_map(|(_, found)| found)
+        .map(|d| {
+            let help = d.repairs.first().map(|r| r.description.clone());
+            [
+                d.code.to_string(),
+                src[d.primary_span].to_string(),
+                d.message,
+                help.unwrap_or_default(),
+            ]
+        })
+        .collect()
+}
+
+fn right(src: &str) {
+    assert_eq!(told(src), Vec::<[String; 4]>::new(), "{src}");
+}
+
+const SHOWN: &str = "<title>a</title>\n        <p>b</p>";
+
+fn page(lines: &str) -> String {
+    format!("module t\n\npage P(id: String) {{\n    {lines}\n}}\n")
+}
+
+/// **A clause in a page's `view` is told, and where it belongs**, on any line of it,
+/// and once, whatever it holds.
+#[test]
+fn a_clause_in_a_view_is_told() {
+    let says = |head: &str| format!("`{head}` is written in `P`'s `view`, where no clause is read");
+    let outside = "write it on a line of `P`'s own, outside the `view`";
+    let of_another = "move `key` to a query, a subscription, a resource or a table, or remove it";
+    for (line, head, help) in [
+        ("route \"/x\"", "route", outside),
+        ("cache private", "cache", outside),
+        // Its value is not judged beside it, nor the names in it.
+        ("cache banana", "cache", outside),
+        ("privacy Public", "privacy", outside),
+        ("placement edge", "placement", outside),
+        ("key id", "key", of_another),
+    ] {
+        let first = page(&format!("view {{\n        {line}\n        {SHOWN}\n    }}"));
+        let last = page(&format!("view {{\n        {SHOWN}\n        {line}\n    }}"));
+        let after = page(&format!(
+            "view {{\n        signal n: Int = 0\n        {line}\n        {SHOWN}\n    }}"
+        ));
+        for src in [first, last, after] {
+            assert_eq!(told(&src), [["PW5105", line, &says(head), help]], "{src}");
+        }
+    }
+    // One that is a block of code, and its parameters.
+    let block = page(&format!(
+        "view {{\n        release(h) {{ h }}\n        {SHOWN}\n    }}"
+    ));
+    let help = "move `release` to a resource, or remove it";
+    let said = says("release");
+    assert_eq!(told(&block), [["PW5105", "release(h)", &said, help]]);
+    // Beside the `view` it is read.
+    right(&page(&format!(
+        "route \"/x/{{id}}\"\n    cache private\n    view {{ {SHOWN} }}"
+    )));
+}
+
+/// **And in any other block that reads none.**
+#[test]
+fn a_clause_in_a_block_inside_a_body_is_told() {
+    let src = page(&format!(
+        "if id == \"a\" {{\n        cache private\n    }}\n    view {{ {SHOWN} }}"
+    ));
+    let said = "`cache` is written in a block inside `P`, where no clause is read";
+    let help = "write it on a line of `P`'s own, outside the block";
+    assert_eq!(told(&src), [["PW5105", "cache private", said, help]]);
+    // A block inside a clause's: the clause's word is not the inner one's.
+    let src = "module t\n\nresource R() -> Int {\n    acquire {\n        if true {\n            cache private\n        }\n        1\n    }\n}\n";
+    let said = "`cache` is written in a block inside `R`, where no clause is read";
+    let help = "write it on a line of `R`'s own, outside the block";
+    assert_eq!(told(src), [["PW5105", "cache private", said, help]]);
+    // The clause's own block is one too.
+    let src = "module t\n\nresource R() -> Int {\n    acquire {\n        placement edge\n        1\n    }\n}\n";
+    let said = "`placement` is written in `R`'s `acquire`, where no clause is read";
+    let help = "write it on a line of `R`'s own, outside the `acquire`";
+    assert_eq!(told(src), [["PW5105", "placement edge", said, help]]);
+    // A function has no line for one, and `release(h) { .. }` in it did nothing.
+    let src = "module t\n\nfn f() -> Int !{} {\n    release(h) { () }\n    1\n}\n";
+    let said = "`f` is a function, and `release` belongs to a resource";
+    let help = "move `release` to a resource, or remove it";
+    assert_eq!(told(src), [["PW5105", "release(h)", said, help]]);
+}
+
+/// **A statement's block reads the clauses that are its own**, and no others.
+#[test]
+fn a_statements_block_reads_its_own() {
+    let component = |lines: &str| {
+        format!("module t\n\ncomponent C(id: Int) {{\n    {lines}\n    view {{ <p>a</p> }}\n}}\n")
+    };
+    let resource = |more: &str| {
+        component(&format!(
+            "resource map {{\n        scope component\n        acquire {{ id }}\n        \
+             release(h) {{ h }}{more}\n    }}"
+        ))
+    };
+    let of_order = |found: Vec<[String; 4]>| -> Vec<[String; 4]> {
+        found.into_iter().filter(|t| t[0] == "PW5105").collect()
+    };
+    assert_eq!(of_order(told(&resource(""))), Vec::<[String; 4]>::new());
+    let said = "`placement` is written in `C`'s `resource`, which reads `scope`, `acquire`, \
+                `release`";
+    let help = "write it on a line of `C`'s own, outside the `resource`";
+    assert_eq!(
+        of_order(told(&resource("\n        placement browser"))),
+        [["PW5105", "placement browser", said, help]]
+    );
+    // The value of one it reads is judged.
+    let bogus = resource("").replace("scope component", "scope bogus");
+    assert!(told(&bogus).iter().any(|t| t[0] == "PW0335"));
+    // Each of the statements that read one, as the corpus writes them.
+    for file in [
+        "accepted/A-019-intersection-observation-controls-resource-lifetime.pw",
+        "accepted/A-020-compositor-only-animation.pw",
+        "accepted/A-023-semantically-independent-contained-subtree.pw",
+        "accepted/A-024-audited-imperative-widget-escape.pw",
+        "rejected/R-028-subscription-outlives-component-scope.pw",
+        "rejected/R-031-unsafe-escape-hatch-without-justification.pw",
+    ] {
+        let path = format!("{}/../../examples/{file}", env!("CARGO_MANIFEST_DIR"));
+        let src = std::fs::read_to_string(&path).expect(&path);
+        assert_eq!(of_order(told(&src)), Vec::<[String; 4]>::new(), "{file}");
+    }
+}
+
+/// **`scope page` outlives a component**, as `scope session` does (PW2004). The
+/// scope graph knew no scope of that name, and judged none.
+#[test]
+fn a_page_outlives_a_component() {
+    let watched = |scope: &str| {
+        let src = format!(
+            "module t\n\ncomponent C() {{\n    let seen = observe intersection(self) -> Bool {{\n        \
+             scope {scope}\n    }}\n    view {{ <p>a</p> }}\n}}\n"
+        );
+        let found = told(&src);
+        found.into_iter().any(|t| t[0] == "PW2004")
+    };
+    assert!(!watched("component"));
+    assert!(watched("page"));
+    assert!(watched("session"));
+}
+
+/// What a page may show: a session's cart, a user's name, and everybody's menu.
+const READ: &str = "module t\n\nsession query Cart(n: Int) -> Int { n }\n\n\
+                    user query Mine(n: Int) -> Int { n }\n\n\
+                    public query Menu(n: Int) -> Int { n }\n\n\
+                    layout Shell(n: Int) {\n    view {\n        <header>{query Cart(n)}</header>\n        \
+                    <slot />\n    }\n}\n\n";
+
+fn showing(clause: &str, shown: &str) -> Vec<[String; 4]> {
+    let src = format!(
+        "{READ}page P(id: Int) {{\n    route \"/p/{{id}}\"\n    {clause}\n    \
+         view {{ <title>a</title><p>{shown}</p> }}\n}}\n"
+    );
+    let ours = |t: &[String; 4]| ["PW5057", "PW0335"].contains(&&t[0][..]);
+    told(&src).into_iter().filter(ours).collect()
+}
+
+/// **A page that shows more than its `privacy` says is told**, whose it is, and what
+/// it reads that from.
+#[test]
+fn a_page_holds_no_more_than_it_says() {
+    for (says, shown) in [
+        ("privacy Public", "b"),
+        ("privacy Public", "{query Menu(id)}"),
+        ("privacy Session", "{query Cart(id)}"),
+        ("privacy Session", "b"),
+        ("privacy User", "{query Mine(id)}"),
+        // It need not say.
+        ("cache private", "{query Cart(id)}{query Mine(id)}"),
+    ] {
+        assert_eq!(showing(says, shown), Vec::<[String; 4]>::new(), "{says}");
+    }
+    for (says, shown, holds, help) in [
+        (
+            "privacy Public",
+            "{query Cart(id)}",
+            "Session<SessionId> from `Cart`",
+            "write `privacy Session`, or do not show `Cart` here",
+        ),
+        (
+            "privacy User",
+            "{query Cart(id)}",
+            "Session<SessionId> from `Cart`",
+            "write `privacy Session`, or do not show `Cart` here",
+        ),
+        (
+            "privacy Public",
+            "{query Mine(id)}",
+            "User<UserId> from `Mine`",
+            "write `privacy User`, or do not show `Mine` here",
+        ),
+        // The one it does not say, and not the first it reads.
+        (
+            "privacy Session",
+            "{query Cart(id)}{query Mine(id)}",
+            "User<UserId> from `Mine`",
+            "leave `privacy` out, since no one word says all it holds, or do not show `Mine` here",
+        ),
+    ] {
+        let said = format!("`P` says `{says}`, and holds {holds}");
+        let found = showing(says, shown);
+        assert_eq!(found, [["PW5057", says, &said, help]], "{says} {shown}");
+    }
+    // What its layout shows is the page's too.
+    let said = "`P` says `privacy Public`, and holds Session<SessionId> from what its layout \
+                `Shell` shows";
+    let help = "write `privacy Session`, or show it in another layout";
+    let found = showing("privacy Public\n    layout Shell", "b");
+    assert_eq!(found, [["PW5057", "privacy Public", said, help]]);
+    let found = showing("privacy Session\n    layout Shell", "b");
+    assert_eq!(found, Vec::<[String; 4]>::new());
+    // Above the brace, and after a line, as any clause (ADR-0473).
+    let after = showing("signal n: Int = 0\n    privacy Public", "{query Cart(id)}");
+    assert_eq!(after.len(), 1);
+}
+
+/// **A page's `privacy` is one of five words** (PW0335).
+#[test]
+fn a_pages_privacy_is_a_labels_name() {
+    for value in [
+        "Nonsense",
+        "public",
+        "\"Public\"",
+        "Session<SessionId>",
+        "Secret",
+    ] {
+        let clause = format!("privacy {value}");
+        let said = format!(
+            "`{clause}`: `{value}` is not one of `Public`, `Session`, `User`, `Organization` or \
+             `Device`"
+        );
+        let help = "write a value the policy has";
+        assert_eq!(showing(&clause, "b"), [["PW0335", &clause, &said, help]]);
+    }
+    for value in ["Public", "Session", "User", "Organization", "Device"] {
+        let found = showing(&format!("privacy {value}"), "b");
+        assert_eq!(found, Vec::<[String; 4]>::new());
+    }
+    let found = showing("privacy = Public", "b");
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0][3], "write `privacy Public`");
+}

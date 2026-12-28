@@ -507,6 +507,10 @@ pub fn domain_on(head: &str, kind: crate::hir::DeclKind) -> Option<Domain> {
     }
 }
 
+/// **Whose what a page shows may be**, as its `privacy` says (ADR-0474): each is a
+/// label's kind. A replicated value's says which one's, `User(consumer)`.
+pub const PAGE_PRIVACY: &[&str] = &["Public", "Session", "User", "Organization", "Device"];
+
 /// **The execution context a block policy's contents run in.**
 ///
 /// Architect ruling, 2026-08-11: the policy operator's identity selects the
@@ -1094,6 +1098,21 @@ pub fn storage(value: &str) -> Option<(&str, Option<&str>)> {
     }
     let name = rest.strip_prefix('"')?.strip_suffix('"')?;
     (!name.contains('"') && !name.contains('\\')).then_some((word, Some(name)))
+}
+
+/// **The clauses that the block of a statement reads** (ADR-0474): `scope` in a
+/// component's `resource map { .. }`. Any other block reads none: a page's
+/// `view { .. }`, an `if`'s. A clause there was one that nothing read, and
+/// `route "/x"` in a page's `view` checked.
+pub fn read_in(statement: &str) -> &'static [&'static str] {
+    match statement {
+        "resource" => &["scope", "acquire", "release"],
+        "observe" | "subscribe" => &["scope"],
+        "subtree" => &["intrinsic_height"],
+        "animate" => &["respects"],
+        "unsafe.lifecycle" => &["on_mount", "on_unmount"],
+        _ => &[],
+    }
 }
 
 /// **What a clause's value is meant to be**, written as another language gives a
