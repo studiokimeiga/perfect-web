@@ -95,6 +95,7 @@ import 'just/rows.just'
 import 'just/row-ownership.just'
 import 'just/durable-tables.just'
 import 'just/production-host.just'
+import 'just/author-tests.just'
 import 'just/sign-in-oidc.just'
 import 'just/payer-rows.just'
 

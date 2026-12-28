@@ -56,6 +56,8 @@ def programs():
         # The app the guide's lessons end with (ADR-0452), which `notes.sh`
         # builds for the browser suite from the platform's packages.
         ('notes', std + paths('examples/notes/*.pw')),
+        # An app with tests beside its code (ADR-0465): a build has none of them.
+        ('tested', std + paths('examples/tested/*.pw')),
         # A page in a font its build ships (ADR-0466), which `lettering.sh`
         # builds for the browser suite.
         ('lettering', std + paths('examples/lettering/*.pw')),

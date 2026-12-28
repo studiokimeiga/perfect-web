@@ -14,7 +14,7 @@ Read it in this order:
    answers what people ask before they try it.
 3. A tour of the language, in three parts:
    - [the language](tour.md): modules, types, records, sum types,
-     functions, effects, results and money;
+     functions, effects, results, money and tests;
    - [data on the server](tour-server.md): host bindings, tables, sources,
      queries and live updates, commands, predicates, privacy and time;
    - [pages](tour-pages.md): routes and query parameters, markup, signals
