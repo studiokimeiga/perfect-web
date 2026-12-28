@@ -1,0 +1,1235 @@
+ADR-0453 - what a guest set going follows them to their account
+
+produced by: just e14-guests-work
+commit: cb10bee7bb1152aed5fdd5f827428edcd05acdfb
+rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
+PostgreSQL: asked
+
+== the host (tests/guests_work.rs, owned_payer.rs, owned_clock.rs)
+
+test tests::owned_clock::the_clock_reads_and_writes_the_scheduling_owners_rows_after_sign_out_in_memory ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run ... ok
+test tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone ... ok
+test tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment ... ok
+test tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account ... ok
+test tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays ... ok
+test tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again ... ok
+test tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account ... ok
+test tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one ... ok
+test tests::owned_clock::the_clock_reads_and_writes_the_scheduling_owners_rows_after_sign_out_on_postgresql ... ok
+test tests::owned_payer::a_payments_command_writes_its_payers_owned_rows_after_sign_out_in_memory ... ok
+test tests::owned_payer::a_payments_command_writes_its_payers_owned_rows_after_sign_out_on_postgresql ... ok
+test tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled ... ok
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 1351 filtered out; finished in 6.98s
+
+== mutation controls (scripts/guests_work_mutations.py)
+
+
+running 11 tests
+test tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone ... ok
+test tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account ... ok
+test tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one ... ok
+test tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account ... ok
+test tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays ... ok
+test tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run ... ok
+test tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 1355 filtered out; finished in 6.82s
+
+
+
+running 11 tests
+test tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone ... FAILED
+test tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account ... FAILED
+test tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled ... FAILED
+test tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one ... ok
+test tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to ... FAILED
+test tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account ... ok
+test tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again ... ok
+test tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run ... ok
+
+failures:
+
+---- tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone stdout ----
+pw dev server: `guest.shop.give_up` did not commit
+
+thread 'tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone' (575265) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:363:17:
+came-with: Answered { committed: true, result: Some(Object {"$case": String("ok")}), why: None, refused: None }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account stdout ----
+
+thread 'tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account' (575262) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:310:13:
+<!--pw:s0-->http://127.0.0.1:65423/pay/pi_dev000001_secret_007919<!--pw:e0-->
+
+---- tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled stdout ----
+pw tests: 24 at once hold the test database, 12 connections each
+
+thread 'tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled' (575263) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:541:13:
+signed in beside the settlement
+pw dev server: `guest.shop.settled` did not commit: another transaction was in its way
+
+---- tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to stdout ----
+
+thread 'tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to' (575348) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:257:13:
+<!--pw:s0-->http://127.0.0.1:65505/pay/pi_dev000001_secret_007919<!--pw:e0-->
+
+
+failures:
+    tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account
+    tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled
+    tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone
+    tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to
+
+test result: FAILED. 7 passed; 4 failed; 0 ignored; 0 measured; 1355 filtered out; finished in 0.82s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+the payments a command began are not kept: KILLED (4 of 11 tests fail)
+
+running 11 tests
+test tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one ... FAILED
+test tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone ... FAILED
+test tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account ... FAILED
+test tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to ... FAILED
+test tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to ... FAILED
+test tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account ... ok
+test tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays ... FAILED
+test tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run ... FAILED
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment ... ok
+test tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled ... ok
+
+failures:
+
+---- tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one stdout ----
+
+thread 'tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one' (576716) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:495:9:
+assertion `left == right` failed: the guest's had failed
+  left: [("u-53e174044d24525564cf474d098074b2", 40), ("a-6a00984fc5b9db058a9f839dadd911d6", 50)]
+ right: [("a-6a00984fc5b9db058a9f839dadd911d6", 50)]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone stdout ----
+pw dev server: `guest.shop.give_up` did not commit
+
+thread 'tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone' (576717) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:363:17:
+came-with: Answered { committed: true, result: Some(Object {"$case": String("ok")}), why: None, refused: None }
+
+---- tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account stdout ----
+
+thread 'tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account' (576714) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:310:13:
+<!--pw:s0-->http://127.0.0.1:49406/pay/pi_dev000001_secret_007919<!--pw:e0-->
+
+---- tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to stdout ----
+
+thread 'tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to' (576778) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:411:9:
+assertion `left == right` failed
+  left: ["u-6e689f269ee996a9e26b3fcef05f2a49"]
+ right: ["a-6a00984fc5b9db058a9f839dadd911d6"]
+
+---- tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to stdout ----
+
+thread 'tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to' (576769) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:257:13:
+<!--pw:s0-->http://127.0.0.1:49467/pay/pi_dev000001_secret_007919<!--pw:e0-->
+
+---- tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays stdout ----
+
+thread 'tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays' (576825) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:445:9:
+assertion `left == right` failed: the guest's was the later
+  left: [("u-53e174044d24525564cf474d098074b2", 40), ("a-6a00984fc5b9db058a9f839dadd911d6", 50)]
+ right: [("a-6a00984fc5b9db058a9f839dadd911d6", 40)]
+
+---- tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run stdout ----
+
+thread 'tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run' (576858) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:473:9:
+assertion `left == right` failed
+  left: [("u-6e689f269ee996a9e26b3fcef05f2a49", 30)]
+ right: []
+
+
+failures:
+    tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account
+    tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one
+    tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone
+    tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to
+    tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to
+    tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays
+    tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run
+
+test result: FAILED. 4 passed; 7 failed; 0 ignored; 0 measured; 1355 filtered out; finished in 6.92s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+nothing follows a guest who signs in: KILLED (7 of 11 tests fail)
+warning: method `is_empty` is never used
+   --> spikes/own-renderer/server/src/data.rs:637:19
+    |
+636 | impl Follows {
+    | ------------ method in this implementation
+637 |     pub(crate) fn is_empty(&self) -> bool {
+    |                   ^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+
+running 11 tests
+test tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one ... FAILED
+test tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone ... FAILED
+test tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account ... ok
+test tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to ... FAILED
+test tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account ... ok
+test tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays ... FAILED
+test tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run ... ok
+test tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled ... ok
+
+failures:
+
+---- tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one stdout ----
+
+thread 'tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one' (577970) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:495:9:
+assertion `left == right` failed: the guest's had failed
+  left: [("u-53e174044d24525564cf474d098074b2", 40), ("a-6a00984fc5b9db058a9f839dadd911d6", 50)]
+ right: [("a-6a00984fc5b9db058a9f839dadd911d6", 50)]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone stdout ----
+pw dev server: `guest.shop.give_up` did not commit
+
+thread 'tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone' (577971) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:363:17:
+came-with: Answered { committed: true, result: Some(Object {"$case": String("ok")}), why: None, refused: None }
+
+---- tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to stdout ----
+
+thread 'tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to' (578053) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:411:9:
+assertion `left == right` failed
+  left: ["u-6e689f269ee996a9e26b3fcef05f2a49"]
+ right: ["a-6a00984fc5b9db058a9f839dadd911d6"]
+
+---- tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays stdout ----
+
+thread 'tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays' (578171) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:445:9:
+assertion `left == right` failed: the guest's was the later
+  left: [("u-53e174044d24525564cf474d098074b2", 40), ("a-6a00984fc5b9db058a9f839dadd911d6", 50)]
+ right: [("a-6a00984fc5b9db058a9f839dadd911d6", 40)]
+
+
+failures:
+    tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one
+    tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone
+    tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to
+    tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays
+
+test result: FAILED. 7 passed; 4 failed; 0 ignored; 0 measured; 1355 filtered out; finished in 6.86s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a command that wrote nothing keeps nothing of it: KILLED (4 of 11 tests fail)
+
+running 11 tests
+test tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone ... ok
+test tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account ... ok
+test tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one ... ok
+test tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account ... ok
+test tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays ... ok
+test tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run ... FAILED
+test tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled ... ok
+
+failures:
+
+---- tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run stdout ----
+
+thread 'tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run' (581971) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:473:9:
+assertion `left == right` failed
+  left: [("a-6a00984fc5b9db058a9f839dadd911d6", 30)]
+ right: []
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run
+
+test result: FAILED. 10 passed; 1 failed; 0 ignored; 0 measured; 1355 filtered out; finished in 6.93s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+what follows a guest is written after the command's own schedulings: KILLED (1 of 11 tests fail)
+
+running 11 tests
+test tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account ... FAILED
+test tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone ... ok
+test tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one ... ok
+test tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to ... FAILED
+test tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account ... ok
+test tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again ... ok
+test tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run ... ok
+test tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled ... ok
+
+failures:
+
+---- tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account stdout ----
+pw dev server: `guest.shop.settled` did not commit
+
+thread 'tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account' (583289) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:310:13:
+<!--pw:s0-->http://127.0.0.1:50768/pay/pi_dev000001_secret_007919<!--pw:e0-->
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to stdout ----
+pw dev server: `guest.shop.settled` did not commit
+
+thread 'tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to' (583346) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:257:13:
+<!--pw:s0-->http://127.0.0.1:50869/pay/pi_dev000001_secret_007919<!--pw:e0-->
+
+
+failures:
+    tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account
+    tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to
+
+test result: FAILED. 9 passed; 2 failed; 0 ignored; 0 measured; 1355 filtered out; finished in 6.88s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+the provider is believed over the host: KILLED (2 of 11 tests fail)
+
+running 11 tests
+test tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account ... FAILED
+test tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone ... ok
+test tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one ... ok
+test tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account ... ok
+test tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again ... ok
+test tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run ... ok
+test tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled ... ok
+
+failures:
+
+---- tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account stdout ----
+
+thread 'tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account' (586517) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:310:13:
+<!--pw:s0-->http://127.0.0.1:51522/pay/pi_dev000001_secret_007919<!--pw:e0-->
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account
+
+test result: FAILED. 10 passed; 1 failed; 0 ignored; 0 measured; 1355 filtered out; finished in 6.87s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a payment is not held to whose it is: KILLED (1 of 11 tests fail)
+
+running 11 tests
+test tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account ... FAILED
+test tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone ... ok
+test tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one ... ok
+test tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account ... ok
+test tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again ... ok
+test tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run ... ok
+test tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled ... ok
+
+failures:
+
+---- tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account stdout ----
+pw dev server: `guest.shop.settled` did not commit
+
+thread 'tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account' (589309) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:310:13:
+<!--pw:s0-->http://127.0.0.1:52299/pay/pi_dev000001_secret_007919<!--pw:e0-->
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account
+
+test result: FAILED. 10 passed; 1 failed; 0 ignored; 0 measured; 1355 filtered out; finished in 6.90s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+one given to another meanwhile is not settled as theirs: KILLED (1 of 11 tests fail)
+
+running 11 tests
+test tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone ... ok
+test tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account ... ok
+test tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one ... ok
+test tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account ... FAILED
+test tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again ... ok
+test tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run ... ok
+test tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled ... ok
+
+failures:
+
+---- tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account stdout ----
+
+thread 'tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account' (591445) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:286:13:
+Err("interaction `settle-pi_dev000001-succeeded` was first sent with other arguments")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account
+
+test result: FAILED. 10 passed; 1 failed; 0 ignored; 0 measured; 1355 filtered out; finished in 6.95s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+an outcome is of the user it was settled as: KILLED (1 of 11 tests fail)
+
+running 11 tests
+test tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account ... FAILED
+test tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone ... ok
+test tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one ... ok
+test tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account ... ok
+test tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again ... FAILED
+test tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run ... ok
+test tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled ... ok
+
+failures:
+
+---- tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account stdout ----
+pw dev server: `guest.shop.settled` did not commit
+
+thread 'tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account' (595612) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:310:13:
+<!--pw:s0-->http://127.0.0.1:53743/pay/pi_dev000001_secret_007919<!--pw:e0-->
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again stdout ----
+pw dev server: `guest.shop.settled` did not commit
+
+thread 'tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again' (595902) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:344:13:
+Err("stopped: division by zero: error while executing at wasm backtrace:\n    0:    0x5a6 - <unknown>!<wasm function 6>: wasm trap: integer divide by zero")
+
+
+failures:
+    tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account
+    tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again
+
+test result: FAILED. 9 passed; 2 failed; 0 ignored; 0 measured; 1355 filtered out; finished in 6.90s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a settlement that failed is answered as it was: KILLED (2 of 11 tests fail)
+
+running 11 tests
+test tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone ... FAILED
+test tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account ... ok
+test tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one ... ok
+test tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account ... ok
+test tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again ... ok
+test tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run ... ok
+test tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled ... ok
+
+failures:
+
+---- tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone stdout ----
+pw dev server: `guest.shop.give_up` did not commit
+
+thread 'tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone' (598635) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:363:17:
+came-with: Answered { committed: true, result: Some(Object {"$case": String("ok")}), why: None, refused: None }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone
+
+test result: FAILED. 10 passed; 1 failed; 0 ignored; 0 measured; 1355 filtered out; finished in 6.88s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a payment is the provider's word's to cancel: KILLED (1 of 11 tests fail)
+warning: unused variable: `guest`
+    --> spikes/own-renderer/server/src/payments.rs:2092:9
+     |
+2092 |         guest,
+     |         ^^^^^ help: try ignoring the field: `guest: _`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `reader`
+    --> spikes/own-renderer/server/src/payments.rs:2096:9
+     |
+2096 |     let reader = owner.clone();
+     |         ^^^^^^ help: if this is intentional, prefix it with an underscore: `_reader`
+
+
+running 11 tests
+test tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone ... FAILED
+test tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account ... ok
+test tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one ... ok
+test tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account ... ok
+test tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again ... ok
+test tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run ... ok
+test tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled ... ok
+
+failures:
+
+---- tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone stdout ----
+
+thread 'tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone' (602317) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:363:17:
+no-ones-session: Answered { committed: true, result: Some(Object {"$case": String("ok")}), why: None, refused: None }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone
+
+test result: FAILED. 10 passed; 1 failed; 0 ignored; 0 measured; 1355 filtered out; finished in 6.97s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+any reader cancels a payment: KILLED (1 of 11 tests fail)
+
+running 11 tests
+test tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone ... ok
+test tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account ... ok
+test tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one ... ok
+test tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account ... ok
+test tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment ... FAILED
+test tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays ... ok
+test tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run ... ok
+test tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled ... ok
+
+failures:
+
+---- tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment stdout ----
+pw dev server: `guest.shop.joined` did not commit
+pw dev server: identity lifecycle result was not confirmed
+
+thread 'tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment' (606308) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:387:13:
+the order moved
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment
+
+test result: FAILED. 10 passed; 1 failed; 0 ignored; 0 measured; 1355 filtered out; finished in 6.86s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+the command that signs a guest in is not the guest's: KILLED (1 of 11 tests fail)
+
+running 11 tests
+test tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone ... FAILED
+test tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account ... ok
+test tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one ... ok
+test tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account ... ok
+test tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays ... ok
+test tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run ... ok
+test tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled ... ok
+
+failures:
+
+---- tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone stdout ----
+pw dev server: `guest.shop.give_up` did not commit
+pw dev server: `guest.shop.give_up` did not commit
+pw dev server: `guest.shop.give_up` did not commit
+
+thread 'tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone' (610200) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:363:17:
+came-with: Answered { committed: true, result: Some(Object {"$case": String("ok")}), why: None, refused: None }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone
+
+test result: FAILED. 10 passed; 1 failed; 0 ignored; 0 measured; 1355 filtered out; finished in 6.87s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a cancel on PostgreSQL asks the host's memory whose it is: KILLED (1 of 11 tests fail)
+
+running 11 tests
+test tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone ... FAILED
+test tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account ... FAILED
+test tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one ... ok
+test tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to ... FAILED
+test tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account ... ok
+test tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again ... ok
+test tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run ... ok
+test tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled ... ok
+
+failures:
+
+---- tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone stdout ----
+pw dev server: `guest.shop.give_up` did not commit
+
+thread 'tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone' (614126) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:363:17:
+came-with: Answered { committed: true, result: Some(Object {"$case": String("ok")}), why: None, refused: None }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account stdout ----
+
+thread 'tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account' (614123) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:310:13:
+<!--pw:s0-->http://127.0.0.1:57775/pay/pi_dev000001_secret_007919<!--pw:e0-->
+
+---- tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to stdout ----
+
+thread 'tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to' (614251) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:257:13:
+<!--pw:s0-->http://127.0.0.1:57858/pay/pi_dev000001_secret_007919<!--pw:e0-->
+
+
+failures:
+    tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account
+    tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone
+    tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to
+
+test result: FAILED. 8 passed; 3 failed; 0 ignored; 0 measured; 1355 filtered out; finished in 6.89s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+memory: a guest's payments stay theirs: KILLED (3 of 11 tests fail)
+
+running 11 tests
+test tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one ... FAILED
+test tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone ... ok
+test tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account ... ok
+test tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to ... FAILED
+test tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account ... ok
+test tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays ... FAILED
+test tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run ... FAILED
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment ... ok
+test tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled ... ok
+
+failures:
+
+---- tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one stdout ----
+
+thread 'tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one' (618095) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:499:9:
+assertion `left == right` failed: the account's had failed
+  left: [("u-d792fa77604c065535cc9197f5deb98c", 20)]
+ right: [("a-6a00984fc5b9db058a9f839dadd911d6", 20)]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to stdout ----
+
+thread 'tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to' (618300) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:411:9:
+assertion `left == right` failed
+  left: ["u-6e689f269ee996a9e26b3fcef05f2a49"]
+ right: ["a-6a00984fc5b9db058a9f839dadd911d6"]
+
+---- tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays stdout ----
+
+thread 'tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays' (618364) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:445:9:
+assertion `left == right` failed: the guest's was the later
+  left: [("u-53e174044d24525564cf474d098074b2", 40)]
+ right: [("a-6a00984fc5b9db058a9f839dadd911d6", 40)]
+
+---- tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run stdout ----
+
+thread 'tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run' (618414) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:473:9:
+assertion `left == right` failed
+  left: [("u-6e689f269ee996a9e26b3fcef05f2a49", 30)]
+ right: []
+
+
+failures:
+    tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one
+    tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to
+    tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays
+    tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run
+
+test result: FAILED. 7 passed; 4 failed; 0 ignored; 0 measured; 1355 filtered out; finished in 6.98s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+memory: a guest's runs stay theirs: KILLED (4 of 11 tests fail)
+
+running 11 tests
+test tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone ... ok
+test tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account ... ok
+test tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one ... ok
+test tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account ... ok
+test tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays ... ok
+test tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run ... FAILED
+test tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled ... ok
+
+failures:
+
+---- tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run stdout ----
+
+thread 'tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run' (623649) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:473:9:
+assertion `left == right` failed
+  left: [("a-6a00984fc5b9db058a9f839dadd911d6", 30)]
+ right: []
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run
+
+test result: FAILED. 10 passed; 1 failed; 0 ignored; 0 measured; 1355 filtered out; finished in 6.91s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+memory: a run keeps its guest's key: KILLED (1 of 11 tests fail)
+
+running 11 tests
+test tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account ... ok
+test tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one ... ok
+test tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone ... ok
+test tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account ... ok
+test tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays ... FAILED
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment ... ok
+test tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run ... ok
+test tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled ... ok
+
+failures:
+
+---- tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays stdout ----
+
+thread 'tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays' (631973) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:445:9:
+assertion `left == right` failed: the guest's was the later
+  left: [("a-6a00984fc5b9db058a9f839dadd911d6", 50)]
+ right: [("a-6a00984fc5b9db058a9f839dadd911d6", 40)]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays
+
+test result: FAILED. 10 passed; 1 failed; 0 ignored; 0 measured; 1355 filtered out; finished in 7.44s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+memory: of two runs the earlier scheduled stays: KILLED (1 of 11 tests fail)
+
+running 11 tests
+test tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one ... FAILED
+test tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone ... ok
+test tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account ... ok
+test tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account ... ok
+test tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again ... ok
+test tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run ... ok
+test tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled ... ok
+
+failures:
+
+---- tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one stdout ----
+
+thread 'tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one' (639185) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:495:9:
+assertion `left == right` failed: the guest's had failed
+  left: [("a-6a00984fc5b9db058a9f839dadd911d6", 40)]
+ right: [("a-6a00984fc5b9db058a9f839dadd911d6", 50)]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one
+
+test result: FAILED. 10 passed; 1 failed; 0 ignored; 0 measured; 1355 filtered out; finished in 6.93s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+memory: a run that failed for good stays over one still to run: KILLED (1 of 11 tests fail)
+
+running 11 tests
+test tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone ... FAILED
+test tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account ... ok
+test tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one ... ok
+test tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account ... ok
+test tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again ... ok
+test tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run ... ok
+test tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled ... ok
+
+failures:
+
+---- tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone stdout ----
+pw dev server: `guest.shop.begin_alone` did not commit
+
+thread 'tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone' (643618) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:194:9:
+begin_alone: Answered { committed: false, result: None, why: Some("a payment's owner not kept: UNIQUE constraint failed: payments.payment"), refused: None }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone
+
+test result: FAILED. 10 passed; 1 failed; 0 ignored; 0 measured; 1355 filtered out; finished in 6.85s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+memory: a payment begun twice is refused: KILLED (1 of 11 tests fail)
+
+running 11 tests
+test tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone ... FAILED
+test tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account ... FAILED
+test tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one ... ok
+test tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to ... FAILED
+test tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account ... ok
+test tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays ... ok
+test tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run ... ok
+test tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled ... ok
+
+failures:
+
+---- tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone stdout ----
+pw dev server: `guest.shop.give_up` did not commit
+pw dev server: `guest.shop.give_up` did not commit
+pw dev server: a development payment's webhook was not answered
+pw dev server: `guest.shop.give_up` did not commit
+
+thread 'tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone' (647032) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:363:17:
+came-with: Answered { committed: true, result: Some(Object {"$case": String("ok")}), why: None, refused: None }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account stdout ----
+pw dev server: `guest.shop.settled` did not commit
+
+thread 'tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account' (647029) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:310:13:
+<!--pw:s0-->http://127.0.0.1:62960/pay/pi_dev000001_secret_007919<!--pw:e0-->
+
+---- tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to stdout ----
+
+thread 'tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to' (647309) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:257:13:
+<!--pw:s0-->http://127.0.0.1:63064/pay/pi_dev000001_secret_007919<!--pw:e0-->
+
+
+failures:
+    tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account
+    tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone
+    tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to
+
+test result: FAILED. 8 passed; 3 failed; 0 ignored; 0 measured; 1355 filtered out; finished in 6.87s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+PostgreSQL: a guest's payments stay theirs: KILLED (3 of 11 tests fail)
+
+running 11 tests
+test tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone ... ok
+test tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one ... FAILED
+test tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account ... ok
+test tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to ... FAILED
+test tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account ... ok
+test tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays ... FAILED
+test tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run ... FAILED
+test tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled ... ok
+
+failures:
+
+---- tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one stdout ----
+
+thread 'tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one' (650540) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:499:9:
+assertion `left == right` failed: the account's had failed
+  left: [("u-d792fa77604c065535cc9197f5deb98c", 20)]
+ right: [("a-6a00984fc5b9db058a9f839dadd911d6", 20)]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to stdout ----
+
+thread 'tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to' (650706) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:411:9:
+assertion `left == right` failed
+  left: ["u-6e689f269ee996a9e26b3fcef05f2a49"]
+ right: ["a-6a00984fc5b9db058a9f839dadd911d6"]
+
+---- tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays stdout ----
+
+thread 'tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays' (650794) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:445:9:
+assertion `left == right` failed: the guest's was the later
+  left: [("u-53e174044d24525564cf474d098074b2", 40)]
+ right: [("a-6a00984fc5b9db058a9f839dadd911d6", 40)]
+
+---- tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run stdout ----
+
+thread 'tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run' (650864) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:473:9:
+assertion `left == right` failed
+  left: [("u-6e689f269ee996a9e26b3fcef05f2a49", 30)]
+ right: []
+
+
+failures:
+    tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one
+    tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to
+    tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays
+    tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run
+
+test result: FAILED. 7 passed; 4 failed; 0 ignored; 0 measured; 1355 filtered out; finished in 6.88s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+PostgreSQL: a guest's runs stay theirs: KILLED (4 of 11 tests fail)
+
+running 11 tests
+test tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account ... ok
+test tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone ... ok
+test tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one ... ok
+test tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account ... ok
+test tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again ... ok
+test tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run ... FAILED
+test tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled ... ok
+
+failures:
+
+---- tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run stdout ----
+
+thread 'tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run' (656222) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:473:9:
+assertion `left == right` failed
+  left: [("a-6a00984fc5b9db058a9f839dadd911d6", 30)]
+ right: []
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run
+
+test result: FAILED. 10 passed; 1 failed; 0 ignored; 0 measured; 1355 filtered out; finished in 7.54s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+PostgreSQL: a run keeps its guest's key: KILLED (1 of 11 tests fail)
+
+running 11 tests
+test tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone ... ok
+test tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account ... ok
+test tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one ... ok
+test tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account ... ok
+test tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays ... FAILED
+test tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run ... ok
+test tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled ... ok
+
+failures:
+
+---- tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays stdout ----
+
+thread 'tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays' (659679) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:445:9:
+assertion `left == right` failed: the guest's was the later
+  left: [("a-6a00984fc5b9db058a9f839dadd911d6", 50)]
+ right: [("a-6a00984fc5b9db058a9f839dadd911d6", 40)]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays
+
+test result: FAILED. 10 passed; 1 failed; 0 ignored; 0 measured; 1355 filtered out; finished in 6.86s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+PostgreSQL: of two runs the earlier scheduled stays: KILLED (1 of 11 tests fail)
+
+running 11 tests
+test tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one ... FAILED
+test tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone ... ok
+test tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account ... ok
+test tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account ... ok
+test tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again ... ok
+test tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run ... ok
+test tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled ... ok
+
+failures:
+
+---- tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one stdout ----
+
+thread 'tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one' (662784) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:495:9:
+assertion `left == right` failed: the guest's had failed
+  left: [("a-6a00984fc5b9db058a9f839dadd911d6", 40)]
+ right: [("a-6a00984fc5b9db058a9f839dadd911d6", 50)]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one
+
+test result: FAILED. 10 passed; 1 failed; 0 ignored; 0 measured; 1355 filtered out; finished in 6.88s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+PostgreSQL: a run that failed for good stays over one still to run: KILLED (1 of 11 tests fail)
+
+running 11 tests
+test tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone ... FAILED
+test tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one ... ok
+test tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account ... ok
+test tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account ... ok
+test tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again ... ok
+test tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run ... ok
+test tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled ... ok
+
+failures:
+
+---- tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone stdout ----
+pw dev server: `guest.shop.give_up` did not commit
+pw dev server: `guest.shop.give_up` did not commit
+pw dev server: `guest.shop.begin_alone` did not commit: the database refused a value
+
+thread 'tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone' (669240) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:194:9:
+begin_alone: Answered { committed: false, result: None, why: Some("what it set going has no owner: Database(\"PostgreSQL 23505: duplicate key value violates unique constraint \\\"pw_payments_pkey\\\"\")"), refused: None }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone
+
+test result: FAILED. 10 passed; 1 failed; 0 ignored; 0 measured; 1355 filtered out; finished in 7.20s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+PostgreSQL: a payment begun twice is refused: KILLED (1 of 11 tests fail)
+
+running 11 tests
+test tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account ... ok
+test tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled ... FAILED
+test tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one ... ok
+test tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone ... ok
+test tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account ... ok
+test tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again ... ok
+test tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment ... ok
+
+failures:
+
+---- tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled stdout ----
+pw tests: 24 at once hold the test database, 12 connections each
+
+thread 'tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled' (681338) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:541:13:
+signed in beside the settlement
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+pw dev server: `guest.shop.settled` did not commit: another transaction was in its way
+
+
+failures:
+    tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled
+
+test result: FAILED. 10 passed; 1 failed; 0 ignored; 0 measured; 1355 filtered out; finished in 1.32s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+PostgreSQL: a payment is read and not held: KILLED (1 of 11 tests fail)
+
+running 11 tests
+test tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone ... ok
+test tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account ... ok
+test tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one ... ok
+test tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account ... ok
+test tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays ... ok
+test tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run ... ok
+test tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled ... FAILED
+
+failures:
+
+---- tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled stdout ----
+pw tests: 24 at once hold the test database, 12 connections each
+pw dev server: `guest.shop.joined` did not commit: another transaction was in its way
+pw dev server: identity lifecycle guest.shop.joined could not be serialized (attempt 1 of 4); running it again
+pw dev server: `guest.shop.settled` did not commit: another transaction was in its way
+
+thread 'tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled' (688004) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:547:9:
+<!--pw:s0-->http://127.0.0.1:49860/pay/pi_dev000001_secret_007919<!--pw:e0-->
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled
+
+test result: FAILED. 10 passed; 1 failed; 0 ignored; 0 measured; 1355 filtered out; finished in 7.85s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+PostgreSQL: a sign-in writes the guest's rows before it holds their payments: KILLED (1 of 11 tests fail)
+
+running 11 tests
+test tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone ... ok
+test tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account ... ok
+test tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one ... ok
+test tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account ... ok
+test tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again ... ok
+test tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run ... ok
+test tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled ... FAILED
+
+failures:
+
+---- tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled stdout ----
+pw tests: 24 at once hold the test database, 12 connections each
+pw dev server: the guest's payments were not held: another transaction was in its way
+pw dev server: `guest.shop.joined` did not commit
+pw dev server: identity lifecycle result was not confirmed
+
+thread 'tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled' (690643) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:541:13:
+signed in beside the settlement
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled
+
+test result: FAILED. 10 passed; 1 failed; 0 ignored; 0 measured; 1355 filtered out; finished in 6.87s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+PostgreSQL: a sign-in that waited too long for a payment is not run again: KILLED (1 of 11 tests fail)
+
+running 11 tests
+test tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled ... FAILED
+test tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone ... ok
+test tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account ... FAILED
+test tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one ... ok
+test tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account ... ok
+test tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again ... ok
+test tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment ... ok
+
+failures:
+
+---- tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled stdout ----
+pw tests: 24 at once hold the test database, 12 connections each
+
+thread 'tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled' (693138) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:541:13:
+signed in beside the settlement
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account stdout ----
+pw dev server: `guest.shop.settled` did not commit
+
+thread 'tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account' (693137) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:310:13:
+<!--pw:s0-->http://127.0.0.1:50617/pay/pi_dev000001_secret_007919<!--pw:e0-->
+
+
+failures:
+    tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account
+    tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled
+
+test result: FAILED. 9 passed; 2 failed; 0 ignored; 0 measured; 1355 filtered out; finished in 1.10s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+PostgreSQL: whose a payment is, is not the layer's to say: KILLED (2 of 11 tests fail)
+
+running 11 tests
+test tests::guests_work::a_payment_a_guest_began_is_canceled_by_their_account_alone ... ok
+test tests::guests_work::a_guest_who_signs_in_as_their_payment_is_settled_has_it_settled_as_their_account ... ok
+test tests::guests_work::a_guests_or_their_accounts_run_still_to_run_stays_over_a_failed_one ... ok
+test tests::guests_work::a_run_a_guest_scheduled_is_run_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_payment_settled_as_a_guest_is_the_same_outcome_heard_again_as_their_account ... ok
+test tests::guests_work::a_payment_a_guest_began_is_settled_as_the_account_they_signed_in_to ... ok
+test tests::guests_work::a_settlement_that_failed_is_run_again_when_the_provider_says_it_again ... ok
+test tests::guests_work::of_a_guests_run_and_their_accounts_the_later_scheduled_stays ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_payment ... ok
+test tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run ... FAILED
+test tests::guests_work::a_guest_who_signs_in_at_another_host_waits_for_their_payment_to_be_settled ... ok
+
+failures:
+
+---- tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run stdout ----
+
+thread 'tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run' (694752) panicked at spikes/own-renderer/server/src/tests/guests_work.rs:473:9:
+assertion `left == right` failed
+  left: [("a-6a00984fc5b9db058a9f839dadd911d6", 30)]
+ right: []
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::guests_work::the_command_that_signs_a_guest_in_may_cancel_their_run
+
+test result: FAILED. 10 passed; 1 failed; 0 ignored; 0 measured; 1355 filtered out; finished in 6.86s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+PostgreSQL: what follows a guest is written after the command's own schedulings: KILLED (1 of 11 tests fail)
+30 of 30 mutants killed
+memory bound: no process was stopped

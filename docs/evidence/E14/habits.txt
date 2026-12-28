@@ -1,7 +1,7 @@
 ADR-0463 - a habit is told what it is written as
 
 produced by: just e14-habits
-commit: e4a98d7a7804eacd114790bafcac00a2497b8a7b
+commit: 87f83b7968e0573e93d2c56c160cd446ab4b8080
 rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
 
 == every habit, and what its help says to write (compiler/pw-core/tests/habits.rs)
@@ -10,51 +10,85 @@ test no_habit_is_answered_on_belief ... ok
 test a_help_is_one_plain_sentence ... ok
 test the_guides_table_says_what_the_compiler_says ... ok
 test the_code_a_help_shows_is_the_code_that_compiles ... ok
+test both_errors_of_a_sum_say_the_same ... ok
 test a_habit_is_answered_once_on_its_line ... ok
-test the_platforms_document_is_not_the_programs ... ok
-test a_word_the_file_names_something_by_is_no_habit ... ok
-test what_only_looks_like_a_habit_keeps_its_help ... ok
+test a_comment_or_an_import_is_told_once ... ok
 test a_name_the_program_declares_is_no_habit ... ok
+test a_word_the_file_names_something_by_is_no_habit ... ok
+test what_is_no_habit_is_told_what_it_was ... ok
 test a_program_written_as_its_help_says_checks_clean ... ok
-test a_habit_is_told_what_it_is_written_as ... ok
 test a_file_cut_anywhere_is_still_read ... ok
-test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.46s
+test a_habit_is_told_what_it_is_written_as ... ok
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.25s
 
 == mutation controls (scripts/habits_mutations.py)
 
-baseline: 12 passed, 0 failed
-a help shows a function the library does not have: KILLED (1 of 12 tests fail)
-a help leaves out what it says to write: KILLED (1 of 12 tests fail)
-a help is not one plain sentence: KILLED (1 of 12 tests fail)
-a spelling is added that no program proves: KILLED (1 of 12 tests fail)
-the guide says another thing than the compiler: KILLED (1 of 12 tests fail)
-a word the file names something by is a habit: KILLED (1 of 12 tests fail)
-a lambda's parameter and an imported name are not the file's: KILLED (1 of 12 tests fail)
-a habit is answered at each of its errors: KILLED (1 of 12 tests fail)
-a list written apart from a name is an index: KILLED (2 of 12 tests fail)
-an early return is a conditional: KILLED (1 of 12 tests fail)
-`&&` between two values is markup shown by one: KILLED (1 of 12 tests fail)
-markup in parentheses is not read as markup: KILLED (1 of 12 tests fail)
-what a line calls says no more than the word that keeps it: KILLED (2 of 12 tests fail)
-a name is read by its head alone: KILLED (2 of 12 tests fail)
-a conditional is not looked for before its error: KILLED (1 of 12 tests fail)
-an expression parsed alone is not advised: KILLED (1 of 12 tests fail)
-a check's refusal is not advised: KILLED (3 of 12 tests fail)
-the help is added beside the old one: KILLED (1 of 12 tests fail)
-a name the program declares is a habit: KILLED (2 of 12 tests fail)
-a type the program declares is a habit: KILLED (1 of 12 tests fail)
-a member the program declares is a habit: KILLED (1 of 12 tests fail)
-a module's name is not the program's: KILLED (2 of 12 tests fail)
-the platform's `document` is the program's: KILLED (2 of 12 tests fail)
-a declaration's name is not the program's: KILLED (1 of 12 tests fail)
-a parameter's name is not the program's: KILLED (1 of 12 tests fail)
-a case's name is not the program's: KILLED (1 of 12 tests fail)
-a binding's name is not the program's: KILLED (1 of 12 tests fail)
-any `+` that is refused joins text: KILLED (1 of 12 tests fail)
-any value with no text is a list: KILLED (1 of 12 tests fail)
-any page with no title returned its markup: KILLED (1 of 12 tests fail)
-any view that gives no element returned its markup: KILLED (1 of 12 tests fail)
-what only the build refuses is not advised: KILLED (1 of 12 tests fail)
-all that only the build refuses is one habit: KILLED (1 of 12 tests fail)
-33 of 33 mutants killed
+baseline: 13 passed, 0 failed
+a help shows a function the library does not have: KILLED (1 of 13 tests fail)
+a help leaves out what it says to write: KILLED (1 of 13 tests fail)
+a help is not one plain sentence: KILLED (1 of 13 tests fail)
+a spelling is added that no program proves: KILLED (1 of 13 tests fail)
+the guide says another thing than the compiler: KILLED (1 of 13 tests fail)
+two rows of the guide are taken for each other: KILLED (1 of 13 tests fail)
+the guide's first cell is no habit of its row: KILLED (1 of 13 tests fail)
+a string in single quotes is no import's: KILLED (2 of 13 tests fail)
+any quote after `import` begins a string: KILLED (1 of 13 tests fail)
+any import with a string after it is JavaScript's: KILLED (1 of 13 tests fail)
+an import goes on into the next: KILLED (1 of 13 tests fail)
+what an npm package gives is the program's: KILLED (1 of 13 tests fail)
+a comment is told at each of its lines: KILLED (1 of 13 tests fail)
+a comment ends with its first line: KILLED (1 of 13 tests fail)
+a comment in markup is none: KILLED (2 of 13 tests fail)
+a name is any that begins as a habit's does: KILLED (1 of 13 tests fail)
+a word the file names something by is a habit: KILLED (1 of 13 tests fail)
+a lambda's parameter and an imported name are not the file's: KILLED (1 of 13 tests fail)
+a word is a habit wherever it stands: KILLED (1 of 13 tests fail)
+a word is a habit whatever follows it: KILLED (1 of 13 tests fail)
+words in parentheses are a call's: KILLED (1 of 13 tests fail)
+what a tag holds is code's: KILLED (1 of 13 tests fail)
+`case` is JavaScript's whatever follows it: KILLED (1 of 13 tests fail)
+`export default` of a name is no habit: KILLED (1 of 13 tests fail)
+an `import` with no string is JavaScript's: KILLED (1 of 13 tests fail)
+a function that a `let` names is JavaScript's: KILLED (1 of 13 tests fail)
+the browser's own are written by their type's name: KILLED (1 of 13 tests fail)
+what a line calls says no more than the word that keeps it: KILLED (2 of 13 tests fail)
+a loop with no `const` is no loop: KILLED (1 of 13 tests fail)
+a line is answered at each of its errors: KILLED (1 of 13 tests fail)
+a list written apart from a name is an index: KILLED (1 of 13 tests fail)
+whatever is in brackets is an index: KILLED (1 of 13 tests fail)
+a list's `[]` after a value is a type's: KILLED (1 of 13 tests fail)
+a `+` twice between two values is an increment: KILLED (1 of 13 tests fail)
+an apostrophe is a quote: KILLED (1 of 13 tests fail)
+a comment's backtick between declarations is a string's: KILLED (1 of 13 tests fail)
+a backtick by itself begins a string: KILLED (1 of 13 tests fail)
+`&&` between two values is markup shown by one: KILLED (1 of 13 tests fail)
+markup in parentheses is not read as markup: KILLED (1 of 13 tests fail)
+a comparison with a name is a tag: KILLED (1 of 13 tests fail)
+any markup between declarations wants a page: KILLED (2 of 13 tests fail)
+an early return's `?` asks: KILLED (1 of 13 tests fail)
+a type's `:` is a conditional's: KILLED (1 of 13 tests fail)
+an expression parsed alone is not advised: KILLED (1 of 13 tests fail)
+a check's refusal is not advised: KILLED (3 of 13 tests fail)
+a name the program declares is a habit: KILLED (1 of 13 tests fail)
+the platform's `document` is the program's: KILLED (1 of 13 tests fail)
+a type the program declares is a habit: KILLED (1 of 13 tests fail)
+a member the program declares is a habit: KILLED (1 of 13 tests fail)
+a module's name is not the program's: KILLED (1 of 13 tests fail)
+a declaration's name is not the program's: KILLED (1 of 13 tests fail)
+a sum of a number and text joins text: KILLED (1 of 13 tests fail)
+text less a number joins text: KILLED (1 of 13 tests fail)
+the two errors of one sum are told two things: KILLED (1 of 13 tests fail)
+a key event has a field's text: KILLED (1 of 13 tests fail)
+the length of a query's list is not told: KILLED (1 of 13 tests fail)
+an event with a key or a modifier is no event: KILLED (1 of 13 tests fail)
+text is joined to a value with no text form: KILLED (1 of 13 tests fail)
+text is joined in an attribute as in a page: KILLED (1 of 13 tests fail)
+a list in an attribute is a page's rows: KILLED (1 of 13 tests fail)
+any value with no text is a list: KILLED (1 of 13 tests fail)
+any block that closes none is a comment: KILLED (1 of 13 tests fail)
+a member called through its value is not told: KILLED (1 of 13 tests fail)
+a member read in text is not told: KILLED (1 of 13 tests fail)
+a length read in a handler is not told: KILLED (1 of 13 tests fail)
+all that only the build refuses is one habit: KILLED (1 of 13 tests fail)
+66 of 66 mutants killed
 memory bound: no process was stopped

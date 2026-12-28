@@ -8692,22 +8692,21 @@ fn privacy_and_placement(
         unit: at,
         decl: id.0,
     };
-    //
-    // What is shown is its markup, which holds a secret where what it shows
-    // answers one, and not where a query uses one to fetch what anybody may
-    // see (ADR-0282, ADR-0474).
-    let held = label.join(&match crate::holds::shows_markup(decl.kind) {
-        true => reads.holds(def),
-        false => reads.observed(def),
-    });
-    let sources = || held_from(hir, sigs, labels, reads, inference, at, def, decl, layout);
+    let held = label.join(&reads.cached(def));
+    // What brings a label, each with what `brings` says of it: a cache keeps what a
+    // read adds to it, and what is placed holds what the read answers.
+    let sources = |brings: &dyn Fn(crate::resolve::DefId) -> Label| {
+        held_from(
+            hir, sigs, labels, reads, inference, at, def, decl, layout, brings,
+        )
+    };
     if let Some((cache_value, cache_span)) =
         declared_cache(decl).filter(|(v, _)| v == "shared" && !held.safe_in_shared_cache())
     {
         let label = &held;
         // What the cause chain names, and the label that it brings: not all
         // that the declaration holds.
-        let from = sources()
+        let from = sources(&|r| reads.cached_from(def, r))
             .into_iter()
             .find(|s| !s.label.safe_in_shared_cache());
         let source = from.as_ref().map_or(label, |s| &s.label);
@@ -8790,7 +8789,9 @@ fn privacy_and_placement(
         let mut beyond = held.restrictions().filter(|r| labels.contains(&r.kind()));
         if let Some(more) = beyond.find(|r| r.kind() != said) {
             let brings = |s: &HeldFrom| s.label.restrictions().any(|r| r == more);
-            let brought = sources().into_iter().find(brings);
+            let brought = sources(&|r| reads.cached_from(def, r))
+                .into_iter()
+                .find(brings);
             let from = brought
                 .as_ref()
                 .map_or("what it reads".to_string(), |s| s.name.clone());
@@ -8971,33 +8972,46 @@ fn privacy_and_placement(
         })
         .collect();
     let held: Vec<String> = held.into_iter().collect();
-    let because = match (refused_an_effect && !written.is_empty(), held.is_empty()) {
-        (true, false) => format!(
-            "it requires {}, and holds {}",
-            written.join(", "),
-            held.join(", ")
-        ),
-        (false, false) => format!("it holds {}", held.join(", ")),
-        (_, true) => format!("it requires {}", written.join(", ")),
+    let because = |holds: &str| match (refused_an_effect && !written.is_empty(), held.is_empty()) {
+        (true, false) => format!("requires {}, and holds {holds}", written.join(", ")),
+        (false, false) => format!("holds {holds}"),
+        (_, true) => format!("requires {}", written.join(", ")),
     };
-    // And what brings a label that rules one out (ADR-0474): a view or a layout
-    // is where an author does not look.
-    let brings = |s: &HeldFrom| {
-        (s.label.restrictions()).any(|r| held.contains(&Label::of(r.clone()).to_string()))
-    };
-    let from = sources().into_iter().find(brings);
-    let from = from.map_or_else(String::new, |s| format!(", from {}", s.name));
+    // And what brings each label that rules one out (ADR-0474): a view or a layout
+    // is where an author does not look. One that brings two is named once.
+    let bring = sources(&|r| reads.answers(r));
+    let mut from: Vec<(Option<&str>, Vec<&str>)> = Vec::new();
+    for label in &held {
+        let brings = |s: &&HeldFrom| {
+            (s.label.restrictions()).any(|r| Label::of(r.clone()).to_string() == *label)
+        };
+        let name = bring.iter().find(brings).map(|s| s.name.as_str());
+        match from.iter_mut().find(|(n, _)| *n == name) {
+            Some((_, labels)) => labels.push(label),
+            None => from.push((name, vec![label])),
+        }
+    }
+    let from: Vec<String> = (from.iter())
+        .map(|(name, labels)| match name {
+            Some(name) => format!("{}, from {name}", labels.join(", ")),
+            None => labels.join(", "),
+        })
+        .collect();
     out.push(Diagnostic {
         code: "PW5002",
         invariant: "every declaration must have somewhere it can run",
         reason: "no_feasible_placement",
         detector: Detector::CapabilityAudit,
         severity: Severity::Error,
-        message: format!("`{}` cannot run in any world: {because}", decl.name),
+        message: format!(
+            "`{}` cannot run in any world: it {}",
+            decl.name,
+            because(&held.join(", "))
+        ),
         primary_span: span,
         related: vec![Related::new(
             hir.decl_span(decl_id_of(hir, decl)),
-            format!("{}{from}", because.trim_start_matches("it ")),
+            because(&from.join(", and ")),
         )],
         explanation: Some(format!(
             "Placement is derived from what a body does, not chosen. Each world \
@@ -9128,9 +9142,13 @@ fn labelled_reads(
 /// views its markup uses, resolved as its own unit resolves them. Two labels are joined over those
 /// reads to a fixed point:
 /// - `declared`: each declaration's own visibility (`label_of`), joined with
-///   what it reads. PW5001 and the contract's placement read a value by it;
+///   what it reads;
 /// - `returned`: the labels the results of what it reads carry, by their
-///   declared types. PW5004 reads a value by it.
+///   declared types.
+///
+/// Every rule reads a value by the two joined: what a cache keeps is
+/// [`Reads::cached`], which PW5001 and PW5004 ask, and what is held where it runs
+/// [`Reads::holds`], which PW5002 and the contract's placement do (ADR-0474).
 ///
 /// Each read one call deep until 2026-09-26. A query reading the session
 /// through a helper, or through another query, was public to both and to
@@ -9275,8 +9293,9 @@ impl Reads {
 
     /// **What `def` holds where it runs** (ADR-0282): what its value holds,
     /// and each secret what it reads answers it. Placement reads it, in the
-    /// checker and in the contract, as the cache rules read `observed`. What a
-    /// view or a layout reads is read where its markup stands (ADR-0474).
+    /// checker and in the contract, and the cache rules of what markup shows
+    /// (`cached`). What a view or a layout reads is read where its markup stands
+    /// (ADR-0474).
     pub(crate) fn holds(&self, def: crate::resolve::DefId) -> Label {
         let mut held = self.answers(def);
         let (mut next, mut seen) = (vec![def], BTreeSet::from([def]));
@@ -9309,6 +9328,26 @@ impl Reads {
     /// lower the label of the value it holds.
     pub(crate) fn observed(&self, def: crate::resolve::DefId) -> Label {
         self.declared(def).join(&self.through(def))
+    }
+
+    /// **What a cache of `def` keeps** (ADR-0474): all that a query or a function
+    /// observes, and of what is shown, its markup. That holds a secret where what
+    /// it shows answers one, and not where a query uses one to fetch what anybody
+    /// may see (ADR-0282). PW5001 and PW5004 both read this, and between them tell
+    /// every label but a public one.
+    fn cached(&self, def: crate::resolve::DefId) -> Label {
+        match self.markup.contains(&def) {
+            true => self.holds(def),
+            false => self.observed(def),
+        }
+    }
+
+    /// What reading `read` adds to [`Reads::cached`] of `def`.
+    fn cached_from(&self, def: crate::resolve::DefId, read: crate::resolve::DefId) -> Label {
+        match self.markup.contains(&def) {
+            true => self.answers(read),
+            false => self.observed(read),
+        }
     }
 
     /// The parameter that makes `def` hold a reader's value, if one does,
@@ -9479,15 +9518,16 @@ fn held_from<'a>(
     def: crate::resolve::DefId,
     decl: &'a Decl,
     layout: Option<(crate::resolve::DefId, &str)>,
+    brings: &dyn Fn(crate::resolve::DefId) -> Label,
 ) -> Vec<HeldFrom<'a>> {
-    let read = |name: String, label: Label| HeldFrom {
+    let source = |name: String, label: Label| HeldFrom {
         name,
         label,
         by: By::Read,
     };
     let mut out: Vec<HeldFrom> = labelled_reads(hir, labels, inference, at, decl)
         .into_iter()
-        .map(|(name, def, _)| read(format!("`{name}`"), reads.observed(def)))
+        .map(|(name, read, _)| source(format!("`{name}`"), brings(read)))
         .collect();
     out.extend(reads.given_by(def).and_then(|(name, own)| {
         let param = decl.params.iter().find(|p| p.name == name)?;
@@ -9505,12 +9545,14 @@ fn held_from<'a>(
     let Some(body) = decl.body.map(|b| hir.body(b)) else {
         return out;
     };
-    for (called, def) in called_in(body, inference, at) {
+    // A command that a button sends is a request, and brings nothing (ADR-0113).
+    let read = called_in(body, inference, at).filter(|(_, r)| !reads.commands.contains(r));
+    for (called, read) in read {
         let name = called.rsplit('.').next().unwrap_or(&called);
-        out.push(read(format!("`{name}`"), reads.through(def)));
+        out.push(source(format!("`{name}`"), brings(read)));
     }
     for (_, view, tag, _) in crate::signals::composed(sigs, at, body) {
-        out.push(read(format!("what `<{tag}>` shows"), reads.holds(view)));
+        out.push(source(format!("what `<{tag}>` shows"), reads.holds(view)));
     }
     out
 }
@@ -9526,7 +9568,9 @@ fn held_from<'a>(
 /// Until 2026-10-02 a call's value was labelled by its callee's signature
 /// alone, so a helper returning a secret it read, in a `String`, returned a
 /// public value. ADR-0118 followed reads for the coarse label the cache rules
-/// read; this follows them for the value a sink reads.
+/// read; this follows them for the value a sink reads. A materialization's body
+/// was left out until ADR-0474, so a record holding a key that it made was public
+/// to a page that read it.
 pub(crate) fn summaries(
     hirs: &[&Hir],
     sigs: &Signatures,
@@ -9545,6 +9589,7 @@ pub(crate) fn summaries(
                     | DeclKind::Command
                     | DeclKind::Subscription
                     | DeclKind::Resource
+                    | DeclKind::Materialize
             );
             if callable && decl.body.is_some() {
                 bodies.push((unit, id));
@@ -9926,22 +9971,19 @@ fn privacy_flow(
 
     // 2. A shared cache keyed without every partition the value needs
     //    (charter §14 M5 task 4, corpus R-005).
-    let shared = decl
-        .policy("cache")
-        .is_some_and(|c| c.value.trim() == "shared");
-    // What the body reads through each call it makes, its result's label
-    // among it, is `Reads::observed`'s (ADR-0118, ADR-0128). Until
-    // 2026-10-07 a second derivation of it from the body's calls was joined
-    // here too, and changed nothing.
-    if !shared || reads.observed(def).is_public() {
+    // Asked where PW5001 asks it: a page's `cache shared` may stand after a line of
+    // its body (ADR-0474).
+    let Some((_, cache_span)) = declared_cache(decl).filter(|(v, _)| v == "shared") else {
         return;
-    }
+    };
     // One defect, one diagnostic (ADR-0112). A value PW5001 already refuses
     // a shared cache is not asked again which partitions its key lacks. What
     // is left is a tenant's value: the one partition a shared cache can carry
-    // by its key (ADR-0128).
+    // by its key (ADR-0128). It is asked of the label PW5001 reads (ADR-0474):
+    // while the two read different ones, a tenant's value beside a query that
+    // signs with a key was left by each to the other, and told by neither.
     let label =
-        declaration_label(hir, declared_labels, inference, at, decl).join(&reads.observed(def));
+        declaration_label(hir, declared_labels, inference, at, decl).join(&reads.cached(def));
     if !label.safe_in_shared_cache() {
         return;
     }
@@ -9976,10 +10018,7 @@ fn privacy_flow(
         return;
     }
 
-    let span = key_policy
-        .map(|k| k.span.clone())
-        .or_else(|| decl.policy("cache").map(|c| c.span.clone()))
-        .unwrap_or_else(|| hir.decl_span(decl_id_of(hir, decl)));
+    let span = key_policy.map_or(cache_span, |k| k.span.clone());
 
     out.push(Diagnostic {
         code: "PW5004",

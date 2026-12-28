@@ -111,8 +111,32 @@ MUTANTS = [
     (
         "a secret that a query uses is shown by its page",
         CHECK,
-        "        true => reads.holds(def),\n        false => reads.observed(def),\n",
-        "        true => reads.observed(def),\n        false => reads.observed(def),\n",
+        "            true => self.holds(def),\n",
+        "            true => self.observed(def),\n",
+    ),
+    (
+        "PW5004 asks it of all that is observed, and leaves a secret's page to PW5001",
+        CHECK,
+        "        declaration_label(hir, declared_labels, inference, at, decl).join(&reads.cached(def));\n",
+        "        declaration_label(hir, declared_labels, inference, at, decl).join(&reads.observed(def));\n",
+    ),
+    (
+        "what a materialization's body makes is public",
+        CHECK,
+        "                    | DeclKind::Resource\n                    | DeclKind::Materialize\n",
+        "                    | DeclKind::Resource\n",
+    ),
+    (
+        "a command that a button sends is named",
+        CHECK,
+        "    let read = called_in(body, inference, at).filter(|(_, r)| !reads.commands.contains(r));\n",
+        "    let read = called_in(body, inference, at);\n",
+    ),
+    (
+        "a query is named for the secret that it uses",
+        CHECK,
+        "            true => self.answers(read),\n",
+        "            true => self.observed(read),\n",
     ),
     (
         "a secret that a view shows is the view's alone",
@@ -135,8 +159,21 @@ MUTANTS = [
     (
         "PW5002 names the first source, whatever it brings",
         CHECK,
-        "    let from = sources().into_iter().find(brings);\n",
-        "    let _ = brings;\n    let from = sources().into_iter().next();\n",
+        "        let name = bring.iter().find(brings).map(|s| s.name.as_str());\n",
+        "        let _ = brings;\n        let name = bring.first().map(|s| s.name.as_str());\n",
+    ),
+    (
+        "PW5002 names a source once for each label it brings",
+        CHECK,
+        "        match from.iter_mut().find(|(n, _)| *n == name) {\n",
+        "        match from.iter_mut().find(|(n, _)| *n == name && false) {\n",
+    ),
+    (
+        "PW5004 reads the clause at a page's head alone",
+        CHECK,
+        "    let Some((_, cache_span)) = declared_cache(hir, decl).filter(|(v, _)| v == \"shared\") else {\n",
+        "    let at_the_head = decl.policy(\"cache\").map(|c| (c.value.clone(), c.span.clone()));\n"
+        "    let Some((_, cache_span)) = at_the_head.filter(|(v, _)| v == \"shared\") else {\n",
     ),
     (
         "a layout is not named",
@@ -147,14 +184,14 @@ MUTANTS = [
     (
         "a view is not named",
         CHECK,
-        "    for (_, view, tag, _) in crate::signals::composed(sigs, at, body) {\n        out.push(read(",
-        "    for (_, view, tag, _) in crate::signals::composed(sigs, at, body).into_iter().take(0) {\n        out.push(read(",
+        "    for (_, view, tag, _) in crate::signals::composed(sigs, at, body) {\n        out.push(source(",
+        "    for (_, view, tag, _) in crate::signals::composed(sigs, at, body).into_iter().take(0) {\n        out.push(source(",
     ),
     (
         "a view that shows what a keyword alone labels brings nothing",
         CHECK,
-        "        out.push(read(format!(\"what `<{tag}>` shows\"), reads.holds(view)));\n",
-        "        out.push(read(format!(\"what `<{tag}>` shows\"), reads.through(view)));\n",
+        "        out.push(source(format!(\"what `<{tag}>` shows\"), reads.holds(view)));\n",
+        "        out.push(source(format!(\"what `<{tag}>` shows\"), reads.through(view)));\n",
     ),
     (
         "a call in the markup is named by the binding before it",

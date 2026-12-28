@@ -828,6 +828,11 @@ const PLATFORM_RELATIONS: &[&str] = &[
     // Version 0007: one completion row per schema.
     "pw_initial_rows",
     "pw_initial_rows_pkey",
+    // Version 0008: whose each payment is.
+    "pw_payments",
+    "pw_payments_pkey",
+    "pw_payments_user",
+    "pw_runs_user",
 ];
 
 /// **Every name the declaration's tables and objects take, each taken

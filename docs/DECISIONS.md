@@ -3619,7 +3619,7 @@ clock runs does. So a table it writes says who may write its rows (PW6920).
   hands: a program keeps the id, and shows the handle.
 - What runs as a reader signs in is held to the same rule: it reads what they gave as
   a guest.
-- A payment a guest began stays the guest's when they sign in (G13, not built yet).
+- A payment a guest began stays the guest's when they sign in, until ADR-0453.
 
 **2026-12-26 — a page that stays.**
 
@@ -3637,6 +3637,16 @@ never read again to recover.
 - A page is read again in place whatever the browser is loading (ADR-0444
   amended).
 - The runtime as written may be 76 KiB with Brotli (ADR-0188, ADR-0439 amended).
+
+**2026-12-26 — what a guest set going follows them to their account.**
+
+[ADR-0453](DECISIONS/ADR-0453-what-a-guest-set-going-follows-them-to-their-account.md):
+A guest's payments and pending runs become their account's in the transaction that
+signs them in, with their rows.
+- The platform keeps whose a payment is, and settles and cancels it as theirs. The
+  provider is believed only where the platform kept nothing.
+- A settlement that failed runs again when the provider says it again. Its failure had
+  been the answer until the host was started again.
 
 **2026-12-27 — a table that names a user says who may read it.**
 
@@ -3752,8 +3762,9 @@ A page that showed a user's query inside `<Panel />` passed `cache shared` and
 `placement build`, and was refused both with the same markup written in it. A tag is
 a read now, as a call is, and a page reads its layout (PW5001, PW5002, PW5004, the
 contract). A tag names a view beside a type of its name, a page is asked what its
-views ask (PW5049), and a button's command is no read. Amends ADR-0118, ADR-0282,
-ADR-0303, ADR-0307 and ADR-0409.
+views ask (PW5049), and a button's command is no read. What a materialization's body
+makes is labelled. Amends ADR-0118, ADR-0129, ADR-0282, ADR-0303, ADR-0307 and
+ADR-0409.
 
 **2026-12-28 — a clause that nothing reads is told.**
 

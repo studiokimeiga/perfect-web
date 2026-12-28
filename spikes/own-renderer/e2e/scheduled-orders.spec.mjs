@@ -109,6 +109,9 @@ async function navigated(page, step, to, said = null) {
   }
   if (outcome.went) {
     await page.waitForURL(to);
+    // The address is the page's before its runtime is, and a press made
+    // between the two does nothing (ADR-0272).
+    await isReady(page);
     return;
   }
   const where = page.url();
@@ -118,13 +121,18 @@ async function navigated(page, step, to, said = null) {
   throw new Error(`${step}: did not go to ${to}, at ${where}: ${JSON.stringify(outcome)}; runtime: ${log}`);
 }
 
-/** A page, ready to be pressed. Polled: WebKit runs no animation frame
+/** The page there is can be pressed. Polled: WebKit runs no animation frame
  * before its first paint (`slots.spec.mjs`). */
-async function ready(page, path) {
-  await page.goto(path);
+async function isReady(page) {
   await page.waitForFunction(() => document.documentElement.dataset.pwReady === "1", null, {
     polling: 50,
   });
+}
+
+/** A page asked for, ready to be pressed. */
+async function ready(page, path) {
+  await page.goto(path);
+  await isReady(page);
 }
 
 /** "Mon 6:30 pm" and "6:30 pm": an instant as the store's zone says it, a time
@@ -166,6 +174,12 @@ async function anEspressoAndItsTimes(page) {
     await expect(page.locator("#cart-when")).toContainText("As soon as possible");
   });
   await test.step("the page of times, from the cart's link", async () => {
+    // Its runtime asks which handlers it has before it takes a press. Slow here,
+    // or a press made too early is lost once in many runs (run 52283562879).
+    await page.route("**/pw-handlers", async (route) => {
+      await new Promise((later) => setTimeout(later, 300));
+      await route.continue();
+    });
     await page.getByRole("link", { name: "Choose a time" }).click();
     await navigated(page, "the page of times, from the cart's link", /\/cart\/when$/);
     await expect(page.locator("#when-said")).toHaveText("As soon as possible");

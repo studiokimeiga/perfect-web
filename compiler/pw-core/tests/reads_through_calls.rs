@@ -441,11 +441,11 @@ fn a_page_holds_what_the_views_it_uses_show() {
 #[test]
 fn a_page_holds_what_a_view_of_another_module_shows() {
     let page = |shown: &str| {
-        let mut program = sources(&format!(
-            "module t\n\nimport panels.{{ Panel }}\n\npage Home() {{\n    \
+        let mut program = sources(
+            "module t\n\nimport panels.{ Panel }\n\npage Home() {\n    \
              route \"/home\"\n    cache shared\n\n    \
-             view {{ <title>Home</title><Panel /> }}\n}}\n"
-        ));
+             view { <title>Home</title><Panel /> }\n}\n",
+        );
         program.push((
             "panels.pw".to_string(),
             format!(
@@ -597,26 +597,97 @@ fn a_tag_names_a_view_beside_another_thing_of_its_name() {
 #[test]
 fn a_shared_cache_is_keyed_by_a_tenant_whatever_shows_its_value() {
     // PW5004 read the page's own markup and its views', and not its layout's.
-    let orgs = "public query Orgs(of: Organization<OrganizationId>) -> String\n    \
-                freshness   0.seconds\n    consistency snapshot\n    delivery    streamed\n    \
-                timeout     2.seconds\n{\n    \"x\"\n}\n\n";
-    for (way, declared, layout, markup) in each_way("Orgs(current_organization())") {
+    let orgs = |body: &str| {
+        let query = streamed("public", "Orgs", "of: Organization<OrganizationId>");
+        format!("{SIGNED}{}{RATES}", query.replace("\"x\"", body))
+    };
+    let told = |orgs: &str, way: &(&str, String, &str, String), beside: &str| {
+        let (_, declared, layout, markup) = way;
         let program = showing(
             &format!("{orgs}{declared}"),
             &format!("{layout}cache shared"),
-            &markup,
-        )
-        .replace("current_session,", "current_session, current_organization,")
-        .replace("{ Session,", "{ Organization, OrganizationId, Session,");
-        assert_eq!(
-            reported(&program),
-            [
-                "PW5004 `Home` is Organization<OrganizationId> but its shared cache key omits \
-                 organization"
-            ],
-            "{way}"
+            &format!("{markup}{beside}"),
         );
+        let program = with_secrets(&program)
+            .replace("current_session,", "current_session, current_organization,")
+            .replace("{ Session,", "{ Organization, OrganizationId, Session,");
+        reported(&program)
+    };
+    let expected = [
+        "PW5004 `Home` is Organization<OrganizationId> but its shared cache key omits organization",
+    ];
+    let signs = "signed(secrets.payments())";
+    for way in each_way("Orgs(current_organization())") {
+        assert_eq!(told(&orgs("\"x\""), &way, ""), expected, "{}", way.0);
+        // A key that the page's queries sign with takes the tenant from neither rule:
+        // PW5001 left it out, and PW5004 took it for PW5001's (ADR-0474's second
+        // review). In the tenant's own query, and in one beside it.
+        assert_eq!(told(&orgs(signs), &way, ""), expected, "{}, signed", way.0);
+        let beside = shows("Rates()");
+        let found = told(&orgs("\"x\""), &way, &beside);
+        assert_eq!(found, expected, "{}, beside a signed one", way.0);
     }
+}
+
+#[test]
+fn a_pages_shared_cache_is_judged_wherever_it_says_so() {
+    // PW5004 read the clause at the page's head alone, and PW5001 on any line. A
+    // tenant's value that PW5001 left to it was told by neither (ADR-0474's third
+    // review).
+    let page = |lines: &[&str], call: &str| {
+        let lines = lines.join("\n    ");
+        let view = format!(
+            "view {{ <main>{}{}</main> }}",
+            shows(call),
+            shows("Rates()")
+        );
+        let lines = lines.replace("VIEW", &view);
+        let orgs = streamed("public", "Orgs", "of: Organization<OrganizationId>");
+        let mine = streamed("user", "Mine", "");
+        let kept = streamed("public", "Kept", "").replace("    delivery    streamed\n", "");
+        let program =
+            format!("{IMPORTS}{SIGNED}{RATES}{orgs}{mine}{kept}page Home() {{\n    {lines}\n}}\n");
+        let program = with_secrets(&program)
+            .replace("current_session,", "current_session, current_organization,")
+            .replace("{ Session,", "{ Organization, OrganizationId, Session,");
+        reported(&program)
+    };
+    let tenant =
+        "PW5004 `Home` is Organization<OrganizationId> but its shared cache key omits organization";
+    for lines in [
+        &["cache shared", "VIEW"][..],
+        &["let n = 1", "cache shared", "VIEW"],
+        &["signal n: Int = 1", "cache shared", "VIEW"],
+        &["let kept = query Kept()", "cache shared", "VIEW"],
+        &["VIEW", "cache shared"],
+    ] {
+        assert_eq!(
+            page(lines, "Orgs(current_organization())"),
+            [tenant],
+            "{lines:?}"
+        );
+        assert_eq!(codes_of(&page(lines, "Mine()")), ["PW5001"], "{lines:?}");
+        assert_eq!(page(lines, "Rates()"), Vec::<String>::new(), "{lines:?}");
+    }
+}
+
+fn codes_of(told: &[String]) -> Vec<&str> {
+    told.iter().filter_map(|t| t.split(' ').next()).collect()
+}
+
+/// What signs with a key and gives what anybody may see.
+const SIGNED: &str = "fn signed(key: Secret<Payments>) -> String !{} { \"x\" }\n\n";
+
+/// A query that everybody may be shown, which signs with a key to fetch it.
+const RATES: &str = "public query Rates() -> String\n    freshness   0.seconds\n    \
+     consistency snapshot\n    delivery    streamed\n    timeout     2.seconds\n\
+     {\n    signed(secrets.payments())\n}\n\n";
+
+/// `program`, with the names that a secret needs.
+fn with_secrets(program: &str) -> String {
+    program
+        .replace("import context", "import secrets\nimport context")
+        .replace("SessionId, User,", "SessionId, Payments, Secret, User,")
 }
 
 /// Two commands: one the session's by its keyword, one whose answer is the user.
@@ -657,22 +728,17 @@ fn a_secret_that_a_query_uses_is_not_shown() {
     // ADR-0282: a key a query signs with is not in what the query gives, so a page
     // that shows it to everyone may be kept for everyone.
     let rates = |answers: &str, body: &str| {
+        let rates = RATES.replace("signed(secrets.payments())", body);
         format!(
-            "fn signed(key: Secret<Payments>) -> String !{{}} {{ \"x\" }}\n\n\
-             public query Rates() -> {answers}\n    freshness   0.seconds\n    \
-             consistency snapshot\n    delivery    streamed\n    timeout     2.seconds\n\
-             {{\n    {body}\n}}\n\n"
+            "{SIGNED}{}",
+            rates.replace("-> String", &format!("-> {answers}"))
         )
     };
     let told = |rates: &str, way: (&str, String, &str, String)| {
         let (_, declared, layout, markup) = way;
         let clauses = format!("{layout}cache shared");
         let program = showing(&format!("{rates}{declared}"), &clauses, &markup);
-        reported(
-            &program
-                .replace("import context", "import secrets\nimport context")
-                .replace("{ Session,", "{ Payments, Secret, Session,"),
-        )
+        reported(&with_secrets(&program))
     };
     for way in each_way("Rates()") {
         let name = way.0;
@@ -686,6 +752,101 @@ fn a_secret_that_a_query_uses_is_not_shown() {
         let expected = "PW5001 `Home` is Secret<Payments> and declares a shared cache";
         assert!(found.iter().any(|f| f == expected), "{name}: {found:#?}");
     }
+}
+
+#[test]
+fn a_secret_that_a_materialization_keeps_is_its_pages() {
+    // The label of what calling a declaration makes (ADR-0129) left a
+    // materialization's body out. A record of a key that it made was refused a shared
+    // page only while PW5001 read every secret that is used, and passed when it no
+    // longer did. It is told as the same body in a query is.
+    let record = "type Held = Held { key: Secret<Payments>, name: String }\n\n\
+                  fn held() -> Held !{ secret.read } {\n    \
+                  Held { key: secrets.payments(), name: \"x\" }\n}\n\n";
+    let fresh = query("Fresh", "", "String", "\"x\"");
+    let materialize = |name: &str, ty: &str, body: &str| {
+        format!(
+            "materialize {name}() -> {ty} {{\n    partition      public\n    \
+             regenerate     on_invalidation\n    stampede       single_flight\n    \
+             fallback       last_known_good\n\n    let news = query Fresh()\n    {body}\n}}\n\n"
+        )
+    };
+    let told = |kept: &str, shown: &str| {
+        let page = showing(
+            &format!("{SIGNED}{fresh}{record}{kept}"),
+            "cache shared",
+            shown,
+        );
+        let page = page.replace(
+            "\n\n    view { <title>",
+            "\n    let kept = query Kept()\n\n    view { <title>",
+        );
+        reported(&with_secrets(&page))
+    };
+    let both = [
+        "PW5001 `Home` is Secret<Payments> and declares a shared cache",
+        "PW5003 `kept` is Secret<Payments> and is rendered into markup",
+    ];
+    let made = "Held { key: secrets.payments(), name: news }";
+    for (what, kept) in [
+        ("made in its body", materialize("Kept", "Held", made)),
+        ("made by a function", materialize("Kept", "Held", "held()")),
+        ("in a query", query("Kept", "", "Held", "held()")),
+    ] {
+        assert_eq!(told(&kept, "<p>{kept.name}</p>"), both, "{what}");
+        assert_eq!(told(&kept, "<p>a</p>"), both[..1], "{what}, not shown");
+    }
+    let inner = materialize("Inner", "Held", made);
+    let outer = format!(
+        "{inner}{}",
+        materialize("Kept", "String", "let i = query Inner()\n    i.name")
+    );
+    assert_eq!(told(&outer, "<p>a</p>"), both[..1], "through a second");
+    // The control: a key that it signs with is not in what it keeps.
+    let signs = materialize("Kept", "String", "signed(secrets.payments())");
+    assert_eq!(told(&signs, "<p>{kept}</p>"), [""; 0]);
+}
+
+#[test]
+fn a_message_names_nothing_that_brings_no_label() {
+    // Beside a view that shows a reader's value: a command whose answer is the
+    // user, a query that signs with a key, and one that does both. The first was
+    // named for a session's page, and the second for a user's.
+    let view = |call: &str| format!("view Panel() {{\n    <p>{}</p>\n}}\n\n", shows(call));
+    let button = "<button type=\"button\" on:press|refusable={() => { let _sent = whoami(1) }}>\
+                  Go</button>";
+    let told = |call: &str, clause: &str, beside: &str| {
+        let declared = format!("{COMMANDS}{SIGNED}{RATES}{}", view(call));
+        let page = showing(&declared, clause, &format!("{beside}<Panel />"));
+        let found = check_sources(&sources(&with_secrets(&page))).into_iter();
+        let mut found: Vec<_> = found.flat_map(|(_, ds)| ds).collect();
+        assert_eq!(found.len(), 1, "{found:#?}");
+        found.remove(0)
+    };
+    for beside in [button, &shows("Rates()")] {
+        for (call, label) in [
+            ("Visit()", "Session<SessionId>"),
+            ("Mine()", "User<UserId>"),
+        ] {
+            let said = told(call, "cache shared", beside).explanation;
+            let said = said.expect("explained");
+            let names = format!("materializes what `<Panel>` shows, which is labeled `{label}`,");
+            assert!(said.contains(&names), "{beside}: {said}");
+        }
+    }
+    let placed = told("Visit()", "placement build", button);
+    let holds = "holds Session<SessionId>, from what `<Panel>` shows";
+    assert_eq!(placed.related[0].label, holds);
+    // A reader's query that signs with a key brings the reader's value alone.
+    let own = streamed("user", "Own", "").replace("\"x\"", "signed(secrets.payments())");
+    let page = showing(&format!("{SIGNED}{own}"), "cache shared", &shows("Own()"));
+    let found = check_sources(&sources(&with_secrets(&page))).into_iter();
+    let said = found.flat_map(|(_, ds)| ds).find_map(|d| d.explanation);
+    let said = said.expect("explained");
+    assert!(
+        said.contains("`Home` materializes `Own`, which is labeled `User<UserId>`,"),
+        "{said}"
+    );
 }
 
 #[test]
@@ -751,7 +912,18 @@ fn a_message_names_what_brings_the_label_it_is_about() {
     );
     assert_eq!(
         from(told(&both, "placement build")),
-        "holds Session<SessionId>, User<UserId>, from what its layout `Shell` shows"
+        "holds Session<SessionId>, from what its layout `Shell` shows, and User<UserId>, from \
+         what `<Panel>` shows"
+    );
+    // One that brings both is named once.
+    let shown = format!("{}{}", shows("Visit()"), shows("Mine()"));
+    let one = format!(
+        "view Panel() {{\n    <p>{shown}</p>\n}}\n\n{}",
+        layout("News()")
+    );
+    assert_eq!(
+        from(told(&one, "placement build")),
+        "holds Session<SessionId>, User<UserId>, from what `<Panel>` shows"
     );
 }
 

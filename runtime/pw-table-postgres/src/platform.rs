@@ -135,6 +135,11 @@ pub(crate) struct Statements {
     consume: String,
     unschedule: String,
     schedule: String,
+    keep_payment: String,
+    payer: String,
+    held_payer: String,
+    held_payments: String,
+    follow: [String; 3],
     every: String,
     forget: String,
     set: String,
@@ -158,6 +163,7 @@ impl Statements {
     pub(crate) fn of(schema: &str) -> Statements {
         let s = ident(schema);
         let runs = format!("{s}.pw_runs");
+        let payments = format!("{s}.pw_payments");
         let sessions = format!("{s}.pw_sessions");
         let sign_ins = format!("{s}.pw_sign_ins");
         let outbox = format!("{s}.pw_outbox");
@@ -199,6 +205,32 @@ impl Statements {
                 "INSERT INTO {runs} (key, command, args, user_id, due_ms) \
                  VALUES ($1, $2, $3, $4, $5)"
             ),
+            keep_payment: format!(
+                "INSERT INTO {payments} (payment, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING"
+            ),
+            payer: format!("SELECT user_id FROM {payments} WHERE payment = $1"),
+            held_payer: format!("SELECT user_id FROM {payments} WHERE payment = $1 FOR UPDATE"),
+            held_payments: format!(
+                "SELECT payment FROM {payments} WHERE user_id = $1 ORDER BY payment FOR UPDATE"
+            ),
+            // A guest's (`$1`), their account's (`$2`) from now on: of two
+            // runs that would be one, the later scheduled stays, and one
+            // still to run before one that failed for good; a run's key
+            // begins with its user.
+            follow: [
+                format!(
+                    "DELETE FROM {runs} o USING {runs} n \
+                     WHERE o.command = n.command AND o.args = n.args \
+                     AND (o.failed IS NULL, o.id) < (n.failed IS NULL, n.id) \
+                     AND ((o.user_id = $1 AND n.user_id = $2) \
+                         OR (o.user_id = $2 AND n.user_id = $1))"
+                ),
+                format!(
+                    "UPDATE {runs} SET user_id = $2, \
+                     key = $2::text || substr(key, length($1::text) + 1) WHERE user_id = $1"
+                ),
+                format!("UPDATE {payments} SET user_id = $2 WHERE user_id = $1"),
+            ],
             every: format!("SELECT {RUN} FROM {runs} ORDER BY due_ms, id"),
             forget: format!("DELETE FROM {runs} WHERE id = $1"),
             set: format!("UPDATE {runs} SET attempts = $2, due_ms = $3, failed = $4 WHERE id = $1"),
@@ -590,6 +622,82 @@ impl Command {
         written
     }
 
+    /// **A payment this command began, kept as `user`'s** (ADR-0453), in its
+    /// transaction. One kept already stays whose it is: begun again by the
+    /// interaction that began it, it is the same payment.
+    pub fn keep_payment(&mut self, payment: &str, user: &str) -> Result<(), Error> {
+        let sql = &self.inner.places.keep_payment;
+        self.stated(
+            sql,
+            &[Box::new(payment.to_string()), Box::new(user.to_string())],
+        )
+        .map(|_| ())
+    }
+
+    /// **What `guest` set going is `user`'s from now on** (ADR-0453), in
+    /// this command's transaction: their payments, and their runs, each under
+    /// its key as `user`'s. Of two runs that would be one, the later
+    /// scheduled stays, as scheduling one again replaces it; and one still to
+    /// run stays over one that failed for good.
+    pub fn follow(&mut self, guest: &str, user: &str) -> Result<(), Error> {
+        for sql in &self.inner.places.follow {
+            let params: [crate::values::Param; 2] =
+                [Box::new(guest.to_string()), Box::new(user.to_string())];
+            stated(&self.inner, &self.state, sql, &params, waited)?;
+        }
+        Ok(())
+    }
+
+    /// **`user`'s payments held for this command**, before it writes
+    /// anything else: a settlement holds its payment and then writes, and so
+    /// does what signs a guest in, so neither waits for the other in turn.
+    /// One that waited too long is a conflict: run again, it may not.
+    pub fn hold_payments(&mut self, user: &str) -> Result<(), Error> {
+        let sql = &self.inner.places.held_payments;
+        let params: [crate::values::Param; 1] = [Box::new(user.to_string())];
+        stated(&self.inner, &self.state, sql, &params, waited).map(|_| ())
+    }
+
+    /// **Whose `payment` is, held for this command**: its row locked until
+    /// the command ends, so that no other gives it to another meanwhile.
+    /// None where no command's commit kept it. It waits for another that
+    /// holds it no longer than a session's commands do for theirs; what the
+    /// command waits for after is as it was.
+    pub fn hold_payer(&mut self, payment: &str) -> Result<Option<String>, Error> {
+        self.stated(LOCK_TIMEOUT, &[])?;
+        let sql = &self.inner.places.held_payer;
+        let held = payer_in(self.stated(sql, &[Box::new(payment.to_string())])?)?;
+        self.stated("SET LOCAL lock_timeout TO DEFAULT", &[])?;
+        Ok(held)
+    }
+
+    /// **Whose a payment is, as this command's transaction reads it**, for
+    /// an operation the command's component calls. It holds nothing, so what
+    /// the provider says of the payment meanwhile does not wait on it.
+    pub fn payers(&self) -> impl Fn(&str) -> Result<Option<String>, Error> + Send + Sync + 'static {
+        let (inner, state) = (
+            std::sync::Arc::clone(&self.inner),
+            std::sync::Arc::clone(&self.state),
+        );
+        move |payment| {
+            payer_in(stated(
+                &inner,
+                &state,
+                &inner.places.payer,
+                &[Box::new(payment.to_string())],
+                database,
+            )?)
+        }
+    }
+
+    fn stated(
+        &self,
+        sql: &str,
+        params: &[crate::values::Param],
+    ) -> Result<Vec<postgres::Row>, Error> {
+        stated(&self.inner, &self.state, sql, params, database)
+    }
+
     /// **The run this command completes, taken in its transaction**: its
     /// row locked and held to the run selected (the same generation,
     /// unfailed, due at `now_ms`), then removed, for good once the command
@@ -644,6 +752,47 @@ impl Command {
         }
         taken
     }
+}
+
+/// One of the platform's statements in a command's transaction. Failed, the
+/// command has failed.
+fn stated(
+    inner: &Inner,
+    state: &std::sync::Mutex<crate::Open>,
+    sql: &str,
+    params: &[crate::values::Param],
+    refused: fn(postgres::Error) -> Error,
+) -> Result<Vec<postgres::Row>, Error> {
+    let mut open = state.lock().map_err(|_| Error::StoragePoisoned)?;
+    let open = &mut *open;
+    if open.ended || open.prepared {
+        return Err(Error::Ended);
+    }
+    let rows = inner
+        .command_conn(open)
+        .and_then(|conn| conn.query(&inner.counters, sql, params).map_err(refused));
+    if let Err(error) = &rows {
+        open.failed = Some(error.clone());
+    }
+    rows
+}
+
+/// A statement's refusal where a lock it waited for was not given in time:
+/// what another command held, and this one may have when it is run again.
+fn waited(e: postgres::Error) -> Error {
+    match e.code() {
+        Some(code) if *code == postgres::error::SqlState::LOCK_NOT_AVAILABLE => {
+            Error::Serialization(crate::pg(&e))
+        }
+        _ => database(e),
+    }
+}
+
+/// The payer a statement answered, where it answered one.
+fn payer_in(rows: Vec<postgres::Row>) -> Result<Option<String>, Error> {
+    rows.first()
+        .map(|row| row.try_get(0).map_err(database))
+        .transpose()
 }
 
 /// The fence's check before a command's `COMMIT`, on its connection
@@ -819,6 +968,15 @@ impl PgTables {
             .iter()
             .map(run_of)
             .collect()
+    }
+
+    /// **Whose `payment` is** (ADR-0453), as the database has it now. None
+    /// where no command's commit kept it.
+    pub fn payer(&self, payment: &str) -> Result<Option<String>, Error> {
+        payer_in(
+            self.inner
+                .run_read(&self.inner.places.payer, &[Box::new(payment.to_string())])?,
+        )
     }
 
     /// A run removed, whatever it is now (a test's step: a run answered).
