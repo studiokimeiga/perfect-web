@@ -36,7 +36,7 @@ use crate::resolve::{DefId, Namespace, Resolution, Workspace};
 use crate::signatures::Signatures;
 
 /// The declarations whose markup a page's document holds.
-fn shows_markup(kind: DeclKind) -> bool {
+pub(crate) fn shows_markup(kind: DeclKind) -> bool {
     matches!(
         kind,
         DeclKind::Page | DeclKind::View | DeclKind::Component | DeclKind::Layout
@@ -171,6 +171,49 @@ pub fn asked(
         }
     }
     out
+}
+
+/// **What a page asks of its reader, and where**: in its own markup, else in the
+/// first of its layout and the views it uses that asks one, by the name that the page
+/// writes. Until ADR-0474 only the page's own was read, and `{#if SignedIn}` moved
+/// into a view was asked by a page served to everyone.
+fn asked_where(
+    hirs: &[&Hir],
+    ws: &Workspace,
+    sigs: &Signatures,
+    page: DefId,
+) -> Option<(BTreeSet<String>, String)> {
+    let views = |of: DefId| {
+        let body = crate::resolve::declaration(hirs, of).and_then(|d| d.body);
+        body.map(|b| crate::signals::composed(sigs, of.unit, hirs[of.unit].body(b)))
+            .unwrap_or_default()
+    };
+    let decl = crate::resolve::declaration(hirs, page)?;
+    let mut next = vec![(page, String::new())];
+    let layout = crate::layouts::of(hirs, ws, page.unit, decl);
+    next.extend(layout.map(|l| {
+        let name = crate::resolve::declaration(hirs, l).map_or("", |d| &d.name);
+        (l, format!(" in its layout `{name}`"))
+    }));
+    let mut seen = BTreeSet::new();
+    while !next.is_empty() {
+        let (shown, place) = next.remove(0);
+        if !seen.insert(shown) {
+            continue;
+        }
+        let asks = asked(hirs, ws, sigs, shown.unit, DeclId(shown.decl));
+        if !asks.is_empty() {
+            return Some((asks, place));
+        }
+        next.extend(views(shown).into_iter().map(|(_, view, tag, _)| {
+            let place = match place.is_empty() {
+                true => format!(" in `<{tag}>`"),
+                false => place.clone(),
+            };
+            (view, place)
+        }));
+    }
+    None
 }
 
 /// Every node of the body's markup.
@@ -341,12 +384,14 @@ pub fn check(hirs: &[&Hir], ws: &Workspace, sigs: &Signatures, unit: usize) -> V
                 });
             }
         }
-        // PW5049: a page served to everyone asks nothing of its reader.
-        if decl.kind == DeclKind::Page
-            && !asked(hirs, ws, sigs, unit, id).is_empty()
-            && crate::resume::page_scope(hir, decl) == "public"
-        {
-            let asked = asked(hirs, ws, sigs, unit, id);
+        // PW5049: a page served to everyone asks nothing of its reader, itself or in
+        // what it shows (ADR-0474).
+        let asking =
+            match decl.kind == DeclKind::Page && crate::resume::page_scope(hir, decl) == "public" {
+                true => asked_where(hirs, ws, sigs, DefId { unit, decl: id.0 }),
+                false => None,
+            };
+        if let Some((asked, place)) = asking {
             out.push(Diagnostic {
                 code: crate::codes::READER_PREDICATE_SHARED.id,
                 invariant: crate::codes::READER_PREDICATE_SHARED.invariant,
@@ -354,7 +399,7 @@ pub fn check(hirs: &[&Hir], ws: &Workspace, sigs: &Signatures, unit: usize) -> V
                 detector: Detector::DeclarationRule,
                 severity: Severity::Error,
                 message: format!(
-                    "`{}` asks {} of its reader, and is served to everyone",
+                    "`{}` asks {} of its reader{place}, and is served to everyone",
                     decl.name,
                     asked
                         .iter()
