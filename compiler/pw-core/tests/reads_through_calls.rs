@@ -6,8 +6,17 @@
 //! public one: a shared fragment of it (PW5101), a shared cache of it
 //! (PW5004), a shared page reading it (PW5001) and the page's contract each
 //! passed. Each test states the defect in each shape, with controls.
+//!
+//! **And through the views it uses** (ADR-0474). Until 2026-12-28 a page that
+//! showed a reader's query inside `<Panel />` was public to every one of
+//! these rules, and refused with the same markup written in it.
 
 use pw_core::check::check_sources;
+use pw_core::contract::contracts;
+use pw_core::hir::Hir;
+use pw_core::lower::lower_file;
+use pw_core::resolve::Workspace;
+use pw_core::signatures::Signatures;
 
 fn sources(src: &str) -> Vec<(String, String)> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -44,6 +53,23 @@ fn reported(src: &str) -> Vec<String> {
         .filter(|(n, _)| n == "t.pw")
         .flat_map(|(_, ds)| ds.into_iter().map(|d| format!("{} {}", d.code, d.message)))
         .collect()
+}
+
+/// Where `component`'s contract lets it run.
+fn allowed(src: &str, component: &str) -> Vec<String> {
+    let program = sources(src);
+    let hirs: Vec<Hir> = program
+        .iter()
+        .map(|(_, s)| lower_file(s, &pw_syntax::parse_tree(s).green))
+        .collect();
+    let refs: Vec<&Hir> = hirs.iter().collect();
+    let ws = Workspace::build(&refs);
+    let sigs = Signatures::build(&ws, &refs);
+    contracts(&refs, &sigs, &ws)
+        .into_iter()
+        .find(|c| c.component_id == component)
+        .expect("the component's contract")
+        .allowed_placements
 }
 
 const IMPORTS: &str = "module t\n\nimport Carts\nimport Resources\n\
@@ -281,33 +307,18 @@ fn a_session_its_keyword_alone_declares_is_read_through_a_relay() {
 
 #[test]
 fn a_contract_is_as_private_as_what_its_component_reads() {
-    use pw_core::contract::contracts;
-    use pw_core::hir::Hir;
-    use pw_core::lower::lower_file;
-    use pw_core::resolve::Workspace;
-    use pw_core::signatures::Signatures;
-
     // The contract's placement reads the label the checker does. A page
     // reading the session's cart through a public query may not be built
     // before a request; its contract allowed `build` until 2026-09-26.
     let placements = |relayed: &str| {
-        let program = sources(&format!(
-            "{IMPORTS}{}{}",
-            query("Relay", "", CART, relayed),
-            page("private")
-        ));
-        let hirs: Vec<Hir> = program
-            .iter()
-            .map(|(_, s)| lower_file(s, &pw_syntax::parse_tree(s).green))
-            .collect();
-        let refs: Vec<&Hir> = hirs.iter().collect();
-        let ws = Workspace::build(&refs);
-        let sigs = Signatures::build(&ws, &refs);
-        contracts(&refs, &sigs, &ws)
-            .into_iter()
-            .find(|c| c.component_id == "t.ShopPage~ui")
-            .expect("the page's contract")
-            .allowed_placements
+        allowed(
+            &format!(
+                "{IMPORTS}{}{}",
+                query("Relay", "", CART, relayed),
+                page("private")
+            ),
+            "t.ShopPage~ui",
+        )
     };
     assert_eq!(
         placements("Resources.Cart(current_session())"),
@@ -315,4 +326,205 @@ fn a_contract_is_as_private_as_what_its_component_reads() {
     );
     // The control: a public query relaying nothing of a reader's.
     assert_eq!(placements("todo"), ["build", "browser", "edge", "origin"]);
+}
+
+/// A query of `kind` that streams, so a view may show it in a `<stream>`.
+fn streamed(kind: &str, name: &str, params: &str) -> String {
+    format!(
+        "{kind} query {name}({params}) -> String\n    freshness   0.seconds\n    \
+         consistency snapshot\n    delivery    streamed\n    timeout     2.seconds\n\
+         {{\n    \"x\"\n}}\n\n"
+    )
+}
+
+/// Markup that shows `call`.
+fn shows(call: &str) -> String {
+    format!(
+        "<stream query={{{call}}}><placeholder>w</placeholder>\
+         <ready as={{x}}>{{x}}</ready><failed>f</failed></stream>"
+    )
+}
+
+/// A page with `clauses` over `markup`, after `declared`.
+fn showing(declared: &str, clauses: &str, markup: &str) -> String {
+    format!(
+        "{IMPORTS}{}{}{}{declared}page Home() {{\n    route \"/home\"\n    {clauses}\n\n    \
+         view {{ <title>Home</title><main>{markup}</main> }}\n}}\n",
+        streamed("user", "Mine", ""),
+        streamed("session", "Visit", ""),
+        streamed("public", "News", ""),
+    )
+}
+
+/// Each way a page shows `call`'s value: its own markup, a view's, a view's
+/// in a view, its layout's, and a view's in its layout; each as what it
+/// declares, its clauses and its markup.
+fn each_way(call: &str) -> Vec<(&'static str, String, &'static str, String)> {
+    let view = format!(
+        "view Panel() {{\n    <section>{}</section>\n}}\n\n",
+        shows(call)
+    );
+    let layout =
+        |nav: &str| format!("layout Shell() {{\n    view {{ <nav>{nav}</nav><slot /> }}\n}}\n\n");
+    vec![
+        ("its own markup", String::new(), "", shows(call)),
+        ("a view", view.clone(), "", "<Panel />".to_string()),
+        (
+            "a view in a view",
+            format!("{view}view Outer() {{\n    <div><Panel /></div>\n}}\n\n"),
+            "",
+            "<Outer />".to_string(),
+        ),
+        (
+            "its layout",
+            layout(&shows(call)),
+            "layout Shell\n    ",
+            "<p>a</p>".to_string(),
+        ),
+        (
+            "a view in its layout",
+            format!("{view}{}", layout("<Panel />")),
+            "layout Shell\n    ",
+            "<p>a</p>".to_string(),
+        ),
+    ]
+}
+
+#[test]
+fn a_page_holds_what_the_views_it_uses_show() {
+    for (call, label) in [
+        ("Mine()", "User<UserId>"),
+        ("Visit()", "Session<SessionId>"),
+    ] {
+        for (way, declared, layout, markup) in each_way(call) {
+            let told =
+                |clause: &str| reported(&showing(&declared, &format!("{layout}{clause}"), &markup));
+            assert_eq!(
+                told("cache shared"),
+                [format!(
+                    "PW5001 `Home` is {label} and declares a shared cache"
+                )],
+                "{call} in {way}"
+            );
+            assert_eq!(
+                told("placement build"),
+                [format!(
+                    "PW5002 `Home` cannot run in any world: it holds {label}"
+                )],
+                "{call} in {way}"
+            );
+            // The controls: kept for its one reader, and rendered per request.
+            for clause in ["cache private", "placement origin", ""] {
+                assert_eq!(told(clause), [""; 0], "{call} in {way}, `{clause}`");
+            }
+        }
+    }
+    // The control: what every reader is shown, each way.
+    for (way, declared, layout, markup) in each_way("News()") {
+        for clause in ["cache shared", "placement build"] {
+            assert_eq!(
+                reported(&showing(&declared, &format!("{layout}{clause}"), &markup)),
+                [""; 0],
+                "{way}, `{clause}`"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_page_holds_what_a_view_of_another_module_shows() {
+    let page = |shown: &str| {
+        let mut program = sources(&format!(
+            "module t\n\nimport panels.{{ Panel }}\n\npage Home() {{\n    \
+             route \"/home\"\n    cache shared\n\n    \
+             view {{ <title>Home</title><Panel /> }}\n}}\n"
+        ));
+        program.push((
+            "panels.pw".to_string(),
+            format!(
+                "module panels\n\n{}{}view Panel() {{\n    <p>{}</p>\n}}\n",
+                streamed("user", "Mine", ""),
+                streamed("public", "News", ""),
+                shows(shown)
+            ),
+        ));
+        check_sources(&program)
+            .into_iter()
+            .flat_map(|(_, ds)| ds.into_iter().map(|d| format!("{} {}", d.code, d.message)))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        page("Mine()"),
+        ["PW5001 `Home` is User<UserId> and declares a shared cache"]
+    );
+    assert_eq!(page("News()"), [""; 0]);
+}
+
+#[test]
+fn a_page_names_the_view_that_shows_a_readers_value() {
+    let explained = |declared: &str, clauses: &str, markup: &str| {
+        check_sources(&sources(&showing(declared, clauses, markup)))
+            .into_iter()
+            .flat_map(|(_, ds)| ds)
+            .find(|d| d.code == "PW5001")
+            .and_then(|d| d.explanation)
+            .expect("PW5001, explained")
+    };
+    let news = format!("view Latest() {{\n    <p>{}</p>\n}}\n\n", shows("News()"));
+    let ways = each_way("Mine()");
+    for (way, names) in [
+        ("its own markup", "`Home` materializes `Mine`, which is"),
+        (
+            "a view",
+            "`Home` materializes what `<Panel>` shows, which is",
+        ),
+        (
+            "a view in a view",
+            "`Home` materializes what `<Outer>` shows, which is",
+        ),
+        (
+            "its layout",
+            "`Home` materializes what its layout `Shell` shows, which is",
+        ),
+        (
+            "a view in its layout",
+            "`Home` materializes what its layout `Shell` shows, which is",
+        ),
+    ] {
+        let (_, declared, layout, markup) = ways
+            .iter()
+            .find(|(w, ..)| *w == way)
+            .expect("a way to show it");
+        // Beside a view showing nothing of a reader's, which is not named.
+        let said = explained(
+            &format!("{news}{declared}"),
+            &format!("{layout}cache shared"),
+            &format!("<Latest />{markup}"),
+        );
+        assert!(said.contains(names), "{way}: {said}");
+    }
+}
+
+#[test]
+fn a_contract_is_as_private_as_the_views_its_component_uses() {
+    let placements = |call: &str, way: &str| {
+        let (_, declared, layout, markup) = each_way(call)
+            .into_iter()
+            .find(|(w, ..)| *w == way)
+            .expect("a way to show it");
+        allowed(&showing(&declared, layout, &markup), "t.Home~ui")
+    };
+    for way in ["its own markup", "a view", "a view in a view"] {
+        assert_eq!(
+            placements("Mine()", way),
+            ["browser", "edge", "origin"],
+            "{way}"
+        );
+        // The control: what every reader is shown may be built once.
+        assert_eq!(
+            placements("News()", way),
+            ["build", "browser", "edge", "origin"],
+            "{way}"
+        );
+    }
 }

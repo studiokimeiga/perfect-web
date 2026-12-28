@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Mutation controls for ADR-0118: what a declaration reads, it reads through
-what it calls.
+"""Mutation controls for ADR-0118 and ADR-0474: what a declaration reads, it
+reads through what it calls and through the views its markup uses.
 
 Each mutant undoes one piece: following a read's own reads, joining a read's
 declared label, leaving a command's reads to it, PW5101 reading them,
-leaving a secret out, and the contract reading the same labels. The tests in
+leaving a secret out, the contract reading the same labels, a view's tag
+being a read, and the source a refusal names. The tests in
 `reads_through_calls.rs` must then fail.
 
 "A body reads one call deep" is retired (2026-10-07): it dropped what a
@@ -59,6 +60,30 @@ MUTANTS = [
         # but those it answers.
         "        without_secrets(&self.observed(def)).join(&answered)\n",
         "        self.observed(def).join(&answered)\n",
+    ),
+    (
+        "a view a body uses is no read of it",
+        CHECK,
+        "            .map(|(_, view, _, _)| view),\n",
+        "            .filter_map(|_| None),\n",
+    ),
+    (
+        "the view that shows a reader's value is not named",
+        CHECK,
+        "        .map(|(_, _, tag, _)| format!(\"what `<{tag}>` shows\"))\n",
+        "        .and_then(|_| None)\n",
+    ),
+    (
+        "the first view is named, whatever it shows",
+        CHECK,
+        "        .find(|(_, view, _, _)| !reads.observed(*view).is_public())\n",
+        "        .find(|_| true)\n",
+    ),
+    (
+        "a view that shows what a keyword alone labels is not named",
+        CHECK,
+        "        .find(|(_, view, _, _)| !reads.observed(*view).is_public())\n",
+        "        .find(|(_, view, _, _)| !reads.through(*view).is_public())\n",
     ),
     # "the contract reads declared labels only" is retired, equivalent since
     # ADR-0282: the contract's demand joins `Reads::holds`, whose declared

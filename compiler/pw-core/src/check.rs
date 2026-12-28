@@ -7077,6 +7077,7 @@ fn check_unit_with(
         privacy_and_placement(
             &unit.hir,
             &unit.src,
+            sigs,
             labels,
             reads,
             inference,
@@ -8483,6 +8484,7 @@ fn name_pair(body: &Body, block: ExprId, keyword: &str) -> Option<(String, crate
 fn privacy_and_placement(
     hir: &Hir,
     src: &str,
+    sigs: &Signatures,
     labels: &BTreeMap<crate::resolve::DefId, Label>,
     reads: &Reads,
     inference: &crate::effects::Inference<'_>,
@@ -8547,7 +8549,7 @@ fn privacy_and_placement(
                     .filter(|_| !shown.is_public())
                     .map(|(_, name)| format!("what its layout `{name}` shows"))
             })
-            .or_else(|| observed_from(hir, reads, inference, at, decl).map(|v| format!("`{v}`")));
+            .or_else(|| observed_from(hir, sigs, reads, inference, at, decl));
         {
             let cache = crate::hir::Policy {
                 name: "cache".to_string(),
@@ -8933,8 +8935,8 @@ fn reads_label_with_source(
 
 /// **What a declaration reads, it reads through what it calls** (ADR-0118).
 ///
-/// A declaration reads the calls in its body and the queries it names,
-/// resolved as its own unit resolves them. Two labels are joined over those
+/// A declaration reads the calls in its body, the queries it names and the
+/// views its markup uses, resolved as its own unit resolves them. Two labels are joined over those
 /// reads to a fixed point:
 /// - `declared`: each declaration's own visibility (`label_of`), joined with
 ///   what it reads. PW5001 and the contract's placement read a value by it;
@@ -8961,7 +8963,8 @@ pub(crate) struct Reads {
     /// parameters, and that query passed `cache shared` (T12).
     given: BTreeMap<crate::resolve::DefId, Given>,
     /// **What each declaration reads** (ADR-0282): the declarations its body
-    /// calls and the queries it names, and a materialization's `depends_on`.
+    /// calls, the queries it names, the views its markup uses (ADR-0474), and
+    /// a materialization's `depends_on`.
     reading: BTreeMap<crate::resolve::DefId, Vec<crate::resolve::DefId>>,
     /// **The secrets each declaration answers** (ADR-0282): its result
     /// type's, and those its body's value carries (ADR-0129's summary). A
@@ -8992,7 +8995,7 @@ impl Reads {
                     continue;
                 }
                 let mut read = match decl.body {
-                    Some(b) => reads_of(hir.body(b), inference, unit),
+                    Some(b) => reads_of(hir.body(b), sigs, inference, unit),
                     None => Vec::new(),
                 };
                 // **A materialization reads what it depends on** (ADR-0282):
@@ -9169,9 +9172,15 @@ fn depends_on(
         .collect()
 }
 
-/// The declarations a body reads: what it calls, and the queries it names.
+/// The declarations a body reads: what it calls, the queries it names, and
+/// **the views its markup uses** (ADR-0474). A view is composed into what
+/// uses it, so what the view reads is in its page's document. Until
+/// 2026-12-28 a tag was no read, and a page showing a user's query inside
+/// `<Panel />` passed `cache shared`, which it did not with the same markup
+/// written in it.
 fn reads_of(
     body: &Body,
+    sigs: &Signatures,
     inference: &crate::effects::Inference<'_>,
     at: usize,
 ) -> Vec<crate::resolve::DefId> {
@@ -9201,14 +9210,21 @@ fn reads_of(
             out.push(def);
         }
     }
+    out.extend(
+        crate::signals::composed(sigs, at, body)
+            .into_iter()
+            .map(|(_, view, _, _)| view),
+    );
     out
 }
 
 /// What a declaration reads that makes its value a reader's, by name: the
 /// first declaration it reads whose result, through what that reads, is not
-/// public (ADR-0128). For a cause chain that names a source.
+/// public (ADR-0128), else the first view its markup uses that shows such a
+/// one (ADR-0474). For a cause chain that names a source.
 fn observed_from(
     hir: &Hir,
+    sigs: &Signatures,
     reads: &Reads,
     inference: &crate::effects::Inference<'_>,
     at: usize,
@@ -9237,10 +9253,14 @@ fn observed_from(
             continue;
         };
         if !reads.through(def).is_public() {
-            return Some(called.rsplit('.').next().unwrap_or(&called).to_string());
+            let name = called.rsplit('.').next().unwrap_or(&called);
+            return Some(format!("`{name}`"));
         }
     }
-    None
+    crate::signals::composed(sigs, at, body)
+        .into_iter()
+        .find(|(_, view, _, _)| !reads.observed(*view).is_public())
+        .map(|(_, _, tag, _)| format!("what `<{tag}>` shows"))
 }
 
 /// **What calling each declaration makes, from its body** (ADR-0129).
