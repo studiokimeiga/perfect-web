@@ -26,6 +26,19 @@ So two things were read by nothing, and nobody was told:
 five readers each put the words together again from the body. `layout Shell` there was
 read and refused all the same, with words about a name (PW0021, PW0030).
 
+The code in a clause was checked by fewer rules than any other. No statement reaches
+`acquire { .. }`, so some hundred rules that go through a body went past it, and names
+there had a rule of their own that knew less. After a line it was a statement, and all
+of them read it:
+
+| In `acquire { .. }` | First in the braces | After a line |
+|---|---|---|
+| `if true { 1 } else { 2 }`, a type's case, `return 1`, `secrets.payments` | refused (PW0021) | right |
+| `z = 2` where `let z = 1`; `id = 2`, a parameter | clean | told (PW0611) |
+| a type written as a value; a `match` with a case left out | clean, or a case refused | told (PW0027, PW0305) |
+| a name before its `let`, or outside its block, loop or lambda | clean | told (PW0021) |
+| `task.spawn(detached) { .. }` | two names refused | told what it is (PW2002) |
+
 A clause's word was also one where it was a value's name. `query Q(key: Int) -> Int {
 key }` was refused, and `load.nothing`, first in a body, was a clause that nothing read.
 
@@ -81,7 +94,16 @@ key }` was refused, and `load.nothing`, first in a body, was a clause that nothi
    a block's clause with no block. Nothing read either one before the brace. A call of
    nothing in a clause is told once: `acquire { nowhere(1) }` was told as a name and as a
    call, at one place.
-10. **The formatter lines up a `handler_policy`'s values**, as it does every other
+10. **A clause's code is read as any code is.** The blocks that are the declaration's own
+    work, a resource's `acquire` and `release` and a painter's `draw`, are part of what a
+    rule about its body goes through (`Body::walk`), and one walk resolves every name, in a
+    body and in a clause. So the second column of the table is the third. This is the
+    architect's ruling of 2026-08-10, that there is no separate resolver for a clause's
+    expression. Such code sees what its declaration takes, what the clause's own header
+    binds, and nothing that the body does, which is how it was scoped already
+    (`lexical.rs`): a `let` of the body read there checked clean and named nothing, and is
+    told now, with where to bind it.
+11. **The formatter lines up a `handler_policy`'s values**, as it does every other
     declaration's, since its lines are clauses now. `examples/accepted/A-014` is written
     so.
 
@@ -92,6 +114,8 @@ key }` was refused, and `load.nothing`, first in a body, was a clause that nothi
 - **Refuse a clause after a line.** Pages with `route` after a `signal` are right today.
 - **Read a query's clauses after its lines too.** The owner's ruling (ADR-0216) is that
   a code body admits none. It is no silence: `cache private` there is refused.
+- **Give each of the hundred rules a clause's blocks.** A rule written later would leave
+  them out again, and nothing would say so.
 - **Let the later of two clauses win.** Then what a page does depends on a line that a
   reader of its head does not see.
 
@@ -112,6 +136,8 @@ key }` was refused, and `load.nothing`, first in a body, was a clause that nothi
   silent at the head before this. After a line `Nonsense` was told as a name, and is not
   now, since `privacy Public` there was refused with the same words. The rule for a
   value of each is its own to write.
+- **What `acquire` gives is not held to what the resource declares**: `resource R() ->
+  Int { acquire { true } }` is clean, as before, wherever the clause stands.
 - **Above the `{`, a `;` ends no clause**, as before: `route "/x"; cache private` there is
   told that it is no route. And `route("/x")` there is read as the declaration's
   parameters, and told so.
@@ -132,8 +158,8 @@ key }` was refused, and `load.nothing`, first in a body, was a clause that nothi
 
 - `compiler/pw-core/tests/every_clause.rs`: a clause in each place, of each kind of
   declaration; what a host is told of the page; a clause written twice; one written
-  another way, and what to write; a value named as a clause is; and a page formatted
-  twice.
+  another way, and what to write; a value named as a clause is; fourteen mistakes told in
+  a clause's code as in a function's; and a page formatted twice.
 - `compiler/pw-core/tests/markup_place.rs` and `block_clauses.rs`: a clause that is not
   read there, and one in a block of its own, are told as they were.
 - `scripts/every_clause_mutations.py`: each planted bug must fail the first.
