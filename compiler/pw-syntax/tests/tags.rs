@@ -354,6 +354,14 @@ fn an_element_that_nothing_closes_ends_with_its_block() {
         assert!(p.ok(), "{src}\n{:?}", p.errors);
         assert_eq!(tree_text(&p.green), src);
     }
+    // Nor does a mistake elsewhere in the markup end the block at one: that is
+    // told, and alone.
+    let src = format!("module t\n\nview A() {{\n    <pre><b>a</i></b>\n}}\nx</pre>\n}}\n\n{next}");
+    let p = parse_tree(&src);
+    let said: Vec<&str> = p.errors.iter().map(|e| e.message.as_str()).collect();
+    assert_eq!(said, ["`</i>` closes no element that is open"], "{src}");
+    let views = p.green.children().filter(|n| n.text() == next.trim_end());
+    assert_eq!(views.count(), 1, "{src}");
     // A block that nothing closes is the checker's to tell, and ends there too.
     for block in ["{#if a}", "{#each xs as x}", "<p>a</p>{#if a}<b>x</b>"] {
         let src = format!("module t\n\nview A() {{\n    {block}\n        <b>x</b>\n}}\n\n{next}");
