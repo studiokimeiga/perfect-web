@@ -3,7 +3,7 @@
 # specs on it in memory and on PostgreSQL, and the mutation controls. It needs a
 # throwaway PostgreSQL database.
 e14-store-tables:
-    @if [ -z "${PW_TABLES_DATABASE_URL:-}" ]; then \
+    @if [ -z "${PW_TABLES_DATABASE_URL:-${PW_STORE_DATABASE_URL:-${PW_FEED_DATABASE_URL:-}}}" ]; then \
        echo "e14-store-tables: refused, it needs PW_TABLES_DATABASE_URL, a throwaway PostgreSQL database"; \
        exit 1; \
      fi
@@ -11,7 +11,8 @@ e14-store-tables:
     @bash spikes/own-renderer/store-tables.sh > /dev/null
     @cargo build --quiet --locked -p pw-dev-server
     @mkdir -p docs/evidence/E14
-    @{ echo "ADR-0457 - the store over tables it declares"; echo; \
+    @export PW_TABLES_DATABASE_URL="${PW_TABLES_DATABASE_URL:-${PW_STORE_DATABASE_URL:-${PW_FEED_DATABASE_URL:-}}}"; \
+     { echo "ADR-0457 - the store over tables it declares"; echo; \
        echo "produced by: just e14-store-tables"; \
        echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' ':(exclude)spikes/own-renderer/store-ir.json' || echo ' + uncommitted changes')"; \
        echo "rust: $(rustc --version)"; echo "node: $(node --version)"; \
