@@ -186,10 +186,26 @@ memory adapter does (ADR-0338's D3), with these limits:
   trigger or rule another hand puts on them is met at a commit (a dropped
   outbox row refuses it).
 - **Two hosts' concurrent growth of one bounded table conflict** (each
-  growth write counts the table to its bound), and one is refused; the
+  growth write counts the table to its bound), and one keeps nothing; the
   interaction record's forgetting, in every command that records one, may
-  make two hosts' commands conflict too. Neither is measured under load;
+  make two hosts' commands conflict too. The host runs the one that kept
+  nothing again, four runs at most, then refuses it (ADR-0397, amended
+  2026-12-27). Neither is measured under load;
   latency and throughput are not claimed (statement counts only).
+- **What running a press again does not mend** (ADR-0397, amended
+  2026-12-27):
+  - a command that declares no `idempotent_by` is refused at its first
+    conflict, as it has no interaction to be run again under, and so is what
+    an operator asks;
+  - a payment begun by a run that kept nothing may be left unpaid at the
+    provider, where the next run names another order: no order here names it;
+  - a cancel whose first run conflicted may be answered `NotAwaitingPayment`
+    though the order was canceled, where the provider's word of it was
+    committed between the runs;
+  - a press that waited five seconds for its session's lock is told "This did
+    not work. Try again.", though the lock's holder may be the same press on
+    another host, which commits afterwards. Pressed again, it may be done
+    twice.
 - **References of a composite key or across sources** are refused, as
   memory refuses them; CockroachDB (T5) is not tried.
 
@@ -1279,10 +1295,18 @@ awaited in order. What remains:
 - **A device value whose migration did not load is not shown, and changes to
   it are not kept, until a page loads the migration** (ADR-0366, amended
   2026-12-27, which replaced "lost to the page"). A dropped request for the
-  page's computed values at its start is enough. The page shows the default
+  page's computed values at its start is enough, or one not answered within
+  ten seconds. The page shows the default
   and does not say why until the reader changes the value; it is then told
-  to reload, and that change is gone with the page. It does not ask for the
-  migration again by itself.
+  to reload, and that change is gone with the page. The page asks for the
+  migration again only where another tab changes the older value or clears
+  the store, or where the browser brings the page back from its back-forward
+  cache; a module that comes late is not enough.
+- **A device value saved under an older key once the newer one is there is
+  kept and never shown** (ADR-0366, amended 2026-12-27). A tab of this build
+  looks before it writes, and says that it is out of date; one of a build from
+  before the amendment does not, and two tabs writing in the same instant may
+  each miss the other's.
 - **Each Add carries the whole item** (ADR-0172), its description too,
   though the command reads its id and the transition its name and price. A
   narrower record is the program's to declare.
