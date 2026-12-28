@@ -397,11 +397,26 @@ pub(crate) fn check_inferred_prepared(
             // ADR-0473: a clause written as another language writes a setting is told
             // as that, and nothing in its line as what it would be there.
             let miswritten = &named[i].miswritten;
+            let as_a_clause: Vec<&hir::Span> = (u.hir.all_decls())
+                .flat_map(|(_, d)| &d.policies)
+                .filter(|p| p.another_way.is_some())
+                .map(|p| &p.span)
+                .collect();
             out.retain(|d| {
+                let is_in =
+                    |s: &hir::Span| s.start <= d.primary_span.start && d.primary_span.end <= s.end;
                 let within = |c: &crate::names::Clause| {
-                    c.span.start <= d.primary_span.start && d.primary_span.end <= c.span.end
+                    is_in(&c.span)
+                        || told_for_want_of(&c.head).contains(&d.code)
+                            && is_in(&u.hir.decl_span(c.decl))
                 };
+                let of_its_form = [
+                    crate::codes::POLICY_VALUE.id,
+                    crate::codes::CLAUSE_OUT_OF_PLACE.id,
+                ]
+                .contains(&d.code);
                 !miswritten.iter().any(within)
+                    && (of_its_form || !as_a_clause.iter().any(|s| is_in(s)))
             });
             out.extend(miswritten_clauses(workspace, i, &u.hir, miswritten));
             told_by_its_own_rule(&mut out);
@@ -1676,11 +1691,9 @@ fn policy_values(workspace: &crate::resolve::Workspace, unit: usize, hir: &Hir) 
     for (id, decl) in hir.all_decls() {
         for p in &decl.policies {
             let value = p.value.trim();
-            // `route` has a rule of its own for what is no route (PW0340).
-            let told_there = p.name == "route" && !value.is_empty();
             // Where it is no clause of this declaration, that is told (PW5105).
-            let is_set = value.starts_with([':', '=']);
-            let no_value = value.is_empty() || is_set;
+            let as_written = (p.another_way.as_ref()).map_or(value, |w| w.written.as_str());
+            let no_value = value.is_empty() || p.another_way.is_some();
             if no_value && clause_out_of_place(hir, id, &p.name, p.span.clone()).is_some() {
                 continue;
             }
@@ -1688,13 +1701,14 @@ fn policy_values(workspace: &crate::resolve::Workspace, unit: usize, hir: &Hir) 
                 hir,
                 id,
                 head: &p.name,
-                value,
+                value: as_written,
                 span: &p.span,
                 of: "a policy of",
-                another_way: is_set && !told_there,
+                another_way: p.another_way.is_some(),
+                comma: p.another_way.as_ref().is_some_and(|w| w.comma),
             };
             out.extend(match is_no_block(&written) {
-                Some(why) => Some(policy_fault(&written, why, A_VALUE_IT_HAS)),
+                Some(why) => Some(policy_fault(&written, why, &a_block_of(&p.name))),
                 None => policy_value(workspace, unit, &written),
             });
         }
@@ -1716,6 +1730,8 @@ struct Written<'a> {
     of: &'a str,
     /// Is it no clause as it stands, whatever its value (ADR-0473)?
     another_way: bool,
+    /// Is a `,` after it, which ends no clause?
+    comma: bool,
 }
 
 /// Is it a command's or a query's, which a request asks for?
@@ -1737,6 +1753,24 @@ fn is_no_block(written: &Written) -> Option<String> {
         .then(|| format!("`{head}` is a block of code, `{head} {{ .. }}`"))
 }
 
+/// What a declaration is told, at its name, where it has no clause `head`. One that
+/// writes it as a call has one (ADR-0473), which the grammar cannot tell from a call.
+fn told_for_want_of(head: &str) -> &'static [&'static str] {
+    use crate::codes as c;
+    match head {
+        "requires" => &[c::WHO_MAY_RUN.id],
+        "says" => &[c::PREDICATE_DECLARED.id],
+        "cache" => &[c::READER_PREDICATE_SHARED.id],
+        _ => &[],
+    }
+}
+
+/// What to write where a clause that is a block of code has none.
+fn a_block_of(head: &str) -> String {
+    let form = crate::policy::block_of(head).unwrap_or(head);
+    format!("write `{form}`, on a line in the braces")
+}
+
 /// **A clause written as another language writes a setting** (ADR-0473):
 /// `route("/x")`, `cache = private`, `route: "/x"`, or its word alone. It was a call,
 /// or a value, of a name that is nothing's, and nobody was told: `requires(Admin(id))`
@@ -1756,14 +1790,16 @@ fn miswritten_clauses(
             span: &c.span,
             of: "a clause in",
             another_way: true,
+            comma: c.comma,
         };
-        clause_out_of_place(hir, c.decl, &c.head, c.span.clone())
+        // Of a statement's own block, the declaration is not asked.
+        (clause_out_of_place(hir, c.decl, &c.head, c.span.clone()).filter(|_| !c.nested))
             .or_else(|| {
-                is_no_block(&written).map(|why| policy_fault(&written, why, A_VALUE_IT_HAS))
+                is_no_block(&written).map(|why| policy_fault(&written, why, &a_block_of(&c.head)))
             })
             .or_else(|| policy_value(workspace, unit, &written))
     };
-    found.iter().filter_map(told).collect()
+    found.iter().filter(|c| !c.right).filter_map(told).collect()
 }
 
 /// **A clause in a block of its own is judged as a declaration's is**
@@ -1790,6 +1826,7 @@ fn clause_values(
                 span: &c.span,
                 of: "a clause in",
                 another_way: false,
+                comma: false,
             };
             policy_value(workspace, unit, &written)
         })
@@ -1820,24 +1857,44 @@ fn policy_value(
         return None;
     }
     let meant = crate::policy::meant(written.value);
-    let unquoted = meant.and_then(|v| v.strip_prefix('"')?.strip_suffix('"'));
+    // One text, and not `"/a" + "/b"`.
+    let unquoted =
+        (meant.and_then(|v| v.strip_prefix('"')?.strip_suffix('"'))).filter(|v| !v.contains('"'));
+    let is_a_block = crate::policy::block_of(written.head);
+    let is_known = |v: &str| {
+        let name = v.split(|c: char| !(c.is_alphanumeric() || c == '_')).next();
+        let name = name.unwrap_or_default();
+        let is_a_label = written.head == "privacy" && name.starts_with(char::is_uppercase);
+        is_a_label || workspace.resolve(unit, name) != crate::resolve::Resolution::Unresolved
+    };
     // `privacy("Public")` means `privacy Public`: what is in quotes is a clause's
     // value only where it is a text, as a route is.
     let right = match crate::policy::text_of(written.head) {
         Some(begins) => meant.filter(|_| unquoted.is_some_and(|v| v.starts_with(begins))),
-        None => [unquoted, meant]
-            .into_iter()
-            .flatten()
-            .find(|v| fault(v).is_none()),
+        // Quotes are taken off a value that is judged here, and off a name that is
+        // something's where another rule judges it. `layout "main"` is no layout.
+        None => (unquoted.filter(|v| fault("-").is_some() || is_known(v)))
+            .or(meant.filter(|v| fault("-").is_some() || !v.starts_with('"')))
+            .filter(|v| fault(v).is_none()),
     };
     const HOW: &str = "a clause is its word, a space and its value";
+    let and = if written.comma {
+        ", and no `,` after it"
+    } else {
+        ""
+    };
     Some(match (right, why) {
+        (_, _) if let Some(form) = is_a_block => policy_fault(
+            written,
+            "a clause that is a block of code is its word and its block".to_string(),
+            &format!("write `{form}`{and}"),
+        ),
         (Some(value), _) => {
             let clause = format!("{} {value}", written.head);
             policy_fault(
                 written,
                 HOW.to_string(),
-                &format!("write `{}`", clause.trim()),
+                &format!("write `{}`{and}", clause.trim()),
             )
         }
         (None, Some(why)) if written.value.is_empty() => {
@@ -8601,6 +8658,7 @@ fn privacy_and_placement(
                 roots: Vec::new(),
                 keys: Vec::new(),
                 span: cache_span,
+                another_way: None,
             };
             out.push(Diagnostic {
                 code: "PW5001",

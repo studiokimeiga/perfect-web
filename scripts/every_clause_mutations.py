@@ -24,6 +24,7 @@ LOWER = ROOT / "compiler/pw-core/src/lower.rs"
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
 NAMES = ROOT / "compiler/pw-core/src/names.rs"
 HIR = ROOT / "compiler/pw-core/src/hir.rs"
+ROUTES = ROOT / "compiler/pw-core/src/routes.rs"
 POLICY = ROOT / "compiler/pw-core/src/policy.rs"
 
 SUITES = [
@@ -36,14 +37,14 @@ MUTANTS = [
     (
         "a clause after a line is not one",
         GRAMMAR,
-        "                && self.at_clause(Written::AfterALine { flags })\n",
+        "                && self.at_clause(after)\n",
         "                && false\n",
     ),
     (
         "a clause beside a statement, with nothing between, is one",
         GRAMMAR,
-        "                && !same_line\n                && self.at_clause",
-        "                && self.at_clause",
+        "after_a_line.filter(|_| !same_line)",
+        "after_a_line",
     ),
     (
         "a query's lines are clauses",
@@ -109,8 +110,8 @@ MUTANTS = [
     (
         "a word before a `{` is a clause",
         GRAMMAR,
-        "            Written::AfterALine { flags } => (flags, false),\n",
-        "            Written::AfterALine { flags } => (flags, true),\n",
+        "=> (flags, false, labels),\n",
+        "=> (flags, true, labels),\n",
     ),
     (
         "a block on the next line is not its clause's",
@@ -145,8 +146,8 @@ MUTANTS = [
     (
         "a word that heads no block has one, first in the braces",
         GRAMMAR,
-        "            Written::First => (true, self.at_policy_head()),\n",
-        "            Written::First => (true, true),\n",
+        "            Written::First { labels } => (true, self.at_policy_head(), labels),\n",
+        "            Written::First { labels } => (true, true, labels),\n",
     ),
     (
         "a `[` after a word says that it is a value",
@@ -188,8 +189,8 @@ MUTANTS = [
     (
         "what follows a clause and a `;` is not another's line",
         GRAMMAR,
-        "                separated = self.policies(Written::AfterALine { flags });\n",
-        "                self.policies(Written::AfterALine { flags });\n                separated = false;\n",
+        "                separated = self.policies(after);\n",
+        "                self.policies(after);\n                separated = false;\n",
     ),
     # --- one list
     (
@@ -238,14 +239,14 @@ MUTANTS = [
     (
         "a name that the body binds is told as any other",
         NAMES,
-        "            if i >= in_the_body && let_by_the_body",
-        "            if false && i >= in_the_body && let_by_the_body",
+        "if in_a_block.iter().any(|b| b.contains(&i)) && let_by_the_body",
+        "if false && in_a_block.iter().any(|b| b.contains(&i)) && let_by_the_body",
     ),
     (
         "a name read in the body is told as a clause's",
         NAMES,
-        "            if i >= in_the_body && let_by_the_body",
-        "            if i < usize::MAX && let_by_the_body",
+        "if in_a_block.iter().any(|b| b.contains(&i)) && let_by_the_body",
+        "if i < usize::MAX && let_by_the_body",
     ),
     (
         "a clause's block is no part of its declaration's code",
@@ -269,20 +270,20 @@ MUTANTS = [
     (
         "a clause written another way is told as its names",
         NAMES,
-        "                self.miswritten.extend(self.written_another_way(stmts, i));\n",
+        "                self.miswritten.extend(clause);\n",
         "",
     ),
     (
         '`route("/x")` is a call',
         NAMES,
-        "            Expr::Call { callee, .. } => names(*callee),\n",
-        "            Expr::Call { callee, .. } => false && names(*callee),\n",
+        "                names(*callee) && !is_right\n",
+        "                false && names(*callee) && !is_right\n",
     ),
     (
         "`cache = private` is an assignment",
         NAMES,
-        "            } => names(*lhs),\n",
-        "            } => false && names(*lhs),\n",
+        "            _ if is_set => true,\n",
+        "            _ if false && is_set => true,\n",
     ),
     (
         "`freshness -1.seconds` is a sum",
@@ -299,14 +300,14 @@ MUTANTS = [
     (
         "`cache => private` is a function",
         NAMES,
-        '                value.starts_with("=>") && !self.body.walk_from(s).into_iter().any(names)\n',
-        '                false && value.starts_with("=>") && !self.body.walk_from(s).into_iter().any(names)\n',
+        "                !self.body.walk_from(s).into_iter().any(names)\n",
+        "                false && !self.body.walk_from(s).into_iter().any(names)\n",
     ),
     (
         "`key => key + 1` is a clause",
         NAMES,
-        '                value.starts_with("=>") && !self.body.walk_from(s).into_iter().any(names)\n',
-        '                value.starts_with("=>")\n',
+        "                !self.body.walk_from(s).into_iter().any(names)\n",
+        "                true || !self.body.walk_from(s).into_iter().any(names)\n",
     ),
     (
         '`route: "/x"` is a labelled line',
@@ -329,26 +330,26 @@ MUTANTS = [
     (
         "a clause's word alone is a name",
         NAMES,
-        "                    _ => is_alone,\n",
-        "                    _ => false && is_alone,\n",
+        "                self.kind != DeclKind::View && is_alone\n",
+        "                false && self.kind != DeclKind::View && is_alone\n",
     ),
     (
         "a clause's word alone on a line of a view is a clause",
         NAMES,
-        "                    DeclKind::View => false,\n",
-        "                    DeclKind::View => is_alone,\n",
+        "                self.kind != DeclKind::View && is_alone\n",
+        "                is_alone\n",
     ),
     (
         "a query's last line is a clause",
         NAMES,
-        "DeclKind::Query | DeclKind::Command => is_alone && next.is_some(),\n",
-        "DeclKind::Query | DeclKind::Command => is_alone,\n",
+        "            _ if self.is_code() && next.is_none() => false,\n",
+        "",
     ),
     (
         "a query's first line alone is a name",
         NAMES,
-        "DeclKind::Query | DeclKind::Command => is_alone && next.is_some(),\n",
-        "DeclKind::Query | DeclKind::Command => false,\n",
+        "            _ if self.is_code() && next.is_none() => false,\n",
+        "            _ if self.is_code() => false,\n",
     ),
     (
         "`private` before a declaration is a clause with no value",
@@ -359,26 +360,26 @@ MUTANTS = [
     (
         "a name that is bound is a clause",
         NAMES,
-        "        let is_a_name = !self.bound(head)\n            && matches!(",
-        "        let is_a_name = matches!(",
+        "!self.bound(head) && matches!(self.named(head), Named::Nothing)",
+        "matches!(self.named(head), Named::Nothing)",
     ),
     (
         "a function that is imported is a clause",
         NAMES,
-        "            && matches!(self.named(head), Named::Nothing)\n            && crate::policy::declared_by(head)",
-        "            && crate::policy::declared_by(head)",
+        "!self.bound(head) && matches!(self.named(head), Named::Nothing)",
+        "!self.bound(head)",
     ),
     (
         "a missing name is a clause of another declaration's",
         NAMES,
-        "is_none_or(|(kinds, _)| kinds.contains(&self.kind));\n        let is_one",
-        "is_none_or(|_| true);\n        let is_one",
+        "is_none_or(|(kinds, _)| kinds.contains(&self.kind))\n    }\n\n    fn names_nothing",
+        "is_none_or(|_| true)\n    }\n\n    fn names_nothing",
     ),
     (
         "a clause is told to a query after its first line",
         NAMES,
-        "        if is_code && i > 0 {\n",
-        "        if false && is_code && i > 0 {\n",
+        "heads = clause.is_some() || !self.is_code();",
+        "heads = true;",
     ),
     (
         "a clause is told to a function",
@@ -407,7 +408,7 @@ MUTANTS = [
     (
         "and over another clause",
         NAMES,
-        "                    || self.sets_a_clause(s, stmts.get(n + 1).copied()).is_some()\n",
+        "                    || !of_a_list && self.sets_a_clause(s, after(n), nothing).is_some()\n",
         "",
     ),
     (
@@ -453,16 +454,16 @@ MUTANTS = [
         '                if unowned {\n',
     ),
     (
-        '`cache: private` above the brace is a clause `cache:`',
+        "`cache: private` above the brace is a clause `cache:`",
         LOWER,
-        'matches!(c, \'(\' | \':\'))\n',
-        'matches!(c, \'(\'))\n',
+        ".find(|c: char| !(c.is_alphanumeric() || c == '_'))\n                    .unwrap_or(trimmed.len());",
+        ".find(|c: char| c.is_whitespace() || c == '(')\n                    .unwrap_or(trimmed.len());",
     ),
     (
-        'what is no route is told twice',
-        CHECK,
-        '                another_way: is_set && !told_there,\n',
-        '                another_way: is_set,\n',
+        "what is no route is told twice",
+        ROUTES,
+        "        if malformed && is_told {\n",
+        "        if false && malformed && is_told {\n",
     ),
     (
         'a clause with no value is told where it is out of place',
@@ -483,16 +484,16 @@ MUTANTS = [
         '            true => None,\n',
     ),
     (
-        'what a value in quotes is meant to be is not said',
+        "what a value in quotes is meant to be is not said",
         CHECK,
-        '        None => [unquoted, meant]\n',
-        '        None => [None, meant]\n',
+        "        None => (unquoted.filter(|v|",
+        "        None => (unquoted.filter(|_| false).filter(|v|",
     ),
     (
         "`privacy = Public` above the brace is told nothing",
-        CHECK,
-        "            let is_set = value.starts_with([':', '=']);\n",
-        "            let is_set = value.starts_with(':');\n",
+        POLICY,
+        "    let is_one = rest.trim_start().starts_with([':', '='])",
+        "    let is_one = rest.trim_start().starts_with(':')",
     ),
     (
         "a route in no quotes is told to be written so",
@@ -573,16 +574,209 @@ MUTANTS = [
         '                true => "write it once, or give the second its own name",\n',
     ),
     (
-        'a clause takes what follows it on its line',
+        "a clause takes what follows it on its line",
         GRAMMAR,
-        '                separated = self.policies(Written::AfterALine { flags });\n                takes = Takes::Nothing;\n',
-        '                separated = self.policies(Written::AfterALine { flags });\n                takes = Takes::Rest;\n',
+        "                separated = self.policies(after);\n                takes = Takes::Nothing;\n",
+        "                separated = self.policies(after);\n                takes = Takes::Rest;\n",
     ),
     (
         'a clause with an error is told of its separator too',
         GRAMMAR,
         '                read = self.errors.len() == errors;\n                continue;\n',
         '                read = self.errors.len() >= errors;\n                continue;\n',
+    ),
+    # --- a clause written another way is read as the one it means (the third review)
+    (
+        '`route"/x"` is a clause whose word is all of it',
+        LOWER,
+        ".find(|c: char| !(c.is_alphanumeric() || c == '_'))\n                    .unwrap_or(trimmed.len());",
+        ".find(|c: char| c.is_whitespace() || matches!(c, '(' | ':'))\n                    .unwrap_or(trimmed.len());",
+    ),
+    (
+        "a right clause below a wrong one is names",
+        NAMES,
+        "                    let below = self.is_code() && i > 0;\n",
+        "                    let below = false && self.is_code() && i > 0;\n",
+    ),
+    (
+        "a right clause below a wrong one is told",
+        CHECK,
+        "    found.iter().filter(|c| !c.right).filter_map(told).collect()\n",
+        "    found.iter().filter_map(told).collect()\n",
+    ),
+    (
+        "what needs a clause is told beside one written as a call",
+        CHECK,
+        "                            && is_in(&u.hir.decl_span(c.decl))\n",
+        "                            && false\n",
+    ),
+    (
+        "a clause's own line is told what its value is told",
+        CHECK,
+        "                    && (of_its_form || !as_a_clause.iter().any(|s| is_in(s)))\n",
+        "",
+    ),
+    (
+        "the block of `release: (h) { h }` is no part of it",
+        NAMES,
+        "matches!(self.body.expr(s), Expr::Block { .. }) && !is_a_block\n",
+        "matches!(self.body.expr(s), Expr::Block { .. })\n",
+    ),
+    (
+        "a `let` beside a clause written as a call is its value",
+        NAMES,
+        "                    || matches!(self.body.expr(s), Expr::Let { .. })\n",
+        "",
+    ),
+    (
+        "a `let` after a clause's `,` is its value",
+        GRAMMAR,
+        ' || word == "let" || ',
+        " || ",
+    ),
+    (
+        "a `,` at a line's end is a clause's own",
+        GRAMMAR,
+        " || self.nth_starts_line(1) && !goes_on;\n",
+        ";\n",
+    ),
+    (
+        "a list ends where its line does",
+        GRAMMAR,
+        "self.nth_starts_line(1) && !goes_on;\n",
+        "self.nth_starts_line(1);\n",
+    ),
+    (
+        "another setting after a `,` is the first one's value",
+        GRAMMAR,
+        "        let ends = another || ",
+        "        let ends = false && another || ",
+    ),
+    (
+        "a `,` that ends a clause is a statement",
+        GRAMMAR,
+        "            separated |= another_way && self.a_setting_ends() && self.eat(Kind::Comma);\n",
+        "",
+    ),
+    (
+        "a `,` that ends a clause is told to nobody",
+        CHECK,
+        "    let and = if written.comma {\n",
+        "    let and = if false && written.comma {\n",
+    ),
+    (
+        "a label after a line names an address to nobody",
+        GRAMMAR,
+        "            Kind::Colon => true,\n",
+        "            Kind::Colon => false,\n",
+    ),
+    (
+        '`route = "/x"` names an address to nobody',
+        GRAMMAR,
+        "            Kind::Eq => !self.is_bound_above(head),\n",
+        "            Kind::Eq => false,\n",
+    ),
+    (
+        "a signal given a value is a clause",
+        GRAMMAR,
+        "            Kind::Eq => !self.is_bound_above(head),\n",
+        "            Kind::Eq => true,\n",
+    ),
+    (
+        "a `let mut` binds no name",
+        GRAMMAR,
+        'goes_on || matches!(text, "signal" | "let")',
+        'matches!(text, "signal" | "let")',
+    ),
+    (
+        "a value in braces is a clause's",
+        GRAMMAR,
+        " || self.nth_is(2, Kind::LBrace) => false,\n",
+        " => false,\n",
+    ),
+    (
+        "a function given to a block's word is its value",
+        GRAMMAR,
+        "if !labels || is_block || ",
+        "if !labels || ",
+    ),
+    (
+        "a view's line is a clause's",
+        GRAMMAR,
+        '                labels: noun != "view",\n',
+        "                labels: true,\n",
+    ),
+    (
+        "a table's line in parentheses is a call",
+        GRAMMAR,
+        '            "table" => Clauses::EveryLine,\n',
+        "",
+    ),
+    (
+        "`timeout(3.seconds)` over the body heads it",
+        GRAMMAR,
+        "may_be_a_block && self.at_block_policy_header()",
+        "self.at_block_policy_header()",
+    ),
+    (
+        "above the brace `layout: Shell` is an unknown word",
+        GRAMMAR,
+        "return self.at_policy_head() || self.at_a_clause_written_another_way();",
+        "return self.at_policy_head();",
+    ),
+    (
+        "a statement's own block tells no clause",
+        NAMES,
+        "                    self.clauses_of_a_block(&stmts);\n",
+        "",
+    ),
+    (
+        "an animation's label is a clause",
+        NAMES,
+        '(keyword != "animate").then_some(b)',
+        "Some(b)",
+    ),
+    (
+        "a statement's clause is judged as the declaration's",
+        CHECK,
+        ".filter(|_| !c.nested))",
+        "\n            )",
+    ),
+    (
+        "a statement's clause is one that the declaration takes",
+        NAMES,
+        "self.sets_a_clause(stmts[i], next, |head| self.names_nothing(head));",
+        "self.sets_a_clause(stmts[i], next, |head| self.is_no_name(head));",
+    ),
+    (
+        "`release(held) { .. }` in a statement's block is a call",
+        NAMES,
+        "                names(*callee) && !is_right\n",
+        "                names(*callee)\n",
+    ),
+    (
+        "a block of code is told of a value",
+        CHECK,
+        "    let is_a_block = crate::policy::block_of(written.head);\n",
+        "    let is_a_block = crate::policy::block_of(written.head).filter(|_| false);\n",
+    ),
+    (
+        "a name in quotes is read with them",
+        POLICY,
+        ".filter(is_no_text)).unwrap_or(value);\n",
+        ".filter(is_no_text).filter(|_| false)).unwrap_or(value);\n",
+    ),
+    (
+        "a text in quotes is said to be a name",
+        CHECK,
+        "        is_a_label || workspace.resolve(unit, name) != crate::resolve::Resolution::Unresolved\n",
+        "        true || is_a_label || workspace.resolve(unit, name) != crate::resolve::Resolution::Unresolved\n",
+    ),
+    (
+        "two texts are one",
+        CHECK,
+        ".filter(|v| !v.contains('\"'));\n    let is_a_block",
+        ";\n    let is_a_block",
     ),
 ]
 

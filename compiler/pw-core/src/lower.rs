@@ -645,23 +645,28 @@ impl Lowerer<'_> {
                 // name is the first word and the value is the rest — with the
                 // run of alignment spaces collapsed, because
                 // `freshness      30.seconds` and `freshness 30.seconds`
-                // declare the same policy. The head ends at whitespace OR at
-                // `(`. A block policy is written `draw(ctx) { .. }` with no
-                // space, and splitting on whitespace alone made the head
-                // `draw(ctx)` — a name `crate::policy` does not know, so the
-                // clause had no domain and no execution context. Or at `:`:
-                // `cache: private` was a clause `cache:`, which nothing read.
+                // declare the same policy. The head ends where its word does.
+                // A block policy is written `draw(ctx) { .. }` with no space,
+                // and splitting on whitespace alone made the head `draw(ctx)`,
+                // a name `crate::policy` does not know, so the clause had no
+                // domain and no execution context. `cache: private` was one
+                // `cache:`, and `route"/x"` one `route"/x"`: nothing read them.
                 let head_end = trimmed
-                    .find(|c: char| c.is_whitespace() || matches!(c, '(' | ':'))
+                    .find(|c: char| !(c.is_alphanumeric() || c == '_'))
                     .unwrap_or(trimmed.len());
                 let (name, rest) = trimmed.split_at(head_end);
-                let (name, value) = (
-                    name.to_string(),
-                    pw_syntax::collapse_policy_whitespace(rest.trim_start()),
-                );
+                let written = pw_syntax::collapse_policy_whitespace(rest.trim_start());
+                let meant = crate::policy::meant_of(name, rest);
+                let meant = meant.map(|v| pw_syntax::collapse_policy_whitespace(rest[v].trim()));
+                let span = span_of(p).start..span_of(p).start + trimmed.len();
+                let after = self.src[span.end..].trim_start();
                 Policy {
-                    name,
-                    value,
+                    name: name.to_string(),
+                    another_way: meant.is_some().then(|| crate::hir::AnotherWay {
+                        written: written.clone(),
+                        comma: after.starts_with(','),
+                    }),
+                    value: meant.unwrap_or(written),
                     roots: Vec::new(),
                     keys: Vec::new(),
                     span: span_of(p),
@@ -968,12 +973,13 @@ impl Lowerer<'_> {
     /// the wrong columns (ADR-0088).
     fn written_value(&self, p: &Policy) -> (String, usize) {
         let whole = self.src[p.span.clone()].trim_end();
-        let head = whole.find(char::is_whitespace).unwrap_or(whole.len());
-        let rest = &whole[head..];
-        let value = rest.trim_start();
+        let rest = &whole[p.name.len()..];
+        let all = 0..rest.len();
+        let meant = crate::policy::meant_of(&p.name, rest).unwrap_or(all);
+        let before = rest[meant.clone()].len() - rest[meant.clone()].trim_start().len();
         (
-            value.to_string(),
-            p.span.start + head + (rest.len() - value.len()),
+            rest[meant.clone()].trim().to_string(),
+            p.span.start + p.name.len() + meant.start + before,
         )
     }
 

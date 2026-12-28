@@ -1115,6 +1115,46 @@ pub fn meant(value: &str) -> Option<&str> {
     after.or_else(in_parentheses).map(str::trim)
 }
 
+/// **Where in `rest`, what follows the word `head`, the value is that is meant**, of
+/// a clause written another way (ADR-0473). None of one written as a clause is, whose
+/// value may be in parentheses of its own, after a space; nor of a block of code.
+pub fn meant_of(head: &str, rest: &str) -> Option<std::ops::Range<usize>> {
+    let is_one = rest.trim_start().starts_with([':', '=']) || rest.starts_with('(');
+    let is_block = domain_of(head) == Some(Domain::Body);
+    let value = meant(rest).filter(|_| is_one && !is_block)?;
+    // A name in quotes is that name. A route, a host's operation and a key of a
+    // device's store are texts.
+    let quoted = value.strip_prefix('"').and_then(|v| v.strip_suffix('"'));
+    let names = matches!(
+        domain_of(head)?,
+        Domain::LabelCtor
+            | Domain::LayoutRef
+            | Domain::CaseRef
+            | Domain::ParamRef
+            | Domain::ParamList
+            | Domain::PredicateRef
+            | Domain::TypeRef
+            | Domain::DeclRef
+            | Domain::RowType
+            | Domain::Fields
+    );
+    let is_no_text =
+        |v: &&str| names || value_fault(head, value).is_some() && value_fault(head, v).is_none();
+    let value = (quoted.filter(|v| !v.contains('"')).filter(is_no_text)).unwrap_or(value);
+    let start = value.as_ptr() as usize - rest.as_ptr() as usize;
+    Some(start..start + value.len())
+}
+
+/// How a clause that is a block of code is written, where `head` is one's.
+pub fn block_of(head: &str) -> Option<&'static str> {
+    match (domain_of(head)?, head) {
+        (Domain::Body, "release") => Some("release(held) { .. }"),
+        (Domain::Body, "draw") => Some("draw(ctx) { .. }"),
+        (Domain::Body, "acquire") => Some("acquire { .. }"),
+        _ => None,
+    }
+}
+
 /// Is a clause's value a text, `route "/x"` and `says "Try again"`? What the text
 /// begins with, then.
 pub fn text_of(head: &str) -> Option<&'static str> {

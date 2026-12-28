@@ -283,9 +283,19 @@ fn no_expression_belongs_to_two_named_roots() {
         for (_, d) in hir.all_decls() {
             let Some(b) = d.body else { continue };
             let body = hir.body(b);
+            // `walk` reads the body and then each block of its clauses (ADR-0473),
+            // none of them twice.
+            let mut read: std::collections::HashSet<ExprId> =
+                body.walk_from(body.root).into_iter().collect();
+            for &block in &body.blocks {
+                for id in body.walk_from(block) {
+                    assert!(read.insert(id), "{name}: `{}` reads a block twice", d.name);
+                }
+            }
+            assert!(body.walk().iter().all(|id| read.contains(id)));
             let mut owner: std::collections::HashMap<ExprId, &'static str> =
                 std::collections::HashMap::new();
-            for id in body.walk() {
+            for id in body.walk_from(body.root) {
                 owner.insert(id, "the declaration body");
             }
             for (_, root) in d.term_roots() {

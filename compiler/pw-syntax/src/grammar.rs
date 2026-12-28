@@ -354,7 +354,11 @@ enum Clauses {
     First,
     /// On any line of it. `flags` is whether a clause with no value is one
     /// there: a resource is `affine`, and to any other block the word is a name.
-    AnyLine { flags: bool },
+    /// `labels` is whether `route: "/x"` is one written another way: to a view it
+    /// may be a text.
+    AnyLine { flags: bool, labels: bool },
+    /// On every line of it, a table's, which holds nothing else.
+    EveryLine,
 }
 
 impl Clauses {
@@ -362,9 +366,24 @@ impl Clauses {
     fn of(noun: &str) -> Self {
         match noun {
             "query" | "command" => Clauses::First,
+            "table" => Clauses::EveryLine,
             _ => Clauses::AnyLine {
                 flags: noun == "resource",
+                labels: noun != "view",
             },
+        }
+    }
+
+    /// Where the clauses stand that are first in the block, and those after a line
+    /// of it, if one may.
+    fn written(self) -> (Written, Option<Written>) {
+        match self {
+            Clauses::EveryLine => (Written::AloneInIt, Some(Written::AloneInIt)),
+            Clauses::AnyLine { flags, labels } => (
+                Written::First { labels },
+                Some(Written::AfterALine { flags, labels }),
+            ),
+            _ => (Written::First { labels: true }, None),
         }
     }
 }
@@ -374,10 +393,12 @@ impl Clauses {
 enum Written {
     /// Before the brace.
     BeforeTheBrace,
+    /// In a block that holds clauses alone.
+    AloneInIt,
     /// First in the block.
-    First,
+    First { labels: bool },
     /// After a line of it, where a head the parser does not know is a name.
-    AfterALine { flags: bool },
+    AfterALine { flags: bool, labels: bool },
 }
 
 pub const POLICY_KEYWORDS: &[&str] = &[
@@ -2908,8 +2929,9 @@ impl<'a> P<'a> {
     fn block_of(&mut self, clauses: Clauses) {
         self.start(K::BlockExpr);
         self.bump(); // `{`
+        let (first, after_a_line) = clauses.written();
         if clauses != Clauses::Nowhere {
-            self.policies(Written::First);
+            self.policies(first);
         }
         let mut guard = 0;
         // Whether the statement before ended with its separator, or there
@@ -2936,12 +2958,11 @@ impl<'a> P<'a> {
             // after fails for it.
             let same_line = !separated && !self.newline_ahead();
             // **A clause after a line** (ADR-0473) is one as before the first.
-            if let Clauses::AnyLine { flags } = clauses
-                && !same_line
-                && self.at_clause(Written::AfterALine { flags })
+            if let Some(after) = after_a_line.filter(|_| !same_line)
+                && self.at_clause(after)
             {
                 let errors = self.errors.len();
-                separated = self.policies(Written::AfterALine { flags });
+                separated = self.policies(after);
                 takes = Takes::Nothing;
                 read = self.errors.len() == errors;
                 continue;
@@ -4032,10 +4053,14 @@ impl<'a> P<'a> {
     fn at_clause(&self, written: Written) -> bool {
         // After a line a `{` may be a value's, `key {n}` in a view, so only a
         // clause that is a block has one there.
-        let (flag, block) = match written {
-            Written::BeforeTheBrace => return self.at_policy_head(),
-            Written::First => (true, self.at_policy_head()),
-            Written::AfterALine { flags } => (flags, false),
+        let (flag, block, labels) = match written {
+            Written::BeforeTheBrace => {
+                return self.at_policy_head() || self.at_a_clause_written_another_way();
+            }
+            Written::AloneInIt if self.at_a_clause_written_another_way() => return true,
+            Written::AloneInIt => (true, self.at_policy_head(), true),
+            Written::First { labels } => (true, self.at_policy_head(), labels),
+            Written::AfterALine { flags, labels } => (flags, false, labels),
         };
         let (head, next) = (self.cur_text(), self.nth(1));
         // What follows says whether `order` is a clause here, and its rule whether
@@ -4058,6 +4083,12 @@ impl<'a> P<'a> {
             Kind::LParen => block && !self.at_ordinary_call(),
             // No value takes a `[` after it.
             Kind::LBracket => true,
+            // And a label names nothing. What one gives a block is code, not a value.
+            Kind::Colon | Kind::Eq if !labels || is_block || self.nth_is(2, Kind::LBrace) => false,
+            Kind::Colon => true,
+            // Nor is a name given a value on a declaration's own line (PW5300), so
+            // `cache = private` is the clause, where no signal above has its name.
+            Kind::Eq => !self.is_bound_above(head),
             // `key as Int` is a value too.
             _ => !self.a_value_goes_on() && &self.src[next.span.clone()] != "as",
         }
@@ -4077,6 +4108,46 @@ impl<'a> P<'a> {
                 || (self.nth_is(1, Kind::Int) && !self.nth_starts_line(1)))
             && (!OWNERSHIP_HEADS.contains(&self.cur_text()) || self.a_name_follows_on_its_line())
             && (self.cur_text() != "private" || self.private_heads_a_clause())
+    }
+
+    /// **A clause's word given its value as another language gives a setting one**,
+    /// where nothing but a clause can be: `index: by_owner on owner`, `row(Todo)`.
+    fn at_a_clause_written_another_way(&self) -> bool {
+        self.at(Kind::Ident)
+            && POLICY_KEYWORDS.contains(&self.cur_text())
+            && !self.nth_starts_line(1)
+            && (self.gives_a_value(1) || self.nth_is(1, Kind::LParen))
+    }
+
+    /// Is there a `signal`, a `let` or a `let mut` named `word` above this in the file?
+    fn is_bound_above(&self, word: &str) -> bool {
+        let before = self.toks[..self.pos].iter();
+        let mut words = before.filter(|t| !t.kind.is_trivia());
+        let mut binds = false;
+        words.any(|t| {
+            let text = &self.src[t.span.clone()];
+            let goes_on = binds && text == "mut";
+            let named = std::mem::replace(&mut binds, goes_on || matches!(text, "signal" | "let"));
+            named && text == word
+        })
+    }
+
+    /// Is the token `n` ahead one that another language gives a setting its value by?
+    fn gives_a_value(&self, n: usize) -> bool {
+        matches!(self.nth(n).kind, Kind::Colon | Kind::Eq | Kind::FatArrow)
+    }
+
+    /// **Does the `,` here end the clause**, one that is written another way? As a
+    /// setting's does in another language: `cache: private,` and then another line or
+    /// another setting. A list goes on to a name, `Moved(id),` and `Gone(id)`.
+    fn a_setting_ends(&self) -> bool {
+        let next = self.nth(1);
+        let word = &self.src[next.span.clone()];
+        let another = POLICY_KEYWORDS.contains(&word)
+            && (self.gives_a_value(2) || self.nth_is(2, Kind::LParen));
+        let goes_on = next.kind == Kind::Ident && word.starts_with(|c: char| c.is_uppercase());
+        let ends = another || word == "let" || self.nth_starts_line(1) && !goes_on;
+        self.at(Kind::Comma) && ends
     }
 
     /// **Does a declaration begin here**, where a statement could? One of
@@ -4121,12 +4192,14 @@ impl<'a> P<'a> {
     }
 
     /// Did the statement that began at `from` give a clause's word a value as
-    /// another language gives a setting one: `route = "/x"`, `route: "/x"`?
+    /// another language gives a setting one: `route = "/x"`, `route: "/x"`,
+    /// `route => "/x"`?
     fn sets_a_clause(&self, from: usize) -> bool {
         let mut words = self.toks[from..].iter().filter(|t| !t.kind.is_trivia());
         let mut next = || words.next().map(|t| (t.kind, &self.src[t.span.clone()]));
         next().is_some_and(|(kind, word)| kind == Kind::Ident && POLICY_KEYWORDS.contains(&word))
-            && next().is_some_and(|(kind, _)| matches!(kind, Kind::Eq | Kind::Colon))
+            && next()
+                .is_some_and(|(kind, _)| matches!(kind, Kind::Eq | Kind::Colon | Kind::FatArrow))
     }
 
     /// **Does the `private` here head a table's clause** (track
@@ -4191,6 +4264,9 @@ impl<'a> P<'a> {
                     format!("unknown policy `{head}`; the compiler does not know this clause"),
                 );
             }
+            // `timeout(3.seconds)` over the body's `{` is no block's header: the
+            // parser knows that a duration is what the clause has (ADR-0473).
+            let may_be_a_block = unknown || BLOCK_HEADS.contains(&self.cur_text());
             self.start(if unknown { K::UnknownPolicy } else { K::Policy });
             self.bump(); // keyword
 
@@ -4207,7 +4283,8 @@ impl<'a> P<'a> {
             // established — a spelling selects a production only when the
             // tokens match it — so `retry bounded_exponential(max = 3)` is not
             // one, because no block follows.
-            if (in_block && self.at(Kind::LBrace)) || self.at_block_policy_header() {
+            let is_a_block = may_be_a_block && self.at_block_policy_header();
+            if (in_block && self.at(Kind::LBrace)) || is_a_block {
                 if self.at(Kind::LParen) {
                     self.param_list();
                 }
@@ -4221,9 +4298,13 @@ impl<'a> P<'a> {
             let mut depth = 0i32;
             // The last token the value took, for where its line ends.
             let mut last: Option<Kind> = None;
+            let another_way = self.gives_a_value(0) || self.at(Kind::LParen);
             while !self.at_eof() {
                 let k = self.cur();
                 if depth == 0 && k == Kind::LBrace {
+                    break;
+                }
+                if depth == 0 && another_way && self.a_setting_ends() {
                     break;
                 }
                 // And at a `;`, which ends it as it ends a statement (ADR-0243).
@@ -4339,6 +4420,7 @@ impl<'a> P<'a> {
             }
             self.finish();
             separated = in_block && self.eat(Kind::Semi);
+            separated |= another_way && self.a_setting_ends() && self.eat(Kind::Comma);
         }
         self.finish();
         separated

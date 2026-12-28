@@ -367,6 +367,18 @@ pub struct Policy {
     /// also roots, in the `Key` context: they are terms, and the name is not.
     pub keys: Vec<ClauseKey>,
     pub span: Span,
+    /// **How it is written, where that is no clause's form** (ADR-0473):
+    /// `cache: private`. `value` is what is meant, `private`, so that every other
+    /// rule reads the clause, and one alone says how it is written.
+    pub another_way: Option<AnotherWay>,
+}
+
+/// What follows the word of a clause written another way, and whether a `,` follows
+/// that.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnotherWay {
+    pub written: String,
+    pub comma: bool,
 }
 
 /// **A declaration a clause names, and its key** (ADR-0088):
