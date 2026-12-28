@@ -318,6 +318,8 @@ pub const STMT_CLAUSE_KEYWORDS: &[&str] =
 /// page's clause and `layout.measure` an effect's path. `set` and `sets`
 /// take names; a table's clauses take their named fields. A call `set.size()`
 /// or `row.word`, or a binding `unique` alone on its line, is not a clause.
+/// In a block what follows the word tells these apart (`at_clause`), so there
+/// `order "x"` is a clause, with a value its rule refuses (ADR-0473).
 const NAMED_HEADS: &[&str] = &[
     "layout", "set", "sets", "row", "order", "index", "unique", "refers", "window", "asset",
     "sequence", "migrate",
