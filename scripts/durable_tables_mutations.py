@@ -334,8 +334,16 @@ MUTANTS = [
      "            until: data::locks_end(),\n",
      "            until: None,\n"),
     ("each answer from a record reads the outbox for itself", HOSTS,
-     "        if asked.begun > begun {\n",
-     "        if asked.begun > begun && false {\n"),
+     "            if asked.succeeded > begun {\n",
+     "            if asked.succeeded > begun && false {\n"),
+    ("a read cut short by its asker's own wait is shared as a failure", HOSTS,
+     "        reading.ended = (!cut_short).then(|| read.clone());\n",
+     "        reading.ended = (!cut_short || true).then(|| read.clone());\n"),
+    ("one whose shared read has ended waits for the next one too", HOSTS,
+     "            // First, whatever others have begun since.\n"
+     "            if asked.succeeded > begun {\n",
+     "            // First, whatever others have begun since.\n"
+     "            if asked.succeeded > begun && !asked.reading {\n"),
     ("a server that says nothing holds an answer from a record", HOSTS,
      "    on.block_on(async { tokio::time::timeout_at(until.into(), step).await })\n",
      "    on.block_on(async { tokio::time::timeout_at((until + ASKED_WITHIN * 9).into(), step).await })\n"),

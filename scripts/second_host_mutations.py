@@ -220,16 +220,16 @@ MUTANTS = [
         "hosts",
         HOSTS,
         (
-            "        let rows = c.query(&self.rows_after(), &[&cursor, &BATCH])?;\n"
+            "        let rows = query(&rows_after, &[&cursor, &BATCH])?;\n"
             "        #[cfg(test)]\n"
             "        self.between_reads();\n"
-            "        let trimmed: i64 = c.query_one(&self.trimmed_through(), &[])?.get(0);\n"
+            "        let trimmed = query(&trimmed_through, &[])?;\n"
         ),
         (
-            "        let trimmed: i64 = c.query_one(&self.trimmed_through(), &[])?.get(0);\n"
+            "        let trimmed = query(&trimmed_through, &[])?;\n"
             "        #[cfg(test)]\n"
             "        self.between_reads();\n"
-            "        let rows = c.query(&self.rows_after(), &[&cursor, &BATCH])?;\n"
+            "        let rows = query(&rows_after, &[&cursor, &BATCH])?;\n"
         ),
     ),
     (

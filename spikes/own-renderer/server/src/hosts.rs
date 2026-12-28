@@ -26,7 +26,7 @@
 
 use crate::data::Outboxed;
 use crate::feed_pg::{ident, pg};
-use postgres::{Client, NoTls};
+use postgres::{Client, NoTls, Row, types::ToSql};
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -191,25 +191,33 @@ pub(crate) struct Tail {
     between: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
-/// The reads made for answers that could not wait: whether one is under way,
-/// how many were begun, and how the last to end did.
+/// The reads made for answers that could not wait, numbered as they begin:
+/// whether one is under way, how many were begun, and the last that read the
+/// outbox and that failed.
 struct Asked {
     reading: bool,
     begun: u64,
-    ended: Result<(), String>,
+    succeeded: u64,
+    failed: (u64, String),
 }
 
-/// **One such read, under way until this is dropped**, by a panic too.
+/// **One such read, under way until this is dropped**, by a panic too: its
+/// number, and how it ended for those who share it, or none.
 struct Reading<'a> {
     tail: &'a Tail,
-    ended: Result<(), String>,
+    number: u64,
+    ended: Option<Result<(), String>>,
 }
 
 impl Drop for Reading<'_> {
     fn drop(&mut self) {
         let mut asked = self.tail.asked.lock().unwrap_or_else(|p| p.into_inner());
         asked.reading = false;
-        asked.ended = self.ended.clone();
+        match self.ended.take() {
+            Some(Ok(())) => asked.succeeded = self.number,
+            Some(Err(why)) => asked.failed = (self.number, why),
+            None => {}
+        }
         self.tail.read.notify_all();
     }
 }
@@ -330,7 +338,8 @@ impl Tail {
             asked: Mutex::new(Asked {
                 reading: false,
                 begun: 0,
-                ended: Ok(()),
+                succeeded: 0,
+                failed: (0, String::new()),
             }),
             read: std::sync::Condvar::new(),
             trimmed: Mutex::new(None),
@@ -432,7 +441,8 @@ impl Tail {
     /// silence.
     pub(crate) fn heard(&self) -> Result<Heard, String> {
         let cursor = self.cursor();
-        let (rows, trimmed) = self.with(|c| self.after(c, cursor))?;
+        let (rows, trimmed) =
+            self.with(|c| self.after(cursor, |sql, given| c.query(sql, given)))?;
         self.gathered(cursor, &rows, trimmed)
     }
 
@@ -451,31 +461,48 @@ impl Tail {
     /// then is given up and its connection dropped, whatever it waited for:
     /// a server may accept a connection and never say a word on it. Only
     /// `take`'s own work is not cut short.
+    ///
+    /// **A read cut short because its asker had waited before it is no word on
+    /// the database**, so nobody shares that: one of those who asked before it
+    /// reads again, in what it has left itself. (The read does not go on
+    /// without its asker: `take` is that request's, on its thread.)
     pub(crate) fn heard_now(&self, take: impl Fn(&Heard)) -> Result<(), String> {
         let until = Instant::now() + ASKED_WITHIN;
         let mut asked = self.asked.lock().unwrap_or_else(|p| p.into_inner());
         let begun = asked.begun;
-        while asked.reading {
+        let mut waited = false;
+        loop {
+            // First, whatever others have begun since.
+            if asked.succeeded > begun {
+                return Ok(());
+            }
+            if asked.failed.0 > begun {
+                return Err(asked.failed.1.clone());
+            }
             let left = until.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                return Err("the read before was still under way".into());
+                return Err("the reads before took all of its time".into());
             }
-            let waited = self.read.wait_timeout(asked, left);
-            asked = waited.unwrap_or_else(|p| p.into_inner()).0;
-        }
-        if asked.begun > begun {
-            return asked.ended.clone();
+            if !asked.reading {
+                break;
+            }
+            waited = true;
+            let woken = self.read.wait_timeout(asked, left);
+            asked = woken.unwrap_or_else(|p| p.into_inner()).0;
         }
         asked.begun += 1;
         asked.reading = true;
-        drop(asked);
         // Ended however it ends: the next in line waits for it.
         let mut reading = Reading {
             tail: self,
-            ended: Err("the read before did not end".into()),
+            number: asked.begun,
+            ended: Some(Err("the read before did not end".into())),
         };
-        reading.ended = self.ask(until, take);
-        reading.ended.clone()
+        drop(asked);
+        let read = self.ask(until, take);
+        let cut_short = waited && read.is_err() && Instant::now() >= until;
+        reading.ended = (!cut_short).then(|| read.clone());
+        read
     }
 
     /// The outbox read by `until`, on a connection made for it.
@@ -509,10 +536,8 @@ impl Tail {
         by(on, until, c.batch_execute(&search))?;
         loop {
             let cursor = self.cursor();
-            let rows = by(on, until, c.query(&self.rows_after(), &[&cursor, &BATCH]))?;
-            #[cfg(test)]
-            self.between_reads();
-            let trimmed = by(on, until, c.query_one(&self.trimmed_through(), &[]))?.get(0);
+            let (rows, trimmed) =
+                self.after(cursor, |sql, given| by(on, until, c.query(sql, given)))?;
             let heard = self.gathered(cursor, &rows, trimmed)?;
             // Outside the runtime: it may ask the database on a client of its
             // own, which cannot run inside one.
@@ -529,34 +554,30 @@ impl Tail {
         self.asked.lock().unwrap_or_else(|p| p.into_inner()).begun
     }
 
-    /// The outbox's rows after `cursor`, a batch at most, then how far it was
-    /// trimmed.
-    fn after(
+    /// The outbox's rows after `cursor`, a batch at most, **then** how far it
+    /// was trimmed ([`Tail::heard`] says why in that order), each asked with
+    /// `query`, on whichever client: the one place that says the order.
+    fn after<E>(
         &self,
-        c: &mut Client,
         cursor: i64,
-    ) -> Result<(Vec<postgres::Row>, i64), postgres::Error> {
-        let rows = c.query(&self.rows_after(), &[&cursor, &BATCH])?;
-        #[cfg(test)]
-        self.between_reads();
-        let trimmed: i64 = c.query_one(&self.trimmed_through(), &[])?.get(0);
-        Ok((rows, trimmed))
-    }
-
-    fn rows_after(&self) -> String {
-        format!(
+        mut query: impl FnMut(&str, &[&(dyn ToSql + Sync)]) -> Result<Vec<Row>, E>,
+    ) -> Result<(Vec<Row>, Option<i64>), E> {
+        let rows_after = format!(
             "SELECT id, host, committed_in::text, kind, name, args::text FROM {} \
              WHERE id > $1 ORDER BY id LIMIT $2",
             self.outbox.rows
-        )
-    }
-
-    fn trimmed_through(&self) -> String {
-        format!("SELECT through FROM {}", self.outbox.watermark)
+        );
+        let trimmed_through = format!("SELECT through FROM {}", self.outbox.watermark);
+        let rows = query(&rows_after, &[&cursor, &BATCH])?;
+        #[cfg(test)]
+        self.between_reads();
+        let trimmed = query(&trimmed_through, &[])?;
+        Ok((rows, trimmed.first().map(|row| row.get(0))))
     }
 
     /// Those rows, by the commit that wrote each.
-    fn gathered(&self, cursor: i64, rows: &[postgres::Row], trimmed: i64) -> Result<Heard, String> {
+    fn gathered(&self, cursor: i64, rows: &[Row], trimmed: Option<i64>) -> Result<Heard, String> {
+        let trimmed = trimmed.ok_or("the outbox does not say how far it was trimmed")?;
         let mut heard = Heard {
             missed: trimmed > cursor,
             through: cursor.max(trimmed),
