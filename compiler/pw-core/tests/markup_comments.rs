@@ -86,7 +86,7 @@ fn text_that_holds_slashes_and_a_comment_in_markup_are_the_controls() {
         "<!-- the slots, explained -->",
         "<!-- a // <p> { here -->",
         "<p>{\"// as text\"}</p>",
-        // A stylesheet's own comment. (Its braces would be holes: ADR-0094.)
+        // A stylesheet's own comment.
         "<style>\n                /* the menu */\n            </style>",
     ] {
         let found = reported(markup);

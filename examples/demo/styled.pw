@@ -1,0 +1,59 @@
+// @corpus: fixture
+// @id: DEMO-styled
+// @category: styling — a page's own stylesheet, under its policy
+// @charter: §7.8, §8.1
+// @milestone: E14
+//
+// ADR-0464: a `<style>`'s text is CSS, and a page is sent it as it is
+// written, so its policy allows it by the hash of that text (ADR-0333). One
+// at the top of the page, holding what a brace, a `>` or a nested rule once
+// broke; one in each row of a list, the same text in each; and one in a block
+// that a press shows, which the browser puts in the page itself.
+
+module demo.styled
+
+import List
+
+type Swatch = Swatch { id: Int, name: String }
+
+page StyledPage() {
+    route     "/demo/styled"
+    placement origin
+
+    signal lit: Bool = false
+    signal swatches: List<Swatch> = [Swatch { id: 1, name: "One" }, Swatch { id: 2, name: "Two" }]
+
+    view {
+        <title>A page's own stylesheet</title>
+        <style>
+            #plain { color: rgb(1, 2, 3) }
+            #swatches > li + li { color: rgb(4, 5, 6) }
+            .card { --rest: {}; & > b { color: rgb(7, 8, 9) } }
+            @media (min-width: 1px) { #wide { color: rgb(10, 11, 12) } }
+            #said::after { content: "{ > } &amp;" }
+        </style>
+        <main>
+            <h1>A page's own stylesheet</h1>
+            <p id="plain">Plain</p>
+            <p id="wide">Wide</p>
+            <p id="said">Said</p>
+            <p class="card"><b id="nested">Nested</b></p>
+            <button id="add" type="button" on:press={() => swatches = List.concat(swatches, [Swatch { id: List.length(swatches) + 1, name: "More" }])}>Add</button>
+            <ul id="swatches">
+                {#each swatches as swatch (swatch.id)}
+                    <li>
+                        <style>li > .name { background-color: rgb(13, 14, 15) }</style>
+                        <span class="name">{swatch.name}</span>
+                    </li>
+                {/each}
+            </ul>
+            <button id="light" type="button" on:press={() => lit = !lit}>Light</button>
+            {#if lit}
+                <section id="lit" aria-label="Lit">
+                    <style>#lit > p { color: rgb(16, 17, 18) }</style>
+                    <p>Lit</p>
+                </section>
+            {/if}
+        </main>
+    }
+}

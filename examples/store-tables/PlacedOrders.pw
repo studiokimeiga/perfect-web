@@ -1,5 +1,6 @@
-// Each reader's orders, numbered from 1. `reference` names one to the payments' provider
-// and to the clock. `at` is when it is for, where it is for a time.
+// Each reader's orders, numbered from 1. `reference` names one to the payments' provider,
+// to the clock and to the store's people. `payment` is the one it awaits, and then the one
+// that paid for it. `at` is when it is for, where it is for a time.
 module PlacedOrders
 import capability.{ UserId }
 import domain.{ Money, USD }
@@ -34,4 +35,5 @@ table PlacedOrders
     row   PlacedOrder
     key   owner, number
     order number
+    index by_owner_reference on owner, reference
     owned by owner

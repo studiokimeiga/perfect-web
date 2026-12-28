@@ -1,0 +1,45 @@
+// @corpus: accepted
+// @id: A-064
+// @category: a public table no one owns whose rows name a user
+// @charter: §7.8, §9.2
+// @milestone: 14
+//
+// ADR-0462, beside R-127: a wiki's pages name whoever edited them last, are
+// written by any reader and are private to none, and the table says both,
+// `written by anyone` and `public table`. No one owns a page, so `owned by`
+// would be false: the next editor is another user.
+
+module Wiki
+
+import capability.{ UserId, id_of }
+import context.{ current_user }
+
+opaque type Slug = String
+
+type WikiPage = WikiPage { slug: Slug, text: String, last_editor: UserId }
+
+public table Wiki
+    row     WikiPage
+    key     slug
+    bounded 500
+    written by anyone
+
+source WikiData
+    holds        Wiki
+    transactions serializable
+    reads        strong
+    changes      none
+
+public query Everything() -> List<WikiPage>
+    consistency strong
+{
+    Wiki.all()
+}
+
+command edit(slug: Slug, text: String) -> ()
+    requires    Anyone
+    transaction serializable
+    invalidates Everything()
+{
+    Wiki.put(WikiPage { slug: slug, text: text, last_editor: id_of(current_user()) })
+}

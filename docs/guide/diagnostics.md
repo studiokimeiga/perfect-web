@@ -14,7 +14,7 @@ code the compiler can emit, from its registry, `compiler/pw-core/src/codes.rs`.
 - **What the program must hold to**: the registry's own sentence.
 - **ADR**: the decisions its registry entry cites, where it cites one.
 
-237 codes are registered; 109 of them cite an ADR in the registry.
+239 codes are registered; 111 of them cite an ADR in the registry.
 A code whose entry cites none is marked `—`: search `docs/DECISIONS/` for its
 number or its symbol.
 
@@ -49,6 +49,7 @@ number or its symbol.
 | PW0019 | `each_head` | an `{#each}` names its list, and after `as` the name each row binds | [0242](../DECISIONS/ADR-0242-an-each-head-is-read-once.md) |
 | PW0030 | `statements_separated` | a block's statements are separated by `;` or a line | [0243](../DECISIONS/ADR-0243-a-blocks-statements-are-separated.md) |
 | PW0031 | `logical_mixed` | `\|` and `&` mixed in one chain are parenthesized: neither binds tighter | [0322](../DECISIONS/ADR-0322-or-and-and-are-parenthesized-where-they-mix.md) |
+| PW0032 | `record_in_head` | a record in the head of an `if`, a `for` or a `match` is written in parentheses | [0467](../DECISIONS/ADR-0467-a-record-is-opened-by-its-types-name.md) |
 | PW0099 | `no_progress` | the parser made no progress | — |
 
 ## Names and imports
@@ -64,7 +65,7 @@ number or its symbol.
 | PW0025 | `import_cycle` | modules must not import each other in a cycle | — |
 | PW0026 | `unresolved_type` | a written type must name a type visible here, applied to exactly its parameters | — |
 | PW0028 | `declared_twice` | a parameter, a field, a case, a policy or an attribute is written once | [0098](../DECISIONS/ADR-0098-a-name-is-written-once-where-it-is-declared.md) |
-| PW0027 | `not_a_term` | a call names a function, a data operation, or a type it builds | [0087](../DECISIONS/ADR-0087-a-call-names-a-term.md) |
+| PW0027 | `not_a_term` | a call names a function, a data operation, or a type it builds, and a name alone names a value | [0087](../DECISIONS/ADR-0087-a-call-names-a-term.md), [0467](../DECISIONS/ADR-0467-a-record-is-opened-by-its-types-name.md) |
 
 ## Declarations and their clauses
 
@@ -169,7 +170,7 @@ number or its symbol.
 | PW0622 | `invariant_not_shown` | a value is built of an opaque type only where the build shows it holds the type's invariant | [0179](../DECISIONS/ADR-0179-an-opaque-type-states-its-invariant.md) |
 | PW0623 | `invariant_unread` | an opaque type's invariant is bounds on its `Int` value, `value >= 1`, or on its `String`'s length, `String.length(value) <= 280`, joined by `&`, that some value holds | [0225](../DECISIONS/ADR-0225-a-strings-length-is-an-invariant.md) |
 | PW0624 | `no_finite_value` | a declared type has a finite value: one that contains itself has a way to be built without itself | [0194](../DECISIONS/ADR-0194-a-type-that-contains-itself-crosses-as-its-nodes.md) |
-| PW0625 | `case_name_capitalized` | a sum type's case is named with a capital letter, so a pattern tells it from a binding | [0197](../DECISIONS/ADR-0197-a-pattern-tells-a-case-from-a-binding-by-its-capital.md), [0195](../DECISIONS/ADR-0195-the-owners-rulings-on-fifteen-open-questions.md) |
+| PW0625 | `case_name_capitalized` | a type and a sum type's case are named with a capital letter, so a record is told from a block and a pattern's case from a binding | [0197](../DECISIONS/ADR-0197-a-pattern-tells-a-case-from-a-binding-by-its-capital.md), [0195](../DECISIONS/ADR-0195-the-owners-rulings-on-fifteen-open-questions.md), [0467](../DECISIONS/ADR-0467-a-record-is-opened-by-its-types-name.md) |
 | PW0626 | `representation_shadowed` | an opaque type's own module reads its representation as `.value`, so it declares no member of that name | [0214](../DECISIONS/ADR-0214-an-opaque-types-value-is-its-representation.md), [0210](../DECISIONS/ADR-0210-the-owners-rulings-on-the-pre-delegation-marks.md) |
 | PW0627 | `map_key` | a map's key and a set's element are an `Int`, a `String`, a `Bool`, or an opaque type over one | [0248](../DECISIONS/ADR-0248-a-maps-key-is-ordered-and-refused-at-check.md) |
 | PW0628 | `ambiguous_member` | a member names one declaration: its type's, or the one its module declares or imports | [0254](../DECISIONS/ADR-0254-a-member-names-what-its-module-sees.md) |
@@ -363,6 +364,7 @@ number or its symbol.
 | PW6924 | `reference_within_one_owner` | a reference a database holds stays within one owner's rows: an owned table refers to an owned table from its own owner field alone, a table no one owns to no owned table, and an owned table to no table no one owns; a `public` table's rows are every reader's, and it refers and is referred to as a table no one owns | [0384](../DECISIONS/ADR-0384-a-dating-app.md) |
 | PW6925 | `predicate_answered_by_its_body` | a predicate the program gives a body is answered by that body alone: a `requires` naming it sees it where it is written, no page asks it of its reader, and no predicate the deployment answers shares its name | [0384](../DECISIONS/ADR-0384-a-dating-app.md), [0115](../DECISIONS/ADR-0115-a-commands-requires-is-held-before-its-body-runs.md), [0307](../DECISIONS/ADR-0307-a-control-is-shown-where-its-commands-predicates-hold.md) |
 | PW6926 | `required_query_bound_by_a_page` | a query that `requires` a predicate is read by a page's binding alone, `query Q(..)`, where the host asks its reader: no query, command, function, predicate or materialization calls it, binds it or names it, which would run its body unasked | [0384](../DECISIONS/ADR-0384-a-dating-app.md), [0339](../DECISIONS/ADR-0339-a-collaborative-document-app.md) |
+| PW6927 | `who_may_read` | a table that says `written by anyone`, and whose rows name a user, says `public table` where its rows are not private to the users they name; where they are, it says `owned by` the field that names each row's owner instead | [0462](../DECISIONS/ADR-0462-a-table-that-names-a-user-says-who-may-read-it.md) |
 
 ## A production host
 

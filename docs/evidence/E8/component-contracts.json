@@ -9993,7 +9993,15 @@
         "binding": {
           "local": "direct",
           "remote": {
-            "kind": "transferable"
+            "kind": "conditional",
+            "obligations": [
+              {
+                "kind": "preserve_principal",
+                "principal": "User<UserId>",
+                "position": "result",
+                "ty": "Option<OrderStatus>"
+              }
+            ]
           }
         },
         "component": {
