@@ -87,6 +87,47 @@ theorem preserves (ρ : Env) (e : Expr) : run ρ (lower e) = eval ρ e := by
       | none => rfl
       | some b => cases b <;> rfl
 
+-- A narrow cost model: count each comparison or flag read as one
+-- observation. Boolean constants (including synthetic branch returns)
+-- cost zero. Preserve order and multiplicity, even on a trap.
+def observe : Atom → List Atom
+  | .lit _ => []
+  | a => [a]
+
+def visits (ρ : Env) : Expr → List Atom
+  | .atom a => observe a
+  | .both l r =>
+    visits ρ l ++ match eval ρ l with
+      | some true => visits ρ r
+      | _ => []
+  | .either l r =>
+    visits ρ l ++ match eval ρ l with
+      | some false => visits ρ r
+      | _ => []
+
+def executed (ρ : Env) : Region → List Atom
+  | .leaf a => observe a
+  | .branch c t f =>
+    executed ρ c ++ match run ρ c with
+      | none => []
+      | some true => executed ρ t
+      | some false => executed ρ f
+
+theorem preservesVisits (ρ : Env) (e : Expr) :
+    executed ρ (lower e) = visits ρ e := by
+  induction e with
+  | atom a => rfl
+  | both l r ihl ihr =>
+    rw [lower, executed, visits, preserves, ihl, ihr] <;>
+      cases eval ρ l with
+      | none => rfl
+      | some b => cases b <;> rfl
+  | either l r ihl ihr =>
+    rw [lower, executed, visits, preserves, ihl, ihr] <;>
+      cases eval ρ l with
+      | none => rfl
+      | some b => cases b <;> rfl
+
 def edge : Env := ⟨false, 9223372036854775807, 0⟩
 def nextGreater : Expr := .atom (.gt (.add .x (.lit 1)) .x)
 def flag : Expr := .atom .flag

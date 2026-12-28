@@ -39,7 +39,11 @@ It needs Git, tar, Python 3 and room for a temporary Cargo build.
    every expression in the grammar and every environment, the translated
    model returns the same Boolean or trap. The proof is by induction on
    logical expressions. Both sides share integer and comparison semantics.
-   The audit checks the theorem's type and axioms in a clean directory.
+   A second theorem preserves the ordered sequence of flag reads and
+   comparisons, including repeated and skipped operands. Boolean literals
+   cost zero. This cost model says nothing about elapsed time or machine
+   instructions. The audit checks both statements and their axiom dependencies
+   in a clean directory.
 2. **Source oracle.** The interpreter emits [cases.tsv](cases.tsv). The
    first 50 rows are both flags crossed with five values for each integer
    (minimum, −1, 0, maximum − 1, maximum). The next 42 rows each give an

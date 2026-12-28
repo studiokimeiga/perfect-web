@@ -13,9 +13,13 @@ cat > Audit.lean <<'LEAN'
 import ShortCircuit
 example (ρ : Pleris.Env) (e : Pleris.Expr) :
     Pleris.run ρ (Pleris.lower e) = Pleris.eval ρ e := Pleris.preserves ρ e
+example (ρ : Pleris.Env) (e : Pleris.Expr) :
+    Pleris.executed ρ (Pleris.lower e) = Pleris.visits ρ e := Pleris.preservesVisits ρ e
 #print axioms Pleris.preserves
+#print axioms Pleris.preservesVisits
 LEAN
 LEAN_PATH=. lean -DwarningAsError=true Audit.lean | tee axioms.txt
 grep -Fxq "'Pleris.preserves' does not depend on any axioms" axioms.txt
+grep -Fxq "'Pleris.preservesVisits' does not depend on any axioms" axioms.txt
 lean --run ShortCircuit.lean > generated.tsv
 diff -u cases.tsv generated.tsv

@@ -42,5 +42,7 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version-file: .nvmrc
+          # No package install here. Automatic caching would require pnpm.
+          package-manager-cache: false
       - name: Require both backends to agree on the predicted wrong answers
         run: python3 research/verification/short-circuit/eager.py
