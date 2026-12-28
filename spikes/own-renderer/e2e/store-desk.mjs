@@ -71,13 +71,19 @@ export async function hours(request, store, opens, closes) {
   return asked(request, "keep_hours", [store, opens, closes]);
 }
 
+/** The latest of the orders that the desk says there are, or nothing. */
+function latestSaid(said) {
+  const orders = said.trim() ? JSON.parse(said).value?.value : null;
+  return orders?.[0];
+}
+
 /** The latest order of the reader whose session `request` has, delivered. The desk names an
  * order, and says which there are where it is asked for one that there is not. */
 export async function delivered(request) {
   if (!ON_TABLES) return posted(request, "/bench/order?status=delivered");
   const { reader } = await (await request.get("/bench/reader")).json();
   const { said, why } = await answered(request, "move_order", [reader, "none-such", { $case: "delivered" }]);
-  const [latest] = said.trim() ? (JSON.parse(said).value?.value ?? []) : [];
+  const latest = latestSaid(said);
   if (!latest) {
     console.warn(`move_order: the reader has no order: ${said}${why}`);
     return false;
