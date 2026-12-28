@@ -762,7 +762,8 @@ pub fn declared_by(head: &str) -> Option<(&'static [crate::hir::DeclKind], &'sta
         // Written only in statements.
         "intrinsic_height" => (&[], "a `subtree` block"),
         "because" | "attributes_forced_layout_to" => (&[], "an `unsafe` statement"),
-        "on_mount" | "on_unmount" | "respects" => (&[], "a component's body"),
+        "on_mount" | "on_unmount" => (&[], "an `unsafe.lifecycle` statement"),
+        "respects" => (&[], "an `animate` statement"),
         _ => return None,
     })
 }

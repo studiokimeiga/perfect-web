@@ -14,7 +14,7 @@ code the compiler can emit, from its registry, `compiler/pw-core/src/codes.rs`.
 - **What the program must hold to**: the registry's own sentence.
 - **ADR**: the decisions its registry entry cites, where it cites one.
 
-243 codes are registered; 117 of them cite an ADR in the registry.
+246 codes are registered; 120 of them cite an ADR in the registry.
 A code whose entry cites none is marked `—`: search `docs/DECISIONS/` for its
 number or its symbol.
 
@@ -224,6 +224,7 @@ number or its symbol.
 | PW5013 | `handler_on_inert` | interactive behaviour belongs on an element that can receive it | — |
 | PW5014 | `control_without_label` | a form control must have something that names it | — |
 | PW5053 | `image_without_alt` | an image says what it shows: an `<img>` has an `alt`, empty only where it shows nothing a reader needs, and an image button an `alt` that says what it does | [0404](../DECISIONS/ADR-0404-an-image-says-what-it-shows.md), [0343](../DECISIONS/ADR-0343-a-guide-whose-examples-compile.md), [0405](../DECISIONS/ADR-0405-an-input-button-names-itself.md) |
+| PW5054 | `unknown_attribute` | an attribute is one its element has, as HTML's standard says, or a name of the program's own that begins with `data-` | [0471](../DECISIONS/ADR-0471-an-attribute-is-one-its-element-has.md) |
 | PW5019 | `malformed_template_block` | a template block closes with its own name and holds only the markers it takes | [0042](../DECISIONS/ADR-0042-template-branches-and-attributes.md) |
 | PW5020 | `view_element` | an element named with a capital letter is a view the compiler composes | [0072](../DECISIONS/ADR-0072-an-element-named-with-a-capital-is-a-view.md) |
 | PW5021 | `loop_key` | a loop's key is its element, or a field read from it | [0073](../DECISIONS/ADR-0073-a-template-reads-each-value-by-path.md) |
@@ -249,6 +250,8 @@ number or its symbol.
 | PW5044 | `slot_misplaced` | a `<slot />` is its layout's: once, at the top of the layout's own view, outside any block, loop, match or stream, with nothing in it | [0303](../DECISIONS/ADR-0303-a-page-is-shown-in-its-layout.md) |
 | PW5045 | `layout_without_slot` | a layout shows the page that names it in a `<slot />` | — |
 | PW5047 | `markup_as_an_operand` | markup is shown where it is written, and is no operand of an arithmetic, comparison or logical operator | [0243](../DECISIONS/ADR-0243-a-blocks-statements-are-separated.md) |
+| PW5055 | `markup_in_a_value` | markup is a line of its view, or stands in other markup: a view chooses it with `{#if}` or `{#match}`, and repeats it with `{#each}` | [0472](../DECISIONS/ADR-0472-markup-is-a-line-of-its-view.md) |
+| PW5056 | `shown_nowhere` | a line of a view that is no markup is a `let` or a `signal`, or what the view provides: a value is shown in an element | [0472](../DECISIONS/ADR-0472-markup-is-a-line-of-its-view.md) |
 | PW5048 | `control_where_refused` | a control whose command requires a predicate is shown where the page asks that predicate of its reader and it holds | [0307](../DECISIONS/ADR-0307-a-control-is-shown-where-its-commands-predicates-hold.md) |
 
 ## Caches, keys and invalidation

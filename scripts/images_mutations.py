@@ -35,7 +35,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
 
 HAS_ALT = "    attrs.iter().any(|a| a.name.eq_ignore_ascii_case(\"alt\"))\n"
-IMAGE = "                if tag.eq_ignore_ascii_case(\"img\") && !has_alt(attrs) {\n"
+IMAGE = "                if tag.eq_ignore_ascii_case(\"img\") && !has_alt(attrs) && !has_a_slip(\"alt\") {\n"
 # The image button (ADR-0405).
 IMAGE_BUTTON = (
     "                if tag.eq_ignore_ascii_case(\"input\")\n"
@@ -49,19 +49,19 @@ MUTANTS = [
         "an image with no `alt` is not refused",
         CHECK,
         IMAGE,
-        "                if false && tag.eq_ignore_ascii_case(\"img\") && !has_alt(attrs) {\n",
+        "                if false && tag.eq_ignore_ascii_case(\"img\") && !has_alt(attrs) && !has_a_slip(\"alt\") {\n",
     ),
     (
         "an image a loop renders is not read",
         CHECK,
         IMAGE,
-        "                if tag.eq_ignore_ascii_case(\"img\") && !has_alt(attrs) && !inside_each(body, &order).contains(&id) {\n",
+        "                if tag.eq_ignore_ascii_case(\"img\") && !has_alt(attrs) && !has_a_slip(\"alt\") && !inside_each(body, &order).contains(&id) {\n",
     ),
     (
         "a `<picture>`'s `<source>` is held to it",
         CHECK,
         IMAGE,
-        "                if (tag.eq_ignore_ascii_case(\"img\") || tag.eq_ignore_ascii_case(\"source\")) && !has_alt(attrs) {\n",
+        "                if (tag.eq_ignore_ascii_case(\"img\") || tag.eq_ignore_ascii_case(\"source\")) && !has_alt(attrs) && !has_a_slip(\"alt\") {\n",
     ),
     (
         "a `title` stands for an image",
@@ -210,7 +210,7 @@ MUTANTS = [
         "an `<img>` is read by its name case by case",
         CHECK,
         IMAGE,
-        "                if tag.as_str() == \"img\" && !has_alt(attrs) {\n",
+        "                if tag.as_str() == \"img\" && !has_alt(attrs) && !has_a_slip(\"alt\") {\n",
     ),
     (
         "an `alt` is found by its name case by case",

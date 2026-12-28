@@ -982,34 +982,24 @@ pub const VOID_ELEMENTS: &[&str] = &[
     "track", "wbr",
 ];
 
-/// Attributes whose PRESENCE is their value.
-pub const BOOLEAN_ATTRIBUTES: &[&str] = &[
-    "allowfullscreen",
-    "async",
-    "autofocus",
-    "autoplay",
-    "checked",
-    "controls",
-    "default",
-    "defer",
-    "disabled",
-    "formnovalidate",
-    "hidden",
-    "inert",
-    "ismap",
-    "itemscope",
-    "loop",
-    "multiple",
-    "muted",
-    "nomodule",
-    "novalidate",
-    "open",
-    "playsinline",
-    "readonly",
-    "required",
-    "reversed",
-    "selected",
-];
+/// **Is `name` an attribute whose presence is its value**, whatever its case, as
+/// HTML reads it (ADR-0095)? Until ADR-0471 `readOnly={locked}` was sent as
+/// `readOnly="false"` where `locked` was false, and the field could not be
+/// typed in.
+///
+/// **A custom element's `alpha` or `switch` is its author's.** HTML has them for
+/// an `<input>`, and `<color-picker alpha="{n}%">` is a text.
+pub(crate) fn is_boolean(tag: &str, name: &str) -> bool {
+    if tag.contains('-') && matches!(name, "alpha" | "switch") {
+        return false;
+    }
+    let mut known = crate::html_attributes::BOOLEAN
+        .iter()
+        .chain(crate::attributes::BOOLEAN_ELSEWHERE)
+        // `until-found` is a value of it, and a page's is a condition.
+        .chain(&["hidden"]);
+    known.any(|b| name.eq_ignore_ascii_case(b))
+}
 
 /// Handler identities by where the lambda is, from `resume_artifacts::located`.
 ///
@@ -2812,7 +2802,13 @@ fn lower_element(
                 let owner = owner.expect("an element with a dynamic attribute owns an identity");
                 if let Expr::Interpolated { text, parts } = body.expr(*e) {
                     out.push(Chunk::Dynamic(interpolated_attribute(
-                        body, &a.name, text, parts, owner, ctx, ix,
+                        (body, tag),
+                        &a.name,
+                        text,
+                        parts,
+                        owner,
+                        ctx,
+                        ix,
                     )));
                 }
             }
@@ -2833,7 +2829,7 @@ fn lower_element(
                 if let Some(read) = ix.reads.last_mut() {
                     read.inputs = inputs;
                 }
-                if BOOLEAN_ATTRIBUTES.contains(&a.name.as_str()) {
+                if is_boolean(tag, &a.name) {
                     out.push(Chunk::Dynamic(Part::BooleanAttribute {
                         id,
                         owner,
@@ -3407,7 +3403,7 @@ fn lower_block_at(
 /// `href="/stores/{id}"`: static text and value paths, each value escaped for
 /// the attribute's context when rendered (ADR-0042).
 fn interpolated_attribute(
-    body: &Body,
+    (body, tag): (&Body, &str),
     name: &str,
     text: &str,
     parts: &[ExprId],
@@ -3420,7 +3416,7 @@ fn interpolated_attribute(
         at: format!("{name}={text}"),
     };
     let context = Context::of_attribute(name);
-    if BOOLEAN_ATTRIBUTES.contains(&name) {
+    if is_boolean(tag, name) {
         return blocked("a boolean attribute's value is its presence, not text");
     }
     if context == Context::Style {

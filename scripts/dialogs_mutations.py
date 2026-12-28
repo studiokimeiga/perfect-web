@@ -42,14 +42,14 @@ MUTANTS = [
     (
         "a body with a dialog alone is not read",
         SIGNALS,
-        "    if body.signals.is_empty() && named.is_empty() && handlers.is_empty() && !dialog {\n",
-        "    if body.signals.is_empty() && named.is_empty() && handlers.is_empty() {\n",
+        "handlers.is_empty() && !dialog && !binds {\n",
+        "handlers.is_empty() && !binds {\n",
     ),
     (
         "an open dialog is read as a modal one",
         SIGNALS,
-        "                if tag == \"dialog\" && !attrs.iter().any(|a| a.name == \"open\") {\n",
-        "                if tag == \"dialog\" {\n",
+        "                    && !attrs.iter().any(|a| a.name.eq_ignore_ascii_case(\"open\"))\n",
+        "",
     ),
 ]
 

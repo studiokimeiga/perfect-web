@@ -143,11 +143,20 @@ pub(crate) fn check_inferred_prepared(
             .or_default()
             .push(resolve_diagnostic(e));
     }
+    // ADR-0243's amendment and ADR-0472: markup is a line of its view. Before
+    // the rest, since a view told so is not told also where it is used.
+    let (mut named, mut placed) = (Vec::new(), Vec::new());
+    for (i, u) in units.iter().enumerate() {
+        // ADR-0047: a name used as a value resolves too, in lexical scope.
+        let names = crate::names::check(workspace, hirs, i, &u.src);
+        placed.push(crate::markup_place::check(&u.hir, &u.src, sigs, &names));
+        named.push(names);
+    }
     for (i, u) in units.iter().enumerate() {
         let per_unit = resolution.entry(i).or_default();
         per_unit.extend(unresolved_uses(workspace, hirs, i, &u.hir));
         // ADR-0072: an element named with a capital letter is a view.
-        per_unit.extend(view_elements(workspace, hirs, i, &u.hir));
+        per_unit.extend(view_elements(workspace, hirs, i, &u.hir, &placed));
         // ADR-0204: an element holds the children HTML permits, as it
         // renders them.
         per_unit.extend(nesting(workspace, hirs, i, &u.hir));
@@ -192,6 +201,8 @@ pub(crate) fn check_inferred_prepared(
         // ADR-0185: an id names one element, a reference names one shown
         // with it, and ARIA is what WAI-ARIA defines.
         per_unit.extend(ids_and_aria(&u.hir));
+        // ADR-0471: and an attribute is one its element has.
+        per_unit.extend(crate::attributes::check(&u.hir));
         // ADR-0089: a policy's value is one its domain has.
         per_unit.extend(policy_values(workspace, i, &u.hir));
         // ADR-0107: a cache key names each parameter its entry depends on.
@@ -226,12 +237,10 @@ pub(crate) fn check_inferred_prepared(
         // this function; `pw build` checks through here, and compiled what
         // they refuse: R-015's `retry forever` became a component.
         per_unit.extend(crate::rules::check(&u.hir));
-        // ADR-0047: a name used as a value resolves too, in lexical scope.
-        let names = crate::names::check(workspace, hirs, i, &u.src);
-        per_unit.extend(names.diagnostics);
+        per_unit.append(&mut named[i].diagnostics);
         // ADR-0247: and a clause the walk reads in a block is judged as one
         // heading a declaration is.
-        per_unit.extend(clause_values(workspace, i, &u.hir, &names.clauses));
+        per_unit.extend(clause_values(workspace, i, &u.hir, &named[i].clauses));
         // Every effect row, against the declarations. Reported beside the
         // resolution failures because that is what it is: a name in a row that
         // resolves to nothing is the same class of mistake as a name in an
@@ -366,8 +375,7 @@ pub(crate) fn check_inferred_prepared(
             out.extend(crate::device_store::check(hirs, i, sigs, &summaries));
             // ADR-0303: a page is shown in its layout.
             out.extend(crate::layouts::check(hirs, workspace, i));
-            // ADR-0243's amendment: markup is no operand.
-            out.extend(markup_as_an_operand(&u.hir));
+            out.append(&mut placed[i].found);
             out.extend(check_unit_with(
                 &labels,
                 &reads,
@@ -387,9 +395,12 @@ pub(crate) fn check_inferred_prepared(
                 u,
             ));
             told_by_its_own_rule(&mut out);
+            crate::markup_place::told_once(&mut out, &placed[i]);
             out.sort_by_key(|d| d.primary_span.start);
             // A note found in another file names it (ADR-0321).
             crate::diagnostics::resolve_files(&mut out, i, &paths);
+            // ADR-0463: what a habit from JavaScript is written as here.
+            crate::habits::advise(&mut out, hirs, &u.hir, &u.src);
             (u.path.clone(), out)
         })
         .collect();
@@ -407,7 +418,28 @@ pub(crate) fn check_inferred_prepared(
 /// PW0629 says what a page shows and PW0614 what a press calls, each with
 /// what to write there, so PW0027 does not say of the same name that it is no
 /// value.
+///
+/// **And an attribute its element does not have is told once** (ADR-0471).
+/// `onclick` and `<style scoped>` are PW5023's, a value on a `<select>` PW5036's,
+/// one bound where nobody types PW5304's and one given twice PW0028's: each knows
+/// more of it than PW5054. What any other rule says of it goes with it, as that the id
+/// in `<p for="q">` is no element's.
 fn told_by_its_own_rule(found: &mut Vec<Diagnostic>) {
+    let unknown = crate::codes::UNKNOWN_ATTRIBUTE.id;
+    let knows_more = [
+        crate::codes::CODE_IN_MARKUP.id,
+        crate::codes::FORM_CONTROL_VALUE.id,
+        crate::codes::BOUND_VALUE.id,
+        crate::codes::DECLARED_TWICE.id,
+    ];
+    let starts = |found: &[Diagnostic], codes: &[&str]| -> BTreeSet<usize> {
+        let of = found.iter().filter(|d| codes.contains(&d.code));
+        of.map(|d| d.primary_span.start).collect()
+    };
+    let known = starts(found, &knows_more);
+    found.retain(|d| d.code != unknown || !known.contains(&d.primary_span.start));
+    let told = starts(found, &[unknown]);
+    found.retain(|d| d.code == unknown || !told.contains(&d.primary_span.start));
     let told: BTreeSet<_> = found
         .iter()
         .filter(|d| {
@@ -1060,73 +1092,6 @@ fn ok_payloads(body: &Body, p: hir::PatternId) -> Vec<hir::PatternId> {
 /// command's answer nearest it (PW5043). An `Ok` is a commit, so the page is
 /// left only once one is made; an `Err` arm, a speculation, or code before
 /// the answer would leave it on a refusal or before it.
-/// **Markup is no operand** (ADR-0243's amendment of 2026-10-09). A view's
-/// markup is shown where it is written: `<p>a</p> + 1` checked, rendered the
-/// paragraph, and dropped the sum, and `<h1>a</h1><p>b</p>` was read as that
-/// until two roots on one line became one region. An arithmetic, comparison
-/// or logical operator over markup is refused where it is written.
-fn markup_as_an_operand(hir: &Hir) -> Vec<Diagnostic> {
-    use crate::hir::{BinOp, UnOp};
-    let mut out = Vec::new();
-    for (_, decl) in hir.all_decls() {
-        let Some(b) = decl.body else { continue };
-        let body = hir.body(b);
-        for e in body.walk() {
-            let operands: Vec<ExprId> = match body.expr(e) {
-                Expr::Binary {
-                    op:
-                        BinOp::Add
-                        | BinOp::Sub
-                        | BinOp::Mul
-                        | BinOp::Div
-                        | BinOp::Rem
-                        | BinOp::Cmp(_)
-                        | BinOp::And
-                        | BinOp::Or,
-                    lhs,
-                    rhs,
-                } => vec![*lhs, *rhs],
-                Expr::Unary {
-                    op: UnOp::Neg | UnOp::Not,
-                    operand,
-                } => vec![*operand],
-                _ => continue,
-            };
-            if !operands
-                .iter()
-                .any(|o| matches!(body.expr(*o), Expr::Template { .. }))
-            {
-                continue;
-            }
-            let code = crate::codes::MARKUP_AS_AN_OPERAND;
-            out.push(Diagnostic {
-                code: code.id,
-                invariant: code.invariant,
-                reason: "markup_as_an_operand",
-                detector: Detector::DeclarationRule,
-                severity: Severity::Error,
-                message: "markup is an operand here: it is shown where it is written, and \
-                          what it is combined with is dropped"
-                    .to_string(),
-                primary_span: body.expr_span(e),
-                related: Vec::new(),
-                explanation: Some(
-                    "A view's markup is not a value: the renderer shows each region where \
-                     the view writes it, and an operator over one computes nothing anyone \
-                     sees. Two elements on one line are one region (`<h1>a</h1><p>b</p>`); \
-                     a value is shown inside markup, `<p>{a + 1}</p>`."
-                        .to_string(),
-                ),
-                repairs: vec![Repair {
-                    description: "write the value inside the markup, in braces".to_string(),
-                    replacement: None,
-                }],
-            });
-        }
-    }
-    out
-}
-
 fn navigations(
     ws: &crate::resolve::Workspace,
     hir: &Hir,
@@ -1985,47 +1950,55 @@ fn policy_value(
 /// is not in the graph. Until ADR-0216 every other head did: `freshness` on a
 /// command, `retry` on a function.
 fn clauses_in_place(hir: &Hir) -> Vec<Diagnostic> {
-    let mut out = Vec::new();
-    for (id, decl) in hir.all_decls() {
-        for p in &decl.policies {
-            let Some((kinds, whom)) = crate::policy::declared_by(&p.name) else {
-                continue;
-            };
-            if kinds.contains(&decl.kind) {
-                continue;
-            }
-            out.push(Diagnostic {
-                code: crate::codes::CLAUSE_OUT_OF_PLACE.id,
-                invariant: crate::codes::CLAUSE_OUT_OF_PLACE.invariant,
-                reason: "clause_out_of_place",
-                detector: Detector::ResourceGraph,
-                severity: Severity::Error,
-                message: format!(
-                    "`{}` is {}, and `{}` belongs to {whom}",
-                    decl.name,
-                    described(decl.kind),
-                    p.name
-                ),
-                primary_span: p.span.clone(),
-                related: vec![Related::new(
-                    hir.decl_span(id),
-                    format!("`{}` is declared here", decl.name),
-                )],
-                explanation: Some(
-                    "A clause is read by the declarations it is written for: a command \
-                     emits and invalidates, a cached read is kept for its freshness and \
-                     retried, a materialization depends. On another declaration nothing \
-                     reads it, and the program would not do what it says (ADR-0216)."
-                        .to_string(),
-                ),
-                repairs: vec![Repair {
-                    description: format!("move `{}` to {whom}, or remove it", p.name),
-                    replacement: None,
-                }],
-            });
-        }
+    let written = hir
+        .all_decls()
+        .flat_map(|(id, decl)| decl.policies.iter().map(move |p| (id, p)));
+    written
+        .filter_map(|(id, p)| clause_out_of_place(hir, id, &p.name, p.span.clone()))
+        .collect()
+}
+
+/// `head`, written at `at` in the declaration `id`, where that declaration does
+/// not read it.
+pub(crate) fn clause_out_of_place(
+    hir: &Hir,
+    id: hir::DeclId,
+    head: &str,
+    at: hir::Span,
+) -> Option<Diagnostic> {
+    let decl = hir.decl(id);
+    let (kinds, whom) = crate::policy::declared_by(head)?;
+    if kinds.contains(&decl.kind) {
+        return None;
     }
-    out
+    Some(Diagnostic {
+        code: crate::codes::CLAUSE_OUT_OF_PLACE.id,
+        invariant: crate::codes::CLAUSE_OUT_OF_PLACE.invariant,
+        reason: "clause_out_of_place",
+        detector: Detector::ResourceGraph,
+        severity: Severity::Error,
+        message: format!(
+            "`{}` is {}, and `{head}` belongs to {whom}",
+            decl.name,
+            described(decl.kind),
+        ),
+        primary_span: at,
+        related: vec![Related::new(
+            hir.decl_span(id),
+            format!("`{}` is declared here", decl.name),
+        )],
+        explanation: Some(
+            "A clause is read by the declarations it is written for: a command emits and \
+             invalidates, a cached read is kept for its freshness and retried, a \
+             materialization depends. On another declaration nothing reads it, and the \
+             program would not do what it says (ADR-0216)."
+                .to_string(),
+        ),
+        repairs: vec![Repair {
+            description: format!("move `{head}` to {whom}, or remove it"),
+            replacement: None,
+        }],
+    })
 }
 
 /// A cached reader of the database, whose entries a write has to reach
@@ -4279,7 +4252,7 @@ fn references(
 }
 
 /// What an ARIA attribute's value may be (WAI-ARIA 1.2, §6.6 and §6.7).
-enum AriaValue {
+pub(crate) enum AriaValue {
     Text,
     Ids,
     Tokens(&'static [&'static str]),
@@ -4291,7 +4264,7 @@ enum AriaValue {
 /// **WAI-ARIA's states and properties**: 1.2's, and 1.3's
 /// `aria-description`, `aria-braille*` and `*indextext`, with what each
 /// value may be.
-const ARIA_ATTRIBUTES: &[(&str, AriaValue)] = {
+pub(crate) const ARIA_ATTRIBUTES: &[(&str, AriaValue)] = {
     use AriaValue::*;
     const TRUE_FALSE: &[&str] = &["true", "false"];
     const OPTIONAL: &[&str] = &["true", "false", "undefined"];
@@ -4552,7 +4525,8 @@ fn aria_values(
             continue;
         };
         for a in attrs {
-            if a.name == "role" {
+            let name = a.name.to_ascii_lowercase();
+            if name == "role" {
                 let Some(roles) = static_attr(attrs, "role") else {
                     continue;
                 };
@@ -4572,14 +4546,14 @@ fn aria_values(
                 }
                 continue;
             }
-            if !a.name.starts_with("aria-") {
+            if !name.starts_with("aria-") {
                 continue;
             }
-            let Some((_, kind)) = ARIA_ATTRIBUTES.iter().find(|(name, _)| *name == a.name) else {
+            let Some((_, kind)) = ARIA_ATTRIBUTES.iter().find(|(known, _)| *known == name) else {
                 let near = ARIA_ATTRIBUTES
                     .iter()
-                    .map(|(name, _)| *name)
-                    .min_by_key(|name| edit_distance(name, &a.name))
+                    .map(|(known, _)| *known)
+                    .min_by_key(|known| edit_distance(known, &name))
                     .unwrap_or("aria-label");
                 say(
                     a.span.clone(),
@@ -4945,6 +4919,8 @@ fn links(hir: &Hir) -> Vec<Diagnostic> {
                 } else {
                     format!("`{}` states its canonical address twice", decl.name)
                 }),
+                // `<link rell="stylesheet">` is PW5054's.
+                (None, None) if crate::attributes::meant(body, n, "rel").is_some() => None,
                 (None, None) => Some(format!(
                     "`<link>` in `{}` names no relation and no item's property",
                     decl.name
@@ -5312,7 +5288,7 @@ fn titles(hir: &Hir) -> Vec<Diagnostic> {
                 .all(|c| matches!(body.node(*c), Node::Text(s) if s.trim().is_empty())),
             _ => false,
         });
-        if !page || !(stated.is_none() || blank) {
+        if !page || !(stated.is_none() || blank) || crate::markup_place::returns(body) {
             continue;
         }
         let Some(route) = crate::routes::declared_route(hir, decl) else {
@@ -5671,6 +5647,7 @@ fn view_elements(
     hirs: &[&Hir],
     unit: usize,
     hir: &Hir,
+    placed: &[crate::markup_place::Placed],
 ) -> Vec<Diagnostic> {
     use crate::resolve::Resolution;
 
@@ -5713,7 +5690,11 @@ fn view_elements(
             // What this slice composes: a view whose body is its markup alone,
             // that does not contain itself, given a value path for each prop.
             if let Some((def, DeclKind::View)) = resolved {
-                let mut why = composes(workspace, hirs, def);
+                let mut why = composes(workspace, hirs, def).filter(|_| {
+                    !placed[def.unit]
+                        .told
+                        .contains(&crate::hir::DeclId(def.decl))
+                });
                 if why.is_none() {
                     why = attrs.iter().find_map(|a| match &a.value {
                         AttrValue::Expr(e)
@@ -10743,9 +10724,14 @@ fn markup_rules(hir: &Hir, decl: &Decl, out: &mut Vec<Diagnostic>) {
                         | "details"
                         | "dialog"
                 );
-                let has_role = attrs.iter().any(|a| a.name == "role");
-                let has_tabindex = attrs.iter().any(|a| a.name == "tabindex");
-                if let Some(h) = handler.filter(|_| !interactive && !(has_role && has_tabindex)) {
+                // Each whatever its case, and a slip of either is PW5054's.
+                let has = |name: &str| {
+                    attrs.iter().any(|a| a.name.eq_ignore_ascii_case(name))
+                        || crate::attributes::meant(body, id, name).is_some()
+                };
+                if let Some(h) =
+                    handler.filter(|_| !interactive && !(has("role") && has("tabindex")))
+                {
                     {
                         out.push(Diagnostic {
                             code: "PW5013",
@@ -10787,8 +10773,10 @@ fn markup_rules(hir: &Hir, decl: &Decl, out: &mut Vec<Diagnostic>) {
                     }
                 }
 
+                // A slip of a name is PW5054's, and told there alone.
+                let has_a_slip = |name: &str| crate::attributes::meant(body, id, name).is_some();
                 // An image with nothing to stand for it (PW5053).
-                if tag.eq_ignore_ascii_case("img") && !has_alt(attrs) {
+                if tag.eq_ignore_ascii_case("img") && !has_alt(attrs) && !has_a_slip("alt") {
                     out.push(image_without_alt(hir, decl, body, id));
                 }
 
@@ -10798,6 +10786,7 @@ fn markup_rules(hir: &Hir, decl: &Decl, out: &mut Vec<Diagnostic>) {
                 if tag.eq_ignore_ascii_case("input")
                     && input_type(attrs).as_deref() == Some("image")
                     && names_with(attrs, "alt") != Some(true)
+                    && !has_a_slip("alt")
                 {
                     out.push(image_button_without_alt(hir, decl, body, id, attrs));
                 }
@@ -10825,6 +10814,14 @@ fn markup_rules(hir: &Hir, decl: &Decl, out: &mut Vec<Diagnostic>) {
                     // have: the reference is the defect, PW5032's, and the
                     // control is not reported twice (ADR-0185).
                     if labelled_by_nothing(body, &order, attrs) {
+                        continue;
+                    }
+                    // And so is a slip of either's name, PW5054's (ADR-0471).
+                    // `<input tpye="hidden">` may be no control at all.
+                    if ["aria-label", "aria-labelledby", "type"]
+                        .into_iter()
+                        .any(has_a_slip)
+                    {
                         continue;
                     }
                     // Its `id` is two elements', or every row's, so a
@@ -11210,6 +11207,9 @@ fn labelable(tag: &str, attrs: &[hir::Attr]) -> Option<bool> {
 /// is the first element whose `id` that is, when that one is labelable.
 /// Without, it is the first labelable descendant. `None` when it names
 /// nothing, or when what it names is not known here.
+///
+/// React's `htmlFor`, and a slip of `for`, name the control too: the name is
+/// the defect, PW5054's, and the control is not reported twice (ADR-0471).
 fn labeled_control(
     body: &Body,
     label: hir::NodeId,
@@ -11221,8 +11221,10 @@ fn labeled_control(
     else {
         return None;
     };
-    if attrs.iter().any(|a| a.name.eq_ignore_ascii_case("for")) {
-        let target = *by_id.get(static_attr(attrs, "for")?)?;
+    let names = |a: &&hir::Attr| a.name.eq_ignore_ascii_case("for");
+    let meant = || crate::attributes::meant(body, label, "for");
+    if let Some(a) = attrs.iter().find(names).or_else(meant) {
+        let target = *by_id.get(a.value.text()?)?;
         let Node::Element { tag, attrs, .. } = body.node(target) else {
             return None;
         };

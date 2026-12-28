@@ -194,4 +194,15 @@ fn markup_written_on_one_line_after_a_root_is_one_statement() {
         codes(&found(&view("<p>a</p> == <p>b</p>"))),
         [("PW5047", "<p>a</p> == <p>b</p>")]
     );
+    for markup in [
+        "<p>a</p> = 3",
+        "<p>a</p>= 3",
+        "<p>a</p> -> 3",
+        "<p>a</p>=> 3",
+        "<p>a</p> => 3",
+        "<p>a</p>?",
+        "<p>a</p> as Int",
+    ] {
+        assert_eq!(codes(&found(&view(markup))), [("PW5047", markup)]);
+    }
 }

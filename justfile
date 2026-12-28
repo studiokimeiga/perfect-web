@@ -98,6 +98,9 @@ import 'just/production-host.just'
 import 'just/author-tests.just'
 import 'just/sign-in-oidc.just'
 import 'just/payer-rows.just'
+import 'just/habits.just'
+import 'just/attribute-names.just'
+import 'just/markup-place.just'
 
 default:
     @just --list

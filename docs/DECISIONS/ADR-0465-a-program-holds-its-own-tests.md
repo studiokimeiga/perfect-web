@@ -105,9 +105,9 @@ pages is decided here, and built later.
 10. **A test is in no build.** It is checked with its program. Then, in the one
     place where a program that checks becomes one that is built
     (`program::with_preparation`), every test is left out, with whatever is
-    written in it: a handler, a signal, markup. So nothing that makes a page, a
-    component or a contract is given a test to pass by, and no option puts one
-    in. The `pw emit-..` commands that print a part of a build without going
+    written in it: a signal, a query, a function value. So nothing that makes a
+    page, a component or a contract is given a test to pass by, and no option
+    puts one in. The `pw emit-..` commands that print a part of a build without going
     through that place read each file by `lower::lower_for_a_build`, which leaves
     the same out. A test's component also asks for a capability, `test.report`,
     that only `pw-test` grants, so the server's list of what it grants does not
@@ -259,8 +259,9 @@ beside the tests, which is why the runner takes a directory and not a file.
   predicate, clock or log: each is `NOT RUN`, by name. A command, a view, a page
   or a query that `requires` a predicate, called in a test, is refused by
   `pw check` as it is in any function, and then no test of the program runs.
-  Markup in a function does not compile, so a test that holds some, `<Counter />`
-  too, is `NOT RUN`.
+  A test that holds markup, `<Counter />` too, is refused by `pw check`, as a
+  function that holds some is (ADR-0472): PW5055 where the markup stands, or
+  PW5047 where it is compared.
 - **A function the browser runs is tested as the server would run it.** The two
   backends share one lowering, and the project holds them to the same answers
   (`pw-conformance/tests/javascript.rs`). An author's test does not run the
@@ -288,9 +289,8 @@ beside the tests, which is why the runner takes a directory and not a file.
   another. The `ok` line says it, and the count of passes does not. An arm of
   two cases, `Box(1, _) | Dot => expect ..`, holds one `expect`, which either
   case reaches.
-- **The checker reads a test with the program.** A handler written in one is
-  held to the rules of handlers, and a test can so refuse a program that would
-  build without it.
+- **The checker reads a test with the program.** What is written in one is held
+  to every rule, and a test can so refuse a program that would build without it.
 - **A long value that differs in one place is shown whole.** Nothing points at
   the place. Characters that take no room, a zero-width space among them, are
   printed as they are, so two strings may look the same and differ. A control
@@ -331,9 +331,10 @@ beside the tests, which is why the runner takes a directory and not a file.
 - `compiler/pw-cli/tests/author_tests.rs`, through the two binaries: every
   outcome and every exit code, with what it prints; a build of the guestbook,
   and what each `pw emit-..` makes of it, byte for byte the same with tests and
-  without, the tests holding a handler, a signal, markup, a query, a loop and a
-  function value; and that a run leaves nothing behind.
-- `scripts/author_tests_mutations.py`: 63 mutants, among them "a failing test is
+  without, the tests holding a signal, a query, a loop and a function value,
+  and, for the commands that print a program that does not check, a handler and
+  markup; and that a run leaves nothing behind.
+- `scripts/author_tests_mutations.py`: 71 mutants, among them "a failing test is
   reported as passing", "no tests ran is a success" and "a build is made of the
   program with its tests".
 - `examples/tested`, an app with tests beside its code.
@@ -341,6 +342,6 @@ beside the tests, which is why the runner takes a directory and not a file.
 `just e14-author-tests` runs all of it and records it in
 `docs/evidence/E14/author-tests.txt`.
 
-Recorded on 2026-12-27: every test passes, and 63 of 63 mutants are killed. The
+Recorded on 2026-12-27: every test passes, and 71 of 71 mutants are killed. The
 whole suites of the parser, the compiler, `pw`, `pw-test` and `pw-conformance`
 were a run of their own on the same code, which passed and is not in that file.

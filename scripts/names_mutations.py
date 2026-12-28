@@ -25,7 +25,7 @@ MUTANTS = [
     (
         "the walk's reports are dropped",
         CHECK,
-        "per_unit.extend(names.diagnostics);",
+        "per_unit.append(&mut named[i].diagnostics);",
         "",
     ),
     (
