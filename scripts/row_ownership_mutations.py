@@ -509,8 +509,8 @@ MUTANTS = [
      "        } else if name == owner {\n",
      "        } else if false && name == owner {\n"),
     ("private before a declaration's word heads a clause", GRAMMAR,
-     "        if DECL_STARTERS.contains(&next) || UI_NOUNS.contains(&next) {\n",
-     "        if false && (DECL_STARTERS.contains(&next) || UI_NOUNS.contains(&next)) {\n"),
+     "        if self.begins_a_declaration(1) || UI_NOUNS.contains(&next) {\n",
+     "        if false && (self.begins_a_declaration(1) || UI_NOUNS.contains(&next)) {\n"),
     # The review's findings 1 and 2 (probes A and B).
     ("PW0368 an owned table may state a bound", TABLES,
      "    if let Some(b) = &t.bounded\n        && !t.public\n    {\n        out.push(read_refusal(\n",

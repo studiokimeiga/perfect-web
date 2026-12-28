@@ -69,6 +69,8 @@ def programs():
         # `store-tables.sh` builds.
         ('store-tables', std + paths('examples/domain.pw') + paths('examples/lib/Events.pw')
             + paths('examples/store/*.pw') + paths('examples/store-tables/*.pw')),
+        # An app with tests beside its code (ADR-0465): a build has none of them.
+        ('tested', std + paths('examples/tested/*.pw')),
         # A page in a font its build ships (ADR-0466), which `lettering.sh`
         # builds for the browser suite.
         ('lettering', std + paths('examples/lettering/*.pw')),
