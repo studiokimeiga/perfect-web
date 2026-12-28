@@ -46,8 +46,8 @@ MUTANTS = [
     (
         "a signal must be captured",
         CHECK,
-        "vec![(n.as_str(), body.expr_span(e), b.is_some() && !signal(b))]",
-        "vec![(n.as_str(), body.expr_span(e), b.is_some())]",
+        "                let bound = b.is_some() && !signal(b);\n",
+        "                let bound = b.is_some();\n",
     ),
     (
         "a handler cannot read a signal",

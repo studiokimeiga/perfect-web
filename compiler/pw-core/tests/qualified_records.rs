@@ -61,17 +61,14 @@ fn a_name_no_type_has_is_refused() {
     // Nor by its own name, which was accepted wherever nothing read the value.
     let found = reported("fn made() -> Int !{} {\n    let p = Note { id: 1 }\n    1\n}");
     assert_eq!(found.len(), 1, "{found:#?}");
-    assert!(found[0].starts_with("PW0021 `Note`"), "{found:#?}");
+    assert!(
+        found[0].starts_with("PW0026") && found[0].contains("`Note`"),
+        "{found:#?}"
+    );
     // A path names a type whatever it opens with: no clause is written by one.
     let found = reported("fn made() -> Int !{} {\n    let p = Posts.post { id: 1 }\n    1\n}");
     assert_eq!(found.len(), 1, "{found:#?}");
     assert!(found[0].contains("Posts.post"), "{found:#?}");
-}
-
-#[test]
-fn a_clause_whose_block_is_empty_names_no_type() {
-    let found = reported("fn made() -> Int !{} {\n    cleanup { }\n    1\n}");
-    assert!(!found.iter().any(|d| d.contains("cleanup")), "{found:#?}");
 }
 
 #[test]

@@ -65,6 +65,9 @@ def programs():
         # The feed over tables it declares (ADR-0456), which `feed-tables.sh`
         # builds from the platform's packages.
         ('feed-tables', std + paths('examples/feed-tables/*.pw')),
+        # A page in a font its build ships (ADR-0466), which `lettering.sh`
+        # builds for the browser suite.
+        ('lettering', std + paths('examples/lettering/*.pw')),
         # What a machine is tried with (ADR-0447): a page of notes, kept.
         ('machine', std + paths('deploy/try/*.pw')),
         ('rules (the program of rule_fixtures.rs)', base + paths('examples/rules/**/*.pw'))]

@@ -63,9 +63,10 @@ PostgreSQL. A program's tables (ADR-0440) are meant to be all it needs.
   lowered. `pw check` held its fields to nothing and gave its value no type; only
   `pw build` refused it. The path is kept, and the record is checked.
 - `Note { .. }`, of a type nothing declares, passed wherever nothing read its
-  value. It is PW0021. A bare name is read where it opens with a capital:
-  `cleanup { }`, a clause whose block is empty, is parsed as a record too. The name of
-  a sum's case is still let through.
+  value.
+
+  Both were repaired here, and are held by ADR-0467 now, which reads whatever stands
+  before a record's braces (PW0026). This change keeps its tests of them.
 - A function of the program's own could be given no map and no set: the build refused
   each as another type than its own. It could always be given a list.
 

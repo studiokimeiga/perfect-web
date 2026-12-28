@@ -347,3 +347,92 @@ fn a_policy_allows_data_images_only_where_a_build_needs_them() {
         policy(false)
     );
 }
+
+/// **A build that ships a font lets its pages load one** (ADR-0466): a file
+/// this host serves as a font, and no mention of one.
+#[test]
+fn a_build_that_ships_a_font_says_so() {
+    for (name, ships) in [
+        ("blocks.woff", true),
+        ("blocks.woff2", true),
+        // What the packaging writes beside a file is that file's.
+        ("blocks.woff.br", false),
+        // Served as bytes: this host has no type for it.
+        ("blocks.ttf", false),
+        ("woff", false),
+        ("a.css", false),
+    ] {
+        let dir = tempfile::tempdir().expect("a directory");
+        std::fs::write(dir.path().join("pw-runtime.mjs"), "").expect("written");
+        std::fs::write(
+            dir.path().join(name),
+            "@font-face { src: url(/blocks.woff) }",
+        )
+        .expect("written");
+        assert_eq!(crate::ships_a_font(dir.path()), ships, "{name}");
+    }
+}
+
+/// **One policy with a font's source, and one without**: this origin's
+/// alone, so a font from elsewhere, or written out as `data:`, is refused in
+/// both.
+#[test]
+fn a_policy_allows_fonts_of_this_origin_only_where_a_build_ships_one() {
+    let policy = |fonts, data_images| {
+        csp::document(
+            "go()",
+            "",
+            &csp::Needs {
+                fonts,
+                data_images,
+                ..csp::Needs::default()
+            },
+            &csp::Deployment::default(),
+        )
+    };
+    for data_images in [false, true] {
+        let with = policy(true, data_images);
+        assert_eq!(directive(&with, "font-src"), Some(vec!["'self'"]), "{with}");
+        let without = policy(false, data_images);
+        assert_eq!(directive(&without, "font-src"), None, "{without}");
+        // Which leaves it to the directive every other one falls back to.
+        assert_eq!(
+            directive(&without, "default-src"),
+            Some(vec!["'none'"]),
+            "{without}"
+        );
+        // And a font is all it allows.
+        assert_eq!(with.replace("font-src 'self'; ", ""), without);
+    }
+}
+
+/// **Every page of a build that ships a font is sent that policy**, and each
+/// of a build that ships none the one it had. A page not found shows no
+/// stylesheet of the build's, and loads no font.
+#[test]
+fn a_page_is_sent_what_its_build_ships() {
+    let font_sources = |s: &Server, path: &str| {
+        let (head, _) = answer(s, path);
+        let [policy] = policies(&head)
+            .try_into()
+            .unwrap_or_else(|p: Vec<String>| panic!("{path}: one policy, not {}: {head}", p.len()));
+        directive(&policy, "font-src").map(|sources| sources.join(" "))
+    };
+    let without = store();
+    // Shipped as `--asset` ships it: before the host starts, which reads it.
+    let (dir, out) = built_from_patches_in("examples", |app| app.to_string(), &[]);
+    std::fs::write(out.join("blocks.woff"), "a font").expect("a font in the build");
+    let with = Served {
+        server: Server::from_build(out.clone(), out).expect("served"),
+        _dir: dir,
+    };
+    for path in ["/", "/cart", "/stores/47"] {
+        assert_eq!(font_sources(&without, path), None, "{path}");
+        assert_eq!(
+            font_sources(&with, path).as_deref(),
+            Some("'self'"),
+            "{path}"
+        );
+    }
+    assert_eq!(font_sources(&with, "/stores/999"), None);
+}

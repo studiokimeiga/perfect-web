@@ -20,6 +20,7 @@
 
 use crate::kind::{SyntaxKind as K, SyntaxNode};
 use crate::lexer::{Kind, Span, Token, lex};
+use crate::stylesheet::{self, Open as CssOpen};
 use crate::tree::TreeBuilder;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -229,7 +230,8 @@ pub enum PatternKind {
 /// case, and any other, `_x` among them, binds. So a misspelt case, `Circel`,
 /// is a case its type lacks, refused, and never a binding that matches
 /// everything. A case is declared with an uppercase name for the same reason
-/// (PW0625).
+/// (PW0625), and a type, since a `{` after its name opens a record by the
+/// same letter (ADR-0467).
 pub fn pattern_kind(name: &str) -> PatternKind {
     match name.as_bytes().first() {
         Some(b'A'..=b'Z') => PatternKind::Case,
@@ -443,14 +445,24 @@ enum Takes {
     Rest,
 }
 
+/// The name at the start of a tag's text, after its `<` or its `</`.
+fn tag_name(tag: &str) -> &str {
+    let ends = |c: char| c.is_ascii_whitespace() || matches!(c, '>' | '/' | '<');
+    &tag[..tag.find(ends).unwrap_or(tag.len())]
+}
+
 /// What a template region holds open, waiting to be finished.
 #[derive(PartialEq)]
 enum Open {
-    /// An element, until its close tag.
-    Element,
+    /// An element, until its close tag; and where its opening one begins.
+    Element(usize),
     /// A `{#..}` block, until its `{/..}`, or its element's close tag.
     Block,
 }
+
+/// What a `let` and a lambda's parameter are told to write for `Dog { age }`.
+const NAMED: &str = "give the whole a name, and read a record's fields, `d.age`, or a case with \
+                     `match`";
 
 struct P<'a> {
     src: &'a str,
@@ -468,6 +480,9 @@ struct P<'a> {
     /// standalone parse reads a hole or a clause's value, which ends in the
     /// middle of its file.
     end: String,
+    /// In the head of an `if`, a `for` or a `match`, outside any brackets of
+    /// its own: a `{` there opens the body, and not a record (ADR-0467).
+    in_head: bool,
 }
 
 impl<'a> P<'a> {
@@ -481,7 +496,16 @@ impl<'a> P<'a> {
             fuel: 0,
             pending_vis: None,
             end: "end of file".to_string(),
+            in_head: false,
         }
+    }
+
+    /// Reads what `read` reads as a head, or as what brackets hold, and then
+    /// goes on as before.
+    fn headed(&mut self, in_head: bool, read: impl FnOnce(&mut Self)) {
+        let outside = std::mem::replace(&mut self.in_head, in_head);
+        read(self);
+        self.in_head = outside;
     }
 
     /// A standalone parse of text whose end is `end` (ADR-0237).
@@ -1193,6 +1217,8 @@ impl<'a> P<'a> {
     }
 
     fn expr_lhs(&mut self, cp: rowan::Checkpoint) {
+        // Where the operand is a name, which a `.` may go on from.
+        let mut path = None;
         match self.cur() {
             Kind::Int | Kind::Float | Kind::Str | Kind::UnterminatedStr => {
                 // A string's escapes and holes are the language's (ADR-0049):
@@ -1242,6 +1268,7 @@ impl<'a> P<'a> {
                 // form the lambda grammar below describes never parsed.
                 let cp = self.b.checkpoint();
                 self.bump();
+                let outside = std::mem::replace(&mut self.in_head, false);
                 let mut tuple = false;
                 if !self.at(Kind::RParen) {
                     self.expr(0);
@@ -1265,6 +1292,7 @@ impl<'a> P<'a> {
                          the language has no tuple value",
                     );
                 }
+                self.in_head = outside;
                 self.b
                     .start_at(cp, if tuple { K::TupleExpr } else { K::ParenExpr });
                 self.finish();
@@ -1276,7 +1304,7 @@ impl<'a> P<'a> {
                     if self.at(Kind::RBracket) || self.at_eof() {
                         break;
                     }
-                    self.expr(0);
+                    self.headed(false, |p| p.expr(0));
                     if !self.eat(Kind::Comma) {
                         break;
                     }
@@ -1352,6 +1380,7 @@ impl<'a> P<'a> {
                 // access, and it must not pretend to. `postfix` gives every
                 // `.ident` the same shape and name resolution folds the
                 // leading segments that turn out to be a module path.
+                path = Some(self.cur_span());
                 self.start(K::NameExpr);
                 self.bump();
                 self.finish();
@@ -1375,21 +1404,27 @@ impl<'a> P<'a> {
                 } else {
                     self.error("PW0009", format!("expected an expression, found {found}"));
                 }
-                self.bump();
+                // A `}` closes what the expression is missing from, and a
+                // block without it was told as unclosed too.
+                if !self.at(Kind::RBrace) {
+                    self.bump();
+                }
                 self.finish();
                 return;
             }
         }
-        self.postfix(cp);
+        self.postfix(cp, path);
     }
 
     /// Field access and calls, left-associatively: `a.b(c).d`.
     ///
     /// `cp` marks the position *before* the receiver was emitted, so each
     /// postfix step wraps everything to its left. Same trap as `expr`.
-    fn postfix(&mut self, cp: rowan::Checkpoint) {
+    /// `path` is the receiver's text while it is names and dots alone.
+    fn postfix(&mut self, cp: rowan::Checkpoint, mut path: Option<Span>) {
         loop {
             if self.at(Kind::Dot) && self.nth_is(1, Kind::Ident) {
+                path = path.map(|p| p.start..self.nth(1).span.end);
                 self.b.start_at(cp, K::FieldExpr);
                 self.bump();
                 self.bump();
@@ -1397,11 +1432,27 @@ impl<'a> P<'a> {
                 continue;
             }
             // `Store { id: .. }` and `store.Inner { .. }` — a record literal.
-            // Guarded by `record_body_ahead` so `if x { .. }` is unaffected.
-            if self.record_body_ahead() {
+            if let Some(name) = path.take_if(|p| self.at_record_of(p)) {
+                if self.in_head {
+                    self.errors.push(SyntaxError {
+                        code: "PW0032",
+                        message: format!(
+                            "a record in the head of an `if`, a `for` or a `match` is written in \
+                             parentheses: a `{{` after `{}` opens the body",
+                            &self.src[name.clone()]
+                        ),
+                        help: Some(format!("write `({} {{ .. }})`", &self.src[name.clone()])),
+                        span: name,
+                    });
+                }
+                let brace = self.cur_span();
                 self.b.start_at(cp, K::RecordExpr);
-                self.record_fields();
+                self.headed(false, Self::record_fields);
                 self.finish();
+                // `Dog { age } => age`: a lambda's parameter is a name.
+                if self.at(Kind::FatArrow) {
+                    self.no_braces_in_a_pattern(brace, NAMED);
+                }
                 continue;
             }
             // A call's arguments open on the callee's line. A `(` at the start
@@ -1410,6 +1461,7 @@ impl<'a> P<'a> {
             // 2026-09-26 they parsed as one call, `g(n)()`, which a checker
             // refused as a name that does not resolve (ADR-0083).
             if self.at(Kind::LParen) && !self.newline_ahead() {
+                path = None;
                 self.b.start_at(cp, K::CallExpr);
                 self.start(K::ArgList);
                 self.bump();
@@ -1426,7 +1478,7 @@ impl<'a> P<'a> {
                         self.bump();
                         self.bump();
                     }
-                    self.expr(0);
+                    self.headed(false, |p| p.expr(0));
                     if !self.eat(Kind::Comma) {
                         break;
                     }
@@ -1442,6 +1494,7 @@ impl<'a> P<'a> {
                 // `?` propagation, a node of its own so the operand is a
                 // child: the operator changes both the value and the control
                 // flow, and a token no node owns tells no analysis either.
+                path = None;
                 self.b.start_at(cp, K::TryExpr);
                 self.bump();
                 self.finish();
@@ -1451,33 +1504,142 @@ impl<'a> P<'a> {
         }
     }
 
-    /// Does the brace ahead look like `{ field: ..` or `{}` rather than a block?
-    fn record_body_ahead(&self) -> bool {
-        if !self.at(Kind::LBrace) {
+    /// **Does a `{` here open a record of the type `path` names?** (ADR-0467,
+    /// ADR-0195's ruling 1.) A type's name begins with a capital, and nothing
+    /// else before a `{` is a record's: `f(x) { }` is a call and a block.
+    ///
+    /// A page's `{#match m}`, `{:Calm}` and `{/match}` are its own. So is what
+    /// a later line opens, `{mood}` or a block, unless it can only be a
+    /// record's.
+    ///
+    /// In a head the `{` is the body's, `if mood == Calm { .. }`. A record
+    /// written there all the same is told, by what comes after it.
+    fn at_record_of(&self, path: &Span) -> bool {
+        let name = &self.src[path.clone()];
+        let name = name.rsplit('.').next().unwrap_or(name).trim_start();
+        if !self.at(Kind::LBrace)
+            || pattern_kind(name) != PatternKind::Case
+            || self.nth_is(1, Kind::Hash)
+            || self.nth_is(1, Kind::Colon)
+            || self.nth_is(1, Kind::Slash)
+        {
             return false;
         }
-        self.nth_is(1, Kind::RBrace) || (self.nth_is(1, Kind::Ident) && self.nth_is(2, Kind::Colon))
+        let fields = self.nth_is(1, Kind::Ident)
+            && (self.nth_is(2, Kind::Colon) || self.nth_is(2, Kind::Comma));
+        if self.in_head {
+            self.record_in_a_head(fields)
+        } else {
+            fields || !self.newline_ahead()
+        }
     }
 
-    fn record_fields(&mut self) {
-        self.bump(); // `{`
-        loop {
-            if self.at(Kind::RBrace) || self.at_eof() {
-                break;
+    /// The `{` here holds what a record's does, and the head goes on after its
+    /// `}`: with an operator, a field, or the body's own `{`. A body may
+    /// begin as a record does, where it labels a property:
+    /// `if mode == Fast { opacity: 1.0 -> 0.85 }`.
+    ///
+    /// `fields` is whether it can hold nothing else but such labels. The
+    /// braces after `{ }` and `{ age }`, on a later line, are a block's.
+    fn record_in_a_head(&self, fields: bool) -> bool {
+        let one = self.nth_is(1, Kind::Ident) && self.nth_is(2, Kind::RBrace);
+        if !fields && !one && !self.nth_is(1, Kind::RBrace) {
+            return false;
+        }
+        let (mut depth, mut closed, mut same_line) = (0usize, false, true);
+        for t in &self.toks[self.pos..] {
+            match t.kind {
+                k if k.is_trivia() => {
+                    same_line &= !closed || !self.src[t.span.clone()].contains('\n');
+                }
+                Kind::LBrace if closed => return fields || same_line,
+                Kind::PipeGt if closed => return same_line,
+                // No statement begins with one of these, so a condition split
+                // before its `&` goes on.
+                k if closed => {
+                    return (fields || same_line)
+                        && matches!(k, Kind::Dot | Kind::Cmp | Kind::Amp | Kind::Pipe);
+                }
+                Kind::LBrace => depth += 1,
+                Kind::RBrace => {
+                    depth -= 1;
+                    closed = depth == 0;
+                }
+                _ => {}
             }
+        }
+        false
+    }
+
+    /// `{ age: 1, name }`: each of its fields, by name, with its value or
+    /// alone, which is the value of that name. What is no field is told once,
+    /// and what follows it to the record's `}` is read past.
+    fn record_fields(&mut self) {
+        let errors = self.errors.len();
+        self.bump(); // `{`
+        while !self.at(Kind::RBrace) && !self.at_eof() {
             self.start(K::Field);
-            self.name("a field name");
-            if self.eat(Kind::Colon) {
+            let named = self.name("a record's field, `name: value`");
+            let valued = named && self.eat(Kind::Colon);
+            if valued {
                 self.expr(0);
             }
             self.finish();
-            if !self.eat(Kind::Comma) {
-                break;
+            if self.eat(Kind::Comma) {
+                continue;
             }
+            let another = self.at(Kind::Ident)
+                && (self.nth_is(1, Kind::Colon)
+                    || self.nth_is(1, Kind::Comma)
+                    || self.nth_is(1, Kind::RBrace));
+            if self.errors.len() > errors || self.at(Kind::RBrace) || self.at_eof() {
+            } else if another || self.at(Kind::Semi) {
+                let repair = match another {
+                    true => format!("write `,` before `{}`", self.cur_text()),
+                    false => "write `,` for `;`".to_string(),
+                };
+                self.error_help("PW0001", "a record's fields are separated by `,`", repair);
+            } else {
+                let found = self.found();
+                let expected = match valued {
+                    true => "`,` or `}` after a record's field",
+                    false => "`:` after the name of a record's field",
+                };
+                self.error("PW0001", format!("expected {expected}, found {found}"));
+            }
+            break;
         }
-        if !self.eat(Kind::RBrace) {
+        if self.errors.len() > errors {
+            // One of its fields is refused, and nothing after it is told.
+            self.skip_to_its_brace();
+        } else if !self.eat(Kind::RBrace) {
             self.error("PW0012", "unclosed record literal, expected `}`");
         }
+    }
+
+    /// `Dog { age }` where a pattern, a `let`'s name or a lambda's parameter
+    /// is. Whether `Dog` is a record or a case, this does not know.
+    fn no_braces_in_a_pattern(&mut self, brace: Span, repair: &str) {
+        self.errors.push(SyntaxError {
+            code: "PW0001",
+            message: "no pattern is written with braces".to_string(),
+            help: Some(repair.to_string()),
+            span: brace,
+        });
+    }
+
+    /// Reads past what is left inside braces, and the `}` that closes them.
+    fn skip_to_its_brace(&mut self) {
+        let mut depth = 0usize;
+        while !self.at_eof() && (depth > 0 || !self.at(Kind::RBrace)) {
+            match self.cur() {
+                Kind::LBrace => depth += 1,
+                Kind::RBrace => depth -= 1,
+                _ => {}
+            }
+            self.bump();
+        }
+        self.eat(Kind::RBrace);
     }
 
     /// **Does the markup go on, on this line, after a root?** A view's
@@ -1575,7 +1737,7 @@ impl<'a> P<'a> {
                     }
                     self.eat(Kind::RAngle);
                     self.finish(); // CloseTag
-                    if open.last() == Some(&Open::Element) {
+                    if matches!(open.last(), Some(Open::Element(_))) {
                         open.pop();
                         self.finish(); // Element
                     }
@@ -1589,12 +1751,16 @@ impl<'a> P<'a> {
                 Kind::LAngle => {
                     depth += 1;
                     self.start(K::Element);
-                    let self_closing = self.open_tag();
+                    let tag = self.cur_span().start;
+                    let (name, mut self_closing) = self.open_tag();
+                    if stylesheet::is_style(name) && !self_closing {
+                        self_closing = !self.stylesheet(tag, &open);
+                    }
                     if self_closing {
                         depth -= 1;
                         self.finish(); // Element
                     } else {
-                        open.push(Open::Element);
+                        open.push(Open::Element(tag));
                     }
                     if depth <= 0 {
                         if self.sibling_on_line() {
@@ -1644,27 +1810,37 @@ impl<'a> P<'a> {
         self.finish(); // TemplateRegion
     }
 
-    /// `<tag attr="v" on:press={h} />`. Returns whether it self-closed.
+    /// `<tag attr="v" on:press={h} />`. Returns its name, as the tree holds
+    /// it, and whether it self-closed.
     ///
     /// A void element self-closes whether or not a slash was written, because
     /// HTML says so — the slash is ignored by every browser parser and a
     /// closing tag is discarded.
-    fn open_tag(&mut self) -> bool {
+    fn open_tag(&mut self) -> (&'a str, bool) {
         self.start(K::OpenTag);
         self.bump(); // `<`
-        let mut void = false;
+        let mut name = "";
         // The tag name, which may be dotted for a component: `<store.Card />`.
         if self.at(Kind::Ident) {
-            void = VOID_ELEMENTS.contains(&self.cur_text());
+            // An element's holds its hyphens, `<pay-button>`: until ADR-0464 it
+            // ended at the first, and was sent as `<pay button>`.
+            let from = self.cur_span().start;
+            let ends = |c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_'));
+            let to = self.src[from..].find(ends);
+            let to = to.map_or(self.src.len(), |n| from + n);
             self.start(K::Name);
             self.bump();
-            while self.at(Kind::Dot) && self.nth_is(1, Kind::Ident) {
+            while self.cur_span().end <= to && !self.at_eof() {
+                self.bump();
+            }
+            while self.name_goes_on(Kind::Dot) {
                 self.bump();
                 self.bump();
             }
             self.finish();
+            name = &self.src[from..self.toks[self.pos - 1].span.end];
         }
-        let mut self_closing = false;
+        let mut self_closing = VOID_ELEMENTS.contains(&name);
         while !self.at_eof() && !self.at(Kind::RAngle) {
             if self.at(Kind::Slash) && self.nth_is(1, Kind::RAngle) {
                 self_closing = true;
@@ -1679,7 +1855,146 @@ impl<'a> P<'a> {
         }
         self.eat(Kind::RAngle);
         self.finish(); // OpenTag
-        self_closing || void
+        (name, self_closing)
+    }
+
+    /// **A `<style>`'s text is CSS, as it is written** (ADR-0464): one token
+    /// up to its `</style`, as HTML reads it, whose braces open no hole. Until
+    /// 2026-12-27 it was read as markup's, so `<style>p { color: red }</style>`
+    /// was refused at its `:`, and no program could hold a stylesheet.
+    ///
+    /// Its opening tag began at `tag`, and has just been read. Returns whether
+    /// a `</style` follows the text. Where none does, or CSS ends before it,
+    /// the text ends where the markup goes on, so the file after it is read,
+    /// and what is wrong is said once.
+    fn stylesheet(&mut self, tag: usize, open: &[Open]) -> bool {
+        let start = self.toks[self.pos].span.start;
+        if !self.src[tag..start].ends_with('>') {
+            return true; // the tag itself has no end
+        }
+        let rest = &self.src[start..];
+        let mut close = stylesheet::end(rest);
+        let sheet = stylesheet::read(&rest[..close.unwrap_or(rest.len())]);
+        let mut error = |span: Span, message: String, help: &str| {
+            self.errors.push(SyntaxError {
+                code: "PW0006",
+                message,
+                span,
+                help: Some(help.to_string()),
+            });
+        };
+        // Is another `<style>` opened before it, which would then close that one?
+        let unclosed = close.is_none() || sheet.another.is_some();
+        // A closing tag of no element that is open, `</stlye>`, was meant for
+        // this one, whose text ends there.
+        let meant = sheet.tag.filter(|_| unclosed).filter(|at| {
+            let ends = tag_name(&rest[at + 2..]);
+            sheet.markup == Some(*at)
+                && !open.iter().any(|o| match o {
+                    Open::Element(from) => {
+                        tag_name(&self.src[from + 1..]).eq_ignore_ascii_case(ends)
+                    }
+                    Open::Block => false,
+                })
+        });
+        if let Some(at) = meant {
+            let to = rest[at..].find('>').map_or(rest.len(), |n| at + n + 1);
+            error(
+                start + at..start + to,
+                format!("`{}` does not close the `<style>`", &rest[at..to]),
+                "write `</style>`",
+            );
+            self.stylesheet_text(at);
+            return true;
+        }
+        if unclosed {
+            error(
+                tag..start,
+                "`<style>` is not closed".to_string(),
+                "close it with `</style>`",
+            );
+            let ends = [sheet.markup, sheet.stray].into_iter().flatten().min();
+            self.stylesheet_text(ends.unwrap_or(rest.len()));
+            return false;
+        }
+        if let Some(at) = sheet.markup {
+            error(
+                start + at..start + at + 1,
+                "this is markup, and a `<style>` holds CSS alone".to_string(),
+                "write it after the `</style>`",
+            );
+            self.stylesheet_text(close.unwrap_or(rest.len()));
+            return true;
+        }
+        let at = close.unwrap_or_default();
+        if let Some(stray) = sheet.stray {
+            error(
+                start + stray..start + stray + 1,
+                "this `}` closes nothing in the `<style>`".to_string(),
+                "take it out; or, if the CSS ends before it, close the `<style>` there with \
+                 `</style>`",
+            );
+        } else if let Some((open, from)) = sheet.open {
+            let (inside, help) = match open {
+                CssOpen::Block => {
+                    error(
+                        start + from..start + from + 1,
+                        "this `{` in the `<style>` is not closed".to_string(),
+                        "close it with `}` before the `</style>`",
+                    );
+                    ("", "")
+                }
+                CssOpen::Comment => ("comment", "close the comment before it with `*/`"),
+                CssOpen::String => (
+                    "string",
+                    "close the string before it, or write it `<\\/style`, which CSS reads the same",
+                ),
+                CssOpen::Address => (
+                    "address",
+                    "close the `url(` before it, or write its `<` as `%3C`",
+                ),
+            };
+            if !inside.is_empty() {
+                error(
+                    start + at..start + at + "</style".len(),
+                    format!("`</style` ends the `<style>` here, inside a CSS {inside}"),
+                    help,
+                );
+                // The one after it is the one that was meant to.
+                let next = at + "</style".len();
+                close = stylesheet::end(&rest[next..]).map_or(close, |n| Some(next + n));
+            }
+        }
+        self.stylesheet_text(close.unwrap_or(rest.len()));
+        true
+    }
+
+    /// The next `len` bytes, one text: nothing, where a `<style>` is empty.
+    fn stylesheet_text(&mut self, len: usize) {
+        if len == 0 {
+            return;
+        }
+        let start = self.toks[self.pos].span.start;
+        self.read_again(
+            self.pos,
+            Token {
+                kind: Kind::MarkupText,
+                span: start..start + len,
+            },
+        );
+        self.start_keeping_trivia(K::Text);
+        self.bump();
+        self.finish();
+    }
+
+    /// Does a tag's or an attribute's name go on, with `joint` and a word? HTML
+    /// ends a name at a space, so its parts touch: until ADR-0464 they need
+    /// not, and `<script .x>` and `x- onclick=".."` were read as other names,
+    /// which no rule asks about, and sent as code.
+    fn name_goes_on(&self, joint: Kind) -> bool {
+        let next =
+            |n: usize, kind: Kind| self.toks.get(self.pos + n).is_some_and(|t| t.kind == kind);
+        next(0, joint) && next(1, Kind::Ident)
     }
 
     /// `class="x"`, `on:press={handler}`, `style:width={w}`, `disabled`.
@@ -1688,18 +2003,18 @@ impl<'a> P<'a> {
         self.start(K::AttrName);
         self.bump();
         // A namespaced attribute: `on:press`, `style:width`.
-        while self.at(Kind::Colon) && self.nth_is(1, Kind::Ident) {
+        while self.name_goes_on(Kind::Colon) {
             self.bump();
             self.bump();
         }
         // `aria-label` lexes as three tokens; the name is all of them.
-        while self.at(Kind::Minus) && self.nth_is(1, Kind::Ident) {
+        while self.name_goes_on(Kind::Minus) {
             self.bump();
             self.bump();
         }
         // An event's modifiers, `on:submit|prevent` (ADR-0131): part of the
         // name, so the attribute is one attribute and not three.
-        while self.at(Kind::Pipe) && self.nth_is(1, Kind::Ident) {
+        while self.name_goes_on(Kind::Pipe) {
             self.bump();
             self.bump();
         }
@@ -1747,14 +2062,33 @@ impl<'a> P<'a> {
     /// `/>`, made one token. Until 2026-10-03 it was read as code, so a value
     /// was one word or number, and `href=http://x.y` built `href="http"`: the
     /// `//` began a comment that took the rest of the line.
+    ///
+    /// **In single quotes it goes on to the next one**, as a string in double
+    /// quotes does, on one line (ADR-0464). Until 2026-12-27 it ended at a
+    /// space, so `title='two words'` was sent as `title="'two" words`, and a
+    /// quote that nothing closed was a character of the value.
     fn read_unquoted_value(&mut self) {
         let i = self.pos;
         let start = self.toks[i].span.start;
         let rest = &self.src[start..];
-        let len = rest
-            .char_indices()
-            .find(|(at, c)| c.is_whitespace() || *c == '>' || rest[*at..].starts_with("/>"))
-            .map_or(rest.len(), |(at, _)| at);
+        let quote = rest.chars().next().filter(|c| matches!(c, '"' | '\''));
+        let closed = quote.and_then(|q| {
+            let line = rest[1..].lines().next()?;
+            line.find(q).map(|at| at + 2)
+        });
+        if let (Some(q), None) = (quote, closed) {
+            self.error_help(
+                "PW0006",
+                "an attribute's value has no closing quote",
+                format!("close it with `{q}`, on the line it begins on"),
+            );
+        }
+        let bare = || {
+            rest.char_indices()
+                .find(|(at, c)| c.is_whitespace() || *c == '>' || rest[*at..].starts_with("/>"))
+                .map_or(rest.len(), |(at, _)| at)
+        };
+        let len = closed.unwrap_or_else(bare);
         if len > 0 {
             self.read_again(
                 i,
@@ -1914,6 +2248,10 @@ impl<'a> P<'a> {
     /// what a `.pw` program means is one parser (E6F), and this is the same
     /// lesson inside a single file.
     fn block_expr_with(&mut self, policies_first: bool) {
+        self.headed(false, |p| p.block_of(policies_first));
+    }
+
+    fn block_of(&mut self, policies_first: bool) {
         self.start(K::BlockExpr);
         self.bump(); // `{`
         if policies_first {
@@ -2145,7 +2483,7 @@ impl<'a> P<'a> {
                     self.bump();
                     self.bump();
                 }
-                self.expr(0);
+                self.headed(false, |p| p.expr(0));
                 if !self.eat(Kind::Comma) {
                     break;
                 }
@@ -2294,7 +2632,16 @@ impl<'a> P<'a> {
             self.bump();
             self.finish();
         } else {
-            self.name("a binding name");
+            // `let { age } = d` too, as JavaScript takes one apart. A `{` on
+            // a later line is a block's, and the name is not written.
+            if !self.at(Kind::LBrace) || self.newline_ahead() {
+                self.name("a binding name");
+            }
+            if self.at(Kind::LBrace) && !self.newline_ahead() {
+                self.no_braces_in_a_pattern(self.cur_span(), NAMED);
+                self.bump();
+                self.skip_to_its_brace();
+            }
         }
         if self.eat(Kind::Colon) {
             self.type_ref();
@@ -2308,7 +2655,7 @@ impl<'a> P<'a> {
     fn if_expr(&mut self) {
         self.start(K::IfExpr);
         self.bump(); // if
-        self.expr(0);
+        self.headed(true, |p| p.expr(0));
         if self.at(Kind::LBrace) {
             self.block_expr();
         }
@@ -2317,9 +2664,9 @@ impl<'a> P<'a> {
             self.bump();
             if is_else && self.at_kw("if") {
                 self.bump();
-                self.expr(0);
+                self.headed(true, |p| p.expr(0));
             } else if !is_else {
-                self.expr(0);
+                self.headed(true, |p| p.expr(0));
             }
             if self.at(Kind::LBrace) {
                 self.block_expr();
@@ -2347,7 +2694,7 @@ impl<'a> P<'a> {
         } else {
             self.error("PW0018", "expected `in` after the loop binding");
         }
-        self.expr(0);
+        self.headed(true, |p| p.expr(0));
         if self.at(Kind::LBrace) {
             self.block_expr();
         }
@@ -2357,7 +2704,7 @@ impl<'a> P<'a> {
     fn match_expr(&mut self) {
         self.start(K::MatchExpr);
         self.bump(); // match
-        self.expr(0);
+        self.headed(true, |p| p.expr(0));
         if self.eat(Kind::LBrace) {
             let mut guard = 0;
             while !self.at(Kind::RBrace) && !self.at_eof() {
@@ -2373,7 +2720,7 @@ impl<'a> P<'a> {
                 // word, which is how `=> return Ok(())` became an arm whose
                 // pattern was `Ok(())` (below).
                 if self.expect(Kind::FatArrow, "after a match arm's pattern") {
-                    self.arm_body();
+                    self.headed(false, Self::arm_body);
                 }
                 self.finish();
                 self.eat(Kind::Comma);
@@ -2493,6 +2840,16 @@ impl<'a> P<'a> {
                         }
                     }
                     self.eat(Kind::RParen);
+                } else if is_ctor && self.at(Kind::LBrace) {
+                    // `Dog { age }`, as Rust and JavaScript take one apart:
+                    // told once, and read past.
+                    self.no_braces_in_a_pattern(
+                        self.cur_span(),
+                        "write what a case holds in parentheses, `Circle(r)`, or its name alone; \
+                         give a record a name, and read its fields, `d.age`",
+                    );
+                    self.bump();
+                    self.skip_to_its_brace();
                 }
                 self.finish();
             }
@@ -3881,6 +4238,16 @@ mod tests {
             ("<input type=text aria-label=Name>", &["text", "Name"][..]),
             ("<img src=x.png alt=x/>", &["x.png", "x"][..]),
             ("<a href=\"/a\" title=b>y</a>", &["\"/a\"", "b"][..]),
+            // In single quotes it goes on to the next, as in double ones.
+            ("<b title='two words' id=a>y</b>", &["'two words'", "a"][..]),
+            (
+                "<b title = 'a > {b} // \"c\"'>y</b>",
+                &["'a > {b} // \"c\"'"][..],
+            ),
+            ("<input value='' name='n'/>", &["''", "'n'"][..]),
+            ("<b title=it's>y</b>", &["it's"][..]),
+            // A `\` is a character of it, as in HTML.
+            ("<b title=\"a\\\">y</b>", &["\"a\\\""][..]),
         ] {
             let src = format!("view V() !{{}} {{\n    <main>{tag}<p>next</p></main>\n}}\n");
             let p = parse_ok(&src);
@@ -3890,6 +4257,30 @@ mod tests {
             assert!(
                 texts(&p, K::Element).contains(&"<p>next</p>".to_string()),
                 "{tag}"
+            );
+        }
+    }
+
+    /// **A quote that nothing closes is said once, where it opens**: until
+    /// 2026-12-27 it was a character of the value, and `<b title="two>` was
+    /// sent as `<b title="&quot;two">`.
+    #[test]
+    fn an_attributes_quote_that_nothing_closes_is_refused() {
+        for (tag, at) in [
+            ("<b title=\"two>y</b>", "\"two"),
+            ("<b title='two words>y</b>", "'two"),
+            ("<b title='>y</b>", "'>"),
+            // One on a later line does not close it.
+            ("<b title='two>y</b>\n    <b title='x'>z</b>", "'two"),
+        ] {
+            let src = format!("view V() !{{}} {{\n    <main>{tag}<p>next</p></main>\n}}\n");
+            let p = parse_tree(&src);
+            assert_lossless(&src, &p);
+            let said: Vec<_> = p.errors.iter().map(|e| (e.code, e.span.start)).collect();
+            assert_eq!(said, [("PW0006", src.find(at).unwrap())], "{tag}");
+            assert_eq!(
+                p.errors[0].message,
+                "an attribute's value has no closing quote"
             );
         }
     }
