@@ -82,6 +82,8 @@ pub struct Clause {
     /// The block it stands in, where that is not the declaration's own: `view`, a
     /// statement's `resource`, or empty, for one that no word opens (ADR-0480).
     pub block: Option<String>,
+    /// And which block that is: two `resource`s have a `scope` each.
+    pub within: Option<ExprId>,
     /// Is it written as a clause is, on a line that is hidden by one above it
     /// that is not (ADR-0473)? Or is a `,` after it?
     pub right: bool,
@@ -231,13 +233,14 @@ pub fn check(workspace: &Workspace, hirs: &[&Hir], unit: UnitId, src: &str) -> N
         for (head, second) in walk.unseparated {
             out.push(unseparated(head, second, src));
         }
-        let clause = |(head, value, span): (String, String, Span), block| Clause {
+        let clause = |(head, value, span): (String, String, Span), of: Option<_>| Clause {
             decl: id,
             head,
             value,
             comma: (src.get(span.end..)).is_some_and(|t| t.trim_start().starts_with(',')),
             span,
-            block,
+            within: of.as_ref().map(|(_, block)| *block),
+            block: of.map(|(word, _)| word),
             right: false,
             nested: false,
         };
@@ -341,9 +344,9 @@ struct Walk<'a> {
     /// (ADR-0222).
     wildcards: Vec<ExprId>,
     /// The word that opens the block walked next, and the block walked now, as
-    /// `Clause::block` says it.
+    /// `Clause::block` and `Clause::within` say it.
     opens: Option<String>,
-    block: Option<String>,
+    block: Option<(String, ExprId)>,
 }
 
 /// How a line that the walk takes for a clause is written (ADR-0473).
@@ -526,7 +529,7 @@ impl Walk<'_> {
                 let stmts = stmts.clone();
                 let own = id == self.body.root;
                 let opened = self.opens.take().unwrap_or_default();
-                let outer = std::mem::replace(&mut self.block, (!own).then_some(opened));
+                let outer = std::mem::replace(&mut self.block, (!own).then_some((opened, id)));
                 if self.of_a_statement == Some(id) {
                     self.clauses_of_a_block(&stmts);
                 }
@@ -848,7 +851,7 @@ impl Walk<'_> {
     /// walked reads it, or nothing has the name (ADR-0480): `release(b); { b }` is a
     /// call of the author's own `release`.
     fn heads_its_block(&self, head: &str) -> bool {
-        let of = self.block.as_deref().unwrap_or_default();
+        let of = self.block.as_ref().map_or("", |(word, _)| word);
         crate::policy::read_in(of).contains(&head) || self.names_nothing(head)
     }
 

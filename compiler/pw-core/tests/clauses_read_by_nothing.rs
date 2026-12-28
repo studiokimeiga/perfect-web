@@ -138,6 +138,44 @@ fn a_statements_block_reads_its_own() {
     }
 }
 
+/// **And says each once** (PW0028), as a declaration does: the first was read.
+#[test]
+fn a_statements_block_says_each_clause_once() {
+    let of = |lines: &str| {
+        let src = format!(
+            "module t\n\ncomponent C(id: Int) {{\n    {lines}\n    view {{ <p>a</p> }}\n}}\n"
+        );
+        let mut found = told(&src);
+        found.retain(|t| t[0] == "PW0028");
+        found
+    };
+    let map = |name: &str, more: &str| {
+        format!(
+            "resource {name} {{\n        scope component\n        acquire {{ id }}\n        \
+             release(h) {{ h }}{more}\n    }}\n    "
+        )
+    };
+    let once = "write it once";
+    for (line, head) in [
+        ("scope component", "scope"),
+        ("scope page", "scope"),
+        ("acquire { id }", "acquire"),
+        ("release(g) { g }", "release"),
+    ] {
+        let found = of(&map("map", &format!("\n        {line}")));
+        let said = format!("`C`'s `resource` declares `{head}` twice");
+        assert_eq!(found.len(), 1, "{line}: {found:?}");
+        assert_eq!(found[0][2..], [said.as_str(), once]);
+        assert!(line.starts_with(&found[0][1]), "{line}: {found:?}");
+    }
+    let seen = "let seen = observe intersection(self) -> Bool { scope component; scope page }";
+    let said = "`C`'s `observe` declares `scope` twice";
+    assert_eq!(of(seen), [["PW0028", "scope page", said, once]]);
+    // Two of them have one each.
+    let two = format!("{}{}", map("map", ""), map("other", ""));
+    assert_eq!(of(&two), Vec::<[String; 4]>::new());
+}
+
 /// **`scope page` outlives a component**, as `scope session` does (PW2004), whether a
 /// subscription declares it or a `resource`. The scope graph knew no scope of that name,
 /// and read no resource's.

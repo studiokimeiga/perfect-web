@@ -241,6 +241,7 @@ pub(crate) fn check_inferred_prepared(
         // ADR-0247: and a clause the walk reads in a block is judged as one
         // heading a declaration is.
         per_unit.extend(clause_values(workspace, i, &u.hir, &named[i].clauses));
+        per_unit.extend(a_blocks_clauses_once(&u.hir, &named[i].clauses));
         // Every effect row, against the declarations. Reported beside the
         // resolution failures because that is what it is: a name in a row that
         // resolves to nothing is the same class of mistake as a name in an
@@ -4015,31 +4016,65 @@ fn declared_once(hir: &Hir) -> Vec<Diagnostic> {
                 true => "write it once",
                 false => "write it once, or give the second its own name",
             };
-            out.push(Diagnostic {
-                code: crate::codes::DECLARED_TWICE.id,
-                invariant: crate::codes::DECLARED_TWICE.invariant,
-                reason: "declared_twice",
-                detector: Detector::DeclarationRule,
-                severity: Severity::Error,
+            out.push(written_twice(hir, id, span, message, repair));
+        }
+    }
+    out
+}
+
+/// PW0028, at `span` in the declaration `id`.
+fn written_twice(
+    hir: &Hir,
+    id: hir::DeclId,
+    span: hir::Span,
+    message: String,
+    repair: &str,
+) -> Diagnostic {
+    Diagnostic {
+        code: crate::codes::DECLARED_TWICE.id,
+        invariant: crate::codes::DECLARED_TWICE.invariant,
+        reason: "declared_twice",
+        detector: Detector::DeclarationRule,
+        severity: Severity::Error,
+        message,
+        primary_span: span,
+        related: vec![Related::new(
+            hir.decl_span(id),
+            format!("`{}` is declared here", hir.decl(id).name),
+        )],
+        // Until 2026-09-26 each checked.
+        explanation: Some(
+            "A name written twice where it is declared says two things, and one of them is \
+             dropped: a body sees one of two parameters, a field access one of two fields, \
+             every reader of a policy its first writing, and HTML an attribute's first value."
+                .to_string(),
+        ),
+        repairs: vec![Repair {
+            description: repair.to_string(),
+            replacement: None,
+        }],
+    }
+}
+
+/// **A statement's block says each of its clauses once** (ADR-0480), as a declaration
+/// does (ADR-0098): `scope component` and then `scope page` in one `resource`, whose
+/// first was read.
+fn a_blocks_clauses_once(hir: &Hir, clauses: &[crate::names::Clause]) -> Vec<Diagnostic> {
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for c in clauses {
+        let Some(block) = &c.block else { continue };
+        let read = crate::policy::read_in(block).contains(&&c.head[..]);
+        if read && !seen.insert((c.decl, c.within, &c.head)) {
+            let name = &hir.decl(c.decl).name;
+            let message = format!("`{name}`'s `{block}` declares `{}` twice", c.head);
+            out.push(written_twice(
+                hir,
+                c.decl,
+                c.span.clone(),
                 message,
-                primary_span: span,
-                related: vec![Related::new(
-                    hir.decl_span(id),
-                    format!("`{}` is declared here", decl.name),
-                )],
-                // Until 2026-09-26 each checked.
-                explanation: Some(
-                    "A name written twice where it is declared says two things, and one of \
-                     them is dropped: a body sees one of two parameters, a field access one of \
-                     two fields, every reader of a policy its first writing, and HTML an \
-                     attribute's first value."
-                        .to_string(),
-                ),
-                repairs: vec![Repair {
-                    description: repair.to_string(),
-                    replacement: None,
-                }],
-            });
+                "write it once",
+            ));
         }
     }
     out
