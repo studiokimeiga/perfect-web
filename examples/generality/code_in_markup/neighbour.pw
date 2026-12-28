@@ -1,0 +1,25 @@
+// @status: NEIGHBOUR
+// @invariant: code_in_markup
+// @dimension: valid neighbour — the same wall, its value an attribute's, and every brace of the stylesheet CSS's
+//
+// The value is the image's own address, written in a `src`, and an element's
+// `style`. The stylesheet has braces wherever CSS has them, a name in braces
+// in a string among them, which this program has nothing called.
+module generality.photo_wall_ok
+
+type Photo = Photo { id: String, caption: String, frame: String }
+
+view Wall(photos: List<Photo>) !{} {
+    <section>
+        <style>
+            .wall { & > li { margin: 0; &:hover { outline: 1px solid } } }
+            .wall::after { content: "{end}" }
+            @supports (display: grid) { .wall { display: grid; --gap: {} } }
+        </style>
+        <ul class="wall">
+            {#each photos as photo (photo.id)}
+                <li style={photo.frame}><img src="/photos/{photo.id}.jpg" alt={photo.caption} width="320" height="240"></li>
+            {/each}
+        </ul>
+    </section>
+}

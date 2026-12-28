@@ -801,12 +801,9 @@ impl<'a> Labels<'a> {
                 .fold(Label::public(), |acc, p| acc.join(&self.label(body, *p))),
 
             // Aggregates carry what is put into them.
-            Expr::Record { fields, .. } => {
-                fields.iter().fold(Label::public(), |acc, f| match f.value {
-                    Some(v) => acc.join(&self.label(body, v)),
-                    None => acc,
-                })
-            }
+            Expr::Record { fields, .. } => fields.iter().fold(Label::public(), |acc, f| {
+                acc.join(&self.label(body, f.value))
+            }),
             Expr::List { items } => items
                 .iter()
                 .fold(Label::public(), |acc, i| acc.join(&self.label(body, *i))),

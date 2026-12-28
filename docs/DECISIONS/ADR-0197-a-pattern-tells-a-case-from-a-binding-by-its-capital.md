@@ -3,6 +3,9 @@
 Status: accepted under the owner's delegation of 2026-10-02. It builds
 ADR-0195's ruling 2. Date: 2026-10-05. Milestone: E14.
 
+**Amended by [ADR-0467](ADR-0467-a-record-is-opened-by-its-types-name.md)**: a
+type is named with a capital letter too.
+
 ## Context
 
 - **Six places each decided whether a bare name in a pattern was a case**

@@ -90,6 +90,7 @@ import 'just/device-runtime.just'
 import 'just/decision-in-js.just'
 import 'just/inline-styles.just'
 import 'just/style-images.just'
+import 'just/page-fonts.just'
 import 'just/rows.just'
 import 'just/row-ownership.just'
 import 'just/durable-tables.just'
@@ -132,7 +133,7 @@ fmt-check:
 
 # Local pre-publication contract. Slower than CI's rustfmt-only first gate,
 # but catches Clippy and mutation-anchor problems before any PR is opened.
-preflight: fmt-check lint case-check mutation-anchors corpus-categories program-census
+preflight: fmt-check lint case-check mutation-anchors corpus-categories corpus-counts program-census
     @python3 -m compileall -q scripts research/failures/tools
 
 # Each corpus fixture names a category `corpus-check` lists. Two PRs added a
@@ -141,6 +142,15 @@ preflight: fmt-check lint case-check mutation-anchors corpus-categories program-
 # that checks the corpus. It runs in a second and builds one small binary.
 corpus-categories:
     cargo run --quiet -p corpus-check -- examples
+
+# What else counts the corpus, each in a crate of its own: the resources it
+# declares, the terms it writes in a policy, and the table of what refuses
+# each fixture. A new fixture moves all three, and `corpus-categories` knows
+# none of them: ADR-0462's two found one after another, the last in CI.
+corpus-counts:
+    cargo test --quiet -p pw-resource --test from_manifest every_accepted_corpus_resource
+    cargo test --quiet -p pw-core --test policy_term_positions --test checking_source -- \
+        the_corpus_writes_exactly_these_terms the_committed_enforcement_table
 
 # Each source is in a program that `check-is-build` checks. A demo in a folder
 # of its own was in none (ADR-0443), which its recipe said two hours later.
@@ -4982,6 +4992,30 @@ e14-speculated-rows:
      } > docs/evidence/E14/speculated-rows.txt
     @grep -E "^test result|passed|mutants killed|panicked at" docs/evidence/E14/speculated-rows.txt
 
+# ADR-0464: a `<style>` is CSS, as it is written. The parser's reading of it,
+# what the checker refuses in it and what the renderer sends, the host's hash
+# of it, a page's own stylesheet in three engines, and the mutation controls.
+e14-stylesheets:
+    @BUILD_ONLY=1 bash spikes/own-renderer/run.sh > /dev/null
+    @cargo build --quiet --locked -p pw-dev-server
+    @{ echo "ADR-0464 - a <style> is CSS, as it is written"; echo; \
+       echo "produced by: just e14-stylesheets"; \
+       echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' ':(exclude)spikes/own-renderer/store-ir.json' || echo ' + uncommitted changes')"; \
+       echo "rust: $(rustc --version)"; \
+       echo "playwright: $(cd spikes/own-renderer && pnpm exec playwright --version)"; echo; \
+       echo "== the text, read as CSS (compiler/pw-syntax/tests/stylesheets.rs)"; echo; \
+       cargo test --locked -p pw-syntax --test stylesheets 2>&1 | grep -E '^(test |test result)|panicked at'; \
+       echo; echo "== what is refused, and what is sent (compiler/pw-core/tests/stylesheets.rs)"; echo; \
+       cargo test --locked -p pw-core --test stylesheets 2>&1 | grep -E '^(test |test result)|panicked at'; \
+       echo; echo "== the host's policy (spikes/own-renderer/server/src/csp.rs)"; echo; \
+       cargo test --locked -p pw-dev-server csp:: 2>&1 | grep -E '^(test |test result)|panicked at'; \
+       echo; echo "== the browser (e2e/styled.spec.mjs), three engines"; echo; \
+       bash scripts/run_suite.sh -- pnpm exec playwright test e2e/styled.spec.mjs --reporter=line; \
+       echo; echo "== mutation controls (scripts/stylesheets_mutations.py)"; echo; \
+       CARGO_INCREMENTAL=0 python3 scripts/stylesheets_mutations.py; \
+     } > docs/evidence/E14/stylesheets.txt
+    @grep -E "^test result|passed|mutants killed|panicked at" docs/evidence/E14/stylesheets.txt
+
 # ADR-0236: a speculation on the entry a page's parameter keys (ruling
 # 0122-d). The compiler's tests, the server's, the feed in three engines, and
 # the mutation controls.
@@ -6149,6 +6183,23 @@ e14-logical-mixed:
        python3 scripts/logical_mixed_mutations.py; \
      } > docs/evidence/E14/logical-mixed.txt
     @grep -E "^test result|mutants killed|panicked at" docs/evidence/E14/logical-mixed.txt
+
+# ADR-0467: a record is opened by its type's name, and a name written where a
+# value is names one. The parser's rule and the two checks'
+# (compiler/pw-core/tests/record_heads.rs, names_alone.rs, case_names.rs), and
+# the mutation controls (scripts/record_head_mutations.py).
+e14-record-heads:
+    @mkdir -p docs/evidence/E14
+    @{ echo "ADR-0467 - a record is opened by its type's name"; echo; \
+       echo "produced by: just e14-record-heads"; \
+       echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' ':(exclude)spikes/own-renderer/store-ir.json' || echo ' + uncommitted changes')"; \
+       echo "rust: $(rustc --version)"; echo; \
+       echo "== records, names alone and capitals (compiler/pw-core/tests)"; echo; \
+       cargo test --locked -p pw-core --test record_heads --test names_alone --test case_names --test fields_alone 2>&1 | grep -E '^(test |test result)|panicked at'; \
+       echo; echo "== mutation controls (scripts/record_head_mutations.py)"; echo; \
+       python3 scripts/record_head_mutations.py; \
+     } > docs/evidence/E14/record-heads.txt
+    @grep -E "^test result|mutants killed|panicked at" docs/evidence/E14/record-heads.txt
 
 # ADR-0320: a block is told part by part while its arm stays. The plan names
 # each block at the top of a page that renders a query's value, whatever

@@ -721,7 +721,7 @@ import capability.{ UserId }
 
 type Seen = Seen { id: String, who: Option<UserId>, name: String, handle: String }
 
-table Seens
+public table Seens
     row Seen
     key id
     written by anyone
