@@ -454,7 +454,8 @@ impl Tail {
     /// **One such connection a host, however many ask.** Those who asked
     /// before a read began share it, its failure too: it read every commit
     /// they could have been told of. So many presses sent again at once make
-    /// two reads.
+    /// two reads, where the database answers in time; where it does not, one
+    /// each at most, one after another.
     ///
     /// **Each waits [`ASKED_WITHIN`] at most, all told**: for the read under
     /// way, then for its own, which has what is left. A read still under way

@@ -2064,6 +2064,21 @@ fn an_answer_does_not_share_a_failure_that_was_another_askers_time_ending() {
     let schema = Schema::new(&url, "short");
     let (_a, b) = pair(&out, &schema);
     let tail = generic_tail(&b);
+    // Which of the two that wait reads next is the system's to say: where it
+    // was the later one, nothing was cut short, and it is tried again.
+    let cut_short = (0..10).any(|_| {
+        let [whole, short, shares] = one_cut_short(tail);
+        assert!(whole.is_ok(), "{whole:?}");
+        assert!(short.is_err(), "its own time ended: {short:?}");
+        assert!(shares.is_ok(), "it had time to read again: {shares:?}");
+        short != Err("the reads before took all of its time".into())
+    });
+    assert!(cut_short, "the one with less time left never read first");
+}
+
+/// Three askers' answers: the first's read lasts 1.6 s, the second asked with
+/// it, the third at 1.1 s, and the read after it is held past the second's end.
+fn one_cut_short(tail: &crate::hosts::Tail) -> [Result<(), String>; 3] {
     let (first, release_first) = next_read_held(tail);
     std::thread::scope(|scope| {
         let begun = Instant::now();
@@ -2082,11 +2097,8 @@ fn an_answer_does_not_share_a_failure_that_was_another_askers_time_ending() {
         // Past the two seconds of the one that reads.
         until(2300);
         let _ = release_second.send(());
-        let answers = [whole, short, shares].map(|t| t.join().asserted("an asker"));
-        assert!(answers[0].is_ok(), "{answers:?}");
-        assert!(answers[1].is_err(), "its own time ended: {answers:?}");
-        assert!(answers[2].is_ok(), "it had time to read again: {answers:?}");
-    });
+        [whole, short, shares].map(|t| t.join().asserted("an asker"))
+    })
 }
 
 /// **Whoever's shared read has ended is answered then**, though another has
