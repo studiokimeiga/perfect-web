@@ -216,6 +216,8 @@ const PERHAPS = "No answer came, so this may have gone through. Look before tryi
 for (const [then, answer] of [
   ["stays too busy for it", busy],
   ["refuses it", { status: 503, body: "" }],
+  // As a host that waited nine seconds for the one that ran it, and gave up.
+  ["commits nothing", { status: 202, body: JSON.stringify({ committed: false }) }],
 ]) {
   test(`a press whose first sending ran unheard, where the host then ${then}, is told that it may have`, async ({
     page,
@@ -239,6 +241,23 @@ for (const [then, answer] of [
     await expect(page.locator("#cart-count")).toHaveText("1");
   });
 }
+
+test("a press whose first sending had no answer is told the error its second was answered", async ({
+  page,
+}) => {
+  await ready(page, "/stores/47");
+  let sends = 0;
+  const soldOut = { $case: "err", value: { $case: "item-unavailable", value: "espresso" } };
+  await page.route("**/command/store.page.add_to_cart", (route) => {
+    sends += 1;
+    if (sends === 1) return route.abort("connectionreset");
+    return route.fulfill({ status: 202, body: JSON.stringify({ committed: false, result: soldOut }) });
+  });
+  await page.getByRole("button", { name: "Add Espresso" }).click();
+  await expect(page.getByText("That item just sold out.")).toBeVisible({ timeout: 15_000 });
+  expect(sends).toBe(2);
+  await expect(page.locator(".pw-refusal")).toHaveCount(0);
+});
 
 /** `demo.pick`, whose command declares no `retry`: a press is one send. */
 const PICKS = "/page/demo.pick.PickPage~ui?first=espresso&second=cortado";
@@ -315,6 +334,7 @@ test("a press whose outcome the host does not know is told so, and one that fail
     [500, { error: "x" }, "This did not work. Try again."],
     [400, { outcome: "unknown", error: "x" }, "It is not known whether this went through. Look before trying again."],
     [500, null, "This did not work. Try again."],
+    [202, { committed: false }, "This did not work. Try again."],
     [403, { outcome: "unknown", refused: "session-changed", says: "Reload." }, "Reload."],
   ]) {
     await page.route("**/command/demo.pick.pick", (route) =>

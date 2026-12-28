@@ -813,31 +813,25 @@ const unlessLate = (signal, answer) =>
  * happened from the resource, as it does when a command commits.
  *
  * **Sent again where no answer came** (ADR-0173), as the command's `retry`
- * clause says, which the compiled handler passes: the request may not have
- * arrived, or its answer may have been lost after the server committed, and
- * nothing here can tell which. Sent again with the same interaction, a
- * command the server ran answers with its first outcome (ADR-0121). An
- * answer of any kind, a refusal included, is an outcome, and never sent
- * again.
+ * clause says, which the compiled handler passes: nothing here can tell
+ * whether the request arrived. Under the same interaction, a command the
+ * server ran answers with its first outcome (ADR-0121). An answer of any kind
+ * is an outcome, a refusal too, and never sent again.
  *
- * **Kept alive past the page** (ADR-0268): a press's speculation is shown
- * before its request leaves (ADR-0122), and a link followed at once ended the
- * page and the request with it, a press shown taken and never made. A request
- * marked `keepalive` outlives its document (the Fetch standard), within 64 KiB
- * of such bodies in flight; one past what remains is sent as before.
+ * **Kept alive past the page** (ADR-0268): a press is shown before its request
+ * leaves (ADR-0122), and a link followed at once ended both. A `keepalive`
+ * request outlives its document, within 64 KiB of such bodies in flight; one
+ * past what remains is sent as before.
  *
  * **Answered early** (ADR-0305): the one before it, `after`, had not reached
- * the server in time, and this one ran nothing. That is no outcome: it is sent
- * again once each command sent `before` it is answered, naming none, and it
- * is no resend of the `retry` clause's. Where the host has as many commands
- * under way as it takes (`busy`, ADR-0460), it is sent again after a pause too,
- * three times, and is then told as one that could not be sent.
+ * the server in time, and this one ran nothing. It is sent again once each
+ * command sent `before` it is answered, naming none, and that is no resend of
+ * the `retry` clause's. Where the host has as many commands under way as it
+ * takes (`busy`, ADR-0460), it is sent again after a pause too, three times.
  *
  * **Answered within its deadline, or not at all** (ADR-0381): each send has
- * `sendDeadline` for its whole answer, its body's last byte included. Past
- * it the request is aborted, and that is no answer, as a request the network
- * dropped is: until 2026-10-21 a connection held open was waited for without
- * end, its press pending, and every press the page's order put behind it.
+ * `sendDeadline` for its whole answer. Past it the request is aborted, which is
+ * no answer, as one the network dropped is.
  *
  * **Told as one that may have gone through** (ADR-0460), where a send of it left
  * and had no answer, or the host does not know what came of it: a press made
@@ -866,11 +860,9 @@ async function send(component, args, interaction, retry, after, before) {
     try {
       const asked = fetch(`/command/${encodeURIComponent(component)}`, {
         method: "POST",
-        // The interaction this request belongs to (ADR-0121). One per press
-        // and per command the press calls, made here and never by the
-        // handler, and carried unchanged by any retry of this request: a
-        // command declared `idempotent_by InteractionId` runs once for it
-        // however many times the request is sent.
+        // The interaction this request belongs to (ADR-0121): one per press
+        // and per command it calls, carried unchanged by any resend, and run
+        // once however often it is sent (ADR-0460).
         //
         // TRACK SEAM (store-accounts): and the document this page is (Q3),
         // so the host answers the command for the reader the page was shown
@@ -937,31 +929,28 @@ async function send(component, args, interaction, retry, after, before) {
       else if (lost) throw new Unreachable(component, `HTTP ${response.status}`, lost);
       throw failed;
     }
-    return JSON.parse(body);
+    const answer = JSON.parse(body);
+    // It kept nothing, by its own word alone: one before it may commit yet, on another host.
+    if (lost && answer.committed !== true && answer.result?.$case !== "err") {
+      throw new Unreachable(component, "not committed", lost);
+    }
+    return answer;
   }
 }
 
-/**
- * The bytes of command bodies kept alive and not yet answered (ADR-0268),
- * and what they may come to: the Fetch standard refuses a `keepalive` request
- * that would take the page's past 64 KiB. `?keepalive=` lowers it, so a test
- * reaches the bound with the store's few bytes, as `?transport=` pins an
- * adapter; it never raises it.
- */
+/** The bytes of command bodies kept alive and not yet answered (ADR-0268), and
+ * what they may come to: 64 KiB, by the Fetch standard. `?keepalive=` lowers
+ * it, for a test, and never raises it. */
 let keptAlive = 0;
 // A page with no server sends no command.
 const keepaliveBudget = !PW_SERVER
   ? 0
   : Math.min(64 * 1024, Number(new URLSearchParams(location.search).get("keepalive") ?? 64 * 1024) || 0);
 
-/**
- * How long to wait before sending a command again (ADR-0173): a second,
- * doubling with each attempt, as TanStack Query waits between retries
- * (`Math.min(1000 * 2 ** n, 30000)`), and drawn at random below that where
- * the clause says `jitter`, so that pages that lost one connection do not all
- * send again at once. A delay that did not double, `fixed`, left the language
- * with ADR-0215.
- */
+/** How long to wait before sending a command again (ADR-0173): a second,
+ * doubling with each attempt, and drawn at random below that where the clause
+ * says `jitter`, so that pages that lost one connection do not all send again
+ * at once. */
 function resendDelay(retry, attempt) {
   const bound = Math.min(1000 * 2 ** attempt, 30000);
   return retry.jitter ? Math.random() * bound : bound;
@@ -969,15 +958,10 @@ function resendDelay(retry, attempt) {
 
 /**
  * **How long a send waits for its whole answer, and a press's module for its
- * load** (ADR-0381, ADR-0382): ten seconds each, as ky gives an attempt and
- * .NET's standard resilience handler does. A press then settles within its
- * sends' deadlines and the waits between them, which its `retry` clause
- * bounds: ten seconds with no retry, about 33 for the store's two resends.
- * `?deadline=` and `?load-deadline=` lower them, so that a test reaches them
- * in a second or two, as `?keepalive=` lowers the keepalive budget: never
- * above ten seconds, never below half of one, so that a link cannot make a
- * page's presses fail at once; and what is no time above zero asks for
- * nothing.
+ * load** (ADR-0381, ADR-0382): ten seconds each. A press then settles within its
+ * sends' deadlines and the waits between them, about 33 seconds for the store's
+ * two resends. `?deadline=` and `?load-deadline=` lower them, for a test, and
+ * never below half a second: a link cannot make a page's presses fail at once.
  */
 function lowered(name) {
   const asked = Number(new URLSearchParams(location.search).get(name));
@@ -5972,14 +5956,9 @@ async function acted(part, event, modifiers, el, e) {
       await myTurn;
       started();
     }
-    // The command COMMITS and returns nothing about the cart. The
-    // browser learns the new value from the RESOURCE, because that is
-    // what the program declares the page depends on:
-    //
-    //   command add_to_cart(..) invalidates Cart(current_session())
-    //
-    // A response carrying the value would make the UI change because an
-    // endpoint said so, which is the thing E6 exists to replace.
+    // The command COMMITS and returns nothing about the cart: the browser
+    // learns the new value from the RESOURCE, which the program declares the
+    // page depends on (E6).
     //
     // The module is the handler's compiled BODY (E10, 2026-09-25). It
     // reads what it captured from this element, where the renderer

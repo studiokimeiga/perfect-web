@@ -377,6 +377,27 @@ MUTANTS = [
         "",
     ),
     (
+        "one that may have run before the host kept nothing of it is told that it failed",
+        "browser",
+        RUNTIME,
+        '    if (lost && answer.committed !== true && ',
+        '    if (false && answer.committed !== true && ',
+    ),
+    (
+        "one answered an error once its first sending was lost is told as one that may have run",
+        "browser",
+        RUNTIME,
+        '    if (lost && answer.committed !== true && answer.result?.$case !== "err") {\n',
+        '    if (lost && answer.committed !== true) {\n',
+    ),
+    (
+        "one the host kept nothing of at its one sending is told as one that may have run",
+        "browser",
+        RUNTIME,
+        '    if (lost && answer.committed !== true && ',
+        '    if (answer.committed !== true && ',
+    ),
+    (
         "one whose only send had no answer is told as never sent",
         "browser",
         RUNTIME,
