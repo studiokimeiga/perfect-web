@@ -61,8 +61,8 @@ MUTANTS = [
     (
         "an element's name ends at its first hyphen",
         GRAMMAR,
-        "            while self.cur_span().end <= to && !self.at_eof() {\n",
-        "            while false {\n",
+        "            self.name_with(&['-', '_']);\n",
+        "            self.name_with(&['_']);\n",
     ),
     (
         "an element's name goes on at a dot after a space",
@@ -85,14 +85,14 @@ MUTANTS = [
     (
         "the end of the element around a `<style>` was meant for the `<style>`",
         GRAMMAR,
-        "                        tag_name(&self.src[from + 1..]).eq_ignore_ascii_case(ends)\n",
-        "                        tag_name(&self.src[from + 1..]).is_empty()\n",
+        "Open::Element(_, name) => name.eq_ignore_ascii_case(ends),",
+        "Open::Element(_, name) => name.is_empty(),",
     ),
     (
         "an element's end is known in its own case alone",
         GRAMMAR,
-        "                        tag_name(&self.src[from + 1..]).eq_ignore_ascii_case(ends)\n",
-        "                        tag_name(&self.src[from + 1..]) == ends\n",
+        "Open::Element(_, name) => name.eq_ignore_ascii_case(ends),",
+        "Open::Element(_, name) => *name == ends,",
     ),
     (
         "markup in a `<style>` is sent as CSS",

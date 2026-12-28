@@ -18,8 +18,10 @@
 //! Trivia is attached before each significant token, so the tree stays lossless
 //! by construction rather than by a later repair pass.
 
+use std::collections::HashMap;
+
 use crate::kind::{SyntaxKind as K, SyntaxNode};
-use crate::lexer::{Kind, Span, Token, lex};
+use crate::lexer::{Kind, Span, Token, lex, lex_from};
 use crate::stylesheet::{self, Open as CssOpen};
 use crate::tree::TreeBuilder;
 
@@ -92,6 +94,70 @@ pub const DECL_STARTERS: &[&str] = &[
     // whatever a program likes.
     "test",
 ];
+
+/// What a `{#if}` in a tag is told.
+const A_VALUE_IS_CHOSEN: &str = "a block stands around an element, and a value is chosen in an \
+     expression: `class={if dark { \"a\" } else { \"b\" }}`";
+
+/// How `word`, which is no attribute's name, is written as an attribute.
+/// `@click`, `:title`, `(click)`, `[title]`, `{src}` and `{...props}` are other
+/// frameworks'.
+fn attribute_is_written(word: &str, after: Option<char>) -> String {
+    let part = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let inside = word.trim_matches(|c| !part(c));
+    let named = !inside.is_empty() && inside.chars().all(part);
+    let name = if named { inside } else { "name" };
+    match word.as_bytes().first() {
+        _ if after == Some('}') => {
+            "a value is all in braces, or all in quotes: `width=\"{n}px\"`".into()
+        }
+        _ if after.is_some() => "a value that holds a quote is written in the other kind, \
+             `\"it's\"`, and a space stands between two attributes"
+            .into(),
+        Some(b'"' | b'\'') => {
+            "a value that holds a quote is written in the other kind, `\"it's\"`".into()
+        }
+        _ if let Some(help) = crate::habits::in_a_tag(word) => help.into(),
+        Some(b'@' | b'(') => "an event is bound with `on:`, as `on:press={() => ..}`".into(),
+        Some(b'#') if named => format!("an element is named by its `id`, as `id=\"{name}\"`"),
+        Some(b':' | b'[') => format!("a value is written in braces: `{name}={{value}}`"),
+        Some(b'{') if word.starts_with("{/*") => {
+            "a comment stands between tags, `<!-- .. -->`".into()
+        }
+        Some(b'{') if word[1..].starts_with(['#', '/', ':']) => A_VALUE_IS_CHOSEN.into(),
+        Some(b'{') if word.contains("...") => {
+            "write each attribute by its name, as `name={value}`".into()
+        }
+        Some(b'{') if named => format!("write its name too: `{name}={{{name}}}`"),
+        Some(b',' | b';') => "a space alone stands between two attributes".into(),
+        _ => "an attribute is written `name`, `name=\"text\"` or `name={value}`".into(),
+    }
+}
+
+/// How far the rest of a tag goes: to its `>` or `/>`, past what is in quotes
+/// or braces, or to the `<` of the next tag where it has no end.
+fn rest_of_tag(rest: &str) -> usize {
+    let (mut at, mut braces) = (0, 0_usize);
+    while let Some(c) = rest[at..].chars().next() {
+        let after = at + c.len_utf8();
+        let ends = matches!(c, '>' | '<') || c == '/' && rest[after..].starts_with('>');
+        if ends && braces == 0 && at > 0 {
+            return at;
+        }
+        at = after;
+        match c {
+            '{' => braces += 1,
+            '}' => braces = braces.saturating_sub(1),
+            '"' | '\'' => {
+                let line = rest[after..].lines().next().unwrap_or_default();
+                at += line.find(c).map_or(0, |n| n + 1);
+            }
+            _ => {}
+        }
+    }
+    // A brace that nothing closes.
+    rest.find(['>', '<']).unwrap_or(rest.len()).max(1)
+}
 
 /// Elements HTML forbids a closing tag on.
 ///
@@ -450,6 +516,28 @@ enum Takes {
     Rest,
 }
 
+/// The first quote or `}` of `value`, an attribute's in no quotes, that nothing
+/// in it opens: `id=cart"` was sent with its quote, as `id="cart&quot;"`. In
+/// `href=/p/{id}` the braces are a hole's.
+fn stray_mark(value: &str) -> Option<char> {
+    let mut holes = 0_usize;
+    value.chars().find(|c| {
+        match c {
+            '{' => holes += 1,
+            '}' if holes > 0 => holes -= 1,
+            '"' | '\'' | '}' => return holes == 0,
+            _ => {}
+        }
+        false
+    })
+}
+
+/// An element's name, at the start of `tag`: what [`P::open_tag`] reads as one.
+fn element_name(tag: &str) -> &str {
+    let ends = |c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    &tag[..tag.find(ends).unwrap_or(tag.len())]
+}
+
 /// The name at the start of a tag's text, after its `<` or its `</`.
 fn tag_name(tag: &str) -> &str {
     let ends = |c: char| c.is_ascii_whitespace() || matches!(c, '>' | '/' | '<');
@@ -458,9 +546,10 @@ fn tag_name(tag: &str) -> &str {
 
 /// What a template region holds open, waiting to be finished.
 #[derive(PartialEq)]
-enum Open {
-    /// An element, until its close tag; and where its opening one begins.
-    Element(usize),
+enum Open<'a> {
+    /// An element, until its close tag: where its opening one begins, and its
+    /// name.
+    Element(usize, &'a str),
     /// A `{#..}` block, until its `{/..}`, or its element's close tag.
     Block,
 }
@@ -491,6 +580,18 @@ struct P<'a> {
     /// In the head of an `if`, a `for` or a `match`, outside any brackets of
     /// its own: a `{` there opens the body, and not a record (ADR-0467).
     in_head: bool,
+    /// In a hole of the page's whose `}` was left out (ADR-0469): a `</` there
+    /// is the page's, and not a comparison.
+    cut_hole: bool,
+    /// Where each tag looked over by [`P::closes_next`] ends, by where its name
+    /// begins: a brace in one that nothing closes is looked for to the file's
+    /// end.
+    tag_ends: HashMap<usize, usize>,
+    /// Whether the markup that begins at each place is right where every `}` an
+    /// element of it shows is text ([`P::ends_the_block`]).
+    right: HashMap<usize, bool>,
+    /// Is this the reading that finds that out?
+    trial: bool,
 }
 
 /// Where the bracket at `open` closes in `toks`, if it does.
@@ -535,6 +636,10 @@ impl<'a> P<'a> {
             in_test: false,
             end: "end of file".to_string(),
             in_head: false,
+            cut_hole: false,
+            tag_ends: HashMap::new(),
+            right: HashMap::new(),
+            trial: false,
         }
     }
 
@@ -802,6 +907,16 @@ impl<'a> P<'a> {
             message: msg.into(),
             span,
             help: Some(help.into()),
+        });
+    }
+
+    /// An error of the source at `span`, which may stand before the cursor.
+    fn error_at(&mut self, span: Span, message: String, help: String) {
+        self.errors.push(SyntaxError {
+            code: "PW0006",
+            message,
+            span,
+            help: Some(help),
         });
     }
 
@@ -1213,6 +1328,9 @@ impl<'a> P<'a> {
             // not compare the previous line to `main`. Without this rule
             // `let s = f(id)` followed by `<main>` silently parses as one
             // comparison and the error surfaces three lines later.
+            if self.the_pages() {
+                break;
+            }
             if matches!(k, Kind::LAngle | Kind::Minus | Kind::Bang) && self.newline_ahead() {
                 break;
             }
@@ -1260,6 +1378,13 @@ impl<'a> P<'a> {
             }
             self.b.start_at(cp, K::BinaryExpr);
             self.bump(); // operator
+            // `a === b` is one operator written wrong: told at its last `=`,
+            // and what follows is read as its right side.
+            if k == Kind::Cmp && self.at(Kind::Eq) {
+                let found = self.found();
+                self.error("PW0009", format!("expected an expression, found {found}"));
+                self.bump();
+            }
             self.expr(rbp);
             self.finish();
         }
@@ -1372,7 +1497,7 @@ impl<'a> P<'a> {
             }
             Kind::LBrace => self.block_expr(),
             // HTML-like markup in a view or component body.
-            Kind::LAngle => self.template_region(),
+            Kind::LAngle if !self.the_pages() => self.template_region(),
             Kind::Underscore => {
                 self.start(K::NameExpr);
                 self.bump();
@@ -1458,7 +1583,7 @@ impl<'a> P<'a> {
                 }
                 // A `}` closes what the expression is missing from, and a
                 // block without it was told as unclosed too.
-                if !self.at(Kind::RBrace) {
+                if !self.at(Kind::RBrace) && !self.the_pages() {
                     self.bump();
                 }
                 self.finish();
@@ -1629,7 +1754,7 @@ impl<'a> P<'a> {
     fn record_fields(&mut self) {
         let errors = self.errors.len();
         self.bump(); // `{`
-        while !self.at(Kind::RBrace) && !self.at_eof() {
+        while !self.at(Kind::RBrace) && !self.at_eof() && !self.the_pages() {
             self.start(K::Field);
             let named = self.name("a record's field, `name: value`");
             let valued = named && self.eat(Kind::Colon);
@@ -1683,7 +1808,7 @@ impl<'a> P<'a> {
     /// Reads past what is left inside braces, and the `}` that closes them.
     fn skip_to_its_brace(&mut self) {
         let mut depth = 0usize;
-        while !self.at_eof() && (depth > 0 || !self.at(Kind::RBrace)) {
+        while !self.at_eof() && (depth > 0 || !self.at(Kind::RBrace)) && !self.the_pages() {
             match self.cur() {
                 Kind::LBrace => depth += 1,
                 Kind::RBrace => depth -= 1,
@@ -1742,8 +1867,10 @@ impl<'a> P<'a> {
         // built by starting a node on `<tag` and finishing it on `</tag`.
         // `open` holds what waits to be finished, innermost last: an
         // `Element` its close tag, a `{#..}` block its `{/..}`.
-        let mut open: Vec<Open> = Vec::new();
-        while !self.at_eof() {
+        let mut open: Vec<Open<'a>> = Vec::new();
+        let region = self.cur_span().start;
+        let errors = self.errors.len();
+        while !self.at_eof() && !(self.trial && self.errors.len() > errors) {
             guard += 1;
             if guard > 50_000 {
                 self.error("PW0099", "template made no progress");
@@ -1767,7 +1894,36 @@ impl<'a> P<'a> {
                 Kind::LAngle if self.src[self.cur_span().start..].starts_with("<!--") => {
                     self.markup_comment();
                 }
+                // `a < b`: HTML begins a tag with `<` and a letter alone.
+                Kind::LAngle if depth > 0 && self.no_tag() => {
+                    if self.src[self.cur_span().start + 1..].starts_with(['!', '?']) {
+                        self.error_help(
+                            "PW0001",
+                            "`<!` and `<?` begin nothing in a view",
+                            "take it out: a page's doctype is written for it, and a comment is \
+                             `<!-- .. -->`",
+                        );
+                    }
+                    self.start(K::Text);
+                    self.bump();
+                    self.finish();
+                }
                 Kind::LAngle if self.nth_is(1, Kind::Slash) => {
+                    let told = self.errors.len();
+                    let Some(closed) = self.closes(&open) else {
+                        self.start(K::Text);
+                        self.close_tag(told);
+                        self.finish();
+                        continue;
+                    };
+                    // What it leaves open: each element is told, and closed here.
+                    let name = match open[closed] {
+                        Open::Element(_, name) => name,
+                        Open::Block => "",
+                    };
+                    if open[closed + 1..].iter().any(|o| *o != Open::Block) {
+                        depth -= self.end_what_is_open(&mut open, closed + 1, name);
+                    }
                     // A close tag ends the blocks opened inside its element
                     // and left open, `<main>{#if a}<p>A</p></main>`. Each
                     // keeps no closing marker, and the checker says it is
@@ -1784,12 +1940,9 @@ impl<'a> P<'a> {
                     }
                     depth -= 1;
                     self.start(K::CloseTag);
-                    while !self.at_eof() && !self.at(Kind::RAngle) {
-                        self.bump();
-                    }
-                    self.eat(Kind::RAngle);
+                    self.close_tag(told);
                     self.finish(); // CloseTag
-                    if matches!(open.last(), Some(Open::Element(_))) {
+                    if matches!(open.last(), Some(Open::Element(..))) {
                         open.pop();
                         self.finish(); // Element
                     }
@@ -1812,7 +1965,7 @@ impl<'a> P<'a> {
                         depth -= 1;
                         self.finish(); // Element
                     } else {
-                        open.push(Open::Element(tag));
+                        open.push(Open::Element(tag, name));
                     }
                     if depth <= 0 {
                         if self.sibling_on_line() {
@@ -1821,15 +1974,22 @@ impl<'a> P<'a> {
                         break;
                     }
                 }
-                // `{/each}` closes the block it belongs to.
-                Kind::LBrace if self.nth_is(1, Kind::Slash) => {
-                    depth -= 1;
-                    self.interpolation();
-                    if let Some(i) = open.iter().rposition(|o| *o == Open::Block) {
-                        open.remove(i);
+                // `{/each}` closes the block it belongs to, and `{:else}`
+                // begins its other half: neither is inside an element that was
+                // opened in it.
+                Kind::LBrace if self.nth_is(1, Kind::Slash) || self.nth_is(1, Kind::Colon) => {
+                    let ends = self.nth_is(1, Kind::Slash);
+                    let block = open.iter().rposition(|o| *o == Open::Block);
+                    if let Some(i) = block {
+                        depth -= self.end_what_is_open(&mut open, i + 1, "");
+                    }
+                    self.interpolation(false);
+                    if block.is_some() && ends {
+                        depth -= 1;
+                        open.pop();
                         self.finish(); // MarkupBlock
                     }
-                    if depth <= 0 {
+                    if ends && depth <= 0 {
                         if self.sibling_on_line() {
                             continue;
                         }
@@ -1842,24 +2002,205 @@ impl<'a> P<'a> {
                 Kind::LBrace if self.nth_is(1, Kind::Hash) => {
                     depth += 1;
                     self.start_keeping_trivia(K::MarkupBlock);
-                    self.interpolation();
+                    self.interpolation(false);
                     open.push(Open::Block);
                 }
                 Kind::LBrace => {
-                    self.interpolation();
+                    self.interpolation(false);
                 }
-                // A `}` at depth 0 belongs to the enclosing block, not to us.
-                Kind::RBrace if depth <= 0 => break,
+                // A `}` at depth 0 belongs to the enclosing block, not to us,
+                // and so does one that shows a closing tag was left out.
+                Kind::RBrace if depth <= 0 || self.ends_the_block(region, &open) => break,
                 _ => self.text_run(),
             }
         }
         // An unclosed element or block must still produce a well-formed tree.
         // Recovery that leaves nodes open would corrupt every ancestor's text
         // range, and the losslessness suite would then fail far from the cause.
-        for _ in 0..open.len() {
+        // An element that nothing closes is told where it begins.
+        while let Some(o) = open.pop() {
+            match o {
+                Open::Element(at, name) if self.errors.len() == errors => self.error_at(
+                    at..at + 1 + name.len(),
+                    format!("`<{name}>` is not closed"),
+                    format!("write `</{name}>` where it ends"),
+                ),
+                // The checker tells it (PW5019), and a trial has no checker.
+                Open::Block if self.trial => {
+                    let told = "a block is not closed".to_string();
+                    self.error_at(self.cur_span(), told, "write `{/if}`".to_string());
+                }
+                _ => {}
+            }
             self.finish();
         }
         self.finish(); // TemplateRegion
+    }
+
+    /// **What was opened since `open[from]`, and is open still, ends here**:
+    /// before the `</name>` or, with no name, the `{/if}` or `{:else}` at the
+    /// cursor. Each element is told, where it begins; a block is the checker's
+    /// to tell (PW5019). Of `<b>one<b>`, whose second was meant to be `</b>`,
+    /// the first is not told again. How many they were.
+    fn end_what_is_open(&mut self, open: &mut Vec<Open<'a>>, from: usize, name: &str) -> i32 {
+        let marker = &self.src[self.cur_span().start..];
+        let marker = &marker[..marker.find('}').map_or(1, |n| n + 1)];
+        let before = match name {
+            "" => format!("`{marker}`"),
+            _ => format!("`</{name}>`"),
+        };
+        let (mut ended, mut told) = (0, "");
+        while open.len() > from {
+            if let Some(Open::Element(at, inner)) = open.pop()
+                && inner != told
+            {
+                told = inner;
+                let again = matches!(open.last(), Some(Open::Element(_, n)) if *n == inner);
+                let help = if again && open.len() > from {
+                    format!("write `</{inner}>` here, if it ends the `<{inner}>` before it")
+                } else {
+                    format!("write `</{inner}>` before the {before}")
+                };
+                let message = format!("`<{inner}>` is not closed");
+                self.error_at(at..at + 1 + inner.len(), message, help);
+            }
+            ended += 1;
+            self.finish();
+        }
+        ended
+    }
+
+    /// Does the `<` at the cursor begin no tag, as in `a < b`? One is begun by
+    /// a letter or a `/`, or by the `>` of a tag with no name, which is refused
+    /// as one.
+    fn no_tag(&self) -> bool {
+        let rest = &self.src[self.cur_span().start + 1..];
+        !rest.starts_with(|c: char| c.is_ascii_alphabetic() || matches!(c, '/' | '>'))
+    }
+
+    /// **Does the `}` at the cursor, inside an element, end the block around
+    /// the markup?** The markup began at `region`. A `}` is text there, as one
+    /// is in a `<pre>`: unless it begins its line, further left than the markup
+    /// did, and the markup is wrong where it is text. Then a closing tag was
+    /// left out, and until ADR-0469 the element took the rest of the file.
+    ///
+    /// So markup that is right is read as it is, whatever it holds: it is read
+    /// once more, by this same grammar, with every such `}` as text. Of markup
+    /// that is wrong, `closes_next` is asked which mistake it is.
+    fn ends_the_block(&mut self, region: usize, open: &[Open<'a>]) -> bool {
+        let at = self.cur_span().start;
+        let line = |at: usize| self.src[..at].rfind('\n').map_or(0, |n| n + 1);
+        if self.trial
+            || !self.src[line(at)..at].trim().is_empty()
+            || at - line(at) >= region - line(region)
+        {
+            return false;
+        }
+        // The markup is not right where nothing after this closes its element.
+        let closed = match open.first() {
+            Some(Open::Element(_, name)) => self.src[at..].contains(&format!("</{name}")),
+            _ => true,
+        };
+        let right = closed
+            && self.right.get(&region).copied().unwrap_or_else(|| {
+                let mut trial = Self::new(self.src);
+                trial.toks = lex_from(self.src, region, |_| false);
+                trial.trial = true;
+                trial.template_region();
+                trial.errors.is_empty()
+            });
+        self.right.insert(region, right);
+        !right
+            && !self.closes_next(at, self.src.len()).is_some_and(|name| {
+                let of = |o: &Open| matches!(o, Open::Element(_, n) if *n == name);
+                open.iter().any(of)
+            })
+    }
+
+    /// **Which open element the closing tag at the cursor closes** (ADR-0469):
+    /// the innermost of its name. One of a name that nothing open has is
+    /// refused, and is a slip for the innermost, `</pp>` of a `<p>`, unless
+    /// that one's own comes next: then it closes none, and is passed over. Its
+    /// name was never read until 2026-12-27, so `<p>one</b> two</p>` was sent
+    /// as `<p>one</p> two</main>`.
+    fn closes(&mut self, open: &[Open<'a>]) -> Option<usize> {
+        let at = self.cur_span().start;
+        let tag = &self.src[at + 2..];
+        let name = element_name(tag);
+        let of = |o: &Open| matches!(o, Open::Element(_, n) if n.eq_ignore_ascii_case(name));
+        if let Some(i) = open.iter().rposition(of) {
+            return Some(i);
+        }
+        let inner = open.iter().rposition(|o| *o != Open::Block);
+        // A `<style>` said it of the `</stlye>` that ends its text.
+        if self.errors.last().is_some_and(|e| e.span.start == at) {
+            return inner;
+        }
+        let of = match inner.map(|i| &open[i]) {
+            Some(Open::Element(_, of)) => *of,
+            _ => "",
+        };
+        let next = self.closes_next(at + 2 + name.len(), self.src.len());
+        let own = next.is_some_and(|n| n.eq_ignore_ascii_case(of));
+        let slip = inner.filter(|_| !own);
+        let help = if VOID_ELEMENTS.contains(&name) {
+            format!("a `<{name}>` has no closing tag: take it out")
+        } else if slip.is_some() {
+            format!("`<{of}>` is open here, and ends with `</{of}>`")
+        } else {
+            "take it out, or open its element".to_string()
+        };
+        let message = match name {
+            "" => "a closing tag names its element".to_string(),
+            _ => format!("`</{name}>` closes no element that is open"),
+        };
+        self.error_at(at..at + 2 + name.len(), message, help);
+        slip
+    }
+
+    /// `</p>`, up to its `>`. It holds its name alone, which is said where
+    /// nothing was since there were `told` errors.
+    fn close_tag(&mut self, told: usize) {
+        let at = self.cur_span().start;
+        let name = element_name(&self.src[at + 2..]);
+        let end = at + 2 + name.len();
+        while !self.at_eof() && self.cur_span().start < end {
+            self.bump();
+        }
+        let ends = self.src[self.cur_span().start..].starts_with(['>', '<']);
+        if !self.at_eof() && !ends && !self.begins_its_line(Kind::RBrace) {
+            if self.errors.len() == told {
+                self.error_help(
+                    "PW0001",
+                    format!("expected the `>` of `</{name}>`, found `{}`", self.word()),
+                    "a closing tag holds its name alone",
+                );
+            }
+            self.skip_to_the_tags_end();
+            self.eat(Kind::Slash);
+        }
+        self.end_of_tag(at..end, told);
+    }
+
+    /// Is the token at the cursor a `kind`, and the first of its line?
+    fn begins_its_line(&self, kind: Kind) -> bool {
+        let before = &self.src[..self.cur_span().start];
+        self.at(kind) && before.trim_end_matches([' ', '\t']).ends_with('\n')
+    }
+
+    /// The `>` that ends the tag whose name is at `tag`: read alone, since `>=`
+    /// in `<b>= 3</b>` is one mark in code. The next tag begins, or the file
+    /// ends, where it has none, which is said where nothing was since there
+    /// were `told` errors.
+    fn end_of_tag(&mut self, tag: Span, told: usize) {
+        let start = self.cur_span().start;
+        if !self.at_eof() && self.src[start..].starts_with('>') {
+            self.read_the_next_as(Kind::RAngle, start..start + 1);
+            self.bump();
+        } else if self.errors.len() == told {
+            let message = format!("`{}` is not closed", &self.src[tag.clone()]);
+            self.error_at(tag, message, "close it with `>`".to_string());
+        }
     }
 
     /// `<tag attr="v" on:press={h} />`. Returns its name, as the tree holds
@@ -1872,19 +2213,21 @@ impl<'a> P<'a> {
         self.start(K::OpenTag);
         self.bump(); // `<`
         let mut name = "";
+        let tag = self.toks[self.pos - 1].span.start;
+        if self.src[self.cur_span().start..].starts_with('>') {
+            self.error_help(
+                "PW0001",
+                "expected an element's name, found `>`",
+                "a view holds as many elements as it is given, with nothing around them",
+            );
+        }
         // The tag name, which may be dotted for a component: `<store.Card />`.
         if self.at(Kind::Ident) {
             // An element's holds its hyphens, `<pay-button>`: until ADR-0464 it
             // ended at the first, and was sent as `<pay button>`.
             let from = self.cur_span().start;
-            let ends = |c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_'));
-            let to = self.src[from..].find(ends);
-            let to = to.map_or(self.src.len(), |n| from + n);
             self.start(K::Name);
-            self.bump();
-            while self.cur_span().end <= to && !self.at_eof() {
-                self.bump();
-            }
+            self.name_with(&['-', '_']);
             while self.name_goes_on(Kind::Dot) {
                 self.bump();
                 self.bump();
@@ -1893,19 +2236,44 @@ impl<'a> P<'a> {
             name = &self.src[from..self.toks[self.pos - 1].span.end];
         }
         let mut self_closing = VOID_ELEMENTS.contains(&name);
-        while !self.at_eof() && !self.at(Kind::RAngle) {
-            if self.at(Kind::Slash) && self.nth_is(1, Kind::RAngle) {
-                self_closing = true;
-                self.bump();
-                continue;
+        let told = self.errors.len();
+        // Up to its end, or to where the next tag begins or the block around
+        // it ends: this one has no end.
+        while !self.at_eof() && !self.at(Kind::LAngle) {
+            if self.begins_its_line(Kind::RBrace) && self.errors.len() == told {
+                break;
             }
-            if self.at(Kind::Ident) {
+            let start = self.cur_span().start;
+            let rest = &self.src[start..];
+            if rest.starts_with('>') {
+                break;
+            }
+            if rest.starts_with("/>") {
+                // Where the `/` is a value's, `<a href=/>home</a>`, it has text.
+                let holds = self.errors.len() > told
+                    && self.closes_next(start + 2, self.src.len()) == Some(name);
+                self_closing = self_closing || !holds;
+                self.bump();
+                break;
+            }
+            // A name that touches the quote before it, `'it's mine'`, is what
+            // a value holds after a quote meant for its text; and one that
+            // touches a brace, `{n}px`, the rest of a value.
+            let name = self.at(Kind::Ident);
+            let marks = |c: &char| matches!(c, '"' | '\'' | '}');
+            let after = self.src[..start].chars().next_back();
+            let after = after.filter(|c| name && marks(c));
+            if name && after.is_none() {
                 self.attribute();
                 continue;
             }
-            self.bump(); // stray punctuation; kept so the tree stays lossless
+            // What follows a value that went wrong, `{a ++ 1}`, is its rest.
+            if self.errors.len() == told {
+                self.no_attribute(after);
+            }
+            self.skip_to_the_tags_end();
         }
-        self.eat(Kind::RAngle);
+        self.end_of_tag(tag..tag + 1 + name.len(), told);
         self.finish(); // OpenTag
         (name, self_closing)
     }
@@ -1919,7 +2287,7 @@ impl<'a> P<'a> {
     /// a `</style` follows the text. Where none does, or CSS ends before it,
     /// the text ends where the markup goes on, so the file after it is read,
     /// and what is wrong is said once.
-    fn stylesheet(&mut self, tag: usize, open: &[Open]) -> bool {
+    fn stylesheet(&mut self, tag: usize, open: &[Open<'a>]) -> bool {
         let start = self.toks[self.pos].span.start;
         if !self.src[tag..start].ends_with('>') {
             return true; // the tag itself has no end
@@ -1943,9 +2311,7 @@ impl<'a> P<'a> {
             let ends = tag_name(&rest[at + 2..]);
             sheet.markup == Some(*at)
                 && !open.iter().any(|o| match o {
-                    Open::Element(from) => {
-                        tag_name(&self.src[from + 1..]).eq_ignore_ascii_case(ends)
-                    }
+                    Open::Element(_, name) => name.eq_ignore_ascii_case(ends),
                     Open::Block => false,
                 })
         });
@@ -2049,28 +2415,79 @@ impl<'a> P<'a> {
         next(0, joint) && next(1, Kind::Ident)
     }
 
+    /// The name at the cursor, whose first word is there: every token up to the
+    /// first character that is no letter, no digit and none of `marks`.
+    /// `aria-label` lexes as three tokens, and `data-1` as three.
+    fn name_with(&mut self, marks: &[char]) {
+        let from = self.cur_span().start;
+        let ends = |c: char| !(c.is_ascii_alphanumeric() || marks.contains(&c));
+        let to = self.src[from..].find(ends);
+        let to = to.map_or(self.src.len(), |n| from + n);
+        self.bump();
+        while self.cur_span().end <= to && !self.at_eof() {
+            self.bump();
+        }
+    }
+
+    /// The next token that is no space or comment, read again as one `kind`
+    /// over `span`, which begins where it does.
+    fn read_the_next_as(&mut self, kind: Kind, span: Span) {
+        let next = (self.pos..self.toks.len()).find(|&i| !self.toks[i].kind.is_trivia());
+        if let Some(i) = next {
+            self.read_again(i, Token { kind, span });
+        }
+    }
+
+    /// **What stands in a tag and is no attribute is refused** (ADR-0469),
+    /// once, and the rest of its tag is not read. Until 2026-12-27 it was
+    /// skipped, and nobody was told: `<button @click="go()">` was sent as
+    /// `<button click="go()">`, and `<img {src}>` as `<img src>`.
+    fn no_attribute(&mut self, after: Option<char>) {
+        let word = self.word();
+        self.error_help(
+            "PW0001",
+            format!("expected an attribute's name, found `{word}`"),
+            attribute_is_written(word, after),
+        );
+    }
+
+    /// What stands at the cursor, up to a space, an `=` or a `>`; or, in
+    /// braces, to their end.
+    fn word(&self) -> &'a str {
+        let rest = &self.src[self.cur_span().start..];
+        let braced = rest.starts_with('{');
+        if let Some(n) = rest[..rest_of_tag(rest)].find('}').filter(|_| braced) {
+            return &rest[..=n];
+        }
+        let first = rest.chars().next().map_or(0, char::len_utf8);
+        let ends = |c: char| c.is_whitespace() || matches!(c, '=' | '>');
+        rest[first..]
+            .find(ends)
+            .map_or(rest, |n| &rest[..first + n])
+    }
+
+    /// The rest of a tag, as one token.
+    fn skip_to_the_tags_end(&mut self) {
+        let start = self.cur_span().start;
+        let end = start + rest_of_tag(&self.src[start..]);
+        self.read_the_next_as(Kind::MarkupText, start..end);
+        self.bump();
+    }
+
     /// `class="x"`, `on:press={handler}`, `style:width={w}`, `disabled`.
     fn attribute(&mut self) {
         self.start(K::Attr);
         self.start(K::AttrName);
-        self.bump();
-        // A namespaced attribute: `on:press`, `style:width`.
-        while self.name_goes_on(Kind::Colon) {
-            self.bump();
-            self.bump();
-        }
-        // `aria-label` lexes as three tokens; the name is all of them.
-        while self.name_goes_on(Kind::Minus) {
-            self.bump();
-            self.bump();
-        }
-        // An event's modifiers, `on:submit|prevent` (ADR-0131): part of the
-        // name, so the attribute is one attribute and not three.
-        while self.name_goes_on(Kind::Pipe) {
-            self.bump();
-            self.bump();
-        }
+        // `on:press`, `aria-label`, `data-1`, and an event's modifiers,
+        // `on:submit|prevent` (ADR-0131): one attribute, and not three.
+        let from = self.cur_span().start;
+        self.name_with(&['-', '_', ':', '.', '|']);
+        let name = &self.src[from..self.toks[self.pos - 1].span.end];
         self.finish(); // AttrName
+        let start = self.cur_span().start;
+        if self.src[start..].starts_with("=>") {
+            self.read_the_next_as(Kind::Eq, start..start + 1);
+        }
         if self.eat(Kind::Eq) {
             // Whitespace may stand between `=` and the value, as in HTML. A
             // value that begins with `//` begins no comment (ADR-0167): it is
@@ -2093,16 +2510,46 @@ impl<'a> P<'a> {
                 self.read_unquoted_value();
             }
             self.start(K::AttrValue);
+            let start = self.cur_span().start;
+            let written = |p: &Self| p.src[start..p.cur_span().start].trim_end();
             if self.at(Kind::LBrace) {
-                self.interpolation();
+                self.interpolation(true);
             } else if self.at(Kind::Str) || self.at(Kind::MarkupText) {
                 self.bump();
-            } else if !(self.at_eof()
-                || self.at(Kind::RAngle)
-                || self.at(Kind::Slash) && self.nth_is(1, Kind::RAngle))
-            {
+            } else if self.at_eof() || self.src[start..].starts_with(['>', '<']) {
+                self.error_help(
+                    "PW0001",
+                    format!("`{name}=` has no value"),
+                    format!("write `{name}=\"..\"`, or `{name}` alone"),
+                );
+            } else if !self.src[start..].starts_with("/>") {
                 self.read_unquoted_value();
                 self.bump();
+            }
+            // `href=/>`, `href=/p/1/>`: HTML's value holds the `/`, and so does
+            // the end of a tag that holds nothing.
+            let value = written(self);
+            let after = start + value.len();
+            if value.starts_with(['"', '\'', '{']) {
+            } else if let Some(mark) = stray_mark(value) {
+                let bare = value.trim_matches(['"', '\'', '}']);
+                let help = if bare.contains(['"', '\'', '{', '}']) {
+                    format!("write the value in quotes, `{name}=\"..\"`")
+                } else if mark == '}' {
+                    format!("write `{name}={{{bare}}}`")
+                } else {
+                    format!("write the value in quotes, `{name}=\"{bare}\"`")
+                };
+                let message = format!("the value `{value}` holds a `{mark}` that nothing opens");
+                self.error_at(start..after, message, help);
+            } else if self.src[after..].starts_with("/>") {
+                self.error_help(
+                    "PW0001",
+                    format!("the `/` after `{name}={value}` may end the value or the tag"),
+                    format!(
+                        "write the value in quotes, `{name}=\"{value}/\"` or `{name}=\"{value}\"`"
+                    ),
+                );
             }
             self.finish(); // AttrValue
         }
@@ -2160,6 +2607,9 @@ impl<'a> P<'a> {
             // A `//` met inside the run is text too (ADR-0167): read as a
             // comment, it ran to the line's end, over the closing tag.
             self.markup_text();
+            // And so is a `"` (ADR-0469): read as a string, `say "{name}"`
+            // showed its braces, and `5" tall` had no end.
+            self.quoted_text();
             if self.at_eof()
                 || self.at(Kind::LAngle)
                 || self.at(Kind::LBrace)
@@ -2214,6 +2664,18 @@ impl<'a> P<'a> {
         );
     }
 
+    /// The string at the cursor, where it holds markup or has no end, read
+    /// again as text.
+    fn quoted_text(&mut self) {
+        let span = self.cur_span();
+        let text = &self.src[span.clone()];
+        let marks = text.find(['<', '{', '}']);
+        if self.at(Kind::UnterminatedStr) || self.at(Kind::Str) && marks.is_some() {
+            let end = span.start + marks.unwrap_or(text.len());
+            self.read_the_next_as(Kind::MarkupText, span.start..end);
+        }
+    }
+
     /// **`<!-- … -->`, a comment in markup** (ADR-0167): kept in the tree,
     /// and shown by no page. Until 2026-10-03 it was read as an element with
     /// no name, and what followed it was broken: `<!-- x --><p>one</p>`
@@ -2248,42 +2710,136 @@ impl<'a> P<'a> {
     /// The tokens from `i` on, replaced by `first` and the source after it,
     /// lexed again. The tokens still cover every byte (the lexer's
     /// invariant): `first` starts where token `i` did.
+    ///
+    /// Lexed up to where a token begins that was there: from the end of the
+    /// file, once, each `<!-- -->` and each quote in text cost the rest of it.
     fn read_again(&mut self, i: usize, first: Token) {
-        let end = first.span.end;
-        self.toks.truncate(i);
-        self.toks.push(first);
+        let mut same = i;
+        let known = |at: usize| {
+            while self.toks.get(same).is_some_and(|t| t.span.start < at) {
+                same += 1;
+            }
+            self.toks.get(same).is_some_and(|t| t.span.start == at)
+        };
+        let again = lex_from(self.src, first.span.end, known);
+        let ended = again.last().is_some_and(|t| t.kind == Kind::Eof);
+        let same = if ended { self.toks.len() } else { same };
         self.toks
-            .extend(lex(&self.src[end..]).into_iter().map(|t| Token {
-                kind: t.kind,
-                span: t.span.start + end..t.span.end + end,
-            }));
+            .splice(i..same, std::iter::once(first).chain(again));
     }
 
     /// `{ expr }`, `{#each items as x (x.id)}`, `{/each}` inside a template.
     ///
-    /// Returns the nesting delta: `{#..}` opens, `{/..}` closes, everything
-    /// else is neutral.
-    fn interpolation(&mut self) -> i32 {
+    /// In a tag it is a value, which is an expression.
+    fn interpolation(&mut self, in_a_tag: bool) {
+        let told = self.errors.len();
         self.start(K::Interpolation);
         self.bump(); // `{`
-        let delta = match self.cur() {
-            Kind::Hash => 1,
-            Kind::Slash => -1,
-            _ => 0,
-        };
-        if self.at(Kind::Hash) || self.at(Kind::Slash) || self.at(Kind::Colon) {
+        if self.src[self.cur_span().start..].starts_with("/>") {
+            self.error_help(
+                "PW0009",
+                "expected an expression, found `/>`",
+                "write what it holds between braces, as `{name}`",
+            );
+        } else if self.at(Kind::Hash) || self.at(Kind::Slash) || self.at(Kind::Colon) {
+            if in_a_tag {
+                self.error_help("PW0001", "a block is no value", A_VALUE_IS_CHOSEN);
+            }
             // A block marker: `{#each ..}`, `{/each}`, `{:else}`. Its contents
             // are directives, not a single expression, so they are consumed as
             // a region — except the parenthesised key, which is an expression.
             while !self.at(Kind::RBrace) && !self.at_eof() {
                 self.bump();
             }
-        } else if !self.at(Kind::RBrace) {
+        } else if self.at(Kind::RBrace) {
+            self.error_help(
+                "PW0009",
+                "expected an expression, found `}`",
+                "write what it shows between the braces, as `{name}`",
+            );
+        } else {
+            let end = self.hole_ends();
+            let outside = std::mem::replace(&mut self.cut_hole, end.is_none());
             self.expr(0);
+            self.cut_hole = outside;
+            // Where the expression went wrong, what follows it is its rest, and
+            // so is what was told after it on its line.
+            if self.errors.len() > told {
+                while !self.at_eof() && end.is_some_and(|end| self.cur_span().start < end) {
+                    self.bump();
+                }
+                let line = |at: usize| self.src[..at].rfind('\n');
+                let first = line(self.errors[told].span.start);
+                let mut rest = self.errors.split_off(told + 1);
+                rest.retain(|e| line(e.span.start) != first);
+                self.errors.append(&mut rest);
+            }
         }
-        self.expect(Kind::RBrace, "to close an interpolation");
+        let closed = self.at(Kind::RBrace);
+        if closed || self.errors.len() == told {
+            self.expect(Kind::RBrace, "to close an interpolation");
+        }
+        let at = self.cur_span().start;
+        if !closed
+            && let Some(tag) = self.src[at..].strip_prefix("</")
+            && let Some(first) = self.errors.get_mut(told)
+        {
+            let name = element_name(tag);
+            let help = || format!("end the `{{` with a `}}`, before the `</{name}>`");
+            first.help.get_or_insert_with(help);
+        }
         self.finish();
-        delta
+    }
+
+    /// **The name of the first closing tag from `at` to `end` that closes
+    /// nothing opened there**: the one meant for what is open at `at`. Asked
+    /// only of markup that went wrong, to tell which mistake it is, and once
+    /// for each: so where a tag ends is worked out once for each tag.
+    fn closes_next(&mut self, at: usize, end: usize) -> Option<&'a str> {
+        let src = self.src;
+        let (mut at, mut open) = (at, 0_usize);
+        while let Some(n) = src.get(at..end).and_then(|rest| rest.find('<')) {
+            at += n + 1;
+            let tag = &src[at..];
+            if let Some(name) = tag.strip_prefix('/') {
+                if open == 0 {
+                    return Some(element_name(name));
+                }
+                open -= 1;
+            } else if tag.starts_with(|c: char| c.is_ascii_alphabetic()) {
+                let ends = self.tag_ends.entry(at);
+                let ends = *ends.or_insert_with(|| at + rest_of_tag(tag));
+                let alone = src[ends..].starts_with('/') || VOID_ELEMENTS.contains(&tag_name(tag));
+                open += usize::from(!alone);
+                at = ends;
+            }
+        }
+        None
+    }
+
+    /// Is the cursor at a `</` that is the page's, in a hole whose `}` was left
+    /// out?
+    fn the_pages(&self) -> bool {
+        self.cut_hole && self.at(Kind::LAngle) && self.nth_is(1, Kind::Slash)
+    }
+
+    /// Where the `}` stands that ends the hole at the cursor, whose `{` was
+    /// read. None where it was left out: the first that would, in `{name</p> }`,
+    /// is after a tag that closes what is open outside the hole.
+    fn hole_ends(&mut self) -> Option<usize> {
+        let mut inside = 0_usize;
+        let end = self.toks[self.pos..].iter().find(|t| {
+            match t.kind {
+                Kind::LBrace => inside += 1,
+                Kind::RBrace if inside == 0 => return true,
+                Kind::RBrace => inside -= 1,
+                _ => {}
+            }
+            false
+        })?;
+        let end = end.span.start;
+        let closes = self.closes_next(self.cur_span().start, end);
+        closes.is_none().then_some(end)
     }
 
     fn block_expr(&mut self) {
@@ -2318,7 +2874,7 @@ impl<'a> P<'a> {
         // where it ended is the recovery's guess, and a second statement on
         // its line is the error's, not the program's.
         let mut read = true;
-        while !self.at(Kind::RBrace) && !self.at_eof() {
+        while !self.at(Kind::RBrace) && !self.at_eof() && !self.the_pages() {
             guard += 1;
             if guard > 20_000 {
                 self.error("PW0099", "block made no progress");
@@ -2648,12 +3204,34 @@ impl<'a> P<'a> {
             .collect()
     }
 
-    /// `toks` as they are written, where that is one line: what a message
-    /// repeats to the author.
+    /// `toks` as they are written, where that is one line of what the language
+    /// reads: what a message repeats to the author.
     fn on_one_line(&self, toks: &[&Token]) -> Option<&'a str> {
         let (first, last) = (toks.first()?, toks.last()?);
         let text = &self.src[first.span.start..last.span.end];
-        (!text.contains('\n')).then_some(text)
+        let read = toks.iter().all(|t| t.kind != Kind::Unknown)
+            && !toks
+                .windows(2)
+                .any(|t| t[0].kind == Kind::Cmp && t[1].kind == Kind::Eq);
+        (read && !text.contains('\n')).then_some(text)
+    }
+
+    /// Does the markup of an operand begin at `toks[i]`? A `<` after a value
+    /// compares it.
+    fn begins_markup(toks: &[&Token], i: usize) -> bool {
+        let value = |t: &&Token| {
+            matches!(
+                t.kind,
+                Kind::Ident
+                    | Kind::Int
+                    | Kind::Float
+                    | Kind::Str
+                    | Kind::RParen
+                    | Kind::RBracket
+                    | Kind::RBrace
+            )
+        };
+        toks[i].kind == Kind::LAngle && !toks[..i].last().is_some_and(value)
     }
 
     /// **An `expect` written as another language writes one** (ADR-0465):
@@ -2673,7 +3251,9 @@ impl<'a> P<'a> {
         let closes = |open: usize| closing(&toks, open);
         let first = *toks.first()?;
 
-        if first.kind == Kind::LBrace {
+        // A view's block, `{#if ..}`, is markup, which the checker refuses.
+        let block = toks.get(1).is_some_and(|t| t.kind == Kind::Hash);
+        if first.kind == Kind::LBrace && !block {
             let held = &toks[1..closes(0)?];
             let one = !held.iter().any(|t| t.kind == Kind::Semi)
                 && held
@@ -2731,9 +3311,13 @@ impl<'a> P<'a> {
         }
 
         // `expect a = b`, in parentheses too; `f(n = 1)` gives an argument by
-        // its name.
+        // its name, and `<p class="a">` an attribute its value. The `=` of a
+        // `===` is told as that.
         let mut open: Vec<bool> = Vec::new();
         for (i, t) in toks.iter().enumerate() {
+            if Self::begins_markup(&toks, i) {
+                return None;
+            }
             match t.kind {
                 Kind::LParen => {
                     let called = i > 0
@@ -2747,6 +3331,7 @@ impl<'a> P<'a> {
                 Kind::RParen | Kind::RBracket | Kind::RBrace => {
                     open.pop();
                 }
+                Kind::Eq if i > 0 && toks[i - 1].kind == Kind::Cmp => {}
                 Kind::Eq if open.iter().all(|group| *group) => {
                     let (before, after) = (
                         self.on_one_line(&toks[..i]),
@@ -2776,7 +3361,11 @@ impl<'a> P<'a> {
                 .iter()
                 .any(|k| outside_brackets(first, *k).is_some());
         let second = &second[..outside_brackets(second, Kind::Comma).unwrap_or(second.len())];
-        if compares && matches!(second, [t] if t.kind == Kind::Str) {
+        let text = match second {
+            [t] => matches!(t.kind, Kind::Str | Kind::Unknown),
+            _ => false,
+        };
+        if compares && text {
             return "an `expect` takes no message: say it above, in a comment, `// ..`".to_string();
         }
         match (self.on_one_line(first), self.on_one_line(second)) {
@@ -2904,11 +3493,20 @@ impl<'a> P<'a> {
         let written = self.read_since(from);
         let name = match written.iter().find(|t| t.kind == Kind::Str) {
             Some(t) => self.src[t.span.clone()].trim_matches('"').to_string(),
-            None => self
-                .on_one_line(&written)
-                .unwrap_or_default()
-                .trim_matches(['\'', '`', '(', ')', ' '])
-                .replace('_', " "),
+            None => {
+                let of = |t: &&Token| self.src[t.span.start..].lines().next();
+                let line = written.first().and_then(of).unwrap_or_default();
+                let line = line.split('{').next().unwrap_or_default();
+                let held = line.trim_matches(['(', ')', ' ']);
+                match held.chars().next().filter(|c| matches!(c, '\'' | '`')) {
+                    // What is between the quotes, and not what follows them.
+                    Some(quote) => {
+                        let end = held.rfind(quote).filter(|end| *end > 0);
+                        held[1..end.unwrap_or(held.len())].to_string()
+                    }
+                    None => held.replace('_', " "),
+                }
+            }
         };
         let name = match name.trim() {
             "" => "what should be so",
@@ -3112,7 +3710,7 @@ impl<'a> P<'a> {
         self.headed(true, |p| p.expr(0));
         if self.eat(Kind::LBrace) {
             let mut guard = 0;
-            while !self.at(Kind::RBrace) && !self.at_eof() {
+            while !self.at(Kind::RBrace) && !self.at_eof() && !self.the_pages() {
                 guard += 1;
                 if guard > 5_000 {
                     self.error("PW0099", "match made no progress");
@@ -3810,7 +4408,9 @@ impl<'a> P<'a> {
                         message: "a signal declared in a module has no value of its own".into(),
                         span: written,
                         help: Some(
-                            "a page or view gives it one, for what it contains: `provide name =                              value`; or the device keeps it: `storage device \"name\"` on the                              line below"
+                            "a page or view gives it one, for what it contains: `provide name = \
+                             value`; or the device keeps it: `storage device \"name\"` on the \
+                             line below"
                                 .into(),
                         ),
                     });
@@ -4064,8 +4664,11 @@ impl<'a> P<'a> {
         self.eat_trivia();
         self.b.finish_node();
 
+        let green = SyntaxNode::new_root(self.b.finish());
+        // ADR-0463: what a habit from JavaScript is written as here.
+        crate::habits::advise(self.src, Some(&green), &mut self.errors);
         Parse {
-            green: SyntaxNode::new_root(self.b.finish()),
+            green,
             errors: self.errors,
         }
     }
@@ -4247,6 +4850,7 @@ pub fn parse_expr(src: &str, what: &str) -> Parse {
     // `a`, and `{#if flag other}` was decided by `flag`, until ADR-0237.
     p.rest_unread(&format!("{what} is one expression"), None);
     p.b.finish_node();
+    crate::habits::advise(src, None, &mut p.errors);
     Parse {
         green: SyntaxNode::new_root(p.b.finish()),
         errors: p.errors,
@@ -4694,7 +5298,7 @@ mod tests {
             ("<a href=//cdn.x/y.js>y</a>", &["//cdn.x/y.js"][..]),
             ("<a href = /stores/48>y</a>", &["/stores/48"][..]),
             ("<input type=text aria-label=Name>", &["text", "Name"][..]),
-            ("<img src=x.png alt=x/>", &["x.png", "x"][..]),
+            ("<img src=x.png alt=x />", &["x.png", "x"][..]),
             ("<a href=\"/a\" title=b>y</a>", &["\"/a\"", "b"][..]),
             // In single quotes it goes on to the next, as in double ones.
             ("<b title='two words' id=a>y</b>", &["'two words'", "a"][..]),
@@ -4703,7 +5307,6 @@ mod tests {
                 &["'a > {b} // \"c\"'"][..],
             ),
             ("<input value='' name='n'/>", &["''", "'n'"][..]),
-            ("<b title=it's>y</b>", &["it's"][..]),
             // A `\` is a character of it, as in HTML.
             ("<b title=\"a\\\">y</b>", &["\"a\\\""][..]),
         ] {
@@ -5975,6 +6578,9 @@ mod tests {
             ("test {\n    expect f() == 1\n}\n", "{"),
             ("test(\"one\", () => {\n    expect f() == 1\n})\n", "("),
             ("test(\"one\", {\n    expect f() == 1\n})\n", "("),
+            ("test('one', () => {\n    expect f() == 1\n})\n", "("),
+            ("test(`one`, async () => {\n    expect f() == 1\n})\n", "("),
+            ("test('one', function () {\n    expect f() == 1\n})\n", "("),
         ] {
             let src = format!("module m\n{written}{after}");
             let help = match written.starts_with("test {") {
@@ -6111,8 +6717,39 @@ mod tests {
             ("expect(one()).toEqual(1)", "toEqual", "`expect one() == 1`"),
             ("expect(one()).not.toBe(1)", "toBe", "`expect a == b`"),
             ("expect(done()).toBeTruthy()", "toBeTruthy", "a `Bool`"),
+            ("expect(one() === 1).toBe(true)", "toBe", "`expect a == b`"),
         ] {
             told_once(&test(body), "PW7105", at, help);
+        }
+        // What the language does not read is not repeated as what to write.
+        for body in ["expect one() = 'one'", "expect one() == 1, 'one is one'"] {
+            let told = told(&test(body));
+            assert!(told.iter().any(|t| t.0 == "PW7105"), "{told:?}");
+            assert!(told.iter().all(|t| !t.2.contains("'`")), "{told:?}");
+        }
+        // One operator, wrong as it is anywhere: told once, what follows it
+        // read, and nothing said of a message or of a name given a value.
+        for (body, at) in [
+            ("expect one() === 1", "="),
+            ("expect one() !== 1", "="),
+            ("expect one() === -1", "="),
+            ("expect tidy(\"a\") === \"a\"", "="),
+            ("expect(one() === 1)", "="),
+        ] {
+            told_once(&test(body), "PW0009", at, "`!=` for not equal");
+        }
+        assert_eq!(refusals(&test("expect one() == = 1")), ["PW0009"]);
+        // Each of two is.
+        let two = told(&test("expect one() === 1 & two() !== 1"));
+        assert_eq!(two.iter().map(|t| t.0).collect::<Vec<_>>(), ["PW0009"; 2]);
+        // An attribute's `=` gives it its value, and a text has what it has:
+        // that a test holds markup is the checker's to say.
+        for body in [
+            "expect <p class=\"a\">b</p>",
+            "expect <Card head={name} /> == <p>a</p>",
+            "expect one() == <p>a = b</p>",
+        ] {
+            assert_eq!(refusals(&test(body)), [] as [&str; 0], "{body}");
         }
         // What is compared may be in parentheses, a field of one, and given
         // a value by name.

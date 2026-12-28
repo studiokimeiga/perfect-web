@@ -726,6 +726,10 @@ codes! {
     // the button's label, so HTML lets it be neither missing nor empty.
     IMAGE_WITHOUT_ALT = "PW5053" / image_without_alt / 1, Markup,
         "an image says what it shows: an `<img>` has an `alt`, empty only where it shows nothing a reader needs, and an image button an `alt` that says what it does";
+    // ADR-0471: until 2026-12-27 `<p className="big">`, `<img scr="/a.png">`
+    // and `<button href="/x">` checked clean, and were sent and did nothing.
+    UNKNOWN_ATTRIBUTE = "PW5054" / unknown_attribute / 1, Markup,
+        "an attribute is one its element has, as HTML's standard says, or a name of the program's own that begins with `data-`";
     // ADR-0042. Until 2026-09-25 nothing read a block's markers: `{:else}`
     // was dropped and both of an `if`'s branches rendered together.
     MALFORMED_TEMPLATE_BLOCK = "PW5019" / malformed_template_block / 1, Markup,
@@ -830,6 +834,13 @@ codes! {
     // the paragraph and dropped the sum.
     MARKUP_AS_AN_OPERAND = "PW5047" / markup_as_an_operand / 1, Markup,
         "markup is shown where it is written, and is no operand of an arithmetic, comparison or logical operator";
+    // ADR-0472: `{if a { <p>b</p> } else { <p>c</p> }}` sent both paragraphs,
+    // after the rest of the view, and `"Hello"` on a line of its own nothing.
+    MARKUP_IN_A_VALUE = "PW5055" / markup_in_a_value / 1, Markup,
+        "markup is a line of its view, or stands in other markup: a view chooses it with `{#if}` or `{#match}`, and repeats it with `{#each}`";
+    // ADR-0472 too.
+    SHOWN_NOWHERE = "PW5056" / shown_nowhere / 1, Markup,
+        "a line of a view that is no markup is a `let` or a `signal`, or what the view provides: a value is shown in an element";
     // ADR-0307: the owner's finding of 2026-10-08, a press refused in
     // silence; the compiler holds what the page can tell before the press.
     CONTROL_WHERE_REFUSED = "PW5048" / control_where_refused / 1, Markup,

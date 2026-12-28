@@ -219,7 +219,7 @@ MUTANTS = [
     (
         "a missing value takes the `}` after it",
         GRAMMAR,
-        "                if !self.at(Kind::RBrace) {\n                    self.bump();\n",
+        "                if !self.at(Kind::RBrace) && !self.the_pages() {\n                    self.bump();\n",
         "                {\n                    self.bump();\n",
     ),
     (

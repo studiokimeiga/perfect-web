@@ -45,7 +45,7 @@ MUTANTS = [
         "a page served at a route may state no title",
         "core",
         CHECK,
-        "        if !page || !(stated.is_none() || blank) {\n",
+        "        if !page || !(stated.is_none() || blank) || crate::markup_place::returns(body) {\n",
         "        if true {\n",
     ),
     (

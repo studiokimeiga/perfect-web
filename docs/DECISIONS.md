@@ -3655,6 +3655,16 @@ A table any reader writes, whose rows name a user, says `public table` or `owned
 (PW6927, amends ADR-0395). A forgotten owner, answered with `written by anyone`, had
 shown every reader everyone's notes, and nothing said so.
 
+**2026-12-27 — a habit from JavaScript is told what Pleris writes.**
+
+[ADR-0463](DECISIONS/ADR-0463-a-habit-is-told-what-it-is-written-as.md):
+`const x = 1`, `fetch(..)`, `onClick={..}` or `{open && <p>}` is refused as it was,
+and the refusal's help now says what to write instead.
+- One table holds them, and changes a refusal's help alone: no code, message or
+  place, and no program is taken that was not.
+- A name the program declares is never answered as a habit.
+- A row is there only where a test compiles what it says to write.
+
 **2026-12-27 — a page's own stylesheet.**
 
 [ADR-0464](DECISIONS/ADR-0464-a-style-is-css-as-it-is-written.md):
@@ -3693,6 +3703,45 @@ What stands before `{ }` is read, whatever it is: `foo(nosuch) { }` had checked.
 is `Dog { age, name }`, its type named with a capital, and in the head of an `if`, a
 `for` or a `match` it is in parentheses (PW0032; builds ruling 1 of ADR-0195).
 - A type written where a value is, `h(Dog)`, is refused (PW0027).
+
+**2026-12-27 — nothing in a tag is skipped.**
+
+[ADR-0469](DECISIONS/ADR-0469-nothing-in-a-tag-is-skipped.md):
+`<button @click="go()">` and `<img {src}>` checked clean, and were sent as a button
+that does nothing and an image with no address. What stands in a tag and is no
+attribute is refused now (PW0001), and told how it is written here.
+- A closing tag closes the element it names, and one left open is told where it
+  begins (PW0006): `<b><i>x</b></i>` had closed each with the other's.
+- `<a href=/p/1/>` is refused, since HTML gives the `/` to the value, and so is a
+  value in no quotes that holds one, `title=it's`. Amends ADR-0167.
+- A quote in a paragraph is a quote, and `a < b` is text. A quote had begun a
+  string, up to the next one.
+- What is wrong in a tag or in a `{ }` is told once.
+
+**2026-12-27 — an attribute is one its element has.**
+
+[ADR-0471](DECISIONS/ADR-0471-an-attribute-is-one-its-element-has.md):
+`<p className="big">`, `<img scr="/a.png">` and `<button href="/x">` checked clean,
+were sent, and did nothing. An attribute the HTML standard does not give its element
+is refused now (PW5054), and told what to write: `class`, `src`, or which elements
+have it. A name of one's own begins with `data-`.
+- `readOnly={false}` is sent as no attribute. It had been sent as `readOnly="false"`,
+  which HTML reads as true.
+- An icon copied from a React program is told SVG's names: `strokeWidth` is
+  `stroke-width`, and was drawn without it.
+- `bind:title` in a view with no signal is told what to write (PW5304). Amends
+  ADR-0142.
+
+**2026-12-27 — markup is a line of its view.**
+
+[ADR-0472](DECISIONS/ADR-0472-markup-is-a-line-of-its-view.md):
+`{if open { <p>a</p> } else { <p>b</p> }}` checked clean in a view, and sent both
+paragraphs, after the rest of it. Markup in an `if`, a `match`, a `for`, a list, a
+`let` or a call is refused now (PW5055), and told its block: `{#if open}`.
+- A line of a view that is no markup, `"Hello"` or `{name}`, was sent nowhere. It is
+  refused (PW5056), and told how a value of its type is shown.
+- `return <p>Hi</p>` is told at the `return`.
+- A clause a view does not read, `cache private`, is told so after a line of it too.
 
 **2026-12-28 — a page holds what the views it uses show.**
 

@@ -1,0 +1,237 @@
+== a comma left out after `?`
+PW0001 11:28 a record's fields are separated by `,`
+    write `,` before `name`
+== a `let` after `?`
+PW0030 11:22 two statements on one line are separated by `;`
+    write `;` between them, or the second on a line of its own
+== a `let` after `?`, a space before it
+PW0030 11:23 two statements on one line are separated by `;`
+    write `;` between them, or the second on a line of its own
+== a comparison after `?`
+PW0030 11:30 two statements on one line are separated by `;`
+    write `;` between them, or the second on a line of its own
+== a `?` before a field's `:`
+PW0001 11:17 expected `:` after the name of a record's field, found `?`
+== a `?` in a type
+PW0001 6:23 expected `=` and the signal's first value: `signal name: Type = value`, found `?`
+PW0009 6:23 expected an expression, found `?`
+PW0009 6:33 expected an expression, found `=`
+== a `?` in a pattern, whose arm's text has a `:`
+PW0001 8:13 expected `=>` after a match arm's pattern, found `?`
+PW0011 8:13 expected a pattern, found `?`
+PW0001 8:14 expected `=>` after a match arm's pattern, found `(`
+== a `+` twice between values
+PW0009 22:62 expected an expression, found `+`
+== a quote in text whose tag lost its `<`
+PW0030 22:17 two statements on one line are separated by `;`
+    write `;` between them, or the second on a line of its own
+PW0030 22:23 two statements on one line are separated by `;`
+    write `;` between them, or the second on a line of its own
+PW0009 22:28 expected an expression, found an unexpected character
+PW0030 22:31 two statements on one line are separated by `;`
+    write `;` between them, or the second on a line of its own
+PW0030 22:35 two statements on one line are separated by `;`
+    write `;` between them, or the second on a line of its own
+PW0030 22:39 two statements on one line are separated by `;`
+    write `;` between them, or the second on a line of its own
+PW0009 22:43 expected an expression, found an unexpected character
+PW0030 22:46 two statements on one line are separated by `;`
+    write `;` between them, or the second on a line of its own
+PW0009 22:52 expected an expression, found `/`
+PW0009 23:5 expected an expression, found `}`
+== a backtick typed by itself
+PW0001 22:58 expected `}` to close an interpolation, found an unexpected character
+== a `'` typed after `import`
+PW0001 3:7 expected a module name, found an unexpected character
+PW0007 3:7 expected a declaration, found an unexpected character
+    declarations start with one of: module, import, opaque, type, fn, view, component, page, layout, query, command, subscription, resource, materialize, event, source, table, upload, predicate, effect, prelude, replicated, paint, handler_policy, public, session, private, let, test
+== a `.` typed before what an import names
+PW0001 3:8 expected a module name, found `.`
+PW0007 3:8 expected a declaration, found `.`
+    declarations start with one of: module, import, opaque, type, fn, view, component, page, layout, query, command, subscription, resource, materialize, event, source, table, upload, predicate, effect, prelude, replicated, paint, handler_policy, public, session, private, let, test
+== a string after a module's import
+PW0007 3:13 expected a declaration, found a string
+    declarations start with one of: module, import, opaque, type, fn, view, component, page, layout, query, command, subscription, resource, materialize, event, source, table, upload, predicate, effect, prelude, replicated, paint, handler_policy, public, session, private, let, test
+== two modules on one line
+PW0007 3:12 expected a declaration, found `,`
+    declarations start with one of: module, import, opaque, type, fn, view, component, page, layout, query, command, subscription, resource, materialize, event, source, table, upload, predicate, effect, prelude, replicated, paint, handler_policy, public, session, private, let, test
+== a comment that goes on with no `//`
+PW0007 7:1 expected a declaration, found an unexpected character
+    declarations start with one of: module, import, opaque, type, fn, view, component, page, layout, query, command, subscription, resource, materialize, event, source, table, upload, predicate, effect, prelude, replicated, paint, handler_policy, public, session, private, let, test
+== a `)` left out, before a function given a name
+PW0010 12:5 unclosed argument list, expected `)`
+== a `<` between declarations
+PW0007 6:1 expected a declaration, found `<`
+    declarations start with one of: module, import, opaque, type, fn, view, component, page, layout, query, command, subscription, resource, materialize, event, source, table, upload, predicate, effect, prelude, replicated, paint, handler_policy, public, session, private, let, test
+== a block's end by itself
+PW5019 22:9 `{/if}` closes no block
+== two values after `&&`
+PW0009 22:60 expected an expression, found `&`
+    Pleris writes `&` for and and `|` for or; write one operator
+== text in brackets
+PW0030 9:11 two statements on one line are separated by `;`
+    write `;` between them, or the second on a line of its own
+== a name in brackets
+PW0030 9:11 two statements on one line are separated by `;`
+    write `;` between them, or the second on a line of its own
+== a list on its own
+PW0030 9:12 two statements on one line are separated by `;`
+    write `;` between them, or the second on a line of its own
+== a list's type in brackets
+PW0005 8:18 unclosed parameter list, expected `)`
+PW0007 8:18 expected a declaration, found `[`
+    declarations start with one of: module, import, opaque, type, fn, view, component, page, layout, query, command, subscription, resource, materialize, event, source, table, upload, predicate, effect, prelude, replicated, paint, handler_policy, public, session, private, let, test
+== a `[` typed after a value in a list
+PW0001 22:72 expected `]` to close a list literal, found `[`
+== a page with no title, whose text says `return`
+PW5029 8:1 `Home` is served at `/` and states no title
+    write `<title>` at the top of `Home`'s view, from what it shows: `<title>{store.name}</title>`
+== a view whose text says `return`
+PW5020 25:9 `<App>` declares values of its own, and a view composed into another holds its markup and its signals alone
+    write `App`'s markup here, or simplify `App`
+== text added to a number
+PW0609 22:63 the right side of `+`, like its left, must be `Int`, and this is `String`
+    make it a `Int`
+== text less a number
+PW0609 22:54 the left side of `-` must be `Int or Float`, and this is `String`
+    make it a `Int or Float`
+PW0609 22:61 the right side of `-`, like its left, must be `String`, and this is `Int`
+    make it a `String`
+== text joined in an attribute
+PW0609 22:19 the left side of `+` must be `Int or Float`, and this is `String`
+    make it a `Int or Float`
+== text joined to a `Float`
+PW0609 23:54 the left side of `+` must be `Int or Float`, and this is `String`
+    make it a `Int or Float`
+PW0609 23:61 the right side of `+`, like its left, must be `String`, and this is `Float`
+    make it a `String`
+== a `Float` joined to text
+PW0609 23:62 the right side of `+`, like its left, must be `Float`, and this is `String`
+    make it a `Float`
+== text joined to a list
+PW0609 22:54 the left side of `+` must be `Int or Float`, and this is `String`
+    make it a `Int or Float`
+PW0609 22:61 the right side of `+`, like its left, must be `String`, and this is `List<String>`
+    make it a `String`
+== a list as an attribute
+PW0609 22:19 `title` is `List<String>`, which has no text form
+    write a field of it, or a `String` made from it
+== an `Option` as text
+PW0600 22:13 `{..}` is `Option<Int>`, a value that may be absent; `{#match}` takes it apart
+    write `{#match v}{:Some(x)} .. {:None} .. {/match}`
+== a record as text
+PW0609 26:13 `{..}` is `Home.Tea`, which has no text form
+    write a field of it, or a `String` made from it
+== an event's target by itself
+PW0610 22:52 `events.InputEvent` has no member `target`
+    read a member `events.InputEvent` declares, or declare `target` for it
+== another field of a target
+PW0610 22:52 `events.InputEvent` has no member `target`
+    read a member `events.InputEvent` declares, or declare `target` for it
+PW0408 22:52 the type of `e.target` is not known here, so what `.id` reads cannot be checked
+    write `e.target`'s type where it is bound, as `(x: Item) => ..` does for a lambda's parameter
+== a date
+PW0030 22:61 two statements on one line are separated by `;`
+    write `;` between them, or the second on a line of its own
+== a type a parameter is of
+PW0030 6:41 two statements on one line are separated by `;`
+    write `;` between them, or the second on a line of its own
+PW0030 6:48 two statements on one line are separated by `;`
+    write `;` between them, or the second on a line of its own
+== a sound
+PW0030 22:61 two statements on one line are separated by `;`
+    write `;` between them, or the second on a line of its own
+== a key event's value
+PW0610 22:60 `events.KeyEvent` has no member `target`
+    read a member `events.KeyEvent` declares, or declare `target` for it
+PW0408 22:60 the type of `e.target` is not known here, so what `.value` reads cannot be checked
+    write `e.target`'s type where it is bound, as `(x: Item) => ..` does for a lambda's parameter
+== an event the platform has no word for
+PW5022 22:28 `on:mouseenter` names no event the platform declares: `blur`, `change`, `close`, `dblclick`, `input`, `keydown`, `press` or `submit`
+    name a declared event, or declare it in the platform's `events`
+== what the build refuses, and calls no member
+PW6601 3:1 `Home.Home~ui`'s values: part 0 reads `count`, which no query binds
+    use a supported construct described by the refusal, or supply the body the program depends on
+== text after a `}` too many
+PW0007 8:5 expected a declaration, found `<`
+    declarations start with one of: module, import, opaque, type, fn, view, component, page, layout, query, command, subscription, resource, materialize, event, source, table, upload, predicate, effect, prelude, replicated, paint, handler_policy, public, session, private, let, test
+== text after a `}` too many
+PW0007 8:5 expected a declaration, found an identifier
+    declarations start with one of: module, import, opaque, type, fn, view, component, page, layout, query, command, subscription, resource, materialize, event, source, table, upload, predicate, effect, prelude, replicated, paint, handler_policy, public, session, private, let, test
+== text after a `}` too many
+PW0007 8:5 expected a declaration, found an identifier
+    declarations start with one of: module, import, opaque, type, fn, view, component, page, layout, query, command, subscription, resource, materialize, event, source, table, upload, predicate, effect, prelude, replicated, paint, handler_policy, public, session, private, let, test
+== text after a `}` too many
+PW0007 8:5 expected a declaration, found an identifier
+    declarations start with one of: module, import, opaque, type, fn, view, component, page, layout, query, command, subscription, resource, materialize, event, source, table, upload, predicate, effect, prelude, replicated, paint, handler_policy, public, session, private, let, test
+== text after a `}` too many
+PW0007 8:5 expected a declaration, found an identifier
+    declarations start with one of: module, import, opaque, type, fn, view, component, page, layout, query, command, subscription, resource, materialize, event, source, table, upload, predicate, effect, prelude, replicated, paint, handler_policy, public, session, private, let, test
+== text after a `}` too many
+PW0007 8:5 expected a declaration, found an identifier
+    declarations start with one of: module, import, opaque, type, fn, view, component, page, layout, query, command, subscription, resource, materialize, event, source, table, upload, predicate, effect, prelude, replicated, paint, handler_policy, public, session, private, let, test
+== text after a `}` too many
+PW0007 8:5 expected a declaration, found an identifier
+    declarations start with one of: module, import, opaque, type, fn, view, component, page, layout, query, command, subscription, resource, materialize, event, source, table, upload, predicate, effect, prelude, replicated, paint, handler_policy, public, session, private, let, test
+== text after a `}` too many
+PW0007 8:5 expected a declaration, found an identifier
+    declarations start with one of: module, import, opaque, type, fn, view, component, page, layout, query, command, subscription, resource, materialize, event, source, table, upload, predicate, effect, prelude, replicated, paint, handler_policy, public, session, private, let, test
+== text after a `}` too many
+PW0007 8:5 expected a declaration, found an identifier
+    declarations start with one of: module, import, opaque, type, fn, view, component, page, layout, query, command, subscription, resource, materialize, event, source, table, upload, predicate, effect, prelude, replicated, paint, handler_policy, public, session, private, let, test
+== text after a `}` too many
+PW0007 8:5 expected a declaration, found an identifier
+    declarations start with one of: module, import, opaque, type, fn, view, component, page, layout, query, command, subscription, resource, materialize, event, source, table, upload, predicate, effect, prelude, replicated, paint, handler_policy, public, session, private, let, test
+== text after a `}` too many
+PW0007 8:5 expected a declaration, found an identifier
+    declarations start with one of: module, import, opaque, type, fn, view, component, page, layout, query, command, subscription, resource, materialize, event, source, table, upload, predicate, effect, prelude, replicated, paint, handler_policy, public, session, private, let, test
+== text after a `}` too many
+PW0007 8:5 expected a declaration, found an identifier
+    declarations start with one of: module, import, opaque, type, fn, view, component, page, layout, query, command, subscription, resource, materialize, event, source, table, upload, predicate, effect, prelude, replicated, paint, handler_policy, public, session, private, let, test
+== text after a `}` too many
+PW0007 8:5 expected a declaration, found an identifier
+    declarations start with one of: module, import, opaque, type, fn, view, component, page, layout, query, command, subscription, resource, materialize, event, source, table, upload, predicate, effect, prelude, replicated, paint, handler_policy, public, session, private, let, test
+== text after a `}` too many
+PW0007 8:17 expected a declaration, found an identifier
+    declarations start with one of: module, import, opaque, type, fn, view, component, page, layout, query, command, subscription, resource, materialize, event, source, table, upload, predicate, effect, prelude, replicated, paint, handler_policy, public, session, private, let, test
+== text after a `}` too many
+PW0007 8:5 expected a declaration, found an identifier
+    declarations start with one of: module, import, opaque, type, fn, view, component, page, layout, query, command, subscription, resource, materialize, event, source, table, upload, predicate, effect, prelude, replicated, paint, handler_policy, public, session, private, let, test
+== text after a `}` too many
+PW0007 8:5 expected a declaration, found an identifier
+    declarations start with one of: module, import, opaque, type, fn, view, component, page, layout, query, command, subscription, resource, materialize, event, source, table, upload, predicate, effect, prelude, replicated, paint, handler_policy, public, session, private, let, test
+== text after a `{` too many
+PW0001 22:29 expected `}` to close an interpolation, found an identifier
+== text after a `{` too many
+PW0001 22:26 expected `}` to close an interpolation, found an identifier
+== text after a `{` too many
+PW0001 22:26 expected `}` to close an interpolation, found an identifier
+== text after a `{` too many
+PW0001 22:27 expected `}` to close an interpolation, found an identifier
+== a noun in a page
+PW0021 22:13 `document` does not resolve
+    bind `document` before this use, declare it, or import it
+== a noun in a page
+PW0021 22:13 `location` does not resolve
+    bind `location` before this use, declare it, or import it
+== a noun in a page
+PW0021 22:13 `history` does not resolve
+    bind `history` before this use, declare it, or import it
+== a noun in a page
+PW0021 22:13 `window` does not resolve
+    bind `window` before this use, declare it, or import it
+== a noun in a page
+PW0021 22:13 `console` does not resolve
+    bind `console` before this use, declare it, or import it
+== a noun in a page
+PW0021 22:13 `alert` does not resolve
+    bind `alert` before this use, declare it, or import it
+== a noun in a page
+PW0021 22:13 `fetch` does not resolve
+    bind `fetch` before this use, declare it, or import it
+== a noun in a page
+PW0021 22:13 `props` does not resolve
+    bind `props` before this use, declare it, or import it
+== a noun in a page
+PW0021 22:13 `location` does not resolve
+    bind `location` before this use, declare it, or import it

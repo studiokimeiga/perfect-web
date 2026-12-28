@@ -56,8 +56,8 @@ MUTANTS = [
     (
         "a boolean attribute is written as text",
         VALUES,
-        "                                _ if crate::template_ir::BOOLEAN_ATTRIBUTES",
-        "                                _ if false && crate::template_ir::BOOLEAN_ATTRIBUTES",
+        "                                _ if crate::template_ir::is_boolean(tag, &a.name) => {",
+        "                                _ if false && crate::template_ir::is_boolean(tag, &a.name) => {",
     ),
     (
         "any value has a text form",

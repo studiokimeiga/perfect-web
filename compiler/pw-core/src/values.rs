@@ -3945,9 +3945,7 @@ impl<'a> Typer<'a> {
                                         ));
                                     }
                                 }
-                                _ if crate::template_ir::BOOLEAN_ATTRIBUTES
-                                    .contains(&a.name.as_str()) =>
-                                {
+                                _ if crate::template_ir::is_boolean(tag, &a.name) => {
                                     out.extend(self.truth(*e, &a.name, false));
                                 }
                                 _ => out.extend(self.text(

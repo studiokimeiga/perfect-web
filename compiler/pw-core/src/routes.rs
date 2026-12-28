@@ -134,6 +134,11 @@ pub fn check(hir: &Hir, table: &Table, out: &mut Vec<Diagnostic>) {
             else {
                 continue;
             };
+            // Which method answers `<form methd="post">` is asked once it has one
+            // (PW5054).
+            if tag == "form" && crate::attributes::meant(body, n, "method").is_some() {
+                continue;
+            }
             if tag == "form" {
                 form(body, decl, at.clone(), attrs, children, table, out);
                 continue;

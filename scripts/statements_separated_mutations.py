@@ -23,7 +23,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 GRAMMAR = ROOT / "compiler/pw-syntax/src/grammar.rs"
-CHECK = ROOT / "compiler/pw-core/src/check.rs"
+CHECK = ROOT / "compiler/pw-core/src/markup_place.rs"
 NAMES = ROOT / "compiler/pw-core/src/names.rs"
 
 # (what is undone, file, anchor, replacement)
@@ -39,8 +39,14 @@ MUTANTS = [
     (
         "markup is an operand again",
         CHECK,
-        "                .any(|o| matches!(body.expr(*o), Expr::Template { .. }))\n",
-        "                .any(|_| false)\n",
+        "            if !(self.operands_of(e).iter()).any(|o| self.is_markup(*o)) {\n",
+        "            if !(self.operands_of(e).iter()).any(|_| false) {\n",
+    ),
+    (
+        "markup may be assigned to again",
+        CHECK,
+        "            } => vec![*lhs],\n",
+        "            } => vec![*lhs][1..].to_vec(),\n",
     ),
     (
         "the space between two roots on one line is dropped",

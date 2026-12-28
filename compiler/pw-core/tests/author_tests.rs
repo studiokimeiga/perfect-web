@@ -204,14 +204,14 @@ fn a_test_has_no_answer_to_leave_with() {
 }
 
 /// **What a build is made from has no test in it**: every producer is lent
-/// the program this lends, so a handler, a signal, a query and markup written
-/// in a test are not there to be compiled, whichever producer walks for them.
+/// the program this lends, so a signal, a loop and a function value written in
+/// a test are not there to be compiled, whichever producer walks for them. Its
+/// markup, and so a handler, is refused before any producer is asked.
 #[test]
 fn what_a_producer_is_given_has_no_test_in_it() {
     let src = with(
         "test \"a press counts\" {
     signal pressed: Int = 0
-    let shown = <p>{pressed}<button type=\"button\" on:press={() => pressed = pressed + 41}>x</button></p>
     for n in [1, 2] {
         expect List.map([n], m => m * 7919) == [n * 7919]
     }
@@ -260,15 +260,48 @@ fn after() -> Int !{} { 2 }
         };
         assert!(of_a_test(written) > 0, "the control: the test's body");
         assert_eq!(of_a_test(hir), 0);
-        let handlers = |hir: &pw_core::hir::Hir| {
-            pw_core::resume_artifacts::located(&src, hir, checked.context().sigs, "").len()
-        };
-        assert_eq!(handlers(written), 1, "the control: the test holds one");
-        assert_eq!(handlers(hir), 0);
         names(hir)
     })
     .unwrap_or_else(|ds| panic!("it checks: {ds:?}"));
     let mut left = names(written);
     left.retain(|name| name != "a press counts");
     assert_eq!(given, left);
+}
+
+/// **A test holds no markup** (ADR-0472), as a function holds none: it is told
+/// where it stands, and not by a run that could not run it. A view of its own
+/// would be no test's to look at, so it is told to leave it out.
+#[test]
+fn markup_in_a_test_is_refused_where_it_is() {
+    let press = "<p><button type=\"button\" on:press={() => ()}>x</button></p>";
+    let compared = "<p class=\"a\">{one()}</p> == <p>1 = 1</p>";
+    for (body, code, markup) in [
+        ("let shown = <p>a</p>", "PW5055", "<p>a</p>"),
+        ("<p>a</p>", "PW5055", "<p>a</p>"),
+        (&format!("let shown = {press}"), "PW5055", press),
+        (
+            "expect <p class=\"a\">b</p>",
+            "PW5055",
+            "<p class=\"a\">b</p>",
+        ),
+        (
+            "expect {#if one() == 1}<p>a</p>{/if}",
+            "PW5055",
+            "{#if one() == 1}<p>a</p>{/if}",
+        ),
+        (&format!("expect {compared}"), "PW5047", compared),
+    ] {
+        let src = with(&format!(
+            "test \"one\" {{\n    {body}\n    expect 1 == 1\n}}\n"
+        ));
+        let told = errors(&src);
+        assert_eq!(told.len(), 1, "{body}: {told:?}");
+        assert_eq!((told[0].0, told[0].2.as_str()), (code, markup), "{body}");
+        let told = check_sources(&program(&src)).into_iter();
+        let help: Vec<String> = told
+            .flat_map(|(_, ds)| ds.into_iter().flat_map(|d| d.repairs))
+            .map(|r| r.description)
+            .collect();
+        assert_eq!(help, ["leave it out: a test runs functions, and no page"]);
+    }
 }
