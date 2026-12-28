@@ -92,6 +92,11 @@ impl Primitive {
     }
 }
 
+/// Does the language provide a type of this name, which no file declares?
+pub fn is_provided(name: &str) -> bool {
+    Primitive::of(name).is_some() || Builtin::of(name).is_some()
+}
+
 /// **The type constructors the language provides**, which have no declaration.
 ///
 /// `List`, `Option` and `Result` are not declared anywhere a program can point

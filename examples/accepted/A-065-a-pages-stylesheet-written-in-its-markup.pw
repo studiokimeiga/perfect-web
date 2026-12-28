@@ -1,0 +1,50 @@
+// @corpus: accepted
+// @id: A-065
+// @category: a page's stylesheet, written in its markup
+// @charter: §7.8, §8.1
+// @milestone: 14
+//
+// A `<style>`'s text is CSS, as it is written (ADR-0464): its braces are
+// CSS's and open no hole, and a page is sent it byte for byte. Nested rules,
+// an at-rule, a custom property whose value is braces, and a string and a
+// comment that hold them are all CSS. No value of the program goes in it:
+// what a value decides is which class its element has, or the element's own
+// `style`, which is escaped as one. What the stylesheet loads is at a path of
+// this origin. The control for R-128 (a value written into a stylesheet).
+
+module corpus.board
+
+type Notice = Notice { id: String, text: String, urgent: Bool, width: String }
+
+page Board() {
+    route "/board"
+    cache private
+
+    signal dark: Bool = false
+    signal notices: List<Notice> = [Notice { id: "1", text: "Closed on Monday", urgent: true, width: "width: 20rem" }]
+
+    view {
+        <title>Notices</title>
+        <style>
+            :root { --ink: #222; --rest: {} }
+            .board > li + li { margin-top: 1rem }
+            .notice {
+                color: var(--ink);
+                &.urgent { font-weight: 700 }
+                &::before { content: "{" }
+            }
+            /* {dark} is no value here: a class is what a value chooses. */
+            .dark { background: #222 url("/images/night.png"); --ink: #eee }
+            @media (min-width: 40rem) { .board { columns: 2 } }
+        </style>
+        <main class={if dark { "dark" } else { "light" }}>
+            <h1>Notices</h1>
+            <button type="button" on:press={() => dark = !dark}>Dark</button>
+            <ul class="board">
+                {#each notices as notice (notice.id)}
+                    <li class={if notice.urgent { "notice urgent" } else { "notice" }} style={notice.width}>{notice.text}</li>
+                {/each}
+            </ul>
+        </main>
+    }
+}

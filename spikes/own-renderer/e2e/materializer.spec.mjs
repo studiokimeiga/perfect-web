@@ -4,6 +4,7 @@
 //
 // The fault is the session's own, so the suite shares its host.
 import { expect, test } from "@playwright/test";
+import { documentsAsked } from "./documents-asked.mjs";
 
 /** The store, ready, counting each time the page is read again. Its page is
  * held briefly: a page held long has its failed regeneration tried again
@@ -11,10 +12,7 @@ import { expect, test } from "@playwright/test";
  * that this holds to. */
 async function ready(page) {
   await page.addInitScript(() => Object.defineProperty(navigator, "locks", { value: undefined }));
-  const loads = { count: 0 };
-  page.on("framenavigated", (frame) => {
-    if (frame === page.mainFrame()) loads.count += 1;
-  });
+  const loads = documentsAsked(page);
   await page.goto("/stores/47");
   await page.waitForFunction(() => document.documentElement.dataset.pwReady === "1");
   return loads;

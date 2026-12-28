@@ -182,6 +182,9 @@ page Home() {
 - `key text` says what makes two notes the same note.
 - `bounded 100` is the most rows it holds. A table that is read whole has to
   say.
+- Where the rows are kept is the server's business, and not the program's.
+  While you try things out it keeps them in memory, and they are gone when it
+  stops. Give it a PostgreSQL database and they stay.
 - `written by anyone` is who may write them. A table has to say that too, as
   soon as something writes to it, which is the next step.
 - `Notes.all()` comes with the table. There is no API route between the page
@@ -655,8 +658,11 @@ user page Home() {
 - `Notes.of_author(me)` takes that value, not a name anyone could type in. So
   asking for another person's notes is not a check you might forget: this
   table has no read that gives them. An owned table whose rows everybody may
-  read says so, `public table`. A table with no owner, like the one before
-  this lesson, is everybody's to read.
+  read says so, `public table`.
+- A table with no owner, like the one before this lesson, is everybody's to
+  read. Nothing was wrong with that while a note named nobody. Now that it has
+  an `author`, write `written by anyone` in the place of `owned by author` and
+  the compiler asks who may read it.
 - `user query` and `user page` say the same of the data and of the page.
 
 This is the step to stop on. In most stacks, whose data a value is lives in

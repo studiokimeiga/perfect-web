@@ -237,6 +237,10 @@ codes! {
     // most languages read `a | (b & c)` (W9's finding, track store-hours).
     LOGICAL_MIXED = "PW0031" / logical_mixed / 1, Syntax,
         "`|` and `&` mixed in one chain are parenthesized: neither binds tighter";
+    // ADR-0467: `if p == P { x: 1 } { .. }` was a record and its body, and
+    // `if m == Calm { }` was a record and no body.
+    RECORD_IN_HEAD = "PW0032" / record_in_head / 1, Syntax,
+        "a record in the head of an `if`, a `for` or a `match` is written in parentheses";
     NO_PROGRESS = "PW0099" / no_progress / 1, Syntax, "the parser made no progress";
 
     // --- name resolution (PW002x) -----------------------------------------
@@ -272,8 +276,10 @@ codes! {
         "a parameter, a field, a case, a policy or an attribute is written once";
     // ADR-0087: a view, a page, an event or an effect called as a function
     // passed `pw check` until 2026-09-26, answered for as a call to nothing.
-    NOT_A_TERM = "PW0027" / not_a_term / 1, Resolution,
-        "a call names a function, a data operation, or a type it builds";
+    // Revision 2, ADR-0467: a name written alone too. `h(Dog)`, a type where
+    // a value is, checked until 2026-12-27.
+    NOT_A_TERM = "PW0027" / not_a_term / 2, Resolution,
+        "a call names a function, a data operation, or a type it builds, and a name alone names a value";
 
     // --- declaration rules (PW01xx-PW03xx) --------------------------------
     // ADR-0239: the declaration rules wrote these and the registry did not
@@ -601,8 +607,9 @@ codes! {
         "a declared type has a finite value: one that contains itself has a way to be built without itself";
     // ADR-0197 (ADR-0195, ruling 2): a pattern tells a case from a binding by
     // its capital, as Haskell, OCaml and Elm do.
-    CASE_NAME_CAPITALIZED = "PW0625" / case_name_capitalized / 1, Types,
-        "a sum type's case is named with a capital letter, so a pattern tells it from a binding";
+    // Revision 2, ADR-0467: and a record from a block by its type's.
+    CASE_NAME_CAPITALIZED = "PW0625" / case_name_capitalized / 2, Types,
+        "a type and a sum type's case are named with a capital letter, so a record is told from a block and a pattern's case from a binding";
     // ADR-0214 (ADR-0210's urgent defect 8): `browser.value` read a
     // `LayoutSnapshot`, and in `browser` `.value` named both it and the
     // representation.
@@ -1100,6 +1107,11 @@ codes! {
     // holds a command to its handler.
     REQUIRED_QUERY_BOUND_BY_A_PAGE = "PW6926" / required_query_bound_by_a_page / 1, DataPath,
         "a query that `requires` a predicate is read by a page's binding alone, `query Q(..)`, where the host asks its reader: no query, command, function, predicate or materialization calls it, binds it or names it, which would run its body unasked";
+    // ADR-0462, from a stranger's reading of pleris.dev: `author: UserId` and
+    // a forgotten `owned by`, silenced with `written by anyone`, showed every
+    // reader everyone's notes, and nothing said so.
+    WHO_MAY_READ = "PW6927" / who_may_read / 1, DataPath,
+        "a table that says `written by anyone`, and whose rows name a user, says `public table` where its rows are not private to the users they name; where they are, it says `owned by` the field that names each row's owner instead";
     // --- a production host (PW70xx; ADR-0396) ------------------------------
     //
     // The host answers its own routes before a program's: its runtime's

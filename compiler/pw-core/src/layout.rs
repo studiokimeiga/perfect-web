@@ -304,9 +304,8 @@ fn transitioned_fields(body: &Body, block: ExprId) -> Vec<(String, Span)> {
             continue;
         };
         for f in fields {
-            let Some(value) = f.value else { continue };
             if matches!(
-                body.expr(value),
+                body.expr(f.value),
                 Expr::Binary {
                     op: BinOp::Transition,
                     ..

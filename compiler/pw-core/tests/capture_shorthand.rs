@@ -2,8 +2,9 @@
 //!
 //! A resumable handler's capture paths say what the document must carry for
 //! it: `item.id` when it reads `item.id`, the whole `item` when it reads
-//! `item`. A record's shorthand field, `Pick { n: 1, item }`, reads `item`
-//! with no expression of its own, and until 2026-09-26 the paths did not
+//! `item`. A record's shorthand field, `Pick { n: 1, item }`, read `item`
+//! with no expression of its own (it has one since ADR-0467), and until
+//! 2026-09-26 the paths did not
 //! count it. The handler read nothing of `item` by its artifact, the manifest
 //! captured `item`, and PW5017 refused a program with nothing wrong in it.
 //! The handler backend read a shorthand field from bindings alone, so once

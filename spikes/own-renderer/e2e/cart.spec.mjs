@@ -5,6 +5,7 @@
 import { writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { MUTABLE_PORTS } from "../host-metadata.mjs";
+import { documentsAsked } from "./documents-asked.mjs";
 
 test.use({
   baseURL: async ({}, use, testInfo) => {
@@ -28,10 +29,7 @@ test.afterEach(async ({ page }, testInfo) => {
 /** The store, ready, counting each time the page is read again: a patch
  * the document refused would read it again. */
 async function ready(page) {
-  const loads = { count: 0 };
-  page.on("framenavigated", (frame) => {
-    if (frame === page.mainFrame()) loads.count += 1;
-  });
+  const loads = documentsAsked(page);
   await page.goto("/stores/47");
   await page.waitForFunction(() => document.documentElement.dataset.pwReady === "1");
   return loads;

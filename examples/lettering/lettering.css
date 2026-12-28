@@ -1,0 +1,10 @@
+@font-face {
+  font-family: Filed;
+  src: url(/blocks.woff) format("woff");
+}
+p {
+  font: 20px / 1.2 monospace;
+}
+#filed {
+  font-family: Filed, monospace;
+}

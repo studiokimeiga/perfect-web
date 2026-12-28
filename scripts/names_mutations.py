@@ -15,6 +15,7 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+HIR = ROOT / "compiler/pw-core/src/lower.rs"
 NAMES = ROOT / "compiler/pw-core/src/names.rs"
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
 GRAMMAR = ROOT / "compiler/pw-syntax/src/grammar.rs"
@@ -79,18 +80,18 @@ MUTANTS = [
         """                let body = *body;
                 self.scoped(names, |w| w.expr(body));
             }
-            Expr::Record { fields, .. } => {""",
+            // `query""",
         """                let body = *body;
                 self.bind(names);
                 self.expr(body);
             }
-            Expr::Record { fields, .. } => {""",
+            // `query""",
     ),
     (
-        "a record shorthand is not read",
-        NAMES,
-        "None => self.name(&f.name, f.span.clone()),",
-        "None => {}",
+        "a field given alone is not read",
+        HIR,
+        "b.expr(Expr::Name(name.clone()), span.clone())",
+        "b.expr(Expr::Error, span.clone())",
     ),
     (
         "a nested template part is walked again in the outer scope",
@@ -137,7 +138,7 @@ MUTANTS = [
     (
         "a module path used as a value is not read",
         NAMES,
-        "self.found.push((self.body.expr_span(id), path));",
+        "self.read(&path, self.body.expr_span(id), members.len() > 1);",
         "let _ = path;",
     ),
     (

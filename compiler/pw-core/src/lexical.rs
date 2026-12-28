@@ -67,9 +67,6 @@ pub enum Binder {
 pub struct Lexical {
     /// Each `Expr::Name` that names a local, and the binding it names.
     uses: BTreeMap<ExprId, Binder>,
-    /// `Point { x }`: a record's shorthand field, by the record and the
-    /// field's position, and the binding its name means.
-    shorthand: BTreeMap<(ExprId, usize), Binder>,
     /// `{#each xs as x}`: the list, an expression in the body (ADR-0345),
     /// and the binding its first name means where the list is a path from a
     /// local's value.
@@ -194,11 +191,6 @@ impl Lexical {
     /// receivers are values, and a local head cannot name a module or type.
     pub fn unbound_path(&self, body: &Body, expr: ExprId) -> bool {
         path_root(body, expr).is_some_and(|head| self.binder(head).is_none())
-    }
-
-    /// The binding a record's shorthand field names: `x` in `Point { x }`.
-    pub fn shorthand(&self, record: ExprId, field: usize) -> Option<Binder> {
-        self.shorthand.get(&(record, field)).copied()
     }
 
     /// Every `{#each}` block: its list, an expression in the body
@@ -356,18 +348,6 @@ impl Walk<'_> {
                 }
                 self.expr(*body, scope);
                 scope.truncate(depth);
-            }
-            Expr::Record { fields, .. } => {
-                for (i, f) in fields.iter().enumerate() {
-                    match f.value {
-                        Some(v) => self.expr(v, scope),
-                        None => {
-                            if let Some(b) = find(scope, &f.name) {
-                                self.out.shorthand.insert((id, i), b);
-                            }
-                        }
-                    }
-                }
             }
             // The markup, not the flat list of its parts: a name a block or
             // an arm binds is in scope in its own children only.

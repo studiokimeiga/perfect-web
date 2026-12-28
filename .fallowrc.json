@@ -21,6 +21,7 @@
     "site/client/editor.mjs",
     "site/client/worker.mjs",
     "site/style.css",
+    "examples/lettering/lettering.css",
     "site/www/worker.mjs"
   ],
   "workspaces": {
