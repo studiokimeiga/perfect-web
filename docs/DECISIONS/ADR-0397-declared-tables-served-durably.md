@@ -741,9 +741,14 @@ conflicted. Today that is this one alone.
   page drops what it showed of its press once it is answered, so it would have
   shown the value from before until this host's tail woke. The outbox is read
   on a connection of its own, as the tail's is held while it waits: one a
-  host, however many ask, as those who asked before a read began share it. It
-  has two seconds to connect and two for each statement. Where it fails the
-  answer is given as it is, and the tail reads the commits when it wakes.
+  host, however many ask, as those who asked before a read began share it. Each
+  answer waits two seconds for it at most, all told: for the read under way,
+  then for its own. A read still under way then is given up and its connection
+  dropped, though the server accepted it and never said a word. (Until the
+  review of this amendment two seconds bounded the socket's connecting and each
+  statement, not the handshake: one silent server held every later answer
+  from a record on its host.) Where it fails the answer is given as it is, and
+  the tail reads the commits when it wakes.
 - **Four runs at most** (`pw_table_postgres::ATTEMPTS`), then the refusal as
   before. Each is a transaction of its own that takes the session's authority
   again.
@@ -754,8 +759,18 @@ conflicted. Today that is this one alone.
 **A run that waited too long for its session's lock is run again too.** It
 kept nothing, and the lock's holder may be the same press on another host,
 which commits afterwards. Each wait is five seconds at most, and all the
-press's waits together end nine seconds after its first run began, a second
-under the ten its page gives a send (ADR-0381); no run begins after that. It
+press's waits for that lock end nine seconds after its first run began, a
+second under the ten its page gives a send (ADR-0381); no run begins after
+that. **That is all the nine seconds bound: no press is promised its answer
+within its page's ten.** Outside them are the wait for an earlier press the
+page named (`pw-after`, two seconds at most), which comes before the first
+run; the work of a run begun in time; the look for its record; and, where it is
+answered from one, two seconds at most for the outbox and the reading again of
+the session's documents, which has no bound of its own. A page whose ten
+seconds end first sends the press again under the same interaction as often as
+the command's `retry` allows, and that is answered from the record; where none
+is left, the reader is told that it could not be sent, though it may have
+committed. It
 counts among the four. The record is asked after each, so the other host's
 commit is found and answered. Where the lock is still held after nine seconds
 the press is refused, as before, and the holder may yet commit:
@@ -775,7 +790,11 @@ answered refused.
   (`UserOrders.await_payment`), so where another order of theirs committed
   between the runs, the next run names another order and begins a second
   payment. The first is left unpaid at the provider: no order here names it,
-  and no reader is shown its page. Pressing again left the same. The same
+  and no reader is shown its page. Pressing again left the same. **The other
+  order may be this very press's**, committed by another host between the
+  runs: the record is asked after a run and not before it, so the next run
+  numbers its order after that one and may begin the second, unpaid payment
+  before the record is found and answered. The same
   order with another amount is refused by the provider, and the press with it.
 - *A payment canceled.* The provider says so by its webhook, which may settle
   the order between the runs: canceled, its lines back in the cart. The next
@@ -784,15 +803,16 @@ answered refused.
   Their page is sent the canceled order. This press has no record, as its own
   runs kept nothing, so the rule above does not mend it.
 
-**Held by** ten tests of `tests::tables_pg` (`a_press_that_conflicted_is_
+**Held by** eleven tests of `tests::tables_pg` (`a_press_that_conflicted_is_
 run_again_under_its_interaction`, `a_press_that_conflicts_each_time_is_run_
 four_times`, `a_press_refused_without_a_conflict_is_run_once`, `a_press_that_
 committed_elsewhere_between_two_runs_is_answered_committed`, `a_press_whose_
 session_met_a_write_is_run_again`, `a_press_answered_from_another_hosts_
 record_is_shown_here`, `a_press_is_answered_from_its_record_though_the_
-outbox_cannot_be_read`, `answers_from_records_at_once_share_one_read_of_the_
+outbox_cannot_be_read`, `a_database_that_accepts_and_says_nothing_holds_no_
+answer_from_a_record`, `answers_from_records_at_once_share_one_read_of_the_
 outbox`, `a_press_that_outwaited_its_sessions_lock_finds_the_other_hosts_
 commit`, `a_press_waits_for_its_sessions_lock_no_longer_than_its_page_waits`)
-and twelve mutants in `durable_tables_mutations.py`, each
+and thirteen mutants in `durable_tables_mutations.py`, each
 killed on 2026-12-27. No test holds a conflict met by the last look at the
 session.

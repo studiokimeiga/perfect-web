@@ -2037,6 +2037,58 @@ fn answers_from_records_at_once_share_one_read_of_the_outbox() {
     assert_eq!(tail.asks(), 2);
 }
 
+/// **A server that accepts and says nothing holds no answer up**: the read is
+/// given up within its bound, its connection dropped, and one who asked while
+/// it was under way is answered within the same bound, not after it.
+#[test]
+fn a_database_that_accepts_and_says_nothing_holds_no_answer_from_a_record() {
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").asserted("a listener");
+    let url = format!(
+        "postgres://pw@{}/pw",
+        silent.local_addr().asserted("its address")
+    );
+    let (accepted, connections) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for stream in silent.incoming().flatten() {
+            if accepted.send(stream).is_err() {
+                return;
+            }
+        }
+    });
+    let tail = Arc::new(hosts::Tail::at(
+        &url,
+        hosts::Outbox::of("pw"),
+        "h-silent",
+        0,
+    ));
+    let (answer, answers) = std::sync::mpsc::channel();
+    let ask = || {
+        let (tail, answer) = (Arc::clone(&tail), answer.clone());
+        std::thread::spawn(move || {
+            let begun = Instant::now();
+            let read = tail.heard_now(|_| ());
+            let _ = answer.send((read.is_err(), begun.elapsed()));
+        });
+    };
+    ask();
+    let mut first = connections
+        .recv_timeout(Duration::from_secs(5))
+        .asserted("the first read's connection");
+    ask();
+    // A second over the bound, for a busy machine.
+    let bound = hosts::ASKED_WITHIN + Duration::from_secs(1);
+    for _ in 0..2 {
+        let (failed, took) = answers.recv_timeout(bound).asserted("an answer in time");
+        assert!(failed && took < bound, "{failed}, after {took:?}");
+    }
+    // What it was sent, then its end: the read let its connection go.
+    first
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .asserted("a read timeout");
+    let sent = std::io::Read::read_to_end(&mut first, &mut Vec::new());
+    assert!(sent.is_ok(), "still open: {sent:?}");
+}
+
 /// The same press sent to two hosts, the second's held `held` long once it
 /// has its session's lock: what the first answers, and how long it took.
 fn pressed_on_both(

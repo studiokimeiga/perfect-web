@@ -211,7 +211,8 @@ memory adapter does (ADR-0338's D3), with these limits:
     conflict, as it has no interaction to be run again under, and so is what
     an operator asks;
   - a payment begun by a run that kept nothing may be left unpaid at the
-    provider, where the next run names another order: no order here names it;
+    provider, where the next run names another order: no order here names it.
+    The same press committed by another host between the runs does this too;
   - a cancel whose first run conflicted may be answered `NotAwaitingPayment`
     though the order was canceled, where the provider's word of it was
     committed between the runs;

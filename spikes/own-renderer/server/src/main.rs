@@ -1535,8 +1535,9 @@ struct Server {
 }
 
 /// **How long a press's runs wait for its session's lock, all together**: a
-/// second under the ten its page gives a send (`sendDeadline`, ADR-0381), so
-/// that the last run's answer still reaches it.
+/// second under the ten its page gives a send (`sendDeadline`, ADR-0381). It
+/// bounds those waits alone: not what comes before the first run, nor a run's
+/// work, nor the reading again after it, so an answer may still come too late.
 const LOCKS_WITHIN: std::time::Duration = std::time::Duration::from_secs(9);
 
 /// How many interactions' outcomes one session keeps (ADR-0121). A retry of
