@@ -38,8 +38,8 @@ MUTANTS = [
     (
         "PW5001 reads the declared label only",
         CHECK,
-        "    let held = label.join(&reads.observed(def));\n",
-        "    let held = label.clone();\n",
+        "        true => reads.holds(def),\n        false => reads.observed(def),\n",
+        "        true => Label::public(),\n        false => Label::public(),\n",
     ),
     (
         "a key item naming a tenant parameter does not count",
@@ -50,8 +50,8 @@ MUTANTS = [
     (
         "PW5004 does not read what the declaration observes",
         CHECK,
-        "    let label = label_of(decl).join(&read).join(&reads.observed(def));\n",
-        "    let label = label_of(decl).join(&read);\n",
+        "        declaration_label(hir, declared_labels, inference, at, decl).join(&reads.observed(def));\n",
+        "        declaration_label(hir, declared_labels, inference, at, decl);\n",
     ),
 ]
 

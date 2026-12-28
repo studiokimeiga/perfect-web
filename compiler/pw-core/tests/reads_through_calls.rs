@@ -347,9 +347,13 @@ fn shows(call: &str) -> String {
 
 /// A page with `clauses` over `markup`, after `declared`.
 fn showing(declared: &str, clauses: &str, markup: &str) -> String {
+    // A public query that reads the session in its body: a reader's value that no
+    // keyword and no type of its own says.
+    let kept = "fn kept(session: Session<SessionId>) -> String !{} { \"x\" }\n\n";
+    let relayed = streamed("public", "Relayed", "").replace("\"x\"", "kept(current_session())");
     format!(
-        "{IMPORTS}{}{}{}{declared}page Home() {{\n    route \"/home\"\n    {clauses}\n\n    \
-         view {{ <title>Home</title><main>{markup}</main> }}\n}}\n",
+        "{IMPORTS}{kept}{relayed}{}{}{}{declared}page Home() {{\n    route \"/home\"\n    \
+         {clauses}\n\n    view {{ <title>Home</title><main>{markup}</main> }}\n}}\n",
         streamed("user", "Mine", ""),
         streamed("session", "Visit", ""),
         streamed("public", "News", ""),
@@ -360,14 +364,16 @@ fn showing(declared: &str, clauses: &str, markup: &str) -> String {
 /// in a view, its layout's, and a view's in its layout; each as what it
 /// declares, its clauses and its markup.
 fn each_way(call: &str) -> Vec<(&'static str, String, &'static str, String)> {
-    let view = format!(
-        "view Panel() {{\n    <section>{}</section>\n}}\n\n",
-        shows(call)
-    );
+    ways_to_hold(&shows(call))
+}
+
+/// Each way a page's document holds `held`, as [`each_way`] gives them.
+fn ways_to_hold(held: &str) -> Vec<(&'static str, String, &'static str, String)> {
+    let view = format!("view Panel() {{\n    <section>{held}</section>\n}}\n\n");
     let layout =
         |nav: &str| format!("layout Shell() {{\n    view {{ <nav>{nav}</nav><slot /> }}\n}}\n\n");
     vec![
-        ("its own markup", String::new(), "", shows(call)),
+        ("its own markup", String::new(), "", held.to_string()),
         ("a view", view.clone(), "", "<Panel />".to_string()),
         (
             "a view in a view",
@@ -377,7 +383,7 @@ fn each_way(call: &str) -> Vec<(&'static str, String, &'static str, String)> {
         ),
         (
             "its layout",
-            layout(&shows(call)),
+            layout(held),
             "layout Shell\n    ",
             "<p>a</p>".to_string(),
         ),
@@ -395,6 +401,7 @@ fn a_page_holds_what_the_views_it_uses_show() {
     for (call, label) in [
         ("Mine()", "User<UserId>"),
         ("Visit()", "Session<SessionId>"),
+        ("Relayed()", "Session<SessionId>"),
     ] {
         for (way, declared, layout, markup) in each_way(call) {
             let told =
@@ -506,25 +513,278 @@ fn a_page_names_the_view_that_shows_a_readers_value() {
 }
 
 #[test]
-fn a_contract_is_as_private_as_the_views_its_component_uses() {
-    let placements = |call: &str, way: &str| {
-        let (_, declared, layout, markup) = each_way(call)
-            .into_iter()
-            .find(|(w, ..)| *w == way)
-            .expect("a way to show it");
-        allowed(&showing(&declared, layout, &markup), "t.Home~ui")
+fn a_contract_is_as_private_as_what_its_page_shows() {
+    // A page's build may not make once what its layout shows one reader: until the
+    // review of ADR-0474 its contract read the page and its views, and allowed
+    // `build` where the reader's value was the layout's.
+    let placements = |call: &str| {
+        let ways = each_way(call).into_iter();
+        ways.map(|(way, declared, layout, markup)| {
+            (
+                way,
+                allowed(&showing(&declared, layout, &markup), "t.Home~ui"),
+            )
+        })
+        .collect::<Vec<_>>()
     };
-    for way in ["its own markup", "a view", "a view in a view"] {
+    for (way, found) in placements("Mine()").iter().chain(&placements("Relayed()")) {
+        assert_eq!(found, &["browser", "edge", "origin"], "{way}");
+    }
+    // The control: what every reader is shown may be built once.
+    for (way, found) in placements("News()") {
+        assert_eq!(found, ["build", "browser", "edge", "origin"], "{way}");
+    }
+}
+
+#[test]
+fn a_tag_names_a_view_beside_another_thing_of_its_name() {
+    // A view and a type may share a name, and a tag names the view (ADR-0373).
+    // These rules looked the tag up among all names, met the type first, and read
+    // no view there: the page's cache was shared again.
+    let user = ["PW5001 `Home` is User<UserId> and declares a shared cache"];
+    for beside in [
+        "type Panel = Panel { a: String }\n\n",
+        "opaque type Panel = String\n\n",
+        "fn Panel() -> String { \"a\" }\n\n",
+        "public query Panel() -> String\n    freshness   0.seconds\n    \
+         consistency snapshot\n{\n    \"x\"\n}\n\n",
+    ] {
+        for (way, declared, layout, markup) in each_way("Mine()") {
+            let program = showing(
+                &format!("{beside}{declared}"),
+                &format!("{layout}cache shared"),
+                &markup,
+            );
+            assert_eq!(reported(&program), user, "{way}, beside {beside}");
+        }
+    }
+    // And the other rules that ask which view a tag names: the element a view may
+    // be in, the signal that nothing provides it, and the prop its handler keeps.
+    for (declared, markup, told) in [
+        (
+            "view Panel() {\n    <div>a</div>\n}\n\n",
+            "<ul><Panel /></ul>",
+            "PW5012 `<Panel>` renders `<div>`, which is not permitted as a child of `<ul>`",
+        ),
+        (
+            "signal open: Bool\n\nview Panel() {\n    <p>{open}</p>\n}\n\n",
+            "<Panel />",
+            "PW5305 nothing provides `t.open` to `Home`, and `<Panel>` needs it",
+        ),
+    ] {
+        for beside in ["", "type Panel = Panel { a: String }\n\n"] {
+            let program = showing(&format!("{beside}{declared}"), "", markup);
+            assert_eq!(reported(&program), [told], "beside {beside:?}");
+        }
+    }
+    // The last is a reader's value again: what a view's handler keeps is written
+    // into the page's document (ADR-0136).
+    for beside in ["", "type Summary = Summary { a: String }\n\n"] {
+        let program = format!(
+            "{IMPORTS}{beside}session view Summary(cart: Cart) !{{}} {{\n    \
+             <button on:press={{resumable(captures = {{ cart }}) => cart.line_count}}>go</button>\n\
+             }}\n\npage Checkout(cart: Cart) {{\n    cache private\n\n    \
+             view {{ <Summary cart={{cart}} /> }}\n}}\n"
+        );
+        let codes: Vec<_> = reported(&program)
+            .into_iter()
+            .map(|d| d[..6].to_string())
+            .collect();
+        assert_eq!(codes, ["PW5018"], "beside {beside:?}");
+    }
+}
+
+#[test]
+fn a_shared_cache_is_keyed_by_a_tenant_whatever_shows_its_value() {
+    // PW5004 read the page's own markup and its views', and not its layout's.
+    let orgs = "public query Orgs(of: Organization<OrganizationId>) -> String\n    \
+                freshness   0.seconds\n    consistency snapshot\n    delivery    streamed\n    \
+                timeout     2.seconds\n{\n    \"x\"\n}\n\n";
+    for (way, declared, layout, markup) in each_way("Orgs(current_organization())") {
+        let program = showing(
+            &format!("{orgs}{declared}"),
+            &format!("{layout}cache shared"),
+            &markup,
+        )
+        .replace("current_session,", "current_session, current_organization,")
+        .replace("{ Session,", "{ Organization, OrganizationId, Session,");
         assert_eq!(
-            placements("Mine()", way),
-            ["browser", "edge", "origin"],
+            reported(&program),
+            [
+                "PW5004 `Home` is Organization<OrganizationId> but its shared cache key omits \
+                 organization"
+            ],
             "{way}"
         );
-        // The control: what every reader is shown may be built once.
-        assert_eq!(
-            placements("News()", way),
-            ["build", "browser", "edge", "origin"],
-            "{way}"
+    }
+}
+
+/// Two commands: one the session's by its keyword, one whose answer is the user.
+const COMMANDS: &str = "type Bad =\n    | Gone\n\nopaque type Asked = String\n\n\
+     session command note(n: Int) -> Result<Int, Bad>\n    requires      Anyone\n    \
+     idempotent_by Asked\n{\n    Ok(n)\n}\n\n\
+     command whoami(n: Int) -> Result<User<UserId>, Bad>\n    requires      Anyone\n    \
+     idempotent_by Asked\n{\n    Ok(current_user())\n}\n\n";
+
+#[test]
+fn a_command_that_a_button_sends_is_no_read_of_its_page() {
+    // What a command reads and answers is the request's (ADR-0113, ADR-0118), and
+    // no other place than a handler may send one (PW0339). A `session command`'s
+    // keyword made the page with its button the session's all the same.
+    for command in ["note", "whoami"] {
+        let button = format!(
+            "<button type=\"button\" on:press|refusable={{() => {{ let _sent = {command}(1) }}}}>\
+             Go</button>"
         );
+        for (way, declared, layout, markup) in ways_to_hold(&button) {
+            // A layout's or a view's button is refused where it stands today; what
+            // is asked here is that none of these rules says a word.
+            for clause in ["cache shared", "placement build", "placement origin"] {
+                let program = showing(
+                    &format!("{COMMANDS}{declared}"),
+                    &format!("{layout}{clause}"),
+                    &markup,
+                );
+                let told = reported(&program);
+                assert_eq!(told, [""; 0], "{command} in {way}, `{clause}`");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_secret_that_a_query_uses_is_not_shown() {
+    // ADR-0282: a key a query signs with is not in what the query gives, so a page
+    // that shows it to everyone may be kept for everyone.
+    let rates = |answers: &str, body: &str| {
+        format!(
+            "fn signed(key: Secret<Payments>) -> String !{{}} {{ \"x\" }}\n\n\
+             public query Rates() -> {answers}\n    freshness   0.seconds\n    \
+             consistency snapshot\n    delivery    streamed\n    timeout     2.seconds\n\
+             {{\n    {body}\n}}\n\n"
+        )
+    };
+    let told = |rates: &str, way: (&str, String, &str, String)| {
+        let (_, declared, layout, markup) = way;
+        let clauses = format!("{layout}cache shared");
+        let program = showing(&format!("{rates}{declared}"), &clauses, &markup);
+        reported(
+            &program
+                .replace("import context", "import secrets\nimport context")
+                .replace("{ Session,", "{ Payments, Secret, Session,"),
+        )
+    };
+    for way in each_way("Rates()") {
+        let name = way.0;
+        let found = told(&rates("String", "signed(secrets.payments())"), way);
+        assert_eq!(found, [""; 0], "{name}");
+    }
+    // The control: a query that gives the key itself, wherever it is shown.
+    for way in each_way("Rates()") {
+        let name = way.0;
+        let found = told(&rates("Secret<Payments>", "secrets.payments()"), way);
+        let expected = "PW5001 `Home` is Secret<Payments> and declares a shared cache";
+        assert!(found.iter().any(|f| f == expected), "{name}: {found:#?}");
+    }
+}
+
+#[test]
+fn a_message_names_what_brings_the_label_it_is_about() {
+    // The layout shows the session's, and the view the user's: each is named with
+    // what it brings, and not with all that the page holds.
+    let layout = |call: &str| {
+        format!(
+            "layout Shell() {{\n    view {{ <nav>{}</nav><slot /> }}\n}}\n\n",
+            shows(call)
+        )
+    };
+    let view = format!("view Panel() {{\n    <p>{}</p>\n}}\n\n", shows("Mine()"));
+    let told = |declared: &str, clause: &str| {
+        let program = showing(
+            declared,
+            &format!("layout Shell\n    {clause}"),
+            "<Panel />",
+        );
+        let mut found = check_sources(&sources(&program))
+            .into_iter()
+            .flat_map(|(_, ds)| ds)
+            .collect::<Vec<_>>();
+        assert_eq!(found.len(), 1, "{found:#?}");
+        found.remove(0)
+    };
+    let both = format!("{}{view}", layout("Visit()"));
+    let one = format!("{}{view}", layout("News()"));
+    let why = |d: pw_core::diagnostics::Diagnostic| d.explanation.expect("explained");
+    let said = why(told(&both, "cache shared"));
+    assert!(
+        said.contains(
+            "`Home` materializes what its layout `Shell` shows, which is labeled \
+             `Session<SessionId>`, and `Session<SessionId>` does not flow"
+        ),
+        "{said}"
+    );
+    let said = why(told(&one, "cache shared"));
+    assert!(
+        said.contains("what `<Panel>` shows, which is labeled `User<UserId>`"),
+        "{said}"
+    );
+    // A query in the markup is itself, and not the `let` above it.
+    let program = format!(
+        "{IMPORTS}{}{}page Home() {{\n    cache shared\n\n    let menu = query News()\n\n    \
+         view {{ <main>{}</main> }}\n}}\n",
+        streamed("user", "Mine", ""),
+        streamed("public", "News", ""),
+        shows("Mine()")
+    );
+    let found = check_sources(&sources(&program)).into_iter();
+    let said = found
+        .flat_map(|(_, ds)| ds)
+        .find(|d| d.code == "PW5001")
+        .and_then(|d| d.explanation)
+        .expect("PW5001, explained");
+    assert!(said.contains("`Home` materializes `Mine`, which"), "{said}");
+    // PW5002 names it too: the page's own markup is where its author looks.
+    let from = |d: pw_core::diagnostics::Diagnostic| d.related[0].label.clone();
+    assert_eq!(
+        from(told(&one, "placement build")),
+        "holds User<UserId>, from what `<Panel>` shows"
+    );
+    assert_eq!(
+        from(told(&both, "placement build")),
+        "holds Session<SessionId>, User<UserId>, from what its layout `Shell` shows"
+    );
+}
+
+#[test]
+fn a_page_served_to_everyone_asks_nothing_in_what_it_shows() {
+    // PW5049 read the page's own markup. The same question in a view or in its
+    // layout was asked of whoever came first, and the answer kept for everyone.
+    let asks = "{#if SignedIn}<p>in</p>{:else}<p>out</p>{/if}";
+    let says = "predicate SignedIn\n    says \"Sign in.\"\n\n";
+    for ((way, declared, layout, markup), place) in ways_to_hold(asks).into_iter().zip([
+        "",
+        " in `<Panel>`",
+        " in `<Outer>`",
+        " in its layout `Shell`",
+        " in its layout `Shell`",
+    ]) {
+        let told = |clause: &str| {
+            reported(&showing(
+                &format!("{declared}{says}"),
+                &format!("{layout}{clause}"),
+                &markup,
+            ))
+        };
+        for clause in ["cache shared", "placement build", "placement origin", ""] {
+            assert_eq!(
+                told(clause),
+                [format!(
+                    "PW5049 `Home` asks `SignedIn` of its reader{place}, and is served to everyone"
+                )],
+                "{way}, `{clause}`"
+            );
+        }
+        // The control: a page kept for its one reader may ask.
+        assert_eq!(told("cache private"), [""; 0], "{way}");
     }
 }

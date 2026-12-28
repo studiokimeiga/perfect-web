@@ -155,8 +155,10 @@ MUTANTS = [
     (
         "a page's privacy label is without its layout's",
         CHECK,
-        "    let shown = layout.map_or_else(Label::public, |(l, _)| reads.observed(l));\n",
-        "    let shown = layout.map_or_else(Label::public, |_| Label::public());\n",
+        # Re-anchored by ADR-0474: the layout is among what its page reads, for
+        # every rule that reads it.
+        "                read.extend(crate::layouts::of(hirs, sigs.workspace(), unit, decl));\n",
+        "",
     ),
     (
         "a page does not read in the graph what its layout reads",
