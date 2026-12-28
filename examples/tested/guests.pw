@@ -1,0 +1,63 @@
+module party.guests
+
+import List
+import String
+
+// A small app with tests beside its code (ADR-0465): `pw test examples/tested`
+// runs them. This file decides, and `pages.pw` shows.
+
+// A name of 1 to 20 letters, which only this module makes.
+opaque type Name = String where String.length(value) >= 1 & String.length(value) <= 20
+
+// What was typed for a name, once it is looked at.
+type Entry =
+    | Named(Name)
+    | Blank
+    | TooLong(Int)
+
+type Guest = Guest { name: String, bringing: List<String> }
+
+fn entry_of(typed: String) -> Entry !{} {
+    let text = String.trim(typed)
+    if String.length(text) >= 1 & String.length(text) <= 20 {
+        Named(Name(text))
+    } else if String.length(text) == 0 {
+        Blank
+    } else {
+        TooLong(String.length(text) - 20)
+    }
+}
+
+fn advice(typed: String) -> String !{} {
+    match entry_of(typed) {
+        Named(_) => "",
+        Blank => "Type your name.",
+        TooLong(extra) => "Too long by {extra}.",
+    }
+}
+
+fn empty_handed(guests: List<Guest>) -> List<Guest> !{} {
+    List.filter(guests, guest => List.length(guest.bringing) == 0)
+}
+
+test "a name is trimmed" {
+    expect entry_of("  Ada ") == Named(Name("Ada"))
+}
+
+test "spaces alone are no name" {
+    expect entry_of("   ") == Blank
+    expect advice("   ") == "Type your name."
+}
+
+test "a name that is too long says by how much" {
+    let typed = "Ada, Countess of Lovelace"
+    expect entry_of(typed) == TooLong(5)
+    expect advice(typed) == "Too long by 5."
+}
+
+test "who brings nothing is found" {
+    let ada = Guest { name: "Ada", bringing: ["bread"] }
+    let lin = Guest { name: "Lin", bringing: [] }
+    expect empty_handed([ada, lin]) == [lin]
+    expect empty_handed([ada]) == []
+}

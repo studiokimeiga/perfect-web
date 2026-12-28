@@ -107,11 +107,12 @@ provider and not a real one.
 
 ## How do I test my app?
 
-Pleris has no test runner yet. The compiler refuses a good deal of what tests
-are written for, but it cannot know that your sums are right. Until there is
-one, start the app and test it from outside with a browser tool.
-[Playwright](https://playwright.dev) is what this project uses, on the app
-from the lessons too.
+Write a `test` beside the function it is about, and `pw test` runs it
+([Tests](tour.md#tests), in the tour). A test calls your functions. It cannot
+reach a table, the signed-in reader, the clock or a page yet. For those, start
+the app and test it from outside with a browser tool.
+[Playwright](https://playwright.dev) is what this project uses, on the app from
+the lessons too.
 
 ## Why must I write `invalidates`, if the compiler knows what I left out?
 

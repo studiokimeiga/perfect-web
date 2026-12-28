@@ -1105,6 +1105,68 @@ pub(crate) fn package_prepared(
     Ok((render(&type_text, &apis, &worlds, &hosts), worlds))
 }
 
+/// **The WIT of one test** (ADR-0465): the component its body compiles to, and
+/// each function it is given, with its type. A package of its own, so the
+/// program's is the same whether it has tests or none, and nothing a test
+/// needs is in what ships. Its types are the program's, by the same generator,
+/// so a value a test reports is laid out as it is anywhere.
+pub(crate) fn test_package(
+    hirs: &[&Hir],
+    ws: &Workspace,
+    sigs: &Signatures,
+    component_id: &str,
+    declaration: DefId,
+    given: &[(crate::backend::ir::ImportId, Interface)],
+) -> Result<(String, World), WitError> {
+    let types = Types::build(hirs, ws, sigs);
+    no_collisions(types.known.keys().cloned())?;
+    let mut hosts: BTreeMap<String, HostPackage> = BTreeMap::new();
+    let mut seeds: BTreeSet<String> = BTreeSet::new();
+    let mut imports = BTreeSet::new();
+    for (id, taking) in given {
+        let (package, interface) =
+            id.interface
+                .split_once('/')
+                .ok_or_else(|| WitError::Unmappable {
+                    ty: "an interface of no package".into(),
+                    at: id.qualified(),
+                })?;
+        let (text, used) = wit_func(&id.name, taking, &types)?;
+        seeds.extend(used.iter().cloned());
+        let slot = hosts
+            .entry(package.to_string())
+            .or_insert_with(|| HostPackage {
+                name: package.to_string(),
+                interfaces: BTreeMap::new(),
+            })
+            .interfaces
+            .entry(interface.to_string())
+            .or_insert_with(|| (BTreeSet::new(), Vec::new()));
+        slot.0.extend(used);
+        slot.1.push(text);
+        imports.insert(id.interface.clone());
+    }
+    let hosts: Vec<HostPackage> = hosts.into_values().collect();
+    let export = component_export(component_id, crate::testing::EXPORT).function;
+    let runs = Api {
+        name: api(component_id),
+        uses: BTreeSet::new(),
+        funcs: vec![format!("{}: func();", escaped(&export))],
+    };
+    let world = World {
+        name: ident(component_id),
+        imports: imports.into_iter().collect(),
+        exports: api(component_id),
+        declaration,
+        functions: vec![export],
+        derived: None,
+    };
+    let type_text = render_types(&types, &reachable(&types, seeds), sigs)?;
+    let worlds = std::slice::from_ref(&world);
+    let text = render(&type_text, &[runs], worlds, &hosts);
+    Ok((text, world))
+}
+
 /// **Every host operation's WIT signature, as its Pleris declaration implies
 /// it**, keyed by `interface#name`.
 ///

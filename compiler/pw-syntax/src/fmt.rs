@@ -560,6 +560,7 @@ fn is_decl(k: K) -> bool {
             | K::UnionDecl
             | K::OpaqueDecl
             | K::LetDecl
+            | K::TestDecl
             | K::ImportDecl
             | K::ModuleDecl
     )
