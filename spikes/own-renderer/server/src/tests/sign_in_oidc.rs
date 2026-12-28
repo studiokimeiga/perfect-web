@@ -60,8 +60,9 @@ fn a_reader_signs_in_at_the_providers_own_origin() {
     assert_eq!(who.user, identity::provider_user(&fake.issuer(), "ada"));
     assert_eq!(who.name, "Name of ada");
     // No name to sign in by was given, which Google gives none of: the
-    // handle is the id's, and says nothing of the account.
-    assert!(!who.handle.contains("ada"), "{}", who.handle);
+    // handle is the id's, and says nothing of the account. It is compared
+    // whole: its ten hexadecimal digits may spell `ada` by themselves.
+    assert_eq!(who.handle, format!("@{}", identity::shown(&who.user)));
     assert!(s.identity.principals().of("s-came-with").is_none());
 }
 
