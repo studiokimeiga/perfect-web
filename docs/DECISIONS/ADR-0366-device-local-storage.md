@@ -1028,7 +1028,9 @@ dropped request was enough.
    tabs may write in the same instant, and a build from before this amendment
    does not ask the store. The older text stays whole under its own key. No
    page reads it while the newer key is there, and no page says so: the two are
-   whole values, made apart, and nothing here can join them.
+   whole values, made apart, and nothing here can join them. Point 9 is the one
+   exception: a page that has changed nothing since it took a value on takes on
+   what an earlier build's tab saves after it.
 8. **The page waits ten seconds at most** (`?load-deadline=`, ADR-0382) for
    the module at its start, and as long again for what it computes from the
    device's values. A module that is asked for and never answered had left the
@@ -1036,6 +1038,19 @@ dropped request was enough.
    value to migrate is `unmigrated`, and one that was read is held, with what
    is computed from it shown at its default until the module comes. A module
    that comes after the wait does not migrate the value by itself.
+9. **A save that crossed the taking on is taken from its event.** A page reads
+   the older key, writes its own and removes the older one in one task. An
+   earlier build's tab may save in that instant, and the removal then took the
+   save with it, without a word. Looking at the older key again before removing
+   it finds nothing: in Chromium, Firefox and WebKit a task that read a key for
+   a second was not shown what another tab wrote to it meanwhile, three times
+   of three in each (2026-12-27). The write is heard afterwards all the same,
+   with its text. The page puts that back under the older key, and takes it on
+   where its own key still holds what it wrote there; changed since, both stay,
+   as in point 7. **This narrows the gap and does not close it**: a page closed,
+   or frozen in the back-forward cache, before it hears of the write loses it
+   as before. Firefox tells a page only of writes made once it listens, so the
+   page listens before it reads.
 
 **A value that cannot be taken on is refused as before**: an older text its
 type does not read, a function that throws, a result unlike the declared type.
@@ -1048,13 +1063,13 @@ was made to the default, so the value migrated then would either replace it or
 be replaced by it. *Loading again at boot*: it would mend one dropped request
 and not two, so the rule above is needed with it or without it.
 
-**Held by** eighteen tests of `device-store.spec.mjs`: five of the first five
+**Held by** twenty tests of `device-store.spec.mjs`: five of the first five
 points ("version 1's notes outlive a
 page whose migration did not load, and the next page takes them"; "what
 another tab wrote while this one's migration was awaited is kept", its module
 late and its module failed; "a page that could not take a value on keeps
 changes again once another tab removes it"; "version 1's notes that cannot be
-read stay under their key, and the first write is kept"), and thirteen of the
+read stay under their key, and the first write is kept"), and fifteen of the
 others ("a note an earlier build's tab saves while this page is open is taken
 on"; "a change made before an older note is taken on is not written over it",
 the page hearing of it and brought back to it; "an older note saved once this
@@ -1064,10 +1079,12 @@ writes nothing beside a newer version it has not heard of yet, and says so";
 passed", and its computed values; "an older note … saved again by another tab,
 is not lost", for one with no room and one unreadable, each heard and unheard;
 "a change is kept once there is room for an older note taken on"; "a change
-made while the store cannot be read is shown, and said not to be kept"), in
-three engines; and by thirteen mutants in
+made while the store cannot be read is shown, and said not to be kept"; "a note
+an earlier build's tab saves in the instant this page takes the older one on is
+not lost"; "a note saved in that instant is put back under its key where this
+page's was changed since"), in three engines; and by sixteen mutants in
 `device_store_mutations.py`, each killed on 2026-12-27. Without points 5's
-second case, 6 and 8, six of the first seven of those thirteen fail in
+second case, 6 and 8, six of the first seven of those fifteen fail in
 each engine; the older note kept under its key passes either way.
 
 ## Landing (2026-10-21)

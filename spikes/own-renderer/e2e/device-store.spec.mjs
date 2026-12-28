@@ -436,6 +436,69 @@ for (const [how, save] of [
   });
 }
 
+test("a note an earlier build's tab saves in the instant this page takes the older one on is not lost", async ({
+  context,
+}) => {
+  const other = await holdsNothing(context);
+  await older(other, "old");
+  const page = await context.newPage();
+  // The page's one task held open once it has written its own key, and the
+  // other tab's save made meanwhile: no engine shows a task what another tab
+  // writes during it, so the older key is then removed with that save in it.
+  const at = Date.now() + 3000;
+  await page.addInitScript((at) => {
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      setItem.call(this, key, value);
+      if (key !== "demo-notes@2" || window.__held) return;
+      window.__held = Date.now();
+      while (Date.now() < at + 700);
+    };
+  }, at);
+  const saved = other.evaluate(
+    (at) =>
+      new Promise((resolve) =>
+        setTimeout(() => {
+          localStorage.setItem("demo-notes", JSON.stringify([{ text: "saved meanwhile" }]));
+          resolve();
+        }, at - Date.now()),
+      ),
+    at,
+  );
+  await ready(page);
+  await saved;
+  expect(await page.evaluate(() => window.__held)).toBeLessThan(at);
+  await expect(page.locator("#notes li")).toHaveText(["saved meanwhile"]);
+  const kept = await stored(page);
+  expect(kept["demo-notes"]).toBe(undefined);
+  expect(keptJson(kept, "demo-notes@2").map((n) => n.text)).toEqual(["saved meanwhile"]);
+});
+
+test("a note saved in that instant is put back under its key where this page's was changed since", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    if (!localStorage.getItem("demo-notes@2")) localStorage.setItem("demo-notes", JSON.stringify([{ text: "old" }]));
+  });
+  await ready(page);
+  await note(page, "typed since");
+  // As it is heard once the page's removal has taken it away.
+  await page.evaluate(() =>
+    dispatchEvent(
+      new StorageEvent("storage", {
+        key: "demo-notes",
+        newValue: JSON.stringify([{ text: "saved meanwhile" }]),
+        storageArea: localStorage,
+      }),
+    ),
+  );
+  await expect
+    .poll(async () => (await stored(page))["demo-notes"])
+    .toBe(JSON.stringify([{ text: "saved meanwhile" }]));
+  await expect(page.locator("#notes li")).toHaveText(["old", "typed since"]);
+  expect(keptJson(await stored(page), "demo-notes@2").map((n) => n.text)).toEqual(["old", "typed since"]);
+});
+
 for (const [what, seed, before] of [
   ["taken on with no room to keep it", [{ text: "old" }], "migrated"],
   ["that could not be read", [{ text: 7 }], "unreadable"],

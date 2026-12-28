@@ -4648,16 +4648,21 @@ function takenOn(store, held, v, old, page) {
   if (page === null) return { state: "unmigrated" };
   const { value, error } = migrated(held, v, got.value, page);
   if (error) return { state: "unreadable", why: error };
-  rekey(store, held, v, value);
+  rekey(store, held, v, value, page);
   return { state: "migrated", from: v, value };
 }
 
+/** What this page took on and wrote, by signal, and the migrations it had. */
+const rekeyed = new Map();
+
 /** `value` written under its own key before the old one, of version `v`,
  * goes: a stop between the two leaves both, and the next page reads the
- * newer. */
-function rekey(store, held, v, value) {
+ * newer. The old one may go with a save this task was not shown: `crossed`. */
+function rekey(store, held, v, value, page) {
   try {
-    store.setItem(deviceKey(held, held.version), wire(value));
+    const text = wire(value);
+    store.setItem(deviceKey(held, held.version), text);
+    rekeyed.set(held.signal, { text, page });
     store.removeItem(deviceKey(held, v));
   } catch (error) {
     REPORT: log.push(`device: ${held.name} migrated from ${v}, not kept: ${error.name}`);
@@ -4733,16 +4738,39 @@ function readWhole(store, held, key) {
   return key === null || (earlier().includes(key) && store.getItem(deviceKey(held, held.version)) === null);
 }
 
-/** **Another tab's write**: shown here, written nowhere. */
+/** **An earlier build's save that this page removed unseen.** No engine shows
+ * a task what another tab writes during it, so looking again before the
+ * removal finds nothing; the write is heard afterwards, its text with it
+ * (ADR-0366). Put back under its key, then taken on where this page's own is
+ * still as it wrote it: what it is then, or nothing. */
+function crossed(store, held, { key, newValue }) {
+  const mine = rekeyed.get(held.signal);
+  if (!mine || newValue === null) return;
+  for (let v = 1; v < held.version; v++) {
+    if (key !== deviceKey(held, v)) continue;
+    try {
+      if (store.getItem(key) === null) store.setItem(key, newValue);
+      if (newerKept(store, held) || store.getItem(deviceKey(held, held.version)) !== mine.text) return;
+      const got = takenOn(store, held, v, store.getItem(key), mine.page);
+      return "value" in got ? got : undefined;
+    } catch (error) {
+      REPORT: log.push(`device: ${held.name} not put back: ${error.name}`);
+    }
+  }
+}
+
+/** **Another tab's write**: shown here, and written nowhere but where this
+ * page had removed it (`crossed`). */
 async function heardKept(e) {
   const store = deviceStore();
   if (!store || e.storageArea !== store) return;
   for (const held of deviceHeld.values()) {
     const again = readWhole(store, held, e.key);
-    if (again || e.key === deviceKey(held, held.version)) {
+    const back = !again && crossed(store, held, e);
+    if (again || back || e.key === deviceKey(held, held.version)) {
       // What the device holds now, which may be later than what the event
       // said: it waited for this tab to be idle.
-      const got = again ? (await readKept(store, [held]))[0][1] : heardValue(held, store.getItem(e.key));
+      const got = back || (again ? (await readKept(store, [held]))[0][1] : heardValue(held, store.getItem(e.key)));
       deviceState[held.signal] = got.state;
       REPORT: if (got.state === "unreadable") log.push(`device: ${held.name} unreadable: ${got.why}`);
       REPORT: log.push(`device: ${held.name} heard from another tab`);
@@ -4772,6 +4800,9 @@ async function readDevice() {
     // value read later started a render of its own, and the mark waited for
     // that one alone, so an earlier value's part was shown at its default
     // while it was still being computed.
+    // Firefox tells a page only of writes made once it listens, and one may
+    // cross what is read here (`crossed`): it listens now, and hears below.
+    addEventListener("storage", () => {}, { signal: life.signal });
     for (const [held, got] of await readKept(store, [...deviceHeld.values()])) {
       deviceState[held.signal] = got.state;
       REPORT: if (got.state === "unreadable") log.push(`device: ${held.name} unreadable: ${got.why}`);

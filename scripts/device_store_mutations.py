@@ -405,8 +405,8 @@ MUTANTS = [
         "another tab's write is shown as it said, not as it is held",
         "browser",
         RUNTIME,
-        "heardValue(held, store.getItem(e.key));\n",
-        "heardValue(held, e.newValue);\n",
+        "heardValue(held, store.getItem(e.key)));\n",
+        "heardValue(held, e.newValue));\n",
     ),
     (
         "a burst of writes is heard once each",
@@ -512,6 +512,27 @@ MUTANTS = [
         RUNTIME,
         "  olderSeen.set(held.signal, old);\n",
         "",
+    ),
+    (
+        "an earlier build's save removed unseen is not put back",
+        "browser",
+        RUNTIME,
+        "    const back = !again && crossed(store, held, e);\n",
+        "    const back = !again && void crossed;\n",
+    ),
+    (
+        "a page listens only once it has taken a value on",
+        "firefox",
+        RUNTIME,
+        '    addEventListener("storage", () => {}, { signal: life.signal });\n',
+        "",
+    ),
+    (
+        "a save put back replaces what this page changed since",
+        "browser",
+        RUNTIME,
+        "newerKept(store, held) || store.getItem(deviceKey(held, held.version)) !== mine.text",
+        "newerKept(store, held)",
     ),
     (
         "a store that cannot be read stops the change",
@@ -633,6 +654,8 @@ CARGO = {
 SPECS = {
     "browser": ["e2e/device-store.spec.mjs", "--project=chromium"],
     "todomvc": ["e2e/todomvc.spec.mjs", "--project=chromium"],
+    # The one engine that tells a page only of writes made once it listens.
+    "firefox": ["e2e/device-store.spec.mjs", "--project=firefox", "-g", "in the instant this page"],
 }
 
 # How long one command may run. Past the bound it is killed with everything
@@ -752,6 +775,7 @@ SUITES = {
     "host": cargo_tests,
     "browser": browser_tests,
     "todomvc": browser_tests,
+    "firefox": browser_tests,
 }
 
 
