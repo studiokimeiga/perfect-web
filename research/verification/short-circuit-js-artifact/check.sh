@@ -13,12 +13,12 @@ cp "$root/research/verification/short-circuit/ShortCircuit.lean" \
 export LEAN_PATH="$tmp"
 cd "$tmp"
 for module in ShortCircuit Certificate RawExecution RegisterExecution JsArtifact; do
-    lean -DwarningAsError=true -o "$module.olean" "$module.lean"
+    lean -DwarningAsError=true -DmaxRecDepth=100000 -o "$module.olean" "$module.lean"
 done
 cat > Audit.lean <<'LEAN'
 import JsArtifact
 open Pleris Pleris.Certificate Pleris.Certificate.JsArtifact
-example (component text : String) (p : Params) (code : Code) (e : Expr) (ρ : Env)
+example (component text : Bytes) (p : Params) (code : Code) (e : Expr) (ρ : Env)
     (h : matchesArtifact component text p code = true) (hv : validate p e code = true) :
     decodedExecution component text ρ = some ((eval ρ e).map Raw.Concrete.bool) :=
   artifactSound component text p e code ρ h hv

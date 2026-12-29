@@ -5,7 +5,7 @@ pure ES modules from the same checked input units as the HIR/SSA certificates.
 The production encoder is not changed. There is no new shipping dependency or
 mandatory gate.
 
-**What is checked.** Lean consumes the complete module text, including its
+**What is checked.** Lean consumes the complete module as an explicit list of ASCII bytes, including its
 component header, parameter IDs, exact reviewed arithmetic prelude, every
 statement and region yield, return, and EOF. The decoder refuses imports,
 extra code, malformed names, unknown operators, wrong helper code and
@@ -35,7 +35,7 @@ the assumptions that its checked helper, Number/BigInt operations, lexical
 scopes and the JavaScript engine behave accordingly. The exact helper is
 pinned and exercised at the numeric boundaries, but its floating-point
 rounding and ECMAScript semantics are not proved. The Rust HIR/SSA projection
-and Python string transport remain trusted (the latter uses ASCII byte
+and Python byte-list transport remain trusted (the latter uses ASCII byte
 identity and no normalizing transformations); component identity and linkage
 beyond these standalone pure modules, all other JS syntax, actual Wasm bytes
 and production runtime guarantees remain outside the theorem. A valid change

@@ -54,7 +54,7 @@ def literal(text):
     # These compiler modules have an ASCII-only closed grammar. Reject
     # unprintable bytes rather than silently normalizing or escaping them.
     assert text.isascii() and all(ch == "\n" or 32 <= ord(ch) < 127 for ch in text)
-    return json.dumps(text, ensure_ascii=False)
+    return "[" + ", ".join(str(ord(ch)) for ch in text) + "]"
 
 
 def regex_change(pattern, replacement, text):
@@ -64,23 +64,23 @@ def regex_change(pattern, replacement, text):
 
 
 def mutation(out, label, text, p, c, decodes):
-    out.append(f"def mutant_{label} : String := {literal(text)}")
+    out.append(f"def mutant_{label} : Bytes := {literal(text)}")
     out.append(
-        f"theorem reject_{label} : matchesArtifact \"logic.Case1\" "
+        f"theorem reject_{label} : matchesArtifact {literal('logic.Case1')} "
         f"mutant_{label} {p} {c} = false := by decide"
     )
     if decodes:
         out.append(
-            f"example : (decode \"logic.Case1\" mutant_{label}).isSome = true := by decide"
+            f"example : (decode {literal('logic.Case1')} mutant_{label}).isSome = true := by decide"
         )
     else:
-        out.append(f"example : decode \"logic.Case1\" mutant_{label} = none := by decide")
+        out.append(f"example : decode {literal('logic.Case1')} mutant_{label} = none := by decide")
 
 
 def baseline(cases, artifacts, proof_dir):
     assert {p.name for p in artifacts.iterdir()} == {f"{n}.mjs" for n in NAMES}
     out = ["import JsArtifact", "open Pleris Pleris.Certificate Pleris.Certificate.JsArtifact",
-           "set_option maxRecDepth 10000", "set_option maxHeartbeats 20000000"]
+           "set_option maxRecDepth 100000", "set_option maxHeartbeats 50000000"]
     manifest = {}
     for name in NAMES:
         line, p, e, c = cases[name]
@@ -89,11 +89,11 @@ def baseline(cases, artifacts, proof_dir):
         manifest[name] = hashlib.sha256(data).hexdigest()
         out.extend([
             line,
-            f"def js_{name} : String := {literal(text)}",
-            f"theorem actual_{name}_jsMatch : matchesArtifact \"logic.{name}\" js_{name} {p} {c} = true := by decide",
-            f"theorem actual_{name}_jsSound (ρ : Env) : decodedExecution \"logic.{name}\" js_{name} ρ "
+            f"def js_{name} : Bytes := {literal(text)}",
+            f"theorem actual_{name}_jsMatch : matchesArtifact {literal('logic.' + name)} js_{name} {p} {c} = true := by decide",
+            f"theorem actual_{name}_jsSound (ρ : Env) : decodedExecution {literal('logic.' + name)} js_{name} ρ "
             f"= some ((eval ρ {e}).map Raw.Concrete.bool) := "
-            f"artifactSound \"logic.{name}\" js_{name} {p} {e} {c} ρ actual_{name}_jsMatch actual_{name}",
+            f"artifactSound {literal('logic.' + name)} js_{name} {p} {e} {c} ρ actual_{name}_jsMatch actual_{name}",
             f"#print axioms actual_{name}_jsSound",
         ])
     # Mutate the actual exported Case1 bytes, not a fabricated sample.
@@ -175,15 +175,15 @@ def compiler_fault(root, proof_dir, actual, artifacts, cases):
         assert mutant.read_bytes() == actual.read_bytes(), "encoder mutation changed the SSA evidence"
         assert {p.name for p in emitted.iterdir()} == {f"{n}.mjs" for n in NAMES}
         out = ["import JsArtifact", "open Pleris Pleris.Certificate Pleris.Certificate.JsArtifact",
-           "set_option maxRecDepth 10000", "set_option maxHeartbeats 20000000"]
+           "set_option maxRecDepth 100000", "set_option maxHeartbeats 50000000"]
         for name, expected in [("Case1", "false"), ("Case0", "true")]:
             _, p, _, c = cases[name]
             data = (emitted / f"{name}.mjs").read_bytes()
             before = (artifacts / f"{name}.mjs").read_bytes()
             assert (data == before) == (expected == "true")
-            out.append(f"def emitted_{name} : String := {literal(data.decode('ascii'))}")
-            out.append(f"example : (decode \"logic.{name}\" emitted_{name}).isSome = true := by decide")
-            out.append(f"theorem encoder_{name} : matchesArtifact \"logic.{name}\" emitted_{name} {p} {c} = {expected} := by decide")
+            out.append(f"def emitted_{name} : Bytes := {literal(data.decode('ascii'))}")
+            out.append(f"example : (decode {literal('logic.' + name)} emitted_{name}).isSome = true := by decide")
+            out.append(f"theorem encoder_{name} : matchesArtifact {literal('logic.' + name)} emitted_{name} {p} {c} = {expected} := by decide")
         witness = proof_dir / "EncoderFault.lean"
         witness.write_text("\n".join(out) + "\n", encoding="utf-8")
         subprocess.run(["lean", "-DwarningAsError=true", witness.name], cwd=proof_dir, check=True)
