@@ -45,7 +45,8 @@ No program in this repository names an argument in any of the seven.
   `optimistic` entry (PW0617):
   "`t.Greet` is given its arguments in the order written here, and `last` is
   not in its place". Names written in the declaration's order pass, and so do
-  positional arguments followed by names in order.
+  positional arguments followed by names in order. Where an argument is missing, that
+  is all that is said (PW0604).
 - **The graph holds a clause's key in its parameters' order**, however it is
   written. ADR-0091's test already has a listener that names its arguments out
   of order, and says it is right.
@@ -56,8 +57,11 @@ Refusing is what a standard-library operation does with a named argument
 (ADR-0081). Arranging a statement's would be kinder. It needs each of the
 readers to do it (the page's plan, the stream's part, the handler's
 `navigate`, the command's `schedule`, the speculation, and the labels), and one
-missed is this defect again. Refused, no reader can be wrong. A clause's key
-has one reader, the graph, and it is arranged there.
+missed is this defect again. Refused, no reader can be wrong. What the host
+reads of a clause's key is the graph, and it is arranged there. The compiler
+reads one in four other places (`outboxed`, `every_position`, `listener_keys`
+and `emitted_no_value`), and each takes an argument by its name or asks
+nothing of its place.
 
 ## Acceptance
 

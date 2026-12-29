@@ -241,6 +241,23 @@ fn a_name_out_of_its_place_is_refused_where_nothing_arranges_it() {
     clean("fn h() -> Int !{} { f(s = \"b\", n = 1) }");
 }
 
+/// **An argument left out is the one mistake.** `last` alone is written where
+/// `first` goes, and no order of one argument puts it right, so what is said
+/// is that one is missing.
+#[test]
+fn an_argument_left_out_is_not_said_to_be_out_of_place() {
+    for kind in ["query", "stream", "navigate", "schedule", "optimistic"] {
+        for args in ["last = b", "first = a", "a"] {
+            let found = reported(&in_order(kind, args));
+            assert_eq!(found.len(), 1, "{kind} ({args}): {found:#?}");
+            assert!(
+                found[0].starts_with("PW0604"),
+                "{kind} ({args}): {found:#?}"
+            );
+        }
+    }
+}
+
 /// **A clause's key is held in its parameters' order, however it is written.**
 /// The materializer compares a listener's key with an event's values position
 /// by position. Until 2026-12-29 `invalidates_on Changed(last = b, first = a)`

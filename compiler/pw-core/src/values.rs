@@ -2507,7 +2507,13 @@ impl<'a> Typer<'a> {
         let piped = self.piped.get(&id).copied();
         let moved = self.out_of_order(id, &callee_span, &target, &args);
         let mut solved = self.apply(self.body.expr_span(id), callee_span, piped, target, args);
-        solved.relations.extend(moved);
+        // An argument left out is the mistake there is: no order puts it right.
+        let miscounted = |r: &ValueRelation| {
+            r.kind == RelationKind::Arity && matches!(r.outcome, Outcome::Disagree { .. })
+        };
+        if !solved.relations.iter().any(miscounted) {
+            solved.relations.extend(moved);
+        }
         if instantiates {
             let mut keys = Vec::new();
             unordered_keys(self.sigs, &solved.result, &mut keys);

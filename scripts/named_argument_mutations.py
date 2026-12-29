@@ -120,6 +120,12 @@ MUTANTS = [
         "        if !statement && !self.in_order.contains(&id) {",
         "        if false && !statement && !self.in_order.contains(&id) {",
     ),
+    (
+        "an argument left out is said to be out of its place",
+        VALUES,
+        "        if !solved.relations.iter().any(miscounted) {",
+        "        if true || !solved.relations.iter().any(miscounted) {",
+    ),
 ]
 
 TESTS = [

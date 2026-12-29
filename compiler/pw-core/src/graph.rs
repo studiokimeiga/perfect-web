@@ -347,7 +347,7 @@ impl Graph {
     /// What reads the graph compares a key with an event's values position by
     /// position. Until 2026-12-29 it held them as written, so
     /// `invalidates_on Changed(why = b, to = a)` listened for the wrong
-    /// entries. One the checker refuses stays as written.
+    /// entries. One whose names do not arrange is refused, and stays as written.
     fn arranged(&self, to: Option<&str>, key: &crate::hir::ClauseKey) -> Vec<String> {
         let node = to.and_then(|to| self.nodes.iter().find(|n| n.path == to));
         let names = node.map_or(&[][..], |n| &n.params);
