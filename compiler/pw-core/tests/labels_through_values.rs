@@ -83,6 +83,33 @@ fn a_secret_made_through_a_function_value_is_labelled() {
     clean("    let w = Words { f: greeting }\n    log.public(\"{w.f()}\")");
 }
 
+/// **A type may say nothing of it.** `quiet` answers a `String`, and its body
+/// makes it of a secret. The functions above say `Secret<..>` in their types,
+/// and a binding carries what its type says, so they do not ask whether the
+/// name of a declaration carries what calling it makes.
+#[test]
+fn a_function_whose_type_says_nothing_is_labelled_by_its_body() {
+    let program = |body: &str| {
+        let quiet = "fn quiet() -> String !{ secret<Payments> } { \"{payments()}\" }";
+        format!("{}\n\n{quiet}\n", leak(body))
+    };
+    for (secret, public) in [("quiet", "greeting"), ("t.quiet", "t.greeting")] {
+        for body in [
+            "    let f = HELD\n    log.public(\"{f()}\")",
+            "    let w = Words { f: HELD }\n    log.public(\"{w.f()}\")",
+        ] {
+            let told = reported(&program(&body.replace("HELD", secret)));
+            assert_eq!(told.len(), 1, "{secret} {body}: {told:#?}");
+            assert!(
+                told[0].starts_with("PW5006 cannot log a `Secret<Payments>`"),
+                "{secret} {body}: {told:#?}"
+            );
+            let told = reported(&program(&body.replace("HELD", public)));
+            assert!(told.is_empty(), "{public} {body}: {told:#?}");
+        }
+    }
+}
+
 /// A binding in scope is its own value, whatever declaration shares its name.
 #[test]
 fn a_binding_named_like_a_secrets_source_is_its_value() {
