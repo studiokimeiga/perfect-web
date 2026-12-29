@@ -51,6 +51,9 @@ done
 test "$(grep -c "^'actual_.*_jsSound' " instances.txt)" = 44
 test "$(grep -c '^theorem reject_' Instances.lean)" = 8
 echo "44 exact JS modules decoded and certified; 8 corrupted module controls rejected"
-lean -DwarningAsError=true Oracle.lean > oracle.tsv
+if ! lean -DwarningAsError=true Oracle.lean > oracle.tsv; then
+    cat oracle.tsv >&2
+    exit 1
+fi
 node "$here/run.mjs" "$PLERIS_JS_ARTIFACTS" "$tmp/oracle.tsv" "$tmp/manifest.json"
 python3 "$here/artifact_check.py" fault "$root" "$tmp" "$PLERIS_SSA_ACTUAL" "$PLERIS_JS_ARTIFACTS"

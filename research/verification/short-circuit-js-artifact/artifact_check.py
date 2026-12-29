@@ -126,9 +126,11 @@ def baseline(cases, artifacts, proof_dir):
     expressions = ",\n  ".join(f'("{name}", {cases[name][2]})' for name in NAMES)
     oracle = """import ShortCircuit
 open Pleris
+set_option maxRecDepth 10000
+set_option maxHeartbeats 20000000
 def jsCases : List (String × Expr) := [
   """ + expressions + """]
-#eval do
+def jsOracle : IO Unit := do
   let values : List Int := [-9223372036854775808, -9223372036854775807,
     -9007199254740993, -9007199254740992, -9007199254740991,
     -1, 0, 1, 9007199254740991, 9007199254740992, 9007199254740993,
@@ -142,6 +144,7 @@ def jsCases : List (String × Expr) := [
   for (name, expr) in jsCases do
     let results := String.join (args.map fun ρ => mark (eval ρ expr))
     IO.println s!"O\\t{name}\\t{results}"
+#eval jsOracle
 """
     (proof_dir / "Oracle.lean").write_text(oracle, encoding="utf-8")
 
