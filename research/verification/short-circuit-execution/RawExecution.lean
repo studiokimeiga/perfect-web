@@ -112,6 +112,15 @@ def realizeTaken (ρ : Env) (v : Value × Stack) : Option (Concrete × Registers
   let regs ← realizeStack ρ stack
   pure (value, regs)
 
+theorem realizeFlag (ρ : Env) :
+    realize ρ (.logic (.leaf .flag)) = some (.bool ρ.flag) := rfl
+
+theorem realizeX (ρ : Env) :
+    realize ρ (.num .x) = (checked ρ.x).map .int := rfl
+
+theorem realizeY (ρ : Env) :
+    realize ρ (.num .y) = (checked ρ.y).map .int := rfl
+
 theorem readCommutes (p : Params) (ρ : Env) (id : Nat) (s : Stack) :
     readOpt p ρ id (realizeStack ρ s) =
       (take p id s).bind (realizeTaken ρ) := by
@@ -133,13 +142,13 @@ theorem readCommutes (p : Params) (ρ : Env) (id : Nat) (s : Stack) :
         simp [readOpt, read, take, realizeStack, realizeTaken, push, hd, hv, hs]
     · by_cases hf : (id == p.flag) = true
       · cases hv : realize ρ v <;> cases hs : realizeStack ρ rest <;>
-          simp [readOpt, read, param, take, realizeStack, realizeTaken, push, realize, run, readAtom, hd, hf, hv, hs]
+          simp [readOpt, read, param, take, realizeStack, realizeTaken, push, realizeFlag, hd, hf, hv, hs]
       · by_cases hx : (id == p.x) = true
         · cases hv : realize ρ v <;> cases hs : realizeStack ρ rest <;> cases hc : checked ρ.x <;>
-            simp [readOpt, read, param, take, realizeStack, realizeTaken, push, realize, number, hd, hf, hx, hv, hs, hc]
+            simp [readOpt, read, param, take, realizeStack, realizeTaken, push, realizeX, hd, hf, hx, hv, hs, hc]
         · by_cases hy : (id == p.y) = true
           · cases hv : realize ρ v <;> cases hs : realizeStack ρ rest <;> cases hc : checked ρ.y <;>
-              simp [readOpt, read, param, take, realizeStack, realizeTaken, push, realize, number, hd, hf, hx, hy, hv, hs, hc]
+              simp [readOpt, read, param, take, realizeStack, realizeTaken, push, realizeY, hd, hf, hx, hy, hv, hs, hc]
           · cases hv : realize ρ v <;> cases hs : realizeStack ρ rest <;>
               simp [readOpt, read, param, take, realizeStack, push, hd, hf, hx, hy, hv, hs]
 
@@ -192,7 +201,7 @@ theorem binaryCommutes (p : Params) (ρ : Env) (dst lhs rhs : Nat)
   have hleft := readIntCommutes p ρ lhs middle rest l hl
   cases hrn : number ρ r <;> cases hm : realizeStack ρ middle <;>
     cases hln : number ρ l <;> cases hs : realizeStack ρ rest <;>
-    simp_all [push]
+    simp_all [push, readInt, readOpt]
 
 theorem branchCommutes (p : Params) (ρ : Env) (dst cond : Nat)
     (s rest : Stack) (c t f : Region) (h : takeLogic p cond s = some (c, rest)) :
@@ -207,7 +216,7 @@ theorem branchCommutes (p : Params) (ρ : Env) (dst cond : Nat)
   | some b =>
     cases b <;> cases hs : realizeStack ρ rest <;>
       cases ht : run ρ t <;> cases hf : run ρ f <;>
-      simp [push, realize, run, hc, hs, ht, hf]
+      simp_all [push, realize, run]
 
 theorem addRealize (ρ : Env) (l r : NumExpr) :
     (do let a ← number ρ l; let b ← number ρ r; addOp a b) =
