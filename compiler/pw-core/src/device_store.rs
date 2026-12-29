@@ -236,16 +236,19 @@ pub fn check(
     for (id, decl) in hir.all_decls() {
         let Some(b) = decl.body else { continue };
         let body = hir.body(b);
-        // Only a body that names one: no other value can carry its label,
+        // Only a body that names one, or that another body shows by one or
+        // passes one through a signal: no other value can carry its label,
         // since server code cannot read a signal (ADR-0130, R8).
         let names_one = body.walk().into_iter().any(|e| match body.expr(e) {
             Expr::Name(n) | Expr::Field { name: n, .. } => names.contains(n.as_str()),
             _ => false,
         });
-        if !names_one {
+        let def = DefId { unit, decl: id.0 };
+        if !names_one && !summaries.brings(def, &Restriction::Device) {
             continue;
         }
-        let labels = crate::labels::Labels::of_decl(sigs, hir, id, body, &imports, Some(summaries));
+        let labels =
+            crate::labels::Labels::of_decl_as_used(sigs, hir, id, body, &imports, summaries);
         let cx = Flows {
             sigs,
             kept: &kept,
@@ -255,6 +258,7 @@ pub fn check(
             lexical: crate::lexical::Lexical::build_in(hir, id)
                 .unwrap_or_else(|| crate::lexical::Lexical::build(decl, body)),
             hirs,
+            in_a_form: summaries.markup.in_a_form.contains(&def),
         };
         cx.provides(&mut out);
         cx.assignments(&mut out);
@@ -674,6 +678,8 @@ struct Flows<'a> {
     labels: &'a crate::labels::Labels<'a>,
     lexical: crate::lexical::Lexical,
     hirs: &'a [&'a Hir],
+    /// Some use of this view is inside a `<form>`.
+    in_a_form: bool,
 }
 
 impl Flows<'_> {
@@ -872,50 +878,84 @@ impl Flows<'_> {
         }
     }
 
+    /// PW6801: a command, named at `callee`, that what the device keeps sends
+    /// or does not.
+    fn decided(&self, e: ExprId, callee: ExprId, out: &mut Vec<Diagnostic>) {
+        let Some((label, cause)) = self.labels.condition(e) else {
+            return;
+        };
+        if label.restrictions().all(|r| *r != Restriction::Device) {
+            return;
+        }
+        // What shows this view, where that is what asks the device: the page
+        // that does, and not all of this.
+        let (by, origin) = match self.labels.decider(e, &Restriction::Device) {
+            Some((by, what)) => {
+                let says = format!("{} shows {what} only where it says so", by.who());
+                (
+                    format!("what this device keeps: {says}"),
+                    Related::in_unit(by.unit, by.span.clone(), says),
+                )
+            }
+            None => (self.which(*cause), self.origin(*cause)),
+        };
+        let command = crate::infer::path_of(self.body, callee);
+        out.push(diagnostic(
+            codes::DEVICE_VALUE_TO_A_COMMAND,
+            "device_value_to_a_command",
+            (self.body.expr_span(callee), origin),
+            format!("whether `{command}` is sent is decided by {by}"),
+            KEPT_EXPLAINED,
+            "decide the call on what the server may know",
+        ));
+    }
+
+    /// PW6801: a command given a value the device keeps.
+    fn given(&self, at: ExprId, value: ExprId, command: ExprId, out: &mut Vec<Diagnostic>) {
+        let command = crate::infer::path_of(self.body, command);
+        out.push(diagnostic(
+            codes::DEVICE_VALUE_TO_A_COMMAND,
+            "device_value_to_a_command",
+            (self.body.expr_span(at), self.origin(value)),
+            format!(
+                "{}, and `{command}`'s argument is sent to the server",
+                self.blame(value)
+            ),
+            KEPT_EXPLAINED,
+            "give the command what the server may know, or change the device's value in the \
+             handler instead of a command",
+        ));
+    }
+
     /// PW6801, PW6802 and PW6803's navigation: what a handler or a page's
     /// read sends.
     fn sinks(&self, out: &mut Vec<Diagnostic>) {
+        // `on:blur={save}` sends `save` its event (ADR-0199).
+        for named in self.labels.named_handlers(self.body) {
+            if self.sigs.kind_of(named.sig.definition) != Some(DeclKind::Command) {
+                continue;
+            }
+            let of =
+                |l: &crate::privacy::Label| l.restrictions().any(|r| *r == Restriction::Device);
+            match named.event.iter().find(|(_, l)| of(l)) {
+                Some((value, _)) => self.given(named.at, *value, named.at, out),
+                None => self.decided(named.at, named.at, out),
+            }
+        }
         for e in self.body.walk() {
             match self.body.expr(e) {
                 Expr::Call { callee, args } if self.calls_a_command(*callee) => {
-                    let command = crate::infer::path_of(self.body, *callee);
                     let mut told = false;
                     for a in args {
                         if self.device(a.value) {
                             told = true;
-                            out.push(diagnostic(
-                                codes::DEVICE_VALUE_TO_A_COMMAND,
-                                "device_value_to_a_command",
-                                (self.body.expr_span(a.value), self.origin(a.value)),
-                                format!(
-                                    "{}, and `{command}`'s argument is \
-                                     sent to the server",
-                                    self.blame(a.value)
-                                ),
-                                KEPT_EXPLAINED,
-                                "give the command what the server may know, or change the \
-                                 device's value in the handler instead of a command",
-                            ));
+                            self.given(a.value, a.value, *callee, out);
                         }
                     }
                     if told {
                         continue;
                     }
-                    if let Some((label, cause)) = self.labels.condition(e)
-                        && label.restrictions().any(|r| *r == Restriction::Device)
-                    {
-                        out.push(diagnostic(
-                            codes::DEVICE_VALUE_TO_A_COMMAND,
-                            "device_value_to_a_command",
-                            (self.body.expr_span(*callee), self.origin(*cause)),
-                            format!(
-                                "whether `{command}` is sent is decided by {}",
-                                self.which(*cause)
-                            ),
-                            KEPT_EXPLAINED,
-                            "decide the call on what the server may know",
-                        ));
-                    }
+                    self.decided(e, *callee, out);
                 }
                 Expr::Keyword { keyword, args, .. } if keyword == "query" => {
                     for &a in args {
@@ -980,7 +1020,7 @@ impl Flows<'_> {
                 continue;
             };
             for &root in roots {
-                self.element(root, false, out);
+                self.element(root, self.in_a_form, out);
             }
         }
     }
@@ -997,6 +1037,8 @@ impl Flows<'_> {
                     tag.as_str(),
                     "input" | "select" | "textarea" | "button" | "option"
                 );
+                // `form="f"` puts a control in that form, wherever it is.
+                let in_form = in_form || (control && attrs.iter().any(|a| a.name == "form"));
                 for attr in attrs {
                     let AttrValue::Expr(value) = attr.value else {
                         continue;

@@ -1761,6 +1761,20 @@ e14-label-fixed-point:
      } > docs/evidence/E14/label-fixed-point.txt
     @grep -E "^test result|mutants killed|^---- |panicked at" docs/evidence/E14/label-fixed-point.txt
 
+# What a page passes, shows or keeps in a signal carries its label. The
+# regression tests and a mutant per piece of the decision.
+e14-labels-across-views:
+    @{ echo "What a page passes, shows or keeps in a signal carries its label"; echo; \
+       echo "produced by: just e14-labels-across-views"; \
+       echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' || echo ' + uncommitted changes')"; \
+       echo "rust: $(rustc --version)"; echo; \
+       echo "== regression tests (compiler/pw-core/tests/labels_across_views.rs)"; echo; \
+       cargo test --locked -p pw-core --test labels_across_views 2>&1 | grep -E '^(test |test result)|panicked at'; \
+       echo; echo "== mutation controls (scripts/labels_across_views_mutations.py)"; echo; \
+       python3 scripts/labels_across_views_mutations.py; \
+     } > docs/evidence/E14/labels-across-views.txt
+    @grep -E "^test result|mutants killed|^---- |panicked at" docs/evidence/E14/labels-across-views.txt
+
 # Its suite runs on the build it makes first, as every recipe's does (track
 # evidence-integrity: it ran on whatever a worktree or a shard had built).
 # ADR-0132: the browser's resume decision knows what the build compiled.

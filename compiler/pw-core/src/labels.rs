@@ -98,7 +98,10 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::hir::{BinOp, Body, Decl, Expr, ExprId, Node, Pattern as HPat, PatternId, Span};
+use crate::controls::{Handled, Handler, Held, Here, Kind, Raised, Shown};
+use crate::hir::{
+    AttrValue, BinOp, Body, Decl, Expr, ExprId, Node, NodeId, Pattern as HPat, PatternId, Span,
+};
 use crate::lexical::Binder;
 use crate::privacy::{Label, Restriction};
 use crate::resolve::DefId;
@@ -154,6 +157,192 @@ pub struct Summaries {
     /// The parameters that reach a public log its body writes: what it is
     /// given, or what decides that a line is written.
     pub reach: BTreeMap<DefId, BTreeSet<usize>>,
+    /// What each view's uses give it: its props, and what decides that it is
+    /// shown.
+    pub uses: BTreeMap<DefId, Use>,
+    /// What a module's signal may hold, by the page or view whose own it is
+    /// (`Markup::whose`).
+    pub signals: BTreeMap<(DefId, DefId), Told>,
+    /// What the controls of each view or page tell an element around it, by
+    /// what each control is.
+    pub holds: BTreeMap<DefId, BTreeMap<Kind, Handed>>,
+    /// Which markup is shown with which.
+    pub markup: std::sync::Arc<Markup>,
+}
+
+impl Summaries {
+    /// What `signal` may hold where `def` reads it.
+    pub fn held(&self, def: DefId, signal: DefId) -> impl Iterator<Item = &Told> {
+        let whose = self.markup.whose(def, signal).into_iter();
+        whose.filter_map(move |w| self.signals.get(&(w, signal)))
+    }
+
+    /// May another body's markup or signals bring `restriction` into `def`?
+    pub fn brings(&self, def: DefId, restriction: &Restriction) -> bool {
+        let used = self.uses.get(&def).into_iter();
+        let used = used.flat_map(|u| u.props.values().chain([&u.shown]));
+        let named = self.markup.names.get(&def).into_iter().flatten();
+        let held = named.flat_map(|signal| self.held(def, *signal));
+        let shown = self.markup.shown_by(def);
+        let handed = shown.flat_map(|v| self.holds.get(&v).into_iter().flatten());
+        used.chain(held)
+            .chain(handed.map(|(_, handed)| &handed.value))
+            .any(|t| t.by(restriction).is_some())
+    }
+}
+
+/// **Which markup is shown with which** (`check::markup`): what a label may
+/// cross, from one body to another.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Markup {
+    /// The module signals each body names.
+    pub names: BTreeMap<DefId, BTreeSet<DefId>>,
+    /// The pages and layouts that show each view, itself for each of those,
+    /// and for a view that none shows.
+    pub roots: BTreeMap<DefId, BTreeSet<DefId>>,
+    /// The same of a signal that some view provides, by the signal: what that
+    /// view holds reads the view's own (ADR-0144, the innermost).
+    pub provided: BTreeMap<DefId, BTreeMap<DefId, BTreeSet<DefId>>>,
+    /// The views each body's markup uses.
+    pub shows: BTreeMap<DefId, BTreeSet<DefId>>,
+    /// The pages each layout shows in its `<slot />`. What a page shows is
+    /// not what its layout does: each has signals of its own (ADR-0303).
+    pub slots: BTreeMap<DefId, BTreeSet<DefId>>,
+    /// The bodies that show each view, and the layout that shows each page.
+    pub shown_in: BTreeMap<DefId, BTreeSet<DefId>>,
+    /// The views and pages shown inside a `<form>`, there or where that is.
+    pub in_a_form: BTreeSet<DefId>,
+    /// The kinds of control that each view and page always holds one of.
+    pub always: BTreeSet<(DefId, Kind)>,
+}
+
+impl Markup {
+    /// The pages and views whose own `signal` is the one `def` reads.
+    pub fn whose(&self, def: DefId, signal: DefId) -> BTreeSet<DefId> {
+        let by = self.provided.get(&signal).unwrap_or(&self.roots);
+        by.get(&def).cloned().unwrap_or_default()
+    }
+
+    /// `views` and all they show.
+    pub fn all_shown(&self, views: impl IntoIterator<Item = DefId>) -> BTreeSet<DefId> {
+        let mut all = BTreeSet::new();
+        let mut left: Vec<DefId> = views.into_iter().collect();
+        while let Some(view) = left.pop() {
+            if all.insert(view) {
+                left.extend(self.shows.get(&view).into_iter().flatten());
+            }
+        }
+        all
+    }
+
+    /// The bodies that read or set the `signal` that is `whose` own.
+    pub fn sharing(&self, whose: DefId, signal: DefId) -> impl Iterator<Item = DefId> {
+        let named = self.names.iter().filter(move |(_, s)| s.contains(&signal));
+        named
+            .map(|(def, _)| *def)
+            .filter(move |def| self.whose(*def, signal).contains(&whose))
+    }
+
+    /// The views `def`'s markup uses, or the pages its `<slot />` holds.
+    pub fn shown_by(&self, def: DefId) -> impl Iterator<Item = DefId> {
+        let views = self.shows.get(&def).into_iter().flatten();
+        views
+            .chain(self.slots.get(&def).into_iter().flatten())
+            .copied()
+    }
+}
+
+/// **What the uses of a view tell it.** A view's own text says that a prop is
+/// a `String`, and not whose.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Use {
+    /// What each prop is given, by the parameter's place.
+    pub props: BTreeMap<usize, Told>,
+    /// What decides that the view is shown.
+    pub shown: Told,
+}
+
+/// **What the controls of one kind in a view tell an element around it.**
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Handed {
+    /// What `e.value` of an event of one may be: what each was shown, and
+    /// what decided which are there.
+    pub value: Told,
+    /// What decides, in the view, that any is there and can be used.
+    pub decided: Told,
+}
+
+impl Handed {
+    /// Joined with what else is found. Did that add anything?
+    pub fn join(&mut self, other: &Handed) -> bool {
+        self.value.join(&other.value) | self.decided.join(&other.decided)
+    }
+}
+
+/// **A label another body gives**, and which gave each part of it first.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Told(BTreeMap<Restriction, By>);
+
+impl Told {
+    pub fn label(&self) -> Label {
+        let parts = self.0.keys();
+        parts.fold(Label::public(), |l, r| l.join(&Label::of(r.clone())))
+    }
+
+    pub fn by(&self, restriction: &Restriction) -> Option<&By> {
+        self.0.get(restriction)
+    }
+
+    /// Joined with what else gives it. Did that add anything?
+    pub fn join(&mut self, other: &Told) -> bool {
+        let before = self.0.len();
+        for (r, by) in &other.0 {
+            self.0.entry(r.clone()).or_insert_with(|| by.clone());
+        }
+        self.0.len() > before
+    }
+}
+
+/// The body a label came from: whose it is, and the value or the element there
+/// that gives it. For a message to point at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct By {
+    pub name: String,
+    pub unit: usize,
+    pub span: Span,
+    /// All that is given there.
+    pub label: Label,
+    /// The view that passes it on, where another gave it to that one.
+    pub by_way_of: Option<String>,
+}
+
+impl By {
+    /// The subject of a message about it.
+    pub fn who(&self) -> String {
+        match &self.by_way_of {
+            Some(view) => format!("`{}`, by way of `{view}`,", self.name),
+            None => format!("`{}`", self.name),
+        }
+    }
+}
+
+/// Where a condition is asked for: an expression, or a node of the markup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum At {
+    Expr(ExprId),
+    Node(NodeId),
+}
+
+impl From<ExprId> for At {
+    fn from(id: ExprId) -> At {
+        At::Expr(id)
+    }
+}
+
+impl From<NodeId> for At {
+    fn from(id: NodeId) -> At {
+        At::Node(id)
+    }
 }
 
 /// The label of what decides that an expression runs, and the first
@@ -192,7 +381,21 @@ pub struct Labels<'a> {
     /// the labels of the `if` conditions, `match` subjects, loop collections,
     /// short-circuited operands and failed `?`s it depends on, with the first
     /// condition that contributed. What a sink is told by being reached.
-    conditions: BTreeMap<ExprId, Under>,
+    conditions: BTreeMap<At, Under>,
+    /// The same, less what decides that this view is shown at all, where that
+    /// is anything.
+    of_its_own: Option<BTreeMap<At, Under>>,
+    /// The declaration, where a program-wide pass knows it by one.
+    def: Option<DefId>,
+    /// What decides that this body is evaluated at all, and what each
+    /// parameter is given, where it is a view and its uses say.
+    used: Option<&'a Use>,
+    /// Each element with a handler, and the controls it holds.
+    handled: Vec<Handled>,
+    /// Where each handler is among those, by its expression.
+    handlers: BTreeMap<ExprId, (usize, usize)>,
+    /// What each `<select>` offers, and what a `<datalist>` suggests.
+    offered: BTreeMap<NodeId, Held>,
     /// What calling each binding's value may do.
     functions: BTreeMap<Binder, Function>,
     /// The expressions a call names its callee by, each a call's own to read.
@@ -254,6 +457,15 @@ pub struct Sink {
     pub handed: Option<(ExprId, Label)>,
 }
 
+/// **A function or a command named as a handler**: `on:blur={save}`, which is
+/// `on:blur={e => save(e)}` (ADR-0199). A call that is written nowhere.
+pub struct Named<'s> {
+    pub at: ExprId,
+    pub sig: &'s Signature,
+    /// What its event hands back, and where the page shows that.
+    pub event: Vec<(ExprId, Label)>,
+}
+
 /// What a round leaves for the next: each binding's label and function, and
 /// what each condition tells.
 type State = (Vec<(Binder, Label)>, BTreeMap<Binder, Function>, Vec<Label>);
@@ -301,7 +513,22 @@ impl<'a> Labels<'a> {
         imports: &'a [String],
         summaries: Option<&'a Summaries>,
     ) -> Labels<'a> {
-        Labels::of_decl_tracking(sigs, hir, id, body, imports, summaries, None)
+        Labels::read(sigs, hir, id, body, imports, summaries, None, false)
+    }
+
+    /// The same, a view's parameters carrying what its uses give them and all
+    /// it holds what decides that it is shown (`Summaries::uses`). For what a
+    /// view does with a value, and not for what its own text promises: a
+    /// view's scope says nothing of the pages that use it.
+    pub fn of_decl_as_used(
+        sigs: &'a Signatures,
+        hir: &'a crate::hir::Hir,
+        id: crate::hir::DeclId,
+        body: &Body,
+        imports: &'a [String],
+        summaries: &'a Summaries,
+    ) -> Labels<'a> {
+        Labels::read(sigs, hir, id, body, imports, Some(summaries), None, true)
     }
 
     /// The same, each parameter of the declaration `track` carrying its own
@@ -316,22 +543,38 @@ impl<'a> Labels<'a> {
         summaries: Option<&'a Summaries>,
         track: Option<crate::hir::DeclId>,
     ) -> Labels<'a> {
+        Labels::read(sigs, hir, id, body, imports, summaries, track, false)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn read(
+        sigs: &'a Signatures,
+        hir: &'a crate::hir::Hir,
+        id: crate::hir::DeclId,
+        body: &Body,
+        imports: &'a [String],
+        summaries: Option<&'a Summaries>,
+        track: Option<crate::hir::DeclId>,
+        as_used: bool,
+    ) -> Labels<'a> {
         let decl = hir.decl(id);
         let module = hir.module_of(id);
         let types = crate::infer::Types::of_decl(sigs, hir, id, body);
         let parent = crate::lexical::enclosing(hir, id).and_then(|p| {
             let b = hir.decl(p).body?;
-            Some(Labels::of_decl(
-                sigs,
-                hir,
-                p,
-                hir.body(b),
-                imports,
-                summaries,
+            let body = hir.body(b);
+            Some(Labels::read(
+                sigs, hir, p, body, imports, summaries, None, as_used,
             ))
         });
+        let def = sigs.unit_of(module).map(|unit| DefId { unit, decl: id.0 });
         let mut around = Around {
             nested: parent.is_some(),
+            def,
+            used: summaries
+                .zip(def)
+                .filter(|_| as_used)
+                .and_then(|(s, d)| s.uses.get(&d)),
             ..Around::default()
         };
         for (i, (_, b)) in types.lexical().outer_bindings().enumerate() {
@@ -370,7 +613,7 @@ impl<'a> Labels<'a> {
         module: Option<&'a str>,
         _imports: &'a [String],
         types: crate::infer::Types<'a>,
-        around: Around,
+        around: Around<'a>,
         summaries: Option<&'a Summaries>,
         tracked: bool,
     ) -> Labels<'a> {
@@ -382,6 +625,12 @@ impl<'a> Labels<'a> {
             piped: BTreeMap::new(),
             summaries,
             conditions: BTreeMap::new(),
+            of_its_own: None,
+            def: around.def,
+            used: around.used,
+            handled: Vec::new(),
+            handlers: BTreeMap::new(),
+            offered: BTreeMap::new(),
             functions: around.functions,
             callees: BTreeSet::new(),
             nested: around.nested,
@@ -402,6 +651,9 @@ impl<'a> Labels<'a> {
                     me.bindings
                         .insert(Binder::Param(i), (label, p.span.clone()));
                 }
+            }
+            if let Some(given) = around.used.and_then(|u| u.props.get(&i)) {
+                me.carry(Binder::Param(i), given.label(), p.span.clone());
             }
             if tracked {
                 let place = Label::of(Restriction::Argument(i));
@@ -435,6 +687,7 @@ impl<'a> Labels<'a> {
                 _ => {}
             }
         }
+        me.controls_of(body);
 
         // Bindings, to a fixed point. A binding's label is the label of its
         // initialiser, and an initialiser may mention an earlier binding, so
@@ -548,12 +801,27 @@ impl<'a> Labels<'a> {
                 }
             }
 
+            // An event hands its handler what the control it came from was
+            // shown.
+            for x in &me.handled.clone() {
+                for h in &x.handlers {
+                    let Expr::Lambda { params, .. } = body.expr(h.at) else {
+                        continue;
+                    };
+                    for (told, at) in me.hands_back(body, x, h) {
+                        for event in patterns(body, params) {
+                            me.carry(event, told.clone(), body.expr_span(at));
+                        }
+                    }
+                }
+            }
+
             // **An assigned binding carries what it is assigned** (ADR-0129),
             // and the conditions the assignment runs under: `if secret { x =
             // "a" }` makes `x` depend on `secret`. Until 2026-10-02 a binding
             // was labelled by its `let` alone, and `shown = "{token}"` left
             // `shown` public.
-            me.conditions = me.conditions_of(body);
+            me.conditions_of(body);
             for &id in &walk {
                 let Expr::Binary {
                     op: BinOp::Assign,
@@ -725,8 +993,480 @@ impl<'a> Labels<'a> {
     }
 
     /// The conditions `id` runs under, and the first that contributed.
-    pub fn condition(&self, id: ExprId) -> Option<&(Label, ExprId)> {
-        self.conditions.get(&id).filter(|(l, _)| !l.is_public())
+    pub fn condition(&self, at: impl Into<At>) -> Option<&(Label, ExprId)> {
+        self.conditions
+            .get(&at.into())
+            .filter(|(l, _)| !l.is_public())
+    }
+
+    /// Who gave `value` the restriction `of`, where another body did: the use
+    /// that gave the parameter it names, or what put it in the signal.
+    pub fn giver(&self, body: &Body, value: ExprId, of: &Restriction) -> Option<&By> {
+        body.walk_from(value).into_iter().find_map(|e| {
+            match self.types.lexical().binder(e) {
+                Some(Binder::Param(i)) => return self.used?.props.get(&i)?.by(of),
+                Some(Binder::Pattern(p)) => {
+                    let mut handlers = self.handlers.keys();
+                    let handler = handlers.find(|h| {
+                        matches!(body.expr(**h), Expr::Lambda { params, .. } if patterns(body, params).contains(&Binder::Pattern(p)))
+                    })?;
+                    return self.hander(*handler, of, |h| &h.value);
+                }
+                _ => {}
+            }
+            let signal = self.signal_at(body, e)?;
+            let mut held = self.summaries?.held(self.def?, signal);
+            held.find_map(|told| told.by(of))
+        })
+    }
+
+    /// Who shows this view only where a value restricted to `to` says so.
+    fn shower(&self, to: &Restriction) -> Option<&By> {
+        self.used?.shown.by(to)
+    }
+
+    /// **Which other body decides that `at` runs**, by a value restricted to
+    /// `to`, and what it decides: one that shows this view, or one shown here
+    /// whose controls raise the event.
+    pub fn decider(&self, at: impl Into<At>, to: &Restriction) -> Option<(&By, &'static str)> {
+        let (_, cause) = self.condition(at)?;
+        let raises = self.hander(*cause, to, |h| &h.decided);
+        let raises = raises.map(|by| (by, "what raises this event"));
+        raises.or_else(|| Some((self.shower(to)?, "this")))
+    }
+
+    /// Whose control tells `handler` of a value restricted to `to`, where one
+    /// that another body shows does.
+    fn hander(
+        &self,
+        handler: ExprId,
+        to: &Restriction,
+        what: impl Fn(&Handed) -> &Told,
+    ) -> Option<&By> {
+        let (x, _) = self.handlers.get(&handler)?;
+        let holds = &self.summaries?.holds;
+        let held = &self.handled[*x].held;
+        let shown = held.views.iter().chain(&held.pages);
+        let mut handed = shown.flat_map(|v| holds.get(&v.is).into_iter().flatten());
+        handed.find_map(|(_, h)| what(h).by(to))
+    }
+
+    /// Is `e` a module's signal?
+    pub fn names_a_signal(&self, body: &Body, e: ExprId) -> bool {
+        self.signal_at(body, e).is_some()
+    }
+
+    /// The module signal `e` names, where no binding here hides it.
+    fn signal_at(&self, body: &Body, e: ExprId) -> Option<DefId> {
+        if !matches!(body.expr(e), Expr::Name(_) | Expr::Field { .. })
+            || !self.types.lexical().unbound_path(body, e)
+        {
+            return None;
+        }
+        let unit = self.sigs.unit_of(self.module)?;
+        self.sigs
+            .signal_named(unit, &crate::infer::path_of(body, e))
+    }
+
+    /// **The label of the module's signal `path` names**: the device's
+    /// wherever it is read, for one the device keeps (track `device-store`,
+    /// ADR-0366), and of what may have been put there. Until 2026-12-29 the
+    /// second was public.
+    fn signal(&self, path: &str) -> Option<Label> {
+        let signal = self
+            .sigs
+            .signal_named(self.sigs.unit_of(self.module)?, path)?;
+        let kept = self.sigs.signal_label(self.module, path);
+        let held = self.summaries.zip(self.def).into_iter();
+        let held = held.flat_map(|(s, def)| s.held(def, signal));
+        Some(held.fold(kept.unwrap_or_default(), |l, t| l.join(&t.label())))
+    }
+
+    /// `label` as this body, `name`, gives it at `span`: each part of it by
+    /// whoever gave it to this one, where another did.
+    fn told(
+        &self,
+        name: &str,
+        span: Span,
+        label: &Label,
+        from: impl Fn(&Restriction) -> Option<By>,
+    ) -> Told {
+        let Some(unit) = self.sigs.unit_of(self.module) else {
+            return Told::default();
+        };
+        let part = |r: &Restriction| match from(r) {
+            Some(by) => By {
+                by_way_of: Some(name.to_string()),
+                ..by
+            },
+            None => By {
+                name: name.to_string(),
+                unit,
+                span: span.clone(),
+                label: label.clone(),
+                by_way_of: None,
+            },
+        };
+        Told(label.restrictions().map(|r| (r.clone(), part(r))).collect())
+    }
+
+    /// **What this body puts in each module signal**: by an assignment or a
+    /// `provide`, with what decides that it does.
+    pub fn puts(&self, body: &Body, name: &str) -> Vec<(DefId, Told)> {
+        let mut out = Vec::new();
+        for id in body.walk() {
+            let Expr::Binary {
+                op: BinOp::Assign,
+                lhs,
+                rhs,
+            } = body.expr(id)
+            else {
+                continue;
+            };
+            // `m.shared.name = e` puts `e` in the signal `m.shared`.
+            let mut target = *lhs;
+            let signal = loop {
+                if let Some(signal) = self.signal_at(body, target) {
+                    break Some(signal);
+                }
+                match body.expr(target) {
+                    Expr::Field { base, .. } => target = *base,
+                    _ => break None,
+                }
+            };
+            let Some(signal) = signal else { continue };
+            let put = self.label(body, *rhs);
+            let given = |r: &Restriction| self.giver(body, *rhs, r).cloned();
+            let mut told = self.told(name, body.expr_span(*rhs), &put, given);
+            if let Some((decided, _)) = self.condition(id) {
+                let shown = |r: &Restriction| self.shower(r).cloned();
+                told.join(&self.told(name, body.expr_span(id), decided, shown));
+            }
+            out.push((signal, told));
+        }
+        out
+    }
+
+    /// **What each view this body's markup uses is given**: each prop's label,
+    /// by the parameter it is given to, and what decides that it is shown.
+    pub fn uses(&self, body: &Body, name: &str) -> Vec<(DefId, Use)> {
+        let Some(unit) = self.sigs.unit_of(self.module) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        let views = crate::signals::composed(self.sigs, unit, body).into_iter();
+        let views = views.map(|(node, view, _, _)| (node, view));
+        let slots = body.walk_markup(&body.markup()).into_iter();
+        let slots = slots
+            .filter(|n| matches!(body.node(*n), Node::Element { tag, .. } if tag == "slot"))
+            .flat_map(|n| self.shows_at(body, n).into_iter().map(move |p| (n, p)))
+            .map(|(n, Shown::View(def) | Shown::Page(def))| (n, def));
+        for (node, view) in views.chain(slots) {
+            let Node::Element { attrs, .. } = body.node(node) else {
+                continue;
+            };
+            let names = self.sigs.by_def(view).map_or(&[][..], |s| &s.names);
+            let mut used = Use::default();
+            for a in attrs {
+                let (AttrValue::Expr(e), Some(i)) =
+                    (&a.value, names.iter().position(|n| *n == a.name))
+                else {
+                    continue;
+                };
+                let given = |r: &Restriction| self.giver(body, *e, r).cloned();
+                let label = self.label(body, *e);
+                let told = self.told(name, body.expr_span(*e), &label, given);
+                used.props.insert(i, told);
+            }
+            if let Some((decided, _)) = self.condition(node) {
+                let shown = |r: &Restriction| self.shower(r).cloned();
+                used.shown = self.told(name, body.node_span(node), decided, shown);
+            }
+            out.push((view, used));
+        }
+        out
+    }
+
+    /// Finds this body's handlers, and the controls that raise their events.
+    fn controls_of(&mut self, body: &Body) {
+        let roots = body.markup();
+        let shows = |n: NodeId| self.shows_at(body, n);
+        let handled = crate::controls::handled(body, &roots, &shows);
+        let offered = crate::controls::offered(body, &roots, &shows);
+        for (x, on) in handled.iter().enumerate() {
+            let each = on.handlers.iter().enumerate();
+            self.handlers.extend(each.map(|(h, one)| (one.at, (x, h))));
+        }
+        (self.handled, self.offered) = (handled, offered);
+    }
+
+    /// The view that the element `n` names, or the pages a `<slot />` holds.
+    fn shows_at(&self, body: &Body, n: NodeId) -> Vec<Shown> {
+        let (Node::Element { tag, .. }, Some(unit)) =
+            (body.node(n), self.sigs.unit_of(self.module))
+        else {
+            return Vec::new();
+        };
+        if tag == "slot" {
+            let pages = self
+                .summaries
+                .zip(self.def)
+                .and_then(|(s, def)| s.markup.slots.get(&def));
+            let pages = pages.into_iter().flatten();
+            return pages.map(|p| Shown::Page(*p)).collect();
+        }
+        let view = crate::signals::view_named(self.sigs, unit, tag);
+        view.map(Shown::View).into_iter().collect()
+    }
+
+    /// **The ways an event of `kinds` is raised** in `held`, and in `page` in
+    /// its slot. What another body's controls tell is told at `by`.
+    fn ways(
+        &self,
+        body: &Body,
+        held: &Held,
+        page: Option<&Here<DefId>>,
+        kinds: &[Kind],
+        by: ExprId,
+    ) -> Vec<Way> {
+        let here = held.controls.iter().filter(|c| kinds.contains(&c.is));
+        let mut out: Vec<Way> = here.map(|c| self.control(body, c, by)).collect();
+        let Some(summaries) = self.summaries else {
+            return out;
+        };
+        for shown in held.views.iter().chain(page) {
+            for kind in kinds {
+                let of = summaries.holds.get(&shown.is);
+                let Some(handed) = of.and_then(|of| of.get(kind)) else {
+                    continue;
+                };
+                let mut way = Way {
+                    always: shown.always && summaries.markup.always.contains(&(shown.is, *kind)),
+                    ..Way::default()
+                };
+                let told = |t: &Told| (t.label(), by, Some(shown.is));
+                way.value.push(told(&handed.value));
+                way.decided.extend(self.reached(shown.at));
+                way.decided.push(told(&handed.decided));
+                out.push(way);
+            }
+        }
+        out
+    }
+
+    /// What the control `n` tells: what it was shown as a value, and what
+    /// decides that it can be used, or what it may be changed to.
+    fn control(&self, body: &Body, control: &Here<Kind>, by: ExprId) -> Way {
+        let n = control.at;
+        let mut out = Way {
+            always: control.always,
+            ..Way::default()
+        };
+        out.decided.extend(self.reached(n));
+        let Node::Element {
+            tag,
+            attrs,
+            children,
+            ..
+        } = body.node(n)
+        else {
+            return out;
+        };
+        out.decided.extend(self.uses_of(body, n, &[control.is]));
+        for a in attrs {
+            if let AttrValue::Expr(e) = a.value
+                && a.name.strip_prefix("bind:").unwrap_or(&a.name) == "value"
+            {
+                out.value.push((self.label(body, e), e, None));
+            }
+        }
+        // An option's text is its value where it states none.
+        if tag == "option" && attrs.iter().all(|a| a.name != "value") {
+            for c in body.walk_markup(children) {
+                out.value.extend(self.reached(c));
+                let text = body.node(c).exprs().into_iter();
+                out.value
+                    .extend(text.map(|(_, e)| (self.label(body, e), e, None)));
+                for shown in self.shows_at(body, c) {
+                    out.value.push((self.shown_by(shown), by, None));
+                }
+            }
+        }
+        // A `<select>` is changed to an option it has, and a list only
+        // suggests a value.
+        if control.is != Kind::Focus
+            && let Some(offers) = self.offered.get(&n)
+        {
+            for option in self.ways(body, offers, None, &[Kind::Option], by) {
+                out.value.extend(option.value);
+                if tag == "select" {
+                    out.decided.extend(option.decided);
+                } else {
+                    out.value.extend(option.decided);
+                }
+            }
+        }
+        out
+    }
+
+    /// What a view, and each view in it, may show of a module's signal. What
+    /// else it shows it was given, by a prop.
+    fn shown_by(&self, shown: Shown) -> Label {
+        let (Shown::View(view) | Shown::Page(view)) = shown;
+        let Some(summaries) = self.summaries else {
+            return Label::public();
+        };
+        let mut label = Label::public();
+        for v in summaries.markup.all_shown([view]) {
+            for signal in summaries.markup.names.get(&v).into_iter().flatten() {
+                label = label.join(&self.sigs.kept_label(*signal).unwrap_or_default());
+                for told in summaries.held(v, *signal) {
+                    label = label.join(&told.label());
+                }
+            }
+        }
+        label
+    }
+
+    /// What decides here that the node `n` is in the page.
+    fn reached(&self, n: NodeId) -> Option<Part> {
+        let (label, cause) = self.its_own(n)?;
+        Some((label.clone(), *cause, None))
+    }
+
+    /// What the attributes of `n` say of its use, as each of `kinds`
+    /// (`controls::decides_use`).
+    fn uses_of(&self, body: &Body, n: NodeId, kinds: &[Kind]) -> Vec<Part> {
+        let Node::Element { tag, attrs, .. } = body.node(n) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for a in attrs {
+            if let AttrValue::Expr(e) = a.value
+                && (kinds.iter()).any(|k| crate::controls::decides_use(tag, attrs, *k, &a.name))
+            {
+                out.push((self.label(body, e), e, None));
+            }
+        }
+        out
+    }
+
+    /// **What tells `handler` by having raised its event**, besides what its
+    /// element is under. One of the controls that may raise it is always
+    /// there, or what decides each of them tells it. A layout shows one page
+    /// at a time.
+    fn raised(&self, body: &Body, handler: ExprId) -> Vec<(Label, ExprId)> {
+        let Some((x, h)) = self.handlers.get(&handler) else {
+            return Vec::new();
+        };
+        let x = &self.handled[*x];
+        let raised = x.handlers[*h].raised;
+        let mut out = self.own_uses(body, x, &x.handlers[*h]);
+        for page in pages(&x.held) {
+            for kinds in raised.by(x.kinds) {
+                let ways = self.ways(body, &x.held, page, kinds, handler);
+                if raised != Raised::Somehow && ways.iter().any(|w| w.always) {
+                    break;
+                }
+                out.extend(ways.into_iter().flat_map(|w| w.decided));
+            }
+        }
+        out.into_iter().map(|(l, e, _)| (l, e)).collect()
+    }
+
+    /// What the attributes of `x`, which `h` is on, say of its use. As a
+    /// control it is changed, or no more than has the focus.
+    fn own_uses(&self, body: &Body, x: &Handled, h: &Handler) -> Vec<Part> {
+        match h.raised {
+            Raised::ByChanging | Raised::Somehow => self.uses_of(body, x.at, &Kind::ALL),
+            _ => self.uses_of(body, x.at, &[Kind::Focus]),
+        }
+    }
+
+    /// **What the event given to `h`, a handler on `x`, hands back**: what the
+    /// control that raised it was shown as its value, and which of those it
+    /// may be. Until 2026-12-29 `<input value={me} on:blur={e =>
+    /// place(e.value)}>` sent a reader's own value as nobody's.
+    fn hands_back(&self, body: &Body, x: &Handled, h: &Handler) -> Vec<(Label, ExprId)> {
+        // A press hands back where it was and a key which it was: the platform
+        // declares each event, with its `value` where it has one.
+        let declared = format!("{}.{}", crate::annotations::EVENTS_MODULE, h.event);
+        let fields = self
+            .sigs
+            .by_path(&declared)
+            .and_then(|s| s.params.first()?.as_ref()?.resolved()?.def_id())
+            .and_then(|def| self.sigs.type_decl(def)?.record.as_ref());
+        if fields.is_some_and(|f| f.iter().all(|(name, _)| name != "value")) {
+            return Vec::new();
+        }
+        // Not what the handler is told already: what its element is under, and
+        // what that says of its own use.
+        let around = self.reached(x.at).into_iter();
+        let around = around.chain(self.own_uses(body, x, h));
+        let around = around.fold(Label::public(), |all, (l, ..)| all.join(&l));
+        let kinds = h.raised.hands_back(x.kinds);
+        let own = (x.held.controls.iter()).filter(|c| c.at == x.at && kinds.contains(&c.is));
+        let ways = match h.raised {
+            Raised::ByItself => own.map(|c| self.control(body, c, h.at)).collect(),
+            _ => pages(&x.held)
+                .into_iter()
+                .flat_map(|page| self.ways(body, &x.held, page, kinds, h.at))
+                .collect::<Vec<Way>>(),
+        };
+        let mut parts = Vec::new();
+        for way in ways.into_iter().filter(|_| !kinds.is_empty()) {
+            parts.extend(way.value);
+            let decided = way.decided.into_iter();
+            parts.extend(decided.filter(|(l, ..)| l.join(&around) != around));
+        }
+        parts.into_iter().map(|(l, e, _)| (l, e)).collect()
+    }
+
+    /// **What this body's controls tell an element around it**, by what each
+    /// is (`Summaries::holds`).
+    pub fn holds(&self, body: &Body, name: &str) -> BTreeMap<Kind, Handed> {
+        let shows = |n: NodeId| self.shows_at(body, n);
+        let held = Held::of(body, &body.markup(), &shows);
+        let mut out = BTreeMap::new();
+        for kind in Kind::ALL {
+            let ways = self.ways(body, &held, None, &[kind], body.root);
+            if ways.is_empty() {
+                continue;
+            }
+            let mut handed = Handed::default();
+            for way in ways {
+                for part in &way.decided {
+                    let told = self.part(body, name, kind, part, |h| &h.decided);
+                    handed.decided.join(&told);
+                    handed.value.join(&told);
+                }
+                for part in &way.value {
+                    let told = self.part(body, name, kind, part, |h| &h.value);
+                    handed.value.join(&told);
+                }
+            }
+            out.insert(kind, handed);
+        }
+        out
+    }
+
+    /// One part of a way, as this body, `name`, tells it.
+    fn part(
+        &self,
+        body: &Body,
+        name: &str,
+        kind: Kind,
+        (label, at, of): &Part,
+        what: impl Fn(&Handed) -> &Told,
+    ) -> Told {
+        let from = |r: &Restriction| match of {
+            Some(def) => {
+                let held = self.summaries?.holds.get(def)?.get(&kind)?;
+                what(held).by(r).cloned()
+            }
+            None => self.giver(body, *at, r).cloned(),
+        };
+        self.told(name, body.expr_span(*at), label, from)
     }
 
     /// What calling the declaration `def` makes from its body, where a
@@ -739,10 +1479,120 @@ impl<'a> Labels<'a> {
     }
 
     /// Each expression's conditions, from the root down.
-    fn conditions_of(&self, body: &Body) -> BTreeMap<ExprId, Under> {
+    fn conditions_of(&mut self, body: &Body) {
         let mut out = BTreeMap::new();
         self.under(body, body.root, &(Label::public(), body.root), &mut out);
-        out
+        let shown = self.used.map(|u| u.shown.label()).unwrap_or_default();
+        if shown.is_public() {
+            self.conditions = out;
+            return;
+        }
+        let all = out.iter();
+        self.conditions = all
+            .map(|(at, own)| (*at, deeper(&(shown.clone(), body.root), &own.0, own.1)))
+            .collect();
+        self.of_its_own = Some(out);
+    }
+
+    /// What decides here that `at` is reached: less what shows this view.
+    fn its_own(&self, at: NodeId) -> Option<&Under> {
+        let own = self.of_its_own.as_ref().unwrap_or(&self.conditions);
+        own.get(&at.into())
+    }
+
+    /// **What each node of the markup is shown under**, its expressions and
+    /// all it holds: what `under` says of an expression. A handler is in the
+    /// page only where its element is, so that it ran tells what each block
+    /// around it asked: an `{#if}`'s condition and each `{:else if}`'s before
+    /// it, a `{#match}`'s subject, an `{#each}`'s list and a `<stream>`'s
+    /// query. It runs only where nothing around it is `disabled` or `hidden`
+    /// (`controls::switches`), and where something in the element raises its
+    /// event (`Labels::raised`). Until 2026-12-29 none told its handlers
+    /// anything.
+    fn shown_under(
+        &self,
+        body: &Body,
+        nodes: &[NodeId],
+        pc: &Under,
+        left: &mut Under,
+        out: &mut BTreeMap<At, Under>,
+    ) {
+        let mut pc = pc.clone();
+        for &n in nodes {
+            out.insert(n.into(), deeper(&pc, &left.0, left.1));
+            let node = body.node(n);
+            // A handler last: an attribute written after it decides it too.
+            let mut held = node.exprs();
+            held.sort_by_key(|(at, _)| *at == crate::hir::Position::Handler);
+            let mut inner = pc.clone();
+            // What a switch leaves on, and what that is under.
+            let mut spared: Option<(NodeId, Under)> = None;
+            for (at, e) in held {
+                // A `<details>` that is not open is pressed all the same.
+                let mut cur = match (node, &spared) {
+                    (Node::Element { tag, .. }, Some((_, under))) if tag == "details" => {
+                        under.clone()
+                    }
+                    _ => inner.clone(),
+                };
+                if at == crate::hir::Position::Handler {
+                    for (told, by) in self.raised(body, e) {
+                        cur = deeper(&cur, &told, by);
+                    }
+                }
+                cur = deeper(&cur, &left.0, left.1);
+                let l = self.under(body, e, &cur, out);
+                *left = deeper(left, &l.0, l.1);
+                let told = self.label(body, e);
+                match node {
+                    // A view holds no handler here: its prop decides nothing.
+                    Node::Element {
+                        tag,
+                        attrs,
+                        children,
+                        ..
+                    } => {
+                        let of =
+                            |a: &&crate::hir::Attr| matches!(a.value, AttrValue::Expr(x) if x == e);
+                        let named = attrs.iter().find(of).map_or("", |a| &a.name);
+                        if tag != "stream" && !crate::controls::switches(named) {
+                            continue;
+                        }
+                        let on = crate::controls::spared(body, tag, named, children);
+                        spared = match (spared, on) {
+                            (Some((c, under)), None) => Some((c, deeper(&under, &told, e))),
+                            (None, Some(c)) => Some((c, inner.clone())),
+                            (spared, _) => spared,
+                        };
+                        inner = deeper(&inner, &told, e);
+                    }
+                    Node::Block { .. } | Node::Branch { .. } => inner = deeper(&inner, &told, e),
+                    Node::Text(_) | Node::Interpolation(_) => {}
+                }
+            }
+            match node {
+                Node::Element { tag, children, .. } => {
+                    for &c in children {
+                        // Shown until the query answers, whatever that is.
+                        let waits = tag == "stream"
+                            && matches!(body.node(c),
+                                Node::Element { tag, .. } if tag == "placeholder");
+                        let part = match &spared {
+                            _ if waits => &pc,
+                            Some((on, under)) if *on == c => under,
+                            _ => &inner,
+                        };
+                        self.shown_under(body, &[c], part, left, out);
+                    }
+                }
+                Node::Block { children, .. } => {
+                    self.shown_under(body, children, &inner, left, out);
+                }
+                // What follows an `{:else if}` is shown by what it asked.
+                Node::Branch { .. } => pc = inner,
+                Node::Text(_) | Node::Interpolation(_) => {}
+            }
+        }
     }
 
     /// **What `id` and all it holds run under**, entered where `pc` is what
@@ -750,14 +1600,8 @@ impl<'a> Labels<'a> {
     /// conditions of each `return` in it, and of each `?` with what was
     /// tried. Whatever is evaluated after `id` runs only where none of those
     /// was taken. Public where nothing in `id` leaves early.
-    fn under(
-        &self,
-        body: &Body,
-        id: ExprId,
-        pc: &Under,
-        out: &mut BTreeMap<ExprId, Under>,
-    ) -> Under {
-        out.insert(id, pc.clone());
+    fn under(&self, body: &Body, id: ExprId, pc: &Under, out: &mut BTreeMap<At, Under>) -> Under {
+        out.insert(id.into(), pc.clone());
         let mut left: Under = (Label::public(), id);
         let also = |left: &mut Under, more: &Under| *left = deeper(left, &more.0, more.1);
         match body.expr(id) {
@@ -822,6 +1666,9 @@ impl<'a> Labels<'a> {
                 also(&mut left, &self.under(body, *value, pc, out));
                 also(&mut left, pc);
                 left = deeper(&left, &self.label(body, *value), *value);
+            }
+            Expr::Template { roots, .. } => {
+                self.shown_under(body, roots, pc, &mut left, out);
             }
             // What leaves a function value leaves it alone.
             Expr::Lambda { .. } => {
@@ -1312,7 +2159,51 @@ impl<'a> Labels<'a> {
                 });
             }
         }
+        for Named { at, sig, event } in self.named_handlers(body) {
+            if self.declared(sig).logs {
+                let given = event.into_iter();
+                out.push(Sink {
+                    at,
+                    names: at,
+                    reaching: given
+                        .map(|(e, l)| (e, self.let_through(sig, true, 0, l)))
+                        .collect(),
+                    handed: None,
+                });
+            }
+        }
         out
+    }
+
+    /// Each function or command this body's markup names as a handler.
+    pub fn named_handlers(&self, body: &Body) -> Vec<Named<'a>> {
+        let mut out = Vec::new();
+        for id in body.walk() {
+            let Expr::Template { roots, .. } = body.expr(id) else {
+                continue;
+            };
+            for n in body.walk_markup(roots) {
+                for (at, e) in body.node(n).exprs() {
+                    if at == crate::hir::Position::Handler
+                        && let Some(sig) = self.types.named_handler(body, e)
+                    {
+                        let event = self.event_given(body, e);
+                        out.push(Named { at: e, sig, event });
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// What the event given to `handler` hands back.
+    fn event_given(&self, body: &Body, handler: ExprId) -> Vec<(ExprId, Label)> {
+        let Some((x, h)) = self.handlers.get(&handler) else {
+            return Vec::new();
+        };
+        let x = &self.handled[*x];
+        let told = self.hands_back(body, x, &x.handlers[*h]).into_iter();
+        told.map(|(label, at)| (at, label)).collect()
     }
 
     /// What `given` tells a public log that `site`'s callee writes to. A
@@ -1322,17 +2213,23 @@ impl<'a> Labels<'a> {
     /// body answers for.
     fn reaching(&self, body: &Body, site: &Site<'_>, given: &Given) -> Label {
         let label = self.label(body, given.value);
-        let (Callee::Declared(sig), Some(summaries), Some(at)) =
+        let (Callee::Declared(sig), Some(_), Some(at)) =
             (site.callee, self.summaries, given.parameter)
         else {
             return label;
         };
-        if site.called && sig.effects.iter().any(|e| is_public_log(e)) {
+        self.let_through(sig, site.called, at, label)
+    }
+
+    /// What a public log that `sig` writes to is told of a value labelled
+    /// `label`, given to the parameter `at`.
+    fn let_through(&self, sig: &Signature, called: bool, at: usize, label: Label) -> Label {
+        if called && sig.effects.iter().any(|e| is_public_log(e)) {
             return label;
         }
-        if !summaries
-            .reach
-            .get(&sig.definition)
+        if !self
+            .summaries
+            .and_then(|s| s.reach.get(&sig.definition))
             .is_some_and(|r| r.contains(&at))
         {
             return Label::public();
@@ -1415,9 +2312,7 @@ impl<'a> Labels<'a> {
                 None => self
                     .declaration_named(n)
                     .map(|s| s.label.join(&self.summary(s.definition)))
-                    // A module's signal the device keeps is the device's
-                    // wherever it is read (track `device-store`, ADR-0366).
-                    .or_else(|| self.sigs.signal_label(self.module, n))
+                    .or_else(|| self.signal(n))
                     .unwrap_or_else(Label::public),
             },
 
@@ -1427,9 +2322,7 @@ impl<'a> Labels<'a> {
                 // A module's signal has the same label through its qualified
                 // path. A lexical record with that prefix keeps its own value.
                 if self.types.lexical().unbound_path(body, id)
-                    && let Some(label) = self
-                        .sigs
-                        .signal_label(self.module, &crate::infer::path_of(body, id))
+                    && let Some(label) = self.signal(&crate::infer::path_of(body, id))
                 {
                     return label;
                 }
@@ -1642,11 +2535,47 @@ struct Given {
 
 /// What a declaration's body reads from around it.
 #[derive(Default)]
-struct Around {
+struct Around<'a> {
     bindings: BTreeMap<Binder, (Label, Span)>,
     functions: BTreeMap<Binder, Function>,
     nested: bool,
+    used: Option<&'a Use>,
+    def: Option<DefId>,
 }
+
+impl Use {
+    /// Joined with what another use gives. Did that add anything?
+    pub fn join(&mut self, other: &Use) -> bool {
+        let mut grew = self.shown.join(&other.shown);
+        for (i, given) in &other.props {
+            grew |= self.props.entry(*i).or_default().join(given);
+        }
+        grew
+    }
+}
+
+/// **One way an event is raised**: a control, or those of one kind in a view.
+#[derive(Debug, Clone, Default)]
+struct Way {
+    /// What it hands back.
+    value: Vec<Part>,
+    /// What decides that it is there and can be used.
+    decided: Vec<Part>,
+    /// Nothing does.
+    always: bool,
+}
+
+/// Each page that the slot in some markup may show, or none where it has none.
+fn pages(held: &Held) -> Vec<Option<&Here<DefId>>> {
+    match held.pages.as_slice() {
+        [] => vec![None],
+        pages => pages.iter().map(Some).collect(),
+    }
+}
+
+/// What a control tells: the label, the value that tells it, and the view or
+/// page whose control it is, where that is not this body's.
+type Part = (Label, ExprId, Option<DefId>);
 
 /// A function this body was given, of which it knows no more.
 fn given_one() -> Function {

@@ -1086,7 +1086,7 @@ fn module_signals_named(
 }
 
 /// What a body provides: each `provide` of a module signal, by the signal.
-fn provided_in(sigs: &Signatures, unit: usize, body: &Body) -> Vec<(DefId, ExprId)> {
+pub(crate) fn provided_in(sigs: &Signatures, unit: usize, body: &Body) -> Vec<(DefId, ExprId)> {
     body.provides
         .iter()
         .filter_map(|id| {
@@ -1099,6 +1099,21 @@ fn provided_in(sigs: &Signatures, unit: usize, body: &Body) -> Vec<(DefId, ExprI
             module_signal(sigs, unit, n).map(|def| (def, *id))
         })
         .collect()
+}
+
+/// The view an element's tag names, where it names one.
+pub(crate) fn view_named(sigs: &Signatures, unit: usize, tag: &str) -> Option<DefId> {
+    if !tag.starts_with(|c: char| c.is_ascii_uppercase()) {
+        return None;
+    }
+    match sigs.workspace().resolve(unit, tag) {
+        Resolution::Local(d) | Resolution::Imported { def: d, .. }
+            if sigs.kind_of(d) == Some(DeclKind::View) =>
+        {
+            Some(d)
+        }
+        _ => None,
+    }
 }
 
 /// **The views a body's markup uses**: each element naming one, the view,
@@ -1118,11 +1133,7 @@ pub(crate) fn composed(
     ) {
         match body.node(n) {
             Node::Element { tag, children, .. } => {
-                if tag.starts_with(|c: char| c.is_ascii_uppercase())
-                    && let Resolution::Local(d) | Resolution::Imported { def: d, .. } =
-                        sigs.workspace().resolve(unit, tag)
-                    && sigs.kind_of(d) == Some(DeclKind::View)
-                {
+                if let Some(d) = view_named(sigs, unit, tag) {
                     out.push((n, d, tag.clone(), rows > 0));
                 }
                 for c in children {
@@ -1151,6 +1162,27 @@ pub(crate) fn composed(
         }
     }
     out
+}
+
+/// The views a body's markup uses inside a `<form>` there, and whether its
+/// `<slot />` is in one.
+pub(crate) fn in_a_form(sigs: &Signatures, unit: usize, body: &Body) -> (Vec<DefId>, bool) {
+    let (mut views, mut slot) = (Vec::new(), false);
+    for n in body.walk_markup(&body.markup()) {
+        let Node::Element { tag, children, .. } = body.node(n) else {
+            continue;
+        };
+        if tag != "form" {
+            continue;
+        }
+        for within in body.walk_markup(children) {
+            if let Node::Element { tag, .. } = body.node(within) {
+                slot |= tag == "slot";
+                views.extend(view_named(sigs, unit, tag));
+            }
+        }
+    }
+    (views, slot)
 }
 
 /// **The rules on provided signals** (ADR-0144), over one body:
