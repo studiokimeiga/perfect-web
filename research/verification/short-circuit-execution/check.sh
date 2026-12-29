@@ -18,16 +18,27 @@ import RawExecution
 open Pleris Pleris.Certificate Pleris.Certificate.Raw
 example (p : Params) (ρ : Env) (c : Code) (e : Expr) (h : validate p e c = true) :
     execute p ρ c = (eval ρ e).map Concrete.bool := admittedExecution p e c ρ h
+#print axioms Pleris.Certificate.Raw.realizeFlag
+#print axioms Pleris.Certificate.Raw.realizeX
+#print axioms Pleris.Certificate.Raw.realizeY
+#print axioms Pleris.Certificate.Raw.readCommutes
+#print axioms Pleris.Certificate.Raw.readIntCommutes
+#print axioms Pleris.Certificate.Raw.readBoolCommutes
+#print axioms Pleris.Certificate.Raw.readIntNone
+#print axioms Pleris.Certificate.Raw.binaryCommutes
+#print axioms Pleris.Certificate.Raw.branchCommutes
+#print axioms Pleris.Certificate.Raw.addRealize
+#print axioms Pleris.Certificate.Raw.gtRealize
 #print axioms Pleris.Certificate.Raw.normalizationSound
 #print axioms Pleris.Certificate.Raw.projectSound
 #print axioms Pleris.Certificate.Raw.admittedExecution
 LEAN
 lean -DwarningAsError=true Audit.lean | tee axioms.txt
+lean -DwarningAsError=true Trace.lean
+echo "8 concrete short-circuit result/trace control examples checked"
 for theorem in normalizationSound projectSound admittedExecution; do
     grep -Fxq "'Pleris.Certificate.Raw.$theorem' does not depend on any axioms" axioms.txt
 done
-lean -DwarningAsError=true Trace.lean
-echo "8 concrete short-circuit result/trace control examples checked"
 if [ "${1:-}" = proof ]; then exit 0; fi
 export PLERIS_SSA_ACTUAL="$tmp/Actual.lean"
 cd "$root"
