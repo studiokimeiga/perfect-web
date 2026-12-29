@@ -212,6 +212,8 @@ NEEDS_DATABASE = {
     # ADR-0454: an operator's commands, on each layer; refused without a
     # database.
     "e14-operator",
+    # ADR-0455: what a test makes one operation meet, on each layer.
+    "e14-operation-faults",
     # ADR-0451: a payer's rows, on each layer.
     "e14-payer-rows",
     # Track `data-path`: its feed-on-PostgreSQL test holds that no row,

@@ -3660,6 +3660,16 @@ that only the host's own user, and root, can come to. No port, no route, no pass
   again by itself.
 - Staff who sign in, with what each may do, may come later beside it.
 
+**2026-12-26 — what the ports leave to the host, to a row and to the program.**
+
+[ADR-0455](DECISIONS/ADR-0455-what-the-ports-leave-to-the-host-to-a-row-and-to-the-program.md):
+- What a test makes an operation meet (a failure, a delay, a hold) is the host's, by the
+  operation's key and for the session that asked, on a development server alone. No
+  adapter has a fault of its own.
+- How far a store is from a place is a seeded row. The language gets no square root.
+- A search is the program's own, over a table it reads whole. It is refused somewhere
+  above 2,400 rows, by the instructions one call is given.
+
 **2026-12-27 — a table that names a user says who may read it.**
 
 [ADR-0462](DECISIONS/ADR-0462-a-table-that-names-a-user-says-who-may-read-it.md):
