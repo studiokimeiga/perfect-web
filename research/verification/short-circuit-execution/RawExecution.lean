@@ -190,6 +190,9 @@ theorem readBoolCommutes (p : Params) (ρ : Env) (id : Nat) (s rest : Stack)
       cases hb : run ρ r' <;> cases hs : realizeStack ρ tail <;>
         simp [realizeTaken, realize, hb, hs]
 
+@[simp] theorem readIntNone (p : Params) (ρ : Env) (id : Nat) :
+    readInt p ρ id none = none := rfl
+
 theorem binaryCommutes (p : Params) (ρ : Env) (dst lhs rhs : Nat)
     (op : Int → Int → Option Concrete) (s middle rest : Stack) (l r : NumExpr)
     (hr : takeNum p rhs s = some (r, middle))
@@ -201,7 +204,7 @@ theorem binaryCommutes (p : Params) (ρ : Env) (dst lhs rhs : Nat)
   have hleft := readIntCommutes p ρ lhs middle rest l hl
   cases hrn : number ρ r <;> cases hm : realizeStack ρ middle <;>
     cases hln : number ρ l <;> cases hs : realizeStack ρ rest <;>
-    simp_all [push, readInt, readOpt]
+    simp_all [push]
 
 theorem branchCommutes (p : Params) (ρ : Env) (dst cond : Nat)
     (s rest : Stack) (c t f : Region) (h : takeLogic p cond s = some (c, rest)) :
