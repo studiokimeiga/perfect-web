@@ -24,20 +24,26 @@ MUTANTS = [
     (
         "a `return`'s value is left out",
         LABELS,
-        "        returns(body, body.root, &mut early);\n",
-        "        let _ = returns;\n",
+        "                    if is_return(body, w[0]) {\n"
+        "                        out.push((w[0], w[1]));\n",
+        "                    if is_return(body, w[0]) && false {\n"
+        "                        out.push((w[0], w[1]));\n",
     ),
     (
         "only a `return` at the body's top counts",
         LABELS,
-        "    for c in body.children(id) {\n        returns(body, c, out);\n    }\n",
-        "    for c in body.children(id).into_iter().filter(|_| false) {\n        returns(body, c, out);\n    }\n",
+        "        stack.extend(body.children(id));\n"
+        "    }\n"
+        "    out\n",
+        "        stack.extend(body.children(id).into_iter().filter(|_| false));\n"
+        "    }\n"
+        "    out\n",
     ),
     (
         "a function value's `return` is the body's",
         LABELS,
-        "        Expr::Lambda { .. } => return,\n        Expr::Block { stmts } => {\n            for w in stmts.windows(2) {\n                if matches!(body.expr(w[0]), Expr::Name(n) if n == \"return\") {\n                    out.push((w[0], w[1]));\n",
-        "        Expr::Lambda { .. } => {}\n        Expr::Block { stmts } => {\n            for w in stmts.windows(2) {\n                if matches!(body.expr(w[0]), Expr::Name(n) if n == \"return\") {\n                    out.push((w[0], w[1]));\n",
+        "            Expr::Lambda { .. } if id != root => continue,\n",
+        "",
     ),
     (
         "an early return's conditions are left out",

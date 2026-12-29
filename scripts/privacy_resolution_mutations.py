@@ -23,24 +23,22 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
+INFER = ROOT / "compiler/pw-core/src/infer.rs"
+LABELS = ROOT / "compiler/pw-core/src/labels.rs"
 
 # (what is undone, file, anchor, replacement)
 MUTANTS = [
     (
         "a callee is found by its spelling",
-        CHECK,
-        "    inference\n"
-        "        .called_from(at, &path)\n"
-        "        .and_then(|def| sigs.by_def(def))\n"
-        "        .or_else(|| sigs.by_path(&path))\n",
-        "    let _ = (inference, at);\n"
-        "    sigs.by_path(&path)\n",
+        INFER,
+        "            Expr::Name(_) => self.by_path(&path_of(body, callee)),\n",
+        "            Expr::Name(_) => self.sigs.by_path(&path_of(body, callee)),\n",
     ),
     (
         "a sink is read by spelling",
-        CHECK,
-        "    let sig = callee_signature(sigs, inference, at, body, callee)?;",
-        "    let sig = sigs.by_path(&path_of(body, callee))?;",
+        LABELS,
+        "        let callee = |e: ExprId| match self.types.callee(body, e) {\n",
+        "        let callee = |e: ExprId| match self.sigs.by_path(&crate::infer::path_of(body, e)) {\n",
     ),
     (
         "PW5004 speaks where PW5001 does",

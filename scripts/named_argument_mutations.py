@@ -52,8 +52,8 @@ MUTANTS = [
     (
         "a label is carried from the argument in the parameter's place",
         LABELS,
-        "                        for (a, i) in args.iter().zip(order) {",
-        "                        for (a, i) in args.iter().zip(leading..) {",
+        "            parameter: order.as_ref().map(|o| o[i]),\n",
+        "            parameter: order.as_ref().map(|_| i + usize::from(first.is_some())),\n",
     ),
     (
         "the backend passes arguments in written order",

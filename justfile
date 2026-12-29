@@ -1747,6 +1747,20 @@ e14-value-labels:
      } > docs/evidence/E14/value-labels.txt
     @grep -E "^test result|mutants killed|^---- |panicked at" docs/evidence/E14/value-labels.txt
 
+# A label is followed to its fixed point, past an early return and through a
+# function value. The regression tests and a mutant per piece of the decision.
+e14-label-fixed-point:
+    @{ echo "A label is followed to its fixed point, past an early return and through a function value"; echo; \
+       echo "produced by: just e14-label-fixed-point"; \
+       echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' || echo ' + uncommitted changes')"; \
+       echo "rust: $(rustc --version)"; echo; \
+       echo "== regression tests (compiler/pw-core/tests/labels_fixed_point.rs)"; echo; \
+       cargo test --locked -p pw-core --test labels_fixed_point 2>&1 | grep -E '^(test |test result)|panicked at'; \
+       echo; echo "== mutation controls (scripts/label_fixed_point_mutations.py)"; echo; \
+       python3 scripts/label_fixed_point_mutations.py; \
+     } > docs/evidence/E14/label-fixed-point.txt
+    @grep -E "^test result|mutants killed|^---- |panicked at" docs/evidence/E14/label-fixed-point.txt
+
 # Its suite runs on the build it makes first, as every recipe's does (track
 # evidence-integrity: it ran on whatever a worktree or a shard had built).
 # ADR-0132: the browser's resume decision knows what the build compiled.

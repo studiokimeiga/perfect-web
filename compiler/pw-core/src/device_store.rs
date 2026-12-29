@@ -43,7 +43,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::codes::{self, Code};
 use crate::diagnostics::{Detector, Diagnostic, Related, Repair, Severity};
 use crate::hir::{AttrValue, BinOp, Body, Decl, DeclId, DeclKind, Expr, ExprId, Hir, Node, Span};
-use crate::privacy::{Label, Restriction};
+use crate::privacy::Restriction;
 use crate::resolve::{DefId, Resolution};
 use crate::resolved::{Builtin, ResolvedType};
 use crate::signatures::Signatures;
@@ -214,7 +214,7 @@ pub fn check(
     hirs: &[&Hir],
     unit: usize,
     sigs: &Signatures,
-    summaries: &BTreeMap<DefId, Label>,
+    summaries: &crate::labels::Summaries,
 ) -> Vec<Diagnostic> {
     let hir = hirs[unit];
     let kept = kept_signals(hirs);

@@ -45,6 +45,10 @@ pub enum Restriction {
     Device,
     /// A capability's secret material. Never leaves the world that holds it.
     Secret(String),
+    /// Whatever the caller gives the parameter at this place. No value's own:
+    /// `check::summaries` asks with it which of a declaration's parameters
+    /// reach a public log, and it is in no label a rule reads.
+    Argument(usize),
 }
 
 impl fmt::Display for Restriction {
@@ -55,6 +59,7 @@ impl fmt::Display for Restriction {
             Restriction::Organization(o) => write!(f, "Organization<{o}>"),
             Restriction::Device => write!(f, "Device"),
             Restriction::Secret(c) => write!(f, "Secret<{c}>"),
+            Restriction::Argument(i) => write!(f, "argument {i}"),
         }
     }
 }
@@ -163,6 +168,7 @@ impl Label {
                 Restriction::Device => Some("device".to_string()),
                 // A secret is never cached, so no partition makes it safe.
                 Restriction::Secret(_) => None,
+                Restriction::Argument(_) => None,
             })
             .collect()
     }
@@ -179,6 +185,19 @@ impl Label {
                 .cloned()
                 .collect(),
         )
+    }
+
+    /// This label, less everything `stated` says.
+    pub fn beyond(&self, stated: &Label) -> Label {
+        Label(self.0.difference(&stated.0).cloned().collect())
+    }
+
+    /// The parameters whose arguments this carries.
+    pub fn arguments(&self) -> impl Iterator<Item = usize> {
+        self.0.iter().filter_map(|r| match r {
+            Restriction::Argument(i) => Some(*i),
+            _ => None,
+        })
     }
 
     /// The secrets this label holds, by capability.

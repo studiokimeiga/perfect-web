@@ -35,26 +35,26 @@ MUTANTS = [
         LABELS,
         # Re-anchored by ADR-0129: an argument carries into the result,
         # less a secret its parameter states.
-        "                            l = l.join(&self.label(body, value).given_to(&stated));",
-        "                            let _ = (value, stated);",
+        "                            l = l.join(&self.label(body, g.value).given_to(&stated));\n",
+        "                            let _ = (g, stated);\n",
     ),
     (
         "a piped value is not its call's first argument",
         LABELS,
-        "                        let first = self.piped.get(&id).copied().or(match body.expr(*callee) {",
-        "                        let first = self.piped.get(&id).copied().filter(|_| false).or(match body.expr(*callee) {",
+        "        let first = self.piped.get(&call).copied().or(receiver);\n",
+        "        let first = self.piped.get(&call).copied().filter(|_| false).or(receiver);\n",
     ),
     (
         "a method call's receiver is not its first argument",
         LABELS,
-        "                            {\n                                Some(*base)\n                            }",
-        "                            {\n                                let _ = base;\n                                None\n                            }",
+        "        let first = self.piped.get(&call).copied().or(receiver);\n",
+        "        let first = self.piped.get(&call).copied().or(receiver.filter(|_| false));\n",
     ),
     (
         "a function is labelled public",
         LABELS,
-        "            Expr::Lambda { body: inner, .. } => self.label(body, *inner),\n",
-        "",
+        "            Expr::Lambda { body: inner, .. } => self.made_by(body, *inner),\n",
+        "            Expr::Lambda { .. } => Label::public(),\n",
     ),
 ]
 

@@ -44,6 +44,13 @@ pub struct Signature {
     pub names: Vec<String>,
 }
 
+impl Signature {
+    /// Is this a record's field, read as a member, and no function?
+    pub fn is_field(&self) -> bool {
+        matches!(self.names.as_slice(), [n] if n.is_empty())
+    }
+}
+
 /// Why a call's named arguments do not arrange (ADR-0081).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ArgFault {
