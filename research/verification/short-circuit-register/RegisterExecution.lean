@@ -373,8 +373,8 @@ theorem branchEq (m : File) (ρ : Env) (dst cond : Nat) (c t f : Region)
   | none => rfl
   | some b =>
     cases b
-    · cases hf : run ρ f <;> simp_all [asBoolMap]
-    · cases ht : run ρ t <;> simp_all [asBoolMap]
+    · cases hf : run ρ f <;> simp_all [asBool]
+    · cases ht : run ρ t <;> simp_all [asBool]
 
 -- A freshly computed trap cannot be hidden by a later instruction: the
 -- linear certificate forces its value to be consumed along the execution.
@@ -529,7 +529,7 @@ theorem normalizationRegisterSound (p : Params) (ρ : Env) (code : Code)
                 have ey := ihy _ _ _ _ _ hy gy
                 have en := ihn _ _ _ _ _ hn gn
                 have ext : Extends (dst :: seen) seenN := by
-                  rw [rf.2]
+                  rw [← rf.2]
                   exact extendsTrans exY exN
                 rw [exec, branchEq m ρ dst cond c t f _ _ cc.1 ey en]
                 exact advance cc.2 rf.1 ext step (fun m' gm => ihnext _ _ _ _ _ step gm)
