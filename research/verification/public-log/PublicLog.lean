@@ -84,7 +84,7 @@ theorem quiet (p s : Bool) (c : Cmd) (h : safe false c = true) :
     have hl := andLeft (safe false l) (safe false r) h
     have hr := andRight (safe false l) (safe false r) h
     change observe p s l ++ observe p s r = []
-    rw [ihl hl, ihr hr]
+    rw [ihl hl, ihr hr] <;> rfl
 
 -- Two runs agree on the public input but may have arbitrary private inputs.
 -- Equality of lists covers the contents, order and number of log records.
@@ -101,20 +101,14 @@ theorem noninterference (p s₁ s₂ : Bool) (c : Cmd)
     cases he : isPublic e with
     | false =>
       have hb : safe false body = true := by
-        first
-        | exact h
-        | rw [← he]
-          exact h
+        exact Eq.mp (congrArg (fun b => safe b body = true) he) h
       change (if eval p s₁ e then observe p s₁ body else []) =
         (if eval p s₂ e then observe p s₂ body else [])
       rw [quiet p s₁ body hb, quiet p s₂ body hb]
       cases eval p s₁ e <;> cases eval p s₂ e <;> rfl
     | true =>
       have hb : safe true body = true := by
-        first
-        | exact h
-        | rw [← he]
-          exact h
+        exact Eq.mp (congrArg (fun b => safe b body = true) he) h
       change (if eval p s₁ e then observe p s₁ body else []) =
         (if eval p s₂ e then observe p s₂ body else [])
       rw [publicValue p s₁ s₂ e he, ih hb]
