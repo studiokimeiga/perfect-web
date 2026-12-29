@@ -1,5 +1,14 @@
 # Known limitations
 
+## What an operator asks for, 2026-12-26 (ADR-0454)
+
+- **There is one kind of operator**: whoever may be root on the machine, or its
+  host's own user. The log does not say who asked.
+- **An operator has no page to press on.** Staff who sign in, with what each may do,
+  are later work.
+- **`context.user_named` checks no id**: one that no account has names a reader with no
+  rows.
+
 ## What a guest set going, 2026-12-26 (ADR-0453)
 
 - **It stays the guest's where the program declares no command `invoked_by

@@ -1026,6 +1026,10 @@ codes! {
         "no page presses a command the platform invokes";
     INVOKED_COMMAND_NOT_IDEMPOTENT = "PW6405" / invoked_command_not_idempotent / 1, Payments,
         "a command the platform invokes is idempotent: its word, a provider's or the clock's, may come more than once";
+    OPERATORS_COMMAND_HAS_NO_READER = "PW6406" / operators_command_has_no_reader / 1, Payments,
+        "a command an operator asks for does nothing that is a reader's: it reads no session, begins or cancels no payment and schedules no run";
+    ACTS_FOR_A_READER_IT_NAMES = "PW6407" / acts_for_a_reader_it_names / 1, Payments,
+        "only a command `invoked_by Operator` acts for a reader it names";
 
     // --- the scheduled-commands track (PW65xx; the integrator's) ----------
     //

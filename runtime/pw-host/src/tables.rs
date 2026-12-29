@@ -404,6 +404,11 @@ pub enum Caller {
         previous_guest: String,
         current: String,
     },
+    /// **An operator on the host's own machine** (ADR-0454): no reader, and
+    /// each owned table's function serves the reader it is given the handle
+    /// of, which the host makes of the id that the asking names. The engine
+    /// admits this caller only for a command export `invoked_by Operator`.
+    Operator,
     /// No reader: every owned table's function refuses.
     Nobody,
 }

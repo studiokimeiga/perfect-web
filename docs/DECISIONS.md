@@ -3648,6 +3648,18 @@ signs them in, with their rows.
 - A settlement that failed runs again when the provider says it again. Its failure had
   been the answer until the host was started again.
 
+**2026-12-26 — an operator's command is asked for on the machine, never by a page.**
+
+[ADR-0454](DECISIONS/ADR-0454-an-operators-command-is-asked-on-the-machine.md):
+`invoked_by Operator` is a fourth invoker, asked for with `pleris-operate` at a socket
+that only the host's own user, and root, can come to. No port, no route, no password.
+- It runs as any command does, once under the asking's name, and does nothing that is a
+  reader's: no session, payment or scheduled run (PW6406).
+- It writes a reader's own rows for the reader an argument names,
+  `context.user_named(id)`, which nothing else may reach (PW6407). The engine holds it
+  again by itself.
+- Staff who sign in, with what each may do, may come later beside it.
+
 **2026-12-27 — a table that names a user says who may read it.**
 
 [ADR-0462](DECISIONS/ADR-0462-a-table-that-names-a-user-says-who-may-read-it.md):

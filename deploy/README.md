@@ -76,6 +76,19 @@ again. A release that needs this may not serve before.
 `/opt/pleris/machine/setup.sh` with another domain moves the program to that name:
 put its certificate in place first. Where it stops midway, run it again.
 
+## What only its operator does
+
+A program says what that is, in its commands `invoked_by Operator` (ADR-0454). One
+is asked for on the machine, as root, each argument in JSON:
+
+```sh
+pleris-operate store.app.restock '"espresso"' 12
+```
+
+It prints what the command answered, and ends with 0 where it committed. Where it
+says that it may have committed, ask again as it says, with `--name`: it commits
+once. A command that the program does not have is answered with those it has.
+
 ## When something is wrong
 
 | | |
