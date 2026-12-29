@@ -160,11 +160,14 @@ fn source(checked: &Checked<'_>, def: DefId) -> Projection<String> {
         return Err("unsupported declaration");
     }
     let sig = cx.sigs.by_def(def).ok_or("missing resolved signature")?;
-    let primitive = |ty: &Option<pw_core::resolved::TypeResolution>| {
-        ty.as_ref()?.resolved()?.as_primitive()
-    };
+    let primitive =
+        |ty: &Option<pw_core::resolved::TypeResolution>| ty.as_ref()?.resolved()?.as_primitive();
     if sig.params.iter().map(primitive).collect::<Vec<_>>()
-        != [Some(Primitive::Bool), Some(Primitive::Int), Some(Primitive::Int)]
+        != [
+            Some(Primitive::Bool),
+            Some(Primitive::Int),
+            Some(Primitive::Int),
+        ]
         || primitive(&sig.returns) != Some(Primitive::Bool)
         || !sig.effects.is_empty()
     {
@@ -321,7 +324,10 @@ fn export_actual_certificates() {
         out
     })
     .expect("actual sources checked");
-    assert_eq!(out.lines().filter(|l| l.starts_with("theorem ")).count(), 44);
+    assert_eq!(
+        out.lines().filter(|l| l.starts_with("theorem ")).count(),
+        44
+    );
     write_requested("PLERIS_SSA_ACTUAL", &out);
     println!("44 actual HIR/IR candidates; 1 explicitly unsupported source");
 }
@@ -339,7 +345,10 @@ fn export_corrupted_certificates() {
         let lookup = |name: &str| {
             let (id, _) = hir.all_decls().find(|(_, d)| d.name == name).expect("case");
             let def = DefId { unit, decl: id.0 };
-            (source(checked, def).expect("source"), find(&p.functions, def))
+            (
+                source(checked, def).expect("source"),
+                find(&p.functions, def),
+            )
         };
         let (e, original) = lookup("Case1");
         let mut out = String::from("import Certificate\n");
@@ -367,10 +376,18 @@ fn export_corrupted_certificates() {
         let Some(Instr::If { then, .. }) = wrong_input.blocks[0].instrs.last_mut() else {
             panic!("expected branch");
         };
-        let lhs = then.instrs.iter_mut().find_map(|i| match i {
-            Instr::Binary { op: BinaryOp::Add, lhs, .. } => Some(lhs),
-            _ => None,
-        }).expect("an addition");
+        let lhs = then
+            .instrs
+            .iter_mut()
+            .find_map(|i| match i {
+                Instr::Binary {
+                    op: BinaryOp::Add,
+                    lhs,
+                    ..
+                } => Some(lhs),
+                _ => None,
+            })
+            .expect("an addition");
         assert_eq!(*lhs, x);
         *lhs = y;
         candidate(&mut out, "reject_wrong_input", &e, &wrong_input, false);
@@ -386,32 +403,65 @@ fn export_corrupted_certificates() {
         };
         *result = id;
         duplicate.blocks[0].terminator = Terminator::Return(id);
-        candidate(&mut out, "reject_parameter_overwrite", &e, &duplicate, false);
+        candidate(
+            &mut out,
+            "reject_parameter_overwrite",
+            &e,
+            &duplicate,
+            false,
+        );
 
         let (e, original) = lookup("Order");
         let mut reordered = original.clone();
         let ins = &mut reordered.blocks[0].instrs;
         assert_eq!(ins.len(), 5);
-        assert!(matches!(ins[1], Instr::Binary { op: BinaryOp::Add, .. }));
-        assert!(matches!(ins[3], Instr::Binary { op: BinaryOp::Add, .. }));
+        assert!(matches!(
+            ins[1],
+            Instr::Binary {
+                op: BinaryOp::Add,
+                ..
+            }
+        ));
+        assert!(matches!(
+            ins[3],
+            Instr::Binary {
+                op: BinaryOp::Add,
+                ..
+            }
+        ));
         ins[..4].rotate_left(2);
-        candidate(&mut out, "reject_reordered_arithmetic", &e, &reordered, false);
+        candidate(
+            &mut out,
+            "reject_reordered_arithmetic",
+            &e,
+            &reordered,
+            false,
+        );
 
         let mut extra = original.clone();
-        extra.blocks[0].instrs.insert(0, Instr::Const {
-            result: ValueId(u32::MAX),
-            value: Const::Int(77),
-            ty: Type::Int,
-        });
+        extra.blocks[0].instrs.insert(
+            0,
+            Instr::Const {
+                result: ValueId(u32::MAX),
+                value: Const::Int(77),
+                ty: Type::Int,
+            },
+        );
         candidate(&mut out, "reject_unused_instruction", &e, &extra, false);
 
         let mut unsupported = original.clone();
-        unsupported.blocks[0].instrs.insert(0, Instr::Const {
-            result: ValueId(u32::MAX),
-            value: Const::Str("outside".into()),
-            ty: Type::Str,
-        });
-        assert_eq!(target(&unsupported), Err("unsupported IR instruction or type"));
+        unsupported.blocks[0].instrs.insert(
+            0,
+            Instr::Const {
+                result: ValueId(u32::MAX),
+                value: Const::Str("outside".into()),
+                ty: Type::Str,
+            },
+        );
+        assert_eq!(
+            target(&unsupported),
+            Err("unsupported IR instruction or type")
+        );
         out
     })
     .expect("actual sources checked");
