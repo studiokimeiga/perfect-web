@@ -24,16 +24,32 @@ def isPublic : Expr → Bool
   | .privateInput => false
   | .choose c t f => isPublic c && (isPublic t && isPublic f)
 
+-- Eliminate conjunctions of Booleans by computation, rather than
+-- rewriting propositions via extensionality.
+theorem andLeft (a b : Bool) (h : (a && b) = true) : a = true := by
+  cases a with
+  | false => cases h
+  | true => rfl
+
+theorem andRight (a b : Bool) (h : (a && b) = true) : b = true := by
+  cases a with
+  | false => cases h
+  | true => exact h
+
 theorem publicValue (p s₁ s₂ : Bool) (e : Expr)
     (h : isPublic e = true) : eval p s₁ e = eval p s₂ e := by
   induction e with
   | lit b => rfl
   | publicInput => rfl
-  | privateInput => simp [isPublic] at h
+  | privateInput => cases h
   | choose c t f ihc iht ihf =>
-    simp only [isPublic, Bool.and_eq_true] at h
-    simp only [eval]
-    rw [ihc h.1, iht h.2.1, ihf h.2.2]
+    have hc := andLeft (isPublic c) (isPublic t && isPublic f) h
+    have htf := andRight (isPublic c) (isPublic t && isPublic f) h
+    have ht := andLeft (isPublic t) (isPublic f) htf
+    have hf := andRight (isPublic t) (isPublic f) htf
+    change (if eval p s₁ c then eval p s₁ t else eval p s₁ f) =
+      (if eval p s₂ c then eval p s₂ t else eval p s₂ f)
+    rw [ihc hc, iht ht, ihf hf]
 
 inductive Cmd where
   | skip
@@ -58,13 +74,17 @@ theorem quiet (p s : Bool) (c : Cmd) (h : safe false c = true) :
     observe p s c = [] := by
   induction c with
   | skip => rfl
-  | emit e => simp [safe] at h
+  | emit e => cases h
   | guarded e body ih =>
-    have hb : safe false body = true := by simpa [safe] using h
-    simp [observe, ih hb]
+    have hb : safe false body = true := h
+    change (if eval p s e then observe p s body else []) = []
+    rw [ih hb]
+    cases eval p s e <;> rfl
   | seq l r ihl ihr =>
-    simp only [safe, Bool.and_eq_true] at h
-    simp [observe, ihl h.1, ihr h.2]
+    have hl := andLeft (safe false l) (safe false r) h
+    have hr := andRight (safe false l) (safe false r) h
+    change observe p s l ++ observe p s r = []
+    rw [ihl hl, ihr hr]
 
 -- Two runs agree on the public input but may have arbitrary private inputs.
 -- Equality of lists covers the contents, order and number of log records.
@@ -73,20 +93,36 @@ theorem noninterference (p s₁ s₂ : Bool) (c : Cmd)
   induction c with
   | skip => rfl
   | emit e =>
-    have he : isPublic e = true := by simpa [safe] using h
-    simp only [observe, publicValue p s₁ s₂ e he]
+    have he : isPublic e = true := h
+    change [eval p s₁ e] = [eval p s₂ e]
+    rw [publicValue p s₁ s₂ e he]
   | guarded e body ih =>
+    change safe (isPublic e) body = true at h
     cases he : isPublic e with
     | false =>
-      have hb : safe false body = true := by simpa [safe, he] using h
-      simp [observe, quiet p s₁ body hb, quiet p s₂ body hb]
+      have hb : safe false body = true := by
+        first
+        | exact h
+        | rw [← he]
+          exact h
+      change (if eval p s₁ e then observe p s₁ body else []) =
+        (if eval p s₂ e then observe p s₂ body else [])
+      rw [quiet p s₁ body hb, quiet p s₂ body hb]
+      cases eval p s₁ e <;> cases eval p s₂ e <;> rfl
     | true =>
-      have hb : safe true body = true := by simpa [safe, he] using h
-      simp only [observe]
+      have hb : safe true body = true := by
+        first
+        | exact h
+        | rw [← he]
+          exact h
+      change (if eval p s₁ e then observe p s₁ body else []) =
+        (if eval p s₂ e then observe p s₂ body else [])
       rw [publicValue p s₁ s₂ e he, ih hb]
   | seq l r ihl ihr =>
-    simp only [safe, Bool.and_eq_true] at h
-    simp only [observe, ihl h.1, ihr h.2]
+    have hl := andLeft (safe true l) (safe true r) h
+    have hr := andRight (safe true l) (safe true r) h
+    change observe p s₁ l ++ observe p s₁ r = observe p s₂ l ++ observe p s₂ r
+    rw [ihl hl, ihr hr]
 
 -- Concrete two-run leaks, not just failures of admission.
 def direct : Cmd := .emit .privateInput
