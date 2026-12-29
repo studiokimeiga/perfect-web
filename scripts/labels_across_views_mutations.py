@@ -19,7 +19,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
 DEVICE = ROOT / "compiler/pw-core/src/device_store.rs"
-CONTROLS = ROOT / "compiler/pw-core/src/controls.rs"
+CONTROLS_RS = ROOT / "compiler/pw-core/src/controls.rs"
 LABELS = ROOT / "compiler/pw-core/src/labels.rs"
 
 # (what is undone, file, anchor, replacement)
@@ -234,25 +234,25 @@ MUTANTS = [
     ),
     (
         "what is disabled holds what can be used",
-        CONTROLS,
+        CONTROLS_RS,
         "matches!(name, \"disabled\" | \"hidden\" | \"inert\" | \"open\")",
         "matches!(name, \"hidden\" | \"inert\" | \"open\")",
     ),
     (
         "what is hidden holds what can be used",
-        CONTROLS,
+        CONTROLS_RS,
         "matches!(name, \"disabled\" | \"hidden\" | \"inert\" | \"open\")",
         "matches!(name, \"disabled\" | \"inert\" | \"open\")",
     ),
     (
         "what is inert holds what can be used",
-        CONTROLS,
+        CONTROLS_RS,
         "matches!(name, \"disabled\" | \"hidden\" | \"inert\" | \"open\")",
         "matches!(name, \"disabled\" | \"hidden\" | \"open\")",
     ),
     (
         "what is not open holds what can be used",
-        CONTROLS,
+        CONTROLS_RS,
         "matches!(name, \"disabled\" | \"hidden\" | \"inert\" | \"open\")",
         "matches!(name, \"disabled\" | \"hidden\" | \"inert\")",
     ),
@@ -285,13 +285,13 @@ MUTANTS = [
     ),
     (
         "which option was chosen is nobody's",
-        CONTROLS,
+        CONTROLS_RS,
         "        \"selected\" | \"readonly\" |",
         "        \"readonly\" |",
     ),
     (
         "a box that was checked can only be unchecked",
-        CONTROLS,
+        CONTROLS_RS,
         "            tag == \"input\" && of.and_then(|a| a.value.text()) != Some(\"checkbox\")\n",
         "            tag == \"input\" || of.is_some()\n",
     ),
@@ -422,92 +422,92 @@ MUTANTS = [
     ),
     (
         "what is in a block is always there",
-        CONTROLS,
+        CONTROLS_RS,
         "                Node::Block { children, .. } => (false, children),\n",
         "                Node::Block { children, .. } => (reached, children),\n",
     ),
     (
         "what a switch is around is always there",
-        CONTROLS,
+        CONTROLS_RS,
         "                    (reached && !shut, children)\n",
         "                    let _ = shut;\n"
         "                    (reached, children)\n",
     ),
     (
         "a control is always there whatever it says of itself",
-        CONTROLS,
+        CONTROLS_RS,
         "                            && attrs.iter().all(|a| leaves_on(tag, attrs, *k, a))\n",
         "",
     ),
     (
         "a select of one option can be changed",
-        CONTROLS,
+        CONTROLS_RS,
         "offers.iter().filter(always).count() > 1",
         "offers.iter().filter(always).count() > 0",
     ),
     (
         "an input that is only read can be changed",
-        CONTROLS,
+        CONTROLS_RS,
         "                \"type\" | \"required\" |",
         "                \"readonly\" | \"type\" | \"required\" |",
     ),
     (
         "a radio that is set can be set",
-        CONTROLS,
+        CONTROLS_RS,
         "                \"type\" | \"required\" |",
         "                \"checked\" | \"type\" | \"required\" |",
     ),
     (
         "a button of another form sends this one",
-        CONTROLS,
+        CONTROLS_RS,
         "                \"type\" | \"required\" |",
         "                \"form\" | \"type\" | \"required\" |",
     ),
     (
         "a button that sends nothing sends its form",
-        CONTROLS,
+        CONTROLS_RS,
         "            (\"input\" | \"button\", \"button\" | \"reset\") => &[Kind::Focus],\n",
         "            (\"input\" | \"button\", \"button\" | \"reset\") => &[Kind::Submit, Kind::Focus],\n",
     ),
     (
         "an input sends a form that has a button",
-        CONTROLS,
+        CONTROLS_RS,
         "            Raised::BySubmitting => &[&[Kind::Submit], &[Kind::Input]],\n",
         "            Raised::BySubmitting => &[&[Kind::Submit, Kind::Input]],\n",
     ),
     (
         "an input sends no form",
-        CONTROLS,
+        CONTROLS_RS,
         "            Raised::BySubmitting => &[&[Kind::Submit], &[Kind::Input]],\n",
         "            Raised::BySubmitting => &[&[Kind::Submit]],\n",
     ),
     (
         "a key is pressed on nothing",
-        CONTROLS,
+        CONTROLS_RS,
         "            Raised::ByFocus => &[&[Kind::Focus]],\n",
         "            Raised::ByFocus => &[],\n",
     ),
     (
         "Escape does not close a modal dialog",
-        CONTROLS,
+        CONTROLS_RS,
         "            \"close\" if attrs.iter().all(|a| a.name != \"open\") => Raised::ByDismissing,\n",
         "",
     ),
     (
         "a button outside a form that names it is in none",
-        CONTROLS,
+        CONTROLS_RS,
         "        if handlers.iter().any(submits) {\n",
         "        if false && handlers.iter().any(submits) {\n",
     ),
     (
         "a button outside a form is in each",
-        CONTROLS,
+        CONTROLS_RS,
         "        (Some(Some(id)), Some(named)) => id == named,\n",
         "        (Some(Some(_)), Some(_)) => true,\n",
     ),
     (
         "a list suggests nothing",
-        CONTROLS,
+        CONTROLS_RS,
         "        if tag == \"input\"\n"
         "            && let Some(list)",
         "        if tag == \"inputs\"\n"
@@ -515,31 +515,31 @@ MUTANTS = [
     ),
     (
         "a length is not said to decide",
-        CONTROLS,
+        CONTROLS_RS,
         "        | \"maxlength\" | \"pattern\"",
         "        | \"pattern\"",
     ),
     (
         "a type is not said to decide",
-        CONTROLS,
+        CONTROLS_RS,
         "        \"type\" => true,\n",
         "",
     ),
     (
         "the legend of what is disabled is too",
-        CONTROLS,
+        CONTROLS_RS,
         "        (\"fieldset\", \"disabled\") => \"legend\",\n",
         "",
     ),
     (
         "the summary of what is not open is not shown",
-        CONTROLS,
+        CONTROLS_RS,
         "        (\"details\", \"open\") => \"summary\",\n",
         "",
     ),
     (
         "any legend is the first",
-        CONTROLS,
+        CONTROLS_RS,
         "            Node::Block { .. } => return None,\n",
         "            Node::Block { .. } => {}\n",
     ),
