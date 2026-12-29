@@ -94,7 +94,7 @@ fn a_computed_hole_checks_and_does_not_build() {
         let src = view(markup);
         let found = reported(&src);
         assert!(found.is_empty(), "{markup}: {found:#?}");
-        match pw_core::build::build(&units(&src)) {
+        match pw_core::program::build(&units(&src)) {
             Ok(_) => panic!("{markup} built"),
             Err(e) => assert!(e.contains(why), "{markup}: {e}"),
         }
@@ -113,7 +113,8 @@ fn a_computed_hole_checks_and_does_not_build() {
         let src = view(markup);
         let found = reported(&src);
         assert!(found.is_empty(), "{markup}: {found:#?}");
-        let built = pw_core::build::build(&units(&src)).unwrap_or_else(|e| panic!("{markup}: {e}"));
+        let built =
+            pw_core::program::build(&units(&src)).unwrap_or_else(|e| panic!("{markup}: {e}"));
         let v = built
             .templates
             .iter()
@@ -137,7 +138,7 @@ fn a_computed_hole_checks_and_does_not_build() {
         let src = view(markup);
         let found = reported(&src);
         assert!(found.is_empty(), "{markup}: {found:#?}");
-        if let Err(e) = pw_core::build::build(&units(&src)) {
+        if let Err(e) = pw_core::program::build(&units(&src)) {
             panic!("{markup}: {e}");
         }
     }
@@ -147,7 +148,7 @@ fn a_computed_hole_checks_and_does_not_build() {
 fn a_directive_other_than_on_does_not_build() {
     let src = view("<p style:width={s}>x</p>");
     assert!(reported(&src).is_empty());
-    match pw_core::build::build(&units(&src)) {
+    match pw_core::program::build(&units(&src)) {
         Ok(_) => panic!("`style:width` built"),
         Err(e) => assert!(
             e.contains("`style:width` is a directive, and only `on:` directives are compiled"),
@@ -157,7 +158,7 @@ fn a_directive_other_than_on_does_not_build() {
     // An XML namespace is part of an attribute's name.
     let src = view("<p xml:lang={s}>x</p>");
     assert!(reported(&src).is_empty());
-    if let Err(e) = pw_core::build::build(&units(&src)) {
+    if let Err(e) = pw_core::program::build(&units(&src)) {
         panic!("{e}");
     }
 }

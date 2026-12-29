@@ -135,6 +135,7 @@ fn the_plan_holds_each_signals_first_value_and_the_parts_it_decides() {
                 \x20               {:Item(n)}\n                    <aside>{n}</aside>\n\
                 \x20           {/match}";
     let b = build(&page(SIGNALS, "", view));
+    assert_eq!(b.refusals(), Vec::<String>::new());
     let plan = b
         .pages
         .iter()

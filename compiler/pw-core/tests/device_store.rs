@@ -88,7 +88,7 @@ fn built(src: &str) -> pw_core::build::Build {
             src,
         });
     }
-    let result = pw_core::build::build(&units);
+    let result = pw_core::program::build(&units);
     assert!(result.is_ok(), "it builds: {:?}", result.as_ref().err());
     result.unwrap()
 }

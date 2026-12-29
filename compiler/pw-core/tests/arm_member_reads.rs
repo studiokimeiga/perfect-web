@@ -37,11 +37,11 @@ fn library() -> Vec<(String, String)> {
 
 /// A page binding queries of each kind of case, `markup` its `<main>`.
 fn page(markup: &str) -> String {
-    let query = |name: &str, result: &str| {
+    let query = |name: &str, result: &str, body: &str| {
         format!(
             "public query {name}(id: String) -> {result}\n    freshness     30.seconds\n    \
              consistency   snapshot\n    cache         shared\n    key           id\n    \
-             timeout       2.seconds\n{{\n    todo\n}}\n\n"
+             timeout       2.seconds\n{{\n    {body}\n}}\n\n"
         )
     };
     format!(
@@ -62,12 +62,20 @@ fn page(markup: &str) -> String {
          let outcome = query Outcome(id)\n    let price = query PriceOf(id)\n    \
          let order = query OrderOf(id)\n    let menu = query Menu(id)\n\n    \
          view {{\n        <main>\n            {markup}\n        </main>\n    }}\n}}\n",
-        query("Total", "Money"),
-        query("Charged", "Option<Money>"),
-        query("Outcome", "Settlement"),
-        query("PriceOf", "Price"),
-        query("OrderOf", "Order"),
-        query("Menu", "List<Item>"),
+        query("Total", "Money", "Money { minor_units: 500 }"),
+        query(
+            "Charged",
+            "Option<Money>",
+            "Some(Money { minor_units: 500 })"
+        ),
+        query(
+            "Outcome",
+            "Settlement",
+            "Settlement { outcome: Ok(Money { minor_units: 500 }) }",
+        ),
+        query("PriceOf", "Price", "Fixed(Money { minor_units: 500 })"),
+        query("OrderOf", "Order", "Order { id: id, discount: None }"),
+        query("Menu", "List<Item>", "[]"),
     )
 }
 
@@ -94,13 +102,21 @@ fn plan(markup: &str) -> Result<PageValues, String> {
             src,
         })
         .collect();
-    pw_core::build::build(&units)
-        .expect("builds")
+    let build = pw_core::build::build(&units).expect("builds");
+    let refusals = build.refusals();
+    let plan = build
         .pages
         .into_iter()
         .find(|p| p.page == "t.P~ui")
         .expect("a page")
-        .plan
+        .plan;
+    // The program builds but for what the plan refuses, and that alone.
+    assert_eq!(
+        refusals.len(),
+        usize::from(plan.is_err()),
+        "{markup}: {refusals:#?}"
+    );
+    plan
 }
 
 fn payload(case: &str, field: Option<usize>) -> Step {
@@ -383,6 +399,7 @@ fn an_arms_member_read_in_a_speculated_region_is_refused_by_name() {
         "{#if cart.lines}{#match cart.first_line}{:Some(first)}<p id=\"t\">{first.name}</p>\
          {:None}<p>none</p>{/match}{/if}",
     );
+    assert_eq!(control.refusals(), Vec::<String>::new());
     assert!(
         matches!(
             cart_speculation(&control).module,

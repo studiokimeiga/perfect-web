@@ -495,7 +495,7 @@ fn equal_layout_references_of_two_uploads_keep_nominal_identity() {
         got.iter().all(|(_, ds)| ds.is_empty()),
         "distinct typed references: {got:#?}"
     );
-    let build = pw_core::build::build(&units(&good));
+    let build = pw_core::program::build(&units(&good));
     assert!(
         build.is_ok(),
         "two references compile: {:?}",

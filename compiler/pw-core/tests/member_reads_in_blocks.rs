@@ -90,9 +90,11 @@ fn planned<'a>(build: &'a pw_core::build::Build, page: &str) -> &'a Result<PageV
 }
 
 fn plan<'a>(build: &'a pw_core::build::Build, page: &str) -> &'a PageValues {
-    planned(build, page)
+    let plan = planned(build, page)
         .as_ref()
-        .unwrap_or_else(|e| panic!("{page}: {e}"))
+        .unwrap_or_else(|e| panic!("{page}: {e}"));
+    assert_eq!(build.refusals(), Vec::<String>::new());
+    plan
 }
 
 /// The ids of `page`'s blocks of `kind` decided by `value`.
@@ -237,15 +239,18 @@ fn a_member_read_outside_text_is_computed_by_a_host() {
         assert_eq!(computed_at(p, path).len(), 1, "{markup}: {:?}", p.derived);
         all_planned(&b, CART, subject);
     }
-    // The title, and the metadata.
+    // The title, and the metadata, of a value no press speculates on: a title
+    // that reads one is refused (`titles.rs`). The page's body reads it too.
+    let total = "checkout.charges.total.display";
+    let before = computed_at(plan(&built(&|s| s.to_string()), CART), total).len();
     for (from, to) in [
         (
             "        <title>Your cart</title>\n",
-            "        <title>Your cart, {cart.line_count} items</title>\n",
+            "        <title>Your cart, {checkout.charges.total.display}</title>\n",
         ),
         (
             "        <title>Your cart</title>\n",
-            "        <title>Your cart</title>\n        <meta name=\"description\" content=\"{cart.line_count} items\" />\n",
+            "        <title>Your cart</title>\n        <meta name=\"description\" content=\"{checkout.charges.total.display}\" />\n",
         ),
     ] {
         let app = |s: &str| {
@@ -255,8 +260,8 @@ fn a_member_read_outside_text_is_computed_by_a_host() {
         let b = built(&app);
         let p = plan(&b, CART);
         assert_eq!(
-            computed_at(p, "cart.line_count").len(),
-            1,
+            computed_at(p, total).len(),
+            before + 1,
             "{to}: {:?}",
             p.derived
         );
@@ -290,6 +295,7 @@ fn a_member_read_inside_a_speculated_block_is_computed_in_the_browser() {
     let markup = "{#if cart.lines}<p id=\"t\">{cart.line_count}</p>{/if}";
     let source = |app: &dyn Fn(&str) -> String| {
         let b = built(app);
+        assert_eq!(b.refusals(), Vec::<String>::new());
         let cart = b
             .speculations
             .iter()
