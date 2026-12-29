@@ -14,20 +14,20 @@ deriving instance DecidableEq for Code
 def unprefix (pre text : String) : Option String :=
   let chars := text.toList
   if chars.take pre.length == pre.toList then
-    some (String.ofList (chars.drop pre.length))
+    some (String.mk (chars.drop pre.length))
   else none
 
 def unsuffix (suffix text : String) : Option String :=
   let chars := text.toList.reverse
   if chars.take suffix.length == suffix.toList.reverse then
-    some (String.ofList (chars.drop suffix.length).reverse)
+    some (String.mk (chars.drop suffix.length).reverse)
   else none
 
 def words (line : String) : List String :=
-  (String.ofList (line.toList.dropWhile (fun c => c == ' '))).splitOn " "
+  (String.mk (line.toList.dropWhile (fun c => c == ' '))).splitOn " "
 
 def trimIndent (line : String) : String :=
-  String.ofList (line.toList.dropWhile (fun c => c == ' '))
+  String.mk (line.toList.dropWhile (fun c => c == ' '))
 
 def reg (token : String) : Option Nat := do
   let digits ← unprefix "v" token
