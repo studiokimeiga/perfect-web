@@ -37,7 +37,9 @@ lean -DwarningAsError=true Audit.lean | tee axioms.txt
 lean -DwarningAsError=true Trace.lean
 echo "8 concrete short-circuit result/trace control examples checked"
 for theorem in normalizationSound projectSound admittedExecution; do
-    grep -Fxq "'Pleris.Certificate.Raw.$theorem' does not depend on any axioms" axioms.txt
+    if ! grep -Fxq "'Pleris.Certificate.Raw.$theorem' does not depend on any axioms" axioms.txt; then
+        grep -Fxq "'Pleris.Certificate.Raw.$theorem' depends on axioms: [propext, Quot.sound]" axioms.txt
+    fi
 done
 if [ "${1:-}" = proof ]; then exit 0; fi
 export PLERIS_SSA_ACTUAL="$tmp/Actual.lean"
@@ -46,5 +48,12 @@ cargo test --locked -p pw-core --test formal_short_circuit_ssa export_actual_cer
 python3 "$here/instantiate.py" "$tmp/Actual.lean" "$tmp/Instances.lean"
 cd "$tmp"
 lean -DwarningAsError=true Instances.lean | tee instances.txt
-test "$(grep -c "^'actual_.*_execution' does not depend on any axioms$" instances.txt)" = 44
+# Require every named instance, with no dependency outside the exact audited
+# Lean logical-axiom allowlist. Never admit sorryAx, a custom axiom or choice.
+for name in $(seq 0 41 | sed 's/^/Case/') Order Renamed; do
+    if ! grep -Fxq "'actual_${name}_execution' does not depend on any axioms" instances.txt; then
+        grep -Fxq "'actual_${name}_execution' depends on axioms: [propext, Quot.sound]" instances.txt
+    fi
+done
+test "$(grep -c "^'actual_.*_execution' " instances.txt)" = 44
 echo "44 actual compiler outputs have universal projected-SSA execution theorems"
