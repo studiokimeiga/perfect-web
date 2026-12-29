@@ -69,6 +69,7 @@ struct BodyBuilder {
     param_types: std::collections::BTreeMap<PatternId, TypeRefId>,
     bound: std::collections::BTreeSet<ExprId>,
     provides: std::collections::BTreeSet<ExprId>,
+    names: std::collections::BTreeMap<ExprId, Vec<Option<String>>>,
 }
 
 impl BodyBuilder {
@@ -236,6 +237,7 @@ impl Lowerer<'_> {
             param_types: b.param_types,
             bound: b.bound,
             provides: b.provides,
+            names: b.names,
         };
         Some(BodyId(self.hir.bodies.alloc(body, span)))
     }
@@ -272,6 +274,7 @@ impl Lowerer<'_> {
             param_types: b.param_types,
             bound: b.bound,
             provides: b.provides,
+            names: b.names,
         };
         Some(BodyId(self.hir.bodies.alloc(body, span_of(&value))))
     }
@@ -787,6 +790,7 @@ impl Lowerer<'_> {
             param_types: b.param_types,
             bound: b.bound,
             provides: b.provides,
+            names: b.names,
         };
         (
             Some(BodyId(self.hir.bodies.alloc(body, span_of(node)))),
@@ -1501,10 +1505,15 @@ impl Lowerer<'_> {
             i += 1;
         }
 
-        let args: Vec<ExprId> = node
+        let (names, args): (Vec<Option<String>>, Vec<ExprId>) = node
             .children()
             .find(|c| c.kind() == K::ArgList)
-            .map(|l| self.args(b, &l).into_iter().map(|a| a.value).collect())
+            .map(|l| {
+                self.args(b, &l)
+                    .into_iter()
+                    .map(|a| (a.name, a.value))
+                    .unzip()
+            })
             .unwrap_or_default();
         let block = node
             .children()
@@ -1540,7 +1549,7 @@ impl Lowerer<'_> {
             .filter(|t| t.kind() == K::Ident)
             .map(|t| t.text().to_string());
 
-        b.expr(
+        let id = b.expr(
             Expr::Keyword {
                 keyword,
                 justification,
@@ -1550,7 +1559,11 @@ impl Lowerer<'_> {
                 block,
             },
             span,
-        )
+        );
+        if names.iter().any(Option::is_some) {
+            b.names.insert(id, names);
+        }
+        id
     }
 
     /// What follows an `if`'s first block: nothing, an `else` block, or

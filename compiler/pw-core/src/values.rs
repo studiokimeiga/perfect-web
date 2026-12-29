@@ -655,6 +655,10 @@ struct Typer<'a> {
     /// Each template attribute written as a string with holes: its holes are
     /// `template_relations`', which names the attribute (ADR-0084).
     attribute_strings: BTreeSet<ExprId>,
+    /// The calls whose arguments are passed on in the order written, beside
+    /// the statements that all are: a `<stream>`'s query, and the entry an
+    /// `optimistic` clause speculates on.
+    in_order: BTreeSet<ExprId>,
     /// Each expression's parent, for the `if`s a construction is inside
     /// (ADR-0179).
     parents: BTreeMap<ExprId, ExprId>,
@@ -1470,6 +1474,17 @@ impl<'a> Typer<'a> {
                 _ => None,
             })
             .collect();
+        let in_order = body
+            .walk_markup(&roots)
+            .into_iter()
+            .filter_map(|n| match body.node(n) {
+                crate::hir::Node::Element { tag, attrs, .. } if tag == "stream" => {
+                    crate::streams::query_attr(attrs)
+                }
+                _ => None,
+            })
+            .chain(decl.optimistic_clauses().iter().map(|(_, t, _)| t.root))
+            .collect();
         let typer = Typer {
             sigs,
             ws,
@@ -1483,6 +1498,7 @@ impl<'a> Typer<'a> {
             solved: RefCell::new(BTreeMap::new()),
             used,
             attribute_strings,
+            in_order,
             parents: body
                 .exprs()
                 .flat_map(|(id, _, _)| body.children(id).into_iter().map(move |c| (c, id)))
@@ -2464,7 +2480,11 @@ impl<'a> Typer<'a> {
                         ("schedule", Some("at" | "after")) => &args[..args.len().saturating_sub(1)],
                         _ => &args[..],
                     };
-                    (target, given.iter().map(|a| (None, *a)).collect())
+                    // Named as a call's are (ADR-0081).
+                    let names = self.body.names.get(&id);
+                    let name = |i: usize| names.and_then(|n| n.get(i)).cloned().flatten();
+                    let given = given.iter().enumerate();
+                    (target, given.map(|(i, a)| (name(i), *a)).collect())
                 }
                 _ => return unknown,
             };
@@ -2485,7 +2505,9 @@ impl<'a> Typer<'a> {
             _ => String::new(),
         };
         let piped = self.piped.get(&id).copied();
+        let moved = self.out_of_order(id, &callee_span, &target, &args);
         let mut solved = self.apply(self.body.expr_span(id), callee_span, piped, target, args);
+        solved.relations.extend(moved);
         if instantiates {
             let mut keys = Vec::new();
             unordered_keys(self.sigs, &solved.result, &mut keys);
@@ -2506,6 +2528,49 @@ impl<'a> Typer<'a> {
             }
         }
         solved
+    }
+
+    /// **An argument named out of its parameter's place, where the arguments
+    /// are passed on in the order written.** A call arranges its own
+    /// (ADR-0081). A `query`, `navigate` or `schedule` statement, a
+    /// `<stream>`'s query and an `optimistic` entry's key do not yet, so
+    /// `query Greet(last: a, first: b)` gave `first` what `last` was written
+    /// with.
+    fn out_of_order(
+        &self,
+        id: ExprId,
+        callee_span: &Span,
+        target: &Target<'a>,
+        args: &[(Option<String>, ExprId)],
+    ) -> Option<ValueRelation> {
+        let statement = matches!(self.body.expr(id), Expr::Keyword { .. });
+        let Target::Callable(sig) = target else {
+            return None;
+        };
+        if !statement && !self.in_order.contains(&id) {
+            return None;
+        }
+        let written: Vec<Option<&str>> = args.iter().map(|(n, _)| n.as_deref()).collect();
+        // A name that is no parameter's, or a parameter given twice, is
+        // `apply`'s to say.
+        let order = crate::signatures::arrange(&sig.names, 0, &written).ok()?;
+        let at = order.iter().enumerate().position(|(k, i)| k != *i)?;
+        Some(ValueRelation {
+            declaration: self.decl.name.clone(),
+            kind: RelationKind::Named,
+            span: self.body.expr_span(args[at].1),
+            target: sig.path.clone(),
+            index: None,
+            outcome: Outcome::Disagree {
+                expected: "in order".to_string(),
+                actual: written[at].unwrap_or_default().to_string(),
+            },
+            declared_at: None,
+            boundary: (
+                callee_span.clone(),
+                format!("`{}` takes `{}` here", sig.path, sig.names[at]),
+            ),
+        })
     }
 
     /// **Relate what a call supplies to what its target declares:** how many
@@ -5751,6 +5816,11 @@ pub fn diagnostics(relations: &[ValueRelation], at: UnitId) -> Vec<Diagnostic> {
                          names `{actual}`",
                         r.target
                     ),
+                    "in order" => format!(
+                        "`{}` is given its arguments in the order written here, and `{actual}` \
+                         is not in its place",
+                        r.target
+                    ),
                     _ => format!(
                         "a positional argument follows a named one in this call to `{}`",
                         r.target
@@ -5759,11 +5829,21 @@ pub fn diagnostics(relations: &[ValueRelation], at: UnitId) -> Vec<Diagnostic> {
                 r.span.clone(),
             )
             .reason("named_argument_names_no_parameter")
-            .explain(
-                "an argument written with a name is given to the parameter of that name; \
-                 the positional ones come first, and fill the parameters in order",
-            )
-            .repair("name a parameter the declaration has, once, after the positional arguments"),
+            .explain(match expected.as_str() {
+                "in order" => {
+                    "a call gives a named argument to the parameter of its name; a `query`, \
+                     `navigate` or `schedule` statement, a `<stream>`'s query and an \
+                     `optimistic` entry pass theirs on in the order written"
+                }
+                _ => {
+                    "an argument written with a name is given to the parameter of that name; \
+                     the positional ones come first, and fill the parameters in order"
+                }
+            })
+            .repair(match expected.as_str() {
+                "in order" => "write the arguments in the order the declaration has its parameters",
+                _ => "name a parameter the declaration has, once, after the positional arguments",
+            }),
             RelationKind::Text => Diagnostic::error(
                 crate::codes::OPERAND_TYPE.id,
                 crate::codes::OPERAND_TYPE.invariant,

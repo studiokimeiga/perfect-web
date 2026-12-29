@@ -131,3 +131,155 @@ fn a_label_is_carried_from_the_argument_named() {
     let found = reported(&src("pick(x = \"public\", n = 0)"));
     assert!(found.is_empty(), "{found:#?}");
 }
+
+/// Two parameters, and a use of each that passes its arguments on in the
+/// order written.
+fn in_order(kind: &str, args: &str) -> String {
+    let greet = |more: &str, ret: &str, value: &str| {
+        format!(
+            "query Greet(first: String, last: String) -> {ret}\n    cache private\n    \
+             key first, last\n{more}{{ {value} }}\n\n"
+        )
+    };
+    let plain = greet("", "String", "first");
+    let page = |body: &str, view: &str| {
+        format!(
+            "page P(a: String, b: String) {{\n    route \"/p/{{a}}/{{b}}\"\n    cache private\n\
+             {body}    view {{ <title>\"P\"</title><main><h1>\"P\"</h1>{view}</main> }}\n}}\n"
+        )
+    };
+    let header = "module t\n\nimport log\nimport clock.{ minutes }\nimport capability.{ Public }\n\nopaque type Key = String\n\n";
+    let body = match kind {
+        "query" => plain + &page(&format!("    let g = query Greet({args})\n"), "<p>{g}</p>"),
+        "stream" => {
+            greet(
+                "    delivery streamed\n    timeout 3.seconds\n",
+                "Result<String, String>",
+                "Ok(first)",
+            ) + &page(
+                "",
+                &format!(
+                    "<stream query={{Greet({args})}}><placeholder><p>\"w\"</p></placeholder>\
+                     <ready as={{m}}><p>{{m}}</p></ready>\
+                     <failed as={{_e}}><p>\"f\"</p></failed></stream>"
+                ),
+            )
+        }
+        "navigate" => {
+            "page Q(first: String, last: String) {\n    route \"/q/{first}/{last}\"\n    \
+             view { <title>\"Q\"</title><main><h1>\"Q\"</h1><p>{first}{last}</p></main> }\n}\n\n\
+             command save() -> Result<Int, String> !{}\n    requires Anyone\n    \
+             idempotent_by Key\n{ Ok(1) }\n\n"
+                .to_string()
+                + &page(
+                    "    signal said: String = \"\"\n",
+                    &format!(
+                        "<p>{{said}}</p><button type=\"button\" on:press={{() => {{ match save() \
+                         {{ Ok(_) => navigate Q({args}), Err(_) => {{ said = \"no\" }}, }} }}}}>\
+                         \"go\"</button>"
+                    ),
+                )
+        }
+        "schedule" => format!(
+            "command remind(first: String, last: String) -> Result<Int, String> \
+             !{{ log<Public> }}\n    invoked_by Clock\n    \
+             idempotent_by Key\n{{\n    log.public(first)\n    \
+             log.public(last)\n    Ok(1)\n}}\n\n\
+             command later(a: String, b: String) -> Result<Int, String> !{{ clock.schedule }}\n    \
+             requires Anyone\n    idempotent_by Key\n{{\n    \
+             schedule remind({args}) after minutes(30)\n    Ok(1)\n}}\n"
+        ),
+        "optimistic" => format!(
+            "query Latest(first: String, last: String) -> List<String>\n    cache private\n    \
+             key first, last\n{{ [] }}\n\n\
+             command add(a: String, b: String) -> Result<Int, String> !{{}}\n    \
+             requires Anyone\n    idempotent_by Key\n    \
+             optimistic Latest({args}) as shown => [a]\n    invalidates Latest(a, b)\n{{ Ok(1) }}\n"
+        ),
+        other => unreachable!("{other}"),
+    };
+    header.to_string() + &body
+}
+
+/// **What passes its arguments on in the order written is given them in that
+/// order.** Until 2026-12-29 a statement's names were read and dropped, and a
+/// stream's and an `optimistic` entry's checked and then ignored: `query
+/// Greet(last: a, first: b)` checked, built, and gave `first` the value
+/// written for `last`; and `query Greet(nope: a, first: b)` did too.
+#[test]
+fn a_name_out_of_its_place_is_refused_where_nothing_arranges_it() {
+    for kind in ["query", "stream", "navigate", "schedule", "optimistic"] {
+        for (args, says) in [
+            ("a, b", None),
+            ("first = a, last = b", None),
+            ("a, last = b", None),
+            (
+                "last = a, first = b",
+                Some("is given its arguments in the order written here, and `last` is not in"),
+            ),
+            ("nope = a, last = b", Some("has no parameter `nope`")),
+            ("a, first = b", Some("`first` is given twice")),
+            (
+                "first = a, b",
+                Some("a positional argument follows a named one"),
+            ),
+        ] {
+            let found = reported(&in_order(kind, args));
+            match says {
+                None => assert!(found.is_empty(), "{kind} ({args}): {found:#?}"),
+                Some(says) => {
+                    assert_eq!(found.len(), 1, "{kind} ({args}): {found:#?}");
+                    assert!(
+                        found[0].starts_with("PW0617") && found[0].contains(says),
+                        "{kind} ({args}): {found:#?}"
+                    );
+                }
+            }
+        }
+    }
+    // A call arranges its own.
+    clean("fn h() -> Int !{} { f(s = \"b\", n = 1) }");
+}
+
+/// **A clause's key is held in its parameters' order, however it is written.**
+/// The materializer compares a listener's key with an event's values position
+/// by position. Until 2026-12-29 `invalidates_on Changed(last = b, first = a)`
+/// was held as `b, a`: the entry that changed stayed, and another was dropped.
+#[test]
+fn a_clauses_key_is_held_in_its_parameters_order() {
+    let keys = |args: &str| {
+        let src = format!(
+            "module t\n\nopaque type Key = String\n\n\
+             event Changed(first: String, last: String)\n\n\
+             query Greet(first: String, last: String) -> String\n    cache shared\n    \
+             key first, last\n    invalidates_on Changed({args})\n{{ first }}\n\n\
+             command save(first: String, last: String) -> Result<Int, String> !{{}}\n    \
+             requires Anyone\n    idempotent_by Key\n    emits Changed({args})\n    \
+             invalidates Greet({args})\n{{ Ok(1) }}\n\n\
+             materialize Card(first: String, last: String) {{\n    placement origin\n    \
+             partition private\n    depends_on Greet({args})\n    \
+             invalidates_on Changed({args})\n    regenerate on_invalidation\n}}\n"
+        );
+        assert!(reported(&src).is_empty(), "{args}: {:#?}", reported(&src));
+        let hir = pw_core::lower::lower_file(&src, &pw_syntax::parse_tree(&src).green);
+        let ws = pw_core::resolve::Workspace::build(&[&hir]);
+        let graph = pw_core::graph::Graph::build(&[&hir], &ws);
+        let edges = graph.edges.iter();
+        edges
+            .map(|e| (e.from.clone(), e.to.clone(), e.kind, e.key.clone()))
+            .collect::<Vec<_>>()
+    };
+    let placed = keys("first, last");
+    assert_eq!(placed.len(), 5, "{placed:#?}");
+    assert!(placed.iter().all(|(.., key)| key == &["first", "last"]));
+    for named in [
+        "first = first, last = last",
+        "last = last, first = first",
+        "first, last = last",
+    ] {
+        assert_eq!(keys(named), placed, "{named}");
+    }
+    let swapped = keys("last = first, first = last");
+    assert!(swapped.iter().all(|(.., key)| key == &["last", "first"]));
+    assert_eq!(swapped, keys("last, first"));
+}

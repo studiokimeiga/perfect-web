@@ -747,6 +747,11 @@ pub struct Body {
     /// value is checked against the signal's type, as any assignment's is;
     /// the rules about signals ask here.
     pub provides: std::collections::BTreeSet<ExprId>,
+    /// **The names a statement's arguments are written with**, by the
+    /// statement: `query Greet(last: a)`, `navigate Q(id = x)`. One for each
+    /// argument in its list, and an entry only where one is named. An
+    /// [`Expr::Keyword`] holds the values alone.
+    pub names: std::collections::BTreeMap<ExprId, Vec<Option<String>>>,
 }
 
 /// The name a `bind:value` handler gives its event (ADR-0142): one no source
@@ -769,6 +774,7 @@ impl Body {
             param_types: Default::default(),
             bound: Default::default(),
             provides: Default::default(),
+            names: Default::default(),
         }
     }
 
@@ -1572,6 +1578,7 @@ mod tests {
             param_types: Default::default(),
             bound: Default::default(),
             provides: Default::default(),
+            names: Default::default(),
         }
     }
 

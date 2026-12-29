@@ -38,8 +38,8 @@ MUTANTS = [
     (
         "an edge's key is not labelled as written",
         GRAPH,
-        "                        g.push_edge(&from, &k.name, kind, k.written.clone(), resolve(&k.name));\n",
-        "                        g.push_edge(&from, &k.name, kind, Vec::new(), resolve(&k.name));\n",
+        "                        g.push_edge(&from, &k.name, kind, key, to);\n",
+        "                        g.push_edge(&from, &k.name, kind, Vec::new(), to);\n",
     ),
     (
         "a key that names nothing is refused at its clause",
