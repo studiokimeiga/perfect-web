@@ -329,6 +329,20 @@ fn export_actual_certificates() {
         44
     );
     write_requested("PLERIS_SSA_ACTUAL", &out);
+    if let Some(dir) = std::env::var_os("PLERIS_JS_ARTIFACTS") {
+        let dir = std::path::PathBuf::from(dir);
+        std::fs::create_dir_all(&dir).expect("artifact directory");
+        let names = (0..42)
+            .map(|i| format!("Case{i}"))
+            .chain(["Order".to_owned(), "Renamed".to_owned()]);
+        for name in names {
+            let id = format!("logic.{name}");
+            let text = pw_core::backend::js_pure::module(&units, &id)
+                .expect("emit actual JavaScript module");
+            std::fs::write(dir.join(format!("{name}.mjs")), text).expect("write actual module");
+        }
+        println!("44 actual JavaScript modules exported");
+    }
     println!("44 actual HIR/IR candidates; 1 explicitly unsupported source");
 }
 
