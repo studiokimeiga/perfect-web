@@ -93,19 +93,19 @@ fn a_function_whose_type_says_nothing_is_labelled_by_its_body() {
         let quiet = "fn quiet() -> String !{ secret<Payments> } { \"{payments()}\" }";
         format!("{}\n\n{quiet}\n", leak(body))
     };
-    for (secret, public) in [("quiet", "greeting"), ("t.quiet", "t.greeting")] {
+    for (held, plain) in [("quiet", "greeting"), ("t.quiet", "t.greeting")] {
         for body in [
             "    let f = HELD\n    log.public(\"{f()}\")",
             "    let w = Words { f: HELD }\n    log.public(\"{w.f()}\")",
         ] {
-            let told = reported(&program(&body.replace("HELD", secret)));
-            assert_eq!(told.len(), 1, "{secret} {body}: {told:#?}");
+            let told = reported(&program(&body.replace("HELD", held)));
+            assert_eq!(told.len(), 1, "{held} {body}: {told:#?}");
             assert!(
                 told[0].starts_with("PW5006 cannot log a `Secret<Payments>`"),
-                "{secret} {body}: {told:#?}"
+                "{held} {body}: {told:#?}"
             );
-            let told = reported(&program(&body.replace("HELD", public)));
-            assert!(told.is_empty(), "{public} {body}: {told:#?}");
+            let told = reported(&program(&body.replace("HELD", plain)));
+            assert!(told.is_empty(), "{plain} {body}: {told:#?}");
         }
     }
 }
