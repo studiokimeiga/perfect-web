@@ -196,6 +196,17 @@ const PLATFORM: &[(&str, &str)] = &[
      );
      INSERT INTO {s}.pw_initial_rows (completed) VALUES (false);",
     ),
+    // ADR-0453: whose each payment is, by the provider's name for it, and
+    // the runs by their user, as both are found where a guest signs in.
+    (
+        "0008_payments",
+        "CREATE TABLE {s}.pw_payments (
+         payment text PRIMARY KEY,
+         user_id text NOT NULL
+     );
+     CREATE INDEX pw_payments_user ON {s}.pw_payments (user_id);
+     CREATE INDEX pw_runs_user ON {s}.pw_runs (user_id);",
+    ),
 ];
 
 /// FNV-1a over `text`, as a lock's key.
@@ -1198,7 +1209,7 @@ source UpgradeData
                 .query_one("SELECT count(*) FROM pw_platform", &[])
                 .unwrap()
                 .get::<_, i64>(0),
-            7
+            8
         );
         assert_eq!(
             client

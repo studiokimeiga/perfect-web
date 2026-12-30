@@ -29,7 +29,7 @@ use crate::hir::{
     AttrValue, BinOp, Body, Decl, DeclKind, Expr, ExprId, Hir, Node, NodeId, Pattern,
 };
 use crate::lexical::{Binder, Lexical};
-use crate::resolve::{DefId, Resolution};
+use crate::resolve::{DefId, Namespace, Resolution};
 use crate::resolved::Primitive;
 use crate::signatures::Signatures;
 
@@ -1126,7 +1126,9 @@ fn provided_in(sigs: &Signatures, unit: usize, body: &Body) -> Vec<(DefId, ExprI
 }
 
 /// **The views a body's markup uses**: each element naming one, the view,
-/// the tag as written, and whether it is inside a loop's row.
+/// the tag as written, and whether it is inside a loop's row. A tag names a
+/// view, as the template reads it: `<Cart />` is `view Cart`, and not the
+/// `type Cart` or `query Cart` beside it (ADR-0373, ADR-0474).
 pub(crate) fn composed(
     sigs: &Signatures,
     unit: usize,
@@ -1144,7 +1146,7 @@ pub(crate) fn composed(
             Node::Element { tag, children, .. } => {
                 if tag.starts_with(|c: char| c.is_ascii_uppercase())
                     && let Resolution::Local(d) | Resolution::Imported { def: d, .. } =
-                        sigs.workspace().resolve(unit, tag)
+                        sigs.workspace().resolve_in(unit, Namespace::Ui, tag)
                     && sigs.kind_of(d) == Some(DeclKind::View)
                 {
                     out.push((n, d, tag.clone(), rows > 0));

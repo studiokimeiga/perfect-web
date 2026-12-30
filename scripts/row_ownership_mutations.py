@@ -530,7 +530,7 @@ MUTANTS = [
      "        Some(Val::String(given)) if given == user || true => {}\n"),
     ("a call no one makes reads owned rows", OWNERS,
      "    let Caller::User(user) = caller else {\n",
-     "    let nobody = String::new();\n    let user = match caller { Caller::User(user) => user, Caller::Nobody | Caller::IdentityTransition { .. } => &nobody };\n    if false {\n"),
+     "    let nobody = String::new();\n    let user = match caller { Caller::User(user) => user, _ => &nobody };\n    if false {\n"),
     ("an owned row may be written for another", OWNERS,
      "                Some((_, Val::String(owner))) if owner == user => Ok(vec![row.clone()]),\n",
      "                Some((_, Val::String(owner))) if owner == user || true => Ok(vec![row.clone()]),\n"),

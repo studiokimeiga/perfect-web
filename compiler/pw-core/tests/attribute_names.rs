@@ -545,6 +545,9 @@ fn a_custom_elements_attribute_is_the_text_it_is_given() {
         "<color-picker alpha={name}></color-picker>",
         "<color-picker alpha=\"{name}%\"></color-picker>",
         "<my-tag switch={name}></my-tag>",
+        // In any case, as HTML reads a name.
+        "<my-tag Switch={name}></my-tag>",
+        "<color-picker ALPHA=\"{name}%\"></color-picker>",
     ] {
         let built = sent(markup);
         assert!(!built.contains("BooleanAttribute"), "{markup}\n{built}");
@@ -808,6 +811,24 @@ fn a_drawing_costs_no_more_than_its_size() {
     let plain = view(&"<div class=\"a\"><p id=\"{name}\">a</p></div>".repeat(200));
     let icons = view(&icon.repeat(200));
     is_less_than(6, || time(&plain), || time(&icons));
+}
+
+/// **A form that is right does not read its page again** to be asked whether its
+/// `method` is a slip of one: 1,600 of them took five seconds.
+#[test]
+fn a_form_costs_no_more_than_its_size() {
+    let time = |form: &str| {
+        let form = format!("<form{form}><button>go</button></form>").repeat(800);
+        let src = format!(
+            "module t\n\npage P() {{\n    route \"/p\"\n    view {{\n        \
+             <title>a</title>{form}\n    }}\n}}\n"
+        );
+        let start = Instant::now();
+        assert_eq!(told(&src), Vec::<Told>::new());
+        start.elapsed()
+    };
+    // A form of no `method` reads no more than itself.
+    is_less_than(3, || time(""), || time(" method=\"get\""));
 }
 
 /// **One mistake is told once.** What another rule answers it answers alone, and

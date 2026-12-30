@@ -25,6 +25,7 @@ TARGET="${CARGO_TARGET_DIR:-$ROOT/target}"
 cargo build --quiet --locked --release --manifest-path "$ROOT/Cargo.toml" -p pw-dev-server -p pw-cli
 "$TARGET/release/pw" build --plain --production --dist "$RELEASE/site" "$@"
 install -m 0755 "$TARGET/release/pw-dev-server" "$RELEASE/pleris-host"
+install -m 0755 "$TARGET/release/pleris-operate" "$RELEASE/pleris-operate"
 cp -R "$ROOT/deploy/machine" "$RELEASE/machine"
 git -C "$ROOT" rev-parse HEAD > "$RELEASE/commit"
 # The same commit packs to the same bytes, in the same folder of the same kind

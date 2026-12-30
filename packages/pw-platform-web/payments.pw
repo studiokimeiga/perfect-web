@@ -59,7 +59,8 @@ type CancelError =
 
 // **A payment canceled at the deployment's provider** (step eight): no card
 // is taken for it after. A payment is its reader's to cancel alone: the host
-// refuses one the command's reader did not begin. One canceled already is
+// refuses another's. One a guest began is their account's once they signed in,
+// and the sign-in's own command may cancel it too. One canceled already is
 // `Canceled`.
 fn cancel(payment: String) -> Result<PaymentStatus, CancelError> !{ payments.cancel }
     host "pw:host/payments#cancel"

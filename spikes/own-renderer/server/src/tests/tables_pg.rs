@@ -137,6 +137,15 @@ impl Schema {
         ))
         .join(",")
     }
+
+    /// Whether one of its hosts' connections waits for a row another holds.
+    pub(super) fn waits_for_a_row(&self) -> bool {
+        self.texts(&format!(
+            "SELECT count(*)::text FROM pg_stat_activity WHERE application_name = '{}' \
+             AND wait_event_type = 'Lock' AND wait_event IN ('transactionid', 'tuple')",
+            self.application
+        )) != ["0"]
+    }
 }
 
 impl Drop for Schema {

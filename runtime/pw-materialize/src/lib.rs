@@ -366,7 +366,11 @@ impl Materializer {
                  failed   TEXT,
                  protocol INTEGER NOT NULL DEFAULT 1 CHECK (protocol IN (0, 1))
              );
-             CREATE INDEX schedules_due ON schedules (due_ms);",
+             CREATE INDEX schedules_due ON schedules (due_ms);
+             CREATE TABLE payments (
+                 payment TEXT PRIMARY KEY,
+                 user_id TEXT NOT NULL
+             );",
         )
         .expect("schema");
         Materializer {
@@ -648,6 +652,56 @@ impl Materializer {
         tx.execute("DELETE FROM schedules WHERE key = ?1", params![key])
             .map(|_| ())
             .map_err(|e| format!("a run not cancelled: {e}"))
+    }
+
+    /// **A payment a command began, kept as `user`'s** (ADR-0453), in its
+    /// transaction. One kept already stays whose it is: begun again by the
+    /// interaction that began it, it is the same payment.
+    pub fn keep_payment(
+        tx: &rusqlite::Transaction<'_>,
+        payment: &str,
+        user: &str,
+    ) -> Result<(), String> {
+        tx.execute(
+            "INSERT INTO payments (payment, user_id) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
+            params![payment, user],
+        )
+        .map(|_| ())
+        .map_err(|e| format!("a payment's owner not kept: {e}"))
+    }
+
+    /// **Whose `payment` is**, where a command's commit kept it.
+    pub fn payer(&self, payment: &str) -> Result<Option<String>, String> {
+        self.db()
+            .query_row(
+                "SELECT user_id FROM payments WHERE payment = ?1",
+                params![payment],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("a payment's owner not read: {e}"))
+    }
+
+    /// **What `guest` set going is `user`'s from now on** (ADR-0453), in a
+    /// command's transaction: their payments, and their runs, each under its
+    /// key as `user`'s. Of two runs that would be one, the later scheduled
+    /// stays, as scheduling one again replaces it; and one still to run stays
+    /// over one that failed for good.
+    pub fn follow(tx: &rusqlite::Transaction<'_>, guest: &str, user: &str) -> Result<(), String> {
+        for moved in [
+            "DELETE FROM schedules WHERE id IN (
+                 SELECT o.id FROM schedules o JOIN schedules n
+                     ON o.command = n.command AND o.args = n.args
+                     AND (o.failed IS NULL, o.id) < (n.failed IS NULL, n.id)
+                 WHERE (o.user_id = ?1 AND n.user_id = ?2) OR (o.user_id = ?2 AND n.user_id = ?1))",
+            "UPDATE schedules SET user_id = ?2, key = ?2 || substr(key, length(?1) + 1)
+                 WHERE user_id = ?1",
+            "UPDATE payments SET user_id = ?2 WHERE user_id = ?1",
+        ] {
+            tx.execute(moved, params![guest, user])
+                .map_err(|e| format!("what a guest set going did not follow them: {e}"))?;
+        }
+        Ok(())
     }
 
     /// **The runs due at `now_ms`**, at most `limit`, earliest first; those

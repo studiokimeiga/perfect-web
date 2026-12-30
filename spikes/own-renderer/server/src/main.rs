@@ -977,9 +977,12 @@ impl Default for Estimator {
 // TRACK SEAM (uploads, ADR-0253): a deployment's blob storage.
 mod blob;
 mod connections;
+// ADR-0454: what an operator asks of the host, on its own machine.
 mod data;
+mod faults;
 mod feed;
 mod feed_pg;
+mod operator;
 // The parallel tracks' modules (ADR-0253, docs/PARALLEL.md): each reached
 // from this file only at the seams marked `TRACK SEAM`.
 mod identity;
@@ -1176,7 +1179,7 @@ struct Server {
     /// counter keeps the version the MATERIALIZER's, which is the gate.
     clock: Clock,
     /// The one materializer. Versions come from here and from nowhere else.
-    materializer: Materializer,
+    materializer: Arc<Materializer>,
     /// **Each kept materialization's entry, by its path and its key's text,
     /// and the arguments it was derived with** (ADR-0277): what an event
     /// may reach, and is made again with.
@@ -1454,6 +1457,9 @@ struct Server {
     /// command's connection is dropped, and when its subscriptions are cut
     /// off. A test sets them through `/bench/drop` and `/bench/reconnect`.
     connection_faults: Mutex<BTreeMap<String, ConnectionFaults>>,
+    /// **What a test makes each session's operations meet** (ADR-0455), set
+    /// through `/bench/fault`.
+    faults: Arc<faults::Faults>,
     /// **The sessions whose next regeneration fails** (charter §15.5's
     /// materializer failure, ADR-0176), once each. A test sets one through
     /// `/bench/materializer`.
@@ -2023,6 +2029,9 @@ fn topology_for(layer: &[&'static str]) -> Topology {
                 // cancelled, with a command's writes, which this host runs
                 // when the clock passes its time.
                 "clock.schedule",
+                // ADR-0454: a reader named by an operator's command, which
+                // the engine admits for no other.
+                "operator.act",
             ]
             .iter()
             .chain(layer)
@@ -2441,7 +2450,7 @@ impl Server {
         let speculations = speculation_manifests(&artifacts);
         let query_clock = pw_resource::Clock::new();
         let clock = Clock::new();
-        let materializer = Materializer::new(clock.clone(), BUILD);
+        let materializer = Arc::new(Materializer::new(clock.clone(), BUILD));
         materializer.declare("store.page.Cart", FragmentPolicy::default());
         materializer.declare("store.page.Menu", FragmentPolicy::default());
         // **Each materialization that derives its value** (ADR-0277), by the
@@ -2595,6 +2604,7 @@ impl Server {
             #[cfg(test)]
             table_maps: Mutex::new(Vec::new()),
             connection_faults: Mutex::new(BTreeMap::new()),
+            faults: Arc::default(),
             materializer_faults: Mutex::new(std::collections::BTreeSet::new()),
             keyed: Mutex::new(BTreeMap::new()),
             menu_rendered_from: Mutex::new(BTreeMap::new()),
@@ -2689,12 +2699,18 @@ impl Server {
 
     /// **A payment the provider's word settled, acted on** (NEXT 6c, step
     /// seven): the command the program declares `invoked_by Payments`, run
-    /// on behalf of the reader who began the payment, in a hold of its own
+    /// on behalf of the reader whose payment it is, in a hold of its own
     /// never a browser's, with what the host has from the provider. Keyed by
     /// the payment and its status (ADR-0325), so an outcome heard twice, or
     /// by two hosts, commits once. A declared error is the program's answer,
     /// and acted on; a refusal or a trap is not, and the provider is answered
     /// so it sends the outcome again.
+    ///
+    /// **Whose it is, the host keeps** (ADR-0453): who began it, or the
+    /// account they signed in to since. The provider is believed where the
+    /// host keeps nothing. The command is held to it in its own transaction
+    /// ([`Server::still_payers`]); given to another in between, it is run
+    /// again as theirs.
     fn settle_payment(&self, settled: &payments::Settled) -> Result<String, String> {
         let component_id = self
             .contracts
@@ -2707,12 +2723,6 @@ impl Server {
             })
             .map(|c| c.component_id.clone())
             .ok_or("the program declares no command invoked by Payments")?;
-        let behalf = self.identity.principals().on_behalf(
-            "payments",
-            &format!("payment-{}", settled.intent),
-            &settled.owner,
-        );
-        let session = behalf.session().to_string();
         let status = settled.status.replace('_', "-");
         let sent = serde_json::json!({
             "payment": settled.intent,
@@ -2720,8 +2730,30 @@ impl Server {
             "status": { "$case": status },
         });
         let interaction = format!("settle-{}-{status}", settled.intent);
-        let answered =
-            self.command_platform_answer(&component_id, &session, &[sent], Some(&interaction))?;
+        let whose = || {
+            self.payer(&settled.intent)
+                .map(|kept| kept.unwrap_or_else(|| settled.owner.clone()))
+        };
+        let mut payer = whose()?;
+        let answered = loop {
+            let answered = {
+                let principals = self.identity.principals();
+                let behalf = principals.on_payers_behalf(&settled.intent, &payer);
+                self.command_platform_answer(
+                    &component_id,
+                    behalf.session(),
+                    std::slice::from_ref(&sent),
+                    Some(&interaction),
+                )?
+            };
+            let refused = answered.why.is_some();
+            // A guest becomes an account, and an account no one else: this
+            // ends.
+            match refused.then(whose).transpose()? {
+                Some(now) if now != payer => payer = now,
+                _ => break answered,
+            }
+        };
         match (answered.committed, answered.why) {
             (true, _) => Ok(format!("{} is {}: settled", settled.intent, settled.status)),
             (false, Some(why)) => Err(why),
@@ -2732,6 +2764,54 @@ impl Server {
                 answered.result.unwrap_or_default()
             )),
         }
+    }
+
+    /// **A payment settled as whose it is** (ADR-0453), held to in the
+    /// settling command's own transaction, before it reads anything: a guest
+    /// who signed in since the host asked has their orders in their account,
+    /// and nothing is settled as the guest. Any other command holds nothing.
+    fn still_payers(&self, staging: &mut dyn data::Staged, session: &str) -> Result<(), String> {
+        let Some(payment) = identity::settling(session) else {
+            return Ok(());
+        };
+        let kept = staging
+            .hold_payer(payment)
+            .unwrap_or_else(|| self.materializer.payer(payment))?;
+        match kept {
+            Some(payer) if payer != self.identity.principals().user_of(session) => {
+                Err("the payment is another's since the host asked whose it is".into())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// **Whose the payments of a command are** (ADR-0453): its reader's, and
+    /// in the command that signs them in the guest's they were. Whose one is,
+    /// is asked in the command's transaction, and only of a component that
+    /// may cancel one.
+    fn whose_payments(
+        &self,
+        staging: &mut dyn data::Staged,
+        component_id: &str,
+        session: &str,
+        begun: &Arc<Mutex<Vec<String>>>,
+    ) -> Result<payments::Whose, String> {
+        let principals = self.identity.principals();
+        let cancels = self
+            .components
+            .get(component_id)
+            .is_some_and(|c| c.imports.iter().any(|i| i == "pw:host/payments#cancel"));
+        let kept = match cancels {
+            true => staging.payers().transpose()?,
+            false => None,
+        };
+        let materializer = self.materializer.clone();
+        Ok(payments::Whose {
+            owner: principals.user_of(session),
+            guest: principals.transition_previous(session, component_id),
+            begun: begun.clone(),
+            payers: kept.unwrap_or_else(|| Arc::new(move |payment| materializer.payer(payment))),
+        })
     }
 
     /// **May this component run here, and with what?**
@@ -3317,6 +3397,11 @@ impl Server {
                     current: self.identity.principals().user_of(session),
                 },
             )
+            // An operator's (ADR-0454), in the session it is asked in alone.
+            .or_else(|| {
+                (self.is_operators(component_id) && identity::operating(session))
+                    .then_some(pw_host::tables::Caller::Operator)
+            })
             .unwrap_or_else(|| self.invocation_caller(session));
         let command = contract.exports[0].kind == "command";
         let evaluate = |predicate: &str, bound: &[&Val]| {
@@ -3336,6 +3421,14 @@ impl Server {
                 error
             }
         };
+        // What a test makes this session's calls meet (ADR-0455).
+        let met;
+        let host = if self.faults.any(session) {
+            met = self.faults.met(session, host.clone());
+            &met
+        } else {
+            host
+        };
         let results = match self.data.tables() {
             // TRACK SEAM (tables): **a program's tables link through the gate
             // alone** (track `data-path`), each component's host map holding
@@ -3354,10 +3447,13 @@ impl Server {
                 ));
                 let call = TableCall {
                     manifest,
-                    body: linked
-                        .into_iter()
-                        .filter(|(name, _)| pw_host::tables::is_table_import(name))
-                        .collect(),
+                    body: self.faults.met(
+                        session,
+                        linked
+                            .into_iter()
+                            .filter(|(name, _)| pw_host::tables::is_table_import(name))
+                            .collect(),
+                    ),
                     source: tables,
                 };
                 prepared
@@ -3662,6 +3758,18 @@ impl Server {
             if let Some(actor) = &actor {
                 staging.authorize(actor)?;
             }
+            // Whose payments it is for, held first (ADR-0453): the one it
+            // settles, or those of the guest it signs in.
+            let held = self.still_payers(&mut *staging, session).and_then(|()| {
+                match principals.transition_previous(session, component_id) {
+                    Some(guest) => staging.hold_payments(&guest),
+                    None => Ok(()),
+                }
+            });
+            if let Err(why) = held {
+                data::note_conflicted(component_id, staging.conflicted());
+                return Err(why);
+            }
             // A test's: the command's transaction begun, as its reader's
             // session fenced it, and nothing of it read or written yet.
             #[cfg(test)]
@@ -3695,18 +3803,25 @@ impl Server {
                 "pw:host/principal#previous".into(),
                 identity::previous_operation(principals.transition_previous(session, component_id)),
             );
+            // And the reader an operator's command names (ADR-0454): nothing
+            // else is given it, so nothing else that imports it links.
+            if self.is_operators(component_id) && identity::operating(session) {
+                host.insert(operator::USER.to_string(), operator::user_operation());
+            }
             // The platform's clock (ADR-0304), for the command's moment.
             host.extend(clock::operations(self.now(), &self.zones));
             // NEXT 6c: the deployment's payments, keyed by this interaction,
             // each begun by this session's reader, on whose behalf it is
             // settled (step seven).
+            let begun = Arc::default();
             match self.payments.get() {
                 Some(p) => {
-                    let reader = self.identity.principals().user_of(session);
+                    let whose =
+                        self.whose_payments(&mut *staging, component_id, session, &begun)?;
                     host.extend(payments::operations(
                         p.clone(),
                         interaction.map(str::to_string),
-                        reader,
+                        whose,
                     ));
                 }
                 // None taken: `begin` says so, and the order is placed as
@@ -3784,6 +3899,17 @@ impl Server {
                 .iter()
                 .map(|s| s.at_commit(now_ms, &scheduler))
                 .collect();
+            // **Whose what it set going is** (ADR-0453): the payments it
+            // began are its reader's, and a guest's own are the account's
+            // that this command signs them in to.
+            let follows = data::Follows {
+                begun: (begun.lock().expect("begun").drain(..))
+                    .map(|payment| (payment, scheduler.clone()))
+                    .collect(),
+                joined: principals
+                    .transition_previous(session, component_id)
+                    .map(|guest| (guest, scheduler.clone())),
+            };
             // **Its answer, committed with its writes** (ADR-0325): what a
             // retry of its interaction is answered, here after a restart or on
             // another host, kept a day.
@@ -3818,6 +3944,7 @@ impl Server {
                 &invalidated,
                 recorded.as_ref(),
                 &scheduled,
+                &follows,
                 completing,
                 actor.as_ref(),
                 claims.as_deref(),
@@ -4093,6 +4220,7 @@ impl Server {
             &[],
             recorded.as_ref(),
             &[],
+            &data::Follows::default(),
             Some(completing),
             None,
             None,
@@ -4257,6 +4385,7 @@ impl Server {
         invalidated: &[data::Dropped],
         interaction: Option<&data::Recorded<'_>>,
         scheduled: &[schedules::Scheduled],
+        follows: &data::Follows,
         completing: Option<schedules::Completing<'_>>,
         actor: Option<&identity::CommandActor>,
         claims: Option<&Mutex<uploads::generic::Invocation>>,
@@ -4271,6 +4400,8 @@ impl Server {
         let mut rows = match staging.rows() {
             Some(rows) => rows,
             None if !scheduled.is_empty() || completing.is_some() => Vec::new(),
+            // Or it says whose something set going is (ADR-0453).
+            None if !follows.is_empty() => Vec::new(),
             // A command bound to the upload ledger commits its record, which
             // a retry of its interaction is answered from (ADR-0440, L5b).
             None if claimed => Vec::new(),
@@ -4297,6 +4428,7 @@ impl Server {
         if let Some(claims) = claims {
             held_claims(claims)?.begin_commit(interaction)?;
         }
+        staging.follow(follows);
         let (delivered, ids) = match staging.commit(
             emitted,
             invalidated,
@@ -4358,6 +4490,14 @@ impl Server {
                         if let Some(r) = interaction {
                             Materializer::prune_interactions(tx, r.forget_before_ms);
                             Materializer::record_interaction(tx, r.key, r.sent, r.answer, r.at_ms)?;
+                        }
+                        // And whose what it set going is (ADR-0453), before
+                        // its own schedulings, which are the later.
+                        for (payment, user) in &follows.begun {
+                            Materializer::keep_payment(tx, payment, user)?;
+                        }
+                        if let Some((guest, user)) = &follows.joined {
+                            Materializer::follow(tx, guest, user)?;
                         }
                         // And the runs it scheduled, or cancelled (the
                         // scheduled-commands track).
@@ -4478,14 +4618,23 @@ impl Server {
             }
             other => return Err(format!("{op} answered {other:?}")),
         };
-        let ((delivered, _), ids) =
-            match self.commit_staged(&mut *staging, events, &[], None, &[], None, actor, None)? {
-                CommitOutcome::Applied(value) => value,
-                CommitOutcome::NoWrites => return Ok(answer),
-                CommitOutcome::NotCurrent => {
-                    return Err("unexpected scheduled disposition on a platform route".into());
-                }
-            };
+        let ((delivered, _), ids) = match self.commit_staged(
+            &mut *staging,
+            events,
+            &[],
+            None,
+            &[],
+            &data::Follows::default(),
+            None,
+            actor,
+            None,
+        )? {
+            CommitOutcome::Applied(value) => value,
+            CommitOutcome::NoWrites => return Ok(answer),
+            CommitOutcome::NotCurrent => {
+                return Err("unexpected scheduled disposition on a platform route".into());
+            }
+        };
         drop(staging);
         drop(hold);
         deliver(&delivered);
@@ -4762,6 +4911,22 @@ impl Server {
                 Answered::from_browser_receipt(&answer)
             };
         }
+        // **The provider's word asked again runs again** (ADR-0453), as a
+        // scheduled run does: what the host shares of an interaction's
+        // outcome in memory (ADR-0121) is a browser's press's. A settlement
+        // that kept nothing was answered from there for as long as the host
+        // ran. Its record, which its commit writes, is what makes it once. So
+        // does an operator's asking under the same name (ADR-0454).
+        if identity::settling(session).is_some() || identity::operating(session) {
+            return answered(self.command_recorded_for(
+                component_id,
+                session,
+                &args,
+                Some(id),
+                Some((&key, &sent)),
+                None,
+            ));
+        }
         {
             let mut held = self.interactions.lock().expect("interactions");
             let queue = held.entry(session.to_string()).or_default();
@@ -4811,8 +4976,11 @@ impl Server {
         // TRACK SEAM (data-path): the session's digests, never the session
         // (the integrator's ruling of 2026-11-02): the record keeps the key
         // and what was sent a day, where a database reader reads them.
+        // What the platform runs of a payment is of the payment, which its
+        // session names, whoever it is of by now (ADR-0453): paid as a guest
+        // and heard again once they signed in, it is the same outcome.
         let reader = if self.invoked_by_platform(component) && !self.identity_lifecycle(component) {
-            serde_json::json!({"platform":component,"session":identity::session_field(identity::PARTITION_DOMAIN, session),"user":principals.user_of(session)})
+            serde_json::json!({"platform":component,"session":identity::session_field(identity::PARTITION_DOMAIN, session)})
         } else {
             principals.receipt_reader(session)
         };
@@ -5195,8 +5363,16 @@ impl Server {
     fn runs(&self) -> &dyn schedules::Runs {
         match self.data.runs() {
             Some(runs) => runs,
-            None => &self.materializer,
+            None => &*self.materializer,
         }
+    }
+
+    /// **Whose `payment` is** (ADR-0453), kept where the runs are; none
+    /// where no command's commit kept it.
+    fn payer(&self, payment: &str) -> data::Kept {
+        self.data
+            .payer(payment)
+            .unwrap_or_else(|| self.materializer.payer(payment))
     }
 
     /// **The commands this host runs by the clock**: its program's `invoked_by
@@ -11068,6 +11244,8 @@ fn main() {
         std::process::exit(1);
     });
     let connections = connections::at_most(production::environment("PW_CONNECTIONS"));
+    // Where an operator asks (ADR-0454).
+    let operators_socket = production::environment(operator::SETTING).map(std::path::PathBuf::from);
     if !deployment.development {
         production::hide_panics();
         let places = (std::path::Path::new(&dist), std::path::Path::new(&build));
@@ -11081,6 +11259,11 @@ fn main() {
             Ok(at_most) => connections::allow_files_for(*at_most).err(),
             Err(why) => Some(why.clone()),
         });
+        refused.extend(
+            operators_socket
+                .as_deref()
+                .and_then(|at| operator::may_listen(at).err()),
+        );
         production::refuse(&refused);
     }
     // How many it takes at once (ADR-0446): a development server has as many,
@@ -11294,6 +11477,12 @@ fn main() {
         eprintln!("pw dev server: {e}");
         std::process::exit(1);
     }
+    let operators = operators_socket.map(|at| {
+        operator::listen(&at).unwrap_or_else(|e| {
+            eprintln!("pw dev server: {e}");
+            std::process::exit(1);
+        })
+    });
     let listener = TcpListener::bind(("127.0.0.1", port)).expect("bind");
     println!("pw dev server on {port}");
     server.identity.ask_the_provider();
@@ -11356,6 +11545,11 @@ fn main() {
             eprintln!("pw dev server: it cannot be told to stop: {e}");
             std::process::exit(1);
         });
+    }
+
+    if let Some(operators) = operators {
+        let server = server.clone();
+        std::thread::spawn(move || operator::answer_each(&server, &operators));
     }
 
     let mut failures = 0u32;
@@ -12948,6 +13142,14 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
                 .evict_where(|k| private_entry_belongs_to(&k.key, &session));
             respond_json(&mut stream, 200, &session, fresh, "{}");
         }
+        // **One operation, failing, slow or held** (ADR-0455): this session's.
+        ("POST", "/bench/fault") => match faults::bench(server, &session, query) {
+            Ok(()) => respond_json(&mut stream, 200, &session, fresh, "{}"),
+            Err(why) => {
+                let said = serde_json::json!({ "error": why }).to_string();
+                respond_json(&mut stream, 400, &session, fresh, &said);
+            }
+        },
         // **A one-shot network error** (charter §15.5, ADR-0175): this
         // session's next command connection is closed with no answer,
         // before the command runs (`at=before`) or after it has committed
@@ -20435,6 +20637,10 @@ public query Store(",
     mod prerender;
     // ADR-0396: what a production deployment refuses, and what it serves.
     mod production_host;
+    // ADR-0454: an operator's commands, asked for at the host's socket.
+    mod operators;
+    // ADR-0455: what a test makes one operation meet.
+    mod operation_faults;
     // ADR-0389, amended 2026-11-02: overlapping admissions of one session.
     mod session_overlap;
     // The longer-holds ADR: a subscription held until something happens.
@@ -20464,6 +20670,8 @@ public query Store(",
     // L2 (ADR-0395): a clock run is its scheduling reader's, on owned rows.
     mod owned_clock;
     mod owned_payer;
+    // L7's G13 (ADR-0453): a guest's payments and runs are their account's.
+    mod guests_work;
 
     /// **A second program is served by the same host** (ADR-0218): the
     /// feed's timeline from its data layer, and a post committed and sent

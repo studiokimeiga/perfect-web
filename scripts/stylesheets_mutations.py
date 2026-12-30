@@ -61,8 +61,8 @@ MUTANTS = [
     (
         "an element's name ends at its first hyphen",
         GRAMMAR,
-        "            self.name_with(&['-', '_']);\n",
-        "            self.name_with(&['_']);\n",
+        "            self.name_with(&['-', '_']);\n            while",
+        "            self.name_with(&['_']);\n            while",
     ),
     (
         "an element's name goes on at a dot after a space",

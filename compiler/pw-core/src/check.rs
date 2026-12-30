@@ -334,7 +334,7 @@ pub(crate) fn check_inferred_prepared(
             out.extend(crate::tables::who_may_write(hirs, i, &reader_writes));
             // NEXT 6c: a command the platform invokes, which no reader
             // presses (PW64xx).
-            out.extend(crate::invoked::check(hirs, i, workspace, &sent));
+            out.extend(crate::invoked::check(hirs, i, workspace, inference, &sent));
             // The scheduled-commands track: a schedule names a command the
             // clock invokes, in a command, at its time (PW65xx).
             out.extend(crate::scheduled::check(hirs, i, workspace, sigs));
@@ -7199,6 +7199,7 @@ fn check_unit_with(
         privacy_and_placement(
             &unit.hir,
             &unit.src,
+            sigs,
             labels,
             reads,
             inference,
@@ -8586,6 +8587,7 @@ pub(crate) fn declared_world(decl: &Decl) -> Option<World> {
 fn privacy_and_placement(
     hir: &Hir,
     src: &str,
+    sigs: &Signatures,
     labels: &BTreeMap<crate::resolve::DefId, Label>,
     reads: &Reads,
     inference: &crate::effects::Inference<'_>,
@@ -8602,13 +8604,7 @@ fn privacy_and_placement(
     // A `page` that is itself unlabelled but renders a `session query` is a
     // session materialization — which is the corpus's canonical case, and is
     // invisible to a rule that only reads the header.
-    let (read, read_from) = reads_label_with_source(hir, labels, inference, at, decl);
-    // **And everything its layout observes** (ADR-0303): the layout's markup
-    // is rendered into the page's document, so an unlabelled layout that
-    // reads a session's cart makes the page a session's, as a read of its
-    // own would.
-    let shown = layout.map_or_else(Label::public, |(l, _)| reads.observed(l));
-    let label = label_of(decl).join(&read).join(&shown);
+    let label = declaration_label(hir, labels, inference, at, decl);
 
     // 1. A reader's value in a shared cache. Charter §7.8's canonical case.
     //
@@ -8621,36 +8617,27 @@ fn privacy_and_placement(
         unit: at,
         decl: id.0,
     };
-    let held = label.join(&reads.observed(def));
+    let held = label.join(&reads.cached(def));
+    // What brings a label, each with what `brings` says of it: a cache keeps what a
+    // read adds to it, and what is placed holds what the read answers.
+    let sources = |brings: &dyn Fn(crate::resolve::DefId) -> Label| {
+        held_from(
+            hir, sigs, labels, reads, inference, at, def, decl, layout, brings,
+        )
+    };
     if let Some((cache_value, cache_span)) =
         declared_cache(decl).filter(|(v, _)| v == "shared" && !held.safe_in_shared_cache())
     {
         let label = &held;
-        // The parameter, where one is the source, and the label it states:
-        // the related span is where it is declared, not the whole
-        // declaration, and what is said of it is its own label, not all the
-        // declaration holds.
-        let param = read_from
-            .is_none()
-            .then(|| reads.given_by(def))
-            .flatten()
-            .and_then(|(name, own)| {
-                decl.params
-                    .iter()
-                    .find(|p| p.name == name)
-                    .map(|p| (p, own))
-            });
-        // The label of what the cause chain names as the source.
-        let source = param.map_or(label, |(_, own)| own);
-        let read_from = read_from
-            .map(|v| format!("`{v}`"))
-            .or_else(|| param.map(|(p, _)| format!("its parameter `{}`", p.name)))
-            .or_else(|| {
-                layout
-                    .filter(|_| !shown.is_public())
-                    .map(|(_, name)| format!("what its layout `{name}` shows"))
-            })
-            .or_else(|| observed_from(hir, reads, inference, at, decl).map(|v| format!("`{v}`")));
+        // What the cause chain names, and the label that it brings: not all
+        // that the declaration holds.
+        let from = sources(&|r| reads.cached_from(def, r))
+            .into_iter()
+            .find(|s| !s.label.safe_in_shared_cache());
+        let source = from.as_ref().map_or(label, |s| &s.label);
+        // The parameter, where one is the source: the related span is where
+        // it is declared, not the whole declaration.
+        let param = from.as_ref().and_then(|s| s.param).map(|p| (p, source));
         {
             let cache = crate::hir::Policy {
                 name: "cache".to_string(),
@@ -8690,7 +8677,7 @@ fn privacy_and_placement(
                      reader can hit gains nothing from a shared cache, and puts \
                      their value where every reader's is held (ADR-0128).",
                     decl.name,
-                    read_from.as_deref().unwrap_or("a non-public value"),
+                    from.as_ref().map_or("a non-public value", |s| &s.name),
                 )),
                 repairs: if label.holds_a_secret() {
                     vec![Repair {
@@ -8873,26 +8860,46 @@ fn privacy_and_placement(
         })
         .collect();
     let held: Vec<String> = held.into_iter().collect();
-    let because = match (refused_an_effect && !written.is_empty(), held.is_empty()) {
-        (true, false) => format!(
-            "it requires {}, and holds {}",
-            written.join(", "),
-            held.join(", ")
-        ),
-        (false, false) => format!("it holds {}", held.join(", ")),
-        (_, true) => format!("it requires {}", written.join(", ")),
+    let because = |holds: &str| match (refused_an_effect && !written.is_empty(), held.is_empty()) {
+        (true, false) => format!("requires {}, and holds {holds}", written.join(", ")),
+        (false, false) => format!("holds {holds}"),
+        (_, true) => format!("requires {}", written.join(", ")),
     };
+    // And what brings each label that rules one out (ADR-0474): a view or a layout
+    // is where an author does not look. One that brings two is named once.
+    let bring = sources(&|r| reads.answers(r));
+    let mut from: Vec<(Option<&str>, Vec<&str>)> = Vec::new();
+    for label in &held {
+        let brings = |s: &&HeldFrom| {
+            (s.label.restrictions()).any(|r| Label::of(r.clone()).to_string() == *label)
+        };
+        let name = bring.iter().find(brings).map(|s| s.name.as_str());
+        match from.iter_mut().find(|(n, _)| *n == name) {
+            Some((_, labels)) => labels.push(label),
+            None => from.push((name, vec![label])),
+        }
+    }
+    let from: Vec<String> = (from.iter())
+        .map(|(name, labels)| match name {
+            Some(name) => format!("{}, from {name}", labels.join(", ")),
+            None => labels.join(", "),
+        })
+        .collect();
     out.push(Diagnostic {
         code: "PW5002",
         invariant: "every declaration must have somewhere it can run",
         reason: "no_feasible_placement",
         detector: Detector::CapabilityAudit,
         severity: Severity::Error,
-        message: format!("`{}` cannot run in any world: {because}", decl.name),
+        message: format!(
+            "`{}` cannot run in any world: it {}",
+            decl.name,
+            because(&held.join(", "))
+        ),
         primary_span: span,
         related: vec![Related::new(
             hir.decl_span(decl_id_of(hir, decl)),
-            because.trim_start_matches("it ").to_string(),
+            because(&from.join(", and ")),
         )],
         explanation: Some(format!(
             "Placement is derived from what a body does, not chosen. Each world \
@@ -8950,59 +8957,42 @@ pub(crate) fn declaration_label(
     at: usize,
     decl: &Decl,
 ) -> Label {
-    let (read, _) = reads_label_with_source(hir, labels, inference, at, decl);
-    label_of(decl).join(&read)
+    let read = labelled_reads(hir, labels, inference, at, decl);
+    read.into_iter()
+        .fold(label_of(decl), |held, (_, _, l)| held.join(&l))
 }
 
-fn reads_label_with_source(
+/// Each declaration `decl` calls that is declared a reader's: the binding that holds
+/// what it gives, or its own name; which it is; and the label.
+fn labelled_reads(
     hir: &Hir,
     labels: &BTreeMap<crate::resolve::DefId, Label>,
     inference: &crate::effects::Inference<'_>,
     at: usize,
     decl: &Decl,
-) -> (Label, Option<String>) {
+) -> Vec<(String, crate::resolve::DefId, Label)> {
     let Some(body_id) = decl.body else {
-        return (Label::public(), None);
+        return Vec::new();
     };
     let body = hir.body(body_id);
-    let mut label = Label::public();
-    let mut source: Option<String> = None;
 
     // Bindings, so a labelled call can be attributed to the name it was bound
     // to rather than to the call itself.
-    let mut bound_at: BTreeMap<usize, String> = BTreeMap::new();
+    let mut bindings: Vec<(crate::hir::Span, String)> = Vec::new();
     for id in body.walk() {
         let Expr::Let { pat, .. } = body.expr(id) else {
             continue;
         };
         if let Some(HPat::Bind { name, .. }) = pat.map(|p| body.pat(p)) {
-            bound_at.insert(body.expr_span(id).start, name.clone());
+            bindings.push((body.expr_span(id), name.clone()));
         }
     }
 
+    let mut out = Vec::new();
     for id in body.walk() {
-        // `query Cart(session)` parses as a keyword statement; `Cart(session)`
-        // as a call. Both name a declaration.
-        let called = match body.expr(id) {
-            // A call through a local is the local's, never a declaration
-            // of its spelling's (ADR-0063).
-            Expr::Call { callee, .. }
-                if matches!(body.expr(*callee), Expr::Name(_))
-                    && inference.local(at, body, *callee) =>
-            {
-                continue;
-            }
-            Expr::Call { callee, .. } => path_of(body, *callee),
-            Expr::Keyword {
-                keyword, modifiers, ..
-            } if keyword == "query" || keyword == "subscribe" => {
-                modifiers.first().cloned().unwrap_or_default()
-            }
-            _ => continue,
-        };
-        if called.is_empty() {
+        let Some(called) = called_at(body, inference, at, id) else {
             continue;
-        }
+        };
         // RESOLVED. `Cart` in one module and `Cart` in another are two
         // declarations with two labels, and taking the join of both made a
         // page's privacy depend on what an unrelated module happened to call
@@ -9014,36 +9004,39 @@ fn reads_label_with_source(
         let Some(def) = inference.called_from(at, &called) else {
             continue;
         };
-        let Some(found) = labels.get(&def).cloned() else {
+        let Some(found) = labels.get(&def).filter(|l| !l.is_public()) else {
             continue;
         };
-        if found.is_public() {
-            continue;
-        }
+        // The nearest binding that holds the call. The nearest before it is another
+        // value's where the call stands in the markup.
+        let at = body.expr_span(id);
+        let binding = (bindings.iter())
+            .filter(|(b, _)| b.start <= at.start && at.end <= b.end)
+            .max_by_key(|(b, _)| b.start)
+            .map(|(_, name)| name.clone());
         let short = called.rsplit('.').next().unwrap_or(&called);
-        label = label.join(&found);
-        if source.is_none() {
-            // The nearest enclosing binding, by start offset.
-            let at = body.expr_span(id).start;
-            source = bound_at
-                .range(..=at)
-                .next_back()
-                .map(|(_, n)| n.clone())
-                .or_else(|| Some(short.to_string()));
-        }
+        out.push((
+            binding.unwrap_or_else(|| short.to_string()),
+            def,
+            found.clone(),
+        ));
     }
-    (label, source)
+    out
 }
 
 /// **What a declaration reads, it reads through what it calls** (ADR-0118).
 ///
-/// A declaration reads the calls in its body and the queries it names,
-/// resolved as its own unit resolves them. Two labels are joined over those
+/// A declaration reads the calls in its body, the queries it names and the
+/// views its markup uses, resolved as its own unit resolves them. Two labels are joined over those
 /// reads to a fixed point:
 /// - `declared`: each declaration's own visibility (`label_of`), joined with
-///   what it reads. PW5001 and the contract's placement read a value by it;
+///   what it reads;
 /// - `returned`: the labels the results of what it reads carry, by their
-///   declared types. PW5004 reads a value by it.
+///   declared types.
+///
+/// Every rule reads a value by the two joined: what a cache keeps is
+/// [`Reads::cached`], which PW5001 and PW5004 ask, and what is held where it runs
+/// [`Reads::holds`], which PW5002 and the contract's placement do (ADR-0474).
 ///
 /// Each read one call deep until 2026-09-26. A query reading the session
 /// through a helper, or through another query, was public to both and to
@@ -9065,12 +9058,18 @@ pub(crate) struct Reads {
     /// parameters, and that query passed `cache shared` (T12).
     given: BTreeMap<crate::resolve::DefId, Given>,
     /// **What each declaration reads** (ADR-0282): the declarations its body
-    /// calls and the queries it names, and a materialization's `depends_on`.
+    /// calls, the queries it names, the views its markup uses (ADR-0474), and
+    /// a materialization's `depends_on`.
     reading: BTreeMap<crate::resolve::DefId, Vec<crate::resolve::DefId>>,
     /// **The secrets each declaration answers** (ADR-0282): its result
     /// type's, and those its body's value carries (ADR-0129's summary). A
     /// secret it only uses, as a key to fetch something public, is not one.
     answered: BTreeMap<crate::resolve::DefId, Label>,
+    /// Each command. A call of one is a request, and what it reads is its own
+    /// (ADR-0113, ADR-0118).
+    commands: BTreeSet<crate::resolve::DefId>,
+    /// Each page, view, component and layout, whose value is its markup.
+    markup: BTreeSet<crate::resolve::DefId>,
 }
 
 impl Reads {
@@ -9092,13 +9091,22 @@ impl Reads {
                         me.given.insert(def, given);
                     }
                 }
+                if crate::holds::shows_markup(decl.kind) {
+                    me.markup.insert(def);
+                }
                 if decl.kind == DeclKind::Command {
+                    me.commands.insert(def);
                     continue;
                 }
                 let mut read = match decl.body {
-                    Some(b) => reads_of(hir.body(b), inference, unit),
+                    Some(b) => reads_of(hir.body(b), sigs, inference, unit),
                     None => Vec::new(),
                 };
+                // **A page shows what its layout shows** (ADR-0303): the
+                // layout's markup is in the page's document. The cache and
+                // placement rules joined it each for themselves, and the
+                // contract and PW5004 did not, until ADR-0474.
+                read.extend(crate::layouts::of(hirs, sigs.workspace(), unit, decl));
                 // **A materialization reads what it depends on** (ADR-0282):
                 // its value is made from them. Until 2026-10-08 its
                 // `depends_on` fed the graph alone, so a fragment of a
@@ -9108,11 +9116,14 @@ impl Reads {
                     read.extend(depends_on(decl, inference, unit));
                 }
                 if decl.body.is_some() || !read.is_empty() {
-                    me.reading.insert(def, read.clone());
                     reading.push((def, read));
                 }
             }
         }
+        for (_, read) in &mut reading {
+            read.retain(|r| !me.commands.contains(r));
+        }
+        me.reading = reading.iter().cloned().collect();
         // Joins only add, so this reaches a fixed point, recursion included.
         loop {
             let mut changed = false;
@@ -9170,12 +9181,20 @@ impl Reads {
 
     /// **What `def` holds where it runs** (ADR-0282): what its value holds,
     /// and each secret what it reads answers it. Placement reads it, in the
-    /// checker and in the contract, as the cache rules read `observed`.
+    /// checker and in the contract, and the cache rules of what markup shows
+    /// (`cached`). What a view or a layout reads is read where its markup stands
+    /// (ADR-0474).
     pub(crate) fn holds(&self, def: crate::resolve::DefId) -> Label {
         let mut held = self.answers(def);
-        for r in self.reading.get(&def).into_iter().flatten() {
-            if let Some(a) = self.answered.get(r) {
-                held = held.join(a);
+        let (mut next, mut seen) = (vec![def], BTreeSet::from([def]));
+        while let Some(d) = next.pop() {
+            for r in self.reading.get(&d).into_iter().flatten() {
+                if let Some(a) = self.answered.get(r) {
+                    held = held.join(a);
+                }
+                if self.markup.contains(r) && seen.insert(*r) {
+                    next.push(*r);
+                }
             }
         }
         held
@@ -9199,6 +9218,26 @@ impl Reads {
         self.declared(def).join(&self.through(def))
     }
 
+    /// **What a cache of `def` keeps** (ADR-0474): all that a query or a function
+    /// observes, and of what is shown, its markup. That holds a secret where what
+    /// it shows answers one, and not where a query uses one to fetch what anybody
+    /// may see (ADR-0282). PW5001 and PW5004 both read this, and between them tell
+    /// every label but a public one.
+    fn cached(&self, def: crate::resolve::DefId) -> Label {
+        match self.markup.contains(&def) {
+            true => self.holds(def),
+            false => self.observed(def),
+        }
+    }
+
+    /// What reading `read` adds to [`Reads::cached`] of `def`.
+    fn cached_from(&self, def: crate::resolve::DefId, read: crate::resolve::DefId) -> Label {
+        match self.markup.contains(&def) {
+            true => self.answers(read),
+            false => self.observed(read),
+        }
+    }
+
     /// The parameter that makes `def` hold a reader's value, if one does,
     /// and the label it states itself: one of what `def` is given, where
     /// `def` is given more than one.
@@ -9209,11 +9248,13 @@ impl Reads {
     }
 
     /// Each declaration's `declared` label, where it is not public: what
-    /// `reads_label_with_source` reads a callee's label from.
+    /// `labelled_reads` reads a callee's label from. A command is
+    /// asked and not read, so it has none here: a button that sends a `session
+    /// command` made its page the session's until ADR-0474.
     pub(crate) fn labels(&self) -> BTreeMap<crate::resolve::DefId, Label> {
         self.declared
             .iter()
-            .filter(|(_, l)| !l.is_public())
+            .filter(|(d, l)| !l.is_public() && !self.commands.contains(d))
             .map(|(d, l)| (*d, l.clone()))
             .collect()
     }
@@ -9273,78 +9314,127 @@ fn depends_on(
         .collect()
 }
 
-/// The declarations a body reads: what it calls, and the queries it names.
+/// The declarations a body reads: what it calls, the queries it names, and
+/// **the views its markup uses** (ADR-0474), each as the template composes
+/// it. A view's markup is in its page's document, so what the view reads is
+/// too. Until 2026-12-28 a tag was no read, and a page showing a user's query
+/// inside `<Panel />` passed `cache shared`, which it did not with the same
+/// markup written in it.
 fn reads_of(
     body: &Body,
+    sigs: &Signatures,
     inference: &crate::effects::Inference<'_>,
     at: usize,
 ) -> Vec<crate::resolve::DefId> {
-    let mut out = Vec::new();
-    for id in body.walk() {
-        let read = match body.expr(id) {
-            // A call through a local is the local's, never a declaration
-            // of its spelling's (ADR-0063).
-            Expr::Call { callee, .. }
-                if matches!(body.expr(*callee), Expr::Name(_))
-                    && inference.local(at, body, *callee) =>
-            {
-                continue;
-            }
-            Expr::Call { callee, .. } => path_of(body, *callee),
-            Expr::Keyword {
-                keyword, modifiers, ..
-            } if keyword == "query" || keyword == "subscribe" => {
-                modifiers.first().cloned().unwrap_or_default()
-            }
-            _ => continue,
-        };
-        if read.is_empty() {
-            continue;
-        }
-        if let Some(def) = inference.called_from(at, &read) {
-            out.push(def);
-        }
-    }
-    out
+    let called = called_in(body, inference, at).map(|(_, def)| def);
+    let shown = crate::signals::composed(sigs, at, body).into_iter();
+    called.chain(shown.map(|(_, view, _, _)| view)).collect()
 }
 
-/// What a declaration reads that makes its value a reader's, by name: the
-/// first declaration it reads whose result, through what that reads, is not
-/// public (ADR-0128). For a cause chain that names a source.
-fn observed_from(
+/// Each declaration a body calls, or names as a query, as written, and which it is.
+fn called_in<'a>(
+    body: &'a Body,
+    inference: &'a crate::effects::Inference<'_>,
+    at: usize,
+) -> impl Iterator<Item = (String, crate::resolve::DefId)> + 'a {
+    let named = body
+        .walk()
+        .into_iter()
+        .filter_map(move |id| called_at(body, inference, at, id));
+    named.filter_map(move |called| {
+        let def = inference.called_from(at, &called)?;
+        Some((called, def))
+    })
+}
+
+/// What the expression `id` calls, as written. `query Cart(session)` parses as a
+/// keyword statement and `Cart(session)` as a call, and both name a declaration.
+fn called_at(
+    body: &Body,
+    inference: &crate::effects::Inference<'_>,
+    at: usize,
+    id: ExprId,
+) -> Option<String> {
+    let called = match body.expr(id) {
+        // A call through a local is the local's, never a declaration
+        // of its spelling's (ADR-0063).
+        Expr::Call { callee, .. }
+            if matches!(body.expr(*callee), Expr::Name(_))
+                && inference.local(at, body, *callee) =>
+        {
+            return None;
+        }
+        Expr::Call { callee, .. } => path_of(body, *callee),
+        Expr::Keyword {
+            keyword, modifiers, ..
+        } if keyword == "query" || keyword == "subscribe" => {
+            modifiers.first().cloned().unwrap_or_default()
+        }
+        _ => return None,
+    };
+    (!called.is_empty()).then_some(called)
+}
+
+/// **One thing that a declaration reads, shows or is given**, as a cause chain
+/// names it, and the label that it brings (ADR-0474).
+struct HeldFrom<'a> {
+    name: String,
+    label: Label,
+    /// The parameter, where it is one.
+    param: Option<&'a hir::Param>,
+}
+
+/// **What makes a declaration hold what it holds**, in the order a message looks
+/// for one to name: what it reads that is declared a reader's, by the binding that
+/// holds it; a parameter; its layout; a call whose answer is a reader's; and a view
+/// its markup uses. A message names the first that brings the label it is about.
+#[allow(clippy::too_many_arguments)]
+fn held_from<'a>(
     hir: &Hir,
+    sigs: &Signatures,
+    labels: &BTreeMap<crate::resolve::DefId, Label>,
     reads: &Reads,
     inference: &crate::effects::Inference<'_>,
     at: usize,
-    decl: &Decl,
-) -> Option<String> {
-    let body = hir.body(decl.body?);
-    for id in body.walk() {
-        let called = match body.expr(id) {
-            // A call through a local is the local's, never a declaration
-            // of its spelling's (ADR-0063).
-            Expr::Call { callee, .. }
-                if matches!(body.expr(*callee), Expr::Name(_))
-                    && inference.local(at, body, *callee) =>
-            {
-                continue;
-            }
-            Expr::Call { callee, .. } => path_of(body, *callee),
-            Expr::Keyword {
-                keyword, modifiers, ..
-            } if keyword == "query" || keyword == "subscribe" => {
-                modifiers.first().cloned().unwrap_or_default()
-            }
-            _ => continue,
-        };
-        let Some(def) = inference.called_from(at, &called) else {
-            continue;
-        };
-        if !reads.through(def).is_public() {
-            return Some(called.rsplit('.').next().unwrap_or(&called).to_string());
-        }
+    def: crate::resolve::DefId,
+    decl: &'a Decl,
+    layout: Option<(crate::resolve::DefId, &str)>,
+    brings: &dyn Fn(crate::resolve::DefId) -> Label,
+) -> Vec<HeldFrom<'a>> {
+    let source = |name: String, label: Label| HeldFrom {
+        name,
+        label,
+        param: None,
+    };
+    let mut out: Vec<HeldFrom> = labelled_reads(hir, labels, inference, at, decl)
+        .into_iter()
+        .map(|(name, read, _)| source(format!("`{name}`"), brings(read)))
+        .collect();
+    out.extend(reads.given_by(def).and_then(|(name, own)| {
+        let param = decl.params.iter().find(|p| p.name == name)?;
+        Some(HeldFrom {
+            name: format!("its parameter `{name}`"),
+            label: own.clone(),
+            param: Some(param),
+        })
+    }));
+    out.extend(layout.map(|(l, name)| {
+        let shows = format!("what its layout `{name}` shows");
+        source(shows, reads.holds(l))
+    }));
+    let Some(body) = decl.body.map(|b| hir.body(b)) else {
+        return out;
+    };
+    // A command that a button sends is a request, and brings nothing (ADR-0113).
+    let read = called_in(body, inference, at).filter(|(_, r)| !reads.commands.contains(r));
+    for (called, read) in read {
+        let name = called.rsplit('.').next().unwrap_or(&called);
+        out.push(source(format!("`{name}`"), brings(read)));
     }
-    None
+    for (_, view, tag, _) in crate::signals::composed(sigs, at, body) {
+        out.push(source(format!("what `<{tag}>` shows"), reads.holds(view)));
+    }
+    out
 }
 
 /// **What calling each declaration makes, from its body** (ADR-0129).
@@ -9358,7 +9448,9 @@ fn observed_from(
 /// Until 2026-10-02 a call's value was labelled by its callee's signature
 /// alone, so a helper returning a secret it read, in a `String`, returned a
 /// public value. ADR-0118 followed reads for the coarse label the cache rules
-/// read; this follows them for the value a sink reads.
+/// read; this follows them for the value a sink reads. A materialization's body
+/// was left out until ADR-0474, so a record holding a key that it made was public
+/// to a page that read it.
 pub(crate) fn summaries(
     hirs: &[&Hir],
     sigs: &Signatures,
@@ -9377,6 +9469,7 @@ pub(crate) fn summaries(
                     | DeclKind::Command
                     | DeclKind::Subscription
                     | DeclKind::Resource
+                    | DeclKind::Materialize
             );
             if callable && decl.body.is_some() {
                 bodies.push((unit, id));
@@ -9758,22 +9851,19 @@ fn privacy_flow(
 
     // 2. A shared cache keyed without every partition the value needs
     //    (charter §14 M5 task 4, corpus R-005).
-    let shared = decl
-        .policy("cache")
-        .is_some_and(|c| c.value.trim() == "shared");
-    // What the body reads through each call it makes, its result's label
-    // among it, is `Reads::observed`'s (ADR-0118, ADR-0128). Until
-    // 2026-10-07 a second derivation of it from the body's calls was joined
-    // here too, and changed nothing.
-    if !shared || reads.observed(def).is_public() {
+    // Asked where PW5001 asks it: a page's `cache shared` may stand after a line of
+    // its body (ADR-0474).
+    let Some((_, cache_span)) = declared_cache(hir, decl).filter(|(v, _)| v == "shared") else {
         return;
-    }
+    };
     // One defect, one diagnostic (ADR-0112). A value PW5001 already refuses
     // a shared cache is not asked again which partitions its key lacks. What
     // is left is a tenant's value: the one partition a shared cache can carry
-    // by its key (ADR-0128).
-    let (read, _) = reads_label_with_source(hir, declared_labels, inference, at, decl);
-    let label = label_of(decl).join(&read).join(&reads.observed(def));
+    // by its key (ADR-0128). It is asked of the label PW5001 reads (ADR-0474):
+    // while the two read different ones, a tenant's value beside a query that
+    // signs with a key was left by each to the other, and told by neither.
+    let label =
+        declaration_label(hir, declared_labels, inference, at, decl).join(&reads.cached(def));
     if !label.safe_in_shared_cache() {
         return;
     }
@@ -9808,10 +9898,7 @@ fn privacy_flow(
         return;
     }
 
-    let span = key_policy
-        .map(|k| k.span.clone())
-        .or_else(|| decl.policy("cache").map(|c| c.span.clone()))
-        .unwrap_or_else(|| hir.decl_span(decl_id_of(hir, decl)));
+    let span = key_policy.map_or(cache_span, |k| k.span.clone());
 
     out.push(Diagnostic {
         code: "PW5004",
@@ -9998,7 +10085,8 @@ fn view_tops(
     out: &mut Vec<String>,
 ) {
     use crate::resolve::Resolution;
-    let (Resolution::Local(def) | Resolution::Imported { def, .. }) = workspace.resolve(unit, tag)
+    let (Resolution::Local(def) | Resolution::Imported { def, .. }) =
+        workspace.resolve_in(unit, crate::resolve::Namespace::Ui, tag)
     else {
         return;
     };

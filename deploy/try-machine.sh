@@ -148,6 +148,21 @@ done
 is "a note left" 202 "$(leave first)"
 is "the notes" "first " "$(notes)"
 
+step "what its operator alone may ask for"
+is "a note to take down" 202 "$(leave wrong)"
+is "the notes" "first wrong " "$(notes)"
+is "asked for by a press" 404 "$(ask /command/notes.app.strike -b jar -c jar -o /dev/null -w '%{http_code}' \
+  -H 'content-type: application/json' -H "origin: https://$DOMAIN" \
+  -H "pw-interaction: $(cat /proc/sys/kernel/random/uuid)" --data '["wrong"]')"
+came() { local how=0; "$@" > /dev/null 2>&1 || how=$?; echo "$how"; }
+is "asked for by another of the machine's users" 2 "$(came /opt/pleris/current/pleris-operate notes.app.strike '"wrong"')"
+is "the notes" "first wrong " "$(notes)"
+is "asked for by root" 0 "$(came sudo pleris-operate --name strike-1 notes.app.strike '"wrong"')"
+is "the notes" "first " "$(notes)"
+is "asked again under its name" 0 "$(came sudo pleris-operate --name strike-1 notes.app.strike '"wrong"')"
+is "asked for as another" 1 "$(came sudo pleris-operate notes.app.strike '"wrong"')"
+is "who may enter where it asks" "pleris 700" "$(sudo stat -c '%U %a' /run/pleris)"
+
 step "moved to another name, and back"
 runs_as() {
   sudo cat "/proc/$(systemctl show pleris -P MainPID)/environ" | tr '\0' '\n' | sed -n 's/^PW_ORIGIN=//p'

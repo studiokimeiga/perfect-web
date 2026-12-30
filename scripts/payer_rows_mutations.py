@@ -104,13 +104,11 @@ MUTANTS = [
      '        true => "runs for any reader\'s request",\n'),
     # 2. whom the host runs it as
     ("a payment is settled as no one", "host", MAIN,
-     '            &format!("payment-{}", settled.intent),\n            &settled.owner,\n',
-     '            &format!("payment-{}", settled.intent),\n            "no-one",\n'),
+     "principals.on_payers_behalf(&settled.intent, &payer);\n",
+     'principals.on_payers_behalf(&settled.intent, "no-one");\n'),
     ("a payment is begun for its session", "host", MAIN,
-     "                    let reader = self.identity.principals().user_of(session);\n"
-     "                    host.extend(payments::operations(\n",
-     "                    let reader = identity::session_handle(session);\n"
-     "                    host.extend(payments::operations(\n"),
+     "            owner: principals.user_of(session),\n",
+     "            owner: identity::session_handle(session),\n"),
     # 3. the account's handle
     ("an account's handle is its id", "host", NOTES,
      '            ("handle".into(), Val::String(account.handle)),\n',
