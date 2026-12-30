@@ -3,7 +3,8 @@
 # PostgreSQL where PW_TABLES_DATABASE_URL is set), and the mutation controls.
 e14-payer-rows:
     @mkdir -p docs/evidence/E14
-    @{ echo "ADR-0451 - what a payment settles is its payer's, and an account names its handle"; echo; \
+    @export PW_TABLES_DATABASE_URL="${PW_TABLES_DATABASE_URL:-${PW_STORE_DATABASE_URL:-${PW_FEED_DATABASE_URL:-}}}"; \
+     { echo "ADR-0451 - what a payment settles is its payer's, and an account names its handle"; echo; \
        echo "produced by: just e14-payer-rows"; \
        echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' ':(exclude)spikes/own-renderer/store-ir.json' || echo ' + uncommitted changes')"; \
        echo "rust: $(rustc --version)"; \
