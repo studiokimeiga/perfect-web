@@ -1,7 +1,7 @@
 ADR-0305 - a page's commands run in the order it sent them
 
 produced by: just e14-command-order
-commit: 307eaa8a059b40340e5b1af5ef3bfd17f1d17ac3
+commit: 9d97a2de04da65c48c43d3384143a1f7b8e363a7
 rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
 node: v22.21.1
 playwright: Version 1.58.0
@@ -12,10 +12,10 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 test order::tests::a_command_whose_named_one_was_answered_runs ... ok
 test order::tests::a_command_whose_named_one_was_answered_early_is_answered_early ... ok
 test order::tests::a_fate_that_is_waited_for_is_kept_past_the_bound ... ok
-test order::tests::as_many_commands_of_all_are_under_way_as_may_be ... ok
 test order::tests::a_command_that_names_itself_is_answered_early ... ok
-test order::tests::as_many_commands_of_a_session_are_under_way_as_may_be ... ok
 test order::tests::a_command_that_vanished_is_waited_for_again ... ok
+test order::tests::as_many_commands_of_all_are_under_way_as_may_be ... ok
+test order::tests::as_many_commands_of_a_session_are_under_way_as_may_be ... ok
 test order::tests::a_command_waits_for_the_one_it_names_to_arrive_and_run ... ok
 test order::tests::as_many_commands_of_all_wait_as_may ... ok
 test order::tests::a_line_of_commands_runs_in_its_order ... ok
@@ -34,21 +34,21 @@ test tests::session_commands::logout_after_commit_refuses_private_delivery_witho
 test tests::a_pages_command_after_one_closed_unrun_waits_for_it_sent_again ... ok
 test tests::a_pages_command_here_before_the_one_it_follows_runs_after_it ... ok
 test tests::under_way::a_host_has_so_many_commands_under_way_and_serves_its_pages ... ok
-test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 1443 filtered out; finished in 10.30s
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 1479 filtered out; finished in 6.19s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 0.00s
 
 == in three engines (e2e/command-order.spec.mjs; optimistic.spec, navigate.spec)
 
-  42 passed (44.1s)
+  48 passed (39.6s)
   2 skipped
-  43 passed (47.9s)
+  43 passed (31.0s)
 
 == mutation controls (scripts/command_order_mutations.py)
 
 baseline (server): 25 passed, 0 failed
 baseline (process): 3 passed, 0 failed
-baseline (browser): 14 passed, 0 failed
+baseline (browser): 16 passed, 0 failed
 a command is run without waiting for the one it names [server]: KILLED (3 of 25 tests fail)
 one whose named one never came runs, past the wait [server]: KILLED (7 of 25 tests fail)
 one whose named one was answered early runs [server]: KILLED (3 of 25 tests fail)
@@ -84,24 +84,27 @@ one past those that may wait is run [process]: KILLED (1 of 3 tests fail)
 one is not known by its own name [process]: KILLED (1 of 3 tests fail)
 a session forgotten keeps its commands' fates [server]: KILLED (2 of 25 tests fail)
 a session forgotten for idleness keeps its commands' order [server]: KILLED (1 of 25 tests fail)
-an early answer is answered as a commit's [browser]: KILLED (2 of 14 tests fail)
-a command names none before it [browser]: KILLED (4 of 14 tests fail)
-a command names the first unanswered, not the latest [browser]: KILLED (1 of 14 tests fail)
-an early answer is taken for a failure [browser]: KILLED (4 of 14 tests fail)
-an early answer is sent again at once [browser]: KILLED (1 of 14 tests fail)
-an early answer is sent again naming the one before it [browser]: KILLED (2 of 14 tests fail)
-one the host is too busy for is sent again without end [browser]: KILLED (2 of 14 tests fail)
-one the host is too busy for is told as failed at once [browser]: KILLED (2 of 14 tests fail)
-one that may have run before the host was too busy is told as never sent [browser]: KILLED (1 of 14 tests fail)
-one that may have run before the host refused it is told that it failed [browser]: KILLED (1 of 14 tests fail)
-one whose only send had no answer is told as never sent [browser]: KILLED (3 of 14 tests fail)
-the network is asked after a send has failed, and not as it begins [browser]: KILLED (1 of 14 tests fail)
-one sent with no network is told as one that may have run [browser]: KILLED (2 of 14 tests fail)
-one whose outcome the host does not know is told that it failed [browser]: KILLED (1 of 14 tests fail)
+an early answer is answered as a commit's [browser]: KILLED (2 of 16 tests fail)
+a command names none before it [browser]: KILLED (4 of 16 tests fail)
+a command names the first unanswered, not the latest [browser]: KILLED (1 of 16 tests fail)
+an early answer is taken for a failure [browser]: KILLED (4 of 16 tests fail)
+an early answer is sent again at once [browser]: KILLED (1 of 16 tests fail)
+an early answer is sent again naming the one before it [browser]: KILLED (2 of 16 tests fail)
+one the host is too busy for is sent again without end [browser]: KILLED (2 of 16 tests fail)
+one the host is too busy for is told as failed at once [browser]: KILLED (2 of 16 tests fail)
+one that may have run before the host was too busy is told as never sent [browser]: KILLED (1 of 16 tests fail)
+one that may have run before the host refused it is told that it failed [browser]: KILLED (1 of 16 tests fail)
+one that may have run before the host kept nothing of it is told that it failed [browser]: KILLED (1 of 16 tests fail)
+one answered an error once its first sending was lost is told as one that may have run [browser]: KILLED (1 of 16 tests fail)
+one the host kept nothing of at its one sending is told as one that may have run [browser]: KILLED (1 of 16 tests fail)
+one whose only send had no answer is told as never sent [browser]: KILLED (3 of 16 tests fail)
+the network is asked after a send has failed, and not as it begins [browser]: KILLED (1 of 16 tests fail)
+one sent with no network is told as one that may have run [browser]: KILLED (2 of 16 tests fail)
+one whose outcome the host does not know is told that it failed [browser]: KILLED (1 of 16 tests fail)
 one that ran as its session changed is told to reload alone [server]: KILLED (1 of 25 tests fail)
-one that surely did not run is told as one that may have [browser]: KILLED (4 of 14 tests fail)
-one the host is too busy for is sent again without a pause [browser]: KILLED (1 of 14 tests fail)
-a command is kept unanswered after its answer [browser]: KILLED (1 of 14 tests fail)
-an answer settles nothing that waits for it [browser]: KILLED (2 of 14 tests fail)
-54 of 54 mutants killed
+one that surely did not run is told as one that may have [browser]: KILLED (3 of 16 tests fail)
+one the host is too busy for is sent again without a pause [browser]: KILLED (1 of 16 tests fail)
+a command is kept unanswered after its answer [browser]: KILLED (1 of 16 tests fail)
+an answer settles nothing that waits for it [browser]: KILLED (2 of 16 tests fail)
+57 of 57 mutants killed
 memory bound: no process was stopped
