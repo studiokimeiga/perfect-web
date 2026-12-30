@@ -737,6 +737,18 @@ MUTANTS = [
         "",
     ),
     (
+        "the value of a statement's right clause is one",
+        NAMES,
+        "            if of_a_right_one.is_some_and(goes_on) {\n",
+        "            if false && of_a_right_one.is_some_and(goes_on) {\n",
+    ),
+    (
+        "a statement's right clause goes on after a `;`",
+        NAMES,
+        "                self.same_line(at, stmts[i]) && !ends.contains(&pw_syntax::Kind::Semi)\n",
+        "                self.same_line(at, stmts[i]) && (ends.is_empty() || true)\n",
+    ),
+    (
         "an animation's label is a clause",
         NAMES,
         '(keyword != "animate").then_some(b)',
