@@ -562,6 +562,18 @@ fn what_an_unread_clause_holds_is_not_the_pages() {
     );
     let codes: Vec<_> = told(&of_a_view).into_iter().map(|t| t[0].clone()).collect();
     assert_eq!(codes, ["PW5105", "PW5105"], "{of_a_view}");
+    // Nor its block of code, above the brace or below it.
+    for (above, below) in [
+        ("release(h) { Cart(1) }", ""),
+        ("", "release(h) { Cart(1) }"),
+    ] {
+        let src = format!(
+            "{CART}page P()\n    route \"/p\"\n    privacy Public\n    {above}\n{{\n    {below}\n    \
+             view {{ {SHOWN} }}\n}}\n"
+        );
+        let codes: Vec<_> = told(&src).into_iter().map(|t| t[0].clone()).collect();
+        assert_eq!(codes, ["PW5105"], "{src}");
+    }
     // What the page does hold is told beside it, by what brings it.
     let src = program("privacy Public", "invalidates Cart(1)", "{query Cart(2)}");
     let codes: Vec<_> = told(&src).into_iter().map(|t| t[0].clone()).collect();
