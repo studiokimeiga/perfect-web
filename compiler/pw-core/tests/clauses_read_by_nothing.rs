@@ -114,6 +114,23 @@ fn a_clause_in_a_block_is_told_why() {
         said.contains("on a line of its declaration's own"),
         "{said}"
     );
+    // What is held too long is said of what holds it: a subscription pushes, and a
+    // resource is held.
+    for (made, held) in [
+        (
+            "let seen = observe intersection(self) -> Bool { scope page }",
+            "A subscription keeps pushing updates",
+        ),
+        (
+            "resource w {\n scope page\n acquire { 1 }\n release(h) { h }\n }",
+            "A resource is held until",
+        ),
+    ] {
+        let src =
+            format!("module t\n\ncomponent C() {{\n    {made}\n    view {{ <p>a</p> }}\n}}\n");
+        let said = why(&src);
+        assert!(said.starts_with(held), "{said}");
+    }
     // Control: a declaration that has no line for it.
     let said = why("module t\n\nfn f() -> Int !{}\n    cache private\n{\n    1\n}\n");
     assert!(said.contains("On another declaration"), "{said}");
@@ -550,11 +567,7 @@ fn a_block_in_a_statements_reads_none() {
 #[test]
 fn a_page_is_held_to_what_it_is_given() {
     let path = |file: &str| format!("{}/../../packages/{file}", env!("CARGO_MANIFEST_DIR"));
-    let given = |says: &str| {
-        let src = format!(
-            "module t\n\nimport capability.{{ User, UserId }}\n\n\
-             page P(who: User<UserId>) {{\n    {says}\n    view {{ {SHOWN} }}\n}}\n"
-        );
+    let program = |src: String| {
         let library = [
             "pw-platform-web/capability.pw",
             "pw-platform-web/context.pw",
@@ -567,12 +580,26 @@ fn a_page_is_held_to_what_it_is_given() {
         let found = found
             .filter(|(name, _)| name == "t.pw")
             .flat_map(|(_, ds)| ds);
-        found
-            .filter(|d| d.code == "PW5057")
-            .map(|d| d.message)
-            .collect::<Vec<_>>()
+        found.map(|d| (d.code, d.message)).collect::<Vec<_>>()
+    };
+    let given = |says: &str| {
+        let mut found = program(format!(
+            "module t\n\nimport capability.{{ User, UserId }}\n\n\
+             page P(who: User<UserId>) {{\n    {says}\n    view {{ {SHOWN} }}\n}}\n"
+        ));
+        found.retain(|(code, _)| *code == "PW5057");
+        found.into_iter().map(|(_, said)| said).collect::<Vec<_>>()
     };
     assert_eq!(given("privacy User"), Vec::<String>::new());
     let says = "`P` says `privacy Public`, and holds User<UserId> from its parameter `who`";
     assert_eq!(given("privacy Public"), [says]);
+    let of_a_secret = program(
+        "module t\n\nimport capability.{ Payments, Secret }\n\n\
+         query Key(n: Int) -> Secret<Payments> { Secret(\"\") }\n\n\
+         page P() {\n    route \"/p\"\n    privacy Public\n    \
+         view { <title>a</title><p>{query Key(1)}</p> }\n}\n"
+            .to_string(),
+    );
+    let codes: Vec<_> = of_a_secret.iter().map(|(code, _)| *code).collect();
+    assert_eq!(codes, ["PW5003"], "{of_a_secret:?}");
 }
