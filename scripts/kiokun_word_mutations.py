@@ -1015,7 +1015,7 @@ MUTANTS = [
 #   one; the largest cover, files' eight tests, 2.98 GiB on two threads;
 # - after it: every kiokun test 1.28 GiB on four threads, in 46 s; files'
 #   cover 1.10 GiB on four, in 55 s.
-CARGO = ["cargo", "test", "--quiet", "--locked", "-p", "pw-dev-server"]
+CARGO = ["cargo", "test", "--quiet", "--locked", "-p", "pw-dev-server", "--bin", "pw-dev-server"]
 TESTS = [CARGO + ["--", "kiokun", "--test-threads=4"]]
 
 K = "tests::kiokun::"
