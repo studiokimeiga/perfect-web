@@ -1432,6 +1432,21 @@ fn a_statements_own_block_tells_a_clause_written_another_way() {
     // The value of one that is right is a clause's word too, and no clause.
     let kept = codes(&in_a_resource("scope component\n        cache private"));
     assert!(!kept.contains(&"PW0335".to_string()), "{kept:?}");
+    // Whatever the statement itself is named.
+    for name in ["cache", "scope", "private"] {
+        let called =
+            in_a_resource("scope component").replace("resource made", &format!("resource {name}"));
+        assert_eq!(
+            codes(&called),
+            codes(&in_a_resource("scope component")),
+            "{name}"
+        );
+        let called = called.replace(
+            "scope component\n",
+            "scope component\n        cache private\n",
+        );
+        assert_eq!(codes(&called), kept, "{name}");
+    }
     let ended = told(&in_a_resource("scope component; order: 1"));
     let order = ["PW0335", "order: 1"].map(String::from);
     assert!(ended.contains(&order), "{ended:?}");
@@ -1520,4 +1535,13 @@ fn a_clause_written_another_way_is_read_as_the_one_it_means() {
     let mut all = helped(&command(list));
     all.retain(|t| !as_it_is.contains(&t[0]));
     assert_eq!(all, [["PW0335", list, "write `emits Made(id), Gone(id)`"]]);
+    // An answer is no part of it: `Ok(1)` is the command's last line. To write
+    // `emits Made(id), Ok(1)`, as it was told to, is refused (PW5100).
+    for answer in ["Ok(1)", "Err(1)", "Some(1)", "None"] {
+        let last = format!("emits: Made(id),\n    {answer}\n");
+        let mut all = helped(&command(&last));
+        all.retain(|t| t[0] == "PW0335");
+        let help = "write `emits Made(id)`, and no `,` after it";
+        assert_eq!(all, [["PW0335", "emits: Made(id)", help]], "{answer}");
+    }
 }

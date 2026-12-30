@@ -647,6 +647,18 @@ MUTANTS = [
         ";\n",
     ),
     (
+        "an answer is one of a list",
+        GRAMMAR,
+        '            && !matches!(word, "Ok" | "Err" | "Some" | "None");\n',
+        ";\n",
+    ),
+    (
+        "a statement named as a clause hides that clause in its block",
+        NAMES,
+        "        if self.bound(head) && !is_no_code() {\n",
+        "        if self.bound(head) {\n",
+    ),
+    (
         "a list ends where its line does",
         GRAMMAR,
         "self.nth_starts_line(1) && !goes_on;\n",

@@ -968,10 +968,18 @@ impl Walk<'_> {
     /// Is the statement `s`, the bare name `head`, a clause: a policy head
     /// with a value on its line or a block after it, or a UI section such as
     /// a page's `view { .. }`? A name some scope binds is a use, whatever its
-    /// spelling.
+    /// spelling, but on a line of a statement's own block that has nothing between
+    /// two words: `scope component` in a `resource scope { .. }`.
     fn is_clause(&self, head: &str, s: ExprId, next: Option<ExprId>, own: bool) -> bool {
         let Some(next) = next else { return false };
-        if self.bound(head) {
+        let of_a_statement = self.of_a_statement.map(|block| self.body.expr(block));
+        let is_no_code = || {
+            matches!(of_a_statement, Some(Expr::Block { stmts }) if stmts.contains(&s))
+                && !matches!(self.body.expr(next), Expr::Block { .. })
+                && self.same_line(s, next)
+                && self.separators(s, next).is_empty()
+        };
+        if self.bound(head) && !is_no_code() {
             return false;
         }
         // **A code body admits no clause** (ADR-0216, the owner's ruling

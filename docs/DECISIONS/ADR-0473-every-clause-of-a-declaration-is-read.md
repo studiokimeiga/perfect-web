@@ -99,13 +99,14 @@ key }` was refused, and `load.nothing`, first in a body, was a clause that nothi
      whose parameter it uses. What the declaration itself would be told for want of the
      clause is not told: `requires(May(id))` is not also told that nobody guards the
      command (PW0367).
-   - **Where this declaration takes no such clause**, a label and a `=` are told whose it
-     is (PW5105).
+   - **Where this declaration takes no such clause**, a label, a `=` and a `=>` whose
+     function does not use its parameter are told whose it is (PW5105).
    - **The value goes to the end of the line**, to a `;`, a block, a `let` or another
      clause: `placement: edge, browser`, `redirect_on = Orders.Moved permanent`. A `,`
      that ends the line or stands before another clause ends it, as it ends a setting
      elsewhere, and the help says to leave it out. A list goes on over a line to a name in
-     capitals, `Made(id),` and `Gone(id)`.
+     capitals, `Made(id),` and `Gone(id)`, but not to an answer, the `Ok(id)` that is a
+     command's last line.
    - **What is in quotes is the value without them** where that is a value the clause has
      or the name of something: `privacy("Public")`. `layout("main")` is not told to write
      `layout main`, which is nothing. Where the value is a text, a `route`'s, which begins
@@ -117,7 +118,9 @@ key }` was refused, and `load.nothing`, first in a body, was a clause that nothi
      word alone only where another line follows it. The last line of a query is its value.
      A right clause below a wrong one is right.
    - **A statement's own block tells its clauses so too**: `subtree independent {
-     intrinsic_height: 24.px }`. An animation's labels are what it moves.
+     intrinsic_height: 24.px }`. An animation's labels are what it moves. Two words on a
+     line of it with nothing between are a clause, also where the statement is named as
+     one: `scope component` in a `resource scope { .. }`.
    - In a view, `cache: {id}`, `order {n}` and `order` alone are told as the text they
      look like (PW5056).
 8. **A call of a clause's word is a call of nothing in code** (PW0021), in every body. The
@@ -207,6 +210,11 @@ key }` was refused, and `load.nothing`, first in a body, was a clause that nothi
   `cache private,` is no cache. It was told at the head.
 - **`placement browser, edge` after a line was read as `browser`.** It is read as it is
   at the head now: two worlds, so it is placed in neither by that line.
+- **A line that is a value of the author's own, below a clause that ends with a `,`, is
+  taken for one more of its list**: `emits: Made(id),` and then `Receipt(id)`. The help
+  then says to write both.
+- **Two clauses on one line of a table are told as names**, `private page private at` as
+  each of its words, and not once for the line. `row"Visit"` in one is told twice.
 - **A `because` stands with its `unsafe` line.** A clause written between the two parts
   them, and both are told, as before.
 
