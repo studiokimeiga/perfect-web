@@ -854,7 +854,30 @@ fn a_line_written_another_way_is_told_once_at_the_whole_of_it() {
         helped(&page(one)),
         [["PW0335", "cache: private", "write `cache private`"]]
     );
+    for (line, clause, write) in [
+        (
+            "cache(\"private\"); 2",
+            "cache(\"private\")",
+            "write `cache private`",
+        ),
+        (
+            "cache => private; 2",
+            "cache => private",
+            "write `cache private`",
+        ),
+        // And what stands on it with nothing between is the value too.
+        (
+            "redirect_on => Orders.Moved permanent",
+            "redirect_on => Orders.Moved permanent",
+            "write `redirect_on Orders.Moved permanent`",
+        ),
+    ] {
+        assert_eq!(helped(&page(line)), [["PW0335", clause, write]], "{line}");
+    }
     // A value that is no one thing in parentheses is not what is in them.
+    let line = "redirect_on(Orders.Moved), (Orders.Missing)";
+    let has = "write a value the policy has";
+    assert_eq!(helped(&page(line)), [["PW0335", line, has]]);
     let line = "placement(edge), (browser)";
     let has = "write a value the policy has";
     assert_eq!(helped(&page(line)), [["PW0335", line, has]]);
@@ -1455,6 +1478,11 @@ fn a_statements_own_block_tells_a_clause_written_another_way() {
         );
         assert_eq!(codes(&called), kept, "{name}");
     }
+    // A label names nothing, so what has its word changes nothing.
+    let label = in_a_resource("scope: component").replace("let one = 1", "let scope = 1");
+    let label = helped(&label.replace("{one}", "{scope}"));
+    let written = ["PW0335", "scope: component", "write `scope component`"].map(String::from);
+    assert!(label.contains(&written), "{label:?}");
     // Below another statement too, whose block is over.
     let below = |name: &str| {
         let line =
