@@ -3589,3 +3589,129 @@ them at most, so a press always finds a place.
   answering, for eight seconds at most.
 - It logs one line for each request, by the route the program declares: never an
   address, a parameter or whose it was. A panic says where it was, and not what.
+
+**2026-12-25 — one machine, set up and released to.**
+
+[ADR-0447](DECISIONS/ADR-0447-one-machine-set-up-and-released-to.md):
+A release is one file made of one commit. A script sets an Ubuntu 26.04 machine up
+with nothing on it but Ubuntu's own, and another puts a release in place, and the
+one before back where it does not serve. A database is copied each night.
+- All of it is tried on one of GitHub's machines. Nothing reaches a real one but by
+  the owner's hand.
+- A production host has its search index before it listens. The first reader of a new
+  dictionary had an error page.
+
+**2026-12-26 — a deployment signs its readers in.**
+
+[ADR-0450](DECISIONS/ADR-0450-sign-in-through-a-provider-of-its-own.md):
+`PW_IDENTITY=oidc` names an OpenID provider by its issuer: Google, or another. A
+token is believed for its signature, by a key the provider publishes, and for this
+deployment alone.
+- A provider that is down holds up no page, and signs no one in while it is.
+- The client is registered with the provider by the owner. Its secret is the host's.
+
+**2026-12-26 — what a payment settles is its payer's.**
+
+[ADR-0451](DECISIONS/ADR-0451-what-a-payment-settles-is-its-payers.md):
+The command that answers a payment runs as the reader who began it, as one that the
+clock runs does. So a table it writes says who may write its rows (PW6920).
+- An `Account` has a `handle`, `@ada`, beside its id and its name. A handle may change
+  hands: a program keeps the id, and shows the handle.
+- What runs as a reader signs in is held to the same rule: it reads what they gave as
+  a guest.
+- A payment a guest began stays the guest's when they sign in, until ADR-0453.
+
+**2026-12-26 — a page that stays.**
+
+[ADR-0445](DECISIONS/ADR-0445-a-page-that-stays-is-a-page-still.md):
+A page that was to be left, and was not, is a page still. A link to a file, or
+to an empty answer, leaves the browser where it was, and no browser says so to
+the page, which took itself for one that is leaving: it took no press, and was
+never read again to recover.
+- A link's answer is known by its head: what is no page is the browser's to
+  fetch, none of it is read, and the page goes on (ADR-0306 amended).
+- The page a handler goes to after its commit is owed, and holds this one until
+  it is shown: an order is made once. Where it was known to be no page, this one
+  goes on (ADR-0280 amended).
+- The later choice is the one shown.
+- A page is read again in place whatever the browser is loading (ADR-0444
+  amended).
+- The runtime as written may be 76 KiB with Brotli (ADR-0188, ADR-0439 amended).
+
+**2026-12-26 — what a guest set going follows them to their account.**
+
+[ADR-0453](DECISIONS/ADR-0453-what-a-guest-set-going-follows-them-to-their-account.md):
+A guest's payments and pending runs become their account's in the transaction that
+signs them in, with their rows.
+- The platform keeps whose a payment is, and settles and cancels it as theirs. The
+  provider is believed only where the platform kept nothing.
+- A settlement that failed runs again when the provider says it again. Its failure had
+  been the answer until the host was started again.
+
+**2026-12-26 — an operator's command is asked for on the machine, never by a page.**
+
+[ADR-0454](DECISIONS/ADR-0454-an-operators-command-is-asked-on-the-machine.md):
+`invoked_by Operator` is a fourth invoker, asked for with `pleris-operate` at a socket
+that only the host's own user, and root, can come to. No port, no route, no password.
+- It runs as any command does, once under the asking's name, and does nothing that is a
+  reader's: no session, payment or scheduled run (PW6406).
+- It writes a reader's own rows for the reader an argument names,
+  `context.user_named(id)`, which nothing else may reach (PW6407). The engine holds it
+  again by itself.
+- Staff who sign in, with what each may do, may come later beside it.
+
+**2026-12-26 — what the ports leave to the host, to a row and to the program.**
+
+[ADR-0455](DECISIONS/ADR-0455-what-the-ports-leave-to-the-host-to-a-row-and-to-the-program.md):
+- What a test makes an operation meet (a failure, a delay, a hold) is the host's, by the
+  operation's key and for the session that asked, on a development server alone. No
+  adapter has a fault of its own.
+- How far a store is from a place is a seeded row. The language gets no square root.
+- A search is the program's own, over a table it reads whole. It is refused somewhere
+  above 2,400 rows, by the instructions one call is given.
+
+**2026-12-27 — a table that names a user says who may read it.**
+
+[ADR-0462](DECISIONS/ADR-0462-a-table-that-names-a-user-says-who-may-read-it.md):
+A table any reader writes, whose rows name a user, says `public table` or `owned by`
+(PW6927, amends ADR-0395). A forgotten owner, answered with `written by anyone`, had
+shown every reader everyone's notes, and nothing said so.
+
+**2026-12-27 — a page's own stylesheet.**
+
+[ADR-0464](DECISIONS/ADR-0464-a-style-is-css-as-it-is-written.md):
+`<style>p { color: red }</style>` was refused at its brace, which opened a hole.
+A `<style>`'s text is CSS now, as it is written, and a page is sent it byte for
+byte. No value can be in it; what was written for one, `{css}`, is still refused
+(PW5023), and so is what it loads from another origin (PW5052). Amends ADR-0094.
+
+**2026-12-27 — a program holds its own tests.**
+
+[ADR-0465](DECISIONS/ADR-0465-a-program-holds-its-own-tests.md):
+`test "a name is trimmed" { expect tidy("  Ada ") == "Ada" }` is a declaration
+beside the code it is about, and `pw test` runs each. A miss says the line, what
+came and what should have.
+- It runs on what production runs: a component, on the engine that serves the
+  app, within what the server gives one call. The engine is in `pw-test`, a file
+  beside `pw`, which still links none.
+- A test that fails, stops, never ends, reaches no `expect` or cannot be run is
+  told as that, and never as a pass. A run of no test ends with 2.
+- No build has a test in it.
+- Pure functions only, so far. Tables, readers and pages are given by the host of
+  tests later, and what is written today does not change.
+
+**2026-12-27 — a page in a font of its own.**
+
+[ADR-0466](DECISIONS/ADR-0466-a-page-may-load-a-font-its-own-build-ships.md):
+A build could ship a font and no page of it could load one: the policy named no
+source for a font, and nothing but a browser's console said so. A build that ships
+a `.woff2` or a `.woff` now gives its pages `font-src 'self'`; every other build's
+policy is as it was. Amends ADR-0333.
+
+**2026-12-27 — a record is opened by its type's name.**
+
+[ADR-0467](DECISIONS/ADR-0467-a-record-is-opened-by-its-types-name.md):
+What stands before `{ }` is read, whatever it is: `foo(nosuch) { }` had checked. A record
+is `Dog { age, name }`, its type named with a capital, and in the head of an `if`, a
+`for` or a `match` it is in parentheses (PW0032; builds ruling 1 of ADR-0195).
+- A type written where a value is, `h(Dog)`, is refused (PW0027).

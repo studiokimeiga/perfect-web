@@ -185,3 +185,27 @@ page's. The swap now takes everything the page states of itself:
 
 The host's own stay. `e2e/canonical.spec.mjs` holds it in three engines,
 and a mutant in `scripts/canonical_mutations.py`.
+
+## Amended, 2026-12-26: a link to what is no page
+
+A link to a file, or to an empty answer, left the page taking no press, and the
+file read whole. It is known by its head now, none of it is read, and the page
+goes on. See ADR-0445.
+
+## Amended, 2026-12-27: a press's listener ends when the next runtime's is there
+
+Decision 5 says that every listener a runtime added ends with it. The one for a
+handler's press did not. On an element of the layout, which stays, it went on
+after the hand-over: it took no press, and still did what `|prevent` says. Where
+the next document's runtime did not load, and the load that was to mend that
+ended in no page, a layout's link with an `on:press|prevent` went nowhere for
+good. It ends there now, as that load fails, and the browser follows the link.
+
+It does not end with the others, at the hand-over. Until the next runtime has bound
+its own, `|prevent` still holds what it held: a layout's form pressed meanwhile would
+be sent by the browser itself, its fields in the address. So the last runtime's
+listeners are let go of by the next, once it has bound its own, and where it did not
+load or did not start. There is no code for a press then, and the browser does what
+the element says: a form is sent, with its fields in the address if it is a GET.
+`e2e/page-stays.spec.mjs` holds it, and four mutants in
+`scripts/page_stays_mutations.py`.

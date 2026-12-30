@@ -91,6 +91,7 @@ BUILD_SCRIPTS = (
     "baseline-store.sh",
     "guestbook.sh",
     "notes.sh",
+    "lettering.sh",
     "owned.sh",
     "todomvc.sh",
     "rows.sh",

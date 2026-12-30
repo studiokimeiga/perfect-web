@@ -5,6 +5,7 @@
 import { writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { MUTABLE_PORTS } from "../host-metadata.mjs";
+import { documentsAsked } from "./documents-asked.mjs";
 
 test.use({
   baseURL: async ({}, use, testInfo) => {
@@ -28,10 +29,7 @@ test.afterEach(async ({ page }, testInfo) => {
 /** The store, ready, counting each time the page is read again: a patch
  * the document refused would read it again. */
 async function ready(page) {
-  const loads = { count: 0 };
-  page.on("framenavigated", (frame) => {
-    if (frame === page.mainFrame()) loads.count += 1;
-  });
+  const loads = documentsAsked(page);
   await page.goto("/stores/47");
   await page.waitForFunction(() => document.documentElement.dataset.pwReady === "1");
   return loads;
@@ -128,8 +126,12 @@ test("two presses before the first answers are two steps, and focus stays on the
 
 test("a press sets what changed in a line, and makes no line again", async ({ page }) => {
   await ready(page);
-  await page.getByRole("button", { name: "Add Espresso" }).click();
-  await page.getByRole("button", { name: "Add Cortado" }).click();
+  // Each line as the server says it, which may come after its press has ended:
+  // it makes the line again, and is not what is looked at here.
+  for (const [said, name] of ["Espresso", "Cortado"].entries()) {
+    await page.getByRole("button", { name: `Add ${name}` }).click();
+    await expect.poll(() => page.evaluate(() => window.__pw.log.filter((l) => l.startsWith("reconciled cart at")).length)).toBe(said + 1);
+  }
   await expect(page.locator("#cart-count")).toHaveText("2");
   await page.waitForFunction(() => window.__pw.pressing() === 0);
   const answer = await holding(page, "increase_in_cart");

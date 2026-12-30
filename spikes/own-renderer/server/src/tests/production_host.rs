@@ -298,6 +298,7 @@ fn it_has_nothing_of_the_development_servers() {
     }
     for path in [
         "/bench/clock?advance=1",
+        "/bench/fault?operation=pw:host/session%23read&how=fail",
         "/command/menu",
         "/command/none",
         "/payments/webhook",
@@ -589,6 +590,9 @@ fn every_line_a_server_writes_goes_through_its_log() {
     assert_eq!(
         writes,
         [
+            // No server: what an operator runs, which answers them in their own
+            // terminal (ADR-0454). Nothing of it is in a host.
+            "bin/pleris-operate.rs: main",
             "main.rs: main",
             "main.rs: trace",
             "production.rs: refuse",
@@ -800,6 +804,17 @@ fn a_setting_that_is_no_text_is_refused() {
     is_for(&refused, &["PW_PAYMENTS", "KIOKUN_CACHE"]);
 }
 
+/// A deployment told of a provider, which these tests ask nothing of.
+fn a_provider(name: &str) -> Option<String> {
+    let said = match name {
+        "PW_OIDC_ISSUER" => "https://id.example",
+        "PW_OIDC_CLIENT_ID" => "a-client",
+        "PW_OIDC_CLIENT_SECRET" => "what it holds there",
+        _ => return None,
+    };
+    Some(said.to_string())
+}
+
 /// A development server is no one's but this machine's, whoever may sign in.
 #[test]
 fn a_development_server_is_not_at_a_public_origin() {
@@ -809,13 +824,46 @@ fn a_development_server_is_not_at_a_public_origin() {
             ..stated(origin, Some(SessionKeys::made()))
         };
         let identity = Identity::default();
-        ["none", "guest", "dev-accounts"]
-            .map(|choice| identity.choose(&deployment, Some(choice)).is_ok())
+        ["none", "oidc", "guest", "dev-accounts"].map(|choice| {
+            identity
+                .choose(&deployment, Some(choice), &a_provider)
+                .is_ok()
+        })
     };
-    assert_eq!(at("http://127.0.0.1:3143", true), [true; 3]);
-    assert_eq!(at("https://a.example", true), [false; 3]);
-    assert_eq!(at("http://a.example", true), [false; 3]);
-    assert_eq!(at("https://a.example", false), [true, false, false]);
+    assert_eq!(at("http://127.0.0.1:3143", true), [true; 4]);
+    assert_eq!(at("https://a.example", true), [false; 4]);
+    assert_eq!(at("http://a.example", true), [false; 4]);
+    assert_eq!(at("https://a.example", false), [true, true, false, false]);
+}
+
+/// **A production deployment's provider is named whole, and is not on this
+/// machine**; which it is refused for before it opens anything.
+#[test]
+fn a_provider_that_is_not_whole_is_refused() {
+    let production = Deployment {
+        development: false,
+        ..stated("https://a.example", Some(SessionKeys::made()))
+    };
+    let refused = |issuer: Option<&str>| {
+        let said = |name: &str| match name {
+            "PW_OIDC_ISSUER" => issuer.map(str::to_string),
+            _ => a_provider(name),
+        };
+        let identity = Identity::default();
+        identity.choose(&production, Some("oidc"), &said).err()
+    };
+    assert_eq!(refused(Some("https://id.example/a")), None);
+    for issuer in [
+        None,
+        Some(""),
+        Some("http://id.example"),
+        Some("http://127.0.0.1:9000"),
+        Some("https://localhost.example:0/?a"),
+        Some("https://127.0.0.1"),
+    ] {
+        let why = refused(issuer).unwrap_or_default();
+        assert!(why.contains("PW_OIDC_ISSUER"), "{issuer:?}: {why}");
+    }
 }
 
 /// The dictionary's files keep no run, whatever database is named.

@@ -1,0 +1,11 @@
+// What `deploy/try-machine.sh` keeps (ADR-0447): notes anyone may leave.
+
+module Notes
+
+type Note = Note { id: String, text: String }
+
+table Notes
+    row     Note
+    key     id
+    bounded 100
+    written by anyone

@@ -324,6 +324,48 @@ fn what_it_says_of_itself_is_part_of_its_validator() {
     assert_ne!(tag("default-src 'none'"), tag("default-src 'self'"));
 }
 
+/// **Its policy names where a sign-in goes now** (ADR-0450): what its provider
+/// says of that once the host serves is in the next answer, which a browser
+/// that holds the page is sent; and its bytes are the same.
+#[test]
+fn its_policy_follows_where_a_sign_in_goes() {
+    use crate::identity::Provider;
+    use crate::oidc::fake::{Fake, REDIRECT};
+    let (fake, s) = (Fake::start(), served(APP));
+    let provider = fake.provider();
+    s.identity.use_provider(provider.clone(), REDIRECT);
+    rendered(&s);
+    let sent = |more: &str| {
+        let (head, body) = get(&s, "/", more);
+        let policy = header(&head, "content-security-policy").unwrap_or_default();
+        let forms = policy.split("; ").find(|d| d.starts_with("form-action"));
+        let tag = header(&head, "etag").unwrap_or_default().to_string();
+        (forms.unwrap_or_default().to_string(), tag, body)
+    };
+    let (forms, first, bytes) = sent("");
+    assert_eq!(forms, format!("form-action 'self' {}", fake.issuer()));
+    assert_eq!(sent("").1, first);
+    assert_eq!(provider.ready(), Ok(()));
+    let (forms, second, same) = sent(&format!("If-None-Match: {first}\r\n"));
+    assert_eq!(forms, "form-action 'self' https://sign-in.example");
+    assert!(second != first && same == bytes, "{first} {second}");
+    let (head, _) = get(&s, "/", &format!("If-None-Match: {second}\r\n"));
+    assert!(head.starts_with("HTTP/1.1 304"), "{head}");
+}
+
+/// The policy it is kept with is of the origin it is kept under, though the
+/// provider says another as that is made.
+#[test]
+fn its_policy_is_of_the_origin_it_is_kept_under() {
+    let s = home();
+    let elsewhere = Some("https://elsewhere.example".to_string());
+    let says = s.prerendered_says(&elsewhere, None, false);
+    assert!(
+        says.contains("form-action 'self' https://elsewhere.example"),
+        "{says}"
+    );
+}
+
 /// Its rows' tokens are the public partition's: it is every reader's.
 #[test]
 fn it_is_rendered_in_the_public_partition() {

@@ -367,8 +367,9 @@ MUTANTS = [
     (
         "a page that listens for nothing begins to",
         RUNTIME,
-        "  if (parts.listens !== false) subscribe();\n}",
-        "  subscribe();\n}",
+        "  REPORT: log.push(`read again where it stands, as document ${cursor}`);\n"
+        "  if (parts.listens !== false) subscribe();\n",
+        "  subscribe();\n",
     ),
     (
         "the first document's subscription goes on",

@@ -80,6 +80,7 @@ pub mod semantic;
 pub mod signals;
 pub mod signatures;
 pub mod streams;
+pub mod stylesheets;
 pub mod template_ir;
 pub mod types;
 // Track `uploads` (ADR-0260): a file a form posts, and its limits.
@@ -94,6 +95,8 @@ pub mod scheduled;
 pub mod bounded;
 // ADR-0350: tables give their generated data operations.
 pub mod tables;
+// ADR-0465: the tests an author writes beside their code, which `pw test` runs.
+pub mod testing;
 pub mod values;
 pub mod wit;
 

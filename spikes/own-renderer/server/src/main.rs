@@ -977,14 +977,19 @@ impl Default for Estimator {
 // TRACK SEAM (uploads, ADR-0253): a deployment's blob storage.
 mod blob;
 mod connections;
+// ADR-0454: what an operator asks of the host, on its own machine.
 mod data;
+mod faults;
 mod feed;
 mod feed_pg;
+mod operator;
 // The parallel tracks' modules (ADR-0253, docs/PARALLEL.md): each reached
 // from this file only at the seams marked `TRACK SEAM`.
 mod identity;
 // TRACK SEAM (identity): the development identity provider.
 mod accounts;
+/// A deployment's OpenID provider, at its own origin (ADR-0450).
+mod oidc;
 mod store;
 // TRACK SEAM (store-accounts): where a delivery goes, and whether a store
 // reaches it.
@@ -1174,7 +1179,7 @@ struct Server {
     /// counter keeps the version the MATERIALIZER's, which is the gate.
     clock: Clock,
     /// The one materializer. Versions come from here and from nowhere else.
-    materializer: Materializer,
+    materializer: Arc<Materializer>,
     /// **Each kept materialization's entry, by its path and its key's text,
     /// and the arguments it was derived with** (ADR-0277): what an event
     /// may reach, and is made again with.
@@ -1452,6 +1457,9 @@ struct Server {
     /// command's connection is dropped, and when its subscriptions are cut
     /// off. A test sets them through `/bench/drop` and `/bench/reconnect`.
     connection_faults: Mutex<BTreeMap<String, ConnectionFaults>>,
+    /// **What a test makes each session's operations meet** (ADR-0455), set
+    /// through `/bench/fault`.
+    faults: Arc<faults::Faults>,
     /// **The sessions whose next regeneration fails** (charter §15.5's
     /// materializer failure, ADR-0176), once each. A test sets one through
     /// `/bench/materializer`.
@@ -1518,7 +1526,7 @@ struct Server {
     origin: std::sync::OnceLock<String>,
     /// **Each page no reader decides, as one document** (ADR-0409),
     /// by its template path: filled once, before the host listens.
-    prerendered: std::sync::OnceLock<BTreeMap<String, prerender::Prerendered>>,
+    prerendered: std::sync::OnceLock<BTreeMap<String, prerender::Page>>,
     /// NEXT 6c: **the deployment's payments**, as its configuration states
     /// them (`PW_PAYMENTS`), set once as the server starts; none where it
     /// names none.
@@ -2021,6 +2029,9 @@ fn topology_for(layer: &[&'static str]) -> Topology {
                 // cancelled, with a command's writes, which this host runs
                 // when the clock passes its time.
                 "clock.schedule",
+                // ADR-0454: a reader named by an operator's command, which
+                // the engine admits for no other.
+                "operator.act",
             ]
             .iter()
             .chain(layer)
@@ -2439,7 +2450,7 @@ impl Server {
         let speculations = speculation_manifests(&artifacts);
         let query_clock = pw_resource::Clock::new();
         let clock = Clock::new();
-        let materializer = Materializer::new(clock.clone(), BUILD);
+        let materializer = Arc::new(Materializer::new(clock.clone(), BUILD));
         materializer.declare("store.page.Cart", FragmentPolicy::default());
         materializer.declare("store.page.Menu", FragmentPolicy::default());
         // **Each materialization that derives its value** (ADR-0277), by the
@@ -2490,6 +2501,7 @@ impl Server {
             needs.styles.insert(device::UNSCRIPTED.to_string());
         }
         needs.data_images = stylesheets_draw_with_data(&dist);
+        needs.fonts = ships_a_font(&dist);
         // TRACK SEAM (second-host): its pages numbered in its instance.
         let first_page = hosts::first_page(data.instance());
         // How its files are named on the wire (ADR-0399).
@@ -2592,6 +2604,7 @@ impl Server {
             #[cfg(test)]
             table_maps: Mutex::new(Vec::new()),
             connection_faults: Mutex::new(BTreeMap::new()),
+            faults: Arc::default(),
             materializer_faults: Mutex::new(std::collections::BTreeSet::new()),
             keyed: Mutex::new(BTreeMap::new()),
             menu_rendered_from: Mutex::new(BTreeMap::new()),
@@ -2686,12 +2699,18 @@ impl Server {
 
     /// **A payment the provider's word settled, acted on** (NEXT 6c, step
     /// seven): the command the program declares `invoked_by Payments`, run
-    /// on behalf of the reader who began the payment, in a hold of its own
+    /// on behalf of the reader whose payment it is, in a hold of its own
     /// never a browser's, with what the host has from the provider. Keyed by
     /// the payment and its status (ADR-0325), so an outcome heard twice, or
     /// by two hosts, commits once. A declared error is the program's answer,
     /// and acted on; a refusal or a trap is not, and the provider is answered
     /// so it sends the outcome again.
+    ///
+    /// **Whose it is, the host keeps** (ADR-0453): who began it, or the
+    /// account they signed in to since. The provider is believed where the
+    /// host keeps nothing. The command is held to it in its own transaction
+    /// ([`Server::still_payers`]); given to another in between, it is run
+    /// again as theirs.
     fn settle_payment(&self, settled: &payments::Settled) -> Result<String, String> {
         let component_id = self
             .contracts
@@ -2704,12 +2723,6 @@ impl Server {
             })
             .map(|c| c.component_id.clone())
             .ok_or("the program declares no command invoked by Payments")?;
-        let behalf = self.identity.principals().on_behalf(
-            "payments",
-            &format!("payment-{}", settled.intent),
-            &settled.owner,
-        );
-        let session = behalf.session().to_string();
         let status = settled.status.replace('_', "-");
         let sent = serde_json::json!({
             "payment": settled.intent,
@@ -2717,8 +2730,30 @@ impl Server {
             "status": { "$case": status },
         });
         let interaction = format!("settle-{}-{status}", settled.intent);
-        let answered =
-            self.command_platform_answer(&component_id, &session, &[sent], Some(&interaction))?;
+        let whose = || {
+            self.payer(&settled.intent)
+                .map(|kept| kept.unwrap_or_else(|| settled.owner.clone()))
+        };
+        let mut payer = whose()?;
+        let answered = loop {
+            let answered = {
+                let principals = self.identity.principals();
+                let behalf = principals.on_payers_behalf(&settled.intent, &payer);
+                self.command_platform_answer(
+                    &component_id,
+                    behalf.session(),
+                    std::slice::from_ref(&sent),
+                    Some(&interaction),
+                )?
+            };
+            let refused = answered.why.is_some();
+            // A guest becomes an account, and an account no one else: this
+            // ends.
+            match refused.then(whose).transpose()? {
+                Some(now) if now != payer => payer = now,
+                _ => break answered,
+            }
+        };
         match (answered.committed, answered.why) {
             (true, _) => Ok(format!("{} is {}: settled", settled.intent, settled.status)),
             (false, Some(why)) => Err(why),
@@ -2729,6 +2764,54 @@ impl Server {
                 answered.result.unwrap_or_default()
             )),
         }
+    }
+
+    /// **A payment settled as whose it is** (ADR-0453), held to in the
+    /// settling command's own transaction, before it reads anything: a guest
+    /// who signed in since the host asked has their orders in their account,
+    /// and nothing is settled as the guest. Any other command holds nothing.
+    fn still_payers(&self, staging: &mut dyn data::Staged, session: &str) -> Result<(), String> {
+        let Some(payment) = identity::settling(session) else {
+            return Ok(());
+        };
+        let kept = staging
+            .hold_payer(payment)
+            .unwrap_or_else(|| self.materializer.payer(payment))?;
+        match kept {
+            Some(payer) if payer != self.identity.principals().user_of(session) => {
+                Err("the payment is another's since the host asked whose it is".into())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// **Whose the payments of a command are** (ADR-0453): its reader's, and
+    /// in the command that signs them in the guest's they were. Whose one is,
+    /// is asked in the command's transaction, and only of a component that
+    /// may cancel one.
+    fn whose_payments(
+        &self,
+        staging: &mut dyn data::Staged,
+        component_id: &str,
+        session: &str,
+        begun: &Arc<Mutex<Vec<String>>>,
+    ) -> Result<payments::Whose, String> {
+        let principals = self.identity.principals();
+        let cancels = self
+            .components
+            .get(component_id)
+            .is_some_and(|c| c.imports.iter().any(|i| i == "pw:host/payments#cancel"));
+        let kept = match cancels {
+            true => staging.payers().transpose()?,
+            false => None,
+        };
+        let materializer = self.materializer.clone();
+        Ok(payments::Whose {
+            owner: principals.user_of(session),
+            guest: principals.transition_previous(session, component_id),
+            begun: begun.clone(),
+            payers: kept.unwrap_or_else(|| Arc::new(move |payment| materializer.payer(payment))),
+        })
     }
 
     /// **May this component run here, and with what?**
@@ -3314,6 +3397,11 @@ impl Server {
                     current: self.identity.principals().user_of(session),
                 },
             )
+            // An operator's (ADR-0454), in the session it is asked in alone.
+            .or_else(|| {
+                (self.is_operators(component_id) && identity::operating(session))
+                    .then_some(pw_host::tables::Caller::Operator)
+            })
             .unwrap_or_else(|| self.invocation_caller(session));
         let command = contract.exports[0].kind == "command";
         let evaluate = |predicate: &str, bound: &[&Val]| {
@@ -3333,6 +3421,14 @@ impl Server {
                 error
             }
         };
+        // What a test makes this session's calls meet (ADR-0455).
+        let met;
+        let host = if self.faults.any(session) {
+            met = self.faults.met(session, host.clone());
+            &met
+        } else {
+            host
+        };
         let results = match self.data.tables() {
             // TRACK SEAM (tables): **a program's tables link through the gate
             // alone** (track `data-path`), each component's host map holding
@@ -3351,10 +3447,13 @@ impl Server {
                 ));
                 let call = TableCall {
                     manifest,
-                    body: linked
-                        .into_iter()
-                        .filter(|(name, _)| pw_host::tables::is_table_import(name))
-                        .collect(),
+                    body: self.faults.met(
+                        session,
+                        linked
+                            .into_iter()
+                            .filter(|(name, _)| pw_host::tables::is_table_import(name))
+                            .collect(),
+                    ),
                     source: tables,
                 };
                 prepared
@@ -3659,6 +3758,18 @@ impl Server {
             if let Some(actor) = &actor {
                 staging.authorize(actor)?;
             }
+            // Whose payments it is for, held first (ADR-0453): the one it
+            // settles, or those of the guest it signs in.
+            let held = self.still_payers(&mut *staging, session).and_then(|()| {
+                match principals.transition_previous(session, component_id) {
+                    Some(guest) => staging.hold_payments(&guest),
+                    None => Ok(()),
+                }
+            });
+            if let Err(why) = held {
+                data::note_conflicted(component_id, staging.conflicted());
+                return Err(why);
+            }
             // A test's: the command's transaction begun, as its reader's
             // session fenced it, and nothing of it read or written yet.
             #[cfg(test)]
@@ -3692,18 +3803,25 @@ impl Server {
                 "pw:host/principal#previous".into(),
                 identity::previous_operation(principals.transition_previous(session, component_id)),
             );
+            // And the reader an operator's command names (ADR-0454): nothing
+            // else is given it, so nothing else that imports it links.
+            if self.is_operators(component_id) && identity::operating(session) {
+                host.insert(operator::USER.to_string(), operator::user_operation());
+            }
             // The platform's clock (ADR-0304), for the command's moment.
             host.extend(clock::operations(self.now(), &self.zones));
             // NEXT 6c: the deployment's payments, keyed by this interaction,
             // each begun by this session's reader, on whose behalf it is
             // settled (step seven).
+            let begun = Arc::default();
             match self.payments.get() {
                 Some(p) => {
-                    let reader = self.identity.principals().user_of(session);
+                    let whose =
+                        self.whose_payments(&mut *staging, component_id, session, &begun)?;
                     host.extend(payments::operations(
                         p.clone(),
                         interaction.map(str::to_string),
-                        reader,
+                        whose,
                     ));
                 }
                 // None taken: `begin` says so, and the order is placed as
@@ -3781,6 +3899,17 @@ impl Server {
                 .iter()
                 .map(|s| s.at_commit(now_ms, &scheduler))
                 .collect();
+            // **Whose what it set going is** (ADR-0453): the payments it
+            // began are its reader's, and a guest's own are the account's
+            // that this command signs them in to.
+            let follows = data::Follows {
+                begun: (begun.lock().expect("begun").drain(..))
+                    .map(|payment| (payment, scheduler.clone()))
+                    .collect(),
+                joined: principals
+                    .transition_previous(session, component_id)
+                    .map(|guest| (guest, scheduler.clone())),
+            };
             // **Its answer, committed with its writes** (ADR-0325): what a
             // retry of its interaction is answered, here after a restart or on
             // another host, kept a day.
@@ -3815,6 +3944,7 @@ impl Server {
                 &invalidated,
                 recorded.as_ref(),
                 &scheduled,
+                &follows,
                 completing,
                 actor.as_ref(),
                 claims.as_deref(),
@@ -4090,6 +4220,7 @@ impl Server {
             &[],
             recorded.as_ref(),
             &[],
+            &data::Follows::default(),
             Some(completing),
             None,
             None,
@@ -4254,6 +4385,7 @@ impl Server {
         invalidated: &[data::Dropped],
         interaction: Option<&data::Recorded<'_>>,
         scheduled: &[schedules::Scheduled],
+        follows: &data::Follows,
         completing: Option<schedules::Completing<'_>>,
         actor: Option<&identity::CommandActor>,
         claims: Option<&Mutex<uploads::generic::Invocation>>,
@@ -4268,6 +4400,8 @@ impl Server {
         let mut rows = match staging.rows() {
             Some(rows) => rows,
             None if !scheduled.is_empty() || completing.is_some() => Vec::new(),
+            // Or it says whose something set going is (ADR-0453).
+            None if !follows.is_empty() => Vec::new(),
             // A command bound to the upload ledger commits its record, which
             // a retry of its interaction is answered from (ADR-0440, L5b).
             None if claimed => Vec::new(),
@@ -4294,6 +4428,7 @@ impl Server {
         if let Some(claims) = claims {
             held_claims(claims)?.begin_commit(interaction)?;
         }
+        staging.follow(follows);
         let (delivered, ids) = match staging.commit(
             emitted,
             invalidated,
@@ -4355,6 +4490,14 @@ impl Server {
                         if let Some(r) = interaction {
                             Materializer::prune_interactions(tx, r.forget_before_ms);
                             Materializer::record_interaction(tx, r.key, r.sent, r.answer, r.at_ms)?;
+                        }
+                        // And whose what it set going is (ADR-0453), before
+                        // its own schedulings, which are the later.
+                        for (payment, user) in &follows.begun {
+                            Materializer::keep_payment(tx, payment, user)?;
+                        }
+                        if let Some((guest, user)) = &follows.joined {
+                            Materializer::follow(tx, guest, user)?;
                         }
                         // And the runs it scheduled, or cancelled (the
                         // scheduled-commands track).
@@ -4475,14 +4618,23 @@ impl Server {
             }
             other => return Err(format!("{op} answered {other:?}")),
         };
-        let ((delivered, _), ids) =
-            match self.commit_staged(&mut *staging, events, &[], None, &[], None, actor, None)? {
-                CommitOutcome::Applied(value) => value,
-                CommitOutcome::NoWrites => return Ok(answer),
-                CommitOutcome::NotCurrent => {
-                    return Err("unexpected scheduled disposition on a platform route".into());
-                }
-            };
+        let ((delivered, _), ids) = match self.commit_staged(
+            &mut *staging,
+            events,
+            &[],
+            None,
+            &[],
+            &data::Follows::default(),
+            None,
+            actor,
+            None,
+        )? {
+            CommitOutcome::Applied(value) => value,
+            CommitOutcome::NoWrites => return Ok(answer),
+            CommitOutcome::NotCurrent => {
+                return Err("unexpected scheduled disposition on a platform route".into());
+            }
+        };
         drop(staging);
         drop(hold);
         deliver(&delivered);
@@ -4759,6 +4911,22 @@ impl Server {
                 Answered::from_browser_receipt(&answer)
             };
         }
+        // **The provider's word asked again runs again** (ADR-0453), as a
+        // scheduled run does: what the host shares of an interaction's
+        // outcome in memory (ADR-0121) is a browser's press's. A settlement
+        // that kept nothing was answered from there for as long as the host
+        // ran. Its record, which its commit writes, is what makes it once. So
+        // does an operator's asking under the same name (ADR-0454).
+        if identity::settling(session).is_some() || identity::operating(session) {
+            return answered(self.command_recorded_for(
+                component_id,
+                session,
+                &args,
+                Some(id),
+                Some((&key, &sent)),
+                None,
+            ));
+        }
         {
             let mut held = self.interactions.lock().expect("interactions");
             let queue = held.entry(session.to_string()).or_default();
@@ -4808,8 +4976,11 @@ impl Server {
         // TRACK SEAM (data-path): the session's digests, never the session
         // (the integrator's ruling of 2026-11-02): the record keeps the key
         // and what was sent a day, where a database reader reads them.
+        // What the platform runs of a payment is of the payment, which its
+        // session names, whoever it is of by now (ADR-0453): paid as a guest
+        // and heard again once they signed in, it is the same outcome.
         let reader = if self.invoked_by_platform(component) && !self.identity_lifecycle(component) {
-            serde_json::json!({"platform":component,"session":identity::session_field(identity::PARTITION_DOMAIN, session),"user":principals.user_of(session)})
+            serde_json::json!({"platform":component,"session":identity::session_field(identity::PARTITION_DOMAIN, session)})
         } else {
             principals.receipt_reader(session)
         };
@@ -5192,8 +5363,16 @@ impl Server {
     fn runs(&self) -> &dyn schedules::Runs {
         match self.data.runs() {
             Some(runs) => runs,
-            None => &self.materializer,
+            None => &*self.materializer,
         }
+    }
+
+    /// **Whose `payment` is** (ADR-0453), kept where the runs are; none
+    /// where no command's commit kept it.
+    fn payer(&self, payment: &str) -> data::Kept {
+        self.data
+            .payer(payment)
+            .unwrap_or_else(|| self.materializer.payer(payment))
     }
 
     /// **The commands this host runs by the clock**: its program's `invoked_by
@@ -8535,10 +8714,7 @@ impl Server {
                 && self.delivery.alone_page() == Some(page.as_str()))
             .then(|| self.delivery.one_document(&document, &self.handlers_said()))
             .flatten();
-            let script = alone
-                .is_some()
-                .then(|| self.delivery.alone_script())
-                .flatten();
+            let is_alone = alone.is_some();
             let document = match alone {
                 Some(one) => one,
                 None if runs_on_device(plan) => {
@@ -8551,23 +8727,42 @@ impl Server {
                 None => document,
             };
             let (document, style) = self.delivery.styles_inline(document);
-            let (build, delivery, _) = self.document_says();
-            let policy = format!(
-                "content-security-policy: {}\r\n",
-                self.policy_allowing(style, script)
-            );
-            let document =
-                prerender::Prerendered::of(document, format!("{build}{delivery}{policy}"))
-                    .map_err(|why| format!("`{page}` cannot be prerendered: {why}"))?;
-            documents.insert(page.clone(), document);
+            let forms = self.identity.sign_in_origin();
+            let says = self.prerendered_says(&forms, style.clone(), is_alone);
+            let document = prerender::Prerendered::of(document, says)
+                .map_err(|why| format!("`{page}` cannot be prerendered: {why}"))?;
+            let said = (forms, Arc::new(document));
+            documents.insert(page.clone(), prerender::Page::of(said, style, is_alone));
         }
         let _ = self.prerendered.set(documents);
         Ok(())
     }
 
-    /// **The page `page`'s one document**, where the host rendered one.
-    fn prerendered(&self, page: &str) -> Option<&prerender::Prerendered> {
-        self.prerendered.get()?.get(page)
+    /// What a page's one document says of itself: what every document does,
+    /// its policy allowing a sign-in to go to `forms`, the `style` it holds,
+    /// and its build's one module where it `is_alone`.
+    fn prerendered_says(
+        &self,
+        forms: &Option<String>,
+        style: Option<String>,
+        is_alone: bool,
+    ) -> String {
+        let script = is_alone.then(|| self.delivery.alone_script()).flatten();
+        let (build, delivery, _) = self.document_says();
+        let mut needs = self.needs.clone();
+        needs.styles.extend(style);
+        let policy = self.policy_for_with(&needs, script, forms.clone());
+        format!("{build}{delivery}content-security-policy: {policy}\r\n")
+    }
+
+    /// **The page `page`'s one document**, where the host rendered one, its
+    /// policy naming where a sign-in goes now.
+    fn prerendered(&self, page: &str) -> Option<Arc<prerender::Prerendered>> {
+        let page = self.prerendered.get()?.get(page)?;
+        let says = |forms: &Option<String>| {
+            self.prerendered_says(forms, page.style.clone(), page.is_alone)
+        };
+        Some(page.said(self.identity.sign_in_origin(), says))
     }
 
     /// Where `pw emit-handlers` wrote the module for a handler identity.
@@ -9315,22 +9510,21 @@ impl Server {
         self.policy_for(&self.needs)
     }
 
-    /// The policy of a document holding `style` as well (the inline styles'
-    /// ADR), and `script`, the one module of a page alone in its build (ADR-0426).
-    fn policy_allowing(&self, style: Option<String>, script: Option<&str>) -> String {
-        let mut needs = self.needs.clone();
-        needs.styles.extend(style);
-        self.policy_for_with(&needs, script)
-    }
-
     fn policy_for(&self, needs: &csp::Needs) -> String {
-        self.policy_for_with(needs, None)
+        self.policy_for_with(needs, None, self.identity.sign_in_origin())
     }
 
-    fn policy_for_with(&self, needs: &csp::Needs, alone: Option<&str>) -> String {
+    /// The policy of a document that needs `needs`, whose sign-in goes to
+    /// `forms`, and that is `alone` in its build with one module (ADR-0426).
+    fn policy_for_with(
+        &self,
+        needs: &csp::Needs,
+        alone: Option<&str>,
+        forms: Option<String>,
+    ) -> String {
         let deployment = csp::Deployment {
             frames: self.payments.get().map(|p| p.provider.clone()),
-            forms: self.identity.sign_in_origin(),
+            forms,
         };
         // The script as this build's delivery writes it (ADR-0399):
         // at its version, a production build's.
@@ -9419,7 +9613,7 @@ impl Server {
         }
         let head = format!(
             "HTTP/1.1 200 OK\r\ncontent-type: text/html; charset=utf-8\r\n{NOSNIFF}{PRIVATE}{cookie}\
-             {build}{delivery}{policy}connection: close\r\n\r\n"
+             {build}{delivery}{policy}{AS_IT_IS_SAID}connection: close\r\n\r\n"
         );
         let shell = page.strip_suffix(DOCUMENT_END).unwrap_or(page);
         if stream
@@ -11050,6 +11244,8 @@ fn main() {
         std::process::exit(1);
     });
     let connections = connections::at_most(production::environment("PW_CONNECTIONS"));
+    // Where an operator asks (ADR-0454).
+    let operators_socket = production::environment(operator::SETTING).map(std::path::PathBuf::from);
     if !deployment.development {
         production::hide_panics();
         let places = (std::path::Path::new(&dist), std::path::Path::new(&build));
@@ -11063,6 +11259,11 @@ fn main() {
             Ok(at_most) => connections::allow_files_for(*at_most).err(),
             Err(why) => Some(why.clone()),
         });
+        refused.extend(
+            operators_socket
+                .as_deref()
+                .and_then(|at| operator::may_listen(at).err()),
+        );
         production::refuse(&refused);
     }
     // How many it takes at once (ADR-0446): a development server has as many,
@@ -11268,8 +11469,23 @@ fn main() {
         eprintln!("pw dev server: {e}");
         std::process::exit(1);
     }
+    // **What its data works out is worked out before it listens** (ADR-0447):
+    // a development server's first reader waits for it instead.
+    if !deployment.development
+        && let Err(e) = server.data.prepare()
+    {
+        eprintln!("pw dev server: {e}");
+        std::process::exit(1);
+    }
+    let operators = operators_socket.map(|at| {
+        operator::listen(&at).unwrap_or_else(|e| {
+            eprintln!("pw dev server: {e}");
+            std::process::exit(1);
+        })
+    });
     let listener = TcpListener::bind(("127.0.0.1", port)).expect("bind");
     println!("pw dev server on {port}");
+    server.identity.ask_the_provider();
     // TRACK SEAM (identity): which identity model runs.
     println!(
         "pw dev server identity: {} ({})",
@@ -11329,6 +11545,11 @@ fn main() {
             eprintln!("pw dev server: it cannot be told to stop: {e}");
             std::process::exit(1);
         });
+    }
+
+    if let Some(operators) = operators {
+        let server = server.clone();
+        std::thread::spawn(move || operator::answer_each(&server, &operators));
     }
 
     let mut failures = 0u32;
@@ -12921,6 +13142,14 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
                 .evict_where(|k| private_entry_belongs_to(&k.key, &session));
             respond_json(&mut stream, 200, &session, fresh, "{}");
         }
+        // **One operation, failing, slow or held** (ADR-0455): this session's.
+        ("POST", "/bench/fault") => match faults::bench(server, &session, query) {
+            Ok(()) => respond_json(&mut stream, 200, &session, fresh, "{}"),
+            Err(why) => {
+                let said = serde_json::json!({ "error": why }).to_string();
+                respond_json(&mut stream, 400, &session, fresh, &said);
+            }
+        },
         // **A one-shot network error** (charter §15.5, ADR-0175): this
         // session's next command connection is closed with no answer,
         // before the command runs (`at=before`) or after it has committed
@@ -13504,7 +13733,7 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
         // **A page no reader decides, at its route** (ADR-0409):
         // after every route of the host's own, so that none loses its place.
         ("GET", _) if prerendered.is_some() => {
-            respond_prerendered(&mut stream, &headers, prerendered.expect("matched"));
+            respond_prerendered(&mut stream, &headers, &prerendered.expect("matched"));
         }
         // **A page at its route** (ADR-0162): the store at `/stores/{id}`,
         // its parameters as the address gives them, and any other page that
@@ -13609,7 +13838,7 @@ fn stream_held(
     };
     let head = format!(
         "HTTP/1.1 200 OK\r\ncontent-type: application/x-ndjson\r\n\
-         {PRIVATE}{cookie}connection: close\r\n\r\n"
+         {PRIVATE}{cookie}{AS_IT_IS_SAID}connection: close\r\n\r\n"
     );
     if stream.write_all(head.as_bytes()).is_err() {
         return;
@@ -15362,6 +15591,17 @@ fn draws_with_data(css: &str) -> bool {
     })
 }
 
+/// **Whether a build ships a font** (ADR-0466): a file beside its documents
+/// that this host serves as one ([`type_of`]). What it says of a build, the
+/// policy of its pages allows.
+fn ships_a_font(dist: &std::path::Path) -> bool {
+    std::fs::read_dir(dist)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|entry| type_of(&entry.path()).is_some_and(|mime| mime.starts_with("font/")))
+}
+
 /// How much of a page's stylesheets may be part of its document, as Brotli
 /// sends them (ADR-0415).
 const INLINE_AT_MOST: usize = 4 * 1024;
@@ -15580,7 +15820,9 @@ impl Delivery {
     /// versioned build named the file there too (the first press's review).
     /// Text cannot open a tag, its `<` escaped, and within a tag an
     /// attribute's value escapes `"` (`&quot;`): there only markup writes the
-    /// quoted address this replaces.
+    /// quoted address this replaces. A `<style>`'s text is the one that is sent
+    /// as it is (ADR-0464), a tag in a comment or a string of it too, and the
+    /// page's policy allows it by its hash: nothing is named in it.
     fn name_files(&self, document: String) -> String {
         if self.version.is_none() || self.files.is_empty() {
             return document;
@@ -15593,6 +15835,12 @@ impl Delivery {
             let (tag, after) = from.split_at(from.find('>').map_or(from.len(), |at| at + 1));
             self.name_in(tag, &mut named);
             rest = after;
+            if opens_a_style(tag) {
+                let ends = rest.to_ascii_lowercase().find("</style");
+                let (css, after) = rest.split_at(ends.unwrap_or(rest.len()));
+                named.push_str(css);
+                rest = after;
+            }
         }
         named.push_str(rest);
         named
@@ -15720,6 +15968,14 @@ impl Delivery {
             "public, no-cache"
         }
     }
+}
+
+/// Is `tag` a `<style>`'s opening tag? HTML reads its name in any case, and
+/// `<style-guide>` is an element of its own.
+fn opens_a_style(tag: &str) -> bool {
+    let name = tag.get(1..6).unwrap_or_default();
+    name.eq_ignore_ascii_case("style")
+        && tag[6..].starts_with(|c: char| c.is_ascii_whitespace() || matches!(c, '>' | '/'))
 }
 
 /// **Its text**, which a document's policy allows by its hash (`csp`).
@@ -15905,6 +16161,12 @@ fn respond_build(stream: &mut Conn, code: u16, mime: &str, body: &[u8]) {
 /// request be blocked due to nosniff?"). A page's policy allows this
 /// origin's scripts (`'self'`): this is what makes that its JavaScript.
 const NOSNIFF: &str = "x-content-type-options: nosniff\r\n";
+
+/// **An answer that is said as it comes** (ADR-0447): a page's stream, and a
+/// document whose regions settle after it. The proxy in front takes any other
+/// answer whole, so that a slow reader holds the proxy and not this host; it
+/// passes on each part of this one as it is written, and keeps this line.
+const AS_IT_IS_SAID: &str = "x-accel-buffering: no\r\n";
 
 /// **An answer of a known length** (ADR-0401): its connection kept
 /// or closed after it as `stream` says.
@@ -16488,6 +16750,10 @@ public query Store(",
         assert!(
             !whole.contains("content-length"),
             "a streamed document's length is not known first"
+        );
+        assert!(
+            shell.contains("\r\nx-accel-buffering: no\r\n"),
+            "each part is passed on as it is written: {shell}"
         );
         // The arm, the comment that says it has all arrived (ADR-0223), and
         // then the document's end, and nothing after it.
@@ -20256,6 +20522,9 @@ public query Store(",
     /// TRACK SEAM (identity): accounts and sign-in, served.
     mod sign_in;
 
+    /// Signing in through an OpenID provider at its own origin (ADR-0450).
+    mod sign_in_oidc;
+
     // TRACK SEAM (uploads, ADR-0253): an image on a post, in memory and on
     // PostgreSQL where a database is named.
     mod uploads;
@@ -20368,6 +20637,10 @@ public query Store(",
     mod prerender;
     // ADR-0396: what a production deployment refuses, and what it serves.
     mod production_host;
+    // ADR-0454: an operator's commands, asked for at the host's socket.
+    mod operators;
+    // ADR-0455: what a test makes one operation meet.
+    mod operation_faults;
     // ADR-0389, amended 2026-11-02: overlapping admissions of one session.
     mod session_overlap;
     // The longer-holds ADR: a subscription held until something happens.
@@ -20396,6 +20669,9 @@ public query Store(",
     mod required_queries;
     // L2 (ADR-0395): a clock run is its scheduling reader's, on owned rows.
     mod owned_clock;
+    mod owned_payer;
+    // L7's G13 (ADR-0453): a guest's payments and runs are their account's.
+    mod guests_work;
 
     /// **A second program is served by the same host** (ADR-0218): the
     /// feed's timeline from its data layer, and a post committed and sent
@@ -21104,6 +21380,45 @@ public query Store(",
             "public, no-cache"
         );
         assert_eq!(delivery.cache_policy(""), "public, no-cache");
+    }
+
+    /// **A `<style>`'s text is delivered as it is written** (ADR-0464),
+    /// whatever its comments and strings hold: the page's policy allows it by
+    /// its hash. The addresses after it are still named.
+    #[test]
+    fn a_production_build_names_no_file_in_a_stylesheet() {
+        let dir = tempfile::tempdir().expect("a directory");
+        for (file, bytes) in [
+            ("delivery.json", "{\"warm\": true, \"versioned\": true}\n"),
+            ("pw-runtime.mjs", "export {};\n"),
+            ("app.css", "p{}"),
+        ] {
+            std::fs::write(dir.path().join(file), bytes).expect("written");
+        }
+        let delivery = Delivery::of(dir.path(), &dir.path().join("build"), "b1");
+        let version = delivery.version.clone().expect("a delivery id");
+        let css = "/* was <link rel=\"stylesheet\" href=\"/app.css\"> */ ul > li {} \
+                   p::before { content: '<img src=\"/app.css\">' }";
+        for (open, close) in [
+            ("<style>", "</style>"),
+            ("<style media=\"print\">", "</STYLE>"),
+            ("<sTyLe\n>", "</style>"),
+        ] {
+            let page = |href: &str| {
+                format!(
+                    "<head>\n{BOOT}</head><body>{open}{css}{close}\
+                     <style-guide><img src=\"{href}\"></style-guide>\n{RUNTIME}\n</body>"
+                )
+            };
+            let delivered = delivery.deliver(page("/app.css"));
+            let named = page(&format!("/app.css?b={version}"));
+            let body = |html: &str| {
+                let from = html.find("<body>").expect("a body");
+                let to = html.rfind("</style-guide>").expect("its element");
+                html[from..to].to_string()
+            };
+            assert_eq!(body(&delivered), body(&named), "{open}");
+        }
     }
 
     /// **The delivery id is the build's and its files'**: the same for the

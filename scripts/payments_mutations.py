@@ -64,8 +64,8 @@ MUTANTS = [
         "another reader's payment is canceled",
         MEMORY,
         PAYMENTS,
-        '        if read["metadata"]["owner"].as_str() != Some(reader.as_str()) {\n',
-        '        if read["metadata"]["owner"].as_str() != Some(reader.as_str()) && false {\n',
+        "        if owner.is_none() || (owner.as_ref() != Some(&reader) && owner != guest) {\n",
+        "        if owner.is_none() {\n",
     ),
     (
         "a payment canceled already is refused as past canceling",
@@ -270,8 +270,8 @@ MUTANTS = [
         "the settling command runs as no reader",
         MEMORY,
         SERVER,
-        '            &format!("payment-{}", settled.intent),\n            &settled.owner,\n',
-        '            &format!("payment-{}", settled.intent),\n            "",\n',
+        "principals.on_payers_behalf(&settled.intent, &payer);\n",
+        'principals.on_payers_behalf(&settled.intent, "");\n',
     ),
     (
         "the settling command is keyed by the payment alone",

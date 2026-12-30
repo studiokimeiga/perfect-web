@@ -66,10 +66,9 @@ recovery, which were made at once however often they came.
   so until a reload began; now it is until the wait ends. Later changes are
   shown over it.
 - What a press's answer says on the page itself is lost as it is read again.
-- **A page that the browser said was unloading, and was not, is not read
-  again**: after a link to a file it downloads, or a load that was stopped. It
-  hears its host, as before. (The mark that says so is not the pacing's, and
-  only a page shown again takes it away.)
+- A page that the browser said was unloading, and was not, was not read again:
+  after a link to a file it downloads, or a load that was stopped. It is since
+  ADR-0445.
 - A press holds a reload until it is answered or given up: about half a minute
   at most, by the deadlines commands have (ADR-0382).
 - A page that fails each time after more than ten seconds is read again at once
@@ -82,14 +81,15 @@ recovery, which were made at once however often they came.
 
 ## Acceptance
 
-- **`e2e/reload-paced.spec.mjs`**, fourteen tests in three engines on a clock of
+- **`e2e/reload-paced.spec.mjs`**, seventeen tests in three engines on a clock of
   their own: the first at once and each wait to the millisecond, its share of
   chance, two reasons at once, ten seconds that count as recovered and one
   millisecond less that does not, a clock set back, a change that cannot be
   applied, how often a host with nothing to say is asked, then one that has
-  something again, a page hidden and shown as it waits, a reload that cannot
-  be made, a press under way and one made meanwhile, a page left while waiting,
-  and one whose next page is on its way. Before the change one page was read 138 times where the
+  something again, a page hidden and shown as it waits, one that the browser said
+  it leaves and did not, what else the history entry holds, a press under way and
+  one made meanwhile, a page left while waiting, one whose next page is on its
+  way, and one whose next page was none. Before the change one page was read 138 times where the
   first test expects two.
 - **`scripts/reload_paced_mutations.py`**, twenty mutants, each killed.
 

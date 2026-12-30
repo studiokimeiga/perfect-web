@@ -1003,6 +1003,15 @@ impl data::Staged for Nothing {
 }
 
 impl data::DataLayer for KiokunData {
+    /// Its search index, which a new dictionary's first search builds (seconds,
+    /// for kiokun.com's), and its aliases.
+    fn prepare(&self) -> Result<(), String> {
+        search::clear_abandoned(&search_cache());
+        self.search.index()?;
+        self.search.aliases()?;
+        Ok(())
+    }
+
     fn reads(&self, _session: &str, _stopped: Option<Stopped>) -> data::Ops {
         reads_of(self.root.clone(), self.app.clone(), self.search.clone())
     }

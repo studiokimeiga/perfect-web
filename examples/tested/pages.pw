@@ -1,0 +1,20 @@
+module party.pages
+
+import party.guests.{ advice }
+
+page Invitation() {
+    route "/"
+    cache private
+
+    signal typed: String = ""
+
+    view {
+        <title>You are invited</title>
+        <main>
+            <h1>You are invited</h1>
+            <label>Your name <input bind:value={typed} /></label>
+            <p role="status">{advice(typed)}</p>
+            <button type="button" on:press={() => typed = ""}>Clear</button>
+        </main>
+    }
+}

@@ -14,7 +14,8 @@
 //! deployment owns the provider, behind [`Provider`]: where a browser is sent
 //! to sign in, and the exchange of a code for an ID token's verified claims.
 //!
-//! Two providers are here, and both are for development only:
+//! A deployment names its provider (`oidc.rs`, ADR-0450). Two more are here,
+//! and both are for development only:
 //! - **[`Mode::Guest`]**, the model this server held before the track: every
 //!   session is its own guest principal, so every session is `SignedIn`.
 //!   The store and the feed's existing tests run on it.
@@ -24,11 +25,13 @@
 
 use std::collections::HashMap;
 use std::io::Write;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use pw_host::engine::{HostFn, Val};
+
+use crate::oidc::{OIDC, Oidc};
 
 // ---------------------------------------------------------------------------
 // The deployment
@@ -699,6 +702,20 @@ pub fn provider_user(issuer: &str, sub: &str) -> String {
     format!("{BY_PROVIDER}{}", hex(&digest[..16]))
 }
 
+/// Whether what a provider gives as a username or a name is an address or a
+/// telephone number of its reader's: some do (Microsoft Entra's username may
+/// be any of the three), and either is what other readers are shown. An `@` is
+/// one however wide, and a number may be written with words beside it.
+fn is_an_address(name: &str) -> bool {
+    let name = name.trim_start();
+    name.contains(['@', '\u{fe6b}', '\u{ff20}'])
+        || name.starts_with(['+', '\u{ff0b}'])
+        || name
+            .get(..4)
+            .is_some_and(|scheme| scheme.eq_ignore_ascii_case("tel:"))
+        || !name.chars().any(char::is_alphabetic)
+}
+
 /// **What a user no provider names is shown as**: the first ten digits of
 /// its id, as the feed shows an author it knows no profile of
 /// (`feed::user_record`).
@@ -787,13 +804,13 @@ struct PrincipalsInner {
     lifetimes: RwLock<SessionLifetimes>,
     /// **The platform's record of accounts** (track `data-path`, the
     /// integrator's ruling 2 of 2026-11-02): each user a sign-in here signed
-    /// in to an account, by their id, and the name their provider last gave
+    /// in to an account, by their id, as their provider last vouched for
     /// them. Kept past a sign-out: the account is still theirs. No guest is
     /// in it (no sign-in opens one), and no session the platform opens on a
     /// reader's behalf ([`Principals::on_behalf`] signs no one in). What
     /// `context.account_of` answers a command the platform runs on a
-    /// reader's behalf ([`Principals::account_name`]).
-    account_names: RwLock<HashMap<String, String>>,
+    /// reader's behalf ([`Principals::account`]).
+    accounts_known: RwLock<HashMap<String, Principal>>,
 }
 
 /// **A session's principal as this host holds it**, and when it was opened
@@ -978,6 +995,24 @@ pub(crate) struct OnBehalf {
 /// record keys it, ADR-0325), so no browser's session may carry it: a cookie
 /// naming one is a new session of its own (`main.rs`'s `session_of`).
 pub(crate) const ON_BEHALF: &str = "on-behalf:";
+/// What a session that settles a payment is named after it, and then the
+/// payment.
+const SETTLING: &str = "payment-";
+
+/// **The payment `session` was opened to settle**
+/// ([`Principals::on_payers_behalf`]); none for any other's, a browser's
+/// among them, which can name none ([`ON_BEHALF`]).
+pub(crate) fn settling(session: &str) -> Option<&str> {
+    session.strip_prefix(ON_BEHALF)?.strip_prefix(SETTLING)
+}
+
+/// What the session an operator's commands run in is named (ADR-0454).
+pub(crate) const OPERATING: &str = "operator";
+
+/// Whether `session` is the one an operator's commands run in; no browser's is.
+pub(crate) fn operating(session: &str) -> bool {
+    session.strip_prefix(ON_BEHALF) == Some(OPERATING)
+}
 
 impl OnBehalf {
     /// The session's name: [`ON_BEHALF`], then what it was opened for.
@@ -1258,12 +1293,12 @@ impl Principals {
     }
 
     /// **The account `user` signed in to, as the platform records it**
-    /// (track `data-path`): the name their provider last gave them; none
-    /// where no sign-in here signed them in to one, a guest's id and a
-    /// signed-out reader's among them.
-    pub(crate) fn account_name(&self, user: &str) -> Option<String> {
+    /// (track `data-path`): the name and the handle their provider last gave
+    /// them; none where no sign-in here signed them in to one, a guest's id
+    /// and a signed-out reader's among them.
+    pub(crate) fn account(&self, user: &str) -> Option<Principal> {
         self.0
-            .account_names
+            .accounts_known
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .get(user)
@@ -1274,10 +1309,10 @@ impl Principals {
     /// just vouched for it.
     fn record_account(&self, principal: &Principal) {
         self.0
-            .account_names
+            .accounts_known
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(principal.user.clone(), principal.name.clone());
+            .insert(principal.user.clone(), principal.clone());
     }
 
     fn open(&self, session: &str, principal: Principal) {
@@ -1533,7 +1568,7 @@ impl Principals {
 
     /// **A session the platform opens on a reader's behalf** (NEXT 6c, step
     /// seven), named [`ON_BEHALF`] and then `name`, its principal issued by
-    /// the `invoker`: a payment settled as the reader who began it, or a run
+    /// the `invoker`: a payment settled as the reader whose it is, or a run
     /// as the user whose command scheduled it (the scheduled-commands
     /// track), its `current_user()` theirs. Never a browser's: no cookie is
     /// let name it, and it is closed when the guard goes, whatever the
@@ -1553,6 +1588,12 @@ impl Principals {
             principals: self.clone(),
             session,
         }
+    }
+
+    /// **The session a payment is settled in** (ADR-0332), on behalf of
+    /// `payer`, named for it ([`settling`]).
+    pub(crate) fn on_payers_behalf(&self, payment: &str, payer: &str) -> OnBehalf {
+        self.on_behalf("payments", &format!("{SETTLING}{payment}"), payer)
     }
 
     fn set_accounts(&self, on: bool) {
@@ -1636,6 +1677,28 @@ pub struct Claims {
     pub name: Option<String>,
 }
 
+/// **A place among the few who may wait for a provider**, until it is dropped;
+/// or anyone's, of a provider that no one waits for.
+pub struct Place<'a>(Option<&'a AtomicUsize>);
+
+impl Place<'_> {
+    /// One among `most` who `waiting` counts, where there is one.
+    pub(crate) fn among(waiting: &AtomicUsize, most: usize) -> Option<Place<'_>> {
+        let before = waiting.fetch_add(1, Ordering::SeqCst);
+        // Dropped where it is one too many, which counts it out again.
+        let place = Place(Some(waiting));
+        (before < most).then_some(place)
+    }
+}
+
+impl Drop for Place<'_> {
+    fn drop(&mut self) {
+        if let Some(waiting) = self.0 {
+            waiting.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+}
+
 /// **An OpenID provider, as a deployment supplies it** (ADR-0258): the
 /// authorization code flow with PKCE (OpenID Connect Core §3.1, RFC 7636).
 pub trait Provider: Send + Sync {
@@ -1644,11 +1707,34 @@ pub trait Provider: Send + Sync {
     /// This relying party's client id at the provider.
     fn client_id(&self) -> String;
     /// Where a browser is sent to authenticate: an absolute URL, or a path
-    /// on this origin.
+    /// on this origin. Every page's policy asks (`csp.rs`), so it is answered
+    /// at once, by what is known; and it is so once [`Provider::ready`] is.
     fn authorization_endpoint(&self) -> String;
+    /// **That a browser may be sent to it**: what it had to be asked for is
+    /// known (ADR-0450). It may wait for the provider, where it is not.
+    fn ready(&self) -> Result<(), String> {
+        Ok(())
+    }
+    /// **That a code may be exchanged**: it is ready, and the place is kept in
+    /// which to wait for its answer. So one who cannot be answered is told
+    /// before the sign-in is taken, which is taken once.
+    fn place(&self) -> Result<Place<'_>, String> {
+        Ok(Place(None))
+    }
+    /// Whether it takes `prompt=create` (OpenID Connect Prompt Create 1.0
+    /// §4): one that does not say so may refuse it.
+    fn makes_accounts(&self) -> bool {
+        true
+    }
+    /// Whether each of its answers names it (RFC 9207 §3), so that one that
+    /// does not is not its.
+    fn names_itself(&self) -> bool {
+        false
+    }
     /// **The token request** (Core §3.1.3.1, RFC 7636 §4.5): a code, the
     /// verifier its challenge was made from, and the redirect URI it was
-    /// issued for, exchanged for the ID token's verified claims.
+    /// issued for, exchanged for the ID token's verified claims, by one who
+    /// has a [`Provider::place`].
     fn exchange(&self, code: &str, verifier: &str, redirect_uri: &str) -> Result<Claims, String>;
 
     /// **A request to the provider itself**, where this server serves it
@@ -1665,6 +1751,18 @@ pub const DEV_ACCOUNTS: &str = "dev-accounts";
 /// `PW_IDENTITY`'s name for no sign-in (ADR-0396).
 pub const NO_SIGN_IN: &str = "none";
 
+/// That `deployment` is not a development one that others may reach.
+fn is_not_a_public_development(deployment: &Deployment) -> Result<(), String> {
+    if deployment.development && !deployment.loopback() {
+        return Err(format!(
+            "a development deployment serves a test's controls to anyone, and runs only on this \
+             machine, not at `{}`: PW_DEPLOYMENT=production is one that others may reach",
+            deployment.origin
+        ));
+    }
+    Ok(())
+}
+
 /// A sign-in asked for where there is none.
 fn no_sign_in() -> Reply {
     Reply::page(
@@ -1674,11 +1772,71 @@ fn no_sign_in() -> Reply {
     )
 }
 
+/// A sign-in that could not be sent to its provider, or not kept.
+fn not_started() -> Reply {
+    Reply::page(
+        503,
+        "Sign-in not started",
+        "<p role=\"alert\">Sign-in could not start.</p>\
+         <p><a href=\"/sign-in\">Try again</a></p>",
+    )
+}
+
+/// A sign-in whose provider could not be asked whether it is one: the browser
+/// still holds what completes it, so to load the page again is to try again.
+fn not_confirmed() -> Reply {
+    Reply::page(
+        503,
+        "Sign-in not completed",
+        "<p role=\"alert\">Sign-in could not be confirmed just now.</p>\
+         <p>Load this page again, or <a href=\"/sign-in\">start again</a>.</p>",
+    )
+}
+
+/// What a provider answers with where it signs no one in (RFC 6749 §4.1.2.1,
+/// Core §3.1.2.6). An address says it, which anyone may write: one of these is
+/// said to the reader, and any other text is not.
+const REFUSALS: [&str; 16] = [
+    "access_denied",
+    "invalid_request",
+    "unauthorized_client",
+    "unsupported_response_type",
+    "invalid_scope",
+    "server_error",
+    "temporarily_unavailable",
+    "interaction_required",
+    "login_required",
+    "account_selection_required",
+    "consent_required",
+    "invalid_request_uri",
+    "invalid_request_object",
+    "request_not_supported",
+    "request_uri_not_supported",
+    "registration_not_supported",
+];
+
+/// How soon a provider that did not answer as the server started is asked
+/// again, twice as long each time.
+const ASKED_AGAIN: Duration = Duration::from_secs(5);
+/// The longest that comes to.
+const ASKED_AGAIN_AT_LAST: Duration = Duration::from_secs(5 * 60);
+
+/// **Whether an answer is from `provider`** (RFC 9207 §2.4): one that names
+/// who it is from names its issuer, exactly; and one that names no one is not
+/// from a provider that says it always does.
+fn is_from(provider: &dyn Provider, named: Option<&String>) -> bool {
+    match named {
+        Some(issuer) => *issuer == provider.issuer(),
+        None => !provider.names_itself(),
+    }
+}
+
 /// **The authentication request a browser is sent with** (Core
 /// §3.1.2.1, RFC 7636 §4.3): `scope openid`, `response_type code`, the
 /// client and its redirect URI, `state`, `nonce`, and the S256 challenge.
 /// `prompt=create` asks for an account to be made (OpenID Connect Prompt
-/// Create 1.0).
+/// Create 1.0), where the provider takes it: one that does not has its own
+/// way to make one from its sign-in.
 pub fn authorization_url(
     provider: &dyn Provider,
     redirect_uri: &str,
@@ -1687,17 +1845,19 @@ pub fn authorization_url(
     challenge: &str,
     sign_up: bool,
 ) -> String {
+    let endpoint = provider.authorization_endpoint();
+    // One may have a query of its own, which is kept (RFC 6749 §3.1).
+    let and = if endpoint.contains('?') { '&' } else { '?' };
     let mut url = format!(
-        "{}?response_type=code&scope=openid%20profile&client_id={}&redirect_uri={}\
+        "{endpoint}{and}response_type=code&scope=openid%20profile&client_id={}&redirect_uri={}\
          &state={}&nonce={}&code_challenge={}&code_challenge_method=S256",
-        provider.authorization_endpoint(),
         encode(&provider.client_id()),
         encode(redirect_uri),
         encode(state),
         encode(nonce),
         encode(challenge),
     );
-    if sign_up {
+    if sign_up && provider.makes_accounts() {
         url.push_str("&prompt=create");
     }
     url
@@ -1867,13 +2027,13 @@ impl Identity {
     /// **The deployment's identity, as its configuration states it**:
     /// `PW_IDENTITY` is `guest` (or unset) for the guest model, or
     /// `dev-accounts` for the development provider. Neither runs outside a
-    /// development deployment on this machine: a production deployment
-    /// supplies a [`Provider`] of its own, or has no sign-in, `none`. Nor does
-    /// that one: a development server serves a test's controls to whoever
-    /// reaches it, whoever they are.
+    /// development deployment on this machine: a production deployment names
+    /// its OpenID provider, `oidc` (ADR-0450), or has no sign-in, `none`. Nor
+    /// does a development one that others may reach, whichever it names: it
+    /// serves a test's controls to whoever reaches it, whoever they are.
     pub fn configure(&self, deployment: &Deployment, choice: Option<&str>) -> Result<(), String> {
         self.use_cookies(deployment.cookies()?);
-        self.choose(deployment, choice)
+        self.choose(deployment, choice, &crate::production::environment)
     }
 
     /// **Its model, as `PW_IDENTITY` says it**, or why this deployment may not
@@ -1882,6 +2042,7 @@ impl Identity {
         &self,
         deployment: &Deployment,
         choice: Option<&str>,
+        said: crate::production::Said<'_>,
     ) -> Result<(), String> {
         match choice.unwrap_or("guest") {
             "" | "guest" => {
@@ -1897,22 +2058,40 @@ impl Identity {
                 Ok(())
             }
             DEV_ACCOUNTS => self.use_dev_accounts(deployment),
+            OIDC => {
+                is_not_a_public_development(deployment)?;
+                let provider = Oidc::stated(deployment, said)?;
+                let back = format!("{}{CALLBACK}", deployment.origin);
+                self.use_provider(Arc::new(provider), &back);
+                Ok(())
+            }
             NO_SIGN_IN => {
-                if deployment.development && !deployment.loopback() {
-                    return Err(format!(
-                        "a development deployment serves a test's controls to anyone, and runs \
-                         only on this machine, not at `{}`: PW_DEPLOYMENT=production is one that \
-                         others may reach",
-                        deployment.origin
-                    ));
-                }
+                is_not_a_public_development(deployment)?;
                 self.use_no_sign_in();
                 Ok(())
             }
             other => Err(format!(
-                "PW_IDENTITY is `{other}`: this server knows `guest`, `{DEV_ACCOUNTS}` and \
-                 `{NO_SIGN_IN}`"
+                "PW_IDENTITY is `{other}`: this server knows `guest`, `{DEV_ACCOUNTS}`, `{OIDC}` \
+                 and `{NO_SIGN_IN}`"
             )),
+        }
+    }
+
+    /// **Its provider asked how it is spoken to**, as a server starts, which
+    /// does not wait for it, and again until it answers: so pages name where a
+    /// sign-in goes, the first reader does not wait, and a provider that cannot
+    /// be reached is in the log before anyone signs in.
+    pub(crate) fn ask_the_provider(&self) {
+        let mode = self.mode.read().expect("mode");
+        if let Mode::Accounts(accounts) = &*mode {
+            let provider = accounts.provider.clone();
+            std::thread::spawn(move || {
+                let mut wait = ASKED_AGAIN;
+                while provider.ready().is_err() {
+                    std::thread::sleep(wait);
+                    wait = (wait * 2).min(ASKED_AGAIN_AT_LAST);
+                }
+            });
         }
     }
 
@@ -2087,6 +2266,11 @@ impl Identity {
         let Mode::Accounts(accounts) = &*mode else {
             return None;
         };
+        // The provider says why in the log, in words of its own
+        // (`oidc.rs`): a reader is told that it did not start.
+        if accounts.provider.ready().is_err() {
+            return Some(not_started());
+        }
         let (state, nonce, verifier) = (token(), token(), token());
         let challenge = s256(&verifier);
         // TRACK SEAM (second-host): kept where the hosts share it, so that
@@ -2094,12 +2278,7 @@ impl Identity {
         if let Some(kept) = self.principals.kept() {
             if let Err(why) = kept.begin_sign_in(&kept_hash(&state), &nonce, &verifier) {
                 crate::production::log("a sign-in was not started", &why);
-                return Some(Reply::page(
-                    503,
-                    "Sign-in not started",
-                    "<p role=\"alert\">Sign-in could not start.</p>\
-                     <p><a href=\"/sign-in\">Try again</a></p>",
-                ));
+                return Some(not_started());
             }
         } else {
             let mut pending = accounts.pending.lock().expect("pending");
@@ -2170,13 +2349,22 @@ impl Identity {
                 ),
             )
         };
-        if let Some(error) = fields.get("error") {
-            return Some(refused(&format!("the provider answered `{error}`")));
-        }
         let state = fields.get("state").cloned().unwrap_or_default();
         let bound = cookie(headers, self.cookies().sign_in).unwrap_or_default();
         if state.is_empty() || !same(&state, &bound) {
             return Some(refused("it was not started by this browser"));
+        }
+        // Whether its answers name it, the provider says in its description,
+        // which this process may not have read: another host's may have begun
+        // this sign-in, or this one's before it was started again. And one
+        // who may not wait for the exchange is told now: the sign-in is taken
+        // once, and is there as the page is loaded again.
+        let Ok(place) = accounts.provider.place() else {
+            return Some(not_confirmed());
+        };
+        if !is_from(&*accounts.provider, fields.get("iss")) {
+            crate::production::say("a sign-in's answer was not its provider's");
+            return Some(refused("its answer is not its provider's"));
         }
         // TRACK SEAM (second-host): taken from where the hosts keep it,
         // once, whichever host began it.
@@ -2206,6 +2394,14 @@ impl Identity {
         if age > SIGN_IN_LIFETIME {
             return Some(refused("it took too long"));
         }
+        if let Some(error) = fields.get("error") {
+            let named = REFUSALS.into_iter().find(|refusal| refusal == error);
+            let why = named.map_or("the provider refused it".to_string(), |refusal| {
+                format!("the provider answered `{refusal}`")
+            });
+            crate::production::say(&format!("a sign-in was not completed: {why}"));
+            return Some(refused(&why));
+        }
         let code = fields.get("code").cloned().unwrap_or_default();
         let claims =
             match accounts
@@ -2218,14 +2414,17 @@ impl Identity {
                     return Some(refused("the provider did not confirm it"));
                 }
             };
+        // The provider is waited for no more: what is left is this host's.
+        drop(place);
         if let Err(why) = check_claims(&claims, &*accounts.provider, &pending.nonce) {
-            return Some(refused(&why));
+            crate::production::say(&format!("a sign-in's token was refused: {why}"));
+            return Some(refused(why));
         }
         let user = provider_user(&claims.iss, &claims.sub);
         // One its provider gives no name is shown by its id here: every
         // reader sees it, and what the provider calls the account is not
         // theirs to know.
-        let said = |name: Option<String>| name.filter(|name| !name.trim().is_empty());
+        let said = |name: Option<String>| name.filter(|name| !is_an_address(name));
         let handle = said(claims.preferred_username).unwrap_or_else(|| shown(&user));
         let principal = Principal {
             name: said(claims.name).unwrap_or_else(|| handle.clone()),
@@ -2431,22 +2630,26 @@ fn author_of(post: &Val) -> Option<&String> {
 /// **An ID token's claims, checked against what was sent** (Core
 /// §3.1.3.7): the issuer exactly, this client in the audience, not expired,
 /// and the nonce this sign-in sent.
-pub fn check_claims(claims: &Claims, provider: &dyn Provider, nonce: &str) -> Result<(), String> {
+pub fn check_claims(
+    claims: &Claims,
+    provider: &dyn Provider,
+    nonce: &str,
+) -> Result<(), &'static str> {
     if claims.iss != provider.issuer() {
-        return Err(format!("the token's issuer is `{}`", claims.iss));
+        return Err("the token is another issuer's");
     }
     if !claims.aud.iter().any(|a| *a == provider.client_id()) {
-        return Err("the token is not for this client".to_string());
+        return Err("the token is not for this client");
     }
     if claims.exp <= now_secs() {
-        return Err("the token expired".to_string());
+        return Err("the token expired");
     }
     match &claims.nonce {
         Some(n) if same(n, nonce) => {}
-        _ => return Err("the token's nonce is not this sign-in's".to_string()),
+        _ => return Err("the token's nonce is not this sign-in's"),
     }
     if claims.sub.is_empty() {
-        return Err("the token names no subject".to_string());
+        return Err("the token names no subject");
     }
     Ok(())
 }

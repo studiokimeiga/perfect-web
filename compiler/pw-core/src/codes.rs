@@ -28,6 +28,7 @@
 //! PW68xx   the device-store track's: a value the reader's device keeps
 //! PW69xx   the data-path track's: a program's declared tables, served and owned
 //! PW70xx   a production host's (ADR-0396): the paths it answers itself
+//! PW71xx   the tests an author writes beside their code (ADR-0465)
 //! ```
 //!
 //! A parallel track registers its codes in its own block, with its own
@@ -150,6 +151,9 @@ pub enum Owner {
     /// A production host's codes, PW70xx (ADR-0396): the paths the platform's
     /// host answers itself.
     Deploy,
+    /// The codes of the `test`s an author writes beside their code, PW71xx
+    /// (ADR-0465).
+    Testing,
 }
 
 impl fmt::Display for Code {
@@ -237,6 +241,10 @@ codes! {
     // most languages read `a | (b & c)` (W9's finding, track store-hours).
     LOGICAL_MIXED = "PW0031" / logical_mixed / 1, Syntax,
         "`|` and `&` mixed in one chain are parenthesized: neither binds tighter";
+    // ADR-0467: `if p == P { x: 1 } { .. }` was a record and its body, and
+    // `if m == Calm { }` was a record and no body.
+    RECORD_IN_HEAD = "PW0032" / record_in_head / 1, Syntax,
+        "a record in the head of an `if`, a `for` or a `match` is written in parentheses";
     NO_PROGRESS = "PW0099" / no_progress / 1, Syntax, "the parser made no progress";
 
     // --- name resolution (PW002x) -----------------------------------------
@@ -272,8 +280,10 @@ codes! {
         "a parameter, a field, a case, a policy or an attribute is written once";
     // ADR-0087: a view, a page, an event or an effect called as a function
     // passed `pw check` until 2026-09-26, answered for as a call to nothing.
-    NOT_A_TERM = "PW0027" / not_a_term / 1, Resolution,
-        "a call names a function, a data operation, or a type it builds";
+    // Revision 2, ADR-0467: a name written alone too. `h(Dog)`, a type where
+    // a value is, checked until 2026-12-27.
+    NOT_A_TERM = "PW0027" / not_a_term / 2, Resolution,
+        "a call names a function, a data operation, or a type it builds, and a name alone names a value";
 
     // --- declaration rules (PW01xx-PW03xx) --------------------------------
     // ADR-0239: the declaration rules wrote these and the registry did not
@@ -601,8 +611,9 @@ codes! {
         "a declared type has a finite value: one that contains itself has a way to be built without itself";
     // ADR-0197 (ADR-0195, ruling 2): a pattern tells a case from a binding by
     // its capital, as Haskell, OCaml and Elm do.
-    CASE_NAME_CAPITALIZED = "PW0625" / case_name_capitalized / 1, Types,
-        "a sum type's case is named with a capital letter, so a pattern tells it from a binding";
+    // Revision 2, ADR-0467: and a record from a block by its type's.
+    CASE_NAME_CAPITALIZED = "PW0625" / case_name_capitalized / 2, Types,
+        "a type and a sum type's case are named with a capital letter, so a record is told from a block and a pattern's case from a binding";
     // ADR-0214 (ADR-0210's urgent defect 8): `browser.value` read a
     // `LayoutSnapshot`, and in `browser` `.value` named both it and the
     // representation.
@@ -1015,6 +1026,10 @@ codes! {
         "no page presses a command the platform invokes";
     INVOKED_COMMAND_NOT_IDEMPOTENT = "PW6405" / invoked_command_not_idempotent / 1, Payments,
         "a command the platform invokes is idempotent: its word, a provider's or the clock's, may come more than once";
+    OPERATORS_COMMAND_HAS_NO_READER = "PW6406" / operators_command_has_no_reader / 1, Payments,
+        "a command an operator asks for does nothing that is a reader's: it reads no session, begins or cancels no payment and schedules no run";
+    ACTS_FOR_A_READER_IT_NAMES = "PW6407" / acts_for_a_reader_it_names / 1, Payments,
+        "only a command `invoked_by Operator` acts for a reader it names";
 
     // --- the scheduled-commands track (PW65xx; the integrator's) ----------
     //
@@ -1074,11 +1089,12 @@ codes! {
     // L2 (ADR-0395, ruling 5; ADR-0407's amendment, after PR #91's
     // `who_may_change`, and ADR-0384's PW6920): a command a reader can run
     // is a request away, and its arguments are the request's, so a table it
-    // writes, itself, through what it calls, or through a command the clock
-    // runs on its behalf, says who may write its rows. Until L2 a table that
-    // said nothing was anyone's to change.
+    // writes, itself, through what it calls, or through a command the
+    // platform runs on its behalf (the clock's, and since ADR-0451 a
+    // payment's, and what runs as they sign in), says who may write its
+    // rows. Until L2 a table that said nothing was anyone's to change.
     WHO_MAY_WRITE = "PW6920" / who_may_write / 1, DataPath,
-        "a table a command a reader can run writes, itself, through what it calls or through a command it schedules, says who may write its rows, once: `owned by <field>`, each row its owner's alone, or `written by anyone`";
+        "a table a command a reader can run writes, or one that runs as they sign in, itself, through what it calls, or through a command it schedules or one that answers a payment it begins, says who may write its rows, once: `owned by <field>`, each row its owner's alone, or `written by anyone`";
     // The review of the track (ADR-0384's H1), finding 1: a database checks
     // a reference across every row of both tables, whoever owns them.
     REFERENCE_WITHIN_ONE_OWNER = "PW6924" / reference_within_one_owner / 1, DataPath,
@@ -1095,6 +1111,11 @@ codes! {
     // holds a command to its handler.
     REQUIRED_QUERY_BOUND_BY_A_PAGE = "PW6926" / required_query_bound_by_a_page / 1, DataPath,
         "a query that `requires` a predicate is read by a page's binding alone, `query Q(..)`, where the host asks its reader: no query, command, function, predicate or materialization calls it, binds it or names it, which would run its body unasked";
+    // ADR-0462, from a stranger's reading of pleris.dev: `author: UserId` and
+    // a forgotten `owned by`, silenced with `written by anyone`, showed every
+    // reader everyone's notes, and nothing said so.
+    WHO_MAY_READ = "PW6927" / who_may_read / 1, DataPath,
+        "a table that says `written by anyone`, and whose rows name a user, says `public table` where its rows are not private to the users they name; where they are, it says `owned by` the field that names each row's owner instead";
     // --- a production host (PW70xx; ADR-0396) ------------------------------
     //
     // The host answers its own routes before a program's: its runtime's
@@ -1104,6 +1125,31 @@ codes! {
     // and nothing else.
     ROUTE_RESERVED = "PW7001" / route_reserved / 1, Deploy,
         "a page's route and an upload's paths are the program's own: none is one the platform's host answers itself";
+    // --- tests (PW71xx; ADR-0465) -----------------------------------------
+    //
+    // A test that expects nothing passes whatever the program does, so it is
+    // refused where it is written rather than counted among what passed.
+    TEST_EXPECTS = "PW7101" / test_expects / 1, Testing,
+        "a `test` says at least one thing it expects";
+    // A run tells of each `expect` by its line, so none is in a function,
+    // which may run many times or never (ADR-0465).
+    EXPECT_IN_A_TEST = "PW7102" / expect_in_a_test / 1, Testing,
+        "`expect` is written in a `test`, and in no function the test makes";
+    // A run names each test, and `--only` picks by name (ADR-0465).
+    TEST_NAMED = "PW7103" / test_named / 1, Testing,
+        "a `test` is named by a plain sentence, one no other test of its module has";
+    // What a test's braces declared was its module's, and would ship
+    // (ADR-0465).
+    TEST_DECLARES = "PW7104" / test_declares_nothing / 1, Testing,
+        "a `test` is written inside no other declaration, and declares nothing";
+    // What followed an `expect` on its line was dropped, and the test passed
+    // (ADR-0465).
+    EXPECT_SAYS_ONE = "PW7105" / expect_says_one / 1, Testing,
+        "an `expect` says one thing, which holds or does not, and ends with its line";
+    // A `Bool` a test drops is one it was meant to hold the program to
+    // (ADR-0465).
+    TEST_ANSWERS_NOTHING = "PW7106" / test_answers_nothing / 1, Testing,
+        "a `test` answers nothing: it drops no `Bool` it works out, and has no `return` and no `?`";
 }
 
 /// Codes that were registered, are no longer emitted, and whose numbers must
@@ -1202,6 +1248,7 @@ impl Owner {
             Owner::DeviceStore => "PW68",
             Owner::DataPath => "PW69",
             Owner::Deploy => "PW70",
+            Owner::Testing => "PW71",
             Owner::Syntax | Owner::Resolution => "PW00",
             Owner::Placement | Owner::Privacy | Owner::Markup => "PW50",
             Owner::Types => "PW06",
@@ -1274,6 +1321,7 @@ mod tests {
                 (Owner::DeviceStore, "PW68"),
                 (Owner::DataPath, "PW69"),
                 (Owner::Deploy, "PW70"),
+                (Owner::Testing, "PW71"),
             ] {
                 assert!(
                     !c.id.starts_with(block) || c.owner == owner,

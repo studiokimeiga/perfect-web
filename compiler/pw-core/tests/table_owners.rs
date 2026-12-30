@@ -1258,8 +1258,9 @@ const TOPICS_APP: &str = "module topics.app\n\nimport Topics.{ Topic }\nimport T
 fn pw6920_a_table_a_readers_command_writes_says_who_may_write_its_rows() {
     let got = topics_written("", TOPICS_APP);
     assert!(
-        got.iter().any(|(c, m)| c == "PW6920"
-            && m.contains("`Topics` is written by a command any reader's request runs")),
+        got.iter().any(
+            |(c, m)| c == "PW6920" && m.contains("`Topics` is written at any reader's request")
+        ),
         "{got:#?}"
     );
     // Through a function it calls, too.
@@ -1313,6 +1314,204 @@ fn pw6920_a_table_a_command_the_clock_runs_for_a_reader_writes_says_who_may_writ
     assert!(!got.iter().any(|(c, _)| c == "PW6920"), "{got:#?}");
 }
 
+/// A program whose reader pays: `pay`'s body is `begins`, `paid`'s, which
+/// answers the outcome, is `settles`; and `joined` runs as a reader signs in,
+/// its body `joins`.
+fn receipts(begins: &str, settles: &str, joins: &str) -> String {
+    r#"module receipts.app
+
+import clock.{ minutes }
+import payments.{ begin, Settled }
+import Receipts.{ Receipt }
+import Receipts
+
+opaque type InteractionId = String
+
+fn asked(order: String) -> Bool !{ payments.begin } {
+    match begin(order, 500) { Ok(_) => true, Err(_) => false }
+}
+
+command pay(order: String) -> Bool
+    requires      Anyone
+    idempotent_by InteractionId
+    transaction   serializable
+{
+    BEGINS
+}
+
+command pay_later(order: String) -> Bool
+    invoked_by    Clock
+    idempotent_by InteractionId
+    transaction   serializable
+{
+    asked(order)
+}
+
+command record(order: String) -> ()
+    invoked_by    Clock
+    idempotent_by InteractionId
+    transaction   serializable
+{
+    Receipts.put(Receipt { id: order, payment: "later" })
+}
+
+command again(order: String) -> ()
+    invoked_by    Clock
+    idempotent_by InteractionId
+    transaction   serializable
+{
+    schedule again(order) after minutes(1)
+    schedule record(order) after minutes(1)
+}
+
+command joined() -> Bool
+    invoked_by    Identity
+    idempotent_by InteractionId
+    transaction   serializable
+{
+    JOINS
+}
+
+command paid(outcome: Settled) -> ()
+    invoked_by    Payments
+    idempotent_by InteractionId
+    transaction   serializable
+{
+    SETTLES
+}
+"#
+    .replace("BEGINS", begins)
+    .replace("SETTLES", settles)
+    .replace("JOINS", joins)
+}
+
+/// What the program `app` is told of `Receipts`, declared with `written`: each
+/// refusal, with each note and the source it points at.
+fn told_of_receipts(app: &str, written: &str) -> Vec<(String, Vec<(String, String)>)> {
+    let table = format!(
+        "module Receipts\n\ntype Receipt = Receipt {{ id: String, payment: String }}\n\ntable \
+         Receipts\n    row     Receipt\n    key     id\n{written}"
+    );
+    let data = "module ReceiptData\n\nimport Receipts\n\nsource ReceiptData\n    holds        \
+                Receipts\n    transactions serializable\n    reads        strong\n    changes      \
+                none\n    sets         one_call\n";
+    diagnostics(&[
+        ("Receipts.pw", &table),
+        ("ReceiptData.pw", data),
+        ("app.pw", app),
+    ])
+    .into_iter()
+    .map(|d| {
+        let notes = d
+            .related
+            .into_iter()
+            .map(|r| (r.label, app[r.span].to_string()));
+        (format!("{} {}", d.code, d.message), notes.collect())
+    })
+    .collect()
+}
+
+const PUTS: &str = "Receipts.put(Receipt { id: outcome.order, payment: outcome.payment })";
+const BEGINS: &str = "match begin(order, 500) { Ok(_) => true, Err(_) => false }";
+
+/// **What a payment settles is written for who began it** (ADR-0451): the
+/// command its outcome invokes runs as its payer, for the order their command
+/// named, so a table it writes says who may write its rows, wherever the
+/// payment was begun and however far on the write is; and the refusal names
+/// each command on the way as what it does.
+#[test]
+fn pw6920_a_table_a_command_writes_for_a_payer_says_who_may_write() {
+    let begun = "`pay` begins a payment, whose outcome `paid` answers,";
+    let writes = "writes it on its reader's behalf, and runs for any reader's request";
+    for (begins, settles, how, at) in [
+        (
+            BEGINS,
+            PUTS,
+            format!("{begun} which {writes}"),
+            "begin(order, 500)",
+        ),
+        (
+            "asked(order)",
+            PUTS,
+            format!("{begun} which {writes}"),
+            "asked(order)",
+        ),
+        (
+            "schedule pay_later(order) after minutes(1)\n    true",
+            PUTS,
+            format!("`pay` schedules `pay_later`, which leads to `paid`, which {writes}"),
+            "schedule pay_later(order) after minutes(1)",
+        ),
+        (
+            BEGINS,
+            "schedule record(outcome.order) after minutes(1)",
+            format!("{begun} which leads to `record`, which {writes}"),
+            "begin(order, 500)",
+        ),
+        // Through one more, which schedules itself too.
+        (
+            BEGINS,
+            "schedule again(outcome.order) after minutes(1)",
+            format!("{begun} which leads to `record`, which {writes}"),
+            "begin(order, 500)",
+        ),
+    ] {
+        let app = receipts(begins, settles, "true");
+        let got = told_of_receipts(&app, "");
+        assert_eq!(got.len(), 1, "{begins}, {settles}: {got:#?}");
+        let (refused, notes) = &got[0];
+        assert!(
+            refused.starts_with("PW6920 `Receipts` is written at any reader's request"),
+            "{begins}, {settles}: {refused}"
+        );
+        assert_eq!(notes, &[(how, at.to_string())], "{begins}, {settles}");
+        let said = told_of_receipts(&app, "    written by anyone\n");
+        assert!(said.is_empty(), "{begins}, {settles}: {said:#?}");
+    }
+    // Where no reader's command begins one, its outcome is no reader's.
+    let got = told_of_receipts(&receipts("order == \"\"", PUTS, "true"), "");
+    assert!(got.is_empty(), "{got:#?}");
+}
+
+/// **What runs as a reader signs in runs for any reader** (ADR-0451): over
+/// what they wrote as a guest, so a row they named then is named by it, itself
+/// or by the payment it begins.
+#[test]
+fn pw6920_a_table_written_as_a_reader_signs_in_says_who_may_write() {
+    let signs_in = "and runs for any reader who signs in";
+    for (joins, how, at) in [
+        (
+            "Receipts.put(Receipt { id: \"kept\", payment: \"none\" })\n    true",
+            format!("`joined` writes it, {signs_in}"),
+            "Receipts.put(Receipt { id: \"kept\", payment: \"none\" })",
+        ),
+        (
+            "match begin(\"kept\", 500) { Ok(_) => true, Err(_) => false }",
+            format!(
+                "`joined` begins a payment, whose outcome `paid` answers, which writes it on its \
+                 reader's behalf, {signs_in}"
+            ),
+            "begin(\"kept\", 500)",
+        ),
+        (
+            "schedule record(\"kept\") after minutes(1)\n    true",
+            format!(
+                "`joined` schedules `record`, which writes it on its reader's behalf, {signs_in}"
+            ),
+            "schedule record(\"kept\") after minutes(1)",
+        ),
+    ] {
+        let app = receipts("true", PUTS, joins);
+        let got = told_of_receipts(&app, "");
+        assert_eq!(got.len(), 1, "{joins}: {got:#?}");
+        let (refused, notes) = &got[0];
+        assert!(refused.starts_with("PW6920 `Receipts` is"), "{refused}");
+        assert_eq!(notes, &[(how, at.to_string())], "{joins}");
+        let said = told_of_receipts(&app, "    written by anyone\n");
+        assert!(said.is_empty(), "{joins}: {said:#?}");
+    }
+}
+
 #[test]
 fn pw6920_an_owned_table_is_not_written_by_anyone_too() {
     assert_refused(
@@ -1326,6 +1525,289 @@ fn pw6920_an_owned_table_is_not_written_by_anyone_too() {
         "PW6920",
         "`Notes` is `owned by author` and `written by anyone`",
     );
+}
+
+/// `Topics` with a user in its row, `field` holding them, its head and its
+/// clauses as given, written by a reader's command.
+fn topics_naming(head: &str, types: &str, field: &str, clauses: &str) -> Vec<(String, String)> {
+    topics_told(head, types, field, clauses)
+        .into_iter()
+        .map(|d| (d.code.to_string(), d.message))
+        .collect()
+}
+
+/// The whole of what is said of [`topics_naming`]'s table, repairs too.
+fn topics_told(head: &str, types: &str, field: &str, clauses: &str) -> Vec<Diagnostic> {
+    let topics = format!(
+        "module Topics\n\nimport capability.{{ UserId }}\nimport context.{{ Account }}\n\n{types}opaque type TopicId = String\n\ntype Topic = Topic {{ id: TopicId, {field}, title: String }}\n\n{head} Topics\n    row     Topic\n    key     id\n{clauses}"
+    );
+    diagnostics(&[
+        ("Topics.pw", topics.as_str()),
+        ("TopicData.pw", TOPIC_DATA),
+        ("app.pw", TOPICS_APP),
+    ])
+}
+
+const TOPIC_DATA: &str = "module TopicData\n\nimport Topics\n\nsource TopicData\n    holds        Topics\n    transactions serializable\n    reads        strong\n    changes      none\n    sets         one_call\n";
+
+/// ADR-0462, found by a stranger's reading of pleris.dev: a table of notes
+/// whose `owned by` was forgotten checked clean once it said `written by
+/// anyone`, and showed every reader everyone's notes.
+#[test]
+fn pw6927_a_table_that_names_a_user_says_who_may_read_its_rows() {
+    let anyone = "    written by anyone\n";
+    let got = topics_naming("table", "", "author: UserId", anyone);
+    assert_eq!(got.len(), 1, "{got:#?}");
+    assert!(
+        got[0].0 == "PW6927"
+            && got[0]
+                .1
+                .contains("`Topics` names a user in `author`, and does not say who may read it"),
+        "{got:#?}"
+    );
+    // Both answers check clean: every reader reads it, said on purpose, and
+    // each row its owner's, whose key its owner leads.
+    assert_eq!(
+        topics_naming("public table", "", "author: UserId", anyone),
+        []
+    );
+    assert_clean(&[("app.pw", &fixture("app.pw"))]);
+    // The neighbour: a table whose rows name no user is asked nothing.
+    assert_eq!(topics_naming("table", "", "day: Int", anyone), []);
+}
+
+#[test]
+fn pw6927_a_user_is_found_wherever_a_row_holds_them() {
+    let anyone = "    written by anyone\n";
+    for (types, field) in [
+        ("", "seen: Option<UserId>"),
+        ("", "likes: List<UserId>"),
+        ("", "account: Account"),
+        ("opaque type MemberId = UserId\n\n", "member: MemberId"),
+        ("type By = Guest | Member(UserId)\n\n", "by: By"),
+        (
+            "type Stamp = Stamp { by: UserId, day: Int }\n\n",
+            "stamp: Stamp",
+        ),
+        (
+            "type Stamp = Stamp { by: UserId, day: Int }\ntype Kept = Kept { last: Option<Stamp> }\n\n",
+            "kept: Kept",
+        ),
+    ] {
+        let name = field.split(':').next().unwrap_or_default();
+        let got = topics_naming("table", types, field, anyone);
+        assert!(
+            got.iter()
+                .any(|(c, m)| c == "PW6927" && m.contains(&format!("names a user in `{name}`"))),
+            "{field}: {got:#?}"
+        );
+        let said = topics_naming("public table", types, field, anyone);
+        assert!(
+            !said.iter().any(|(c, _)| c == "PW6927"),
+            "{field}: {said:#?}"
+        );
+    }
+}
+
+/// What each repair says to write is what the table needs: the owner is a
+/// field that holds one user, wherever it stands among the others that name
+/// some, and an owned table states no bound (PW0368).
+#[test]
+fn pw6927_says_what_to_write_for_the_table_it_is_told_of() {
+    let anyone = "    written by anyone\n";
+    let repairs = |field: &str, clauses: &str| {
+        let told = topics_told("table", "", field, clauses);
+        assert_eq!(told.len(), 1, "{field}: {told:#?}");
+        let d = &told[0];
+        assert_eq!(d.code, "PW6927");
+        (
+            d.message.clone(),
+            d.repairs
+                .iter()
+                .map(|r| r.description.clone())
+                .collect::<Vec<_>>(),
+        )
+    };
+    let (_, own) = repairs("author: UserId", anyone);
+    assert_eq!(own.len(), 2, "{own:#?}");
+    assert!(
+        own[0].starts_with(
+            "declare `owned by author` in the place of `written by anyone`, its key led by \
+             `author`: "
+        ),
+        "{own:#?}"
+    );
+    assert!(
+        own[1].starts_with("or write `public table Topics`"),
+        "{own:#?}"
+    );
+    let (_, bounded) = repairs("author: UserId", &format!("    bounded 100\n{anyone}"));
+    assert!(
+        bounded[0].contains("its key led by `author` and its `bounded` left out: "),
+        "{bounded:#?}"
+    );
+    // Which of two users owns a row is not known here, nor whether the other
+    // may read it: a message's reader may, and one a report is about may not.
+    // So both are asked, and neither is assumed.
+    let (_, two) = repairs("approver: UserId, author: UserId", anyone);
+    assert_eq!(
+        two[0],
+        "declare `owned by approver`, or by `author` if the row is that user's, in the place of \
+         `written by anyone`, its key led by the same field: the owner alone reads and writes the \
+         row, unless `shares with` another field lets the user it names read it too"
+    );
+    // A list's users are not shared with by their field (PW0370), so it says
+    // how several users read one thing.
+    let (_, group) = repairs("sender: UserId, to: List<UserId>", anyone);
+    assert_eq!(
+        group[0],
+        "declare `owned by sender` in the place of `written by anyone`, its key led by `sender`: \
+         each user reads and writes their own rows alone, and `shares with` takes a field that is \
+         one user's id, so what several users read is a row for each of them"
+    );
+    // The author is found past a field that names a user and owns nothing.
+    let (message, late) = repairs("done: Option<UserId>, author: UserId", anyone);
+    assert!(message.contains("names a user in `author`"), "{message}");
+    assert!(
+        late[0].starts_with("declare `owned by author`"),
+        "{late:#?}"
+    );
+    // Where no field is one user's id, the row needs one.
+    let (message, nested) = repairs("done: Option<UserId>", anyone);
+    assert!(message.contains("names a user in `done`"), "{message}");
+    assert!(
+        nested[0].starts_with("hold each row's owner in a field of its own"),
+        "{nested:#?}"
+    );
+}
+
+/// Reports a reader files and a moderator alone reads: no row is its
+/// writer's alone, and not every reader is shown one. Nothing said of the
+/// table may be false of it, and `public table` is its answer: the table
+/// leaves it to its queries, and the query says `requires`.
+#[test]
+fn pw6927_says_nothing_untrue_of_a_table_a_guarded_query_reads() {
+    let reports = |head: &str| {
+        format!(
+            "module Reports\n\nimport capability.{{ UserId, id_of }}\nimport context.{{ current_user }}\n\nopaque type ReportId = String\n\ntype Report = Report {{ id: ReportId, by: UserId, text: String }}\n\n{head} Reports\n    row     Report\n    key     id\n    bounded 100\n    written by anyone\n\nsource ReportData\n    holds        Reports\n    transactions serializable\n    reads        strong\n    changes      none\n\npredicate Moderator()\n    says \"Only a moderator reads the reports.\"\n\npublic query Filed() -> List<Report>\n    requires    Moderator\n    cache       private\n    freshness   60.seconds\n    consistency strong\n{{\n    Reports.all()\n}}\n\ncommand file(id: ReportId, text: String) -> ()\n    requires    Anyone\n    transaction serializable\n    invalidates Filed()\n{{\n    Reports.put(Report {{ id: id, by: id_of(current_user()), text: text }})\n}}\n"
+        )
+    };
+    let told = diagnostics(&[("Reports.pw", &reports("table"))]);
+    assert_eq!(told.len(), 1, "{told:#?}");
+    let d = &told[0];
+    assert_eq!(d.code, "PW6927");
+    assert_eq!(
+        d.message,
+        "`Reports` names a user in `by`, and does not say who may read it: a query may show any \
+         of its rows to any reader"
+    );
+    assert_eq!(
+        d.repairs[1].description,
+        "or write `public table Reports`, if its rows are not private to the users they name: a \
+         query that should show them to some readers alone must limit them itself, by `requires` or by \
+         which rows it answers"
+    );
+    for said in d.repairs.iter().map(|r| r.description.as_str()).chain([
+        d.message.as_str(),
+        d.explanation.as_deref().unwrap_or_default(),
+    ]) {
+        assert!(!said.contains("every reader may read every row"), "{said}");
+        assert!(!said.contains("request reads every row"), "{said}");
+    }
+    assert_clean(&[("Reports.pw", &reports("public table"))]);
+}
+
+/// A direct message is no one user's alone and is private all the same: the
+/// answer is an owner who shares it, and what is said must lead there.
+#[test]
+fn pw6927_leads_a_message_between_two_users_to_its_owner() {
+    let messages = |table: &str, inbox: &str, send: &str| {
+        format!(
+            "module Messages\n\nimport capability.{{ User, UserId, id_of }}\nimport context.{{ current_user }}\n\nopaque type MessageId = String\n\ntype Message = Message {{ sender: UserId, id: MessageId, to: UserId, text: String }}\n\ntable Messages\n    row     Message\n{table}\nsource MessageData\n    holds        Messages\n    transactions serializable\n    reads        strong\n    changes      none\n{inbox}\ncommand send(id: MessageId, to: UserId, text: String) -> ()\n    requires    Anyone\n    transaction serializable\n{send}"
+        )
+    };
+    let told = diagnostics(&[(
+        "Messages.pw",
+        &messages(
+            "    key     id\n    written by anyone\n",
+            "",
+            "{\n    Messages.put(Message { sender: id_of(current_user()), id: id, to: to, text: text })\n}\n",
+        ),
+    )]);
+    assert_eq!(told.len(), 1, "{told:#?}");
+    let d = &told[0];
+    assert_eq!(d.code, "PW6927");
+    assert!(d.repairs[0].description.contains("`owned by sender`"));
+    assert!(d.repairs[0].description.contains("`shares with`"));
+    // As the first repair says to write it, each of the two reads it.
+    assert_clean(&[(
+        "Messages.pw",
+        &messages(
+            "    key     sender, id\n    index   by_to on to\n    owned   by sender\n    shares  with to\n",
+            "\nuser query Inbox(me: User<UserId>) -> List<Message>\n    cache private\n    key   me\n{\n    Messages.by_to(me)\n}\n",
+            "    invalidates Inbox(current_user())\n{\n    let me = current_user()\n    Messages.put(me, Message { sender: id_of(me), id: id, to: to, text: text })\n}\n",
+        ),
+    )]);
+}
+
+#[test]
+fn pw6927_is_told_alone_where_another_rule_asks_the_same() {
+    let codes = |got: Vec<(String, String)>| got.into_iter().map(|(c, _)| c).collect::<Vec<_>>();
+    let anyone = "    written by anyone\n";
+    // Nothing said of who writes it: PW6920 asks, and its first answer,
+    // `owned by`, answers who reads it too.
+    assert_eq!(
+        codes(topics_naming("table", "", "author: UserId", "")),
+        ["PW6920"]
+    );
+    // A handle in a row is PW6901's.
+    let handle = topics_naming("table", "", "author: capability.User<UserId>", anyone);
+    assert!(
+        handle.iter().any(|(c, _)| c == "PW6901") && !handle.iter().any(|(c, _)| c == "PW6927"),
+        "{handle:#?}"
+    );
+    // A word that is not `public` is PW0370's, whose repairs are the same two.
+    assert_eq!(
+        codes(topics_naming("private table", "", "author: UserId", anyone)),
+        ["PW0370"]
+    );
+    // So is a table that shares its rows, or keeps a field of them private,
+    // and forgets whose they are: each repair is its owner.
+    for (clause, code) in [
+        ("    shares with author\n", "PW0370"),
+        ("    private title\n", "PW0369"),
+    ] {
+        let got = topics_naming("table", "", "author: UserId", &format!("{clause}{anyone}"));
+        assert_eq!(codes(got), [code]);
+    }
+}
+
+#[test]
+fn pw6927_asks_nothing_of_a_table_only_the_platform_writes() {
+    // Stated as a limit in ADR-0462: no reader writes it, so it cannot be
+    // `owned by` anyone, and the one answer left would not always be true.
+    let clocked = "module topics.app\n\nimport Topics.{ Topic }\nimport Topics\n\nopaque type InteractionId = String\n\ncommand add(topic: Topic) -> Result<(), Topic>\n    invoked_by    Clock\n    idempotent_by InteractionId\n    transaction   serializable\n{\n    Topics.insert(topic)\n}\n";
+    let topics = TOPICS
+        .replacen(
+            "module Topics\n",
+            "module Topics\n\nimport capability.{ UserId }\n",
+            1,
+        )
+        .replacen("title: String", "author: UserId, title: String", 1);
+    let got = found(&[
+        ("Topics.pw", topics.as_str()),
+        ("TopicData.pw", TOPIC_DATA),
+        ("app.pw", clocked),
+    ]);
+    assert_eq!(got, []);
+}
+
+#[test]
+fn a_public_table_no_one_owns_gives_what_a_table_does() {
+    let plain = format!("{TOPICS}    bounded 100\n    written by anyone\n");
+    let public = plain.replacen("\ntable Topics", "\npublic table Topics", 1);
+    assert_ne!(plain, public);
+    assert_eq!(generated_in(&plain), generated_in(&public));
 }
 
 #[test]

@@ -10,7 +10,7 @@
 //! guest where no one signed in.
 
 use super::*;
-use crate::identity::Principals;
+use crate::identity::{Principal, Principals};
 
 /// **The platform's principal operation**, by its key.
 pub(crate) const PRINCIPAL_READ: &str = "pw:host/principal#read";
@@ -35,16 +35,17 @@ pub(crate) const PRINCIPAL_ACCOUNT: &str = "pw:host/principal#account";
 
 /// **The platform's account operation for one request** (track
 /// `data-path`): asked with the reader's own handle, the account the reader
-/// signed in to ([`account`]: its user's id and the name its provider gave
-/// it), and `None` where there is none. A program holds no other user's
+/// signed in to ([`account`]: its user's id, and the name and the handle its
+/// provider gave it), and `None` where there is none. A program holds no other user's
 /// handle (ADR-0263), so a handle that is not the reader's is a refusal,
 /// never another user's account.
 pub(crate) fn account_operation(principals: &Principals, session: &str) -> HostFn {
     let user = user_of(principals, session);
-    let account = account(principals, session).map(|(id, name)| {
+    let account = account(principals, session).map(|account| {
         Box::new(Val::Record(vec![
-            ("id".into(), Val::String(id)),
-            ("name".into(), Val::String(name)),
+            ("id".into(), Val::String(account.user)),
+            ("name".into(), Val::String(account.name)),
+            ("handle".into(), Val::String(account.handle)),
         ]))
     });
     Arc::new(move |args: &[Val]| match args {
@@ -57,8 +58,8 @@ pub(crate) fn account_operation(principals: &Principals, session: &str) -> HostF
 }
 
 /// **The account `session`'s reader signed in to** (track `data-path`, the
-/// integrator's ruling 2 of 2026-11-02): its user's id, and the name its
-/// provider last gave it, as the platform records it; or none. An account
+/// integrator's ruling 2 of 2026-11-02): its user's id, and the name and the
+/// handle its provider last gave it, as the platform records it; or none. An account
 /// exists only for a user signed in to one:
 /// - a reader's own session: the account a sign-in opened it for; none
 ///   where no one signed in, and none for the guest model's guest;
@@ -72,16 +73,13 @@ pub(crate) fn account_operation(principals: &Principals, session: &str) -> HostF
 /// Until 2026-11-02 a stand-in passed for an account, as its issuer is not
 /// `guest`: a guest's run was handed its user's id, then `u-` and its
 /// session's cookie, and an account's run the name `""`.
-pub(crate) fn account(principals: &Principals, session: &str) -> Option<(String, String)> {
+pub(crate) fn account(principals: &Principals, session: &str) -> Option<Principal> {
     let principal = principals.of(session)?;
-    let recorded = principals.account_name(&principal.user);
+    let recorded = principals.account(&principal.user);
     if session.starts_with(crate::identity::ON_BEHALF) {
-        return recorded.map(|name| (principal.user, name));
+        return recorded;
     }
-    (!principal.is_guest()).then(|| {
-        let name = recorded.unwrap_or(principal.name);
-        (principal.user, name)
-    })
+    (!principal.is_guest()).then(|| recorded.unwrap_or(principal))
 }
 
 /// **Whether a binding's argument, as a page's plan writes it, is the
@@ -358,6 +356,7 @@ mod tests {
             Ok(vec![Val::Option(Some(Box::new(Val::Record(vec![
                 ("id".into(), Val::String("u-ada".into())),
                 ("name".into(), Val::String("Ada".into())),
+                ("handle".into(), Val::String("@u-ada".into())),
             ]))))])
         );
         // Signed out, in the accounts model: no one.
@@ -378,27 +377,31 @@ mod tests {
     /// **A session the platform opens on a reader's behalf has no account of
     /// its own** (track `data-path`, the integrator's ruling 2 of
     /// 2026-11-02): a scheduled run's (`clock`) and a payment's settlement's
-    /// (`payments`) answer the account their reader signed in to, id and
-    /// name as a call of the reader's own answers them, and none for a
+    /// (`payments`) answer the account their reader signed in to, id, name
+    /// and handle as a call of the reader's own answers them, and none for a
     /// guest's or a signed-out reader's, whose stand-in is never an account.
     #[test]
     fn a_stand_in_answers_its_readers_account_and_never_one_of_its_own() {
         let identity = crate::identity::Identity::default();
         let principals = identity.principals();
         identity.signed_in_for_test("s-ada", "u-ada", "Ada");
-        let own = account(&principals, "s-ada");
-        assert_eq!(own, Some(("u-ada".to_string(), "Ada".to_string())));
+        let of = |session: &str| {
+            account(&principals, session).map(|ada| (ada.user, ada.name, ada.handle))
+        };
+        let own = of("s-ada");
+        let ada = ["u-ada", "Ada", "@u-ada"].map(str::to_string);
+        assert_eq!(own, Some(ada.into()));
         let signed_out = principals.user_of("s-out");
         for invoker in ["clock", "payments"] {
             let ada = principals.on_behalf(invoker, &format!("{invoker}-ada"), "u-ada");
             assert_eq!(
-                account(&principals, ada.session()),
+                of(ada.session()),
                 own,
                 "{invoker}: Ada's run answers Ada's account"
             );
             let out = principals.on_behalf(invoker, &format!("{invoker}-out"), &signed_out);
             assert_eq!(
-                account(&principals, out.session()),
+                of(out.session()),
                 None,
                 "{invoker}: a signed-out reader's run answers no account"
             );
@@ -406,7 +409,7 @@ mod tests {
         // The account is still theirs once they sign out.
         let behalf = principals.on_behalf("clock", "clock-later", "u-ada");
         identity.signed_out_for_test("s-ada");
-        assert_eq!(account(&principals, behalf.session()), own);
+        assert_eq!(of(behalf.session()), own);
         // The guest model: a guest's run answers none.
         let guests = crate::identity::Identity::default();
         let principals = guests.principals();
@@ -417,9 +420,8 @@ mod tests {
                 principals.of(run.session()).is_some(),
                 "{invoker}: the stand-in is open"
             );
-            assert_eq!(
-                account(&principals, run.session()),
-                None,
+            assert!(
+                account(&principals, run.session()).is_none(),
                 "{invoker}: a guest's run answers no account"
             );
         }

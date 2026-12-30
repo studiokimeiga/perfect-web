@@ -44,8 +44,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::diagnostics::{Detector, Diagnostic, Related, Repair, Severity};
-use crate::hir::{AttrValue, Body, Decl, DeclId, Expr, ExprId, Hir, Node, NodeId, Pattern, Span};
-use crate::resolve::{DefId, Resolution, UnitId, Workspace};
+use crate::hir::{
+    AttrValue, Body, Decl, DeclId, DeclKind, Expr, ExprId, Hir, Node, NodeId, Pattern, Span,
+};
+use crate::resolve::{DefId, Namespace, Resolution, UnitId, Workspace};
 
 /// Names the language gives a meaning to wherever the program has not
 /// declared one: its literals, its own variants, and the statement word
@@ -99,11 +101,27 @@ pub fn check(workspace: &Workspace, hirs: &[&Hir], unit: UnitId, src: &str) -> N
     }
     // An `import` is a declaration too, and binds nothing by its name: a
     // module path through it is resolved below, member by member.
-    let mut declared: BTreeSet<String> = hir
-        .all_decls()
-        .filter(|(_, d)| d.kind != crate::hir::DeclKind::Import)
-        .map(|(_, d)| d.name.clone())
-        .collect();
+    //
+    // **A name is a value's** (ADR-0467): of this file's declarations, only
+    // the terms are bound to one. A type, a view or a table named alone was
+    // bound as they are until 2026-12-27, and `h(Dog)` checked.
+    let mut declared: BTreeSet<String> = BTreeSet::new();
+    let mut no_values: BTreeMap<String, DefId> = BTreeMap::new();
+    for (id, d) in hir.all_decls() {
+        match Namespace::of(d.kind) {
+            Some(Namespace::Term) => {
+                declared.insert(d.name.clone());
+            }
+            None if d.kind == DeclKind::Other => {
+                declared.insert(d.name.clone());
+            }
+            None if matches!(d.kind, DeclKind::Import | DeclKind::Prelude) => {}
+            _ => {
+                let def = DefId { unit, decl: id.0 };
+                no_values.entry(d.name.clone()).or_insert(def);
+            }
+        }
+    }
     // A module-level `let mut` may be assigned from a body (ADR-0051). A
     // module's signal is assigned by handlers, and given by `provide`, in any
     // module that imports it (ADR-0144): an imported one is declared here
@@ -140,6 +158,8 @@ pub fn check(workspace: &Workspace, hirs: &[&Hir], unit: UnitId, src: &str) -> N
             at = p;
         }
         let mut walk = Walk {
+            hirs,
+            no_values: &no_values,
             body,
             src,
             workspace,
@@ -151,12 +171,16 @@ pub fn check(workspace: &Workspace, hirs: &[&Hir], unit: UnitId, src: &str) -> N
             immutable: Vec::new(),
             visited: BTreeSet::new(),
             found: Vec::new(),
+            no_value: Vec::new(),
             unseparated: Vec::new(),
             clauses: Vec::new(),
         };
         walk.expr(body.root);
         for (span, name) in walk.found {
             out.push(diagnostic(hir, id, decl, span, &name));
+        }
+        for (span, name, def) in walk.no_value {
+            out.push(no_value(hirs, hir, id, decl, span, &name, def));
         }
         for (head, second) in walk.unseparated {
             out.push(unseparated(head, second, src));
@@ -207,7 +231,21 @@ fn visible_constructors(
     out
 }
 
+/// What a name written in an expression names.
+enum Named {
+    /// A term, a predicate, which is whether it holds, a case, or one of the
+    /// language's own.
+    Value,
+    /// A type, a view, a table, an event or an effect, by its declaration;
+    /// the language's own types have none.
+    NoValue(Option<DefId>),
+    Nothing,
+}
+
 struct Walk<'a> {
+    hirs: &'a [&'a Hir],
+    /// This file's declarations that name no value, nested ones too.
+    no_values: &'a BTreeMap<String, DefId>,
     body: &'a Body,
     src: &'a str,
     workspace: &'a Workspace,
@@ -226,6 +264,9 @@ struct Walk<'a> {
     /// region is not walked again in the outer template's scope.
     visited: BTreeSet<ExprId>,
     found: Vec<(Span, String)>,
+    /// A name written where a value is, and what it names, which is none
+    /// (ADR-0467).
+    no_value: Vec<(Span, String, Option<DefId>)>,
     /// A clause's head that is no clause where it is written, and the
     /// statement after it on its line (ADR-0243).
     unseparated: Vec<(Span, Span)>,
@@ -264,26 +305,72 @@ impl Walk<'_> {
             .is_some_and(|(_, m)| m.contains(name))
     }
 
-    /// Does a name no scope binds mean something here?
-    fn resolves(&self, name: &str) -> bool {
-        LANGUAGE_VALUES.contains(&name)
+    /// What a name, or a module's path, that no scope binds names here.
+    fn named(&self, name: &str) -> Named {
+        if LANGUAGE_VALUES.contains(&name)
             || crate::resolve::INTRINSIC_CALLS.contains(&name)
             || self.constructors.contains_key(name)
-            || !matches!(
-                self.workspace.resolve(self.unit, name),
-                Resolution::Unresolved
-            )
+        {
+            return Named::Value;
+        }
+        // A term first: `query Store` beside `type Store` is the query.
+        for ns in [Namespace::Term, Namespace::Predicate] {
+            if self.workspace.resolve_path_in(self.unit, ns, name) != Resolution::Unresolved {
+                return Named::Value;
+            }
+        }
+        if let Some(def) = self.no_values.get(name) {
+            return Named::NoValue(Some(*def));
+        }
+        for ns in Namespace::ALL {
+            return match self.workspace.resolve_path_in(self.unit, ns, name) {
+                Resolution::Unresolved => continue,
+                Resolution::Local(d) | Resolution::Imported { def: d, .. } => {
+                    Named::NoValue(Some(d))
+                }
+                // Two of the name, which its own rule tells (PW0022).
+                Resolution::Ambiguous(_) => Named::Value,
+            };
+        }
+        match crate::resolved::is_provided(name) {
+            true => Named::NoValue(None),
+            false => Named::Nothing,
+        }
+    }
+
+    /// A name read as a value. `Empty` alone, where two types it sees each
+    /// declare a case of that name, is the typer's: the type expected where it
+    /// is written says which, or PW0022 names both (ADR-0201).
+    ///
+    /// `member` is whether a member is read of it. A sum type's is a case of
+    /// it, `Mood.Calm`, and one it does not have the typer's (PW0608).
+    fn read(&mut self, name: &str, span: Span, member: bool) {
+        match self.named(name) {
+            Named::Value => {}
+            Named::NoValue(def) => {
+                let declared = def.and_then(|d| crate::resolve::declaration(self.hirs, d));
+                let cases = declared.is_some_and(|d| d.variants.is_some());
+                // One named in lowercase is told where it is declared, and
+                // `dog { age: 1 }` is meant for a record of it (PW0625).
+                if declared.is_some_and(|d| {
+                    matches!(d.kind, DeclKind::Type | DeclKind::Opaque)
+                        && pw_syntax::pattern_kind(&d.name) != pw_syntax::PatternKind::Case
+                }) {
+                    return;
+                }
+                match member {
+                    true if def.is_none() => self.found.push((span, name.to_string())),
+                    true if cases => {}
+                    _ => self.no_value.push((span, name.to_string(), def)),
+                }
+            }
+            Named::Nothing => self.found.push((span, name.to_string())),
+        }
     }
 
     fn name(&mut self, name: &str, span: Span) {
-        if self.bound(name) {
-            return;
-        }
-        // `Empty` alone, where two types it sees each declare a case of that
-        // name, is the typer's: the type expected where it is written says
-        // which, or PW0022 names both (ADR-0201).
-        if !self.resolves(name) {
-            self.found.push((span, name.to_string()));
+        if !self.bound(name) {
+            self.read(name, span, false);
         }
     }
 
@@ -369,7 +456,7 @@ impl Walk<'_> {
                 if let Expr::Name(n) = self.body.expr(lhs) {
                     let n = n.clone();
                     self.visited.insert(lhs);
-                    if self.bound(&n) || self.resolves(&n) {
+                    if self.bound(&n) || !matches!(self.named(&n), Named::Nothing) {
                         if !self.is_mutable(&n) {
                             self.immutable.push((self.body.expr_span(lhs), n));
                         }
@@ -416,15 +503,6 @@ impl Walk<'_> {
                 }
                 let body = *body;
                 self.scoped(names, |w| w.expr(body));
-            }
-            Expr::Record { fields, .. } => {
-                for f in fields.clone() {
-                    match f.value {
-                        Some(v) => self.expr(v),
-                        // `Point { x, y }` reads `x` and `y` from scope.
-                        None => self.name(&f.name, f.span.clone()),
-                    }
-                }
             }
             // `query Menu(id)` and `subscription Follow(order)` name a
             // resource: the first word is a use, resolved as any other
@@ -656,17 +734,13 @@ impl Walk<'_> {
         }
         if self.workspace.sees_module(self.unit, &h) {
             let member = members.last().expect("a field has a member");
-            let path = format!("{h}.{member}");
-            if matches!(
-                self.workspace.resolve_path(self.unit, &path),
-                Resolution::Unresolved
-            ) && !self.constructors.contains_key(member)
-            {
-                self.found.push((self.body.expr_span(id), path));
+            if !self.constructors.contains_key(member) {
+                let path = format!("{h}.{member}");
+                self.read(&path, self.body.expr_span(id), members.len() > 1);
             }
             return;
         }
-        self.name(&h, self.body.expr_span(head));
+        self.read(&h, self.body.expr_span(head), true);
     }
 
     /// `x.method(..)` and `Module.f(..)`: the qualified call is
@@ -839,6 +913,81 @@ fn unseparated(head: Span, second: Span, src: &str) -> Diagnostic {
         ),
         repairs: vec![Repair {
             description: "write `;` between them, or the second on a line of its own".to_string(),
+            replacement: None,
+        }],
+    }
+}
+
+/// **A name written where a value is, which names none** (PW0027, ADR-0467).
+/// `h(Dog)` checked until 2026-12-27: the name was found, as a type, and
+/// nothing asked whether it was a value.
+fn no_value(
+    hirs: &[&Hir],
+    hir: &Hir,
+    id: DeclId,
+    decl: &Decl,
+    span: Span,
+    name: &str,
+    def: Option<DefId>,
+) -> Diagnostic {
+    let named = def.and_then(|d| crate::resolve::declaration(hirs, d));
+    let what = match named.map(|d| d.kind) {
+        Some(DeclKind::View) => "a view",
+        Some(DeclKind::Component) => "a component",
+        Some(DeclKind::Page) => "a page",
+        Some(DeclKind::Layout) => "a layout",
+        Some(DeclKind::Event) => "an event",
+        Some(DeclKind::Effect) => "an effect",
+        Some(DeclKind::Table) => "a table",
+        Some(DeclKind::Upload) => "an upload",
+        Some(DeclKind::Source) => "a source",
+        _ => "a type",
+    };
+    let fields = named.and_then(|d| d.fields.as_ref());
+    let cases = named.and_then(|d| d.variants.as_ref());
+    let repair = match (what, fields, cases) {
+        _ if named.is_some_and(|d| d.kind == DeclKind::Opaque) => {
+            format!("build one, `{name}(..)`, or name a value that is one")
+        }
+        ("a type", Some(fields), _) => {
+            let fields: Vec<String> = fields.iter().map(|f| format!("{}: ..", f.name)).collect();
+            format!(
+                "build one, `{name} {{ {} }}`, or name a value that is one",
+                fields.join(", ")
+            )
+        }
+        ("a type", _, Some(cases)) => {
+            let cases: Vec<String> = cases
+                .iter()
+                .map(|c| match c.fields.is_empty() {
+                    true => format!("`{}`", c.name),
+                    false => format!("`{}(..)`", c.name),
+                })
+                .collect();
+            format!("write one of its cases, {}", cases.join(" or "))
+        }
+        ("a type", ..) => format!("name a value that is a `{name}`"),
+        _ => format!("use `{name}` as {what} is used, or name a value"),
+    };
+    Diagnostic {
+        code: crate::codes::NOT_A_TERM.id,
+        invariant: crate::codes::NOT_A_TERM.invariant,
+        reason: "names_no_value",
+        detector: Detector::DeclarationRule,
+        severity: Severity::Error,
+        message: format!("`{name}` is {what}, and is no value"),
+        primary_span: span,
+        related: vec![Related::new(
+            hir.decl_span(id),
+            format!("used inside `{}`", decl.name),
+        )],
+        explanation: Some(
+            "what is written in an expression is a value: a parameter, a binding, a function, \
+             a case, or one built there"
+                .to_string(),
+        ),
+        repairs: vec![Repair {
+            description: repair,
             replacement: None,
         }],
     }

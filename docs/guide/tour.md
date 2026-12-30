@@ -138,6 +138,22 @@ fn discounted(item: Item, off: Int) -> Item !{} {
 There is no spread or update syntax: a changed record is built again, every
 field named. A field read is `item.price`.
 
+A field may be given by its name alone, which is the value of that name. In the
+head of an `if`, a `for` or a `match`, where a `{` opens the body, a record goes
+in parentheses:
+
+```pw
+module shop.parts
+
+type Part = Part { name: String, price: Int }
+
+fn part(name: String, price: Int) -> Part !{} { Part { name, price } }
+
+fn label(p: Part) -> String !{} {
+    if p == (Part { name: "Water", price: 0 }) { "on the house" } else { p.name }
+}
+```
+
 ## Opaque types and invariants
 
 An opaque type wraps a representation in a new name. Its invariant, after
@@ -354,3 +370,65 @@ The store's real module also takes a part of an amount only at a named
 `Rate` and `Rounding` (`HalfUp`, `HalfEven`, ..).
 
 Time is in [part 2](tour-server.md#time).
+
+## Tests
+
+A test is written beside the code it is about. Its name says what should be
+so, and each `expect` is one thing that must hold:
+
+```pw
+module shop.prices
+
+fn shown(cents: Int) -> String !{} {
+    "${cents / 100}.{cents % 100}"
+}
+
+test "a price has two digits after its point" {
+    expect shown(450) == "$4.50"
+    expect shown(405) == "$4.05"
+}
+```
+
+Run an app's tests by its directory, or only those with some words in their
+names:
+
+```sh
+pw test shop
+pw test shop --only "a price"
+```
+
+`shown` has a mistake in it, and the run says where, what came and what should
+have:
+
+```text
+shop/prices.pw
+  FAILED  a price has two digits after its point
+            shop/prices.pw:9  expect shown(405) == "$4.05"
+              came      "$4.5"
+              expected  "$4.05"
+
+1 of 1 test did not pass
+```
+
+- `pw test` ends with 0 only when every test it ran passed, and it ran at least
+  one. A run that found no test ends with 2.
+- A test that stops, never ends, or reaches no `expect` is told as that. It is
+  not a pass.
+- An `ok` line may end with the line of an `expect` that was not reached. It is
+  in a branch, an arm or a loop this run did not enter, and the pass says
+  nothing of it.
+- What a test may use is counted for the whole test, not for each `expect`, and
+  is what one call on your app's server may use. One that needs more is told as
+  stopped.
+- A test must expect something (PW7101), in its own braces (PW7102), under a
+  name no other test of its module has (PW7103).
+- Each `expect` holds one comparison, and ends with its line or at a `;`
+  (PW7105). A test declares no function (PW7104) and answers nothing: a
+  `total(cart) == 1200` with no `expect` before it is refused (PW7106).
+- `pw build` leaves every test out.
+
+A test runs your functions as your app's server would run them. It cannot reach
+a table, the signed-in user, the clock, the log, a query or a predicate yet, nor
+show markup: a test that does is told as `NOT RUN`, and says what it reached. A
+command, a view or a page called in one is an error that `pw check` tells. Put
+what you want to test in a function that is given what it needs (ADR-0465).

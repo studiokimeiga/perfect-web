@@ -86,6 +86,11 @@ command keep(note: Note) -> Result<(), Note>
   makes, so a reader reaches their own rows alone; `public table` reads it
   as every reader's, written by its owner (ADR-0395). The
   [tutorial](tutorial.md)'s entries are owned by their author.
+- A table `written by anyone` whose rows name a user, by a `UserId`
+  anywhere in them, says who may read it too (PW6927): `owned by`, if
+  its rows are private to the users they name, and `public table` if they are
+  not (ADR-0462). `shares with` lets another user read a row too, where a field
+  of its own holds that user's id.
 - The functions are `Notes.get(id)`, `Notes.get_many(ids)`, `Notes.all()`,
   `Notes.insert(note)` (refused, answering the row that holds its key),
   `Notes.put(note)` and `Notes.delete(id)`; an `index` adds reads by other
@@ -95,9 +100,10 @@ command keep(note: Note) -> Result<(), Note>
 - A command's writes are one transaction, committed with its events and
   invalidations or not at all (PW5106 holds it to naming what goes stale).
 - The development server serves every program's tables with one generic
-  adapter, in memory, through a gate that links each component to its own
-  tables' functions alone (ADR-0338, ADR-0385, ADR-0386). The
-  [tutorial](tutorial.md)'s guestbook is built this way.
+  adapter, through a gate that links each component to its own tables'
+  functions alone (ADR-0338, ADR-0385, ADR-0386). It keeps the rows in
+  memory, or in the PostgreSQL database `PW_TABLES_DATABASE_URL` names
+  (ADR-0397). The [tutorial](tutorial.md)'s guestbook is built this way.
 
 ## Sources
 
@@ -282,7 +288,9 @@ fn pending(feed: List<Item>, text: PostText) -> List<Item> !{} {
   since the server runs it for any request that names it, a page or none
   (PW0367): `requires` and its predicates, or `requires Anyone`, alone, for
   a command anyone may run. A command the platform runs says `invoked_by`
-  instead.
+  instead: a payment's outcome (`Payments`), the clock (`Clock`), a sign-in
+  (`Identity`), or whoever runs the site (`Operator`), who asks for one on
+  the server's own machine and never from a page (ADR-0454).
 - `idempotent_by InteractionId`: each press carries an interaction, and a
   second delivery of it is answered from the first, not run again
   (ADR-0121). Required for a command a page sends (PW0338).

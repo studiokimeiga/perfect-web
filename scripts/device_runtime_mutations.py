@@ -396,6 +396,8 @@ MUTANTS = [
      "document.addEventListener(\n  \"click\",\n  (e) => {\n    const a = parts.layout ? linkOf(e) : null;\n"),
     ("back and forward are heard", "packaging", RUNTIME,
      "if (PW_SERVER) addEventListener(\n  \"popstate\",\n", "addEventListener(\n  \"popstate\",\n"),
+    ("a load that this page began is heard", "packaging", RUNTIME,
+     "if (PW_SERVER) addEventListener(\n  \"beforeunload\",\n", "addEventListener(\n  \"beforeunload\",\n"),
     ("the scroll is taken from the browser", "packaging", RUNTIME,
      'if (PW_SERVER && parts.layout && "scrollRestoration" in history)', 'if (parts.layout && "scrollRestoration" in history)'),
     ("the frame hook holds the frames", "packaging", RUNTIME,

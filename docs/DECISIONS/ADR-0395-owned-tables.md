@@ -74,7 +74,8 @@ L2's and are recorded here, with the defaults L2 applied besides.
    reader's request writing any row, on purpose; never both. `written by`
    reads only `anyone` (PW0361), and `written when <Predicate>` is H3's, not
    built. A table only the platform's other commands (`invoked_by`) write
-   needs neither. Migrated: the guestbook (`Books` `written by anyone`,
+   needs neither, but for the one that answers a payment a reader's command
+   begins, and one that runs as a reader signs in (ADR-0451). Migrated: the guestbook (`Books` `written by anyone`,
    `Entries` owned), `examples/tables` (`Lists`, `Items`), A-050 (`Chores`,
    now R-118's control), the guide's tour (`Notes`), and the test programs
    that write tables. The analysis is #91's `written_by_readers`, carried.
@@ -430,6 +431,8 @@ predicate Wrote(id: NoteId)
 - **PW6920 for every table holding a `UserId`** (ADR-0384's H9 reason,
   erasure): a table only the platform writes (a payment's settlement) could
   not be owned yet, since a call no reader makes writes no owned row; H9's.
+  Amended by ADR-0462, which asks who *reads* a table a reader writes, and
+  leaves the platform's alone.
 - **The predicate compiled into the guarded component's body**: the host
   could no longer ask it before instantiation, and a component would
   authorize itself (ADR-0115's point).
@@ -460,7 +463,8 @@ predicate Wrote(id: NoteId)
   reads and writes outlive a revocation until the server fences them
   (ADR-0389).
 - **PW6920 covers what a reader's command writes**, not every table holding
-  a `UserId` (ADR-0384's H9, erasure), and a platform command (`invoked_by
+  a `UserId` (ADR-0384's H9, erasure; who may read one that says `written by
+  anyone` is ADR-0462's PW6927), and a platform command (`invoked_by
   Payments`) writes no owned row: a call no reader makes is refused every
   owned function. A settlement writing its owner's rows is the plan's
   open capability (section 3).

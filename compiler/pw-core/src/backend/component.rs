@@ -581,6 +581,31 @@ pub fn compile(units: &[crate::check::Unit], component_id: &str) -> Result<Compi
     })
 }
 
+/// **One test's body, compiled and audited** (ADR-0465), as every component
+/// is, in the package `wit` its own world is in.
+pub(crate) fn compile_test(
+    wit: &str,
+    world: &crate::wit::World,
+    program: &super::ir::Program,
+    idents: &std::collections::BTreeMap<crate::resolve::DefId, String>,
+) -> Result<Component, String> {
+    let (resolve, package) = parse(wit)?;
+    let [function] = program.functions.as_slice() else {
+        return Err("a test compiles to one function".to_string());
+    };
+    let component = match build_in(&resolve, package, world, function, program, idents) {
+        Encoding::Encoded(component) => component,
+        refused => return Err(refused.to_string()),
+    };
+    audit_in(&component.bytes, &resolve, package, &world.name).map_err(|wrong| {
+        format!(
+            "the artifact disagrees with its world: {}",
+            wrong.join("; ")
+        )
+    })?;
+    Ok(component)
+}
+
 /// What one contract of a program built to.
 #[derive(Debug, Clone)]
 #[cfg_attr(test, derive(PartialEq, Eq))]

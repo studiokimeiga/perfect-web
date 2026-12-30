@@ -51,6 +51,10 @@
     "notes": {
       "dist": "dist-notes",
       "prerequisite": "notes.sh"
+    },
+    "lettering": {
+      "dist": "dist-lettering",
+      "prerequisite": "lettering.sh"
     }
   },
   "roles": {
@@ -323,6 +327,27 @@
       "build": null,
       "auxiliary": true
     },
+    "sign-in": {
+      "offsets": {
+        "chromium": 222,
+        "firefox": 223,
+        "webkit": 224
+      },
+      "build": "feed",
+      "openid": "openid-provider",
+      "depends": [
+        "openid-provider"
+      ]
+    },
+    "openid-provider": {
+      "offsets": {
+        "chromium": 196,
+        "firefox": 197,
+        "webkit": 198
+      },
+      "build": null,
+      "auxiliary": true
+    },
     "owned": {
       "offsets": {
         "chromium": 219,
@@ -340,6 +365,14 @@
       },
       "build": "notes",
       "identity": true
+    },
+    "lettering": {
+      "offsets": {
+        "chromium": 206,
+        "firefox": 207,
+        "webkit": 208
+      },
+      "build": "lettering"
     }
   },
   "mutable": {
@@ -360,6 +393,7 @@
     "KEYED_PORTS": "keyed",
     "FEED_PORTS": "feed",
     "IDENTITY_PORTS": "identity",
+    "SIGN_IN_PORTS": "sign-in",
     "UPLOADS_PORTS": "uploads",
     "NOTIFICATIONS_PORTS": "notifications",
     "MESSAGES_PORTS": "messages",
@@ -374,7 +408,8 @@
     "REVIEWS_PORTS": "reviews",
     "GUESTBOOK_PORTS": "guestbook",
     "OWNED_PORTS": "owned",
-    "NOTES_PORTS": "notes"
+    "NOTES_PORTS": "notes",
+    "LETTERING_PORTS": "lettering"
   },
   "specs": {
     "wit-unique.spec.mjs": {
@@ -480,6 +515,11 @@
         "notes"
       ]
     },
+    "lettering.spec.mjs": {
+      "roles": [
+        "lettering"
+      ]
+    },
     "idempotent-command.spec.mjs": {
       "roles": [
         "base"
@@ -488,6 +528,11 @@
     "identity.spec.mjs": {
       "roles": [
         "identity"
+      ]
+    },
+    "sign-in-oidc.spec.mjs": {
+      "roles": [
+        "sign-in"
       ]
     },
     "keepalive.spec.mjs": {
@@ -633,6 +678,11 @@
         "base"
       ]
     },
+    "page-stays.spec.mjs": {
+      "roles": [
+        "base"
+      ]
+    },
     "reload-paced.spec.mjs": {
       "roles": [
         "base"
@@ -716,6 +766,11 @@
     "stream.spec.mjs": {
       "roles": [
         "mutable:stream"
+      ]
+    },
+    "styled.spec.mjs": {
+      "roles": [
+        "base"
       ]
     },
     "tabs.spec.mjs": {

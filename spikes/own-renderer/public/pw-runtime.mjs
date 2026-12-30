@@ -78,6 +78,13 @@ let alonePage = null;
  */
 const life = new AbortController();
 
+/** What this runtime's handlers listen under: past its life, so that what
+ * `|prevent` holds stays held until the next document's runtime has bound its
+ * own, or did not load or start. */
+const presses = new AbortController();
+/** The last runtime's, read now: this one may hand over before it has bound. */
+const pressesBefore = window.__pwPresses;
+
 // --- addressing ----------------------------------------------------------
 //
 // Architect ruling, 2026-08-06:
@@ -792,6 +799,12 @@ const unanswered = new Map();
  * be from before it (ADR-0443). */
 let commandsSent = 0;
 
+/** `answer`, or none once `signal` aborts, which ends the wait itself: WebKit
+ * settles no request kept alive past a page it has begun to leave, aborted or
+ * not (ADR-0445). */
+const unlessLate = (signal, answer) =>
+  Promise.race([answer, new Promise((_, no) => signal.addEventListener("abort", () => no(new Error("none in time"))))]);
+
 /**
  * A command, as a compiled handler calls one: the command's component id and
  * the arguments the handler computed.
@@ -841,7 +854,7 @@ async function send(component, args, interaction, retry, after, before) {
     const unheard = new AbortController();
     setTimeout(() => unheard.abort(), sendDeadline);
     try {
-      response = await fetch(`/command/${encodeURIComponent(component)}`, {
+      const asked = fetch(`/command/${encodeURIComponent(component)}`, {
         method: "POST",
         // The interaction this request belongs to (ADR-0121). One per press
         // and per command the press calls, made here and never by the
@@ -864,8 +877,9 @@ async function send(component, args, interaction, retry, after, before) {
         keepalive,
         signal: unheard.signal,
       });
+      response = await unlessLate(unheard.signal, asked);
       // An answer cut off in transit is no answer.
-      if (response.ok) body = await response.text();
+      if (response.ok) body = await unlessLate(unheard.signal, response.text());
     } catch (error) {
       if (keepalive) keptAlive -= bytes;
       // **Held for the one before it, not lost** (ADR-0381): the host runs a
@@ -5033,10 +5047,14 @@ function recoverLater(count) {
   setTimeout(recoverNow, (Math.min(60_000, 500 * 2 ** count.times) * (1 + Math.random())) / 2, count);
 }
 
+/** When this page was last read again, and how often in vain before: written
+ * in its history entry as it is loaded again, for the page it is then. */
+let again = history.state?.again ?? [0, 0];
+
 /** How many times this page was read again and it did not help, one after
- * another: the history entry's to hold, as a reload is of its page. */
+ * another. */
 function timesInVain() {
-  const [at, before] = history.state?.again ?? [0, 0];
+  const [at, before] = again;
   // An hour from now is as long as an hour ago: a clock was set back.
   return Math.abs(Date.now() - at) < 10_000 ? before + 1 : 0;
 }
@@ -5075,19 +5093,27 @@ function oneMore(next, { times, refused }) {
 
 /** Whether a command was sent since `sent` were, a press is under way, or one
  * has the page leave. */
-const isPast = (sent) => commandsSent !== sent || pressing.size > 0 || navigating || window.__pwUnloading;
+const isPast = (sent) => commandsSent !== sent || pressing.size > 0 || navigating;
 
-/** This page made what `next` shows, or loaded whole; and that it was, kept
- * for the next time. */
+/** This page made what `next` shows, or loaded whole: once the browser is not
+ * loading another, which that would stop. */
 function recoverWith(next, times) {
-  keepTimes(times);
+  again = [Date.now(), times];
   if (next?.doc && goesOnAs(next)) reloading = false;
-  else location.reload();
+  else recoverWhole(times);
 }
 
-function keepTimes(times) {
+function recoverWhole(times) {
+  if (isLeft()) setTimeout(recoverNow, 5000, { times, refused: 0 });
+  else {
+    keepTimes();
+    location.reload();
+  }
+}
+
+function keepTimes() {
   try {
-    history.replaceState({ ...history.state, again: [Date.now(), times] }, "");
+    history.replaceState({ ...history.state, again }, "");
   } catch {
     // It is read again all the same, and counts from none.
   }
@@ -5368,11 +5394,11 @@ function goesOnAt(key, binding, read) {
 }
 
 /** Each press made, and each made meanwhile, has its answer, which its reader
- * waits for. Whether the next page is on its way then, which ends this one,
- * or is stopped. */
+ * waits for. Whether the page is held then for its next one, which ends it, or
+ * does not come. */
 async function pressesEnded() {
   while (pressing.size > 0) await Promise.allSettled([...pressing]);
-  return navigating || window.__pwUnloading;
+  return navigating;
 }
 
 /** Whether the host said, in what it last answered, to read this page again:
@@ -5400,6 +5426,10 @@ addEventListener(
   (e) => {
     if (!e.persisted) return;
     navigating = false;
+    // Its reader came back from where it went, and from what it owed them.
+    watching?.abort();
+    owed = null;
+    clearTimeout(owing);
     // A frozen page hears no `storage` event, so another tab's writes while
     // it was kept went unheard: everything the device keeps is read again,
     // as after a `clear()` (ADR-0409).
@@ -5429,20 +5459,23 @@ async function navigate(route, args, mine) {
   if (parts.layout) return softNavigate(url, "push", mine);
   if (!taken(url)) return;
   navigating = true;
+  owe(url);
   await pressedBefore(mine);
   REPORT: log.push(`navigating to ${url}`);
-  leaveFor(url);
+  loadOwed();
 }
 
 /**
  * **Whether a navigation to `url` is taken** (ADR-0280): not while the page
  * leaves, the first navigation deciding, unless it is a reader's own choice
- * (a link, back or forward) replacing a soft navigation in flight (ADR-0306).
+ * (a link, back or forward), the later one (ADR-0306, ADR-0445).
  * One rule for both ways a page leaves, so a test of
- * either holds it.
+ * either holds it. A handler's that comes as a link is followed is owed all
+ * the same: what the link names may be no page.
  */
 function taken(url, chosen = false) {
-  if (navigating && !(chosen && pending)) {
+  if (navigating && !chosen) {
+    if (!owed) owe(url);
     REPORT: log.push(`navigation to ${url} not taken: the page is already leaving`);
     return false;
   }
@@ -5458,22 +5491,58 @@ function pressedBefore(mine) {
   return Promise.allSettled([...pressing].filter((p) => p !== mine));
 }
 
+/** Whether a navigation leaves this page as it is: to a place in it, or a file
+ * its link says to keep. */
+const isHere = ({ destination, downloadRequest }) => destination.sameDocument || downloadRequest != null;
+
+/** Whether one goes back or forward to a place in this page. */
+const isBack = ({ destination, navigationType }) => destination.sameDocument && navigationType === "traverse";
+
+/** What ends the watch on the page this one is leaving for. */
+let watching = null;
+
 /** Load `url` whole, the page leaving for it; `reload`: this address. */
 function leaveFor(url, reload = false) {
+  watching?.abort();
+  watching = new AbortController();
+  // Known from here, and not by `beforeunload` alone, which an iPhone's browser
+  // does not send: the page owed was asked for again each second, and each
+  // asking ended the one before.
+  asksForOwed = loadsOwed = url === owed;
+  window.__pwUnloading = performance.now();
   // A navigation stopped, by the user or `window.stop()`, leaves the page
   // where it was, and it takes presses again: where the browser says so.
   // The Navigation API's `navigate` event fires for this one too, and its
   // signal aborts when it is stopped. Where there is none, the page stays
-  // leaving until it is loaded again.
+  // leaving for as long as its load may take.
   if (typeof navigation !== "undefined") {
-    navigation.addEventListener(
-      "navigate",
-      (e) => e.signal.addEventListener("abort", () => (navigating = false), { once: true }),
-      { once: true },
-    );
+    navigation.addEventListener("navigate", (e) => watch(e, url, reload), { once: true, signal: watching.signal });
   }
   if (reload) location.reload();
   else location.assign(url);
+}
+
+/** The load of `url` that `signal` is of, watched for its reader's stopping
+ * it. A place in this page, or a file, followed meanwhile has a `navigate` of
+ * its own, and stops nothing: Chromium's signal aborts, and the load goes on;
+ * WebKit's does not, and the load is gone. One gone back to is the other way
+ * about: Chromium ends the load, and WebKit goes on (measured, ADR-0445). */
+function watch({ signal }, url, reload) {
+  const its = watching;
+  let since = null;
+  const stays = () => {
+    its.abort();
+    owed = null;
+    goOn();
+  };
+  const others = (e) => {
+    if (since || isBack(e)) return;
+    since = e;
+    if (!signal.aborted) again(e);
+  };
+  const again = (e) => isHere(e) && setTimeout(leaveFor, 0, url, reload);
+  navigation.addEventListener("navigate", others, { signal: its.signal });
+  signal.addEventListener("abort", () => setTimeout(() => since || its.signal.aborted || stays()), { once: true });
 }
 
 /**
@@ -5732,7 +5801,9 @@ function bindEvent(template, part) {
   if (!binding) return;
   const { event, listens, modifiers } = binding;
   const fresh = binding.owners.filter((el) => claim(el, part.id));
-  for (const el of fresh) el.addEventListener(listens, (e) => acted(part, event, modifiers, el, e));
+  // A layout's element outlives the document, and a link that `|prevent` holds
+  // would go nowhere where no runtime came after.
+  for (const el of fresh) el.addEventListener(listens, (e) => acted(part, event, modifiers, el, e), { signal: presses.signal });
   if (fresh.length > 0) {
     const { named, owners, addresses } = binding;
     REPORT: log.push(`attached ${named} to ${owners.length} instance(s): ${addresses.join(" ")}`);
@@ -5751,6 +5822,8 @@ async function acted(part, event, modifiers, el, e) {
     REPORT: log.push(`press on ${part.value} not taken: the page is leaving`);
     return;
   }
+  // Who presses is still here, whatever the browser began to load before.
+  window.__pwUnloading = 0;
   lastActed = el;
   // What its last press was told, taken back (ADR-0302).
   untell(el);
@@ -6056,6 +6129,7 @@ async function attach() {
   if (PW_KEPT) await readDevice();
 
   bindEvents();
+  pressesBefore?.abort();
   booted = true;
   // A dialog the server rendered at a signal's first value is shown as one
   // the browser renders is (ADR-0141).
@@ -6707,22 +6781,116 @@ function focusPage(slot) {
   return false;
 }
 
-/** The page the address names, loaded whole, as the browser would have;
- * nothing, where the browser is already loading another. */
-function loadWhole(url, how) {
+/** The page the address names, loaded whole, as the browser would have:
+ * its reader's own choice, or the one `owed`. */
+function loadWhole(url, how, chosen = false) {
   REPORT: log.push(`navigation to ${url} loaded whole`);
   delete document.documentElement.dataset.pwNavigating;
-  if (!window.__pwUnloading) leaveFor(url, how === "pop");
+  if (!chosen) owed = url;
+  leaveFor(url, how === "pop");
+  if (owed) loadOwed(1000);
 }
 
-/** The page shown again from what the server says now, unless the browser
- * is already loading another: a reload then would stop that load. */
+/** The page `owed`, loaded whole once the browser is not loading another. Where
+ * it was the last one that the browser began to load, and it did not come, it
+ * was no page: this one goes on. */
+let owing;
+function loadOwed(after = 0) {
+  clearTimeout(owing);
+  // Where it is owed no more, its reader came back meanwhile.
+  if (owed && !life.signal.aborted) loadOwedAfter(after);
+}
+
+function loadOwedAfter(after) {
+  if (after || isLeft()) owing = setTimeout(loadOwed, 1000);
+  else if (loadsOwed) {
+    owed = null;
+    goOn();
+  } else loadWhole(owed, "push");
+}
+
+/** The page shown again from what the server says now, once the browser is not
+ * loading another: a reload then would stop that load. */
 function showAgain() {
-  if (!window.__pwUnloading) location.reload();
+  if (isLeft()) setTimeout(showAgain, 1000);
+  else location.reload();
 }
 
 /** The soft navigation in flight, which a reader's next choice abandons. */
 let pending = null;
+
+/** The page a handler went to after its commit: this one is held until it is
+ * shown, or another that its reader chose since. */
+let owed = null;
+
+/** Whether the page `owed` is what this one is asking the browser for, and
+ * whether it is what the browser began to load last. */
+let asksForOwed = false;
+let loadsOwed = false;
+
+/** How long the load of the page `owed` may take before it is taken for none:
+ * two minutes, longer than a proxy waits for its host. */
+let owedFor;
+
+/** From here this page owes its reader the one at `url`, asked for by no load
+ * yet. */
+function owe(url) {
+  owed = url;
+  loadsOwed = false;
+  owedFor = 120_000;
+}
+
+/** What the head of its answer says of the page `owed`: it was no page, and
+ * has come, or it is one, and is sure to. */
+function heard(response) {
+  if (isNothing(response) || isKept(response)) owed = null;
+  else if (isPage(response)) owedFor = Infinity;
+}
+
+/** Whether the browser may be loading another page: it began to less than a
+ * minute ago, or that is the page `owed`, which may take longer. It tells no
+ * one where that ended in no page: a file to keep, a call to make. */
+const isLeft = () => window.__pwUnloading && performance.now() - window.__pwUnloading < (owed && loadsOwed ? owedFor : 60_000);
+
+/**
+ * **A page that was to be left, and stays, is a page still** (ADR-0445): it
+ * takes presses, and is told what changed since it was told last. But one that
+ * owes its reader a handler's page is held for it, and goes there: let go, it
+ * would take the same order twice.
+ */
+function goOn() {
+  pending?.abort();
+  pending = null;
+  clearTimeout(owing);
+  if (owed) return loadOwed();
+  navigating = false;
+  delete document.documentElement.dataset.pwNavigating;
+  document.documentElement.dataset.pwReady = "1";
+  if (parts.listens !== false) subscribe();
+}
+
+/** What a link names, given to the browser, and this page goes on: whether it
+ * is one that `stays`, as its answer said, or what it is is not known. A page
+ * owed waits for either, whose load its own would stop. */
+function giveToBrowser(url, how, stays) {
+  REPORT: log.push(`navigation to ${url} is the browser's`);
+  window.__pwStays = stays && !owed;
+  window.__pwUnloading = window.__pwStays ? 0 : performance.now();
+  // Gone back to, it is this address already.
+  if (how === "pop") location.reload();
+  else location.assign(url);
+  goOn();
+}
+
+/** Whether an answer is nothing at all, which no browser shows. */
+const isNothing = ({ status }) => status === 204 || status === 205;
+
+/** Whether one says that it is a file to keep, which any word but `inline` does
+ * (RFC 6266 §4.2). */
+const isKept = ({ headers }) => !/^\s*(inline|;|$)/i.test(headers.get("content-disposition") ?? "");
+
+/** Whether one is a page by its type: any other, the browser shows or keeps. */
+const isPage = ({ headers }) => /^text\/html/i.test(headers.get("content-type"));
 
 /**
  * **Go to `url`, keeping the layout** where the next page is of this
@@ -6736,6 +6904,14 @@ let pending = null;
  */
 async function softNavigate(url, how, mine, chosen = false) {
   if (!taken(url, chosen)) return;
+  watching?.abort();
+  // The later choice is the one shown: over a page the browser is loading,
+  // which may come yet, only by its loading this one.
+  if (chosen && isLeft()) return giveToBrowser(url, how, false);
+  // Nor does the page owed come while this one is read: it waits again after.
+  clearTimeout(owing);
+  if (chosen) window.__pwUnloading = 0;
+  else owe(url);
   pending?.abort();
   const going = new AbortController();
   pending = going;
@@ -6757,21 +6933,27 @@ async function softNavigate(url, how, mine, chosen = false) {
       credentials: "same-origin",
       signal: going.signal,
     });
+    // Known by its head, and none of it read here.
+    if (!chosen) heard(response);
+    if (isNothing(response)) return goOn();
+    if (isKept(response)) return giveToBrowser(url, how, true);
+    if (chosen && !isPage(response)) return giveToBrowser(url, how, false);
     text = await response.text();
   } catch {
     if (going.signal.aborted) return;
-    return loadWhole(url, how);
+    return chosen ? giveToBrowser(url, how, false) : goOn();
   }
-  if (going.signal.aborted || window.__pwUnloading) return;
+  if (going.signal.aborted) return;
+  if (window.__pwUnloading) return goOn();
   pending = null;
   const at = response.url || url;
   // The same build, by the name it says of itself (ADR-0300).
   if (!response.ok || !servedBuild || response.headers.get("pw-build") !== servedBuild) {
-    return loadWhole(at, how);
+    return loadWhole(at, how, chosen);
   }
   // And the same delivery, or the next runtime would meet this one's kept
   // Wasm (the first press's review).
-  if (response.headers.get("pw-delivery") !== DELIVERY) return loadWhole(at, how);
+  if (response.headers.get("pw-delivery") !== DELIVERY) return loadWhole(at, how, chosen);
   const next = new DOMParser().parseFromString(text, "text/html");
   let nextParts = null;
   try {
@@ -6788,7 +6970,7 @@ async function softNavigate(url, how, mine, chosen = false) {
     !here ||
     !there
   ) {
-    return loadWhole(at, how);
+    return loadWhole(at, how, chosen);
   }
   // From here the page is the next one's: a failure shows it whole.
   try {
@@ -6825,11 +7007,13 @@ function handOver() {
   // What its renderer holds let go: this module stays in the module map
   // (the first press's review), and nothing here renders again.
   renderer.letGo();
+  window.__pwPresses = presses;
   // At this runtime's delivery, where it has one (ADR-0399).
   const next = delivered("/pw-runtime.mjs");
   import(`${next}${next.includes("?") ? "&" : "?"}document=${window.__pwSoftNavigations}`).catch((e) => {
     REPORT: log.push(`the next runtime did not load: ${e}`);
     reportError(e);
+    presses.abort();
     showAgain();
   });
 }
@@ -6846,10 +7030,23 @@ if (PW_SERVER && parts.layout && "scrollRestoration" in history) history.scrollR
 // page shown again from the back-forward cache clears it.
 if (!window.__pwUnloadWatched) {
   window.__pwUnloadWatched = true;
-  addEventListener("beforeunload", () => (window.__pwUnloading = true));
-  addEventListener("pageshow", () => (window.__pwUnloading = false));
+  addEventListener("beforeunload", () => {
+    window.__pwUnloading = window.__pwStays ? 0 : performance.now();
+    window.__pwStays = false;
+  });
+  addEventListener("pageshow", () => (window.__pwUnloading = 0));
 }
-addEventListener("beforeunload", () => pending?.abort(), { signal: life.signal });
+// A page that talks to no server is owed none, and stops nothing it loads.
+if (PW_SERVER) addEventListener(
+  "beforeunload",
+  () => {
+    loadsOwed = asksForOwed;
+    asksForOwed = false;
+    // What the browser loads may be no page.
+    if (pending && window.__pwUnloading) goOn();
+  },
+  { signal: life.signal },
+);
 
 // **A link to a page of this layout**, followed in place: the primary
 // button, no key held, nothing having claimed the click, an `<a href>` to
@@ -6891,4 +7088,5 @@ attach().catch((e) => {
   // runtime that failed to boot leaves an inert page, which is a page that
   // works for reading and does nothing surprising.
   document.documentElement.dataset.pwReady = "failed";
+  pressesBefore?.abort();
 });

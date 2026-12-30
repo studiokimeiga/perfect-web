@@ -5,6 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
+# The host; `pleris-operate` beside it is what an operator asks it with
+# (ADR-0454).
+default-run = "pw-dev-server"
 
 # E7-P's development host. NOT E8's production host.
 #
@@ -45,6 +48,9 @@ pw-time = { path = "../../../runtime/pw-time" }
 # Track outbound-https (ADR-0387): the host's one outbound client, which the
 # payments reach their provider with.
 pw-outbound = { path = "../../../runtime/pw-outbound" }
+# ADR-0450: an ID token's signature, RS256 or ES256. The library, and the
+# version, that pw-outbound's TLS already takes: in Cargo.lock, no new crate.
+ring = "=0.17.14"
 # The feed's data in PostgreSQL, where the deployment names one
 # (`PW_FEED_DATABASE_URL`); the in-memory layer otherwise.
 postgres.workspace = true

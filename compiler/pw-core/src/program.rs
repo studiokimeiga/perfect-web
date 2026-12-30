@@ -17,7 +17,30 @@ pub(crate) fn with_backend<R>(
     units: &[Unit],
     f: impl FnOnce(&crate::backend::lower::Checked<'_>) -> Result<R, String>,
 ) -> Result<R, String> {
-    with_preparation(units, |result| {
+    checked_for(units, Tests::Left, |checked, _| f(checked))
+}
+
+/// **The program with its tests** (ADR-0465), and what each declaration was
+/// found to perform: for `pw test`, which compiles them, and for no build.
+pub(crate) fn with_tests<R>(
+    units: &[Unit],
+    f: impl FnOnce(
+        &crate::backend::lower::Checked<'_>,
+        &crate::effects::Inference<'_>,
+    ) -> Result<R, String>,
+) -> Result<R, String> {
+    checked_for(units, Tests::Kept, f)
+}
+
+fn checked_for<R>(
+    units: &[Unit],
+    tests: Tests,
+    f: impl FnOnce(
+        &crate::backend::lower::Checked<'_>,
+        &crate::effects::Inference<'_>,
+    ) -> Result<R, String>,
+) -> Result<R, String> {
+    with_preparation(units, tests, |result, inference| {
         let (checked, _) = result.map_err(|ds| {
             format!(
                 "the program does not check, so nothing is compiled: {}",
@@ -29,7 +52,7 @@ pub(crate) fn with_backend<R>(
                     .join("; ")
             )
         })?;
-        f(&checked)
+        f(&checked, inference)
     })
 }
 
@@ -41,13 +64,30 @@ pub fn with_semantic_program<R>(
     units: &[Unit],
     f: impl FnOnce(&crate::backend::lower::Checked<'_>) -> R,
 ) -> Result<R, Diagnostics> {
-    with_preparation(units, |result| result.map(|(checked, _)| f(&checked)))
+    with_preparation(units, Tests::Left, |result, _| {
+        result.map(|(checked, _)| f(&checked))
+    })
+}
+
+/// Whether what is made from a checked program has its tests (ADR-0465).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tests {
+    Left,
+    Kept,
 }
 
 /// One implementation prepares and checks the shared semantic environment.
+///
+/// **This is where a program that checks becomes one that is built**, so it is
+/// where its tests are left out (ADR-0465): they are checked with it, and no
+/// page plan, contract or encoder after this walks one.
 fn with_preparation<R>(
     units: &[Unit],
-    f: impl FnOnce(Result<(crate::backend::lower::Checked<'_>, Diagnostics), Diagnostics>) -> R,
+    tests: Tests,
+    f: impl FnOnce(
+        Result<(crate::backend::lower::Checked<'_>, Diagnostics), Diagnostics>,
+        &crate::effects::Inference<'_>,
+    ) -> R,
 ) -> R {
     let hirs: Vec<_> = units.iter().map(|u| &u.hir).collect();
     let ws = crate::resolve::Workspace::build(&hirs);
@@ -63,15 +103,25 @@ fn with_preparation<R>(
     let (checked, diagnostics) =
         match crate::backend::lower::Checked::diagnose_inferred(units, cx, &inference) {
             Ok(result) => result,
-            Err(diagnostics) => return f(Err(diagnostics)),
+            Err(diagnostics) => return f(Err(diagnostics), &inference),
         };
+    let built: Vec<_> = units
+        .iter()
+        .map(|u| u.hir.without_tests().filter(|_| tests == Tests::Left))
+        .collect();
+    let hirs: Vec<_> = hirs
+        .iter()
+        .zip(&built)
+        .map(|(whole, built)| built.as_ref().unwrap_or(whole))
+        .collect();
+    let checked = checked.of_what_is_built(&hirs);
     // No page planner, contract generator or encoder runs after semantic errors.
     checked.set_pages(crate::page_values::analyze_inferred(
         &hirs, &ws, &sigs, &inference,
     ));
     let contracts = crate::contract::contracts_checked(&checked, &inference);
     let prepared = checked.with_contracts(&contracts);
-    f(Ok((prepared, diagnostics)))
+    f(Ok((prepared, diagnostics)), &inference)
 }
 
 /// Typed stage/subreason metadata, independent of the underlying refusal text.
@@ -318,7 +368,7 @@ fn validate_units(
     released: Option<&crate::tables::Schema>,
     workers: Workers,
 ) -> Validation {
-    with_preparation(units, |result| {
+    with_preparation(units, Tests::Left, |result, _| {
         let (checked, mut diagnostics) = match result {
             Ok(value) => value,
             Err(diagnostics) => {

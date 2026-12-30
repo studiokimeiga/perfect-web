@@ -1,0 +1,30 @@
+// @status: GENERAL
+// @invariant: who_may_read
+//
+// Structurally different from R-127: the row holds no `UserId` of its own.
+// The user is inside an optional record of the row's, behind the program's
+// own name for a user's id, and no query reads the table here: another
+// module may, and the table is what every one of them reads.
+
+module Rooms
+
+import capability.{ UserId }
+
+opaque type RoomId = String
+opaque type MemberId = UserId
+
+type Booking = Booking { by: MemberId, note: String }
+
+type Room = Room { id: RoomId, floor: Int, booked: Option<Booking> }
+
+table Rooms
+    row     Room
+    key     id
+    written by anyone
+
+command book(room: Room) -> ()
+    requires    Anyone
+    transaction serializable
+{
+    Rooms.put(room)
+}

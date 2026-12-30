@@ -296,7 +296,7 @@ test("with no script, a lesson still has its program, its page and what the comp
 
 test("on a phone, a lesson's note stands over its program, and no page is wider than the screen", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const path of ["/", "/learn/", "/learn/at-once", "/measured", "/guide/why", "/e/PW5106"]) {
+  for (const path of ["/", "/learn/", "/learn/at-once", "/measured", "/guide/why", "/guide/questions", "/e/PW5106"]) {
     await page.goto(path);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), path).toBeLessThanOrEqual(0);
   }

@@ -125,3 +125,49 @@ fn a_template_arms_field_that_is_a_case_is_no_arm() {
     let bound = program.replace("{:Some(Draft)}draft", "");
     assert_eq!(reported(&bound), Vec::<String>::new());
 }
+
+/// A `{` opens a record by its type's capital (ADR-0467), so a type has one.
+#[test]
+fn a_type_named_in_lowercase_is_refused_where_it_is_declared() {
+    for (program, name) in [
+        ("module m\n\ntype dog = dog { age: Int }\n", "dog"),
+        ("module m\n\nopaque type tag = String\n", "tag"),
+        ("module m\n\ntype mood =\n    | Calm\n    | Loud\n", "mood"),
+        ("module m\n\ntype _Dog = Dog { age: Int }\n", "_Dog"),
+    ] {
+        assert_eq!(
+            reported(program),
+            [format!(
+                "PW0625 the type `{name}` is not named with a capital letter"
+            )],
+            "{program}"
+        );
+    }
+    // And what it says to write has one, an underscore before it or not.
+    for name in ["dog", "_dog", "_1dog"] {
+        let src = format!("module m\n\ntype {name} = Dog {{ age: Int }}\n");
+        let help: Vec<String> = check_sources(&[("m.pw".to_string(), src)])
+            .into_iter()
+            .flat_map(|(_, ds)| ds)
+            .flat_map(|d| d.repairs)
+            .map(|r| r.description)
+            .collect();
+        assert_eq!(help, ["name it `Dog`"]);
+    }
+    // A record of it is told there, and nowhere else.
+    assert_eq!(
+        reported(
+            "module m\n\ntype dog = Dog { age: Int }\n\n\
+             fn f(n: Int) -> dog !{} { dog { age: n } }\n"
+        )
+        .iter()
+        .filter(|m| m.contains("is no value"))
+        .count(),
+        0
+    );
+    // Control: named with a capital, each is clean.
+    assert_eq!(
+        reported("module m\n\ntype Dog = Dog { age: Int }\n\nopaque type T2 = String\n"),
+        Vec::<String>::new()
+    );
+}

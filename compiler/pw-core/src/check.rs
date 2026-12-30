@@ -177,6 +177,8 @@ pub(crate) fn check_inferred_prepared(
         per_unit.extend(crate::streams::check(workspace, hirs, sigs, i, &u.hir));
         // ADR-0094: a template writes no code.
         per_unit.extend(code_in_markup(&u.hir));
+        // ADR-0464: and a `<style>` is CSS, which holds no value.
+        per_unit.extend(crate::stylesheets::check(&u.hir));
         // ADR-0167: a comment in markup is `<!-- -->`.
         per_unit.extend(comment_as_text(&u.hir));
         // ADR-0183: a page states its title.
@@ -306,6 +308,9 @@ pub(crate) fn check_inferred_prepared(
             // ADR-0396: a program's routes are its own, none under a path the
             // platform's host answers itself.
             out.extend(crate::reserved::check(&u.hir));
+            // ADR-0465: a test expects something, holds the program to all
+            // it works out, and is named once.
+            out.extend(crate::testing::check(&u.hir, i, workspace, sigs));
             // ADR-0302: a predicate is declared once, with one set of words.
             out.extend(crate::predicates::declared_twice(hirs, i));
             // Track `uploads` (ADR-0260): an upload's clauses, its paths, and
@@ -320,7 +325,7 @@ pub(crate) fn check_inferred_prepared(
             out.extend(crate::tables::who_may_write(hirs, i, &reader_writes));
             // NEXT 6c: a command the platform invokes, which no reader
             // presses (PW64xx).
-            out.extend(crate::invoked::check(hirs, i, workspace, &sent));
+            out.extend(crate::invoked::check(hirs, i, workspace, inference, &sent));
             // The scheduled-commands track: a schedule names a command the
             // clock invokes, in a command, at its time (PW65xx).
             out.extend(crate::scheduled::check(hirs, i, workspace, sigs));
@@ -381,6 +386,7 @@ pub(crate) fn check_inferred_prepared(
                 &visible_types[i],
                 u,
             ));
+            told_by_its_own_rule(&mut out);
             out.sort_by_key(|d| d.primary_span.start);
             // A note found in another file names it (ADR-0321).
             crate::diagnostics::resolve_files(&mut out, i, &paths);
@@ -395,6 +401,26 @@ pub(crate) fn check_inferred_prepared(
             labels,
         },
     )
+}
+
+/// **A type, a view or a page written alone is told once** (ADR-0467).
+/// PW0629 says what a page shows and PW0614 what a press calls, each with
+/// what to write there, so PW0027 does not say of the same name that it is no
+/// value.
+fn told_by_its_own_rule(found: &mut Vec<Diagnostic>) {
+    let told: BTreeSet<_> = found
+        .iter()
+        .filter(|d| {
+            d.code == crate::codes::NAMES_NO_VALUE.id
+                || d.reason == "event_attribute_names_no_handler"
+        })
+        .map(|d| (d.primary_span.start, d.primary_span.end))
+        .collect();
+    found.retain(|d| {
+        d.code != crate::codes::NOT_A_TERM.id
+            || d.reason != "names_no_value"
+            || !told.contains(&(d.primary_span.start, d.primary_span.end))
+    });
 }
 
 /// **A command a page's handler calls declares `idempotent_by`**
@@ -2669,58 +2695,43 @@ fn handlers_read_their_captures(hir: &Hir) -> Vec<Diagnostic> {
             };
             let mut reported: BTreeSet<&str> = BTreeSet::new();
             for e in body.walk_from(*inner) {
-                // A name, and a record's shorthand field, `Pick { n: 1, item }`,
-                // which reads one: each with whether a scope binds it.
-                let reads: Vec<(&str, crate::diagnostics::Span, bool)> = match body.expr(e) {
-                    Expr::Name(n) => {
-                        let b = lexical.binder(e);
-                        vec![(n.as_str(), body.expr_span(e), b.is_some() && !signal(b))]
-                    }
-                    Expr::Record { fields, .. } => fields
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, f)| f.value.is_none())
-                        .map(|(i, f)| {
-                            let b = lexical.shorthand(e, i);
-                            (f.name.as_str(), f.span.clone(), b.is_some() && !signal(b))
-                        })
-                        .collect(),
-                    _ => continue,
+                let Expr::Name(n) = body.expr(e) else {
+                    continue;
                 };
-                for (n, at, bound) in reads {
-                    if !bound || captured.contains(n) || own.contains(n) || !reported.insert(n) {
-                        continue;
-                    }
-                    out.push(Diagnostic {
-                        code: crate::codes::HANDLER_READS_UNCAPTURED.id,
-                        invariant: crate::codes::HANDLER_READS_UNCAPTURED.invariant,
-                        reason: "handler_reads_uncaptured",
-                        detector: Detector::PatternMatrix,
-                        severity: Severity::Error,
-                        message: format!(
-                            "`{}`'s handler reads `{n}`, which it does not capture",
-                            decl.name
-                        ),
-                        primary_span: at,
-                        related: vec![Related::new(
-                            body.expr_span(*d),
-                            "what the handler captures".to_string(),
-                        )],
-                        explanation: Some(format!(
-                            "A resumable handler runs later, in the browser, with what it \
-                         captured and nothing else: its captures are written into the \
-                         document when the page renders, and read back when it runs. `{n}` \
-                         is bound where `{}` renders, so where the handler runs it has no \
-                         value. `pw emit-handlers` refuses the handler; this says so where \
-                         the program is checked.",
-                            decl.name
-                        )),
-                        repairs: vec![Repair {
-                            description: format!("capture it: `resumable(captures = {{ {n} }})`"),
-                            replacement: None,
-                        }],
-                    });
+                let (n, at, b) = (n.as_str(), body.expr_span(e), lexical.binder(e));
+                let bound = b.is_some() && !signal(b);
+                if !bound || captured.contains(n) || own.contains(n) || !reported.insert(n) {
+                    continue;
                 }
+                out.push(Diagnostic {
+                    code: crate::codes::HANDLER_READS_UNCAPTURED.id,
+                    invariant: crate::codes::HANDLER_READS_UNCAPTURED.invariant,
+                    reason: "handler_reads_uncaptured",
+                    detector: Detector::PatternMatrix,
+                    severity: Severity::Error,
+                    message: format!(
+                        "`{}`'s handler reads `{n}`, which it does not capture",
+                        decl.name
+                    ),
+                    primary_span: at,
+                    related: vec![Related::new(
+                        body.expr_span(*d),
+                        "what the handler captures".to_string(),
+                    )],
+                    explanation: Some(format!(
+                        "A resumable handler runs later, in the browser, with what it \
+                     captured and nothing else: its captures are written into the \
+                     document when the page renders, and read back when it runs. `{n}` \
+                     is bound where `{}` renders, so where the handler runs it has no \
+                     value. `pw emit-handlers` refuses the handler; this says so where \
+                     the program is checked.",
+                        decl.name
+                    )),
+                    repairs: vec![Repair {
+                        description: format!("capture it: `resumable(captures = {{ {n} }})`"),
+                        replacement: None,
+                    }],
+                });
             }
         }
     }
@@ -3181,7 +3192,7 @@ pub(crate) fn handle_in(
 
 /// **The parts of a declared type** (ADR-0264): its record's fields, its
 /// opaque representation and its cases' payloads, each resolved.
-fn declared_parts(
+pub(crate) fn declared_parts(
     sigs: &Signatures,
     def: crate::resolve::DefId,
 ) -> Vec<&crate::resolved::ResolvedType> {
@@ -3631,6 +3642,7 @@ pub(crate) fn described(kind: DeclKind) -> &'static str {
         DeclKind::Type | DeclKind::Opaque => "a type",
         DeclKind::Let => "a value",
         DeclKind::Signal => "a signal",
+        DeclKind::Test => "a test",
         DeclKind::Import => "an import",
         DeclKind::Other => "a declaration",
     }
@@ -4065,7 +4077,7 @@ impl<'b> Ids<'b> {
                 // through (a correction to ADR-0185).
                 AttrValue::Expr(e) => match body.expr(*e) {
                     Expr::Interpolated { text, .. } => {
-                        let v = text.trim_matches(|c| c == '"' || c == '\'');
+                        let v = hir::unquote(text);
                         match (v.find('{'), v.rfind('}')) {
                             (Some(open), Some(close)) => {
                                 ids.computed.push((&v[..open], &v[close + 1..]))
@@ -5432,7 +5444,8 @@ fn comment_as_text(hir: &Hir) -> Vec<Diagnostic> {
 /// a style, or raw HTML behind a capability. Four places are none of those.
 /// A `<script>` element's text and an inline handler (`onclick`) are
 /// JavaScript, `srcdoc` is a document whose scripts run on this page's
-/// origin, and a `<style>` element's text is a stylesheet. Until 2026-09-26
+/// origin, and a `<style>` element's text is a stylesheet, which
+/// `stylesheets.rs` asks about (ADR-0464). Until 2026-09-26
 /// a value in each was escaped as text or an attribute, which neutralizes
 /// none of them. Code written there by hand is code the language never
 /// checks, and is refused with it: handlers are bound with `on:`.
@@ -5448,13 +5461,7 @@ fn code_in_markup(hir: &Hir) -> Vec<Diagnostic> {
             }
         }
         for n in body.walk_markup(&roots) {
-            let Node::Element {
-                tag,
-                attrs,
-                children,
-                ..
-            } = body.node(n)
-            else {
+            let Node::Element { tag, attrs, .. } = body.node(n) else {
                 continue;
             };
             let mut found: Vec<(crate::hir::Span, String, &str)> = Vec::new();
@@ -5475,10 +5482,7 @@ fn code_in_markup(hir: &Hir) -> Vec<Diagnostic> {
                     .iter()
                     .find(|a| a.name.eq_ignore_ascii_case("attributeName"))
             {
-                let named = match &target.value {
-                    AttrValue::Static(text) => Some(text.trim_matches('"').to_string()),
-                    _ => None,
-                };
+                let named = target.value.text();
                 let runs = |name: &str| {
                     let local = name.rsplit(':').next().unwrap_or(name).to_ascii_lowercase();
                     crate::template_ir::Context::of_attribute(name)
@@ -5488,7 +5492,7 @@ fn code_in_markup(hir: &Hir) -> Vec<Diagnostic> {
                         })
                 };
                 match named {
-                    Some(name) if !runs(&name) => {}
+                    Some(name) if !runs(name) => {}
                     Some(name) => moved.push((
                         target.span.clone(),
                         format!("`<{tag}>` sets `{name}`, past the check its own attribute gets"),
@@ -5536,17 +5540,6 @@ fn code_in_markup(hir: &Hir) -> Vec<Diagnostic> {
                     "bind a handler with `on:`, or compute the value in the program",
                 ));
             }
-            if tag == "style"
-                && children
-                    .iter()
-                    .any(|c| !matches!(body.node(*c), Node::Text(_)))
-            {
-                found.push((
-                    body.node_span(n),
-                    "`<style>` holds a value a program writes, inside a stylesheet".to_string(),
-                    "give the value to a `style` attribute, which escapes it as a style",
-                ));
-            }
             for a in attrs {
                 let name = a.name.to_ascii_lowercase();
                 if let Some(event) = name.strip_prefix("on")
@@ -5571,7 +5564,7 @@ fn code_in_markup(hir: &Hir) -> Vec<Diagnostic> {
                 if let Some(text) = written
                     && crate::template_ir::Context::of_attribute(&a.name)
                         == crate::template_ir::Context::Url
-                    && let Some(why) = executing_url(text.trim_matches(|c| c == '"' || c == '\''))
+                    && let Some(why) = executing_url(hir::unquote(text))
                 {
                     found.push((
                         a.span.clone(),
@@ -11155,10 +11148,7 @@ fn static_attr<'a>(attrs: &'a [hir::Attr], name: &str) -> Option<&'a str> {
     attrs
         .iter()
         .find(|a| a.name.eq_ignore_ascii_case(name))
-        .and_then(|a| match &a.value {
-            AttrValue::Static(v) => Some(v.trim_matches(|c| c == '"' || c == '\'')),
-            _ => None,
-        })
+        .and_then(|a| a.value.text())
 }
 
 fn non_blank(attrs: &[hir::Attr], name: &str) -> bool {
@@ -11293,6 +11283,8 @@ fn has_text(body: &Body, n: hir::NodeId, skip: hir::NodeId) -> bool {
             && match body.node(c) {
                 Node::Text(t) => !t.trim().is_empty(),
                 Node::Interpolation(_) => true,
+                // A stylesheet's text is shown to nobody.
+                Node::Element { tag, .. } if pw_syntax::stylesheet::is_style(tag) => false,
                 Node::Element { attrs, .. } => {
                     let hidden = attrs.iter().any(|a| a.name.eq_ignore_ascii_case("hidden"))
                         || static_attr(attrs, "aria-hidden") == Some("true");

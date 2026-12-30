@@ -6,8 +6,8 @@
       "code": "PW6601",
       "stage": "backend_template",
       "responsible": "view StoreLocation",
-      "message": "a template part the renderer cannot render: store.map_widget.StoreLocation~ui: `<map resource={..}>`: an element that mounts a resource is not compiled",
-      "why": "not supported yet: an element that mounts a resource (`<map resource={..}>`)"
+      "message": "a template part the renderer cannot render: store.map_widget.StoreLocation~ui: `<map-container resource={..}>`: an element that mounts a resource is not compiled",
+      "why": "not supported yet: an element that mounts a resource (`<map-container resource={..}>`)"
     },
     {
       "file": "A-010-origin-only-secret-operation.pw",

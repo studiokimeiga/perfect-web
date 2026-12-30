@@ -776,6 +776,21 @@ impl Origin {
         *self.held.lock().expect("held") = Some(Vec::new());
     }
 
+    /// A test's: the payment begun last, by its name here.
+    #[cfg(test)]
+    pub(crate) fn last_intent(&self) -> Option<String> {
+        let provider = self.provider.lock().expect("provider");
+        provider.intents.keys().next_back().cloned()
+    }
+
+    /// A test's: where `payment` stands here.
+    #[cfg(test)]
+    pub(crate) fn stands(&self, payment: &str) -> Option<String> {
+        let provider = self.provider.lock().expect("provider");
+        let intent = provider.intents.get(payment)?;
+        Some(intent.status.name().to_string())
+    }
+
     /// A test's: the held events sent, the last first.
     pub(crate) fn release_reversed(&self) {
         let held = self.held.lock().expect("held").take().unwrap_or_default();
@@ -1337,7 +1352,8 @@ pub(crate) struct Awaiting {
 pub(crate) struct Settled {
     pub(crate) intent: String,
     pub(crate) order: String,
-    /// Who began it, on whose behalf it is settled.
+    /// Who began it, as the provider was told. The host keeps whose it is
+    /// now, and settles it on their behalf (ADR-0453).
     pub(crate) owner: String,
     pub(crate) amount: i64,
     pub(crate) status: String,
@@ -1672,7 +1688,7 @@ pub(crate) struct Payments {
     /// outbound-https): granted the provider's origin and nothing else, so
     /// no request the payments make reaches another; its whole exchange
     /// within `PROVIDER_WAIT`.
-    client: Client,
+    pub(crate) client: Client,
     hearing: Hearing,
     /// Each payment the provider's signed word settled, as read again, in
     /// the order heard: what an order's transition reads (to come, with the
@@ -2034,6 +2050,32 @@ pub(crate) fn not_taken() -> Vec<(String, HostFn)> {
     ]
 }
 
+/// **Whose a command's payments are** (ADR-0453).
+pub(crate) struct Whose {
+    /// Its reader's user, who begins them.
+    pub(crate) owner: String,
+    /// The guest its reader was, in the command that signs them in: the rows
+    /// it holds are theirs until it commits, and their payments with them.
+    pub(crate) guest: Option<String>,
+    /// Those it began, by the provider's names for them.
+    pub(crate) begun: Arc<Mutex<Vec<String>>>,
+    /// Whose one is, as the host keeps it.
+    pub(crate) payers: crate::data::Payers,
+}
+
+/// A test's: a reader of whose payments the host keeps nothing.
+#[cfg(test)]
+impl From<&str> for Whose {
+    fn from(owner: &str) -> Whose {
+        Whose {
+            owner: owner.to_string(),
+            guest: None,
+            begun: Arc::default(),
+            payers: Arc::new(|_| Ok(None)),
+        }
+    }
+}
+
 /// **The payments' operations, for one command** (NEXT 6c):
 /// `pw:host/payments#begin(order, amount)`, an intent for the order's
 /// amount at the provider, keyed by the order and the command's interaction,
@@ -2042,9 +2084,16 @@ pub(crate) fn not_taken() -> Vec<(String, HostFn)> {
 pub(crate) fn operations(
     payments: Arc<Payments>,
     interaction: Option<String>,
-    owner: String,
+    whose: Whose,
 ) -> Vec<(String, HostFn)> {
-    let (provider, reader) = (payments.provider.clone(), owner.clone());
+    let provider = payments.provider.clone();
+    let Whose {
+        owner,
+        guest,
+        begun,
+        payers,
+    } = whose;
+    let reader = owner.clone();
     let client = payments.client.clone();
     let begin: HostFn = Arc::new(move |args: &[Val]| {
         let [Val::String(order), Val::S64(amount)] = args else {
@@ -2073,6 +2122,9 @@ pub(crate) fn operations(
             Ok((200, body)) => {
                 let intent: serde_json::Value =
                     serde_json::from_str(&body).map_err(|e| e.to_string())?;
+                if let Some(id) = intent["id"].as_str() {
+                    begun.lock().expect("begun").push(id.to_string());
+                }
                 Ok(vec![Val::Result(Ok(Some(Box::new(payment_val(
                     &payments.provider,
                     &intent,
@@ -2088,8 +2140,10 @@ pub(crate) fn operations(
         }
     });
     // **A payment canceled, by its reader alone** (step eight): read first,
-    // and refused where another reader began it, as no program of this
-    // reader's could name one; canceled already, what was asked holds.
+    // and refused where it is another reader's, as no program of this
+    // reader's could name one; canceled already, what was asked holds. Whose
+    // it is, the host keeps (ADR-0453): a guest's is their account's once
+    // they signed in. The provider's word is taken where it keeps nothing.
     let cancel: HostFn = Arc::new(move |args: &[Val]| {
         let [Val::String(payment)] = args else {
             return Err(format!("payments#cancel(payment) received {args:?}"));
@@ -2110,7 +2164,11 @@ pub(crate) fn operations(
             Err(e) if unsent(&e) => return Err(format!("the payment was not read: {e}")),
             Ok(_) | Err(_) => return answer(Err(unreached)),
         };
-        if read["metadata"]["owner"].as_str() != Some(reader.as_str()) {
+        let owner = match payers(payment)? {
+            Some(kept) => Some(kept),
+            None => read["metadata"]["owner"].as_str().map(str::to_string),
+        };
+        if owner.is_none() || (owner.as_ref() != Some(&reader) && owner != guest) {
             return Err(format!(
                 "payment `{payment}` is not this reader's to cancel"
             ));

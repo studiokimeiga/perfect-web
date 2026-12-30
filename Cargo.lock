@@ -1306,6 +1306,7 @@ dependencies = [
  "pw-table-memory",
  "pw-table-postgres",
  "pw-time",
+ "ring",
  "rusqlite",
  "serde",
  "serde_json",
@@ -1471,6 +1472,15 @@ dependencies = [
 [[package]]
 name = "pw-tasks"
 version = "0.0.0"
+
+[[package]]
+name = "pw-test"
+version = "0.0.0"
+dependencies = [
+ "pw-core",
+ "pw-host",
+ "serde_json",
+]
 
 [[package]]
 name = "pw-time"

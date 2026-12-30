@@ -5,7 +5,10 @@ integrator's; NEXT item 6, step 6c). Date: 2026-10-13. Milestone: E14.
 Builds on ADR-0325 (an interaction's answer commits with its writes),
 ADR-0327 (money is rounded only where a program names how), A-010 (an
 origin-only secret operation, `capture_payment`) and the charter's
-`Secret<Payments>` (§7.8, §15.2).
+`Secret<Payments>` (§7.8, §15.2). Amended 2026-12-26 by ADR-0451: what the
+command writes, it writes for the reader who began the payment.
+Amended 2026-12-26 by ADR-0453: the host keeps whose a payment is, who began it
+or the account that guest signed in to since, and settles and cancels it as theirs.
 
 ## Context
 

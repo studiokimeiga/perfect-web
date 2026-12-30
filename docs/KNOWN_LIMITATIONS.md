@@ -1,5 +1,34 @@
 # Known limitations
 
+## Searching a table, 2026-12-26 (ADR-0455)
+
+- **There is no index of text.** A program searches a table by reading it whole and
+  matching it in the language. One call is given 50,000,000 instructions, and with rows
+  of about 130 bytes, matched in three fields, a table of 2,400 was answered and one of
+  2,600 refused: the page says 503, and the host's log `stopped: out of fuel`.
+
+## What an operator asks for, 2026-12-26 (ADR-0454)
+
+- **There is one kind of operator**: whoever may be root on the machine, or its
+  host's own user. The log does not say who asked.
+- **An operator has no page to press on.** Staff who sign in, with what each may do,
+  are later work.
+- **`context.user_named` checks no id**: one that no account has names a reader with no
+  rows.
+
+## What a guest set going, 2026-12-26 (ADR-0453)
+
+- **It stays the guest's where the program declares no command `invoked_by
+  Identity`**, as their rows do. The hand-written store has none.
+- **A file a guest chose and has not sent** is not carried to their account.
+- **A payment that the platform did not keep**, begun before this or by a command
+  that did not commit, stays the one's who began it.
+- **A sign-in's command that fails** leaves them the guest's for good, with their
+  rows.
+- **Not beside hosts of an earlier build**, and not across going back to one: a
+  guest who signs in at it leaves the payments they began the guest's, and each is
+  settled as the guest once this build runs again.
+
 ## A production deployment, 2026-12-25 (ADR-0396)
 
 - **It is one server on one machine**, its database beside it and its TLS its
@@ -7,9 +36,13 @@
   TLS.
 - **One thread holds each open page** (ADR-0446): of the 2048 connections it
   takes, 1536 are open pages at most. One more is asked to come back later.
-- **A new version is started once the last has ended**: for a moment nothing
-  listens, and the proxy says so to whoever asks then. A press under way for
-  more than eight seconds is cut off, whole or not done at all.
+- **A new version is started once the last has ended**: for a few seconds
+  nothing listens, and the proxy says so to whoever asks then. A press under way
+  for more than eight seconds is cut off, whole or not done at all.
+- **The nightly copies of a database are on its own machine** (ADR-0447), until
+  its owner keeps some elsewhere.
+- **A release goes back only over data it can read**: nothing undoes what a newer
+  one changed in the database.
 - **A new signing key tells every open page to read itself again**: what the
   server sends is named with a key made from it.
 - **A file whose type the server does not know is not sent**, a JSON file among
@@ -790,10 +823,11 @@ awaited in order. What remains:
   that is not a key (a record, a list) checks, and is refused when the
   command runs. `invalidates Cart(_)` is every entry (ADR-0256); `_` in
   a `depends_on` key is a name, and resolves to nothing.
-- **Accounts are a development provider's, and so are lost with its process**
-  (ADR-0258). No production provider adapter: no OIDC discovery, no JWKS, no
-  ID token signature verification; `identity::Provider` is the seam. One
-  issuer; no account linking, email, recovery or sign-in rate limits.
+- **Accounts are the deployment's OpenID provider's** (ADR-0258, ADR-0450), and
+  the development provider's are lost with its process. No sign-in through
+  Google itself has been tried: it needs a client the owner registers. Whoever
+  the provider knows may sign in, of any domain. One issuer; no account
+  linking, email, recovery or sign-in rate limits.
   Hosts sharing a database must be given the same `PW_SESSION_KEYS`: with
   different ones each refuses the other's sessions, and nothing says so.
   Signed-in sessions are kept, and end, only where a layer is on PostgreSQL
@@ -980,8 +1014,9 @@ awaited in order. What remains:
   host until it is forgotten as idle (120 s). A whole load the user stops
   lets the page take presses again only where the browser says it stopped
   (Chromium's Navigation API, and Firefox 162's): Firefox 146 has none, and
-  WebKit's, 27.2's too, aborts nothing, so there the page stays leaving until
-  it is loaded again.
+  WebKit's, 27.2's too, aborts nothing. There the page stays leaving until a
+  link is followed in it or it is loaded again (ADR-0445). A link to a file, or
+  to an empty answer, leaves a page that goes on.
   A press that never answers holds the navigation as long as the browser
   waits for it.
 - **WebKitGTK's network process can crash when a navigation cancels a

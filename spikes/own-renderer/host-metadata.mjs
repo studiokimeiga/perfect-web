@@ -58,7 +58,7 @@ export function validateRegistry(value) {
       seen.set(offset, `${name}/${engine}`);
     }
     if (role.auxiliary === true) {
-      if (role.build !== null || role.provider !== undefined || role.depends !== undefined) fail(`invalid auxiliary role ${name}`);
+      if (role.build !== null || role.provider !== undefined || role.openid !== undefined || role.depends !== undefined) fail(`invalid auxiliary role ${name}`);
     } else if (typeof role.build !== "string" || !own(value.builds, role.build)) fail(`${name} names an unknown build`);
     for (const flag of ["auxiliary", "reserved", "identity", "blobs"]) {
       if (role[flag] !== undefined && typeof role[flag] !== "boolean") fail(`${name}.${flag} must be boolean`);
@@ -71,7 +71,9 @@ export function validateRegistry(value) {
         if (!object(offsets) || keys.some((engine) => !own(offsets, engine))) fail(`${name} dependency ${dependency} has incompatible engines`);
       }
     }
-    if (role.provider !== undefined && (typeof role.provider !== "string" || !role.depends?.includes(role.provider))) fail(`${name} provider is not a declared dependency`);
+    for (const other of ["provider", "openid"]) {
+      if (role[other] !== undefined && (typeof role[other] !== "string" || !role.depends?.includes(role[other]))) fail(`${name} ${other} is not a declared dependency`);
+    }
   }
   if (!seen.size) fail("roles is empty");
   for (const field of ["mutable", "portExports"]) {
@@ -202,6 +204,15 @@ export const FEED_PORTS = portExport("FEED_PORTS");
 // The identity track's hosts (ADR-0258): the feed's build, its sessions
 // signed in through the development identity provider (`PW_IDENTITY`).
 export const IDENTITY_PORTS = portExport("IDENTITY_PORTS");
+// The feed's build, signed in through an OpenID provider at its own origin
+// (ADR-0450), one per engine. The provider is the test's own and listens where
+// `openIssuer` says; readers sign in there under another name
+// (`e2e/openid-provider.mjs`).
+export const SIGN_IN_PORTS = portExport("SIGN_IN_PORTS");
+export const openIssuer = (role, engine, port = PORT) =>
+  `http://127.0.0.1:${portsForRole(REGISTRY.roles[role].openid, port)[engine]}`;
+/** Who the host is to that provider: a test's, and of no account. */
+export const OPENID_CLIENT = freeze({ id: "a-test's-client", secret: "of no account" });
 // The uploads track's hosts (ADR-0260): the feed's build, each with a blob
 // storage of its own (`PW_BLOB_DIR`), so one engine's images are never
 // another's.
@@ -244,6 +255,10 @@ export const GUESTBOOK_PORTS = portExport("GUESTBOOK_PORTS");
 // The app the guide's lessons end with (`docs/guide/learn.md`): the notes,
 // built into `dist-notes` by `notes.sh`, signed in.
 export const NOTES_PORTS = portExport("NOTES_PORTS");
+// The page in a font of its own (ADR-0466): `examples/lettering`, built into
+// `dist-lettering` by `lettering.sh`, the one build of the suite's that ships
+// a font.
+export const LETTERING_PORTS = portExport("LETTERING_PORTS");
 
 // **The hosts a spec's source reaches**, which the host map's holding test
 // (`host-plan.test.mjs`) compares with the registry for every spec. A spec
