@@ -307,3 +307,30 @@ The legacy Store conversion in `spikes/pw-to-marko/run.sh` stops before
 the Marko build. On the base commit and this branch, `pw emit-marko`
 skips all six layout-composed Store pages. The static, counter and streamed
 routes can be built and tested separately.
+
+## 2026-12-30 dependency refresh: minimatch
+
+PR #191's CI at `0ee4c6ae6` (run 52678268694, "licenses and advisories")
+refused one moderate advisory, published 2026-12-30 at 00:40Z. Its Rust audit
+passed. The lock is master's, so every pull request is refused the same:
+
+- [GHSA-p9q2-3w37-w9wr](https://github.com/advisories/GHSA-p9q2-3w37-w9wr):
+  `minimatch` `>= 11.0.0, < 11.0.25`, a pattern whose compiling takes
+  superlinear time; patched 11.0.25.
+
+It reaches the workspace as it did on 2026-11-02, by `@marko/run@0.11.8` ->
+`glob@14.0.6` -> `minimatch`. `@marko/run` hands it one pattern of its own,
+so no reader and no author gives it one, and nothing that is shipped holds it.
+
+The root override moves from `minimatch@>=11.0.0 <11.0.10` at 11.0.10 to
+`<11.0.25` at 11.0.25, the first patched release, published 2026-12-25. Later
+ones are out, three of them less than two days old, and none is needed. The lock
+moves three packages and nothing else: `minimatch` 11.0.10 to 11.0.25,
+`brace-expansion` 5.0.12 to 5.1.6 (2026-12-17) and
+`@isaacs/nonrecursive-glob-match` 1.1.9 to 1.1.14 (2026-12-28), since this
+`minimatch` asks for `^5.1.6` and `^1.1.13`. Their licenses are what they were
+(BlueOak-1.0.0, MIT, BlueOak-1.0.0), and none has an install lifecycle script.
+No allowance, severity, validator or audit policy changes.
+
+**After:** `scripts/audit-node.sh` prints `audit-node: OK (no new advisories; 4
+accepted and documented, each reported)`, exit 0.
