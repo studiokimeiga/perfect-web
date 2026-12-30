@@ -208,7 +208,7 @@ fn unread_in(hir: &Hir, src: &str, named: &crate::names::Names) -> Vec<hir::Span
             let mut blocks = body
                 .exprs()
                 .filter(|(e, x, _)| matches!(x, Expr::Block { .. }) && *e != body.root);
-            blocks.find_map(|(_, _, s)| beside(&s).then_some(s.end))
+            blocks.find_map(|(_, _, s)| beside(s).then_some(s.end))
         });
         at.start..block.unwrap_or(at.end)
     };
