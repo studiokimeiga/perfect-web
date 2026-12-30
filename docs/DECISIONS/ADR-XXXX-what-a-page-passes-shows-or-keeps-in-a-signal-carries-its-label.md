@@ -346,8 +346,9 @@ something it is given, or a signal it reads, has grown.
 - **Which of several controls raised an event**, where its handler does not
   read `e.value`, where a press landed, and what had the focus first
   (`autofocus`).
-- **A record that holds a secret**, **storage**, **time** and **a run that
-  stops**, as the change under this one has them.
+- **Storage**, **time** and **a run that stops**, as the change under this one
+  has them. "A value given whole gives what is in it" follows a record that
+  holds a secret.
 
 ## What it costs
 

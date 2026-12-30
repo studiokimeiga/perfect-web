@@ -15,6 +15,10 @@ module order.tracking_view
 
 import domain.{ OrderId, OrderProgress }
 
+subscription OrderTracking(order: OrderId) -> OrderProgress !{} {
+    OrderProgress { stage_label: "packed" }
+}
+
 component OrderCard(order: OrderId) {
     // ERROR: application scope requested from within a component.
     let progress: OrderProgress = subscribe OrderTracking(order) { scope application }

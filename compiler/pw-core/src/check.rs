@@ -3006,7 +3006,7 @@ fn reads_name_their_kind(
                     &[DeclKind::Query, DeclKind::Resource],
                     "a query or a resource",
                 ),
-                "subscription" => (&[DeclKind::Subscription], "a subscription"),
+                "subscription" | "subscribe" => (&[DeclKind::Subscription], "a subscription"),
                 _ => continue,
             };
             let Some(name) = modifiers.first() else {
@@ -8889,7 +8889,7 @@ fn reads_label_with_source(
             Expr::Call { callee, .. } => path_of(body, *callee),
             Expr::Keyword {
                 keyword, modifiers, ..
-            } if keyword == "query" || keyword == "subscribe" => {
+            } if crate::hir::reads_a_declaration(keyword) => {
                 modifiers.first().cloned().unwrap_or_default()
             }
             _ => continue,
@@ -8980,7 +8980,12 @@ impl Reads {
                 let def = crate::resolve::DefId { unit, decl: id.0 };
                 me.declared.insert(def, label_of(decl));
                 if let Some(sig) = sigs.by_def(def) {
-                    me.results.insert(def, sig.label.clone());
+                    // All of it is what is kept, sent or read, so what is in
+                    // it too: until 2026-12-30 a query answering a record
+                    // that states a user's value in a field was public here.
+                    let whole = sig.result().map(|t| sigs.inside(t));
+                    let whole = whole.unwrap_or_default().join(&sig.label);
+                    me.results.insert(def, whole);
                     if let Some(given) = given_label(sigs, sig) {
                         me.returned.insert(def, given.label.clone());
                         me.given.insert(def, given);
@@ -9187,7 +9192,7 @@ fn reads_of(
             Expr::Call { callee, .. } => path_of(body, *callee),
             Expr::Keyword {
                 keyword, modifiers, ..
-            } if keyword == "query" || keyword == "subscribe" => {
+            } if crate::hir::reads_a_declaration(keyword) => {
                 modifiers.first().cloned().unwrap_or_default()
             }
             _ => continue,
@@ -9226,7 +9231,7 @@ fn observed_from(
             Expr::Call { callee, .. } => path_of(body, *callee),
             Expr::Keyword {
                 keyword, modifiers, ..
-            } if keyword == "query" || keyword == "subscribe" => {
+            } if crate::hir::reads_a_declaration(keyword) => {
                 modifiers.first().cloned().unwrap_or_default()
             }
             _ => continue,
@@ -9710,9 +9715,10 @@ struct Given {
     first_label: Label,
 }
 
-/// The labels a declaration's parameters state, a secret left out, with the
-/// first parameter stating one (ADR-0128). A secret a parameter states is a
-/// key the declaration uses, not a value it holds (ADR-0118 §5).
+/// The labels a declaration's parameters state, by what each is and what is in
+/// it, a secret left out, with the first parameter stating one (ADR-0128). A
+/// secret a parameter states is a key the declaration uses, not a value it
+/// holds (ADR-0118 §5).
 fn given_label(sigs: &Signatures, sig: &crate::signatures::Signature) -> Option<Given> {
     let mut label = Label::public();
     let mut first = None;
@@ -9724,7 +9730,7 @@ fn given_label(sigs: &Signatures, sig: &crate::signatures::Signature) -> Option<
             continue;
         };
         let held = sigs
-            .label(ty)
+            .inside(ty)
             .restrictions()
             .filter(|r| !matches!(r, Restriction::Secret(_)))
             .fold(Label::public(), |l, r| l.join(&Label::of(r.clone())));
@@ -9871,6 +9877,14 @@ fn privacy_sinks(
                 }],
             });
         }
+        // **A log given a record is given all that is in it**: `c.name` is no
+        // secret of a record with a secret beside it, and `log.public(c)`
+        // writes both. Until 2026-12-30 only what a value is was asked.
+        if !refused && let Some(whole) = sink.whole.first() {
+            told.insert(id);
+            out.push(given_whole(sigs, body, &labels, whole, level.1));
+            continue;
+        }
         // **Reaching a public log tells what decided it was reached**
         // (ADR-0129): `if secret { log.public("yes") }` logs the secret's
         // answer. One defect, one diagnostic: an argument already refused
@@ -9949,6 +9963,62 @@ fn blame(
         }
     }
     ("this value".to_string(), body.expr_span(value), None)
+}
+
+/// **A record, or anything else that holds a value which is not public, given
+/// to a public log whole.**
+fn given_whole(
+    sigs: &Signatures,
+    body: &Body,
+    labels: &crate::labels::Labels<'_>,
+    whole: &crate::labels::Whole,
+    sink: crate::hir::Span,
+) -> Diagnostic {
+    let span = body.expr_span(whole.at);
+    let label = &whole.holds;
+    let holds = label.restrictions().map(|r| {
+        let path = whole.ty.as_ref().map(|ty| sigs.found_in(ty, r));
+        match path.unwrap_or_default().join(".") {
+            path if path.is_empty() => format!("holds a `{r}` value"),
+            path => format!("holds a `{r}` value in `{path}`"),
+        }
+    });
+    let holds = holds.collect::<Vec<_>>().join(", and it ");
+    let of = whole.ty.as_ref().map(ToString::to_string);
+    let what = of.map_or("value".to_string(), |ty| format!("`{ty}`"));
+    let named = match (body.expr(whole.at), &whole.ty) {
+        (Expr::Name(n), Some(ty)) if labels.is_a(body, whole.at, ty) => {
+            format!("`{n}` is a {what}")
+        }
+        (Expr::Name(n), None) => format!("`{n}` gives it a whole value"),
+        _ => format!("a whole {what} is given here"),
+    };
+    Diagnostic {
+        code: crate::codes::VALUE_EXCEEDS_SINK_LEVEL.id,
+        invariant: crate::codes::VALUE_EXCEEDS_SINK_LEVEL.invariant,
+        reason: "value_exceeds_sink_privacy_level",
+        detector: Detector::PatternMatrix,
+        severity: Severity::Error,
+        message: format!("cannot log a whole {what} at privacy level `Public`: it {holds}"),
+        primary_span: span.clone(),
+        related: vec![
+            Related::new(span, format!("{named}, and it {holds}")),
+            Related::new(sink, "`Public` is declared here".to_string()),
+        ],
+        explanation: Some(
+            "`log<Public>` accepts only `Public` values: its contents may be read \
+             by anyone, and a log given a value is given everything in it. What \
+             a function's own parameter is declared to hold, that function's \
+             body answers for; what `log.public` is given, only its caller says."
+                .to_string(),
+        ),
+        repairs: vec![Repair {
+            description: "log the parts that are public, by name, and not the whole \
+                          value"
+                .to_string(),
+            replacement: None,
+        }],
+    }
 }
 
 /// **A function that writes to a public log, given to one whose own body calls
@@ -10154,7 +10224,7 @@ fn privacy_flow(
                 continue;
             };
             if items.contains(&name.as_str()) {
-                covered.extend(sigs.label(ty).required_cache_partitions());
+                covered.extend(sigs.inside(ty).required_cache_partitions());
             }
         }
     }

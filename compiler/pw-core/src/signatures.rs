@@ -222,6 +222,26 @@ impl Signatures {
                 if crate::device_store::is_kept(decl) {
                     out.device.insert(def);
                 }
+                // Before any signature is labelled: what an opaque type is made
+                // of is what its values are ([`Signatures::label`]).
+                if decl.kind == DeclKind::Opaque
+                    && let Some(rep) = &decl.opaque_of
+                {
+                    // A tree since 2026-09-25 (ADR-0054). It was a spelling,
+                    // and a generic one, `List<String>`, was Blocked, so its
+                    // `.value` was refused as a member it did not have.
+                    let representation = resolved::resolve(
+                        workspace,
+                        m.unit,
+                        Some(def),
+                        &decl.type_params,
+                        rep,
+                        decl.name_span.clone(),
+                    );
+                    let facts = out.types.entry(def).or_default();
+                    facts.representation = Some(representation);
+                    facts.invariant = decl.invariant.clone();
+                }
                 if decl.kind == DeclKind::Signal
                     && let Some(written) = &decl.ret
                 {
@@ -248,24 +268,6 @@ impl Signatures {
                     unit: m.unit,
                     decl: id.0,
                 };
-                if decl.kind == DeclKind::Opaque
-                    && let Some(rep) = &decl.opaque_of
-                {
-                    // A tree since 2026-09-25 (ADR-0054). It was a spelling,
-                    // and a generic one, `List<String>`, was Blocked, so its
-                    // `.value` was refused as a member it did not have.
-                    let representation = resolved::resolve(
-                        workspace,
-                        m.unit,
-                        Some(def),
-                        &decl.type_params,
-                        rep,
-                        decl.name_span.clone(),
-                    );
-                    let facts = out.types.entry(def).or_default();
-                    facts.representation = Some(representation);
-                    facts.invariant = decl.invariant.clone();
-                }
                 if decl.kind == DeclKind::Type
                     && let Some(cases) = &decl.variants
                 {
@@ -779,7 +781,19 @@ impl Signatures {
         })
     }
 
+    /// **What a value of type `ty` is, whoever reads it**: what its type says,
+    /// what it is applied to, and what an opaque type is made of. A `Token`
+    /// declared `opaque type Token = Secret<Payments>` is that secret under
+    /// another name; until 2026-12-30 it was public.
+    ///
+    /// What a record holds is not here: `c.name` of a record with a secret
+    /// beside it is no secret. [`Signatures::inside`] says that of a value
+    /// given away whole.
     pub fn label(&self, ty: &ResolvedType) -> Label {
+        self.label_seen(ty, &mut BTreeSet::new())
+    }
+
+    fn label_seen(&self, ty: &ResolvedType, seen: &mut BTreeSet<DefId>) -> Label {
         let mut label = Label::public();
         if let Some(qualifier) = self.privacy_qualifier(ty)
             && let Some(arg) = ty.args().first()
@@ -811,9 +825,84 @@ impl Signatures {
             });
         }
         for arg in ty.args() {
-            label = label.join(&self.label(arg));
+            label = label.join(&self.label_seen(arg, seen));
+        }
+        if let Some(def) = ty.def_id().filter(|d| seen.insert(*d)) {
+            let made_of = self.type_decl(def).and_then(|t| t.representation.as_ref());
+            if let Some(made_of) = made_of.and_then(TypeResolution::resolved) {
+                label = label.join(&self.label_seen(made_of, seen));
+            }
+            seen.remove(&def);
         }
         label
+    }
+
+    /// **What a value of type `ty` tells whoever is given all of it**: what it
+    /// is, and what its fields, its cases' payloads and what those are made of
+    /// are, at any depth. A function in it tells nothing: it is not called by
+    /// being read.
+    pub fn inside(&self, ty: &ResolvedType) -> Label {
+        let mut told = Label::public();
+        self.inside_seen(ty, &mut BTreeSet::new(), &mut told);
+        told
+    }
+
+    /// **Where in a value of type `ty` what `of` restricts is**: the names of
+    /// the fields and the cases that lead to it, `inner.key`, and none where
+    /// it is what the type is applied to or made of.
+    pub fn found_in(&self, ty: &ResolvedType, of: &Restriction) -> Vec<String> {
+        self.found_seen(ty, of, &mut BTreeSet::new())
+            .unwrap_or_default()
+    }
+
+    fn found_seen(
+        &self,
+        ty: &ResolvedType,
+        of: &Restriction,
+        seen: &mut BTreeSet<DefId>,
+    ) -> Option<Vec<String>> {
+        if ty.as_builtin() == Some(Builtin::Function) {
+            return None;
+        }
+        if self.label(ty).restrictions().any(|r| r == of) {
+            return Some(Vec::new());
+        }
+        if let Some(path) = ty.args().iter().find_map(|a| self.found_seen(a, of, seen)) {
+            return Some(path);
+        }
+        let declared = ty.def_id().filter(|d| seen.insert(*d));
+        let declared = declared.and_then(|d| self.type_decl(d))?;
+        let mut within = |name: Option<&String>, part: &TypeResolution| {
+            let path = self.found_seen(part.resolved()?, of, seen)?;
+            Some(name.cloned().into_iter().chain(path).collect::<Vec<_>>())
+        };
+        let mut fields = declared.record.iter().flatten();
+        let mut cases = declared.variants.iter().flatten();
+        fields
+            .find_map(|(name, t)| within(Some(name), t))
+            .or_else(|| cases.find_map(|(n, ts)| ts.iter().find_map(|t| within(Some(n), t))))
+            .or_else(|| within(None, declared.representation.as_ref()?))
+    }
+
+    fn inside_seen(&self, ty: &ResolvedType, seen: &mut BTreeSet<DefId>, told: &mut Label) {
+        if ty.as_builtin() == Some(Builtin::Function) {
+            return;
+        }
+        *told = told.join(&self.label(ty));
+        for arg in ty.args() {
+            self.inside_seen(arg, seen, told);
+        }
+        let declared = ty.def_id().filter(|d| seen.insert(*d));
+        let Some(declared) = declared.and_then(|d| self.type_decl(d)) else {
+            return;
+        };
+        let fields = declared.record.iter().flatten().map(|(_, t)| t);
+        let payloads = declared.variants.iter().flatten().flat_map(|(_, ts)| ts);
+        for part in fields.chain(payloads).chain(&declared.representation) {
+            if let Some(ty) = part.resolved() {
+                self.inside_seen(ty, seen, told);
+            }
+        }
     }
 }
 

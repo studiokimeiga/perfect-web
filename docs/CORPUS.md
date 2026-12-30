@@ -1398,3 +1398,26 @@ Generality at open:        84/84 invariants generality-tested
 | Fixture | Change | Kind |
 |---|---|---|
 | `case_name_capitalized` | a GENERAL witness, a record type named in lowercase | new witness |
+
+## C41: a subscription that is subscribed to is declared, 2026-12-30
+
+Opened because a fixture was wrong about the language. R-028 subscribed to an
+`OrderTracking` that nothing declares, and nothing asked: `subscribe X(..)` was
+left out of what holds a name to a declaration
+(`ADR-XXXX-a-value-given-whole-gives-what-is-in-it.md`). It declares it now, and
+is refused for the same defect at the same place.
+
+```text
+Corpus version:            C41
+Accepted programs:         54
+Rejected programs:         114
+Charter categories:        53/53 accepted, 114/114 rejected
+Generality at open:        84/84 invariants generality-tested
+```
+
+| Fixture | Change | Why | Before | After |
+|---|---|---|---|---|
+| R-028 | `+ subscription OrderTracking(order: OrderId) -> OrderProgress` | it named a subscription that does not exist | `PW2004` | `PW2004` |
+
+Its old text is in `examples/history/C41/`. `corpus_history.rs` holds what it is
+told: the defect it is about, and the name.

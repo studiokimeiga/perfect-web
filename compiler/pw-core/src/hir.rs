@@ -1009,6 +1009,16 @@ pub struct FieldInit {
     pub span: Span,
 }
 
+/// **Does a statement of this keyword read the declaration it names?**
+/// `query X(..)`, and `subscription X(..)` or `subscribe X(..)`, which are one
+/// read: each gives `X` its arguments, and is its value. Asked here, once.
+/// Until 2026-12-30 each reader listed them, and none listed all three: an
+/// unknown name passed as `subscribe X(..)`, and a session's value reached a
+/// shared cache through `subscription X(..)`.
+pub fn reads_a_declaration(keyword: &str) -> bool {
+    matches!(keyword, "query" | "subscription" | "subscribe")
+}
+
 #[derive(Debug, Clone)]
 pub enum Expr {
     /// A bare identifier. `a.b` is `Field { base: Name("a"), name: "b" }` —

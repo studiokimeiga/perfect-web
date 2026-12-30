@@ -668,12 +668,14 @@ pub fn check(
             // second analysis.
             for (name, span, expr) in captures_of(body, types.lexical(), lambda) {
                 let ty = types.of(body, expr);
+                // All of it is written there, so what is in it is too.
+                let held = labels.label(body, expr).join(&labels.inside(body, expr));
                 let verdict = can_cross(
                     &facts.profile(ty.as_ref()),
                     &BoundaryContext {
                         boundary: Boundary::Resume,
                         direction: Direction::Outbound,
-                        label: written_by_its_device(labels.label(body, expr)),
+                        label: written_by_its_device(held),
                         destination: destination.clone(),
                     },
                 );
@@ -714,7 +716,7 @@ pub fn check(
                 &BoundaryContext {
                     boundary: Boundary::Resume,
                     direction: Direction::Outbound,
-                    label: labels.label(body, e),
+                    label: labels.label(body, e).join(&labels.inside(body, e)),
                     destination: destination.clone(),
                 },
             );

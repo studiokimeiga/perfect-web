@@ -238,7 +238,7 @@ impl<'a> Types<'a> {
             else {
                 continue;
             };
-            if !matches!(keyword.as_str(), "query" | "subscription") {
+            if !crate::hir::reads_a_declaration(keyword) {
                 continue;
             }
             let Some(result) = modifiers
@@ -560,7 +560,7 @@ impl<'a> Types<'a> {
                 // `query Menu(..)` names a declaration.
                 Expr::Keyword {
                     keyword, modifiers, ..
-                } if matches!(keyword.as_str(), "query" | "subscription") => {
+                } if crate::hir::reads_a_declaration(keyword) => {
                     if let Some(sig) = modifiers.first().and_then(|m| self.by_path(m)) {
                         return sig.result().filter(|t| !self.unsolved(t)).cloned();
                     }

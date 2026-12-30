@@ -1539,7 +1539,7 @@ impl<'a> Typer<'a> {
             // in docs/ASSUMPTIONS.md.
             Expr::Keyword {
                 keyword, modifiers, ..
-            } if matches!(keyword.as_str(), "query" | "subscription") && !modifiers.is_empty() => {
+            } if crate::hir::reads_a_declaration(keyword) && !modifiers.is_empty() => {
                 match self.call(id).result {
                     Ty::Builtin(Builtin::Result, mut args) if args.len() == 2 => {
                         args.swap_remove(0)
@@ -4230,10 +4230,9 @@ impl<'a> Typer<'a> {
             // each argument related as a call's is.
             Expr::Keyword {
                 keyword, modifiers, ..
-            } if matches!(
-                keyword.as_str(),
-                "query" | "subscription" | "navigate" | "schedule" | "unschedule"
-            ) && !modifiers.is_empty() =>
+            } if (crate::hir::reads_a_declaration(keyword)
+                || matches!(keyword.as_str(), "navigate" | "schedule" | "unschedule"))
+                && !modifiers.is_empty() =>
             {
                 out.extend(self.call(id).relations)
             }

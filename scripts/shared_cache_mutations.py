@@ -44,7 +44,7 @@ MUTANTS = [
     (
         "a key item naming a tenant parameter does not count",
         CHECK,
-        "                covered.extend(sigs.label(ty).required_cache_partitions());\n",
+        "                covered.extend(sigs.inside(ty).required_cache_partitions());\n",
         "                let _ = ty;\n",
     ),
     (

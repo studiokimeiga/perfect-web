@@ -125,9 +125,12 @@ here, or is listed below.
 - **What crosses from one view or handler to another**: a prop, a module's
   signal and what a block shows. "What a page passes, shows or keeps in a
   signal carries its label" follows them.
-- **A record that holds a secret, logged whole.** `log.public(load())` is
-  accepted where `load` makes a `Creds { key: Secret<..> }`, and
-  `log.public(load().key)` is not. So is a log in a `resource`'s `acquire`.
+- **A record that holds a secret, logged whole**, where only its type says so:
+  `log.public(c)` is accepted for a parameter `c: Creds`. "A value given whole
+  gives what is in it" follows it. Where the program makes the record, the
+  label of what it is made of comes with it, and `log.public(load())` is
+  refused.
+- **A log in a `resource`'s `acquire`** is accepted.
 - **Storage and time**, as ADR-0129 has them.
 
 ## What it costs
