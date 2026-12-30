@@ -734,7 +734,7 @@ test("one that can only be loaded again is, once the load it may be left for has
 });
 
 test("a page whose reader stopped its order's is loaded again to recover", async ({ page, front, browserName }) => {
-  test.skip(browserName !== "chromium", "the others do not say that a load was stopped");
+  test.skip(browserName === "webkit", "it does not say that a load was stopped");
   await orderedOverAndOver(page, front, () => OTHERS);
   await sped(page);
   await page.evaluate(() => {

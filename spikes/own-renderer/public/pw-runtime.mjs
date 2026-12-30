@@ -5526,23 +5526,27 @@ function leaveFor(url, reload = false) {
  * it. A place in this page, or a file, followed meanwhile has a `navigate` of
  * its own, and stops nothing: Chromium's signal aborts, and the load goes on;
  * WebKit's does not, and the load is gone. One gone back to is the other way
- * about: Chromium ends the load, and WebKit goes on (measured, ADR-0445). */
+ * about: Chromium ends the load, and WebKit goes on (measured, ADR-0445).
+ * Firefox goes on too, though its signal aborts: Chromium alone is believed. */
 function watch({ signal }, url, reload) {
   const its = watching;
   let since = null;
+  let goesOn = false;
   const stays = () => {
     its.abort();
     owed = null;
     goOn();
   };
   const others = (e) => {
+    // The signal aborts just before, where going back is what it aborts for.
+    if (isBack(e)) goesOn ||= signal.aborted && !navigator.userAgentData;
     if (since || isBack(e)) return;
     since = e;
     if (!signal.aborted) again(e);
   };
   const again = (e) => isHere(e) && setTimeout(leaveFor, 0, url, reload);
   navigation.addEventListener("navigate", others, { signal: its.signal });
-  signal.addEventListener("abort", () => setTimeout(() => since || its.signal.aborted || stays()), { once: true });
+  signal.addEventListener("abort", () => setTimeout(() => since || goesOn || its.signal.aborted || stays()), { once: true });
 }
 
 /**

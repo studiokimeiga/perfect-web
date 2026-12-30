@@ -98,8 +98,9 @@ its reader does something in it.** That a load began says neither.
 - **Where the browser sends no `beforeunload`**, as on an iPhone, the page does not
   know that the browser is loading a link of its own. So one owed, or one read again,
   may be loaded over it. Not tried on an iPhone: the tests keep the event from the page.
-- **Firefox has had no Navigation API as measured here** (146). A later one that has it
-  is taken for Chromium by it, and of the pairs above only its own tests can say.
+- **What a browser does that is none of the three measured** is not known. One that says a
+  load was stopped, as its reader goes back to a place in the page, is not believed unless
+  it is a Chromium: the page is held, as where nothing is said.
 - **A page may be held for up to a minute** before it goes to an order's page: where
   its reader had the browser load something else as that page came, and it was no page.
   And for two, where what its press went to was no page and only the browser knows that:
@@ -159,3 +160,23 @@ A host of the test's own answers for the links: Chromium and WebKit ask for a fi
 keep past `page.route`.
 
 `just e14-page-stays` records both.
+
+## Amended, 2026-12-30: Firefox says that a load was stopped, and goes on
+
+Firefox had no Navigation API when this was measured (146). Playwright 1.66.1's (162)
+has it. Its reader goes back to a place in the page while the next page is on its way:
+
+| | Chromium 161 | Firefox 162 | WebKit 27.2 |
+|---|---|---|---|
+| `navigate`'s signal aborts | yes | yes | no |
+| the load | is dropped | goes on, and its page is shown | goes on, and its page is shown |
+
+So the page was taken for one that stays, and took a press: an order was sent twice, by a
+test that had been here since this decision, as soon as it ran in that Firefox. The signal
+and the `navigate` of going back come in one task, in one order, in both, and nothing else
+in them tells the two apart. The signal is believed there of Chromium alone, by its
+`navigator.userAgentData`, which no other engine has, and which it has where the page is
+served securely. Anywhere else the page is held until the next is shown, or, where none is,
+until a link is followed in it.
+
+A place that is followed, and a load that is stopped, are the same in both.
