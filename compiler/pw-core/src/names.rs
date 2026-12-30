@@ -332,7 +332,7 @@ struct Walk<'a> {
     unseparated: Vec<(Span, Span)>,
     /// Each clause read: its head, its value, and where (ADR-0247), and the block
     /// it stands in (ADR-0480).
-    clauses: Vec<((String, String, Span), Option<String>)>,
+    clauses: Vec<((String, String, Span), Option<(String, ExprId)>)>,
     /// And each line that is one written another way: its head, what follows it,
     /// and where (ADR-0473). Or that is right, and below such a line of a query,
     /// which reads its clauses to its first other line.
