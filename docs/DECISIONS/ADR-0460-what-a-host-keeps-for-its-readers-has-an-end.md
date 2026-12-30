@@ -395,7 +395,8 @@ ADR-0446 left a bound for each address to the proxy, and the proxy had none.
   the command that declares nothing. What a reader is told of a press that may have run:
   `e2e/command-order.spec.mjs` and `e2e/command-deadline.spec.mjs`. A GET with a body: `tests/production.rs`. Their controls
   are in `scripts/command_order_mutations.py`: 54 of 54 found, 2026-12-28
-  (`just e14-command-order`, `docs/evidence/E14/command-order.txt`).
+  (`just e14-command-order`, `docs/evidence/E14/command-order.txt`), and three written since
+  that have not been run.
 - What a record holds, one that holds the text, and that they are forgotten where no press
   comes: `tests::records_kept`, on PostgreSQL and in memory, and `records::tests`. What a pass
   reads of 100,000 of them, by EXPLAIN: 2 pages in a minute that finds none past its day, and
