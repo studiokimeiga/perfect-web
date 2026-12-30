@@ -3,7 +3,8 @@
 # and the mutation controls.
 e14-operation-faults:
     @mkdir -p docs/evidence/E14
-    @{ echo "ADR-0455 - what a test makes one operation meet"; echo; \
+    @export PW_TABLES_DATABASE_URL="${PW_TABLES_DATABASE_URL:-${PW_STORE_DATABASE_URL:-${PW_FEED_DATABASE_URL:-}}}"; \
+     { echo "ADR-0455 - what a test makes one operation meet"; echo; \
        echo "produced by: just e14-operation-faults"; \
        echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' ':(exclude)spikes/own-renderer/store-ir.json' || echo ' + uncommitted changes')"; \
        echo "rust: $(rustc --version)"; \
