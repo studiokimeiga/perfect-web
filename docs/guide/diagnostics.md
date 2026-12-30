@@ -261,7 +261,7 @@ number or its symbol.
 |---|---|---|---|
 | PW5100 | `graph_edge_unresolved` | a dependency, event or invalidation target must name something the program declares | — |
 | PW5101 | `private_in_shared_materialization` | a shared materialization may only depend on data every reader of its cache entry may see | — |
-| PW5105 | `clause_out_of_place` | a clause belongs to a declaration that reads it | [0088](../DECISIONS/ADR-0088-a-clause-names-a-declaration-and-gives-it-its-key.md), [0092](../DECISIONS/ADR-0092-a-graph-clause-belongs-to-a-declaration-that-can-mean-it.md), [0216](../DECISIONS/ADR-0216-every-clause-belongs-to-a-declaration-that-reads-it.md) |
+| PW5105 | `clause_out_of_place` | a clause belongs to a declaration that reads it | [0088](../DECISIONS/ADR-0088-a-clause-names-a-declaration-and-gives-it-its-key.md), [0092](../DECISIONS/ADR-0092-a-graph-clause-belongs-to-a-declaration-that-can-mean-it.md), [0216](../DECISIONS/ADR-0216-every-clause-belongs-to-a-declaration-that-reads-it.md), [0480](../DECISIONS/ADR-0480-a-clause-that-nothing-reads-is-told.md) |
 | PW5104 | `listener_key` | a listener's argument is one of its declaration's parameters, or `_` | [0091](../DECISIONS/ADR-0091-a-listener-binds-its-entrys-key.md) |
 | PW5103 | `clause_names_another_kind` | a clause names a declaration of its kind: a resource or a materialization to read, a resource to invalidate, an event to emit or listen for | [0255](../DECISIONS/ADR-0255-a-materialization-may-read-another.md) |
 | PW5106 | `write_not_invalidated` | a command invalidates what it writes: each cached reader of the data it changes, by name or through an event the reader listens for | [0101](../DECISIONS/ADR-0101-a-command-invalidates-what-it-writes.md) |

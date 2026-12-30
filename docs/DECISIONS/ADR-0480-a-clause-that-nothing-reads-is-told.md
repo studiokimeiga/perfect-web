@@ -74,8 +74,12 @@ The last two are the worst. `privacy` reads as a promise, an author who writes
   Nor is one that is, `route: "/x"`, in an `if` or a function: there a label may be a name's.
 - **`intrinsic_height`, `respects`, `on_mount` and `on_unmount`** are taken in the block
   that is theirs, and nothing acts on them yet (`docs/KNOWN_LIMITATIONS.md`).
-- **A `resource` or a `subscription` declared on its own** may say `scope page` or
-  `scope session`, and only the second is held to who uses it.
+- **A `resource` or a `subscription` declared on its own** may say `scope page`, and nothing
+  holds that to who creates it. `scope session` and `scope application` are refused there
+  (PW2004), as before.
+- **A page declared for anyone, that says `privacy Public` and is shown in a user's layout, is
+  told twice** (PW5046, PW5057). Each is a line of its own to change, and changing one leaves
+  the other told.
 - **`privacy Session` beside `cache shared`** is told by the shared-cache rule where the page
   holds a session's data, and by nothing where it holds none.
 - **A module's `let`** is not walked for clauses in its blocks.

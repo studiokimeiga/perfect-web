@@ -2154,6 +2154,10 @@ fn read_by_nothing(hir: &Hir, c: &crate::names::Clause) -> Option<Diagnostic> {
         c.decl,
         c.span.clone(),
         format!("`{}` is written in {at}{reads}", c.head),
+        "A clause is read on a line of its declaration's own. A block inside it holds \
+         markup or code, and reads the clauses that say how that block is run, if any: \
+         a `resource`'s `scope`, `acquire` and `release`. In another block nothing reads \
+         it, and the program would not do what it says (ADR-0480).",
         repair,
     ))
 }
@@ -2177,6 +2181,10 @@ pub(crate) fn clause_out_of_place(
         id,
         at,
         format!("`{}` is {kind}, and `{head}` belongs to {whom}", decl.name),
+        "A clause is read by the declarations it is written for: a command emits and \
+         invalidates, a cached read is kept for its freshness and retried, a \
+         materialization depends. On another declaration nothing reads it, and the \
+         program would not do what it says (ADR-0216).",
         format!("move `{head}` to {whom}, or remove it"),
     ))
 }
@@ -2187,6 +2195,7 @@ fn out_of_place(
     id: hir::DeclId,
     at: hir::Span,
     message: String,
+    explanation: &str,
     repair: String,
 ) -> Diagnostic {
     let decl = hir.decl(id);
@@ -2202,13 +2211,7 @@ fn out_of_place(
             hir.decl_span(id),
             format!("`{}` is declared here", decl.name),
         )],
-        explanation: Some(
-            "A clause is read by the declarations it is written for: a command emits and \
-             invalidates, a cached read is kept for its freshness and retried, a \
-             materialization depends. On another declaration nothing reads it, and the \
-             program would not do what it says (ADR-0216)."
-                .to_string(),
-        ),
+        explanation: Some(explanation.to_string()),
         repairs: vec![Repair {
             description: repair,
             replacement: None,

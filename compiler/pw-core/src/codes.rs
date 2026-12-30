@@ -868,6 +868,7 @@ codes! {
     // ADR-0092: a query that `emits`, a command that listens and a `fn` that
     // emits each checked until 2026-09-26, and nothing read what they said.
     // ADR-0216: every head, since `freshness` on a command did too.
+    // ADR-0480: and a clause in a block that reads none, `route` in a `view`.
     CLAUSE_OUT_OF_PLACE = "PW5105" / clause_out_of_place / 1, ResourceGraph,
         "a clause belongs to a declaration that reads it";
     // ADR-0091: `invalidates_on InventoryChanged(id, item)`, with `item`

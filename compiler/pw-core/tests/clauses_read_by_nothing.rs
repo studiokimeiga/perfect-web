@@ -97,6 +97,28 @@ fn a_clause_in_a_block_inside_a_body_is_told() {
     assert_eq!(told(src), [["PW5105", "release(h)", said, help]]);
 }
 
+/// **The note is the block's**, where the declaration does take the clause: it said
+/// that "on another declaration nothing reads it".
+#[test]
+fn a_clause_in_a_block_is_told_why() {
+    let why = |src: &str| {
+        let found = check_sources(&[("t.pw".to_string(), src.to_string())]);
+        let mut notes = found.into_iter().flat_map(|(_, found)| found);
+        notes.next().and_then(|d| d.explanation).unwrap_or_default()
+    };
+    let in_a_view = page(&format!(
+        "view {{\n        cache private\n        {SHOWN}\n    }}"
+    ));
+    let said = why(&in_a_view);
+    assert!(
+        said.contains("on a line of its declaration's own"),
+        "{said}"
+    );
+    // Control: a declaration that has no line for it.
+    let said = why("module t\n\nfn f() -> Int !{}\n    cache private\n{\n    1\n}\n");
+    assert!(said.contains("On another declaration"), "{said}");
+}
+
 /// **A statement's block reads the clauses that are its own**, and no others.
 #[test]
 fn a_statements_block_reads_its_own() {

@@ -32,6 +32,12 @@ SUITES = [
 
 # (what, file, anchor, replacement)
 MUTANTS = [
+    (
+        "the note of a clause in a block is a declaration's",
+        CHECK,
+        "A clause is read on a line of its declaration's own. A block",
+        "On another declaration nothing reads it. A block",
+    ),
     # --- the block a clause stands in
     (
         "a `view { .. }` is a block that no word opens",
