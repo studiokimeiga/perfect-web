@@ -14,7 +14,7 @@ code the compiler can emit, from its registry, `compiler/pw-core/src/codes.rs`.
 - **What the program must hold to**: the registry's own sentence.
 - **ADR**: the decisions its registry entry cites, where it cites one.
 
-246 codes are registered; 120 of them cite an ADR in the registry.
+248 codes are registered; 120 of them cite an ADR in the registry.
 A code whose entry cites none is marked `—`: search `docs/DECISIONS/` for its
 number or its symbol.
 
@@ -332,6 +332,8 @@ number or its symbol.
 | PW6403 | `invoked_twice` | one command answers a payment's outcome: a second would leave the host two answers | — |
 | PW6404 | `invoked_command_pressed` | no page presses a command the platform invokes | — |
 | PW6405 | `invoked_command_not_idempotent` | a command the platform invokes is idempotent: its word, a provider's or the clock's, may come more than once | — |
+| PW6406 | `operators_command_has_no_reader` | a command an operator asks for does nothing that is a reader's: it reads no session, begins or cancels no payment and schedules no run | — |
+| PW6407 | `acts_for_a_reader_it_names` | only a command `invoked_by Operator` acts for a reader it names | — |
 
 ## Scheduled commands
 

@@ -95,8 +95,8 @@ MUTANTS = [
      '"session":identity::session_field(identity::PARTITION_DOMAIN, session),'
      '"user":principals.user_of(session)})\n        } else {\n'),
     ("a settlement that failed is answered as it was", MAIN,
-     "        if identity::settling(session).is_some() {\n",
-     "        if identity::settling(session).is_some_and(str::is_empty) {\n"),
+     "        if identity::settling(session).is_some() || identity::operating(session) {\n",
+     "        if identity::operating(session) {\n"),
     # 3. who cancels one
     ("a payment is the provider's word's to cancel", PAYMENTS,
      "        let owner = match payers(payment)? {\n",

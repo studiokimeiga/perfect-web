@@ -1069,6 +1069,7 @@ pub mod engine {
         caller: &crate::tables::Caller,
         export: &[&str],
     ) -> Result<(), String> {
+        operator_caller(contract, caller, export)?;
         let transition = matches!(caller, crate::tables::Caller::IdentityTransition { .. });
         let declared = match declared_export(contract, export) {
             Ok(declared) => declared,
@@ -1095,6 +1096,35 @@ pub mod engine {
             return Err("invalid Identity lifecycle caller or export".into());
         }
         Ok(())
+    }
+
+    /// **An operator's authority is an operator's command's alone**
+    /// (ADR-0454), as a transition's is its lifecycle's: it reaches any
+    /// reader's rows, and follows no caller into a query, a predicate or
+    /// another command. And that command runs with no other: not as a reader.
+    fn operator_caller(
+        contract: &crate::ComponentContract,
+        caller: &crate::tables::Caller,
+        export: &[&str],
+    ) -> Result<(), String> {
+        let operator = matches!(caller, crate::tables::Caller::Operator);
+        let declared = match declared_export(contract, export) {
+            Ok(declared) => declared,
+            Err(_) if !operator => return Ok(()),
+            Err(why) => return Err(why),
+        };
+        let operators = declared.invoked_by.as_deref() == Some("Operator");
+        let held = export_kind(contract, export) == Some("command")
+            && declared.idempotent_by.is_some()
+            && declared.authorization.is_empty();
+        match (operators, operator) {
+            (false, false) => Ok(()),
+            (true, true) if held => Ok(()),
+            _ => Err(
+                "a command `invoked_by Operator` runs as the operator, and nothing else does"
+                    .into(),
+            ),
+        }
     }
 
     #[cfg(test)]
@@ -1166,6 +1196,33 @@ pub mod engine {
                 )
                 .is_err()
             );
+        }
+
+        #[test]
+        fn an_operators_authority_is_confined_to_an_operators_command() {
+            let mut operators = contract();
+            operators.exports[0].component.as_mut().unwrap().invoked_by = Some("Operator".into());
+            let admitted = |contract: &crate::ComponentContract, caller: &Caller| {
+                identity_caller(contract, caller, &["joined"]).is_ok()
+            };
+            assert!(admitted(&operators, &Caller::Operator));
+            for caller in [Caller::Nobody, Caller::User("account".into())] {
+                assert!(!admitted(&operators, &caller), "{caller:?}");
+            }
+            for by in [None, Some("Payments"), Some("Clock"), Some("Identity")] {
+                let mut other = operators.clone();
+                other.exports[0].component.as_mut().unwrap().invoked_by = by.map(String::from);
+                assert!(!admitted(&other, &Caller::Operator), "{by:?}");
+            }
+            let mut query = operators.clone();
+            query.exports[0].kind = "query".into();
+            assert!(!admitted(&query, &Caller::Operator), "a query");
+            let mut unkeyed = operators.clone();
+            unkeyed.exports[0].component.as_mut().unwrap().idempotent_by = None;
+            assert!(!admitted(&unkeyed, &Caller::Operator), "keyed by nothing");
+            let mut unlocated = operators.clone();
+            unlocated.exports[0].component = None;
+            assert!(!admitted(&unlocated, &Caller::Operator), "no metadata");
         }
     }
 
