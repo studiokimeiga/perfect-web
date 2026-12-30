@@ -334,16 +334,15 @@ MUTANTS = [
         "one gone back to is left again",
         "webkit",
         RUNTIME,
-        "    if (since || isBack(e)) return;\n",
-        "    if (since) return;\n",
+        "    if (isBack(e)) return back();\n",
+        "",
     ),
     (
         "one whose reader went back in it is let go as its order's page comes",
         "webkit",
         RUNTIME,
-        "    if (since || isBack(e)) return;\n",
-        "    if (isBack(e)) stays();\n"
-        "    if (since || isBack(e)) return;\n",
+        "    if (isBack(e)) return back();\n",
+        "    if (isBack(e)) return stays();\n",
     ),
     (
         "one its reader came back to is left again",
@@ -424,15 +423,15 @@ MUTANTS = [
         "Firefox is believed that going back stopped the load",
         "firefox",
         RUNTIME,
-        "    if (isBack(e)) goesOn ||= signal.aborted && !navigator.userAgentData;\n",
-        "",
+        "    if (isBack(e)) return back();\n",
+        "    if (isBack(e)) return;\n",
     ),
     (
         "Chromium is not",
         "chromium",
         RUNTIME,
-        "goesOn ||= signal.aborted && !navigator.userAgentData;",
-        "goesOn ||= signal.aborted;",
+        "(goesOn ||= signal.aborted && !navigator.userAgentData);",
+        "(goesOn ||= signal.aborted);",
     ),
 ]
 

@@ -5537,10 +5537,11 @@ function watch({ signal }, url, reload) {
     owed = null;
     goOn();
   };
+  // The signal aborts just before, where going back is what it aborts for.
+  const back = () => (goesOn ||= signal.aborted && !navigator.userAgentData);
   const others = (e) => {
-    // The signal aborts just before, where going back is what it aborts for.
-    if (isBack(e)) goesOn ||= signal.aborted && !navigator.userAgentData;
-    if (since || isBack(e)) return;
+    if (isBack(e)) return back();
+    if (since) return;
     since = e;
     if (!signal.aborted) again(e);
   };
