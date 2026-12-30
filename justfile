@@ -102,6 +102,8 @@ import 'just/habits.just'
 import 'just/attribute-names.just'
 import 'just/markup-place.just'
 import 'just/guests-work.just'
+import 'just/operator.just'
+import 'just/operation-faults.just'
 
 default:
     @just --list
