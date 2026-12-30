@@ -193,6 +193,8 @@ pub fn check(workspace: &Workspace, hirs: &[&Hir], unit: UnitId, src: &str) -> N
             miswritten: Vec::new(),
             of_a_statement: None,
             wildcards: Vec::new(),
+            opens: None,
+            block: None,
         };
         walk.expr(body.root);
         // And the code of its clauses, which no statement reaches, by the same
@@ -333,6 +335,10 @@ struct Walk<'a> {
     /// The `_`s of an optimistic clause's target, each the key the page shows
     /// (ADR-0222).
     wildcards: Vec<ExprId>,
+    /// The word that opens the block walked next, and the block walked now: a
+    /// statement's `resource`, or empty, for one that no word opens.
+    opens: Option<String>,
+    block: Option<(String, ExprId)>,
 }
 
 /// How a line that the walk takes for a clause is written (ADR-0473).
@@ -512,10 +518,13 @@ impl Walk<'_> {
             Expr::Block { stmts } => {
                 let stmts = stmts.clone();
                 let own = id == self.body.root;
+                let opened = self.opens.take().unwrap_or_default();
+                let outer = std::mem::replace(&mut self.block, (!own).then_some((opened, id)));
                 if self.of_a_statement == Some(id) {
                     self.clauses_of_a_block(&stmts);
                 }
                 self.scoped(BTreeSet::new(), |w| w.statements(&stmts, own));
+                self.block = outer;
             }
             Expr::Let { pat, init, .. } => {
                 if let Some(init) = *init {
@@ -628,12 +637,14 @@ impl Walk<'_> {
                 ..
             } => {
                 let first: BTreeSet<String> = modifiers.first().cloned().into_iter().collect();
+                let keyword = keyword.clone();
                 for a in args.clone() {
                     self.expr(a);
                 }
                 if let Some(b) = *block {
                     // An animation's labels are what it animates.
                     self.of_a_statement = (keyword != "animate").then_some(b);
+                    self.opens = Some(keyword);
                     self.scoped(first.clone(), |w| w.expr(b));
                 }
                 self.bind(first);
@@ -777,8 +788,12 @@ impl Walk<'_> {
             if of_a_right_one.is_some_and(goes_on) {
                 continue;
             }
+            // Nor is a word beside a name: `cache private` in a `resource cache`.
+            let is_a_name =
+                |head| self.bound(head) && next.is_some_and(|next| self.beside(stmts[i], next));
             of_a_right_one = match self.body.expr(stmts[i]) {
                 Expr::Name(head) if self.is_clause(head, stmts[i], next, false) => Some(stmts[i]),
+                Expr::Name(head) if is_a_name(head) => Some(stmts[i]),
                 _ => None,
             };
             if of_a_right_one.is_some() {
@@ -828,6 +843,17 @@ impl Walk<'_> {
     fn is_no_name(&self, head: &str) -> bool {
         self.names_nothing(head)
             && crate::policy::declared_by(head).is_none_or(|(kinds, _)| kinds.contains(&self.kind))
+    }
+
+    /// Does the block that is walked read the clause `head`, as a statement's does?
+    fn is_read_here(&self, head: &str) -> bool {
+        let of = self.block.as_ref().map_or("", |(word, _)| word);
+        crate::policy::read_in(of).contains(&head)
+    }
+
+    /// Does `b` stand beside `a`, on its line and with nothing between?
+    fn beside(&self, a: ExprId, b: ExprId) -> bool {
+        self.same_line(a, b) && self.separators(a, b).is_empty()
     }
 
     fn names_nothing(&self, head: &str) -> bool {
@@ -968,18 +994,12 @@ impl Walk<'_> {
     /// Is the statement `s`, the bare name `head`, a clause: a policy head
     /// with a value on its line or a block after it, or a UI section such as
     /// a page's `view { .. }`? A name some scope binds is a use, whatever its
-    /// spelling, but on a line of a statement's own block that has nothing between
-    /// two words: `scope component` in a `resource scope { .. }`.
+    /// spelling, but where the statement whose block this is reads that clause:
+    /// `scope component` in a `resource scope { .. }`. In a `frame`, `order 2` is
+    /// two statements, and an `order = 2` that lost its `=`.
     fn is_clause(&self, head: &str, s: ExprId, next: Option<ExprId>, own: bool) -> bool {
         let Some(next) = next else { return false };
-        let of_a_statement = self.of_a_statement.map(|block| self.body.expr(block));
-        let is_no_code = || {
-            matches!(of_a_statement, Some(Expr::Block { stmts }) if stmts.contains(&s))
-                && !matches!(self.body.expr(next), Expr::Block { .. })
-                && self.same_line(s, next)
-                && self.separators(s, next).is_empty()
-        };
-        if self.bound(head) && !is_no_code() {
+        if self.bound(head) && !(self.is_read_here(head) && self.beside(s, next)) {
             return false;
         }
         // **A code body admits no clause** (ADR-0216, the owner's ruling

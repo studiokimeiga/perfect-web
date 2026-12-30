@@ -4147,16 +4147,15 @@ impl<'a> P<'a> {
     /// **Does the `,` here end the clause**, one that is written another way? As a
     /// setting's does in another language: `cache: private,` and then another line or
     /// another setting. A list goes on to a name, `Moved(id),` and `Gone(id)`, but not
-    /// to an answer: `Ok(id)` is a command's last line.
+    /// to an answer, on its line or below it: `Ok(id)` is the end of a command.
     fn a_setting_ends(&self) -> bool {
         let next = self.nth(1);
         let word = &self.src[next.span.clone()];
         let another = POLICY_KEYWORDS.contains(&word)
             && (self.gives_a_value(2) || self.nth_is(2, Kind::LParen));
-        let goes_on = next.kind == Kind::Ident
-            && word.starts_with(|c: char| c.is_uppercase())
-            && !matches!(word, "Ok" | "Err" | "Some" | "None");
-        let ends = another || word == "let" || self.nth_starts_line(1) && !goes_on;
+        let goes_on = next.kind == Kind::Ident && word.starts_with(|c: char| c.is_uppercase());
+        let answers = matches!(word, "Ok" | "Err" | "Some" | "None");
+        let ends = another || answers || word == "let" || self.nth_starts_line(1) && !goes_on;
         self.at(Kind::Comma) && ends
     }
 

@@ -9853,7 +9853,7 @@ fn privacy_flow(
     //    (charter §14 M5 task 4, corpus R-005).
     // Asked where PW5001 asks it: a page's `cache shared` may stand after a line of
     // its body (ADR-0474).
-    let Some((_, cache_span)) = declared_cache(hir, decl).filter(|(v, _)| v == "shared") else {
+    let Some((_, cache_span)) = declared_cache(decl).filter(|(v, _)| v == "shared") else {
         return;
     };
     // One defect, one diagnostic (ADR-0112). A value PW5001 already refuses

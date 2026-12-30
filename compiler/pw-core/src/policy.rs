@@ -1096,6 +1096,19 @@ pub fn storage(value: &str) -> Option<(&str, Option<&str>)> {
     (!name.contains('"') && !name.contains('\\')).then_some((word, Some(name)))
 }
 
+/// **The clauses that the block of a statement reads** (ADR-0473): `scope` in a
+/// component's `resource map { .. }`. Any other block reads none.
+pub fn read_in(statement: &str) -> &'static [&'static str] {
+    match statement {
+        "resource" => &["scope", "acquire", "release"],
+        "observe" | "subscribe" => &["scope"],
+        "subtree" => &["intrinsic_height"],
+        "animate" => &["respects"],
+        "unsafe.lifecycle" => &["on_mount", "on_unmount"],
+        _ => &[],
+    }
+}
+
 /// **What a clause's value is meant to be**, written as another language gives a
 /// setting its value (ADR-0473): `private`, of `(private)`, `= private`,
 /// `: private` and `=> private`.

@@ -372,8 +372,8 @@ MUTANTS = [
     (
         "a missing name is a clause of another declaration's",
         NAMES,
-        "is_none_or(|(kinds, _)| kinds.contains(&self.kind))\n    }\n\n    fn names_nothing",
-        "is_none_or(|_| true)\n    }\n\n    fn names_nothing",
+        "is_none_or(|(kinds, _)| kinds.contains(&self.kind))\n    }\n\n    /// Does the block",
+        "is_none_or(|_| true)\n    }\n\n    /// Does the block",
     ),
     (
         "a clause is told to a query after its first line",
@@ -649,14 +649,38 @@ MUTANTS = [
     (
         "an answer is one of a list",
         GRAMMAR,
-        '            && !matches!(word, "Ok" | "Err" | "Some" | "None");\n',
-        ";\n",
+        "        let ends = another || answers || word ==",
+        "        let ends = another || word ==",
+    ),
+    (
+        "an answer is one of a list on its line",
+        GRAMMAR,
+        "        let ends = another || answers || word ==",
+        "        let ends = another || answers && self.nth_starts_line(1) || word ==",
     ),
     (
         "a statement named as a clause hides that clause in its block",
         NAMES,
-        "        if self.bound(head) && !is_no_code() {\n",
+        "        if self.bound(head) && !(self.is_read_here(head) && self.beside(s, next)) {\n",
         "        if self.bound(head) {\n",
+    ),
+    (
+        "a name in any statement's block is a clause",
+        NAMES,
+        "!(self.is_read_here(head) && self.beside(s, next))",
+        "!(self.block.is_some() && self.beside(s, next))",
+    ),
+    (
+        "a statement's block goes on after its `}`",
+        NAMES,
+        "                self.block = outer;\n",
+        "                self.block = outer.clone().and(self.block.take());\n",
+    ),
+    (
+        "a word beside a name is a clause",
+        NAMES,
+        "                Expr::Name(head) if is_a_name(head) => Some(stmts[i]),\n",
+        "",
     ),
     (
         "a list ends where its line does",

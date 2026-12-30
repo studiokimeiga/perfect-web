@@ -119,8 +119,11 @@ key }` was refused, and `load.nothing`, first in a body, was a clause that nothi
      A right clause below a wrong one is right.
    - **A statement's own block tells its clauses so too**: `subtree independent {
      intrinsic_height: 24.px }`. An animation's labels are what it moves. Two words on a
-     line of it with nothing between are a clause, also where the statement is named as
-     one: `scope component` in a `resource scope { .. }`.
+     line of it with nothing between are a clause, also where the first is a name of the
+     author's, if that statement reads the clause: `scope component` in a `resource scope
+     { .. }`. A `frame` reads none, so `order 2` in it is two statements (PW0030), and may
+     be an `order = 2` that lost its `=`. One table says what each reads
+     (`policy::read_in`).
    - In a view, `cache: {id}`, `order {n}` and `order` alone are told as the text they
      look like (PW5056).
 8. **A call of a clause's word is a call of nothing in code** (PW0021), in every body. The
