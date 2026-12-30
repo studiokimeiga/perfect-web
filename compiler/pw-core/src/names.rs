@@ -810,8 +810,12 @@ impl Walk<'_> {
             if of_a_right_one.is_some_and(goes_on) {
                 continue;
             }
+            // Nor is a word beside a name: `cache private` in a `resource cache`.
+            let is_a_name =
+                |head| self.bound(head) && next.is_some_and(|next| self.beside(stmts[i], next));
             of_a_right_one = match self.body.expr(stmts[i]) {
                 Expr::Name(head) if self.is_clause(head, stmts[i], next, false) => Some(stmts[i]),
+                Expr::Name(head) if is_a_name(head) => Some(stmts[i]),
                 _ => None,
             };
             if of_a_right_one.is_some() {
@@ -867,8 +871,18 @@ impl Walk<'_> {
     /// walked reads it, or nothing has the name (ADR-0480): `release(b); { b }` is a
     /// call of the author's own `release`.
     fn heads_its_block(&self, head: &str) -> bool {
+        self.is_read_here(head) || self.names_nothing(head)
+    }
+
+    /// Does the block that is walked read the clause `head`, as a statement's does?
+    fn is_read_here(&self, head: &str) -> bool {
         let of = self.block.as_ref().map_or("", |(word, _)| word);
-        crate::policy::read_in(of).contains(&head) || self.names_nothing(head)
+        crate::policy::read_in(of).contains(&head)
+    }
+
+    /// Does `b` stand beside `a`, on its line and with nothing between?
+    fn beside(&self, a: ExprId, b: ExprId) -> bool {
+        self.same_line(a, b) && self.separators(a, b).is_empty()
     }
 
     fn names_nothing(&self, head: &str) -> bool {
@@ -1009,10 +1023,15 @@ impl Walk<'_> {
     /// Is the statement `s`, the bare name `head`, a clause: a policy head
     /// with a value on its line or a block after it, or a UI section such as
     /// a page's `view { .. }`? A name some scope binds is a use, whatever its
-    /// spelling.
+    /// spelling, but where the statement whose block this is reads that clause:
+    /// `scope component` in a `resource scope { .. }`. In a `frame`, `order 2` is
+    /// two statements, and an `order = 2` that lost its `=`.
     fn is_clause(&self, head: &str, s: ExprId, next: Option<ExprId>, own: bool) -> bool {
         let Some(next) = next else { return false };
-        if self.bound(head) {
+        let block_follows = matches!(self.body.expr(next), Expr::Block { .. });
+        let is_whole = block_follows || crate::policy::block_of(head).is_none();
+        let is_here = self.is_read_here(head) && self.beside(s, next) && is_whole;
+        if self.bound(head) && !is_here {
             return false;
         }
         // **A code body admits no clause** (ADR-0216, the owner's ruling
@@ -1030,7 +1049,6 @@ impl Walk<'_> {
         ) {
             return false;
         }
-        let block_follows = matches!(self.body.expr(next), Expr::Block { .. });
         // `layout { .. }` is a section, and `layout Shell` a page's clause (ADR-0480).
         if pw_syntax::UI_NOUNS.contains(&head)
             && (block_follows || crate::policy::domain_of(head).is_none())

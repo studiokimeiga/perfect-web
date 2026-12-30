@@ -1113,8 +1113,8 @@ pub fn storage(value: &str) -> Option<(&str, Option<&str>)> {
     (!name.contains('"') && !name.contains('\\')).then_some((word, Some(name)))
 }
 
-/// **The clauses that the block of a statement reads** (ADR-0480): `scope` in a
-/// component's `resource map { .. }`. Any other block reads none: a page's
+/// **The clauses that the block of a statement reads** (ADR-0473): `scope` in a
+/// component's `resource map { .. }`. Any other block reads none (ADR-0480): a page's
 /// `view { .. }`, an `if`'s. A clause there was one that nothing read, and
 /// `route "/x"` in a page's `view` checked.
 pub fn read_in(statement: &str) -> &'static [&'static str] {

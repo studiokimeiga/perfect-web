@@ -647,6 +647,48 @@ MUTANTS = [
         ";\n",
     ),
     (
+        "an answer is one of a list",
+        GRAMMAR,
+        "        let ends = another || answers || word ==",
+        "        let ends = another || word ==",
+    ),
+    (
+        "an answer is one of a list on its line",
+        GRAMMAR,
+        "        let ends = another || answers || word ==",
+        "        let ends = another || answers && self.nth_starts_line(1) || word ==",
+    ),
+    (
+        "a statement named as a clause hides that clause in its block",
+        NAMES,
+        "        if self.bound(head) && !is_here {\n",
+        "        if self.bound(head) {\n",
+    ),
+    (
+        "a name in any statement's block is a clause",
+        NAMES,
+        "let is_here = self.is_read_here(head) && ",
+        "let is_here = self.block.is_some() && ",
+    ),
+    (
+        "a clause that is a block needs none, where a name is its word",
+        NAMES,
+        "self.beside(s, next) && is_whole;\n",
+        "self.beside(s, next) && (is_whole || true);\n",
+    ),
+    (
+        "a statement's block goes on after its `}`",
+        NAMES,
+        "                self.block = outer;\n",
+        "                self.block = outer.clone().and(self.block.take());\n",
+    ),
+    (
+        "a word beside a name is a clause",
+        NAMES,
+        "                Expr::Name(head) if is_a_name(head) => Some(stmts[i]),\n",
+        "",
+    ),
+    (
         "a list ends where its line does",
         GRAMMAR,
         "self.nth_starts_line(1) && !goes_on;\n",

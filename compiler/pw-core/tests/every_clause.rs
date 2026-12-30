@@ -1436,6 +1436,56 @@ fn a_statements_own_block_tells_a_clause_written_another_way() {
     // The value of one that is right is a clause's word too, and no clause.
     let kept = codes(&in_a_resource("scope component\n        cache private"));
     assert!(!kept.contains(&"PW0335".to_string()), "{kept:?}");
+    // Whatever the statement itself is named.
+    for name in ["cache", "scope", "private"] {
+        let called =
+            in_a_resource("scope component").replace("resource made", &format!("resource {name}"));
+        assert_eq!(
+            codes(&called),
+            codes(&in_a_resource("scope component")),
+            "{name}"
+        );
+        if name == "cache" {
+            // Which this statement does not read: it is the resource, as below.
+            continue;
+        }
+        let called = called.replace(
+            "scope component\n",
+            "scope component\n        cache private\n",
+        );
+        assert_eq!(codes(&called), kept, "{name}");
+    }
+    // Below another statement too, whose block is over.
+    let below = |name: &str| {
+        let line =
+            "acquire {\n            frame { 1 }\n            1\n        }\n        scope component";
+        let src = in_a_resource(line).replace("        acquire { 1 }\n", "");
+        codes(&src.replace("resource made", &format!("resource {name}")))
+    };
+    assert_eq!(below("scope"), below("made"));
+    // A name that is no clause of the statement's is a name: `order 2` is two
+    // statements, and may be an `order = 2` that lost its `=`.
+    for (block, name) in [
+        ("frame", "order"),
+        ("frame", "scope"),
+        ("measure", "index"),
+        ("subtree independent", "scope"),
+        ("resource w", "order"),
+        ("resource w", "acquire"),
+        ("resource w", "release"),
+    ] {
+        let src = format!(
+            "module t\n\ncomponent C() {{\n    let mut {name} = 1\n    {block} {{\n        {name} 2\n    }}\n    view {{\n        <p>a</p>\n    }}\n}}\n"
+        );
+        assert!(
+            codes(&src).contains(&"PW0030".to_string()),
+            "{src}{:?}",
+            codes(&src)
+        );
+    }
+    // Nor is the word beside it a clause, and it is not told to be one.
+    let beside = codes(&in_a_resource("cache private").replace("resource made", "resource cache"));
+    assert!(!beside.contains(&"PW0335".to_string()), "{beside:?}");
     let ended = told(&in_a_resource("scope component; order: 1"));
     let order = ["PW0335", "order: 1"].map(String::from);
     assert!(ended.contains(&order), "{ended:?}");
@@ -1524,4 +1574,16 @@ fn a_clause_written_another_way_is_read_as_the_one_it_means() {
     let mut all = helped(&command(list));
     all.retain(|t| !as_it_is.contains(&t[0]));
     assert_eq!(all, [["PW0335", list, "write `emits Made(id), Gone(id)`"]]);
+    // An answer is no part of it: `Ok(1)` is the command's last line. To write
+    // `emits Made(id), Ok(1)`, as it was told to, is refused (PW5100).
+    for answer in ["Ok(1)", "Err(1)", "Some(1)", "None"] {
+        let last = format!("emits: Made(id),\n    {answer}\n");
+        let mut all = helped(&command(&last));
+        all.retain(|t| t[0] == "PW0335");
+        let help = "write `emits Made(id)`, and no `,` after it";
+        assert_eq!(all, [["PW0335", "emits: Made(id)", help]], "{answer}");
+        let mut on_one = helped(&command(&format!("emits: Made(id), {answer}\n")));
+        on_one.retain(|t| t[0] == "PW0335");
+        assert_eq!(on_one, all, "{answer}");
+    }
 }
