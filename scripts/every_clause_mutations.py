@@ -685,8 +685,8 @@ MUTANTS = [
     (
         "a word beside a name is a clause",
         NAMES,
-        "                Expr::Name(head) if is_a_name(head) => Some(stmts[i]),\n",
-        "",
+        "(self.is_clause(head, stmts[i], next, false) || is_a_name(head))",
+        "self.is_clause(head, stmts[i], next, false)",
     ),
     (
         "a list ends where its line does",
@@ -775,20 +775,30 @@ MUTANTS = [
     (
         "a statement's own block tells no clause",
         NAMES,
-        "                    self.clauses_of_a_block(&stmts);\n",
-        "",
+        "            if of_a_statement {\n",
+        "            if false && of_a_statement {\n",
+    ),
+    (
+        "a statement's lines are read before the names above them are bound",
+        NAMES,
+        "                self.scoped(BTreeSet::new(), |w| {\n",
+        "                if of_a_statement {\n"
+        "                    (0..stmts.len()).fold(None, |r, i| self.clause_of_a_statement(&stmts, i, r));\n"
+        "                }\n"
+        "                let of_a_statement = false;\n"
+        "                self.scoped(BTreeSet::new(), |w| {\n",
     ),
     (
         "the value of a statement's right clause is one",
         NAMES,
-        "            if of_a_right_one.is_some_and(goes_on) {\n",
-        "            if false && of_a_right_one.is_some_and(goes_on) {\n",
+        "        if right.as_ref().is_some_and(goes_on) {\n",
+        "        if false && right.as_ref().is_some_and(goes_on) {\n",
     ),
     (
         "a statement's right clause goes on after a `;`",
         NAMES,
-        "                self.same_line(at, stmts[i]) && !ends.contains(&pw_syntax::Kind::Semi)\n",
-        "                self.same_line(at, stmts[i]) && (ends.is_empty() || true)\n",
+        "            self.same_line(*at, stmts[i]) && !ends.contains(&pw_syntax::Kind::Semi)\n",
+        "            self.same_line(*at, stmts[i]) && (ends.is_empty() || true)\n",
     ),
     (
         "an animation's label is a clause",

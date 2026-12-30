@@ -534,10 +534,10 @@ impl Walk<'_> {
                 let own = id == self.body.root;
                 let opened = self.opens.take().unwrap_or_default();
                 let outer = std::mem::replace(&mut self.block, (!own).then_some((opened, id)));
-                if self.of_a_statement == Some(id) {
-                    self.clauses_of_a_block(&stmts);
-                }
-                self.scoped(BTreeSet::new(), |w| w.statements(&stmts, own));
+                let of_a_statement = self.of_a_statement == Some(id);
+                self.scoped(BTreeSet::new(), |w| {
+                    w.statements(&stmts, own, of_a_statement);
+                });
                 self.block = outer;
             }
             Expr::Let { pat, init, .. } => {
@@ -684,14 +684,19 @@ impl Walk<'_> {
     }
 
     /// A block's statements, in order, with the clauses the grammar keeps as
-    /// names read as clauses (see the module header).
-    fn statements(&mut self, stmts: &[ExprId], own: bool) {
+    /// names read as clauses (see the module header). `own` is the declaration's, and
+    /// `of_a_statement`, one's as `resource map { .. }`.
+    fn statements(&mut self, stmts: &[ExprId], own: bool, of_a_statement: bool) {
         let mut i = 0;
+        let mut right = None;
         // Does a clause stand here? A query's and a command's stand before the
         // first other line, and one written another way is no other line.
         let mut heads = own;
         while let Some(&s) = stmts.get(i) {
             let next = stmts.get(i + 1).copied();
+            if of_a_statement {
+                right = self.clause_of_a_statement(stmts, i, right);
+            }
             let at = self.body.expr_span(s).start;
             let told = (self.miswritten.last()).is_some_and(|((_, _, span), _)| at < span.end);
             if heads && !told {
@@ -800,38 +805,42 @@ impl Walk<'_> {
         }
     }
 
-    /// **The clauses of a statement's own block that are written another way**
-    /// (ADR-0473): `subtree independent { intrinsic_height: 24.px }`, read by nothing.
-    fn clauses_of_a_block(&mut self, stmts: &[ExprId]) {
-        let mut of_a_right_one = None;
-        for i in 0..stmts.len() {
-            let next = stmts.get(i + 1).copied();
-            // The value of one that is right, `private` of `cache private`, is no clause.
-            let goes_on = |at| {
-                let ends = self.separators(stmts[i - 1], stmts[i]);
-                self.same_line(at, stmts[i]) && !ends.contains(&pw_syntax::Kind::Semi)
-            };
-            if of_a_right_one.is_some_and(goes_on) {
-                continue;
-            }
-            // Nor is a word beside a name: `cache private` in a `resource cache`.
-            let is_a_name =
-                |head| self.bound(head) && next.is_some_and(|next| self.beside(stmts[i], next));
-            of_a_right_one = match self.body.expr(stmts[i]) {
-                Expr::Name(head) if self.is_clause(head, stmts[i], next, false) => Some(stmts[i]),
-                Expr::Name(head) if is_a_name(head) => Some(stmts[i]),
-                _ => None,
-            };
-            if of_a_right_one.is_some() {
-                continue;
-            }
-            // The statement takes them, and not the declaration that it is in.
-            let head = self.sets_a_clause(stmts[i], next, |head| self.names_nothing(head));
-            let clause = head.and_then(|head| self.the_line(head, stmts, i));
-            if let Some((clause, (word, block))) = clause.zip(self.block.clone()) {
-                self.miswritten.push((clause, Read::Nested(word, block)));
-            }
+    /// **A clause of a statement's own block that is written another way** (ADR-0473):
+    /// `subtree independent { intrinsic_height: 24.px }`, read by nothing. Each line is
+    /// read as the walk comes to it, when the names above it are bound: `let key = 1`
+    /// and then `key` is a value.
+    ///
+    /// `right` is the last line's word where it is a right one, and so is what is told.
+    fn clause_of_a_statement(
+        &mut self,
+        stmts: &[ExprId],
+        i: usize,
+        right: Option<ExprId>,
+    ) -> Option<ExprId> {
+        let next = stmts.get(i + 1).copied();
+        // The value of one that is right, `private` of `cache private`, is no clause.
+        let goes_on = |at: &ExprId| {
+            let ends = self.separators(stmts[i - 1], stmts[i]);
+            self.same_line(*at, stmts[i]) && !ends.contains(&pw_syntax::Kind::Semi)
+        };
+        if right.as_ref().is_some_and(goes_on) {
+            return right;
         }
+        // Nor is a word beside a name: `cache private` in a `resource cache`.
+        let is_a_name =
+            |head| self.bound(head) && next.is_some_and(|next| self.beside(stmts[i], next));
+        if let Expr::Name(head) = self.body.expr(stmts[i])
+            && (self.is_clause(head, stmts[i], next, false) || is_a_name(head))
+        {
+            return Some(stmts[i]);
+        }
+        // The statement takes them, and not the declaration that it is in.
+        let head = self.sets_a_clause(stmts[i], next, |head| self.names_nothing(head));
+        let clause = head.and_then(|head| self.the_line(head, stmts, i));
+        if let Some((clause, (word, block))) = clause.zip(self.block.clone()) {
+            self.miswritten.push((clause, Read::Nested(word, block)));
+        }
+        None
     }
 
     /// **Is the line that `stmts[i]` begins a clause written as another language

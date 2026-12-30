@@ -52,8 +52,10 @@ MUTANTS = [
     (
         "a block's bindings outlive it",
         NAMES,
-        "self.scoped(BTreeSet::new(), |w| w.statements(&stmts, own));",
-        "self.statements(&stmts, own);",
+        """                self.scoped(BTreeSet::new(), |w| {
+                    w.statements(&stmts, own, of_a_statement);
+                });""",
+        "                self.statements(&stmts, own, of_a_statement);",
     ),
     (
         "a lambda's parameters outlive its body",

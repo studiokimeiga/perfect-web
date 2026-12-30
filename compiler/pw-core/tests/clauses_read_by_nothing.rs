@@ -614,6 +614,9 @@ fn what_stands_after_an_unread_clause_is_told() {
                     scope component\n        acquire: 1\n        true\n    }\n    let y = here\n    \
                     view { <p>{there}</p> }\n}\n";
     assert_eq!(shown(observed), ["acquire: 1", "here", "there"]);
+    // Nor one with its own takes a second.
+    let second = "module t\n\ncomponent C() {\n    release(h) { () }\n    { here }\n    view { <p>a</p> }\n}\n";
+    assert_eq!(shown(second), ["release(h) { () }", "here"]);
     // Nor, on the next line, one that is another clause's word alone.
     let next = "module t\n\nfn f(a: Bool) -> Int {\n    if a {\n        key\n        { here }\n    }\n    1\n}\n";
     assert_eq!(shown(next), ["key", "here"]);

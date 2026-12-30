@@ -113,6 +113,12 @@ MUTANTS = [
         "            let _ = below;\n            between.is_some()\n",
     ),
     (
+        "one with a block of its own takes a second",
+        CHECK,
+        "body.filter(|_| !has_one)",
+        "body.filter(|_| !has_one || true)",
+    ),
+    (
         "one that is a word alone takes the block below it",
         CHECK,
         "(below || !b.contains('\\n'))",
