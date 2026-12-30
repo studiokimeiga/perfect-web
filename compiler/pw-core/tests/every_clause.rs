@@ -1519,6 +1519,18 @@ fn a_statements_own_block_tells_a_clause_written_another_way() {
         all.retain(|t| !as_it_is.contains(&t[0]));
         assert_eq!(all, [["PW0335", line, "write `scope component`"]]);
     }
+    // A `let` of the block's own is a name in the lines after it, whatever its word.
+    for name in ["key", "order", "load", "version", "scope"] {
+        let its_own = |name: &str| {
+            let line = format!("acquire {{ 1 }}\n        let {name} = 1\n        {name}");
+            let set = format!("let mut {name} = 1\n            {name} = 2\n            {name}");
+            let src = in_a_resource(&line)
+                .replace("        acquire { 1 }\n        acquire", "        acquire");
+            let framed = format!("frame {{\n            {set}\n        }}");
+            (codes(&src), codes(&in_a_resource(&framed)))
+        };
+        assert_eq!(its_own(name), its_own("other"), "{name}");
+    }
     // An animation's labels are what it moves, `order` too, which has its own rule.
     let animated = "module t\n\ncomponent C() {\n    animate pulse {\n        order: 1 -> 2\n    }\n    view {\n        <p>a</p>\n    }\n}\n";
     assert!(!codes(animated).contains(&"PW0335".to_string()));
