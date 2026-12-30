@@ -33,9 +33,10 @@ The last two are the worst. `privacy` reads as a promise, an author who writes
    told of its place first (ADR-0473 has its form). In the code of a function, a query or
    a command such a line is told as the code that it is there (PW0021), as ADR-0473 has it.
    **Nothing else is told of it, or because of it.** The program is checked again with
-   the clause left blank, and what is told then is what is told. `invalidates Cart("a")`
-   in a page's `view` had made the page hold a session's cart, by each rule that reads
-   what a body calls.
+   the clause left blank, and the block beside it, and of what was told before, what is
+   told then is what is told. `invalidates Cart("a")` in a page's `view` had made the page
+   hold a session's cart, by each rule that reads what a body calls. An error that was told
+   once, where it stood first, in such a clause, is told where it stands next.
 2. **One table says which block reads which** (`policy::read_in`): a component's
    `resource` reads `scope`, `acquire` and `release`; an `observe` and a `subscribe`,
    `scope`; a `subtree`, `intrinsic_height`; an `animate`, `respects`; an
@@ -88,6 +89,9 @@ The last two are the worst. `privacy` reads as a promise, an author who writes
 - **A page declared for anyone, that says `privacy Public` and is shown in a user's layout, is
   told twice** (PW5046, PW5057). Another layout answers both, and either of the other two
   changes leaves the other told.
+- **What is told only once the clause is gone** is told then, and not beside it. A module's
+  `signal s: String = nope` with a `cache private` below it is told of the `cache` first, and
+  that it has a value of its own (PW5306) when that is removed.
 - **`privacy Session` beside `cache shared`** is told by the shared-cache rule where the page
   holds a session's data, and by nothing where it holds none.
 - **A module's `let`** is not walked, for clauses or for names, and carries no label:

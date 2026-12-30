@@ -585,6 +585,71 @@ fn what_an_unread_clause_holds_is_not_the_pages() {
     assert_eq!(found[1][..2], ["PW0021", "nowhere"], "{found:?}");
 }
 
+/// **A clause takes the block beside it, and no other**, and what stands after it is told.
+/// An `acquire { 1 }` above a `view` took the `view` with it, and every error in it.
+#[test]
+fn what_stands_after_an_unread_clause_is_told() {
+    let codes =
+        |src: &str| -> Vec<String> { told(src).into_iter().map(|t| t[0].clone()).collect() };
+    let shown = |src: &str| {
+        told(src)
+            .into_iter()
+            .map(|t| t[1].clone())
+            .collect::<Vec<_>>()
+    };
+    for (clause, itself) in [
+        ("acquire { 1 }", "acquire { 1 }"),
+        ("release(h) { () }", "release(h) { () }"),
+        ("draw(c) { c }", "draw(c) { c }"),
+        ("on_mount { gone() }", "on_mount"),
+    ] {
+        let src = format!(
+            "module t\n\ncomponent C() {{\n    {clause}\n    let y = here\n    \
+             view {{ <p>{{there}}</p> }}\n}}\n"
+        );
+        assert_eq!(shown(&src), [itself, "here", "there"], "{src}");
+    }
+    // One with no block of its own takes none that is further on.
+    let observed = "module t\n\ncomponent C() {\n    let seen = observe intersection(self) -> Bool {\n        \
+                    scope component\n        acquire: 1\n        true\n    }\n    let y = here\n    \
+                    view { <p>{there}</p> }\n}\n";
+    assert_eq!(shown(observed), ["acquire: 1", "here", "there"]);
+    // Nor, on the next line, one that is another clause's word alone.
+    let next = "module t\n\nfn f(a: Bool) -> Int {\n    if a {\n        key\n        { here }\n    }\n    1\n}\n";
+    assert_eq!(shown(next), ["key", "here"]);
+    // In a `view`, whatever its word is: the block is no line of the page's.
+    for head in [
+        "on_mount",
+        "cache",
+        "invalidates",
+        "release",
+        "release\n       ",
+    ] {
+        let src = page(&format!(
+            "route \"/x/{{id}}\"\n    privacy Public\n    \
+             view {{\n        {head} {{ query Cart(1) }}\n        {SHOWN}\n    }}"
+        ));
+        let src = format!("{src}\nsession query Cart(n: Int) -> Int {{ n }}\n");
+        assert_eq!(codes(&src), ["PW5105"], "{src}");
+    }
+    // An error that is told once, where it stands first, is told where it stands next.
+    let twice = |within: &str| {
+        format!(
+            "module t\n\neffect clock.wall\n\nfn now() -> Int !{{clock.wall}} {{ 1 }}\n\n\
+             materialize M(id: String) {{\n    placement edge\n    partition public\n    \
+             view {{\n        {within}\n        <p>{{now()}}</p>\n    }}\n}}\n"
+        )
+    };
+    assert_eq!(codes(&twice("<b>a</b>")), ["PW0401"]);
+    let src = twice("invalidates now()");
+    let found = told(&src);
+    assert_eq!(codes(&src), ["PW5105", "PW0401"], "{found:?}");
+    assert_eq!(found[1][1], "now()", "{found:?}");
+    // What the clause alone does is not the materialization's.
+    let alone = src.replace("{now()}", "a");
+    assert_eq!(codes(&alone), ["PW5105"], "{alone}");
+}
+
 /// **One written another way is told where it stands too.** The help was to write
 /// `placement browser` in a `resource`, which reads no such clause.
 #[test]

@@ -103,8 +103,32 @@ MUTANTS = [
     (
         "the block of an unread `release` is counted",
         CHECK,
-        "        at.start..block.map_or(at.end, |s| s.end)\n",
+        "        at.start..block.unwrap_or(at.end)\n",
         "        at.start..block.map_or(at.end, |_| at.end)\n",
+    ),
+    (
+        "a clause takes the next block, wherever it stands",
+        CHECK,
+        "            between.is_some_and(|b| b.trim().is_empty() && (below || !b.contains('\\n')))\n",
+        "            let _ = below;\n            between.is_some()\n",
+    ),
+    (
+        "one that is a word alone takes the block below it",
+        CHECK,
+        "(below || !b.contains('\\n'))",
+        "(below || true)",
+    ),
+    (
+        "one that is a block of code takes none below it",
+        CHECK,
+        "(below || !b.contains('\\n'))",
+        "(below && false || !b.contains('\\n'))",
+    ),
+    (
+        "an error told first in an unread clause is told nowhere",
+        CHECK,
+        "before.contains(&place(d)) || first.contains(&said(d))",
+        "before.contains(&place(d)) || first.contains(&said(d)) && false",
     ),
     (
         "what the program is told without it is told alone",

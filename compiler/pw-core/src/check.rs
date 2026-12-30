@@ -149,6 +149,15 @@ fn told_without(
     });
     let without = check_units(&without.collect::<Vec<_>>());
     let place = |d: &Diagnostic| (d.code, d.primary_span.start, d.primary_span.end);
+    // Some errors are told once, where they stand first. Where that is in such a clause,
+    // it is told where it stands next.
+    let in_one = |(d, unread): (&Diagnostic, &Vec<hir::Span>)| {
+        (unread.iter().any(|at| at.contains(&d.primary_span.start))).then(|| said(d))
+    };
+    let first: BTreeSet<_> = (found.iter().zip(unread))
+        .flat_map(|((_, told), unread)| told.iter().map(move |d| (d, unread)))
+        .filter_map(in_one)
+        .collect();
     for (((_, told), (_, rest)), unread) in found.iter_mut().zip(without).zip(unread) {
         let of_its_place = |d: &Diagnostic| {
             d.code == crate::codes::CLAUSE_OUT_OF_PLACE.id
@@ -156,17 +165,25 @@ fn told_without(
         };
         let before: BTreeSet<_> = told.iter().map(place).collect();
         told.retain(of_its_place);
-        told.extend(rest.into_iter().filter(|d| before.contains(&place(d))));
+        told.extend(
+            rest.into_iter()
+                .filter(|d| before.contains(&place(d)) || first.contains(&said(d))),
+        );
         told.sort_by_key(|d| d.primary_span.start);
     }
     found
+}
+
+/// What an error says, wherever it stands.
+fn said(d: &Diagnostic) -> (&'static str, String) {
+    (d.code, d.message.clone())
 }
 
 /// Where each clause stands that nothing reads, by file.
 type Unread = Vec<Vec<hir::Span>>;
 
 /// Where those of one file stand, each with its block of code.
-fn unread_in(hir: &Hir, named: &crate::names::Names) -> Vec<hir::Span> {
+fn unread_in(hir: &Hir, src: &str, named: &crate::names::Names) -> Vec<hir::Span> {
     let miswritten = named.miswritten.iter().filter(|c| !c.right);
     let in_a_body = (named.clauses.iter().chain(miswritten))
         .filter(|c| read_by_nothing(hir, c).is_some())
@@ -177,17 +194,23 @@ fn unread_in(hir: &Hir, named: &crate::names::Names) -> Vec<hir::Span> {
         let unread = decl.policies.iter().filter(unread);
         unread.map(move |p| (id, &p.name, &p.span))
     });
+    // Its own block is the one beside it, and where it has one no other is: the next is
+    // a line of its own, as `view { .. }` below `acquire { 1 }`.
     let with_its_block = |(id, head, at): (hir::DeclId, &String, &hir::Span)| {
+        let below = crate::policy::block_of(head).is_some();
+        let beside = |s: &hir::Span| {
+            let between = src.get(at.end..s.start);
+            between.is_some_and(|b| b.trim().is_empty() && (below || !b.contains('\n')))
+        };
+        let has_one = src[at.clone()].trim_end().ends_with('}');
         let body = hir.decl(id).body.map(|b| hir.body(b));
-        let body = body.filter(|_| crate::policy::block_of(head).is_some());
-        let block = body.and_then(|body| {
-            let blocks = body
+        let block = body.filter(|_| !has_one).and_then(|body| {
+            let mut blocks = body
                 .exprs()
                 .filter(|(e, x, _)| matches!(x, Expr::Block { .. }) && *e != body.root);
-            let after = blocks.map(|(_, _, s)| s).filter(|s| s.start >= at.end);
-            after.min_by_key(|s| s.start)
+            blocks.find_map(|(_, _, s)| beside(&s).then_some(s.end))
         });
-        at.start..block.map_or(at.end, |s| s.end)
+        at.start..block.unwrap_or(at.end)
     };
     in_a_body.chain(of_a_head).map(with_its_block).collect()
 }
@@ -393,7 +416,7 @@ fn check_as_written(
     // table another declares.
     let reader_writes = crate::tables::written_by_readers(hirs, workspace, inference);
     let paths: Vec<&str> = units.iter().map(|u| u.path.as_str()).collect();
-    let unread = (units.iter().zip(&named)).map(|(u, named)| unread_in(&u.hir, named));
+    let unread = (units.iter().zip(&named)).map(|(u, named)| unread_in(&u.hir, &u.src, named));
     let unread = unread.collect();
     let diagnostics = units
         .iter()
