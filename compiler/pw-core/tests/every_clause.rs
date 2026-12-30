@@ -1467,6 +1467,8 @@ fn a_statements_own_block_tells_a_clause_written_another_way() {
         ("measure", "index"),
         ("subtree independent", "scope"),
         ("resource w", "order"),
+        ("resource w", "acquire"),
+        ("resource w", "release"),
     ] {
         let src = format!(
             "module t\n\ncomponent C() {{\n    let mut {name} = 1\n    {block} {{\n        {name} 2\n    }}\n    view {{\n        <p>a</p>\n    }}\n}}\n"

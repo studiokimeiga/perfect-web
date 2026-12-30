@@ -999,7 +999,10 @@ impl Walk<'_> {
     /// two statements, and an `order = 2` that lost its `=`.
     fn is_clause(&self, head: &str, s: ExprId, next: Option<ExprId>, own: bool) -> bool {
         let Some(next) = next else { return false };
-        if self.bound(head) && !(self.is_read_here(head) && self.beside(s, next)) {
+        let block_follows = matches!(self.body.expr(next), Expr::Block { .. });
+        let is_whole = block_follows || crate::policy::block_of(head).is_none();
+        let is_here = self.is_read_here(head) && self.beside(s, next) && is_whole;
+        if self.bound(head) && !is_here {
             return false;
         }
         // **A code body admits no clause** (ADR-0216, the owner's ruling
@@ -1017,7 +1020,6 @@ impl Walk<'_> {
         ) {
             return false;
         }
-        let block_follows = matches!(self.body.expr(next), Expr::Block { .. });
         if pw_syntax::UI_NOUNS.contains(&head) {
             return block_follows;
         }

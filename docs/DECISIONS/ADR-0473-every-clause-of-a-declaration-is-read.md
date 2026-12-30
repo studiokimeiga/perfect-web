@@ -216,6 +216,14 @@ key }` was refused, and `load.nothing`, first in a body, was a clause that nothi
 - **A line that is a value of the author's own, below a clause that ends with a `,`, is
   taken for one more of its list**: `emits: Made(id),` and then `Receipt(id)`. The help
   then says to write both.
+- **`emits => Changed(id), Ok(id)` on one line takes the answer for one more event**, as
+  `emits(Changed(id)), Ok(id)` does: the names check reads these two, and goes to the end
+  of the line. With a `:` or a `=`, or with the answer on the next line, it does not.
+- **A clause's word that is a name in a statement's own block, and another statement after
+  a `;` on its line**: `resource cache { cache private; scope component`. `private` is told
+  that it is given no value, beside the `;` that is missing (PW0030).
+- **`release 2` in a component's `resource` is told nothing**, as before: a value where a
+  block belongs. Where the author has a `release` of their own, it is two statements.
 - **Two clauses on one line of a table are told as names**, `private page private at` as
   each of its words, and not once for the line. `row"Visit"` in one is told twice.
 - **A `because` stands with its `unsafe` line.** A clause written between the two parts

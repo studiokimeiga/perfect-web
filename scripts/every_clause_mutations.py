@@ -661,14 +661,20 @@ MUTANTS = [
     (
         "a statement named as a clause hides that clause in its block",
         NAMES,
-        "        if self.bound(head) && !(self.is_read_here(head) && self.beside(s, next)) {\n",
+        "        if self.bound(head) && !is_here {\n",
         "        if self.bound(head) {\n",
     ),
     (
         "a name in any statement's block is a clause",
         NAMES,
-        "!(self.is_read_here(head) && self.beside(s, next))",
-        "!(self.block.is_some() && self.beside(s, next))",
+        "let is_here = self.is_read_here(head) && ",
+        "let is_here = self.block.is_some() && ",
+    ),
+    (
+        "a clause that is a block needs none, where a name is its word",
+        NAMES,
+        "self.beside(s, next) && is_whole;\n",
+        "self.beside(s, next) && (is_whole || true);\n",
     ),
     (
         "a statement's block goes on after its `}`",
