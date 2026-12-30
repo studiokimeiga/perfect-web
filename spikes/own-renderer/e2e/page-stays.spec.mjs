@@ -847,7 +847,11 @@ test("an order answered once its reader had the browser ask for a file is gone t
   const kept = page.waitForEvent("download");
   await followOut(page);
   await kept;
+  // It is there before the page's clock goes on: on a slow machine the command's
+  // deadline passed first, and it was sent again, as it should be.
+  const answered = page.waitForResponse((r) => r.url().includes("store.page.place_order"));
   answer();
+  await (await answered).finished();
   open();
   await later(page, 50_000);
   expect(seen, "not while the browser may be loading a page").toEqual([]);
