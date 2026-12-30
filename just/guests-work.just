@@ -3,7 +3,8 @@
 # the mutation controls, which refuse to run without one.
 e14-guests-work:
     @mkdir -p docs/evidence/E14
-    @{ echo "ADR-0453 - what a guest set going follows them to their account"; echo; \
+    @export PW_TABLES_DATABASE_URL="${PW_TABLES_DATABASE_URL:-${PW_STORE_DATABASE_URL:-${PW_FEED_DATABASE_URL:-}}}"; \
+     { echo "ADR-0453 - what a guest set going follows them to their account"; echo; \
        echo "produced by: just e14-guests-work"; \
        echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' ':(exclude)spikes/own-renderer/store-ir.json' || echo ' + uncommitted changes')"; \
        echo "rust: $(rustc --version)"; \

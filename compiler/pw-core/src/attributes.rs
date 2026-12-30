@@ -538,7 +538,8 @@ pub(crate) fn has(element: &str, name: &str) -> bool {
 /// ask such an `<img>` for its `alt` too. None where this rule says nothing of
 /// it, as in a drawing: the other rule's answer is then the only one.
 ///
-/// The rest of the page is read only for one that is near it.
+/// The rest of the page is read only for one that is near it, and not for one
+/// that is it: each `<form method="post">` read the whole of its page.
 pub(crate) fn meant<'a>(body: &'a Body, n: NodeId, name: &str) -> Option<&'a Attr> {
     let Node::Element { tag, attrs, .. } = body.node(n) else {
         return None;
@@ -546,7 +547,7 @@ pub(crate) fn meant<'a>(body: &'a Body, n: NodeId, name: &str) -> Option<&'a Att
     let near = |a: &&Attr| {
         let written = a.name.to_ascii_lowercase();
         name == "for" && written == "htmlfor"
-            || nearest(&tag.to_ascii_lowercase(), &written).contains(&name)
+            || written != name && nearest(&tag.to_ascii_lowercase(), &written).contains(&name)
     };
     attrs.iter().find(near)?;
     Markup::of(body).wrong(n).find(near)

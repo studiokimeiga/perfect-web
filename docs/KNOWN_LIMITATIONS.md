@@ -1,5 +1,21 @@
 # Known limitations
 
+## Searching a table, 2026-12-26 (ADR-0455)
+
+- **There is no index of text.** A program searches a table by reading it whole and
+  matching it in the language. One call is given 50,000,000 instructions, and with rows
+  of about 130 bytes, matched in three fields, a table of 2,400 was answered and one of
+  2,600 refused: the page says 503, and the host's log `stopped: out of fuel`.
+
+## What an operator asks for, 2026-12-26 (ADR-0454)
+
+- **There is one kind of operator**: whoever may be root on the machine, or its
+  host's own user. The log does not say who asked.
+- **An operator has no page to press on.** Staff who sign in, with what each may do,
+  are later work.
+- **`context.user_named` checks no id**: one that no account has names a reader with no
+  rows.
+
 ## What a guest set going, 2026-12-26 (ADR-0453)
 
 - **It stays the guest's where the program declares no command `invoked_by

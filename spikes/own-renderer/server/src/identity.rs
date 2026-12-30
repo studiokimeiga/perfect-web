@@ -1006,6 +1006,14 @@ pub(crate) fn settling(session: &str) -> Option<&str> {
     session.strip_prefix(ON_BEHALF)?.strip_prefix(SETTLING)
 }
 
+/// What the session an operator's commands run in is named (ADR-0454).
+pub(crate) const OPERATING: &str = "operator";
+
+/// Whether `session` is the one an operator's commands run in; no browser's is.
+pub(crate) fn operating(session: &str) -> bool {
+    session.strip_prefix(ON_BEHALF) == Some(OPERATING)
+}
+
 impl OnBehalf {
     /// The session's name: [`ON_BEHALF`], then what it was opened for.
     pub(crate) fn session(&self) -> &str {

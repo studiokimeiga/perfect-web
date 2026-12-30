@@ -2164,7 +2164,10 @@ impl<'a> P<'a> {
         }
         // The markup is not right where nothing after this closes its element.
         let closed = match open.first() {
-            Some(Open::Element(_, name)) => self.src[at..].contains(&format!("</{name}")),
+            Some(Open::Element(_, name)) => {
+                let mut after = self.src[at..].split("</").skip(1);
+                after.any(|tag| element_name(tag).eq_ignore_ascii_case(name))
+            }
             _ => true,
         };
         let right = closed
@@ -2178,7 +2181,8 @@ impl<'a> P<'a> {
         self.right.insert(region, right);
         !right
             && !self.closes_next(at, self.src.len()).is_some_and(|name| {
-                let of = |o: &Open| matches!(o, Open::Element(_, n) if *n == name);
+                let of =
+                    |o: &Open| matches!(o, Open::Element(_, n) if n.eq_ignore_ascii_case(name));
                 open.iter().any(of)
             })
     }
@@ -2296,7 +2300,8 @@ impl<'a> P<'a> {
             self.name_with(&['-', '_']);
             while self.name_goes_on(Kind::Dot) {
                 self.bump();
-                self.bump();
+                // As the first part is: `<my.widget-tag>`.
+                self.name_with(&['-', '_']);
             }
             self.finish();
             name = &self.src[from..self.toks[self.pos - 1].span.end];
@@ -2317,7 +2322,9 @@ impl<'a> P<'a> {
             if rest.starts_with("/>") {
                 // Where the `/` is a value's, `<a href=/>home</a>`, it has text.
                 let holds = self.errors.len() > told
-                    && self.closes_next(start + 2, self.src.len()) == Some(name);
+                    && self
+                        .closes_next(start + 2, self.src.len())
+                        .is_some_and(|n| n.eq_ignore_ascii_case(name));
                 self_closing = self_closing || !holds;
                 self.bump();
                 break;

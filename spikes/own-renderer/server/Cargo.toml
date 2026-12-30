@@ -5,6 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
+# The host; `pleris-operate` beside it is what an operator asks it with
+# (ADR-0454).
+default-run = "pw-dev-server"
 
 # E7-P's development host. NOT E8's production host.
 #

@@ -275,13 +275,19 @@ MUTANTS = [
     (
         "a custom element's `alpha` is its presence",
         IR,
-        '    if tag.contains(\'-\') && matches!(name, "alpha" | "switch") {\n',
-        '    if tag.is_empty() && matches!(name, "alpha" | "switch") {\n',
+        "    if tag.contains('-') && matches!(&*name.to_ascii_lowercase(),",
+        "    if tag.is_empty() && matches!(&*name.to_ascii_lowercase(),",
+    ),
+    (
+        "a custom element's `Switch` is its presence",
+        IR,
+        "    if tag.contains('-') && matches!(&*name.to_ascii_lowercase(),",
+        "    if tag.contains('-') && matches!(name,",
     ),
     (
         "a custom element's `open` is a text",
         IR,
-        '    if tag.contains(\'-\') && matches!(name, "alpha" | "switch") {\n',
+        '    if tag.contains(\'-\') && matches!(&*name.to_ascii_lowercase(), "alpha" | "switch") {\n',
         "    if tag.contains('-') {\n",
     ),
     (
@@ -601,8 +607,14 @@ MUTANTS = [
     (
         'any name an element has not is the one that is asked for',
         RULE,
-        '            || nearest(&tag.to_ascii_lowercase(), &written).contains(&name)',
+        '            || written != name && nearest(&tag.to_ascii_lowercase(), &written).contains(&name)',
         '            || !written.is_empty()',
+    ),
+    (
+        'a name that is right is looked for among the slips of its page',
+        RULE,
+        '            || written != name && nearest(',
+        '            || nearest(',
     ),
     (
         'a slip nobody tells keeps another rule quiet',

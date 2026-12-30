@@ -349,19 +349,41 @@ fn an_element_that_nothing_closes_ends_with_its_block() {
         "<style>a{background:url(/a//b.png)}/*</p><p>*/</style>",
         "<b>{\"\"\"\n a \"</p>\" b\n</p>\n\"\"\"}</b>",
     ] {
-        let src = format!("module t\n\nview A() {{\n    <pre>\n}}\n{held}x</pre>\n}}\n\n{next}");
+        // A closing tag is its element's in any case.
+        for end in ["pre", "PRE"] {
+            let src =
+                format!("module t\n\nview A() {{\n    <pre>\n}}\n{held}x</{end}>\n}}\n\n{next}");
+            let p = parse_tree(&src);
+            assert!(p.ok(), "{src}\n{:?}", p.errors);
+            assert_eq!(tree_text(&p.green), src);
+        }
+    }
+    // A closing tag is its element's in any case, and is no other's that begins
+    // with its name.
+    for (open, close) in [("pre", "PRE"), ("pre", "Pre"), ("my-pre", "my-PRE")] {
+        let src =
+            format!("module t\n\nview A() {{\n        <{open}>\n}}\nx</{close}>\n}}\n\n{next}");
         let p = parse_tree(&src);
         assert!(p.ok(), "{src}\n{:?}", p.errors);
         assert_eq!(tree_text(&p.green), src);
     }
-    // Nor does a mistake elsewhere in the markup end the block at one: that is
-    // told, and alone.
-    let src = format!("module t\n\nview A() {{\n    <pre><b>a</i></b>\n}}\nx</pre>\n}}\n\n{next}");
+    let src = format!(
+        "module t\n\nview A() {{\n    <p>a\n}}\n\nview C() {{\n    <pre>b</pre>\n}}\n\n{next}"
+    );
     let p = parse_tree(&src);
     let said: Vec<&str> = p.errors.iter().map(|e| e.message.as_str()).collect();
-    assert_eq!(said, ["`</i>` closes no element that is open"], "{src}");
-    let views = p.green.children().filter(|n| n.text() == next.trim_end());
-    assert_eq!(views.count(), 1, "{src}");
+    assert_eq!(said, ["`<p>` is not closed"], "{src}");
+    // Nor does a mistake elsewhere in the markup end the block at one: that is
+    // told, and alone.
+    for end in ["pre", "PRE"] {
+        let src =
+            format!("module t\n\nview A() {{\n    <pre><b>a</i></b>\n}}\nx</{end}>\n}}\n\n{next}");
+        let p = parse_tree(&src);
+        let said: Vec<&str> = p.errors.iter().map(|e| e.message.as_str()).collect();
+        assert_eq!(said, ["`</i>` closes no element that is open"], "{src}");
+        let views = p.green.children().filter(|n| n.text() == next.trim_end());
+        assert_eq!(views.count(), 1, "{src}");
+    }
     // A block that nothing closes is the checker's to tell, and ends there too.
     for block in ["{#if a}", "{#each xs as x}", "<p>a</p>{#if a}<b>x</b>"] {
         let src = format!("module t\n\nview A() {{\n    {block}\n        <b>x</b>\n}}\n\n{next}");
@@ -424,8 +446,13 @@ fn a_value_is_all_of_one_kind() {
         let word = close.trim_start().strip_prefix("id").is_some();
         assert_eq!(said.is_empty(), word, "{markup}\n{said:?}");
     }
-    for (tag, value) in [("a", ""), ("a", "/p/1"), ("img", "/a.png"), ("Icon", "x")] {
-        let close = if tag == "a" { "home</a>" } else { "" };
+    for (tag, value, close) in [
+        ("a", "", "home</a>"),
+        ("a", "/p/1", "home</a>"),
+        ("a", "/p/1", "home</A>"),
+        ("img", "/a.png", ""),
+        ("Icon", "x", ""),
+    ] {
         let message = format!("the `/` after `src={value}` may end the value or the tag");
         let markup = format!("<{tag} src={value}/>{close}");
         told_once(&markup, "/>", &message);
@@ -582,6 +609,32 @@ fn an_attributes_name_is_read_whole() {
                 assert!(said.is_empty(), "{markup}\n{said:?}");
                 assert_eq!(names, [name], "{markup}");
             }
+        }
+    }
+}
+
+/// So is an element's, in each part of one with dots: `<my.widget-tag>` was
+/// sent as `<my.widget tag>`.
+#[test]
+fn an_elements_name_is_read_whole() {
+    for name in [
+        "b",
+        "my-tag",
+        "my_tag",
+        "my-2",
+        "my.widget",
+        "my.widget-tag",
+        "a-b.c_d-1.e-f",
+    ] {
+        for (open, close) in [(">", ""), (" id=\"a\">", ""), ("\n>", ""), (">", "\n")] {
+            let markup = format!("<{name}{open}x</{name}{close}>");
+            let src = page(&markup);
+            let p = parse_tree(&src);
+            assert!(p.ok(), "{markup}\n{:?}", p.errors);
+            assert_eq!(tree_text(&p.green), src);
+            let tags = p.green.descendants().filter(|n| n.kind() == K::OpenTag);
+            let names = tags.flat_map(|n| n.children().find(|c| c.kind() == K::Name));
+            assert!(names.into_iter().any(|n| n.text() == name), "{markup}");
         }
     }
 }

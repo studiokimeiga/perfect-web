@@ -990,7 +990,7 @@ pub const VOID_ELEMENTS: &[&str] = &[
 /// **A custom element's `alpha` or `switch` is its author's.** HTML has them for
 /// an `<input>`, and `<color-picker alpha="{n}%">` is a text.
 pub(crate) fn is_boolean(tag: &str, name: &str) -> bool {
-    if tag.contains('-') && matches!(name, "alpha" | "switch") {
+    if tag.contains('-') && matches!(&*name.to_ascii_lowercase(), "alpha" | "switch") {
         return false;
     }
     let mut known = crate::html_attributes::BOOLEAN

@@ -80,6 +80,13 @@ impl Connections {
         Some(Entered(self.clone()))
     }
 
+    /// **One more open, however many there are**: an asking of the operator's
+    /// (ADR-0454), one at a time, who may be asking because the host is full.
+    pub(crate) fn enter_beside(self: &Arc<Self>) -> Entered {
+        self.count().open += 1;
+        Entered(self.clone())
+    }
+
     /// How many are open.
     pub(crate) fn open(&self) -> usize {
         self.count().open
