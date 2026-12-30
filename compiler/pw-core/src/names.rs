@@ -88,9 +88,6 @@ pub struct Clause {
     /// that is not (ADR-0473)? Or is a `,` after it?
     pub right: bool,
     pub comma: bool,
-    /// Is it in a block of its own, `resource map { .. }`'s, and not the
-    /// declaration's?
-    pub nested: bool,
 }
 
 /// What the walk finds: each name that resolves to nothing, and each clause
@@ -233,7 +230,7 @@ pub fn check(workspace: &Workspace, hirs: &[&Hir], unit: UnitId, src: &str) -> N
         for (head, second) in walk.unseparated {
             out.push(unseparated(head, second, src));
         }
-        let clause = |(head, value, span): (String, String, Span), of: Option<_>| Clause {
+        let clause = |(head, value, span): Line, of: Option<Opened>| Clause {
             decl: id,
             head,
             value,
@@ -242,13 +239,14 @@ pub fn check(workspace: &Workspace, hirs: &[&Hir], unit: UnitId, src: &str) -> N
             within: of.as_ref().map(|(_, block)| *block),
             block: of.map(|(word, _)| word),
             right: false,
-            nested: false,
         };
         clauses.extend(walk.clauses.into_iter().map(|(c, of)| clause(c, of)));
         miswritten.extend(walk.miswritten.into_iter().map(|(written, how)| Clause {
             right: how == Read::Right,
-            nested: how == Read::Nested,
-            ..clause(written, None)
+            ..match how {
+                Read::Nested(word, block) => clause(written, Some((word, block))),
+                _ => clause(written, None),
+            }
         }));
         for (span, name) in walk.immutable {
             // What `bind:value` wrote is PW5304's to refuse (ADR-0142), and
@@ -332,11 +330,11 @@ struct Walk<'a> {
     unseparated: Vec<(Span, Span)>,
     /// Each clause read: its head, its value, and where (ADR-0247), and the block
     /// it stands in (ADR-0480).
-    clauses: Vec<((String, String, Span), Option<(String, ExprId)>)>,
+    clauses: Vec<(Line, Option<Opened>)>,
     /// And each line that is one written another way: its head, what follows it,
     /// and where (ADR-0473). Or that is right, and below such a line of a query,
     /// which reads its clauses to its first other line.
-    miswritten: Vec<((String, String, Span), Read)>,
+    miswritten: Vec<(Line, Read)>,
     /// The block of the statement walked last, `resource map { .. }`'s, where a
     /// clause of its own is read.
     of_a_statement: Option<ExprId>,
@@ -346,16 +344,22 @@ struct Walk<'a> {
     /// The word that opens the block walked next, and the block walked now, as
     /// `Clause::block` and `Clause::within` say it.
     opens: Option<String>,
-    block: Option<(String, ExprId)>,
+    block: Option<Opened>,
 }
 
+/// A clause as it is written: its head, its value, and where.
+type Line = (String, String, Span);
+
+/// A block, by the word that opens it, which may be none, and which block it is.
+type Opened = (String, ExprId);
+
 /// How a line that the walk takes for a clause is written (ADR-0473).
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 enum Read {
     /// Another way than a clause is.
     AnotherWay,
-    /// Another way, in a statement's own block.
-    Nested,
+    /// Another way, in a statement's own block: `resource`, and which.
+    Nested(String, ExprId),
     /// As a clause is, below one that is not.
     Right,
 }
@@ -823,8 +827,9 @@ impl Walk<'_> {
             }
             // The statement takes them, and not the declaration that it is in.
             let head = self.sets_a_clause(stmts[i], next, |head| self.names_nothing(head));
-            if let Some(clause) = head.and_then(|head| self.the_line(head, stmts, i)) {
-                self.miswritten.push((clause, Read::Nested));
+            let clause = head.and_then(|head| self.the_line(head, stmts, i));
+            if let Some((clause, (word, block))) = clause.zip(self.block.clone()) {
+                self.miswritten.push((clause, Read::Nested(word, block)));
             }
         }
     }

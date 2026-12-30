@@ -27,9 +27,15 @@ The last two are the worst. `privacy` reads as a promise, an author who writes
 
 1. **A clause is told where its block reads none** (PW5105), at its line, with where it
    belongs: on a line of the declaration's own, outside the `view`, where this
-   declaration takes it, and otherwise the declaration that does. Its value is not judged
-   beside that, nor the names in it. `requires`, `not_found_on` and `redirect_on`, which
-   other rules place at a declaration's own line, are placed in a block by this one.
+   declaration takes it, and otherwise the declaration that does. `requires`,
+   `not_found_on` and `redirect_on`, which other rules place at a declaration's own line,
+   are placed in a block by this one. One written another way, `placement: browser`, is
+   told of its place first (ADR-0473 has its form). In the code of a function, a query or
+   a command such a line is told as the code that it is there (PW0021), as ADR-0473 has it.
+   **Nothing else is told of it, or because of it.** The program is checked again with
+   the clause left blank, and what is told then is what is told. `invalidates Cart("a")`
+   in a page's `view` had made the page hold a session's cart, by each rule that reads
+   what a body calls.
 2. **One table says which block reads which** (`policy::read_in`): a component's
    `resource` reads `scope`, `acquire` and `release`; an `observe` and a `subscribe`,
    `scope`; a `subtree`, `intrinsic_height`; an `animate`, `respects`; an
@@ -46,7 +52,8 @@ The last two are the worst. `privacy` reads as a promise, an author who writes
    `session page`, what it reads, what the views it uses show (ADR-0474), its parameters,
    and its layout. Each has a kind, `Session`, `User` or `Organization`, and each must be
    the one that `privacy` names. The refusal says what is held and what it comes from, and
-   what to write.
+   what to write, or whose nothing may be held. It does not say to leave out the one thing
+   it names: another may bring the same.
 5. **A page may leave `privacy` out**, and most do. The compiler knows the answer. The
    clause is for an author who wants to be told when a page stops being what it was.
    Where a page holds two kinds, no one word says both, and the help is to leave it out.
@@ -71,18 +78,24 @@ The last two are the worst. `privacy` reads as a promise, an author who writes
 - **A page that says more than it holds is told nothing**: `privacy User` on a page that
   anybody may be shown. It keeps its promise.
 - **A labelled line that is no clause's**, `title: "x"`, is still told nothing (ADR-0473).
-  Nor is one that is, `route: "/x"`, in an `if` or a function: there a label may be a name's.
+  Nor is one that is, `route: "/x"`, in an `if`, a function or a test: there a label may be
+  a name's. Nor is `key => id` or `acquire => 1` there, which is a function.
 - **`intrinsic_height`, `respects`, `on_mount` and `on_unmount`** are taken in the block
   that is theirs, and nothing acts on them yet (`docs/KNOWN_LIMITATIONS.md`).
 - **A `resource` or a `subscription` declared on its own** may say `scope page`, and nothing
   holds that to who creates it. `scope session` and `scope application` are refused there
   (PW2004), as before.
 - **A page declared for anyone, that says `privacy Public` and is shown in a user's layout, is
-  told twice** (PW5046, PW5057). Each is a line of its own to change, and changing one leaves
-  the other told.
+  told twice** (PW5046, PW5057). Another layout answers both, and either of the other two
+  changes leaves the other told.
 - **`privacy Session` beside `cache shared`** is told by the shared-cache rule where the page
   holds a session's data, and by nothing where it holds none.
-- **A module's `let`** is not walked for clauses in its blocks.
+- **A module's `let`** is not walked, for clauses or for names, and carries no label:
+  `let me: String = Cart()`, read by `title={me}` in a page that says `privacy Public`, is told
+  nothing, by this rule or the shared-cache rule. Such a page is built with a
+  place for the attribute, and nothing to fill it.
+- **A query whose first line is its own function `release(a)`**, with a block on the next
+  line, is told of a clause: the two are how one is written.
 
 ## Acceptance
 

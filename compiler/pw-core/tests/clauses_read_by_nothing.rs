@@ -242,7 +242,6 @@ fn a_page_outlives_a_component() {
         assert_eq!(of_scope(made, "component"), Vec::<[String; 4]>::new());
         for (scope, named) in [
             ("page", "page"),
-            ("route", "page"),
             ("session", "session"),
             ("application", "application"),
         ] {
@@ -254,6 +253,8 @@ fn a_page_outlives_a_component() {
             let at = format!("scope {scope}");
             assert_eq!(of_scope(made, scope), [["PW2004", &at, &said, &help]]);
         }
+        // What is no scope's name is told as that alone (PW0335).
+        assert_eq!(of_scope(made, "route"), Vec::<[String; 4]>::new());
     }
 }
 
@@ -293,26 +294,26 @@ fn a_page_holds_no_more_than_it_says() {
             "privacy Public",
             "{query Cart(id)}",
             "Session<SessionId> from `Cart`",
-            "write `privacy Session`, or do without `Cart`",
+            "write `privacy Session`, or hold nothing of a session's",
         ),
         (
             "privacy User",
             "{query Cart(id)}",
             "Session<SessionId> from `Cart`",
-            "write `privacy Session`, or do without `Cart`",
+            "write `privacy Session`, or hold nothing of a session's",
         ),
         (
             "privacy Public",
             "{query Mine(id)}",
             "User<UserId> from `Mine`",
-            "write `privacy User`, or do without `Mine`",
+            "write `privacy User`, or hold nothing of a user's",
         ),
         // The one it does not say, and not the first it reads.
         (
             "privacy Session",
             "{query Cart(id)}{query Mine(id)}",
             "User<UserId> from `Mine`",
-            "leave `privacy` out, since no one word says all it holds, or do without `Mine`",
+            "leave `privacy` out, since no one word says all it holds, or hold nothing of a user's",
         ),
     ] {
         let said = format!("`P` says `{says}`, and holds {holds}");
@@ -320,9 +321,9 @@ fn a_page_holds_no_more_than_it_says() {
         assert_eq!(found, [["PW5057", says, &said, help]], "{says} {shown}");
     }
     // What its layout shows is the page's too.
-    let said = "`P` says `privacy Public`, and holds Session<SessionId> from what its layout \
-                `Shell` shows";
-    let help = "write `privacy Session`, or show it in another layout";
+    let said = "`P` says `privacy Public`, and holds Session<SessionId> from its layout \
+                `Shell`";
+    let help = "write `privacy Session`, or hold nothing of a session's";
     let found = showing("privacy Public\n    layout Shell", "b");
     assert_eq!(found, [["PW5057", "privacy Public", said, help]]);
     let found = showing("privacy Session\n    layout Shell", "b");
@@ -339,19 +340,22 @@ fn a_page_holds_no_more_than_it_says() {
         found.retain(|t| t[0] == "PW5057");
         found
     };
-    let help = "write `privacy User`, or do without what `<Panel>` shows";
+    let help = "write `privacy User`, or hold nothing of a user's";
     let said = "`P` says `privacy Public`, and holds User<UserId> from what `<Panel>` shows";
     let found = panel("privacy Public", "<Panel n={1} />");
     assert_eq!(found, [["PW5057", "privacy Public", said, help]]);
     let found = panel("privacy Public\n    layout Nav", "<p>b</p>");
-    assert!(
-        found[0][2].ends_with("from what its layout `Nav` shows"),
-        "{found:?}"
-    );
+    assert!(found[0][2].ends_with("from its layout `Nav`"), "{found:?}");
     for shown in ["<Panel n={1} />", "<p>b</p>"] {
         let found = panel("privacy User\n    layout Nav", shown);
         assert_eq!(found, Vec::<[String; 4]>::new());
     }
+    // Both, where it holds two and says neither.
+    let found = showing("privacy Public", "{query Cart(id)}{query Mine(id)}");
+    assert!(
+        found[0][3].ends_with("or hold nothing of a session's or a user's"),
+        "{found:?}"
+    );
     // Above the brace, and after a line, as any clause (ADR-0473).
     let after = showing("signal n: Int = 0\n    privacy Public", "{query Cart(id)}");
     assert_eq!(after.len(), 1);
@@ -400,31 +404,45 @@ fn a_page_is_held_to_its_keyword() {
             "session ",
             "privacy Public",
             "Session<SessionId>",
-            "write `privacy Session`, or declare it as `page P`",
+            "write `privacy Session`, or hold nothing of a session's",
         ),
         (
             "user ",
             "privacy Public",
             "User<UserId>",
-            "write `privacy User`, or declare it as `page P`",
+            "write `privacy User`, or hold nothing of a user's",
         ),
         (
             "session ",
             "privacy User",
             "Session<SessionId>",
-            "write `privacy Session`, or declare it as `user page P`",
+            "write `privacy Session`, or hold nothing of a session's",
         ),
         (
             "user ",
             "privacy Session",
             "User<UserId>",
-            "write `privacy User`, or declare it as `session page P`",
+            "write `privacy User`, or hold nothing of a user's",
         ),
     ] {
         let word = keyword.trim();
         let said = format!("`P` says `{says}`, and holds {holds} from its keyword `{word}`");
         assert_eq!(of(keyword, says), [["PW5057", says, &said, help]]);
     }
+    // Which is what it is told of, whatever else brings the same.
+    let src = READ.replace("Shell(n: Int)", "Shell");
+    let src = src.replace("{query Cart(n)}", "a");
+    let src = format!(
+        "{}session page P() {{\n    route \"/p\"\n    layout Shell\n    privacy Public\n    \
+         let c = query Cart(1)\n    view {{ <title>a</title><p>{{c}}</p> }}\n}}\n",
+        src.replace("layout Shell", "session layout Shell")
+    );
+    let found = told(&src);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0][2].ends_with("from its keyword `session`"),
+        "{found:?}"
+    );
     for (keyword, says) in [
         ("session ", "privacy Session"),
         ("user ", "privacy User"),
@@ -504,6 +522,87 @@ fn a_function_named_as_a_clause_is_called() {
     assert_eq!(of(""), 1);
 }
 
+/// **What a clause that nothing reads holds is nothing's.** Its value named a session's
+/// cart, so the page was told that it held one, or asked who its reader is, and each
+/// help was for a page that held nothing.
+#[test]
+fn what_an_unread_clause_holds_is_not_the_pages() {
+    const CART: &str = "module t\n\nsession query Cart(n: Int) -> Int { n }\n\n";
+    let program = |clauses: &str, within: &str, shown: &str| {
+        format!(
+            "{CART}page P() {{\n    route \"/p\"\n    {clauses}\n    view {{\n        {within}\n        \
+             <title>a</title>\n        <p>{shown}</p>\n    }}\n}}\n"
+        )
+    };
+    for clauses in ["privacy Public", "cache shared", "placement build"] {
+        for within in [
+            "invalidates Cart(1)",
+            "key Cart(1)",
+            "cache shared vary Cart(1)",
+            "optimistic Cart(1) as c => c",
+            "requires SignedIn",
+            "release(h) { Cart(1) }",
+        ] {
+            let src = program(clauses, within, "b");
+            let codes: Vec<_> = told(&src).into_iter().map(|t| t[0].clone()).collect();
+            assert_eq!(codes, ["PW5105"], "{src}");
+        }
+    }
+    // One written another way too, in a statement's block.
+    let resource = "resource map {\n        scope page\n        key => Cart(1)\n        \
+                    acquire { 1 }\n        release(h) { () }\n    }";
+    let src = program(&format!("privacy Public\n    {resource}"), "", "b");
+    let codes: Vec<_> = told(&src).into_iter().map(|t| t[0].clone()).collect();
+    assert_eq!(codes, ["PW5105"], "{src}");
+    // Nor is it of what uses the view, or in a declaration that takes no such clause.
+    let of_a_view = format!(
+        "{CART}view V() {{\n    invalidates Cart(1)\n    <b>a</b>\n}}\n\n\
+         page P() {{\n    invalidates Cart(1)\n    route \"/p\"\n    privacy Public\n    \
+         view {{ <title>a</title><V /> }}\n}}\n"
+    );
+    let codes: Vec<_> = told(&of_a_view).into_iter().map(|t| t[0].clone()).collect();
+    assert_eq!(codes, ["PW5105", "PW5105"], "{of_a_view}");
+    // What the page does hold is told beside it, by what brings it.
+    let src = program("privacy Public", "invalidates Cart(1)", "{query Cart(2)}");
+    let codes: Vec<_> = told(&src).into_iter().map(|t| t[0].clone()).collect();
+    assert_eq!(codes, ["PW5057", "PW5105"], "{src}");
+    // And every other mistake, at its own line, with an `é` in what nothing reads.
+    let src = program("cache private", "says \"é\"", "{nowhere}");
+    let found = told(&src);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert_eq!(found[1][..2], ["PW0021", "nowhere"], "{found:?}");
+}
+
+/// **One written another way is told where it stands too.** The help was to write
+/// `placement browser` in a `resource`, which reads no such clause.
+#[test]
+fn one_written_another_way_is_told_where_it_stands() {
+    let of = |line: &str| {
+        told(&format!(
+            "module t\n\ncomponent C(id: Int) {{\n    resource map {{\n        {line}\n        \
+             acquire {{ id }}\n        release(h) {{ h }}\n    }}\n    \
+             view {{ <p>a</p> }}\n}}\n"
+        ))
+    };
+    let said = |head: &str| {
+        format!(
+            "`{head}` is written in `C`'s `resource`, which reads `scope`, `acquire`, `release`"
+        )
+    };
+    for (line, head) in [
+        ("placement: browser", "placement"),
+        ("key => id", "key"),
+        ("route: \"/x\"", "route"),
+    ] {
+        let found = of(line);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0][..3], ["PW5105", line, &said(head)]);
+    }
+    let found = of("scope: component");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0][3], "write `scope component`");
+}
+
 /// **What creates a handle is called what it is** (PW2004): a page's own subscription
 /// may live as long as the page, and `scope session` outlives a page and a layout.
 #[test]
@@ -517,6 +616,13 @@ fn a_scope_is_told_of_what_creates_it() {
         found.retain(|t| t[0] == "PW2004");
         found
     };
+    let a_test = told(
+        "module t\n\ntest \"a\" {\n    let seen = observe intersection(self) -> Bool { \
+         scope session }\n    expect(1 == 1)\n}\n",
+    );
+    let longer = a_test.iter().find(|t| t[0] == "PW2004");
+    let said = longer.map(|t| &t[2][..]).unwrap_or_default();
+    assert!(said.ends_with("inside a test"), "{a_test:?}");
     for kind in ["page", "layout", "view", "component"] {
         let said =
             format!("subscription `observe.intersection` declares session scope inside a {kind}");

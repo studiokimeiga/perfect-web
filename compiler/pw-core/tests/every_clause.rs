@@ -1515,7 +1515,8 @@ fn a_statements_own_block_tells_a_clause_written_another_way() {
     let beside = codes(&in_a_resource("cache private").replace("resource made", "resource cache"));
     assert!(!beside.contains(&"PW0335".to_string()), "{beside:?}");
     let ended = told(&in_a_resource("scope component; order: 1"));
-    let order = ["PW0335", "order: 1"].map(String::from);
+    // Which a `resource` does not read, however it is written (ADR-0480).
+    let order = ["PW5105", "order: 1"].map(String::from);
     assert!(ended.contains(&order), "{ended:?}");
     let as_it_is = codes(&in_a_resource("scope component"));
     for line in ["scope: component", "scope = component", "scope(component)"] {

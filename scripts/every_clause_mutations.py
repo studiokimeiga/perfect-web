@@ -798,9 +798,9 @@ MUTANTS = [
     ),
     (
         "a statement's clause is judged as the declaration's",
-        CHECK,
-        ".filter(|_| !c.nested))",
-        "\n            )",
+        NAMES,
+        "                Read::Nested(word, block) => clause(written, Some((word, block))),\n",
+        "                Read::Nested(..) => clause(written, None),\n",
     ),
     (
         "a statement's clause is one that the declaration takes",

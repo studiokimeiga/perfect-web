@@ -108,6 +108,99 @@ pub(crate) fn check_inferred_prepared(
     sigs: &Signatures,
     inference: &crate::effects::Inference<'_>,
 ) -> (crate::program::Diagnostics, PrivacyFacts) {
+    let (found, facts, unread) = check_as_written(units, hirs, workspace, sigs, inference);
+    match unread.iter().all(Vec::is_empty) {
+        true => (found, facts),
+        false => (told_without(units, &unread, found), facts),
+    }
+}
+
+/// **What a clause that nothing reads holds is nothing's** (ADR-0480): the program is
+/// checked again with each of them left blank, and what is told of it then is told here.
+/// `invalidates Cart("a")` in a page's `view` made the page hold a session's cart, by
+/// every rule that reads what a body calls, and each told the page to say so.
+///
+/// Blank, and not gone: every other line stays where it is written. What is told then
+/// and was not before is the blank's doing, and is not told.
+fn told_without(
+    units: &[Unit],
+    unread: &Unread,
+    mut found: crate::program::Diagnostics,
+) -> crate::program::Diagnostics {
+    let without = units.iter().zip(unread).map(|(u, unread)| {
+        let mut src = u.src.clone();
+        for at in unread {
+            let blank = |b: u8| {
+                if b.is_ascii_whitespace() {
+                    b as char
+                } else {
+                    ' '
+                }
+            };
+            let blank: String = u.src[at.clone()].bytes().map(blank).collect();
+            src.replace_range(at.clone(), &blank);
+        }
+        let hir = match unread.is_empty() {
+            true => u.hir.clone(),
+            false => crate::lower::lower_file(&src, &pw_syntax::parse_tree(&src).green),
+        };
+        let path = u.path.clone();
+        Unit { path, src, hir }
+    });
+    let without = check_units(&without.collect::<Vec<_>>());
+    let place = |d: &Diagnostic| (d.code, d.primary_span.start, d.primary_span.end);
+    for (((_, told), (_, rest)), unread) in found.iter_mut().zip(without).zip(unread) {
+        let of_its_place = |d: &Diagnostic| {
+            d.code == crate::codes::CLAUSE_OUT_OF_PLACE.id
+                && unread.iter().any(|at| at.start == d.primary_span.start)
+        };
+        let before: BTreeSet<_> = told.iter().map(place).collect();
+        told.retain(of_its_place);
+        told.extend(rest.into_iter().filter(|d| before.contains(&place(d))));
+        told.sort_by_key(|d| d.primary_span.start);
+    }
+    found
+}
+
+/// Where each clause stands that nothing reads, by file.
+type Unread = Vec<Vec<hir::Span>>;
+
+/// Where those of one file stand, each with its block of code.
+fn unread_in(hir: &Hir, named: &crate::names::Names) -> Vec<hir::Span> {
+    let miswritten = named.miswritten.iter().filter(|c| !c.right);
+    let in_a_body = (named.clauses.iter().chain(miswritten))
+        .filter(|c| read_by_nothing(hir, c).is_some())
+        .map(|c| (c.decl, &c.head, &c.span));
+    let of_a_head = hir.all_decls().flat_map(|(id, decl)| {
+        let unread =
+            move |p: &&hir::Policy| clause_out_of_place(hir, id, &p.name, p.span.clone()).is_some();
+        let unread = decl.policies.iter().filter(unread);
+        unread.map(move |p| (id, &p.name, &p.span))
+    });
+    let with_its_block = |(id, head, at): (hir::DeclId, &String, &hir::Span)| {
+        let body = hir.decl(id).body.map(|b| hir.body(b));
+        let body = body.filter(|_| crate::policy::block_of(head).is_some());
+        let block = body.and_then(|body| {
+            let blocks = body
+                .exprs()
+                .filter(|(e, x, _)| matches!(x, Expr::Block { .. }) && *e != body.root);
+            let after = blocks.map(|(_, _, s)| s).filter(|s| s.start >= at.end);
+            after.min_by_key(|s| s.start)
+        });
+        at.start..block.map_or(at.end, |s| s.end)
+    };
+    in_a_body.chain(of_a_head).map(with_its_block).collect()
+}
+
+/// Every analysis over the program as it is written, and where each clause stands that
+/// nothing reads, by file.
+fn check_as_written(
+    units: &[Unit],
+    hirs: &[&Hir],
+    workspace: &crate::resolve::Workspace,
+    sigs: &Signatures,
+    inference: &crate::effects::Inference<'_>,
+) -> (crate::program::Diagnostics, PrivacyFacts, Unread) {
     // E7: what the whole program says about a type — is it a resource, and is
     // it produced only by a scoped declaration. Both are needed before any one
     // file can be asked what its handlers may capture.
@@ -300,6 +393,8 @@ pub(crate) fn check_inferred_prepared(
     // table another declares.
     let reader_writes = crate::tables::written_by_readers(hirs, workspace, inference);
     let paths: Vec<&str> = units.iter().map(|u| u.path.as_str()).collect();
+    let unread = (units.iter().zip(&named)).map(|(u, named)| unread_in(&u.hir, named));
+    let unread = unread.collect();
     let diagnostics = units
         .iter()
         .enumerate()
@@ -398,9 +493,6 @@ pub(crate) fn check_inferred_prepared(
             // ADR-0473: a clause written as another language writes a setting is told
             // as that, and nothing in its line as what it would be there.
             let miswritten = &named[i].miswritten;
-            // ADR-0480: and one in a block that reads none names nothing in it.
-            let unread = (named[i].clauses.iter()).filter(|c| read_by_nothing(&u.hir, c).is_some());
-            let unread: Vec<_> = unread.collect();
             let as_a_clause: Vec<&hir::Span> = (u.hir.all_decls())
                 .flat_map(|(_, d)| &d.policies)
                 .filter(|p| p.another_way.is_some())
@@ -419,10 +511,8 @@ pub(crate) fn check_inferred_prepared(
                     crate::codes::CLAUSE_OUT_OF_PLACE.id,
                 ]
                 .contains(&d.code);
-                let of_its_place = d.code == crate::codes::CLAUSE_OUT_OF_PLACE.id;
                 !miswritten.iter().any(within)
                     && (of_its_form || !as_a_clause.iter().any(|s| is_in(s)))
-                    && (of_its_place || !unread.iter().any(|c| is_in(&c.span)))
             });
             out.extend(miswritten_clauses(workspace, i, &u.hir, miswritten));
             told_by_its_own_rule(&mut out);
@@ -442,6 +532,7 @@ pub(crate) fn check_inferred_prepared(
             reads,
             labels,
         },
+        unread,
     )
 }
 
@@ -1798,8 +1889,7 @@ fn miswritten_clauses(
             another_way: true,
             comma: c.comma,
         };
-        // Of a statement's own block, the declaration is not asked.
-        (clause_out_of_place(hir, c.decl, &c.head, c.span.clone()).filter(|_| !c.nested))
+        read_by_nothing(hir, c)
             .or_else(|| {
                 is_no_block(&written).map(|why| policy_fault(&written, why, &a_block_of(&c.head)))
             })
@@ -8468,7 +8558,7 @@ fn named_scope(name: &str) -> Option<ScopeKind> {
     Some(match name {
         "application" => ScopeKind::Application,
         "session" => ScopeKind::Session,
-        "route" | "page" => ScopeKind::Route,
+        "page" => ScopeKind::Route,
         "request" => ScopeKind::Request,
         "component" => ScopeKind::Component,
         _ => return None,
@@ -8512,7 +8602,10 @@ fn scopes(decl: &Decl, body: &Body, out: &mut Vec<Diagnostic>) {
         DeclKind::Layout => Some("layout"),
         _ => None,
     };
-    let inside = owner.unwrap_or("component");
+    let inside = match decl.kind {
+        DeclKind::Test => "test",
+        _ => owner.unwrap_or("component"),
+    };
 
     let mut declared: Vec<(usize, usize, crate::hir::Span, HandleKind, String)> = Vec::new();
 
@@ -8903,37 +8996,35 @@ fn privacy_and_placement(
         // A secret is no page's to show, whatever it says (PW5003).
         let labels = crate::policy::PAGE_PRIVACY;
         let kinds: BTreeSet<_> = held.restrictions().map(|r| r.kind()).collect();
-        let kinds: Vec<_> = kinds.iter().filter(|k| labels.contains(k)).collect();
+        let kinds: Vec<_> = kinds.into_iter().filter(|k| labels.contains(k)).collect();
         let mut beyond = held.restrictions().filter(|r| labels.contains(&r.kind()));
         if let Some(more) = beyond.find(|r| r.kind() != said) {
-            let brings = |s: &HeldFrom| s.label.restrictions().any(|r| r == more);
-            let brought = sources(&|r| reads.cached_from(def, r))
-                .into_iter()
-                .find(brings);
+            let brings = |of: &Label| of.restrictions().any(|r| r == more);
             // One label is one word, and a page may hold what two are.
             let repair = match kinds[..] {
                 [one] => format!("write `privacy {one}`"),
                 _ => "leave `privacy` out, since no one word says all it holds".to_string(),
             };
-            // What no read brings is its own keyword's, `session page`.
+            // What to be without is said of whose it is, since more than one thing may
+            // bring it, and one that is left out leaves the others.
+            let whose = kinds.iter().filter(|k| **k != said).map(|k| match *k {
+                "Session" => "a session's",
+                "User" => "a user's",
+                _ => "an organization's",
+            });
+            let whose = whose.collect::<Vec<_>>().join(" or ");
+            let repair = format!("{repair}, or hold nothing of {whose}");
+            // Its own keyword brings it whatever the page reads: `session page`.
             let keyword = decl.visibility.as_deref().unwrap_or_default();
-            let (from, repair) = match &brought {
-                Some(s) => {
-                    let instead = match s.by {
-                        By::Layout => "show it in another layout".to_string(),
-                        _ => format!("do without {}", s.name),
-                    };
-                    (s.name.clone(), format!("{repair}, or {instead}"))
-                }
-                None => {
-                    let page = match said {
-                        "Session" => "session page",
-                        "User" => "user page",
-                        _ => "page",
-                    };
-                    let is_a = format!("{repair}, or declare it as `{page} {}`", decl.name);
-                    (format!("its keyword `{keyword}`"), is_a)
-                }
+            let from = match brings(&label_of(decl)) {
+                true => format!("its keyword `{keyword}`"),
+                false => (sources(&|r| reads.cached_from(def, r)).into_iter())
+                    .find(|s| brings(&s.label))
+                    .map_or("what it reads".to_string(), |s| match (s.by, layout) {
+                        // A layout's keyword is its page's, whatever it shows.
+                        (By::Layout, Some((_, name))) => format!("its layout `{name}`"),
+                        _ => s.name,
+                    }),
             };
             out.push(says_too_little(hir, id, says, more, &from, repair));
         }
