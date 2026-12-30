@@ -240,6 +240,19 @@ jobs:
       # and the Node workspace.
       - name: Bootstrap pinned toolchain
         run: just bootstrap
+      # PostgreSQL takes 100 connections as it comes. A suite over a program's
+      # tables runs fifteen hosts beside each other, each with pools of its
+      # own, and the last to ask were refused (e14-feed-tables, 2026-12-30:
+      # 552 times). A service takes no command, so it is set and started again.
+      - name: Database connections
+        if: matrix.shard.database
+        env:
+          POSTGRES: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$POSTGRES" psql -U postgres -c 'ALTER SYSTEM SET max_connections = 300'
+          docker restart "$POSTGRES"
+          for _ in $(seq 60); do docker exec "$POSTGRES" pg_isready -q -h localhost -U postgres && break; sleep 1; done
+          [ "$(docker exec "$POSTGRES" psql -U postgres -Atc 'SHOW max_connections')" = 300 ]
       # Only a shard with a recipe that drives a browser installs them, and
       # only one with a recipe that reads the build builds (ADR-0249).
       - name: Browsers
