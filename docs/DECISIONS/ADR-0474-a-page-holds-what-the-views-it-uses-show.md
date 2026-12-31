@@ -115,6 +115,7 @@ An author who writes `cache shared` is told what it may hold.
   a key, is accepted, as it was before: PW5101 reads what a materialization depends
   on. A page that shows the key is now refused. One that shows the user is refused
   `cache shared` and `placement build`, and nothing else. It is the first follow-up.
+  *(Ended by ADR-0481, 2026-12-30.)*
 - A host's function that takes a key and answers a record whose type has a secret
   field gives a page nothing it is refused for, unless it shows that field. PW5001
   had refused such a page for the key, and not one whose function takes no key.

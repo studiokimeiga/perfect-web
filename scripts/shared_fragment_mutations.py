@@ -68,6 +68,12 @@ MUTANTS = [
         "kept), |s| (&s.name, kept));",
     ),
     (
+        "what only its type says is told by nothing",
+        CHECK,
+        "    if let Some(shared) = kept_shared {\n        let is_kept",
+        "    if let Some(shared) = kept_shared.filter(|_| decl.ret.is_none()) {\n        let is_kept",
+    ),
+    (
         "a parameter is told to be left out",
         CHECK,
         "        Some(By::Param(_)) => \"give it a parameter",

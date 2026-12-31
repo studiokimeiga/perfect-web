@@ -3799,3 +3799,11 @@ reads none (PW5105), and `policy::read_in` says which statement's block reads wh
 - `scope page` in a component outlives it, as `scope session` does (PW2004), and a
   component's `resource` is held to that too. Amends ADR-0216; ends two limits of
   ADR-0473.
+
+**2026-12-30 — a shared fragment keeps no one reader's value.**
+
+[ADR-0481](DECISIONS/ADR-0481-a-shared-fragment-keeps-no-one-readers-value.md):
+A materialization that is `partition public` and shows `{query Cart(1)}` checked clean, and
+its one entry is served to everyone. PW5101 read what it `depends_on`. It reads what the
+body makes now: through a call, a view, a parameter or a record. Amends ADR-0118; ends the
+first limit of ADR-0474.

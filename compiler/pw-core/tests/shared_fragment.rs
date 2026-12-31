@@ -29,6 +29,8 @@ import capability.{ Payments, Secret, Session, SessionId, User, UserId }
 
 session query Cart(n: Int) -> Int { n }
 
+user query Mine(n: Int) -> Int { n }
+
 public query Menu(id: String) -> String { id }
 
 fn who() -> User<UserId> !{ } { todo }
@@ -143,6 +145,12 @@ fn a_shared_value_keeps_none_either() {
     let said = keeps("`key`", "Secret<Payments>");
     let key = of("Kept { key: key() }", "Kept");
     assert_eq!(key, [["PW5101", "partition public", &said, help]]);
+    // What nothing is read for, and its own type says.
+    let help = "materialize `M` with `partition private`, or leave what its body makes out of it and read it in the page";
+    let said = keeps("what its body makes", "User<UserId>");
+    let typed = of("todo", "User<UserId>");
+    let typed: Vec<_> = typed.iter().filter(|t| t[0] == "PW5101").collect();
+    assert_eq!(typed, [&["PW5101", "partition public", &said, help]]);
     // One that is only used is not kept.
     let used = of("let k = key()\n    id", "String");
     assert!(!used.iter().any(|t| t[0] == "PW5101"), "{used:?}");
@@ -163,6 +171,32 @@ fn what_is_public_or_kept_apart_is_right() {
         let found = told("id: String", clauses, body);
         assert_eq!(found, Vec::<[String; 4]>::new(), "{clauses}: {body}");
     }
+}
+
+/// **Each brings its own**: of a user's and a session's, the first is told, as a user's
+/// alone; and one shared materialization is told whatever is told of another.
+#[test]
+fn each_is_told_of_its_own() {
+    let both = told(
+        "id: String",
+        "partition public",
+        "view { <p>{query Cart(1)}</p><p>{query Mine(1)}</p> }",
+    );
+    let said = keeps("`Cart`", "Session<SessionId>");
+    let messages: Vec<_> = both.iter().map(|t| &t[2]).collect();
+    assert_eq!(messages, [&said]);
+    let of_two = of_a_source(&format!(
+        "{READ}\nmaterialize First(id: String) {{\n    placement origin\n    \
+         partition public\n    depends_on Cart(1)\n    view {{ <p>a</p> }}\n}}\n\n\
+         materialize M(id: String) {{\n    placement origin\n    partition public\n    \
+         view {{ <p>{{query Cart(1)}}</p> }}\n}}\n"
+    ));
+    let at: Vec<_> = of_two.iter().map(|t| (&t[0][..], &t[1][..])).collect();
+    let expected = [
+        ("PW5101", "depends_on Cart(1)"),
+        ("PW5101", "partition public"),
+    ];
+    assert_eq!(at, expected, "{of_two:?}");
 }
 
 /// **Once**: what it says that it depends on is told there (ADR-0118), and not again.
