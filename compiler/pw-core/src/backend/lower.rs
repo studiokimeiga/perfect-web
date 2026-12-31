@@ -1578,7 +1578,7 @@ fn lower_closure(
 /// is the parameter, so it cannot be skipped.
 pub fn program(checked: &Checked<'_>) -> (Program, Vec<Lowering<Function>>) {
     let (program, refusals) = program_by_declaration(checked);
-    (program, refusals.into_iter().map(|(_, r)| r).collect())
+    (program, refusals.into_iter().map(|r| r.why).collect())
 }
 
 /// The construct a `todo` body is refused as: a declaration its author has
@@ -1586,12 +1586,19 @@ pub fn program(checked: &Checked<'_>) -> (Program, Vec<Lowering<Function>>) {
 /// be asked to compile.
 pub const PLACEHOLDER: &str = "a `todo` body";
 
-/// [`program`], with each refusal paired with the declaration it refuses, so
+/// **What did not lower, and why**: a declaration, or one computed part written in it, by
+/// the name of its function (`Derived::export`).
+#[derive(Debug)]
+pub(crate) struct NotLowered {
+    pub of: DefId,
+    pub derived: Option<String>,
+    pub why: Lowering<Function>,
+}
+
+/// [`program`], with each refusal paired with what it refuses, so
 /// a caller can say why one component did not build without quoting every
 /// other refusal in the program.
-pub fn program_by_declaration(
-    checked: &Checked<'_>,
-) -> (Program, Vec<(DefId, Lowering<Function>)>) {
+pub(crate) fn program_by_declaration(checked: &Checked<'_>) -> (Program, Vec<NotLowered>) {
     let cx = checked.context();
     let mut out = Program::default();
     let mut refusals = Vec::new();
@@ -1611,7 +1618,11 @@ pub fn program_by_declaration(
             }
             match function(cx, unit, decl, hir.decl_span(id), false) {
                 Lowering::Lowered(f) => out.functions.push(f),
-                other => refusals.push((DefId { unit, decl: id.0 }, other)),
+                why => refusals.push(NotLowered {
+                    of: DefId { unit, decl: id.0 },
+                    derived: None,
+                    why,
+                }),
             }
         }
     }
@@ -1622,7 +1633,11 @@ pub fn program_by_declaration(
     for d in &checked.pages().derived {
         match hole(cx, d, in_browser.contains(d.component_id.as_str())) {
             Lowering::Lowered(f) => out.functions.push(f),
-            other => refusals.push((d.declaration(), other)),
+            why => refusals.push(NotLowered {
+                of: d.declaration(),
+                derived: Some(d.export()),
+                why,
+            }),
         }
     }
     out.types = type_defs(cx, &out);

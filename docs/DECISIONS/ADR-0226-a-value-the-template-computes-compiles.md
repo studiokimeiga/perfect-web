@@ -196,3 +196,12 @@ ADR-0073, whose refusal it lifts for a text hole and an attribute's value.
   signal's, and a value computed from two.
 - **A `<select>` bound to a signal**, whose options a computed attribute
   marks `selected` in a row (ADR-0221).
+
+## Amended, 2026-12-31: a part that does not compile fails the build
+
+A computed part is compiled as a component of its page. Where its function did not lower, the
+build said `no body`, as it says of a page, and passed: `{held(post.likes)}`, where `held` calls
+a function that a field holds, checked clean, built, and left the page asking for a component
+that nothing had written. It is refused now, by the part's component and the lowering's own
+reason, and `pw check` tells it as PW6601. A part that calls a `todo` is refused so as well,
+since its page cannot be shown without it.

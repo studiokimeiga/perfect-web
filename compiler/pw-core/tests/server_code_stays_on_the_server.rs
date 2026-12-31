@@ -27,6 +27,7 @@ const DECLARED: &str = "module t\n\
     fn twice(q: Int) -> Int !{} { q * 2 }\n\
     fn with(s: Shop, count: Int) -> Shop !{} { Shop { name: s.name, count: count } }\n\
     fn asks() -> Int !{} { num(1) }\n\
+    fn sends() -> Int !{} { tries(add, 1) }\n\
     fn maps() -> Int !{} { List.length(List.map([1, 2], num)) }\n\
     fn ap(f: fn(Int) -> Int, q: Int) -> Int !{} { f(q) }\n\
     fn tries(f: fn(Int) -> Result<Int, String>, q: Int) -> Int !{} \
@@ -174,6 +175,7 @@ fn a_part_the_browser_computes_answers_no_query() {
     builds(&page("{#if n > twice(1)}<p>a</p>{/if}"));
     // One the server computes, from what it read.
     builds(&page("<p>{shop.count + num(1)}</p>"));
+    refuses(&page("<p>{shop.count + sends()}</p>"), &[A_COMMAND]);
 }
 
 /// Nor does a step that takes what the device kept to its next version, which the browser
