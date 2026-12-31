@@ -528,6 +528,42 @@ fn a_text_a_users_query_answers_is_the_users() {
     }
 }
 
+/// So a public log, which asks no type, is told whose what a query answers is (ADR-0483).
+/// Until 2026-12-30 it was told nothing of `log.public(query Note())`.
+#[test]
+fn a_public_log_takes_no_readers_answer() {
+    let logged = |line: &str| {
+        let mut files = library();
+        let src = format!(
+            "module t\n\nimport log\nimport capability.{{ Public }}\n\n\
+             user query Mine() -> String !{{}}\n    cache private\n{{\n    \"x\"\n}}\n\n\
+             session query Here() -> Int !{{}}\n    cache private\n{{\n    1\n}}\n\n\
+             query Anyones() -> String !{{}} {{\n    \"x\"\n}}\n\n\
+             fn mine() -> String !{{}} {{ query Mine() }}\n\n\
+             command c() -> Result<Int, String> !{{ log<Public> }}\n    requires Anyone\n{{\n    \
+             {line}\n    Ok(1)\n}}\n"
+        );
+        files.push(("t.pw".to_string(), src));
+        let mut told = Vec::new();
+        for (_, ds) in check_sources(&files).iter().filter(|(n, _)| n == "t.pw") {
+            told.extend(ds.iter().map(|d| format!("{} {}", d.code, d.message)));
+        }
+        told
+    };
+    let refused = |whose: &str| {
+        vec![format!(
+            "PW5006 cannot log a `{whose}` value at privacy level `Public`"
+        )]
+    };
+    assert_eq!(logged("log.public(query Mine())"), refused("User<UserId>"));
+    assert_eq!(
+        logged("let n = query Here()\n    log.public(\"at {n}\")"),
+        refused("Session<SessionId>")
+    );
+    assert_eq!(logged("log.public(mine())"), refused("User<UserId>"));
+    assert_eq!(logged("log.public(query Anyones())"), Vec::<String>::new());
+}
+
 /// A record inside what a query answers is its owner's, however deep: `Result<List<Cart>, E>`
 /// gave the list an owner, and a cart of it none.
 #[test]

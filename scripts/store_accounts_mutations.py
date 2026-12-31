@@ -198,9 +198,9 @@ MUTANTS = [
         "in the compiler, disagreeing producers keep the last one's scope",
         "core",
         BOUNDARY,
-        "                let held = f.scoped.entry(produced.semantic_key()).or_default();\n"
-        "                *held = held.join(&Label::of(restriction));\n",
-        "                f.scoped.insert(produced.semantic_key(), Label::of(restriction));\n",
+        "                        let held = f.scoped.entry(t.semantic_key()).or_default();\n"
+        "                        *held = held.join(&Label::of(restriction.clone()));\n",
+        "                f.scoped.insert(t.semantic_key(), Label::of(restriction.clone()));\n",
     ),
     (
         "the key's user is not read, and every reader is told",
