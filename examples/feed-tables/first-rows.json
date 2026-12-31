@@ -1,0 +1,10 @@
+[
+  {"into": "People", "row": {"id": "u-ada", "handle": "@ada", "name": "Ada"}},
+  {"into": "People", "row": {"id": "u-grace", "handle": "@grace", "name": "Grace"}},
+  {"into": "Posts", "row": {"author": "u-ada", "id": -9, "text": "Hello, feed.", "first": true, "opener": "u-ada", "root": -9, "answers": 0, "tells": 0, "image": null, "alt": ""}},
+  {"into": "Posts", "row": {"author": "u-grace", "id": -8, "text": "Hello, Ada.", "first": false, "opener": "", "root": -9, "answers": -9, "tells": -9, "image": null, "alt": ""}},
+  {"into": "Posts", "row": {"author": "u-ada", "id": -7, "text": "And a reply to the reply.", "first": false, "opener": "", "root": -9, "answers": -8, "tells": -8, "image": null, "alt": ""}},
+  {"into": "Likes", "row": {"liker": "u-ada", "post": -9, "tells": 0, "at": -6}},
+  {"into": "Likes", "row": {"liker": "u-grace", "post": -9, "tells": 0, "at": -5}},
+  {"into": "Likes", "row": {"liker": "u-grace", "post": -7, "tells": 0, "at": -4}}
+]

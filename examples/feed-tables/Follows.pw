@@ -1,0 +1,13 @@
+module Follows
+import capability.{ UserId }
+import Posts
+
+type Follow = Follow { follower: UserId, followee: UserId, at: Int }
+
+public table Follows
+    row    Follow
+    key    follower, followee
+    order  at
+    owned  by follower
+    index  by_followee on followee
+    window posts from Posts row Posts.Post on followee to opener
