@@ -456,10 +456,8 @@ impl<'p, 'i> Reads<'p, 'i> {
         }
         // What a `release` is given is what its `acquire` made (ADR-0251).
         if let Some((_, _, made)) = cx.lexical.released().find(|(h, ..)| *h == b) {
-            let mut early = Vec::new();
-            crate::labels::returns(cx.body, made, &mut early);
             return std::iter::once(made)
-                .chain(early.into_iter().map(|(_, value)| value))
+                .chain(cx.body.returns(made).into_iter().map(|(_, value)| value))
                 .find_map(|e| self.depends(cx, e, wanted, elements, seen));
         }
         let Binder::Pattern(p) = b else {

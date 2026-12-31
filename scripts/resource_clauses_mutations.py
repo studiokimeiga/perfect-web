@@ -24,6 +24,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 AFFINE = ROOT / "compiler/pw-core/src/affine.rs"
 LEXICAL = ROOT / "compiler/pw-core/src/lexical.rs"
 LABELS = ROOT / "compiler/pw-core/src/labels.rs"
+HIR = ROOT / "compiler/pw-core/src/hir.rs"
 ANNOTATIONS = ROOT / "compiler/pw-core/src/annotations.rs"
 CONTEXTS = ROOT / "compiler/pw-core/src/contexts.rs"
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
@@ -41,20 +42,20 @@ MUTANTS = [
     (
         "an `acquire` clause holds nothing",
         AFFINE,
-        "                if self.resource.contains(&at) {\n",
-        "                if false && self.resource.contains(&at) {\n",
+        "        if self.resource.contains(&at) {\n            return Some(",
+        "        if false && self.resource.contains(&at) {\n            return Some(",
     ),
     (
         "a clause's value is the declaration's",
         AFFINE,
-        "                if at != body.root {\n                    return Holder::Nothing(Dropped::Clause(",
-        "                if false && at != body.root {\n                    return Holder::Nothing(Dropped::Clause(",
+        "            None => at != self.body.root,\n",
+        "            None => false,\n",
     ),
     (
         "a statement's `release` block holds its value",
         AFFINE,
-        "                    if ends(body, stmts, at) {\n",
-        "                    if false {\n",
+        "matches!(self.body.expr(at), Expr::Block { .. }) && around(p).is_some_and(statement)\n",
+        "false && matches!(self.body.expr(at), Expr::Block { .. }) && around(p).is_some_and(statement)\n",
     ),
     (
         "a release clause owes nothing",
@@ -77,8 +78,8 @@ MUTANTS = [
     (
         "a secret that is released is no secret",
         LABELS,
-        "                    me.bindings.entry(binder).or_insert((l, at));\n",
-        "                    let _ = (binder, l, at);\n",
+        "                let l = me.value_of_body(body, acquired);\n                if !l.is_public() {\n",
+        "                let l = me.value_of_body(body, acquired);\n                if false && !l.is_public() {\n",
     ),
     (
         "a statement's release clause owes nothing",
@@ -113,8 +114,8 @@ MUTANTS = [
     (
         "what an `acquire` clause binds does not move to its resource",
         AFFINE,
-        "    for r in resource {\n        value_of(body, types, *r, &mut out);\n",
-        "    for r in resource {\n",
+        "    for r in resource {\n        given_by(body, types, *r, &mut out);\n",
+        "    for _ in resource {\n",
     ),
     (
         "an alias in a clause is not read",
@@ -205,8 +206,8 @@ MUTANTS = [
     (
         "a `return` in an `acquire` clause moves nothing to its resource",
         AFFINE,
-        "        returned(body, types, *r, &mut out);\n",
-        "",
+        "    for (_, value) in body.returns(id) {\n",
+        "    for (_, value) in body.returns(id).into_iter().take(0) {\n",
     ),
     (
         "a `return` in a clause is the declaration's",
@@ -217,8 +218,8 @@ MUTANTS = [
     (
         "a `return` in a `release` clause is held",
         AFFINE,
-        "            false => Holder::Nothing(Dropped::Clause(body.expr_span(root))),\n",
-        "            false => Holder::Kept,\n",
+        "        other.then(|| Holder::Nothing(Dropped::Clause(self.body.expr_span(at))))\n",
+        "        other.then(|| Holder::Kept)\n",
     ),
     (
         "a resource named to a loop reads once",
@@ -235,8 +236,8 @@ MUTANTS = [
     (
         "what a `release` reads by is no key where its `acquire` returns it",
         BOUNDED,
-        "                .chain(early.into_iter().map(|(_, value)| value))\n",
-        "                .chain(early.into_iter().map(|(_, value)| value).take(0))\n",
+        "                .chain(cx.body.returns(made).into_iter().map(|(_, value)| value))\n",
+        "                .chain(cx.body.returns(made).into_iter().map(|(_, value)| value).take(0))\n",
     ),
     (
         "a family in a mounted resource's row hides what it performs",
@@ -247,14 +248,26 @@ MUTANTS = [
     (
         "a `return` in a `release` clause is what the clause stands in makes",
         AFFINE,
-        "                Some((_, Expr::Block { stmts })) if ends(body, stmts, root) => break,\n",
-        "",
+        "            if let Some(holder) = self.clause(root) {\n",
+        "            if let Some(holder) = self.clause(root).filter(|h| matches!(h, Holder::Kept)) {\n",
+    ),
+    (
+        "what a `release` is given is only what its `acquire` ends in",
+        LABELS,
+        "                let l = me.value_of_body(body, acquired);\n                if !l.is_public() {\n",
+        "                let l = me.label(body, acquired);\n                if !l.is_public() {\n",
+    ),
+    (
+        "a block after any call of `release` is its clause",
+        AFFINE,
+        "matches!(self.body.expr(at), Expr::Block { .. }) && around(p).is_some_and(statement)\n",
+        "matches!(self.body.expr(at), Expr::Block { .. }) && around(p).is_some()\n",
     ),
     (
         "a name that a `release` clause returns is what the clause stands in gives",
-        AFFINE,
-        "            for s in stmts.iter().filter(|s| !ends(body, stmts, **s)) {\n",
-        "            for s in stmts.iter() {\n",
+        HIR,
+        "                Expr::Keyword { keyword, .. } if keyword == \"resource\" => continue,\n",
+        "",
     ),
     (
         "a type of its name hides a mounted resource",

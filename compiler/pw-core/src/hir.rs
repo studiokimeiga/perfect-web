@@ -935,6 +935,28 @@ impl Body {
         std::iter::once(self.root).chain(self.blocks.iter().copied())
     }
 
+    /// **Each `return e` that gives back what `at` makes**, the `return` and `e` (ADR-0252):
+    /// not one in a function value, and not one in a clause of a `resource` held in it, whose
+    /// own value it is (ADR-0251). `return e` lowers as two statements.
+    pub fn returns(&self, at: ExprId) -> Vec<(ExprId, ExprId)> {
+        let mut out = Vec::new();
+        let mut stack = vec![at];
+        while let Some(id) = stack.pop() {
+            match self.expr(id) {
+                Expr::Lambda { .. } => continue,
+                Expr::Keyword { keyword, .. } if keyword == "resource" => continue,
+                Expr::Block { stmts } => {
+                    let given =
+                        |w: &&[ExprId]| matches!(self.expr(w[0]), Expr::Name(n) if n == "return");
+                    out.extend(stmts.windows(2).filter(given).map(|w| (w[0], w[1])));
+                }
+                _ => {}
+            }
+            stack.extend(self.children(id));
+        }
+        out
+    }
+
     /// The same walk, rooted at an arbitrary expression. Used where a check is
     /// about one subtree — the value of a single attribute, say — rather than
     /// about the whole body.

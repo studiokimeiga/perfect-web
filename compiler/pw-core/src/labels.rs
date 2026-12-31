@@ -335,16 +335,6 @@ impl<'a> Labels<'a> {
                 }
             }
 
-            // A `release(h) { .. }` clause's `h` carries what its resource
-            // acquired.
-            let released: Vec<_> = me.types.lexical().released().collect();
-            for (binder, at, acquired) in released {
-                let l = me.label(body, acquired);
-                if !l.is_public() {
-                    me.bindings.entry(binder).or_insert((l, at));
-                }
-            }
-
             // A stream's parts carry its query's label (ADR-0066).
             let parts: Vec<_> = me.types.lexical().stream_parts().collect();
             for (n, query, _) in parts {
@@ -386,12 +376,26 @@ impl<'a> Labels<'a> {
                 }
             }
 
+            me.conditions = me.conditions_of(body);
+
+            // A `release(h) { .. }` clause's `h` carries what its resource acquired, as
+            // what calls the resource does: which value that is, its conditions decide.
+            let released: Vec<_> = me.types.lexical().released().collect();
+            for (binder, at, acquired) in released {
+                let l = me.value_of_body(body, acquired);
+                if !l.is_public() {
+                    me.bindings
+                        .entry(binder)
+                        .and_modify(|(old, _)| *old = old.join(&l))
+                        .or_insert((l, at));
+                }
+            }
+
             // **An assigned binding carries what it is assigned** (ADR-0129),
             // and the conditions the assignment runs under: `if secret { x =
             // "a" }` makes `x` depend on `secret`. Until 2026-10-02 a binding
             // was labelled by its `let` alone, and `shown = "{token}"` left
             // `shown` public.
-            me.conditions = me.conditions_of(body);
             for &id in &walk {
                 let Expr::Binary {
                     op: BinOp::Assign,
@@ -446,8 +450,6 @@ impl<'a> Labels<'a> {
     ///
     /// `made` is where the value is: a body's lines, or a resource's `acquire`.
     pub fn value_of_body(&self, body: &Body, made: ExprId) -> Label {
-        let mut early = Vec::new();
-        returns(body, made, &mut early);
         let tried = body
             .walk_from(made)
             .into_iter()
@@ -455,16 +457,16 @@ impl<'a> Labels<'a> {
                 Expr::Try { value } => Some((id, *value)),
                 _ => None,
             });
-        early
-            .into_iter()
-            .chain(tried)
-            .fold(self.label(body, made), |acc, (at, value)| {
+        body.returns(made).into_iter().chain(tried).fold(
+            self.label(body, made),
+            |acc, (at, value)| {
                 let l = acc.join(&self.label(body, value));
                 match self.condition(at) {
                     Some((c, _)) => l.join(c),
                     None => l,
                 }
-            })
+            },
+        )
     }
 
     /// The conditions `id` runs under, and the first that contributed.
@@ -863,26 +865,6 @@ impl<'a> Labels<'a> {
 
             _ => Label::public(),
         }
-    }
-}
-
-/// Each `return e` under `id`, outside a function value, whose `return`
-/// leaves the function value and not the body (ADR-0252): the `return`,
-/// and `e`.
-pub(crate) fn returns(body: &Body, id: ExprId, out: &mut Vec<(ExprId, ExprId)>) {
-    match body.expr(id) {
-        Expr::Lambda { .. } => return,
-        Expr::Block { stmts } => {
-            for w in stmts.windows(2) {
-                if matches!(body.expr(w[0]), Expr::Name(n) if n == "return") {
-                    out.push((w[0], w[1]));
-                }
-            }
-        }
-        _ => {}
-    }
-    for c in body.children(id) {
-        returns(body, c, out);
     }
 }
 

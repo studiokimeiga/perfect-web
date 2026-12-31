@@ -47,8 +47,10 @@ ADR-0250's tests found. Date: 2026-10-07. Milestone: E14.
    its `acquire` stood first (ADR-0066). A declared one's `h` had no label, so `release(h)
    { log.public(h) }` wrote a secret to a public log and was told nothing; and where the
    resource declares no answer, no type, so `sized(h)` was not held to what `sized` takes.
-   One account says both now (`Lexical::released`). Where a resource's declared answer is
-   not what its `acquire` makes, `h` has the declared type (ADR-0473's limits).
+   One account says both now (`Lexical::released`). An early `return` in the `acquire`
+   makes it too, and what decides which value comes back decides whose `h` is, as for a
+   function's caller (ADR-0252). Where a resource's declared answer is not what its
+   `acquire` makes, `h` has the declared type (ADR-0473's limits).
 6. **A clause's block is work as a function's is** (added 2026-12-31). A rule that goes
    down through a body begins at its statements and at each clause's block (`Body::work`).
    Three began at the statements alone, so in a `draw`, an `acquire` or a `release` no one
@@ -58,7 +60,9 @@ ADR-0250's tests found. Date: 2026-10-07. Milestone: E14.
    declaration stood above the clause, since the clause was then read as a statement.
    ADR-0473 reads one alike wherever it stands, and had made both silent.
    A `return` in an `acquire` gives its value to the resource too: it was refused as
-   dropped. One in a `release` gives it to no one, whatever the clause stands in. What a
+   dropped. One in a `release` gives it to no one, whatever the clause stands in. Which
+   `return`s give back a block's value is asked in one place, by whose a value is, what
+   moves out of it and what a read is keyed by (`Body::returns`). What a
    `release` reads by `h`, it reads by what its `acquire` made, so a resource made for each
    element is told of that read as of any other.
 7. **Whose a resource is is whose its `acquire` makes, and whose its own lines answer**
@@ -87,7 +91,7 @@ ADR-0250's tests found. Date: 2026-10-07. Milestone: E14.
   drops, and one that is its value; an acquisition in a command's `emits`
   key; an alias in a `release` clause; a name an `acquire` clause binds,
   moved to its resource, and one not its value; and what a `release` is given, by six
-  ways to write the two clauses, logged, and given to a function. Eleven kinds of
+  ways to write the two clauses and by an early `return`, logged, and given to a function. Eleven kinds of
   mistake in a function, and in an `acquire`, a `release` and a `draw`, alone and below a
   line: each is told what the function is. What a clause performs, by who calls it; whose
   a resource is, by what its `acquire`, its `release` and its own lines make; a `return` in
@@ -95,8 +99,8 @@ ADR-0250's tests found. Date: 2026-10-07. Milestone: E14.
   browser grants.
 - **The whole workspace's tests**, the accepted corpus among them: A-007,
   A-019 and A-024 check clean.
-- **`scripts/resource_clauses_mutations.py`: 43 mutants**, recorded by `just
-  e14-resource-clauses`: 43 of 43 killed.
+- **`scripts/resource_clauses_mutations.py`: 45 mutants**, recorded by `just
+  e14-resource-clauses`: 45 of 45 killed.
 - **The chain runs on the push** (ADR-0245).
 
 ## Not claimed

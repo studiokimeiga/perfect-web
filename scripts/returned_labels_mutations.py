@@ -18,26 +18,27 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LABELS = ROOT / "compiler/pw-core/src/labels.rs"
+HIR = ROOT / "compiler/pw-core/src/hir.rs"
 
 # (what is undone, file, anchor, replacement)
 MUTANTS = [
     (
         "a `return`'s value is left out",
         LABELS,
-        "        returns(body, made, &mut early);\n",
-        "        let _ = returns;\n",
+        "        body.returns(made).into_iter().chain(tried).fold(\n",
+        "        body.returns(made).into_iter().take(0).chain(tried).fold(\n",
     ),
     (
         "only a `return` at the body's top counts",
-        LABELS,
-        "    for c in body.children(id) {\n        returns(body, c, out);\n    }\n",
-        "    for c in body.children(id).into_iter().filter(|_| false) {\n        returns(body, c, out);\n    }\n",
+        HIR,
+        "                _ => {}\n            }\n            stack.extend(self.children(id));\n        }\n        out\n    }\n\n    /// The same walk, rooted",
+        "                _ => {}\n            }\n            stack.extend(self.children(id).into_iter().filter(|_| false));\n        }\n        out\n    }\n\n    /// The same walk, rooted",
     ),
     (
         "a function value's `return` is the body's",
-        LABELS,
-        "        Expr::Lambda { .. } => return,\n        Expr::Block { stmts } => {\n            for w in stmts.windows(2) {\n                if matches!(body.expr(w[0]), Expr::Name(n) if n == \"return\") {\n                    out.push((w[0], w[1]));\n",
-        "        Expr::Lambda { .. } => {}\n        Expr::Block { stmts } => {\n            for w in stmts.windows(2) {\n                if matches!(body.expr(w[0]), Expr::Name(n) if n == \"return\") {\n                    out.push((w[0], w[1]));\n",
+        HIR,
+        "                Expr::Lambda { .. } => continue,\n                Expr::Keyword { keyword, .. }",
+        "                Expr::Lambda { .. } => {},\n                Expr::Keyword { keyword, .. }",
     ),
     (
         "an early return's conditions are left out",

@@ -287,6 +287,15 @@ fn a_return_in_a_clause_gives_what_the_clause_does() {
             assert_eq!(said(&found(&src)), [("PW2005", says)], "{src}");
         }
     }
+    // A block after a call of the module's own `release` is no clause of a resource.
+    let own = "fn release(k: Int) -> () { () }\n\n\
+               fn made(c: ElementRef, l: LatLng) -> Result<MapHandle, MapError> {\n    \
+               release(1)\n    { return Maps.create(c, l) }\n}\n";
+    let src = format!(
+        "module m\n\nimport Maps\nimport browser.{{ ElementRef, MapHandle, MapError }}\n\
+         import domain.{{ LatLng }}\n\n{own}"
+    );
+    assert_eq!(found(&src), vec![], "{src}");
 }
 
 /// **What a `release` is given is what its resource acquired**: whose it is, and its type, in a
@@ -325,6 +334,31 @@ fn what_a_release_is_given_is_what_was_acquired() {
             .replace("secrets.payments()", "\"a\"")
             .replace(", secret<Payments>", "");
         assert_eq!(said(&found(&right)), [], "{right}");
+    }
+    // By an early return too, and by what decides which value that is.
+    let whose = "import context.{ current_session }\n\nfn own() -> String {\n    \
+                 if current_session() == current_session() { \"b\" } else { \"c\" }\n}\n\ntype Handle";
+    for (acquire, right) in [
+        ("if n > 0 { return own() }\n \"a\"", "own()"),
+        ("let k = own()\n if n > 0 { return k }\n \"a\"", "own()"),
+        (
+            "if current_session() == current_session() { return \"b\" }\n \"a\"",
+            "current_session() == current_session()",
+        ),
+        (
+            "let mut k = \"a\"\n if n > 0 { k = own() }\n return k",
+            "own()",
+        ),
+    ] {
+        let clauses = format!(" {{\n    acquire {{\n {acquire}\n }}\n    {logs}\n}}");
+        let src = program(" log<Public>, session.read ", "", &clauses)
+            .replace("\ntype Handle", &format!("\n{whose}"));
+        let told = found(&src);
+        let codes: Vec<&str> = told.iter().map(|f| f.0.as_str()).collect();
+        assert_eq!(codes, ["PW5006"], "{src}\n{told:?}");
+        let public = if right == "own()" { "\"b\"" } else { "n > 0" };
+        let src = src.replace(acquire, &acquire.replace(right, public));
+        assert_eq!(said(&found(&src)), [], "{src}");
     }
     // Its type, or its success where it can fail.
     for (answer, acquire, held) in [
@@ -445,6 +479,8 @@ fn a_clause_is_told_what_a_function_is() {
             assert_eq!(told_of, [told], "{each}");
         }
     }
+    let inner = "resource inner {\n scope component\n acquire { if n > 0 { return n }; 2 }\n \
+                 release(j) { if n > 0 { return () }; () }\n }";
     // One given the key of a read reads as often as it is made: named, and where its
     // `release` reads by what its `acquire` answers.
     for clauses in [
@@ -452,6 +488,7 @@ fn a_clause_is_told_what_a_function_is() {
         "acquire { n }\n    release(h) { let r = row(h); () }",
         "acquire { let m = n; m }\n    release(h) { let r = row(h); () }",
         "acquire {\n if n > 0 { return n }\n 1\n }\n    release(h) { let r = row(h); () }",
+        "acquire {\n INNER\n n\n }\n    release(h) { let r = row(h); () }",
     ] {
         for uses in [
             "List.map(xs, made)",
@@ -461,9 +498,19 @@ fn a_clause_is_told_what_a_function_is() {
             let src = format!(
                 "{MODULE}resource made(n: Int) -> Int {{\n    {clauses}\n}}\n\n\
                  fn uses(xs: List<Int>) -> List<Int> {{\n    {uses}\n}}\n"
-            );
+            )
+            .replace("INNER", inner);
             let codes: Vec<String> = found(&src).into_iter().map(|f| f.0).collect();
             assert_eq!(codes, ["PW0405"], "{src}");
+            // A `return` in a resource that its `acquire` holds is that one's, not its own.
+            let src = src.replace("\n n\n }", "\n 1\n }");
+            let codes: Vec<String> = found(&src).into_iter().map(|f| f.0).collect();
+            let still = if clauses.contains("INNER") {
+                vec![]
+            } else {
+                vec!["PW0405"]
+            };
+            assert_eq!(codes, still, "{src}");
         }
     }
     // The controls: each made right is told nothing.
