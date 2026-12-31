@@ -37,6 +37,9 @@ The last two are the worst. `privacy` reads as a promise, an author who writes
    told then is what is told. `invalidates Cart("a")` in a page's `view` had made the page
    hold a session's cart, by each rule that reads what a body calls. An error that was told
    once, where it stood first, in such a clause, is told where it stands next.
+   The rule for markup had a list of its own of the clauses in a view, so as not to
+   tell one as a line shown nowhere, and has none now: a line with an error of its own is
+   told that alone.
 2. **One table says which block reads which** (`policy::read_in`): a component's
    `resource` reads `scope`, `acquire` and `release`; an `observe` and a `subscribe`,
    `scope`; a `subtree`, `intrinsic_height`; an `animate`, `respects`; an

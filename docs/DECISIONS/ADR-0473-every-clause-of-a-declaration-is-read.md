@@ -61,6 +61,12 @@ key }` was refused, and `load.nothing`, first in a body, was a clause that nothi
    of a `resource`, which is what is affine. What follows the word says only whether it is
    a clause. Whether the value is right is its rule's to say: `bounded lots` is no count
    (PW0335), and `order "x"` on a page is a table's (PW5105), in each place.
+   **Before the brace the word is enough**, since nothing else can stand there: `row 3`,
+   `order "added"` and `written` alone were told "expected a declaration" (PW0007), as was
+   all that followed, and three lists in the grammar said which words were. Each is told
+   what it takes now. Two of the words begin a declaration too, which may follow one with
+   no brace: `private fn f()`, and `layout Shell()`, where `layout Shell` is a page's
+   clause. In a view a `{` after a word is a text's hole, on any line: `route {n}`.
 4. **After a line, only a clause that is there to be read is one.** A word that the
    compiler does not know is a name there, as before (PW0021), where at the head it is an
    unknown policy (PW0005). A `;` in the braces ends a clause, as it ends a statement:
@@ -132,9 +138,10 @@ key }` was refused, and `load.nothing`, first in a body, was a clause that nothi
    declaration that reads clauses, or of a statement. In code, a function's or an `if`'s,
    it is one.
 9. **A clause with no value is told so** (PW0335), and so is `release` or `release handle`,
-   a block's clause with no block. Nothing read either one before the brace. A call of
-   nothing in a clause is told once: `acquire { nowhere(1) }` was told as a name and as a
-   call, at one place.
+   a block's clause with no block. Nothing read either one before the brace. A table's is
+   told how it is written, as one with a wrong value is, and once (PW0361): `order` names
+   one field of the row. A call of nothing in a clause is told once: `acquire {
+   nowhere(1) }` was told as a name and as a call, at one place.
 10. **A clause's code is read as any code is.** The blocks that are the declaration's own
     work, a resource's `acquire` and `release` and a painter's `draw`, are part of what a
     rule about its body goes through (`Body::walk`), with braces around them or not, and
@@ -199,10 +206,6 @@ key }` was refused, and `load.nothing`, first in a body, was a clause that nothi
   had been refused, for a name `true` that is nothing.
 - **Above the `{`, a `;` ends no clause**, as before: `route "/x"; cache private` there is
   told that it is no route, and `cache;` that `;` is no value.
-- **A declaration with no braces takes the clause of the line below it.** `layout Shell()
-  { .. }` under a `predicate` whose last line is `says "No."` is told as the predicate's
-  `layout`, as before (PW5105). A `layout` with a `(` after its name is no clause, and
-  the grammar does not ask. A follow-up.
 - **The formatter lines up two clauses on one line as if each had its own**:
   `route        "/x"; cache        private`, above a longer word. What they say is the same.
 - **A comment inside a value that runs over two lines is read as part of it**, so the

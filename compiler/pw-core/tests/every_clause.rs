@@ -354,7 +354,8 @@ fn before_the_brace_a_clauses_word_is_enough() {
 #[test]
 fn a_layout_and_a_private_function_follow_a_declaration_with_no_brace() {
     let layout = "layout Shell() {\n    view {\n        <main><slot /></main>\n    }\n}\n";
-    for bare in ["event E(a: Int)", "signal s: Bool"] {
+    let predicate = "predicate P(a: Int)\n    says \"No.\"";
+    for bare in ["event E(a: Int)", "signal s: Bool", predicate] {
         right(&format!("module t\n\n{bare}\n\n{layout}"));
         for private in [
             "private fn g() -> Int !{} { 1 }",
