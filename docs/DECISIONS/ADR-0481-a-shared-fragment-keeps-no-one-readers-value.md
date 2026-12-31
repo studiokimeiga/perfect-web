@@ -21,8 +21,9 @@ does, so each of these checked clean, and was built:
 | a parameter, `session: Session<SessionId>` | a value for each session, where all are held |
 
 A page with the same markup is refused `cache shared` (PW5001, ADR-0474), and ADR-0474 left
-this as it was and said so. The last was told nowhere: a query that says `cache shared` and
-calls such a function checked clean too, and so did a page that is made at build.
+this as it was and said so. What such a host's function reads of the session was told
+nowhere: a query that says `cache shared` and calls one checked clean too, and so did a page
+that is made at build.
 
 ## Decision
 
