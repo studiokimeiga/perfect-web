@@ -705,6 +705,91 @@ fn a_form_that_sends_a_file_is_given_nothing_of_how() {
     }
 }
 
+/// A use can say that a form sends a file, by its `enctype` or by what a field of it is. It is
+/// told what that form is where it is written in place, beside what its view is told alone.
+/// One that posts to an upload is told in its view.
+#[test]
+fn a_use_makes_a_form_one_that_sends_a_file() {
+    let form = |to: &str, method: &str, enctype: &str, of: &str| {
+        let stated = |name: &str, value: &str| match value {
+            "" => String::new(),
+            _ => format!(" {name}={value}"),
+        };
+        format!(
+            "<form method=\"{method}\" action={to}{}><input{} name=\"f\" aria-label=\"f\" />\
+             <button type=\"submit\">go</button></form>",
+            stated("enctype", enctype),
+            stated("type", of),
+        )
+    };
+    let sorted = |mut all: Vec<String>| {
+        all.sort();
+        all
+    };
+    for to in ["\"/other\"", "\"/nope\"", "\"/uploads/banner\""] {
+        for method in ["get", "post"] {
+            for (enctype, of) in [
+                ("\"multipart/form-data\"", ""),
+                ("\"text/plain\"", ""),
+                ("", "\"file\""),
+                ("", "\"text\""),
+            ] {
+                let by_hand = told_of(BANNER, &form(to, method, enctype, of));
+                let is_told = by_hand.iter().any(|t| t.starts_with("PW5603"));
+                let of_an_upload = to.contains("/uploads");
+                assert_eq!(is_told, of_an_upload || of != "\"text\"", "{by_hand:?}");
+
+                let given = |value: &str, name: &str| match value {
+                    "" => String::new(),
+                    _ => name.to_string(),
+                };
+                let (e, t) = (given(enctype, "{e}"), given(of, "{t}"));
+                for address in [to, "{to}"] {
+                    let view = format!(
+                        "{BANNER}view V(to: String, e: String, t: String) !{{}} {{\n    \
+                         <p>{{to}}{{e}}{{t}}</p>\n    {}\n}}",
+                        form(address, method, &e, &t)
+                    );
+                    let alone = told_of(&view, "<p>a</p>");
+                    let or_none = |value: &str| match value {
+                        "" => "\"\"".to_string(),
+                        _ => value.to_string(),
+                    };
+                    let used = format!("<V to={to} e={} t={} />", or_none(enctype), or_none(of));
+                    let told = sorted(told_of(&view, &used));
+                    let expected = match of_an_upload && address == to {
+                        true => alone,
+                        false => [alone, by_hand.clone()].concat(),
+                    };
+                    let mut expected = sorted(expected);
+                    expected.dedup();
+                    assert_eq!(told, expected, "{view}\n{used}");
+                }
+            }
+        }
+    }
+}
+
+/// What a use gives one prop is nothing of another: a label that reads as an address is no
+/// address, and the address beside it is only known where the page is asked for.
+#[test]
+fn a_prop_is_given_its_own_value() {
+    let view = "query Name() -> String !{}\n    freshness 5.minutes\n{\n    \"x\"\n}\n\n\
+                view V(to: String, label: String) !{} {\n    <a href={to}>{label}</a>\n}";
+    let of = |used: &str| {
+        let src = program_of(view, used);
+        said(&src.replacen(
+            "    view {\n        <title>t",
+            "    let name = query Name()\n    view {\n        <title>t",
+            1,
+        ))
+    };
+    assert_eq!(of("<V to={name} label=\"/nope\" />"), Vec::<String>::new());
+    let told = of("<V to=\"/nope\" label={name} />");
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].starts_with("PW5009"), "{told:?}");
+}
+
 /// A parameter is nearer than a signal of its module, in a view given one as in a page.
 #[test]
 fn a_prop_hides_a_signal_of_its_name() {
