@@ -1,0 +1,88 @@
+ADR-0480 - a clause that nothing reads is told
+
+produced by: just e14-clauses-read-by-nothing
+commit: 01ceeaa7c9730787071f3144b8685d3a8e83d79e
+rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
+
+== a clause in each block that reads none, and what a page says of itself (compiler/pw-core/tests/clauses_read_by_nothing.rs)
+
+test a_function_named_as_a_clause_is_called ... ok
+test a_clause_in_a_block_is_told_why ... ok
+test a_block_in_a_statements_reads_none ... ok
+test a_page_is_held_to_its_keyword ... ok
+test a_clause_in_a_block_inside_a_body_is_told ... ok
+test a_statements_block_says_each_clause_once ... ok
+test a_page_outlives_a_component ... ok
+test a_page_is_held_to_what_it_is_given ... ok
+test a_scope_is_told_of_what_creates_it ... ok
+test a_clause_of_another_declaration_is_told_which ... ok
+test a_statements_block_reads_its_own ... ok
+test one_written_another_way_is_told_where_it_stands ... ok
+test a_pages_privacy_is_a_labels_name ... ok
+test a_clause_in_a_view_is_told ... ok
+test what_stands_after_an_unread_clause_is_told ... ok
+test a_page_holds_no_more_than_it_says ... ok
+test what_an_unread_clause_holds_is_not_the_pages ... ok
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+== mutation controls (scripts/clauses_read_by_nothing_mutations.py)
+
+baseline: 17 passed, 0 failed
+the note of a clause in a block is a declaration's: KILLED (1 of 17 tests fail)
+a `view { .. }` is a block that no word opens: KILLED (2 of 17 tests fail)
+a statement's block is one too: KILLED (9 of 17 tests fail)
+a clause's block is one too: KILLED (1 of 17 tests fail)
+`release(h) { .. }` in a block is no clause: KILLED (5 of 17 tests fail)
+a block inside a statement's is opened by its word: KILLED (1 of 17 tests fail)
+what follows a block stands in it: KILLED (5 of 17 tests fail)
+a clause that nothing reads is told nothing: KILLED (9 of 17 tests fail)
+what an unread clause holds is counted: KILLED (4 of 17 tests fail)
+only in a body, and not on a declaration's own line: KILLED (1 of 17 tests fail)
+one written another way is counted: KILLED (1 of 17 tests fail)
+the block of an unread `release` is counted: KILLED (2 of 17 tests fail)
+a clause takes the next block, wherever it stands: KILLED (1 of 17 tests fail)
+one with a block of its own takes a second: KILLED (1 of 17 tests fail)
+one that is a word alone takes the block below it: KILLED (1 of 17 tests fail)
+one that is a block of code takes none below it: KILLED (1 of 17 tests fail)
+a comment parts a clause from its block: KILLED (1 of 17 tests fail)
+a hook takes no block below it: KILLED (1 of 17 tests fail)
+an error told first in an unread clause is told nowhere: KILLED (1 of 17 tests fail)
+what the program is told without it is told alone: KILLED (10 of 17 tests fail)
+a clause its block reads is told: KILLED (9 of 17 tests fail)
+one that this declaration takes is told to move to another: KILLED (4 of 17 tests fail)
+one that it does not take is told to be written on its own lines: KILLED (3 of 17 tests fail)
+`rollback` is told to move to nothing: KILLED (1 of 17 tests fail)
+`requires` belongs to any declaration, in a block too: KILLED (1 of 17 tests fail)
+`not_found_on` belongs to any declaration, in a block too: KILLED (1 of 17 tests fail)
+`layout Shell` in a `view` is no clause: KILLED (1 of 17 tests fail)
+an author's own `release` before a block is a clause: KILLED (1 of 17 tests fail)
+a statement's block may say a clause twice: KILLED (1 of 17 tests fail)
+two blocks may not say one clause each: KILLED (1 of 17 tests fail)
+a resource's block reads no `scope`: KILLED (7 of 17 tests fail)
+a resource's block reads none: KILLED (7 of 17 tests fail)
+a resource's block reads `placement`: KILLED (3 of 17 tests fail)
+an `observe`'s reads none: KILLED (5 of 17 tests fail)
+a `subscribe`'s reads none: KILLED (1 of 17 tests fail)
+a `subtree`'s reads none: KILLED (1 of 17 tests fail)
+an `animate`'s reads none: KILLED (1 of 17 tests fail)
+an `unsafe.lifecycle`'s reads none: KILLED (1 of 17 tests fail)
+`scope page` is no scope: KILLED (2 of 17 tests fail)
+`scope route` is one, that no clause may say: KILLED (1 of 17 tests fail)
+a test's subscription is a component's: KILLED (1 of 17 tests fail)
+a resource's scope is read by nothing: KILLED (2 of 17 tests fail)
+a resource is told as a subscription: KILLED (2 of 17 tests fail)
+and its scope explained as one's: KILLED (1 of 17 tests fail)
+a page's `privacy` is any word: KILLED (1 of 17 tests fail)
+`Device` is a page's: KILLED (1 of 17 tests fail)
+a page is held to nothing that it says: KILLED (4 of 17 tests fail)
+a page that keeps its word is told: KILLED (3 of 17 tests fail)
+one that holds a secret is told of its `privacy` too: KILLED (1 of 17 tests fail)
+a layout is said to show what its keyword says: KILLED (1 of 17 tests fail)
+a page is not told of its own keyword: KILLED (1 of 17 tests fail)
+a user's is said to be an organization's: KILLED (2 of 17 tests fail)
+what it may not hold is said of what it may too: KILLED (1 of 17 tests fail)
+the first query it reads is named, and not the one that holds it: KILLED (1 of 17 tests fail)
+a parameter that holds it is not named: KILLED (1 of 17 tests fail)
+one word is said for two kinds: KILLED (1 of 17 tests fail)
+56 of 56 mutants killed
+memory bound: no process was stopped
