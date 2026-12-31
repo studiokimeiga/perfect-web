@@ -1036,17 +1036,32 @@ impl<'a> Inference<'a> {
         Some(runs.then_some(sig))
     }
 
-    /// [`Self::invoked`], in a body of `unit`: which declaration it is.
-    pub(crate) fn member_run(
+    /// **Each member that a body of `unit` reads or calls**, by the expression that does, with
+    /// its name: the declaration that it runs, or `None` where it runs none ([`Self::invoked`]).
+    /// The `v.owned` of `v.owned()` is that call's, and is not listed by itself. A rule that
+    /// asks what a body calls asks here too, since a path names no member.
+    pub(crate) fn members_run(
         &self,
         unit: usize,
         body: &Body,
-        id: ExprId,
-        field: ExprId,
-    ) -> Option<Option<DefId>> {
-        let types = self.types.get(&(unit, body.owner))?;
-        let invoked = self.invoked(types, body, id, field)?;
-        Some(invoked.map(|sig| sig.definition))
+    ) -> BTreeMap<ExprId, (String, Option<DefId>)> {
+        let Some(types) = self.types.get(&(unit, body.owner)) else {
+            return BTreeMap::new();
+        };
+        let callees = body.callees();
+        let members = body.walk().into_iter().filter_map(|id| {
+            let field = match body.expr(id) {
+                Expr::Call { callee, .. } => *callee,
+                _ if callees.contains(&id) => return None,
+                _ => id,
+            };
+            let Expr::Field { name, .. } = body.expr(field) else {
+                return None;
+            };
+            let run = self.invoked(types, body, id, field)?;
+            Some((id, (name.clone(), run.map(|sig| sig.definition))))
+        });
+        members.collect()
     }
 
     /// What a CALL names, preferring the namespace calls live in.

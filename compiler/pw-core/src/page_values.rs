@@ -1706,6 +1706,17 @@ fn steps_to(
         let member = sigs
             .member_by(Receiver::Nominal(def), read)
             .ok_or_else(|| format!("`.{read}` is neither a field nor a member"))?;
+        // The host runs a member for each request, and neither of these is run so (ADR-0058).
+        let what = match sigs.kind_of(member.definition) {
+            Some(DeclKind::Command) => Some("a command, which only a handler sends"),
+            Some(DeclKind::Materialize) => {
+                Some("a materialization, which the materializer alone runs")
+            }
+            _ => None,
+        };
+        if let Some(what) = what {
+            return Err(format!("`.{read}` is {what}"));
+        }
         let next = member
             .result()
             .cloned()

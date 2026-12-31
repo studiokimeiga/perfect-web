@@ -80,6 +80,12 @@ MUTANTS = [
         INLINED.replace("if let", "if false && let"),
     ),
     (
+        "a part that the browser computes is refused twice",
+        COMPUTED,
+        "        if (computed.iter().filter_map(part)).any(|d| compiled.refuses(d)) {\n",
+        "        if (computed.iter().filter_map(part)).any(|d| false && compiled.refuses(d)) {\n",
+    ),
+    (
         "a name held as a function value is not asked what it is",
         LOWER,
         HELD,

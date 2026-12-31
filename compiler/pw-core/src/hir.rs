@@ -923,6 +923,18 @@ impl Body {
         }
     }
 
+    /// The callee of each call: the `v.f` of `v.f(1)`, which that call evaluates, and which
+    /// reads no member by itself.
+    pub fn callees(&self) -> std::collections::BTreeSet<ExprId> {
+        let calls = self.walk().into_iter();
+        calls
+            .filter_map(|id| match self.expr(id) {
+                Expr::Call { callee, .. } => Some(*callee),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Every expression reachable from `root`, parents before children, and
     /// then from each of its clauses' blocks ([`Body::blocks`]).
     pub fn walk(&self) -> Vec<ExprId> {

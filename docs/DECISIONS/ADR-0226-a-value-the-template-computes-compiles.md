@@ -205,3 +205,6 @@ a function that a field holds, checked clean, built, and left the page asking fo
 that nothing had written. It is refused now, by the part's component and the lowering's own
 reason, and `pw check` tells it as PW6601. A part that calls a `todo` is refused so as well,
 since its page cannot be shown without it.
+
+It is asked of a page's parts, those of the views and the layout that the page shows among
+them. A part in a view that no page shows is compiled for none, and is not asked.

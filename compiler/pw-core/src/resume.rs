@@ -126,7 +126,7 @@ pub fn capture_map(hirs: &[&Hir], sigs: &Signatures) -> crate::template_ir::Hand
             for lambda in lambdas {
                 out.insert(
                     (unit, id, lambda),
-                    (String::new(), capture_paths(body, types.lexical(), lambda)),
+                    (String::new(), capture_paths(body, &types, lambda)),
                 );
             }
         }
@@ -774,13 +774,17 @@ pub(crate) fn capture_names(
 /// field can change under a patch that does not re-render the element
 /// (KNOWN_LIMITATIONS: captures are not a patched part).
 ///
+/// And of the data alone. `item.shown`, where `shown` is a function, runs it (ADR-0048): the
+/// handler captures `item`, and runs `shown` itself. Until 2026-12-31 the path was `item.shown`,
+/// which no document holds, and nothing asked whether `shown` is one a browser may run.
+///
 /// Conservative where a name could mean something else. A capture whose root
 /// the handler rebinds, through its parameters or any pattern inside it, is
 /// carried whole: a field path taken through the wrong binding could name a
 /// field the capture does not have, and the page would fail to render.
 pub(crate) fn capture_paths(
     body: &crate::hir::Body,
-    lexical: &crate::lexical::Lexical,
+    types: &crate::infer::Types<'_>,
     lambda: ExprId,
 ) -> Vec<String> {
     let Expr::Lambda {
@@ -791,7 +795,7 @@ pub(crate) fn capture_paths(
     else {
         return Vec::new();
     };
-    let captured = capture_names(body, lexical, lambda);
+    let captured = capture_names(body, types.lexical(), lambda);
     let mut rebound: std::collections::BTreeSet<String> = params
         .iter()
         .flat_map(|p| crate::labels::bound_names(body, *p))
@@ -823,6 +827,10 @@ pub(crate) fn capture_paths(
             && matches!(body.expr(*callee), Expr::Field { .. })
         {
             inner_links.insert(*callee);
+            continue;
+        }
+        // The value that a member is run on is visited next, as any other is.
+        if types.runs_a_member_in(body, e) {
             continue;
         }
         let Some(path) = field_chain(body, e) else {

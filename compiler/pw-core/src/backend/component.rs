@@ -416,6 +416,13 @@ impl Program<'_> {
         self.lowered
     }
 
+    /// Whether the computed part `part` did not lower, so that its own component is refused.
+    pub(super) fn refuses(&self, part: &crate::page_values::Derived) -> bool {
+        let name = part.export();
+        (self.refusals.iter())
+            .any(|r| r.of == part.declaration() && r.derived.as_deref() == Some(name.as_str()))
+    }
+
     /// Why this declaration did not lower, in the lowering's own words.
     /// Of a page, each computed part has its own.
     fn refused(&self, world: &crate::wit::World) -> String {

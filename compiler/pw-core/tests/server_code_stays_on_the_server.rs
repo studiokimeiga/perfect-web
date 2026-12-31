@@ -90,14 +90,13 @@ fn builds(src: &str) {
     assert_eq!(said(src), Vec::<String>::new(), "{src}");
 }
 
-/// Refused, and each of `told` is said of it.
+/// Refused, and each of `told` is said of it, once: a part that the browser computes is a
+/// component that the host has too, and is one mistake.
 fn refuses(src: &str, told: &[&str]) {
     let said = said(src);
     for each in told {
-        assert!(
-            said.iter().any(|s| s.contains(each)),
-            "`{each}` is not said of\n{src}\n{said:#?}"
-        );
+        let of_it = said.iter().filter(|s| s.contains(each)).count();
+        assert_eq!(of_it, 1, "`{each}` of\n{src}\n{said:#?}");
     }
 }
 

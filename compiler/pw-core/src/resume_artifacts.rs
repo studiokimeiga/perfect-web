@@ -113,7 +113,7 @@ fn manifest_of(
         platform_abi: PLATFORM_ABI,
         build: build.to_string(),
         span: body.expr_span(descriptor.unwrap_or(lambda)),
-        capture_paths: crate::resume::capture_paths(body, types.lexical(), lambda),
+        capture_paths: crate::resume::capture_paths(body, types, lambda),
     })
 }
 

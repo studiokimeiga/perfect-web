@@ -26,6 +26,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
+EFFECTS = ROOT / "compiler/pw-core/src/effects.rs"
 GRAPH = ROOT / "compiler/pw-core/src/graph.rs"
 HOLDS = ROOT / "compiler/pw-core/src/holds.rs"
 RESUME = ROOT / "compiler/pw-core/src/resume.rs"
@@ -134,21 +135,15 @@ MUTANTS = [
     ),
     (
         "a member function read as a member is no call",
-        CHECK,
-        "        Expr::Field { .. } => Some(id),\n        Expr::Call { callee, .. } if matches!",
-        "        Expr::Call { callee, .. } if matches!",
+        EFFECTS,
+        "                _ if callees.contains(&id) => return None,\n                _ => id,\n",
+        "                _ => return None,\n",
     ),
     (
         "what a field holds is taken for the function of its name",
         CHECK,
-        "        return run.map(|def| (name.clone(), def));\n",
-        "        if let Some(def) = run {\n            return Some((name.clone(), def));\n        }\n",
-    ),
-    (
-        "a member call is a read of its member too",
-        CHECK,
-        "        .filter(|id| !matches!(body.expr(*id), Expr::Field { .. }) || !callees.contains(id))\n",
-        "        .filter(|_| callees.len() < usize::MAX)\n",
+        "        Some((name, run)) => run.map(|def| (id, name.clone(), def)),\n        None =>",
+        "        Some((name, Some(def))) => Some((id, name.clone(), *def)),\n        _ =>",
     ),
     (
         "a query is named for the secret that it uses",

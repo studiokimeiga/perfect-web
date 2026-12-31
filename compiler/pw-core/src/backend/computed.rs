@@ -77,13 +77,19 @@ pub(crate) fn compile_prepared(
         if computed.is_empty() && !migrating {
             continue;
         }
+        let part = |entry: &Entry<'_>| {
+            let mut derived = analysis.derived.iter();
+            derived.find(|d| d.component_id == entry.derived)
+        };
+        // A part that did not lower is refused once, as its own component is: with the
+        // reason, whoever computes it.
+        if (computed.iter().filter_map(part)).any(|d| compiled.refuses(d)) {
+            continue;
+        }
         let functions: Option<Vec<_>> = computed
             .iter()
             .map(|entry| {
-                let derived = analysis
-                    .derived
-                    .iter()
-                    .find(|d| d.component_id == entry.derived)?;
+                let derived = part(entry)?;
                 program
                     .functions
                     .iter()

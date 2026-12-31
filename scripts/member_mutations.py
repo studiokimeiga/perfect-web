@@ -2,8 +2,9 @@
 """Mutation controls for ADR-0048: a read names a member its value's type has.
 
 Each mutant undoes one piece of the member relation, the rule for an opaque
-type's `.value`, the reading of an optional's contents, or the one-finding
-deduplication, and the member tests must then fail.
+type's `.value`, the reading of an optional's contents, the one-finding
+deduplication, or a rule that follows a member as it does a call (amended
+2026-12-31), and the member tests must then fail.
 
 Run from the repository root; `just e10-members` records the output. The
 source is restored after every mutant, whatever happens.
@@ -17,6 +18,13 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 VALUES = ROOT / "compiler/pw-core/src/values.rs"
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
+EFFECTS = ROOT / "compiler/pw-core/src/effects.rs"
+PREDICATES = ROOT / "compiler/pw-core/src/predicates.rs"
+LAYOUT = ROOT / "compiler/pw-core/src/layout.rs"
+PAGES = ROOT / "compiler/pw-core/src/page_values.rs"
+RESUME = ROOT / "compiler/pw-core/src/resume.rs"
+LOWER = ROOT / "compiler/pw-core/src/backend/lower.rs"
+CONTRACT = ROOT / "compiler/pw-core/src/contract.rs"
 
 # (what is undone, file, anchor, replacement)
 MUTANTS = [
@@ -103,10 +111,78 @@ MUTANTS = [
 """,
         "",
     ),
+    # --- a rule that follows what is called follows a member (a_member_is_called.rs)
+    (
+        "a command read as a member is no call to it",
+        CHECK,
+        "            let Some(command) = named.or_else(|| member(e)) else {\n",
+        "            let Some(command) = named.or_else(|| member(e).filter(|_| false)) else {\n",
+    ),
+    (
+        "a field with a command's name is the command",
+        CHECK,
+        "            (_, None) => None,\n        };\n        for e in body.walk() {\n",
+        "            (name, None) => Some(name.clone()),\n        };\n        for e in body.walk() {\n",
+    ),
+    (
+        "the `v.f` of `v.f()` is one more",
+        EFFECTS,
+        "                _ if callees.contains(&id) => return None,\n                _ => id,\n",
+        "                _ if callees.contains(&id) && false => return None,\n                _ => id,\n",
+    ),
+    (
+        "a host runs a materialization that a part reads as a member",
+        PAGES,
+        "        if let Some(what) = what {\n            return Err(format!(\"`.{read}` is {what}\"));\n",
+        "        if let Some(what) = what.filter(|_| false) {\n            return Err(format!(\"`.{read}` is {what}\"));\n",
+    ),
+    (
+        "a query that requires is read as a member unasked",
+        PREDICATES,
+        "                    if let Some(query) = guarded(hirs, *def) {\n",
+        "                    if let Some(query) = guarded(hirs, *def).filter(|_| false) {\n",
+    ),
+    (
+        "an element is changed by a member unseen",
+        LAYOUT,
+        "        Expr::Field { .. } => (id, [].as_slice()),\n",
+        "        Expr::Field { .. } if false => (id, [].as_slice()),\n",
+    ),
+    (
+        "one change of an element is told twice",
+        LAYOUT,
+        "    for id in body.walk().into_iter().filter(|id| !callees.contains(id)) {\n",
+        "    for id in body.walk().into_iter().filter(|_| callees.len() < usize::MAX) {\n",
+    ),
+    (
+        "a document is asked for a function of a value",
+        RESUME,
+        "        if types.runs_a_member_in(body, e) {\n",
+        "        if false && types.runs_a_member_in(body, e) {\n",
+    ),
+    (
+        "a handler lists a function of a value",
+        LOWER,
+        "        if types.runs_a_member_in(body, e) {\n",
+        "        if false && types.runs_a_member_in(body, e) {\n",
+    ),
+    (
+        "a loop is keyed on a function of its row",
+        CHECK,
+        "        if from_row && !types.runs_a_member_in(body, read) {\n",
+        "        if from_row {\n",
+    ),
+    (
+        "a contract imports no member",
+        CONTRACT,
+        "    for def in named.chain(members.filter_map(|(_, run)| run)) {\n",
+        "    for def in named.chain(members.filter_map(|(_, run)| run.filter(|_| false))) {\n",
+    ),
 ]
 
 TESTS = [
     ["cargo", "test", "--quiet", "--locked", "-p", "pw-core", "--test", "members"],
+    ["cargo", "test", "--quiet", "--locked", "-p", "pw-core", "--test", "a_member_is_called"],
 ]
 
 

@@ -438,7 +438,7 @@ fn check_as_written(
             out.extend(who_may_run(&u.hir, i, &sent));
             // ADR-0157: a command is one request a page's handler sends, and
             // what it answers is whether it committed.
-            out.extend(called_outside_a_handler(&u.hir, i, sigs));
+            out.extend(called_outside_a_handler(&u.hir, i, sigs, inference));
             // ADR-0160: a page is served at its route, which gives its
             // parameters, and one route is one page's.
             out.extend(crate::routes::parameters_agree(&u.hir, i, sigs));
@@ -488,7 +488,9 @@ fn check_as_written(
                 hirs, i, workspace, sigs,
             ));
             out.extend(crate::predicates::answered_per_reader(hirs, i, workspace));
-            out.extend(crate::predicates::read_unasked(hirs, i, workspace));
+            out.extend(crate::predicates::read_unasked(
+                hirs, i, workspace, inference,
+            ));
             // ADR-0307: a control is shown where its command's predicates hold.
             out.extend(crate::holds::check(hirs, workspace, sigs, i));
             out.extend(answer_read_for_a_value(&u.hir, i, sigs));
@@ -1068,7 +1070,15 @@ fn command_called(
 /// would run without them, so what it invalidates would stay stale and what
 /// it emits would go unheard; and its caller is answered whether it
 /// committed, which only a request is.
-fn called_outside_a_handler(hir: &Hir, unit: usize, sigs: &Signatures) -> Vec<Diagnostic> {
+///
+/// Read as a member it is called too (amended 2026-12-31): `{shop.wipe}` ran the body of
+/// `wipe` each time that the page was shown, and nobody was asked what it `requires`.
+fn called_outside_a_handler(
+    hir: &Hir,
+    unit: usize,
+    sigs: &Signatures,
+    inference: &crate::effects::Inference<'_>,
+) -> Vec<Diagnostic> {
     let code = crate::codes::COMMAND_OUTSIDE_A_HANDLER;
     let mut out = Vec::new();
     for (_, decl) in hir.all_decls() {
@@ -1078,11 +1088,19 @@ fn called_outside_a_handler(hir: &Hir, unit: usize, sigs: &Signatures) -> Vec<Di
             .into_iter()
             .flat_map(|h| body.walk_from(h))
             .collect();
+        let members = inference.members_run(unit, body);
+        let member = |e: ExprId| match members.get(&e)? {
+            (name, Some(def)) => {
+                (sigs.kind_of(*def) == Some(DeclKind::Command)).then(|| name.clone())
+            }
+            (_, None) => None,
+        };
         for e in body.walk() {
             if sent.contains(&e) {
                 continue;
             }
-            let Some((command, _)) = command_called(body, sigs, unit, e) else {
+            let named = command_called(body, sigs, unit, e).map(|(path, _)| path);
+            let Some(command) = named.or_else(|| member(e)) else {
                 continue;
             };
             out.push(Diagnostic {
@@ -7485,7 +7503,7 @@ fn check_unit_with(
         );
         crate::capability::capability_arguments(&unit.hir, decl, types, &mut out);
         markup_rules(&unit.hir, decl, &mut out);
-        loop_keys(&unit.hir, id, decl, &mut out);
+        loop_keys(&unit.hir, sigs, id, decl, &mut out);
         template_blocks(&unit.hir, sigs, id, decl, &mut out);
         let Some(body_id) = decl.body else { continue };
         let body = unit.hir.body(body_id);
@@ -9839,51 +9857,31 @@ fn reads_of(
 }
 
 /// Each declaration a body calls, or names as a query: the expression that does, the name
-/// as written, and which declaration it is.
+/// as written, and which declaration it is. So does a member function read as a member
+/// (ADR-0048): `v.owned` runs the `owned` that the type of `v` has, and a field of that name
+/// is no function's.
 fn called_in(
     body: &Body,
     inference: &crate::effects::Inference<'_>,
     at: usize,
 ) -> Vec<(ExprId, String, crate::resolve::DefId)> {
-    let walked = body.walk();
-    // The `v.owned` of `v.owned()` is that call's, and no read of its own.
-    let callees: BTreeSet<ExprId> = (walked.iter())
-        .filter_map(|id| match body.expr(*id) {
-            Expr::Call { callee, .. } => Some(*callee),
-            _ => None,
-        })
-        .collect();
-    (walked.into_iter())
-        .filter(|id| !matches!(body.expr(*id), Expr::Field { .. }) || !callees.contains(id))
-        .filter_map(|id| called_at(body, inference, at, id).map(|(name, def)| (id, name, def)))
-        .collect()
+    let members = inference.members_run(at, body);
+    let called = |id: ExprId| match members.get(&id) {
+        Some((name, run)) => run.map(|def| (id, name.clone(), def)),
+        None => called_at(body, inference, at, id).map(|(name, def)| (id, name, def)),
+    };
+    body.walk().into_iter().filter_map(called).collect()
 }
 
-/// What the expression `id` calls, as written, and which declaration that is.
+/// What the expression `id` calls by its name, as written, and which declaration that is.
 /// `query Cart(session)` parses as a keyword statement and `Cart(session)` as a call, and
-/// both name one. So does a member function read as a member (ADR-0048): `v.owned` runs the
-/// `owned` that the type of `v` has, and a field of that name is no function's.
+/// both name one.
 fn called_at(
     body: &Body,
     inference: &crate::effects::Inference<'_>,
     at: usize,
     id: ExprId,
 ) -> Option<(String, crate::resolve::DefId)> {
-    let member = match body.expr(id) {
-        Expr::Field { .. } => Some(id),
-        Expr::Call { callee, .. } if matches!(body.expr(*callee), Expr::Field { .. }) => {
-            Some(*callee)
-        }
-        _ => None,
-    };
-    if let Some(field) = member
-        && let Some(run) = inference.member_run(at, body, id, field)
-    {
-        let Expr::Field { name, .. } = body.expr(field) else {
-            return None;
-        };
-        return run.map(|def| (name.clone(), def));
-    }
     let called = match body.expr(id) {
         // A call through a local is the local's, never a declaration
         // of its spelling's (ADR-0063).
@@ -10675,10 +10673,18 @@ fn view_tops(
 /// `{#each rs as x (x.id)}` keys each instance on its element's `id`. Until
 /// 2026-09-26 the key's head was not read: the template IR kept the key's last
 /// segment and keyed on that field of the element. So `(item.id)` in a loop
-/// over `x` keyed on `x.id`, and `(k.r.id)` on `k.id`, silently.
-fn loop_keys(hir: &Hir, id: crate::hir::DeclId, decl: &Decl, out: &mut Vec<Diagnostic>) {
+/// over `x` keyed on `x.id`, and `(k.r.id)` on `k.id`, silently. Until 2026-12-31 a function
+/// read as a field, `(x.shown)`, was taken for one, and the page did not render.
+fn loop_keys(
+    hir: &Hir,
+    sigs: &Signatures,
+    id: crate::hir::DeclId,
+    decl: &Decl,
+    out: &mut Vec<Diagnostic>,
+) {
     let Some(body_id) = decl.body else { return };
     let body = hir.body(body_id);
+    let types = std::cell::LazyCell::new(|| crate::infer::Types::of_decl(sigs, hir, id, body));
     let mut roots = Vec::new();
     for e in body.walk() {
         if let Expr::Template { roots: r, .. } = body.expr(e) {
@@ -10699,7 +10705,7 @@ fn loop_keys(hir: &Hir, id: crate::hir::DeclId, decl: &Decl, out: &mut Vec<Diagn
         // innermost binding of it (ADR-0345).
         let from_row = crate::lexical::path_root(body, read)
             .is_some_and(|root| matches!(body.expr(root), Expr::Name(n) if n == binding));
-        if from_row {
+        if from_row && !types.runs_a_member_in(body, read) {
             continue;
         }
         let key = each.written.key.clone().unwrap_or_default();

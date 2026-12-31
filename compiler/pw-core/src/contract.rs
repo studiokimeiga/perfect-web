@@ -1348,30 +1348,32 @@ fn component_calls(
             .map(|(name, _)| name),
     );
 
+    let named = paths
+        .iter()
+        .filter(|path| !path.is_empty())
+        .filter_map(|path| {
+            // The COMPONENT of that name, preferentially.
+            //
+            // `store.page` declares `query Store` and imports `domain.Store`, and
+            // the general resolver tries the type namespace first — which is how
+            // `docs/RISK_QUEUE.md` recorded every page dependency resolving to a
+            // record definition. Here the question is specifically "which component
+            // does this call", so the module-qualified form is tried first and the
+            // general resolution is the fallback.
+            let qualified = if path.contains('.') {
+                None
+            } else {
+                hir.module_of(id)
+                    .map(|m| format!("{m}.{path}"))
+                    .and_then(|q| inference.resolved_from(unit, &q))
+                    .filter(|d| components.contains_key(d))
+            };
+            qualified.or_else(|| inference.resolved_from(unit, path))
+        });
+    // And each that it runs as a member of its receiver, `order.total`, which no path names.
+    let members = inference.members_run(unit, body).into_values();
     let mut out = Vec::new();
-    for path in paths {
-        if path.is_empty() {
-            continue;
-        }
-        // The COMPONENT of that name, preferentially.
-        //
-        // `store.page` declares `query Store` and imports `domain.Store`, and
-        // the general resolver tries the type namespace first — which is how
-        // `docs/RISK_QUEUE.md` recorded every page dependency resolving to a
-        // record definition. Here the question is specifically "which component
-        // does this call", so the module-qualified form is tried first and the
-        // general resolution is the fallback.
-        let qualified = if path.contains('.') {
-            None
-        } else {
-            hir.module_of(id)
-                .map(|m| format!("{m}.{path}"))
-                .and_then(|q| inference.resolved_from(unit, &q))
-                .filter(|d| components.contains_key(d))
-        };
-        let Some(def) = qualified.or_else(|| inference.resolved_from(unit, &path)) else {
-            continue;
-        };
+    for def in named.chain(members.filter_map(|(_, run)| run)) {
         // Itself is not a dependency: a recursive query does not import its
         // own export, and recording it would make every host wire a component
         // to itself.
