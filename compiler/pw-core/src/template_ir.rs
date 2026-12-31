@@ -3583,7 +3583,7 @@ fn fixed_attribute(
     if let Expr::Interpolated { text, parts } = body.expr(e) {
         return Some(match segments_of((body, tag), name, text, parts, ctx) {
             Ok((segments, _)) => Chunk::Static(format!(" {name}=\"{}\"", written(&segments))),
-            Err(refused) => Chunk::Dynamic(refused),
+            Err(refused) => Chunk::Dynamic(*refused),
         });
     }
     let value = ctx.fixed(body, e)?;
@@ -3626,7 +3626,7 @@ fn interpolated_attribute(
 ) -> Part {
     let (segments, values) = match segments_of(at, name, text, parts, ctx) {
         Ok(found) => found,
-        Err(refused) => return refused,
+        Err(refused) => return *refused,
     };
     let id = ix.part();
     for (path, e) in values {
@@ -3649,12 +3649,12 @@ fn segments_of(
     text: &str,
     parts: &[ExprId],
     ctx: &Lowering<'_>,
-) -> Result<(Vec<Segment>, Vec<(String, ExprId)>), Part> {
+) -> Result<(Vec<Segment>, Vec<(String, ExprId)>), Box<Part>> {
     let blocked = |reason: &str| {
-        Err(Part::Blocked {
+        Err(Box::new(Part::Blocked {
             reason: reason.to_string(),
             at: format!("{name}={text}"),
-        })
+        }))
     };
     let context = Context::of_attribute(name);
     if is_boolean(tag, name) {
