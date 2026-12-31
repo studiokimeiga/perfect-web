@@ -36,23 +36,37 @@ Two more things were wrong beside it:
 1. **A scope is given to a type that the program declares, and to no other.** `String`,
    `Int`, `Bool`, `Float`, and a `List`, an `Option` or a `Map` as such, are the language's,
    and no one's for who answers them.
-2. **Every declared type in what a query answers is given it**, however deep: `Cart` in
-   `Result<Map<String, List<Cart>>, CartError>`. Not the error of a `Result`: many queries
-   fail with the same one, and it says why, not whose.
-3. **What a `session`, `user` or `organization` query answers is labelled as that reader's**
-   where it is read, whatever its type (`check::summaries`). So a text it answers is refused
-   in a public page's handler, in a view that is given it, where it is given, and in
-   `log.public`.
+2. **Every declared type written in what a scoped declaration answers is given it**, at
+   whatever depth: `Cart` in `Result<Map<String, List<Cart>>, CartError>`. Not the error of a
+   `Result`: many queries fail with the same one, and it says why, not whose.
+3. **But not a type that a query kept for everyone answers too.** Beside `query Stores() ->
+   List<Store>` with `cache shared`, `user query Favourites() -> List<Store>` makes no `Store`
+   a user's, nor what a `Store` is made of: its fields' types, its cases', and theirs. That
+   such a query may be kept for everyone is itself asked of it (PW5001).
+4. **What a `session` or `user` declaration answers is labelled as that reader's** where it
+   is read, whatever its type and whatever it is: a query, a subscription, a function or a
+   resource, with a body or a host's (`check::summaries`). So a text it answers is refused in
+   a public page's handler, in a view that is given it, where it is given, and in
+   `log.public`; and so is one of the user's own favourites.
+5. **A contract says whose an answer is** by that label as well as by its type: `user query
+   CartHours(..) -> String` has its user to preserve, and so has what a page computes that
+   reads a user's value (`binding::remote_support`).
 
 A view with a parameter of a text is right in every page, and the page that gives it a user's
-text is told, at the prop.
+text is told, at the prop. One keyword says both whose a type is and whose an answer is
+(`check::label_of`), so no kind of declaration gives one without the other.
 
 ## Why not
 
 - **Leave a text to its label, and change nothing of labels.** Then what `user query Note()`
-  answers would be anyone's once its type said nothing (3).
+  answers would be anyone's once its type said nothing (4). The first version of this change
+  labelled a query's and a subscription's answer alone, and a `user fn note() -> String` then
+  wrote its text into a public page, which was refused before. Its review found that.
 - **No scope for any type.** A view's parameter has no value to follow, and ADR-0318's R-064
   and R-065 are such views: `cart: Cart` in a public page.
+- **Leave a type that everyone's query answers scoped.** It is what ADR-0318 did for
+  `List<Store>`, and 2 alone would have widened it to `Result<List<Store>, StoreError>`: one
+  list of favourites, and each view of a `Store` with a handler is refused.
 
 ## Limits
 
@@ -61,12 +75,27 @@ text is told, at the prop.
   answer as a type of its own.
 - **A declared type is scoped wherever it is made** (ADR-0318): `Cart { .. }` written in a
   page is the session's, as the ones its query answers are.
+- **A type in a record's field is given no scope** by a query that answers the record: with
+  `Cart { lines: List<Line> }`, a view's parameter of a `Line` is told nothing in its own
+  file. The page that gives it one is told, by the label.
+- **A label is of the whole of an answer**, a `Result` in one of its fields included: the
+  error there is held to be the reader's where it is read, though its type is not. It refuses
+  more than it must.
+- **What a page computes is the readers' of the whole page** in its contract, though the one
+  value it computes from may be anyone's.
+- **More is refused than was**: a view with a handler that captures an `Order`, where a `user
+  query` answers a `Result<List<Order>, OrderError>`, is told so in its own file, as it was
+  where the query answered a `List<Order>`. It is a `user view`.
 
 ## Acceptance
 
 - `compiler/pw-core/tests/boundary_matrix.rs`: rows of each of three types, in a program where
-  a query of each of three readers answers each of nine types; a text that a user's query
-  answers, captured by the page, by a view and by a view inside one, and logged; and a record
-  at each of seven depths.
-- `scripts/type_owners_mutations.py`: each planted bug must fail it.
+  a query of each of two readers answers each of nine types; what each of nine declarations of
+  each reader answers, captured by a page and by a view it is given to, with the same
+  declaration of no reader as the control; a type that everyone's query answers too, in five
+  shapes; what a user's query answers, logged; and a record at each of seven depths. A program
+  that does not parse fails them.
+- `compiler/pw-core/src/binding.rs` and `tests/component_contract.rs`: the contract of a
+  reader's text, of one that a function passes on, and of what a page computes of it.
+- `scripts/type_owners_mutations.py`: each planted bug must fail one of them.
 - `docs/evidence/E14/type-owners.txt`, by `just e14-type-owners`.

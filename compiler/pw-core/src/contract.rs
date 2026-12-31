@@ -57,6 +57,7 @@ use crate::effects::Inference;
 use crate::hir::{DeclKind, Expr, Hir};
 use crate::ontology::Ontology;
 use crate::placement::{Demand, solve};
+use crate::privacy::Label;
 use crate::resolve::Workspace;
 use crate::signatures::Signatures;
 
@@ -1505,6 +1506,9 @@ fn contracts_with_privacy(
     // capture, asked here about a signature: one boundary-transfer analysis,
     // two policies over it.
     let type_facts = crate::boundary::TypeFacts::build(hirs, sigs);
+    let made = crate::check::summaries(hirs, sigs);
+    // How private each page is, which what it computes is.
+    let mut pages_hold: BTreeMap<crate::resolve::DefId, Label> = BTreeMap::new();
 
     // Every type the program declares, for resolving a capability's argument.
     // A misspelled `database.read<Stroes>` must be refused here rather than
@@ -1721,6 +1725,9 @@ fn contracts_with_privacy(
                     .join(&privacy.holds(def)),
                 declared: crate::check::declared_world(hir, decl),
             };
+            if decl.kind == DeclKind::Page {
+                pages_hold.insert(def, demand.label.clone());
+            }
             // A `Blocked` effect leaves this EMPTY, and empty is the contract's
             // existing word for "no node may run this". The host refuses it
             // everywhere, which is what "contract generation is Blocked" means
@@ -1775,7 +1782,11 @@ fn contracts_with_privacy(
             // Every executable declaration, including UI, has one resolved
             // signature. Do not re-resolve the same written annotations here.
             let binding = match sigs.by_def(crate::resolve::DefId { unit, decl: id.0 }) {
-                Some(signature) => crate::binding::binding_support(signature, &type_facts),
+                Some(signature) => crate::binding::binding_support(
+                    signature,
+                    &type_facts,
+                    made.get(&def).unwrap_or(&Label::public()),
+                ),
                 None => crate::binding::BindingSupport {
                     local: crate::binding::LocalSupport::Direct,
                     remote: crate::binding::RemoteSupport::Undetermined {
@@ -1838,7 +1849,11 @@ fn contracts_with_privacy(
             kind: "derived".to_string(),
             binding: crate::binding::BindingSupport {
                 local: crate::binding::LocalSupport::Direct,
-                remote: crate::binding::remote_support(&d.interface(), &type_facts),
+                remote: crate::binding::remote_support(
+                    &d.interface(),
+                    &type_facts,
+                    pages_hold.get(&d.page).unwrap_or(&Label::public()),
+                ),
             },
             component: Some(crate::wit::component_export(&d.component_id, &name)),
         }];

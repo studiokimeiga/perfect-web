@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Mutation controls for ADR-0483: what the language declares is no one's.
 
-Each mutant undoes one part of it: which types a query's keyword gives a reader to, and
-that what a query answers is that reader's, whatever its type. Each must fail
-`compiler/pw-core/tests/boundary_matrix.rs`, at an `assert`.
+Each mutant undoes one part of it: which types a declaration's keyword gives a reader to,
+that what it answers is that reader's, whatever its type, and that its contract says so.
+Each must fail one of the suites below, at an `assert`.
 
 Run from the repository root. The source is restored after every mutant, whatever
 happens.
@@ -18,9 +18,13 @@ import cargo_assertion_results
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 BOUNDARY = ROOT / "compiler/pw-core/src/boundary.rs"
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
+BINDING = ROOT / "compiler/pw-core/src/binding.rs"
+CONTRACT = ROOT / "compiler/pw-core/src/contract.rs"
 
 SUITES = [
-    ("boundary_matrix", ROOT / "compiler/pw-core/tests/boundary_matrix.rs"),
+    (["--test", "boundary_matrix"], ROOT / "compiler/pw-core/tests/boundary_matrix.rs"),
+    (["--lib", "binding::"], BINDING),
+    (["--test", "component_contract"], ROOT / "compiler/pw-core/tests/component_contract.rs"),
 ]
 
 # (what, file, anchor, replacement)
@@ -29,40 +33,102 @@ MUTANTS = [
     (
         "a text is the reader's whose query answers one",
         BOUNDARY,
-        "                        if t.def_id().is_none() {\n",
-        "                        if false && t.def_id().is_none() {\n",
+        "                    if t.def_id().is_none() {\n",
+        "                    if false && t.def_id().is_none() {\n",
     ),
     (
         "no type is any reader's",
         BOUNDARY,
-        "                        if t.def_id().is_none() {\n",
-        "                        if true || t.def_id().is_none() {\n",
+        "                    if t.def_id().is_none() {\n",
+        "                    if true || t.def_id().is_none() {\n",
     ),
     (
-        "the first type inside an answer is, and none inside that",
+        "an answer that is a list's own type alone is, and none inside it",
         BOUNDARY,
-        "                    Self::walk(part, &mut |t| {\n",
-        "                    let first = part.args().first().unwrap_or(part);\n"
-        "                    [first].into_iter().for_each(|t| {\n",
-    ),
-    (
-        "an answer that is a list's own type alone is",
-        BOUNDARY,
-        "                    Self::walk(part, &mut |t| {\n",
-        "                    [part].into_iter().for_each(|t| {\n",
+        "                Self::walk_answer(result, &mut |t| {\n                    // **A type",
+        "                [result].into_iter().for_each(|t| {\n                    // **A type",
     ),
     (
         "an error is the reader's whose query fails with it",
         BOUNDARY,
-        "result.args().get(..1).unwrap_or_default()",
-        "result.args()",
+        "            Some(Builtin::Result) => {\n                if let Some(answer) = result.args().first() {\n",
+        "            Some(Builtin::Result) => {\n                for answer in result.args() {\n",
     ),
-    # --- whose what a query answers is
+    # --- and which are not, since everyone's query answers them too
     (
-        "what a query answers is labelled by its body alone",
+        "a type everyone's query answers too is a reader's",
+        BOUNDARY,
+        "        f.scoped.retain(|ty, _| !everyones.contains(ty));\n",
+        "",
+    ),
+    (
+        "any query says that what it answers is everyone's",
+        BOUNDARY,
+        '.is_some_and(|(v, _)| v == "shared")',
+        '.is_none_or(|(v, _)| v == "shared")',
+    ),
+    (
+        "one kept for its reader says so too",
+        BOUNDARY,
+        '.is_some_and(|(v, _)| v == "shared")',
+        ".is_some()",
+    ),
+    (
+        "a type in a record's field is not the record's",
+        BOUNDARY,
+        "        let fields = decl.record.iter().flatten().map(|(_, t)| t);\n",
+        "        let fields = decl.record.iter().take(0).flatten().map(|(_, t)| t);\n",
+    ),
+    (
+        "a type in a case is not the choice's",
+        BOUNDARY,
+        "        let cases = decl.variants.iter().flatten().flat_map(|(_, t)| t);\n",
+        "        let cases = decl.variants.iter().take(0).flatten().flat_map(|(_, t)| t);\n",
+    ),
+    # --- whose what a declaration answers is
+    (
+        "what a declaration answers is labelled by its body alone",
         CHECK,
-        "            if read && !label_of(decl).is_public() {\n",
-        "            if false && read && !label_of(decl).is_public() {\n",
+        "            if !reader.is_public() {\n",
+        "            if false && !reader.is_public() {\n",
+    ),
+    (
+        "a query's answer alone is labelled",
+        CHECK,
+        "            if !reader.is_public() {\n",
+        "            if decl.kind == DeclKind::Query && !reader.is_public() {\n",
+    ),
+    (
+        "a query's and a subscription's are",
+        CHECK,
+        "            if !reader.is_public() {\n",
+        "            if matches!(decl.kind, DeclKind::Query | DeclKind::Subscription)\n"
+        "                && !reader.is_public()\n            {\n",
+    ),
+    (
+        "the answer of one that a host answers is not",
+        CHECK,
+        "            if !reader.is_public() {\n",
+        "            if decl.body.is_some() && !reader.is_public() {\n",
+    ),
+    # --- and what a contract says of it
+    (
+        "a contract asks the types alone",
+        BINDING,
+        '        let label = match position == "result" {\n',
+        '        let label = match false && position == "result" {\n',
+    ),
+    (
+        "what it fails with is the reader's too",
+        BINDING,
+        '        let label = match position == "result" {\n',
+        '        let label = match position == "result" || position == "error" {\n',
+    ),
+    (
+        "what a page computes is no one's",
+        CONTRACT,
+        "                pages_hold.insert(def, demand.label.clone());\n",
+        "",
     ),
 ]
 
@@ -72,7 +138,7 @@ def run():
     one at an `assert` of the tests', and anything else is no run."""
     passed = 0
     for suite, tests in SUITES:
-        command = ["cargo", "test", "--locked", "-p", "pw-core", "--test", suite]
+        command = ["cargo", "test", "--locked", "-p", "pw-core", *suite]
         r = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
         result = cargo_assertion_results.validate(
             r.returncode, r.stdout + r.stderr, root=ROOT, sources=[tests]
