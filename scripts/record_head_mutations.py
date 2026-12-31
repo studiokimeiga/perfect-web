@@ -452,7 +452,7 @@ def cargo_tests(baseline=False):
 
 
 def main():
-    import mutation_baseline
+    import mutation_baseline  # capture diagnostics from the first Cargo run
     import mutation_source
 
     watch = mutation_baseline.mutation_bound.start()
