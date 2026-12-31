@@ -266,6 +266,8 @@ fn check_as_written(
     // ADR-0243's amendment and ADR-0472: markup is a line of its view. Before
     // the rest, since a view told so is not told also where it is used.
     let (mut named, mut placed) = (Vec::new(), Vec::new());
+    // ADR-0482: read where a view is first given a fixed value.
+    let unfixed = std::cell::LazyCell::new(|| crate::fixed::refused(hirs, workspace));
     for (i, u) in units.iter().enumerate() {
         // ADR-0047: a name used as a value resolves too, in lexical scope.
         let names = crate::names::check(workspace, hirs, i, &u.src);
@@ -276,7 +278,7 @@ fn check_as_written(
         let per_unit = resolution.entry(i).or_default();
         per_unit.extend(unresolved_uses(workspace, hirs, i, &u.hir));
         // ADR-0072: an element named with a capital letter is a view.
-        per_unit.extend(view_elements(workspace, hirs, i, &u.hir, &placed));
+        per_unit.extend(view_elements(workspace, hirs, i, &u.hir, &placed, &unfixed));
         // ADR-0204: an element holds the children HTML permits, as it
         // renders them.
         per_unit.extend(nesting(workspace, hirs, i, &u.hir));
@@ -5980,7 +5982,7 @@ fn code_in_markup(hir: &Hir) -> Vec<Diagnostic> {
 /// dropped first, as a browser's URL parser drops them. `data:` is left to
 /// the author: an image can be one, and a document in one runs on an opaque
 /// origin.
-fn executing_url(text: &str) -> Option<String> {
+pub(crate) fn executing_url(text: &str) -> Option<String> {
     const HOLE: char = '\u{1}';
     let mut written = String::new();
     let mut rest = text;
@@ -6028,6 +6030,7 @@ fn view_elements(
     unit: usize,
     hir: &Hir,
     placed: &[crate::markup_place::Placed],
+    unfixed: &dyn std::ops::Deref<Target = crate::fixed::Refused>,
 ) -> Vec<Diagnostic> {
     use crate::resolve::Resolution;
 
@@ -6075,14 +6078,41 @@ fn view_elements(
                         .told
                         .contains(&crate::hir::DeclId(def.decl))
                 });
+                // A fixed value is written into the view's markup (ADR-0482).
+                let fixed: Vec<&str> = attrs
+                    .iter()
+                    .filter(|a| crate::fixed::Fixed::of_attribute(body, &a.value).is_some())
+                    .map(|a| a.name.as_str())
+                    .collect();
+                if why.is_none()
+                    && let Some(prop) = fixed.first()
+                    && crate::template_ir::contains_itself(workspace, hirs, def)
+                {
+                    why = Some(format!(
+                        "`<{tag}>` contains itself, and its prop `{prop}` is given a fixed \
+                         value: a view that contains itself is given names, or fields read \
+                         from one"
+                    ));
+                }
+                if why.is_none() {
+                    why = fixed.iter().find_map(|prop| {
+                        let does = unfixed.get(&def)?.get(*prop)?;
+                        Some(format!(
+                            "`<{tag}>`'s prop `{prop}` is given a fixed value, and its markup \
+                             {does}, which the build does not do yet"
+                        ))
+                    });
+                }
                 if why.is_none() {
                     why = attrs.iter().find_map(|a| match &a.value {
+                        _ if fixed.contains(&a.name.as_str()) => None,
                         AttrValue::Expr(e)
                             if crate::template_ir::value_path_of(body, *e).is_none() =>
                         {
                             Some(format!(
                                 "`<{tag}>`'s prop `{}` is computed, and a prop is a value: a name, \
-                                 or fields read from one (ADR-0073)",
+                                 fields read from one, or a text, a whole number, `true` or \
+                                 `false` (ADR-0482)",
                                 a.name
                             ))
                         }

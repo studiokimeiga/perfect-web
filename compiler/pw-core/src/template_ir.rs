@@ -51,6 +51,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::fixed::Fixed;
 use crate::hir::{AttrValue, Body, DeclId, Expr, ExprId, Hir, Node, NodeId, unquote};
 use crate::resolve::{DefId, Resolution, Workspace};
 use crate::signatures::Signatures;
@@ -264,6 +265,11 @@ pub enum Part {
         /// handler's module reads. Empty where every name is the handler's.
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         renames: BTreeMap<String, String>,
+        /// **What the handler captures whose value the source fixes** (ADR-0482):
+        /// a view's parameter, given text, a number or a truth, by its name in the
+        /// handler. The renderer writes each beside the captures it reads.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        fixed: BTreeMap<String, serde_json::Value>,
         /// **What the runtime does in the listener, before any code loads**
         /// (ADR-0131): `prevent` and `stop`, from `on:submit|prevent`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1261,6 +1267,7 @@ pub fn lowered(
         unit,
         decl: id,
         names: asked_predicates(hirs, ws, sigs, unit),
+        fixed: BTreeMap::new(),
         around,
         in_layout: false,
         provided,
@@ -1466,6 +1473,7 @@ fn lower_layout(
         unit: def.unit,
         decl: id,
         names,
+        fixed: BTreeMap::new(),
         around: BTreeSet::new(),
         in_layout: true,
         provided,
@@ -1523,6 +1531,9 @@ struct Lowering<'a> {
     /// one of its spelling (see `around`). Empty at the top of a
     /// declaration's own markup, whose names are its own.
     names: BTreeMap<String, String>,
+    /// **The parameters this use of a view fixes** (ADR-0482), each with its value.
+    /// None is a path, so a reader that knows no fixed value refuses one.
+    fixed: BTreeMap<String, Fixed>,
     /// **The names the template can read here** (ADR-0310), as it writes
     /// them: the page's parameters, its query bindings and its signals, and
     /// the binding of each block around the node. A block that binds one of
@@ -1547,11 +1558,45 @@ struct Lowering<'a> {
 impl<'a> Lowering<'a> {
     /// **The path the template reads `e` by** (ADR-0073), an opaque value's
     /// `.value` by the opaque value's own (ADR-0232). `None` for anything
-    /// computed.
+    /// computed, and for a value the source fixes ([`Lowering::fixed`]).
     fn path(&self, body: &Body, e: ExprId) -> Option<String> {
+        let root = crate::lexical::path_root(body, e);
+        if root.is_some_and(|root| self.fixed(body, root).is_some()) {
+            return None;
+        }
         let at = (self.hirs[self.unit], self.unit, self.decl);
         path_where(body, e, &|x| {
             is_opaque((self.sigs, self.ws), at, &self.types, body, x)
+        })
+    }
+
+    /// **The value the source fixes `e` as** (ADR-0482): one written here, or a
+    /// parameter's, where this use of the view was given one.
+    fn fixed(&self, body: &Body, e: ExprId) -> Option<Fixed> {
+        match body.expr(e) {
+            Expr::Name(n) if self.fixed.contains_key(n) => self.fixed.get(n).cloned(),
+            _ => Fixed::written(body, e),
+        }
+    }
+
+    /// Whether an attribute's value is fixed, or each hole in its text.
+    fn is_fixed(&self, body: &Body, e: ExprId) -> bool {
+        match body.expr(e) {
+            Expr::Interpolated { parts, .. } => {
+                parts.iter().all(|p| self.fixed(body, *p).is_some())
+            }
+            _ => self.fixed(body, e).is_some(),
+        }
+    }
+
+    /// A value computed with a parameter this use fixes, which nothing computes yet.
+    /// `pw check` refuses it where the view is used (PW5020).
+    fn computed_with_fixed(&self, body: &Body, e: ExprId, at: &str) -> Option<Part> {
+        let reads =
+            |x: &ExprId| matches!(body.expr(*x), Expr::Name(n) if self.fixed.contains_key(n));
+        body.walk_from(e).iter().any(reads).then(|| Part::Blocked {
+            reason: "a view computes with a prop given as a fixed value (ADR-0482)".to_string(),
+            at: at.to_string(),
         })
     }
 
@@ -1581,6 +1626,7 @@ impl<'a> Lowering<'a> {
         let mut inner = self.clone();
         for b in bound {
             inner.names.remove(b);
+            inner.fixed.remove(b);
             inner.signals.remove(b);
         }
         let mut written = Vec::new();
@@ -1967,29 +2013,34 @@ fn lower_meta(body: &Body, n: NodeId, ctx: &Lowering<'_>, ix: &mut Indexer) -> P
                     if open > 0 {
                         content.push(TitlePiece::Text(rest[..open].to_string()));
                     }
-                    let Some(path) = holes
-                        .next()
-                        .and_then(|h| ctx.path(body, *h).map(|p| (p, *h)))
-                    else {
+                    let hole = holes.next();
+                    rest = &after[close + 1..];
+                    if let Some(v) = hole.and_then(|h| ctx.fixed(body, *h)) {
+                        content.push(TitlePiece::Text(v.text()));
+                        continue;
+                    }
+                    let Some(path) = hole.and_then(|h| ctx.path(body, *h).map(|p| (p, *h))) else {
                         return blocked("a value in metadata is read by its path");
                     };
                     let read = ctx.read(path.0);
                     values.push((read.clone(), path.1));
                     content.push(TitlePiece::Value(read));
-                    rest = &after[close + 1..];
                 }
                 if !rest.is_empty() {
                     content.push(TitlePiece::Text(rest.to_string()));
                 }
             }
-            _ => {
-                let Some(path) = ctx.path(body, *e) else {
-                    return blocked("a value in metadata is read by its path");
-                };
-                let read = ctx.read(path);
-                values.push((read.clone(), *e));
-                content.push(TitlePiece::Value(read));
-            }
+            _ => match ctx.fixed(body, *e) {
+                Some(v) => content.push(TitlePiece::Text(v.text())),
+                None => {
+                    let Some(path) = ctx.path(body, *e) else {
+                        return blocked("a value in metadata is read by its path");
+                    };
+                    let read = ctx.read(path);
+                    values.push((read.clone(), *e));
+                    content.push(TitlePiece::Value(read));
+                }
+            },
         },
         _ => return blocked("metadata has content (PW5034)"),
     }
@@ -2048,12 +2099,9 @@ fn lower_canonical(
     let mut given: BTreeMap<String, (TitlePiece, Option<(String, ExprId)>)> = BTreeMap::new();
     for (i, a) in args.iter().enumerate() {
         let param = a.name.clone().unwrap_or_else(|| params[i].to_string());
-        let piece = match body.expr(a.value) {
-            Expr::Literal(l @ crate::hir::Literal::Str(_)) => match l.string_value() {
-                Some(t) => (TitlePiece::Text(t), None),
-                None => return blocked("an argument is text, or a value the page reads"),
-            },
-            _ => {
+        let piece = match ctx.fixed(body, a.value) {
+            Some(v) => (TitlePiece::Text(v.text()), None),
+            None => {
                 let Some(path) = ctx.path(body, a.value) else {
                     return blocked("a value in a canonical address is read by its path (PW5051)");
                 };
@@ -2101,6 +2149,10 @@ fn lower_title(body: &Body, n: NodeId, ctx: &Lowering<'_>, ix: &mut Indexer) -> 
         match body.node(*c) {
             Node::Text(t) => pieces.push(TitlePiece::Text(t.clone())),
             Node::Interpolation(e) => {
+                if let Some(v) = ctx.fixed(body, *e) {
+                    pieces.push(TitlePiece::Text(v.text()));
+                    continue;
+                }
                 let Some(path) = ctx.path(body, *e) else {
                     return blocked("a value in a title is read by its path");
                 };
@@ -2344,7 +2396,12 @@ fn lower_node(body: &Body, id: NodeId, ctx: &Lowering<'_>, ix: &mut Indexer, out
                 out.push(Chunk::Static(escape_static_text(&text)));
             }
         }
+        Node::Interpolation(e) if ctx.fixed(body, *e).is_some() => {
+            let text = ctx.fixed(body, *e).map(|v| v.text()).unwrap_or_default();
+            out.push(Chunk::Static(escape_static_text(&text)));
+        }
         Node::Interpolation(e) => out.push(Chunk::Dynamic(match ctx.path(body, *e) {
+            None if let Some(refused) = ctx.computed_with_fixed(body, *e, "{..}") => refused,
             Some(value) => {
                 let value = ctx.read(value);
                 let id = ix.part();
@@ -2585,9 +2642,9 @@ fn lower_element(
     // §14 M7 task 3: stable IDs for dynamic parts "without making static HTML
     // noisy", and the invariant that gives it meaning is that a static region
     // receives no identity markup at all.
-    let dynamic_owner = attrs
-        .iter()
-        .any(|a| a.name.starts_with("on:") || matches!(a.value, AttrValue::Expr(_)));
+    let dynamic_owner = attrs.iter().any(|a| {
+        a.name.starts_with("on:") || matches!(a.value, AttrValue::Expr(e) if !ctx.is_fixed(body, e))
+    });
     let owner = dynamic_owner.then(|| ix.element());
 
     out.push(Chunk::Static(format!("<{tag}")));
@@ -2666,6 +2723,10 @@ fn lower_element(
             content = Some(match &a.value {
                 AttrValue::None => Chunk::Static(String::new()),
                 AttrValue::Static(v) => Chunk::Static(escape_static_content(unquote(v))),
+                AttrValue::Expr(e) if ctx.fixed(body, *e).is_some() => {
+                    let text = ctx.fixed(body, *e).map(|v| v.text()).unwrap_or_default();
+                    Chunk::Static(escape_static_content(&text))
+                }
                 AttrValue::Expr(e) => match ctx.path(body, *e).map(|v| ctx.read(v)) {
                     Some(value) if !matches!(body.expr(*e), Expr::Interpolated { .. }) => {
                         let owner =
@@ -2708,6 +2769,14 @@ fn lower_element(
                     .unwrap_or_default(),
                 _ => (String::new(), Vec::new()),
             };
+            // One the source fixes is read nowhere (ADR-0482).
+            let (kept, captures): (Vec<String>, Vec<String>) = captures
+                .into_iter()
+                .partition(|c| ctx.fixed.contains_key(c));
+            let fixed = kept
+                .into_iter()
+                .filter_map(|c| Some((c.clone(), ctx.fixed.get(&c)?.json())))
+                .collect();
             // A capture the scope names otherwise is read where it is
             // (ADR-0136): in a composed view, a parameter or a renamed name.
             let renames: BTreeMap<String, String> = captures
@@ -2746,6 +2815,7 @@ fn lower_element(
                 name,
                 captures,
                 renames,
+                fixed,
                 modifiers: modifiers.iter().map(|m| m.to_string()).collect(),
             }));
             continue;
@@ -2794,6 +2864,10 @@ fn lower_element(
                     escape_static_attribute(unquote(v))
                 )));
             }
+            // Written as its text would be (ADR-0482).
+            AttrValue::Expr(e) if ctx.is_fixed(body, *e) => {
+                out.extend(fixed_attribute((body, tag), &a.name, *e, ctx));
+            }
             // `href="/stores/{id}"` (ADR-0042).
             AttrValue::Expr(e) if matches!(body.expr(*e), Expr::Interpolated { .. }) => {
                 out.push(Chunk::Static(" ".to_string()));
@@ -2819,6 +2893,10 @@ fn lower_element(
                 let (value, inputs) = match ctx.path(body, *e).map(|v| ctx.read(v)) {
                     Some(value) => (value, None),
                     None => {
+                        out.extend(
+                            ctx.computed_with_fixed(body, *e, &a.name)
+                                .map(Chunk::Dynamic),
+                        );
                         let inputs = inputs_of(body, *e, ctx);
                         (ix.computed_path(id, &inputs), Some(inputs))
                     }
@@ -2941,14 +3019,22 @@ fn compose(
     // as a page's and a layout's is (ADR-0307): as written, no document held
     // a value for it, and its page's plan named nothing it asked.
     let mut names = asked_predicates(ctx.hirs, ctx.ws, ctx.sigs, def.unit);
+    let mut fixed = BTreeMap::new();
     for p in &decl.params {
-        let given = attrs
-            .iter()
-            .find(|a| a.name == p.name)
-            .and_then(|a| match &a.value {
-                AttrValue::Expr(e) => ctx.path(body, *e).map(|v| ctx.read(v)),
-                _ => None,
-            });
+        let given = attrs.iter().find(|a| a.name == p.name).map(|a| &a.value);
+        let value = given.and_then(|v| match v {
+            AttrValue::Expr(e) => ctx.fixed(body, *e),
+            _ => Fixed::of_attribute(body, v),
+        });
+        if let Some(value) = value {
+            names.remove(&p.name);
+            fixed.insert(p.name.clone(), value);
+            continue;
+        }
+        let given = given.and_then(|v| match v {
+            AttrValue::Expr(e) => ctx.path(body, *e).map(|v| ctx.read(v)),
+            _ => None,
+        });
         let Some(path) = given else {
             out.push(blocked(format!(
                 "`{tag}`'s prop `{}` is given no value path",
@@ -2969,6 +3055,12 @@ fn compose(
     // would never end. An instance is a run-time scope, as a loop's row is,
     // and holds no signal yet.
     if contains_itself(ctx.ws, ctx.hirs, def) {
+        if !fixed.is_empty() {
+            out.push(blocked(format!(
+                "`<{tag}>` contains itself, and is given each prop by a value's path"
+            )));
+            return;
+        }
         if !(own.is_empty() && gives.is_empty()) {
             out.push(blocked(format!(
                 "`<{tag}>` contains itself and holds a signal, and a view that contains \
@@ -3083,6 +3175,7 @@ fn compose(
         unit: def.unit,
         decl: DeclId(def.decl),
         names,
+        fixed,
         around: ctx.around.clone(),
         in_layout: ctx.in_layout,
         provided,
@@ -3222,6 +3315,15 @@ fn lower_block(
     ix: &mut Indexer,
     out: &mut Vec<Chunk>,
 ) {
+    // **A condition the source fixes is no block** (ADR-0482): the branch it chooses
+    // is written in place, and the others nowhere.
+    if opens(directive.trim(), "{#if")
+        && let Some(e) = subject
+        && ctx.fixed(body, e).is_some()
+    {
+        let (lead, branches) = split_branches(body, children);
+        return branch_of(body, e, &lead, &branches, ctx, ix, out);
+    }
     // The block's own id comes BEFORE its children's, so document order and id
     // order agree — a patch stream that arrives in id order arrives in a order
     // the runtime can apply without buffering.
@@ -3341,6 +3443,7 @@ fn lower_block_at(
             out.push(blocked("an `{#if}` has a condition".to_string()));
             return;
         };
+        out.extend(ctx.computed_with_fixed(body, e, d).map(Chunk::Dynamic));
         let value = subject_of(body, id, e, ctx, ix);
         out.push(conditional(body, id, value, &lead, &branches, ctx, ix));
         return;
@@ -3398,10 +3501,51 @@ fn lower_block_at(
     }));
 }
 
+/// **An attribute whose value the source fixes** (ADR-0482), written as its text would
+/// be: a boolean one by its presence, and any other as `name="value"`.
+fn fixed_attribute(
+    (body, tag): (&Body, &str),
+    name: &str,
+    e: ExprId,
+    ctx: &Lowering<'_>,
+) -> Option<Chunk> {
+    if let Expr::Interpolated { text, parts } = body.expr(e) {
+        return Some(match segments_of((body, tag), name, text, parts, ctx) {
+            Ok((segments, _)) => Chunk::Static(format!(" {name}=\"{}\"", written(&segments))),
+            Err(refused) => Chunk::Dynamic(refused),
+        });
+    }
+    let value = ctx.fixed(body, e)?;
+    if is_boolean(tag, name) {
+        return value.truth().then(|| Chunk::Static(format!(" {name}")));
+    }
+    let text = value.text();
+    // As an address written there is held to (ADR-0094).
+    if Context::of_attribute(name) == Context::Url
+        && let Some(why) = crate::check::executing_url(&text)
+    {
+        return Some(Chunk::Dynamic(Part::Blocked {
+            reason: format!("the address it is given {why}"),
+            at: name.to_string(),
+        }));
+    }
+    let text = escape_static_attribute(&text);
+    Some(Chunk::Static(format!(" {name}=\"{text}\"")))
+}
+
+/// The text of segments that hold no value.
+fn written(segments: &[Segment]) -> String {
+    let text = segments.iter().map(|s| match s {
+        Segment::Static(t) => t.as_str(),
+        Segment::Value(_) => "",
+    });
+    text.collect()
+}
+
 /// `href="/stores/{id}"`: static text and value paths, each value escaped for
 /// the attribute's context when rendered (ADR-0042).
 fn interpolated_attribute(
-    (body, tag): (&Body, &str),
+    at: (&Body, &str),
     name: &str,
     text: &str,
     parts: &[ExprId],
@@ -3409,9 +3553,37 @@ fn interpolated_attribute(
     ctx: &Lowering<'_>,
     ix: &mut Indexer,
 ) -> Part {
-    let blocked = |reason: &str| Part::Blocked {
-        reason: reason.to_string(),
-        at: format!("{name}={text}"),
+    let (segments, values) = match segments_of(at, name, text, parts, ctx) {
+        Ok(found) => found,
+        Err(refused) => return refused,
+    };
+    let id = ix.part();
+    for (path, e) in values {
+        ix.read(id, &path, ReadKind::Attribute, ReadAt::Expr(e), ctx);
+    }
+    Part::InterpolatedAttribute {
+        id,
+        owner,
+        name: name.to_string(),
+        segments,
+        context: Context::of_attribute(name),
+    }
+}
+
+/// An interpolated attribute's segments, and each value they read, or why it is none.
+#[allow(clippy::type_complexity)]
+fn segments_of(
+    (body, tag): (&Body, &str),
+    name: &str,
+    text: &str,
+    parts: &[ExprId],
+    ctx: &Lowering<'_>,
+) -> Result<(Vec<Segment>, Vec<(String, ExprId)>), Part> {
+    let blocked = |reason: &str| {
+        Err(Part::Blocked {
+            reason: reason.to_string(),
+            at: format!("{name}={text}"),
+        })
     };
     let context = Context::of_attribute(name);
     if is_boolean(tag, name) {
@@ -3424,11 +3596,13 @@ fn interpolated_attribute(
     let mut values = Vec::new();
     let mut holes = parts.iter();
     let mut rest = unquote(text);
+    let begins_with_text = !rest.starts_with('{');
+    let mut text_so_far = String::new();
     while let Some(open) = rest.find('{') {
         let after = &rest[open + 1..];
         let Some(close) = after.find('}') else { break };
         if open > 0 {
-            segments.push(Segment::Static(escape_static_attribute(&rest[..open])));
+            text_so_far.push_str(&escape_static_attribute(&rest[..open]));
         }
         if after[..close].trim().is_empty() {
             return blocked("`{}` holds no expression");
@@ -3436,6 +3610,15 @@ fn interpolated_attribute(
         let Some(hole) = holes.next() else {
             return blocked("a hole in the attribute did not parse");
         };
+        // A fixed one is part of the text, encoded as a value there is (ADR-0482).
+        if let Some(v) = ctx.fixed(body, *hole) {
+            text_so_far.push_str(&match context {
+                Context::Url => url_component(&v.text()),
+                _ => escape_static_attribute(&v.text()),
+            });
+            rest = &after[close + 1..];
+            continue;
+        }
         // A computed one is the attribute's whole value (ADR-0226), which a
         // host computes as it does a hole between tags.
         let Some(path) = ctx.path(body, *hole) else {
@@ -3446,31 +3629,25 @@ fn interpolated_attribute(
         };
         let path = ctx.read(path);
         values.push((path.clone(), *hole));
+        if !text_so_far.is_empty() {
+            segments.push(Segment::Static(std::mem::take(&mut text_so_far)));
+        }
         segments.push(Segment::Value(path));
         rest = &after[close + 1..];
     }
-    if !rest.is_empty() {
-        segments.push(Segment::Static(escape_static_attribute(rest)));
+    text_so_far.push_str(&escape_static_attribute(rest));
+    if !text_so_far.is_empty() {
+        segments.push(Segment::Static(text_so_far));
     }
     // The author's text fixes a URL's scheme and where its path starts; a
     // value only fills in components.
-    if context == Context::Url && !matches!(segments.first(), Some(Segment::Static(_))) {
+    if context == Context::Url && !begins_with_text {
         return blocked(
             "a URL with holes must begin with text, which fixes its scheme; a URL \
              that is wholly a value is written `name={value}`",
         );
     }
-    let id = ix.part();
-    for (path, e) in values {
-        ix.read(id, &path, ReadKind::Attribute, ReadAt::Expr(e), ctx);
-    }
-    Part::InterpolatedAttribute {
-        id,
-        owner,
-        name: name.to_string(),
-        segments,
-        context,
-    }
+    Ok((segments, values))
 }
 
 /// Does the directive open a block named `head`: `{#if ..}`, not `{#iffy}`?
@@ -3550,6 +3727,55 @@ fn subject_of(body: &Body, id: PartId, e: ExprId, ctx: &Lowering<'_>, ix: &mut I
     value
 }
 
+/// **An `{#if}` from one of its branches on** (ADR-0482): while the source fixes a
+/// branch's condition it is written in place or passed over, and what is left is a
+/// block, or the `{:else}`.
+fn branch_of(
+    body: &Body,
+    condition: ExprId,
+    run: &[NodeId],
+    rest: &[(Marker<'_>, Vec<NodeId>)],
+    ctx: &Lowering<'_>,
+    ix: &mut Indexer,
+    out: &mut Vec<Chunk>,
+) {
+    let mut place = |nodes: &[NodeId], ix: &mut Indexer| {
+        for n in nodes {
+            lower_node(body, *n, ctx, ix, out);
+        }
+    };
+    let Some(value) = ctx.fixed(body, condition) else {
+        let id = ix.part();
+        ix.blocks.push(id);
+        out.extend(
+            ctx.computed_with_fixed(body, condition, "{:else if ..}")
+                .map(Chunk::Dynamic),
+        );
+        let value = subject_of(body, id, condition, ctx, ix);
+        out.push(conditional(body, id, value, run, rest, ctx, ix));
+        ix.blocks.pop();
+        return;
+    };
+    if value.truth() {
+        return place(run, ix);
+    }
+    match rest.split_first() {
+        Some((
+            (
+                Marker {
+                    condition: Some(c), ..
+                },
+                run,
+            ),
+            more,
+        )) => {
+            branch_of(body, *c, run, more, ctx, ix, out);
+        }
+        Some(((_, run), _)) => place(run, ix),
+        None => {}
+    }
+}
+
 fn conditional(
     body: &Body,
     id: PartId,
@@ -3569,6 +3795,13 @@ fn conditional(
     let otherwise = match rest.split_first() {
         None => Vec::new(),
         Some(((marker, run), more)) => match marker.condition {
+            Some(c) if ctx.fixed(body, c).is_some() => {
+                let mut chosen = Vec::new();
+                ix.depth += 1;
+                branch_of(body, c, run, more, ctx, ix, &mut chosen);
+                ix.depth -= 1;
+                coalesce(chosen)
+            }
             Some(c) => {
                 let nested = ix.part();
                 let v = subject_of(body, nested, c, ctx, ix);
@@ -3647,6 +3880,7 @@ fn schema_of(params: &[String], chunks: &[Chunk]) -> String {
                             event,
                             handler,
                             renames,
+                            fixed,
                             modifiers,
                             ..
                         } => {
@@ -3655,6 +3889,10 @@ fn schema_of(params: &[String], chunks: &[Chunk]) -> String {
                             for (from, to) in renames {
                                 feed(h, from.as_bytes());
                                 feed(h, to.as_bytes());
+                            }
+                            for (name, value) in fixed {
+                                feed(h, name.as_bytes());
+                                feed(h, value.to_string().as_bytes());
                             }
                             for m in modifiers {
                                 feed(h, b"|");
@@ -3818,16 +4056,25 @@ fn escape_static_text(s: &str) -> String {
 
 /// **A `<textarea>`'s value written in the source, as its text** (ADR-0221),
 /// escaped as the renderer escapes one a value gives
-/// (`pw_render::escape::content`). An attribute written in the source holds
-/// no newline, so none is doubled.
+/// (`pw_render::escape::content`): a newline first is doubled, as the parser drops one.
 fn escape_static_content(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            _ => out.push(c),
+    let lead = if s.starts_with(['\n', '\r']) {
+        "\n"
+    } else {
+        ""
+    };
+    format!("{lead}{}", escape_static_text(s))
+}
+
+/// A value inside an address, as one component of it (`pw_render::escape::url_component`).
+fn url_component(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for b in value.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                out.push(b as char);
+            }
+            _ => out.push_str(&format!("%{b:02X}")),
         }
     }
     out
