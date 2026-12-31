@@ -251,6 +251,7 @@ fn a_return_in_a_clause_gives_what_the_clause_does() {
         format!("return {CREATE}"),
         format!("{early}{CREATE}"),
         format!("let made = {CREATE}\n        return made"),
+        format!("let made = {CREATE}\n        if center.lat > 0.0 {{ return made }}\n        made"),
     ] {
         for src in both(&made, "Maps.destroy(handle)") {
             assert_eq!(found(&src), vec![], "{src}");
@@ -614,13 +615,22 @@ fn one_an_element_mounts_is_charged_to_no_view() {
         );
         assert_eq!(codes(&holds), ["PW0400"], "{holds}");
     }
-    // A type of its name is another thing.
-    let typed = format!(
-        "{MODULE}resource Price(n: Int) -> Int !{{ log<Public> }} {{\n    \
-         acquire {{ log.public(\"a\"); 1 }}\n    release(h) {{ () }}\n}}\n\n\
-         view V(n: Int) !{{}} {{\n    <map-box resource={{Price}} n={{n}} />\n}}\n"
-    );
-    assert_eq!(codes(&typed), [""; 0], "{typed}");
+    // A type of its name is another thing, and does not stand for it.
+    for (row, work, told) in [
+        (" log<Public> ", "log.public(\"a\")", vec![]),
+        (
+            " secret<Payments> ",
+            "let s = secrets.payments()",
+            vec!["PW5005"],
+        ),
+    ] {
+        let typed = format!(
+            "{MODULE}resource Price(n: Int) -> Int !{{{row}}} {{\n    \
+             acquire {{ {work}; 1 }}\n    release(h) {{ () }}\n}}\n\n\
+             view V(n: Int) !{{}} {{\n    <map-box resource={{Price}} n={{n}} />\n}}\n"
+        );
+        assert_eq!(codes(&typed), told, "{typed}");
+    }
     // A name of the view's own is what the view was given.
     let given = format!(
         "{MODULE}resource made(n: Int) -> Int !{{ secret<Payments> }} {{\n    \
