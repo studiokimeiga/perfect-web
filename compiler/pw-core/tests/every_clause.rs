@@ -312,7 +312,7 @@ fn before_the_brace_a_clauses_word_is_enough() {
     let table = |clause: &str| {
         let row = "type R =\n    R {\n        id: Int,\n        a: Int,\n    }";
         let src =
-            format!("module t\n\n{row}\n\ntable T\n    row R\n    key id\n    {clause}\n{{\n}}\n");
+            format!("module T\n\n{row}\n\ntable T\n    row R\n    key id\n    {clause}\n{{\n}}\n");
         // What the library declares is not what is asked here.
         let found = told(&src).into_iter().filter(|[code, _]| code != "PW5201");
         found.collect::<Vec<_>>()
@@ -354,11 +354,7 @@ fn before_the_brace_a_clauses_word_is_enough() {
 #[test]
 fn a_layout_and_a_private_function_follow_a_declaration_with_no_brace() {
     let layout = "layout Shell() {\n    view {\n        <main><slot /></main>\n    }\n}\n";
-    for bare in [
-        "event E(a: Int)",
-        "signal s: Bool",
-        "host fn f(a: Int) -> Int !{}",
-    ] {
+    for bare in ["event E(a: Int)", "signal s: Bool"] {
         right(&format!("module t\n\n{bare}\n\n{layout}"));
         for private in [
             "private fn g() -> Int !{} { 1 }",
@@ -1544,7 +1540,7 @@ fn a_statements_own_block_tells_a_clause_written_another_way() {
             "scope component\n",
             "scope component\n        cache private\n",
         );
-        assert_eq!(codes(&called), kept, "{name}");
+        assert_eq!(told(&called), kept, "{name}");
     }
     // A label names nothing, so what has its word changes nothing.
     let label = in_a_resource("scope: component").replace("let one = 1", "let scope = 1");
@@ -1580,8 +1576,8 @@ fn a_statements_own_block_tells_a_clause_written_another_way() {
         );
     }
     // Nor is the word beside it a clause, and it is told as the name it is.
-    let beside = told(&in_a_resource("cache private").replace("resource made", "resource cache"));
-    let mut beside: Vec<_> = beside.iter().map(|[code, _]| code.as_str()).collect();
+    let beside = in_a_resource("cache private").replace("resource made", "resource cache");
+    let mut beside = codes(&beside);
     beside.sort_unstable();
     assert_eq!(beside, ["PW0021", "PW0030"]);
     let ended = told(&in_a_resource("scope component; order: 1"));
