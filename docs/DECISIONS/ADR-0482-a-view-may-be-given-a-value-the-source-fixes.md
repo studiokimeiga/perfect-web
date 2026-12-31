@@ -95,6 +95,10 @@ no page has. `{true}` as text was refused as such a value (PW6601).
   where the view writes `<p aria-hidden={kind}>`, is told nothing, where
   `aria-hidden="maybe"` is (PW5033); nor is an `id` that two uses of a view are both given
   (PW5031). A value that a page reads is not asked either.
+- **A form that sends a file is counted as its view writes it.** Where a use gives the
+  input's `type`, `<Attach kind="file" />` over a form with `<input type={kind}>`, the form
+  is told that it sends no file (PW5603). So is a form whose input stands in a view of its
+  own, given or written, as before this.
 - **Nor is a type's case, and nothing says so**: `<V n={None} />` and `<V size={Large} />`
   check clean, are built, and ask the page for a value named `None`, as `{true}` did. So
   does `{#match None}`. It was so before this, and is the next thing to end: a template's
