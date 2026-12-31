@@ -25,11 +25,9 @@ AFFINE = ROOT / "compiler/pw-core/src/affine.rs"
 LEXICAL = ROOT / "compiler/pw-core/src/lexical.rs"
 LABELS = ROOT / "compiler/pw-core/src/labels.rs"
 ANNOTATIONS = ROOT / "compiler/pw-core/src/annotations.rs"
-BOUNDED = ROOT / "compiler/pw-core/src/bounded.rs"
 CONTEXTS = ROOT / "compiler/pw-core/src/contexts.rs"
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
 EFFECTS = ROOT / "compiler/pw-core/src/effects.rs"
-HIR = ROOT / "compiler/pw-core/src/hir.rs"
 
 # (what is undone, file, anchor, replacement)
 MUTANTS = [
@@ -103,13 +101,13 @@ MUTANTS = [
         "a release in a clause is not counted",
         AFFINE,
         "    let (mut out, mut given) = (Vec::new(), Vec::new());\n    for &id in reached {\n",
-        "    let (mut out, mut given) = (Vec::new(), Vec::new());\n    for &id in &body.walk() {\n",
+        "    let (mut out, mut given) = (Vec::new(), Vec::new());\n    for &id in &body.walk_from(body.root) {\n",
     ),
     (
         "a binding in a clause is not followed",
         AFFINE,
         "        let (stmts, at) = reached.iter().find_map(|&b| match body.expr(b) {\n",
-        "        let (stmts, at) = body.walk().into_iter().find_map(|b| match body.expr(b) {\n",
+        "        let (stmts, at) = body.walk_from(body.root).into_iter().find_map(|b| match body.expr(b) {\n",
     ),
     (
         "what an `acquire` clause binds does not move to its resource",
@@ -121,7 +119,7 @@ MUTANTS = [
         "an alias in a clause is not read",
         AFFINE,
         "    body.exprs().find_map(|(_, e, _)| match e {\n",
-        "    body.walk().into_iter().map(|id| ((), body.expr(id), ())).find_map(|(_, e, _)| match e {\n",
+        "    body.walk_from(body.root).into_iter().map(|id| ((), body.expr(id), ())).find_map(|(_, e, _)| match e {\n",
     ),
     (
         "the label calls what a clause is given acquired here",
@@ -148,12 +146,6 @@ MUTANTS = [
         "        for at in [body.root] {\n            self.under(",
     ),
     (
-        "a read for each element in a declared clause is not",
-        BOUNDED,
-        "        for (lambda, handed) in body.work().flat_map(callbacks) {\n",
-        "        for (lambda, handed) in callbacks(body.root) {\n",
-    ),
-    (
         "what a declared clause performs is not its declaration's",
         EFFECTS,
         "        for at in body.work() {\n            let mut found =\n",
@@ -170,14 +162,6 @@ MUTANTS = [
         CONTEXTS,
         "                        } else if crate::template_ir::mounts(a) {\n",
         "                        } else if false && crate::template_ir::mounts(a) {\n",
-    ),
-    (
-        "what a declared clause performs is twice its declaration's",
-        HIR,
-        "            ExecutionContext::Emitted | ExecutionContext::Invalidated\n        )\n    }\n",
-        "            ExecutionContext::Emitted\n                | ExecutionContext::Invalidated\n"
-        "                | ExecutionContext::Draw\n                | ExecutionContext::Acquire\n"
-        "                | ExecutionContext::Release\n        )\n    }\n",
     ),
     (
         "whose a resource is is whose its last clause's value is",

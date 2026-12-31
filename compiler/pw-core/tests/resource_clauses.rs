@@ -326,7 +326,9 @@ const MODULE: &str = "module m\n\nimport log\nimport secrets\nimport List\n\
      type Price = Price { id: Int }\n\n\
      fn row(n: Int) -> Int !{ database.read<Price> }\n    host \"store:data/x#a\"\n\n\
      fn tried(n: Int) -> Result<Int, String> !{} { Ok(n) }\n\n\
-     fn says() -> () !{ log<Public> } { log.public(\"a\") }\n\n";
+     fn says() -> () !{ log<Public> } { log.public(\"a\") }\n\n\
+     fn fails() -> Result<Int, Secret<Payments>> !{ secret<Payments> } {\n    \
+     Err(secrets.payments())\n}\n\n";
 
 /// **A clause's block is work as a function's is**, wherever it stands: what a function is
 /// told of a statement, a clause that holds it is told. Until 2026-12-31 a rule that goes
@@ -500,6 +502,7 @@ fn whose_a_resource_is_is_whose_its_acquire_made() {
             format!("let s = {secret}\n        s"),
             format!("if n == 1 {{ return {secret} }}\n        \"a\""),
             format!("let s = {secret}\n        if s == s {{ \"a\" }} else {{ \"b\" }}"),
+            "let n = fails()?\n        \"a\"".to_string(),
         ] {
             assert_eq!(
                 codes(&made, "()", line),
@@ -510,6 +513,7 @@ fn whose_a_resource_is_is_whose_its_acquire_made() {
         for ends in [
             secret.to_string(),
             format!("if n == 1 {{ return {secret} }}\n        ()"),
+            "let n = fails()?\n        ()".to_string(),
         ] {
             assert_eq!(codes("\"a\"", &ends, line), [""; 0], "{line}{ends}");
         }

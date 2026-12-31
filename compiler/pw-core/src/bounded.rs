@@ -27,8 +27,7 @@
 //!
 //! Each half is read off what the effect walk already recorded (ADR-0022):
 //! which call performs `database.read<R>` and which declaration it calls
-//! (`Inferred::calls`), which callback a call sits in
-//! (`effects::callbacks`), and which binding each name means (`lexical`).
+//! (`Inferred::calls`), and which binding each name means (`lexical`).
 //! What is new is small: which parameters of a declaration key a source read
 //! inside it, which a callable applies to a list's elements, and which a
 //! recursion passes a part of to itself again.
@@ -505,37 +504,7 @@ impl<'p, 'i> Reads<'p, 'i> {
         let body = cx.body;
         let mut out = Vec::new();
         let mut seen: BTreeSet<ExprId> = BTreeSet::new();
-        // Written as an argument: the callbacks the walk reads
-        // (`effects::callbacks`).
-        let callbacks = |at| crate::effects::callbacks(body, at);
-        for (lambda, handed) in body.work().flat_map(callbacks) {
-            let Some(called) = cx.calls.get(&handed.call) else {
-                continue;
-            };
-            let Some(applied) = self.applies.get(&called.callee) else {
-                continue;
-            };
-            let Some(given) = self.given(cx, handed.call) else {
-                continue;
-            };
-            let Some(param) = given.iter().position(|g| *g == Some(lambda)) else {
-                continue;
-            };
-            let Some(list) = applied.get(&param) else {
-                continue;
-            };
-            let collection = list.and_then(|i| given.get(i).copied().flatten());
-            if seen.insert(lambda) {
-                out.push(Self::callback(
-                    cx,
-                    lambda,
-                    handed.call,
-                    &handed.to,
-                    collection,
-                ));
-            }
-        }
-        // Bound by a `let`, then passed.
+        // Written as an argument, or bound by a `let` and passed.
         for c in &cx.performed.calls {
             let Some(applied) = self.applies.get(&c.callee) else {
                 continue;

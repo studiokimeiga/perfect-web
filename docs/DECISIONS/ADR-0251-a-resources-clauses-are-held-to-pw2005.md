@@ -51,7 +51,7 @@ ADR-0250's tests found. Date: 2026-10-07. Milestone: E14.
    not what its `acquire` makes, `h` has the declared type (ADR-0473's limits).
 6. **A clause's block is work as a function's is** (added 2026-12-31). A rule that goes
    down through a body begins at its statements and at each clause's block (`Body::work`).
-   Four began at the statements alone, so in a `draw`, an `acquire` or a `release` no one
+   Three began at the statements alone, so in a `draw`, an `acquire` or a `release` no one
    was told of a failure dropped (PW0618), of a log that a secret decides (PW5006), or of a
    read for each element (PW0405). And a resource that declares no row had what its
    clauses perform told to no one who called it. Each was told where a line of the
@@ -85,8 +85,8 @@ ADR-0250's tests found. Date: 2026-10-07. Milestone: E14.
   mounts.
 - **The whole workspace's tests**, the accepted corpus among them: A-007,
   A-019 and A-024 check clean.
-- **`scripts/resource_clauses_mutations.py`: 28 mutants**, recorded by `just
-  e14-resource-clauses`: 28 of 28 killed.
+- **`scripts/resource_clauses_mutations.py`: 26 mutants**, recorded by `just
+  e14-resource-clauses`: 26 of 26 killed.
 - **The chain runs on the push** (ADR-0245).
 
 ## Not claimed
