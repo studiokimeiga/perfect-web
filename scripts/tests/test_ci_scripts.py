@@ -282,6 +282,24 @@ class Plan(unittest.TestCase):
                 found.append(name)
         self.assertEqual(sorted(found), [])
 
+    def test_a_script_that_counts_one_result_names_the_binary_it_is_of(self) -> None:
+        # `cargo test -p pw-dev-server` tells a result for each of its
+        # binaries. With `pleris-operate` (ADR-0454) the first is of a binary
+        # without a test, and four scripts that read the first alone counted
+        # none: `e14-stream-ack` and `e14-kiokun-word` were refused by their
+        # own baselines (2026-12-30). Such a script names its binary.
+        import re
+
+        found = []
+        for script in sorted((plan.ROOT / "scripts").glob("*_mutations.py")):
+            text = script.read_text()
+            if not re.search(r"re\.search\([^\n]*test result", text):
+                continue
+            for command in re.findall(r'\[[^\[\]]*"pw-dev-server"[^\[\]]*\]', text):
+                if '"test"' in command and '"--bin"' not in command and '"--test"' not in command:
+                    found.append(script.name)
+        self.assertEqual(found, [])
+
     def test_a_script_that_reads_a_database_url_is_told_from_one_that_names_it(self) -> None:
         # The reading's own witness: each way a script reads a URL, and the
         # two ways a script names one without reading it.
