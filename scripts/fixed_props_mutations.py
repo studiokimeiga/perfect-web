@@ -1,0 +1,349 @@
+#!/usr/bin/env python3
+"""Mutation controls for ADR-0482: a view may be given a value the source fixes.
+
+Each mutant undoes one part of it: what is a fixed value, how it is written in each
+place, which branch it chooses, what a handler is given of it, what a signal begins at,
+and what is refused. One of the compiler must fail `compiler/pw-core/tests/fixed_props.rs`,
+one of the server's renderer `runtime/pw-render/tests/properties.rs`, each at an `assert`,
+and one of the browser's renderer `spikes/own-renderer/renderer-agreement.test.mjs`, which
+asks both renderers the same.
+
+Run from the repository root. The source is restored after every mutant, whatever
+happens.
+"""
+
+import pathlib
+import re
+import subprocess
+import sys
+
+import cargo_assertion_results
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+FIXED = ROOT / "compiler/pw-core/src/fixed.rs"
+TEMPLATE = ROOT / "compiler/pw-core/src/template_ir.rs"
+CHECK = ROOT / "compiler/pw-core/src/check.rs"
+VALUES = ROOT / "compiler/pw-core/src/values.rs"
+SIGNALS = ROOT / "compiler/pw-core/src/backend/signals.rs"
+RENDER = ROOT / "runtime/pw-render/src/lib.rs"
+RUNTIME = ROOT / "spikes/own-renderer/public/pw-runtime.mjs"
+
+# (what, file, anchor, replacement)
+MUTANTS = [
+    # --- what is a fixed value
+    (
+        "a negative number is none",
+        FIXED,
+        "whole(&format!(\"-{n}\")).map(Fixed::Int)",
+        "whole(n).filter(|_| false).map(Fixed::Int)",
+    ),
+    (
+        "a negative number loses its sign",
+        FIXED,
+        "whole(&format!(\"-{n}\")).map(Fixed::Int)",
+        "whole(n).map(Fixed::Int)",
+    ),
+    (
+        "`true` is a name again",
+        FIXED,
+        "Expr::Name(n) if n == \"true\" => Some(Fixed::Bool(true)),",
+        "Expr::Name(n) if n == \"true\" && false => Some(Fixed::Bool(true)),",
+    ),
+    (
+        "`false` is true",
+        FIXED,
+        "Expr::Name(n) if n == \"false\" => Some(Fixed::Bool(false)),",
+        "Expr::Name(n) if n == \"false\" => Some(Fixed::Bool(true)),",
+    ),
+    (
+        "a prop given alone is false",
+        FIXED,
+        "AttrValue::None => Some(Fixed::Bool(true)),",
+        "AttrValue::None => Some(Fixed::Bool(false)),",
+    ),
+    (
+        "a text with a hole is fixed",
+        FIXED,
+        "(!text.contains('{')).then(",
+        "(!text.contains('{') || true).then(",
+    ),
+    (
+        "a number past what a browser holds is fixed",
+        FIXED,
+        "(n.unsigned_abs() <= 1 << 53).then_some(n)",
+        "(n.unsigned_abs() <= 1 << 62).then_some(n)",
+    ),
+    (
+        "an empty text is there",
+        FIXED,
+        "Fixed::Text(s) => !s.is_empty(),",
+        "Fixed::Text(_) => true,",
+    ),
+    (
+        "nought is there",
+        FIXED,
+        "Fixed::Int(n) => *n != 0,",
+        "Fixed::Int(_) => true,",
+    ),
+    # --- how it is written
+    (
+        "a text hole is not escaped",
+        TEMPLATE,
+        "            out.push(Chunk::Static(escape_static_text(&text)));\n        }\n",
+        "            out.push(Chunk::Static(text));\n        }\n",
+    ),
+    (
+        "an attribute is not escaped",
+        TEMPLATE,
+        "    let text = escape_static_attribute(&text);\n"
+        "    Some(Chunk::Static(format!(\" {name}=\\\"{text}\\\"\")))",
+        "    Some(Chunk::Static(format!(\" {name}=\\\"{text}\\\"\")))",
+    ),
+    (
+        "a condition of an element is written as its text",
+        TEMPLATE,
+        "    if is_boolean(tag, name) {\n"
+        "        return value.truth()",
+        "    if is_boolean(tag, name) && false {\n"
+        "        return value.truth()",
+    ),
+    (
+        "one that is false is there",
+        TEMPLATE,
+        "return value.truth().then(|| Chunk::Static(format!(\" {name}\")));",
+        "return Some(Chunk::Static(format!(\" {name}\")));",
+    ),
+    (
+        "an address that runs code is written",
+        TEMPLATE,
+        "    if Context::of_attribute(name) == Context::Url\n"
+        "        && let Some(why) = crate::check::executing_url(&text)",
+        "    if false\n"
+        "        && let Some(why) = crate::check::executing_url(&text)",
+    ),
+    (
+        "a value inside an address is written as it is",
+        TEMPLATE,
+        "Context::Url => url_component(&v.text()),",
+        "Context::Url => v.text(),",
+    ),
+    (
+        "a value inside an attribute's text is not escaped",
+        TEMPLATE,
+        "_ => escape_static_attribute(&v.text()),",
+        "_ => v.text(),",
+    ),
+    # --- which use, and which name
+    (
+        "a view gives its own value on under the page's name",
+        TEMPLATE,
+        "Expr::Name(n) if self.fixed.contains_key(n) => self.fixed.get(n).cloned(),",
+        "Expr::Name(n) if false && self.fixed.contains_key(n) => self.fixed.get(n).cloned(),",
+    ),
+    (
+        "a row's name is the prop of that name",
+        TEMPLATE,
+        "            inner.fixed.remove(b);\n",
+        "",
+    ),
+    (
+        "a signal's name is the prop of that name",
+        TEMPLATE,
+        "    fixed.retain(|name, _| !signals.contains(name));\n",
+        "",
+    ),
+    (
+        "a name fixed is still read from the page",
+        TEMPLATE,
+        "            names.remove(&p.name);\n"
+        "            fixed.insert(",
+        "            fixed.insert(",
+    ),
+    # --- the branch it chooses
+    (
+        "the branch that is false is written",
+        TEMPLATE,
+        "    if value.truth() {\n"
+        "        return place(run, ix);\n"
+        "    }",
+        "    if !value.truth() {\n"
+        "        return place(run, ix);\n"
+        "    }",
+    ),
+    (
+        "an `{:else if}` that is fixed is asked of the page",
+        TEMPLATE,
+        "            Some(c) if ctx.fixed(body, c).is_some() => {",
+        "            Some(c) if false && ctx.fixed(body, c).is_some() => {",
+    ),
+    (
+        "what a branch holds is of the block around it",
+        TEMPLATE,
+        "                ix.depth += 1;\n"
+        "                branch_of(body, c, run, more, ctx, ix, &mut chosen);\n"
+        "                ix.depth -= 1;",
+        "                branch_of(body, c, run, more, ctx, ix, &mut chosen);",
+    ),
+    (
+        "the `{:else}` is not written",
+        TEMPLATE,
+        "        Some(((_, run), _)) => place(run, ix),",
+        "        Some(((_, _), _)) => {}",
+    ),
+    # --- what a handler is given
+    (
+        "a handler reads it from the page",
+        TEMPLATE,
+        "                .partition(|c| ctx.fixed.contains_key(c));",
+        "                .partition(|c| false && ctx.fixed.contains_key(c));",
+    ),
+    (
+        "the document writes none",
+        RENDER,
+        "        object.extend(fixed.clone());\n",
+        "",
+    ),
+    (
+        "nor where nothing else is captured",
+        RENDER,
+        "if paths.is_empty() && object.is_empty() {",
+        "if paths.is_empty() {",
+    ),
+    (
+        "the browser's renderer writes none",
+        RUNTIME,
+        "      for (const [name, v] of Object.entries(p.fixed ?? {})) object.set(name, captured(v));\n",
+        "",
+    ),
+    (
+        "a planned row whose handler is given nothing else writes none",
+        RUNTIME,
+        "    found = { parts, capturing: parts.some((q) => Array.isArray(q) && q.some((v) => v.captures?.length > 0 || v.fixed)) };\n",
+        "    found = { parts, capturing: parts.some((q) => Array.isArray(q) && q.some((v) => v.captures?.length > 0)) };\n",
+    ),
+    # --- what a signal begins at
+    (
+        "a signal of a view is none of its page's",
+        SIGNALS,
+        "instance.name.split('~').next().unwrap_or_default()",
+        "instance.name.as_str()",
+    ),
+    (
+        "a prop the page is asked for with is no error of its own",
+        SIGNALS,
+        "!instance.given.contains_key(&p.name) && ",
+        "false && ",
+    ),
+    # --- what is refused
+    (
+        "a view that computes with it is not refused",
+        CHECK,
+        "                if why.is_none() {\n"
+        "                    why = fixed.iter().find_map(|prop| {",
+        "                if false && why.is_none() {\n"
+        "                    why = fixed.iter().find_map(|prop| {",
+    ),
+    (
+        "a view that gives it to one that does is not",
+        FIXED,
+        "        if out.values().map(BTreeMap::len).sum::<usize>() == before {",
+        "        if true || out.values().map(BTreeMap::len).sum::<usize>() == before {",
+    ),
+    (
+        "a view that contains itself is given one",
+        CHECK,
+        "                    && crate::template_ir::contains_itself(workspace, hirs, def)\n",
+        "                    && false\n",
+    ),
+    (
+        "any text is right for any prop",
+        VALUES,
+        "if matches!(unify(&mut Subst::default(), &t, &of), Verdict::Disagree) {",
+        "if false && matches!(unify(&mut Subst::default(), &t, &of), Verdict::Disagree) {",
+    ),
+    (
+        "no text is right for a prop",
+        VALUES,
+        "if matches!(unify(&mut Subst::default(), &t, &of), Verdict::Disagree) {",
+        "if true || matches!(unify(&mut Subst::default(), &t, &of), Verdict::Disagree) {",
+    ),
+]
+
+
+def cargo(package, suite, tests):
+    """(ran, passed, failed): a failure is one at an `assert` of the tests', and anything
+    else is no run."""
+    command = ["cargo", "test", "--locked", "-p", package, "--test", suite]
+    r = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
+    result = cargo_assertion_results.validate(
+        r.returncode, r.stdout + r.stderr, root=ROOT, sources=[ROOT / tests]
+    )
+    return result.valid, result.passed, result.failed
+
+
+def compiler():
+    return cargo("pw-core", "fixed_props", "compiler/pw-core/tests/fixed_props.rs")
+
+
+def server():
+    return cargo("pw-render", "properties", "runtime/pw-render/tests/properties.rs")
+
+
+def browser():
+    """The two renderers, asked the same: the server's is built from the source."""
+    oracle = ["cargo", "build", "--quiet", "--locked", "-p", "pw-render-oracle", "--bin", "oracle"]
+    if subprocess.run(oracle, cwd=ROOT, capture_output=True).returncode:
+        return False, 0, 0
+    suite = "spikes/own-renderer/renderer-agreement.test.mjs"
+    r = subprocess.run(
+        ["node", "--test", "--test-reporter=spec", suite], cwd=ROOT, capture_output=True, text=True
+    )
+    count = lambda what: sum(int(n) for n in re.findall(rf"(?m)^ℹ {what} (\d+)$", r.stdout))
+    passed, failed = count("pass"), count("fail")
+    return passed + failed > 0, passed, failed
+
+
+# What runs for a mutant of each file: the compiler's own tests, unless it is a renderer's.
+RUNS = {RENDER: server, RUNTIME: browser}
+
+
+def main():
+    import mutation_baseline  # keeps what each command says, for a red baseline
+
+    for run in (compiler, server, browser):
+        ran, passed, failed = run()
+        print(f"baseline ({run.__name__}): {passed} passed, {failed} failed", flush=True)
+        if not ran or failed or not passed:
+            print("FAIL: the unmutated baseline is not green; no mutant can mean anything")
+            mutation_baseline.explain()
+            return 1
+
+    survivors = 0
+    for what, target, anchor, replacement in MUTANTS:
+        original = target.read_text()
+        if original.count(anchor) != 1:
+            print(f"{what}: ANCHOR NOT FOUND EXACTLY ONCE")
+            survivors += 1
+            continue
+        try:
+            target.write_text(original.replace(anchor, replacement, 1))
+            ran, passed, failed = RUNS.get(target, compiler)()
+        finally:
+            target.write_text(original)
+        if not ran:
+            # Nothing was shown: it did not build, or failed elsewhere.
+            verdict = "INVALID"
+            survivors += 1
+        elif failed:
+            verdict = f"KILLED ({failed} of {passed + failed} tests fail)"
+        else:
+            verdict = "SURVIVED"
+            survivors += 1
+        print(f"{what}: {verdict}", flush=True)
+
+    print(f"{len(MUTANTS) - survivors} of {len(MUTANTS)} mutants killed")
+    return 1 if survivors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

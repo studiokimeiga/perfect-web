@@ -116,7 +116,7 @@ MUTANTS = [
     ("a planned row's scope does not hold its item", RUNTIME, "    const env = { ...e, reads, ...computing, names: { name: p.binding, value: item, up: e.names }, frames: [...e.frames, { scope: p.id, instance: token }] };\n", "    const env = { ...e, reads, ...computing, frames: [...e.frames, { scope: p.id, instance: token }] };\n"),
     ("a planned row's absent boolean attribute is there", RUNTIME, """        holes[h] = present ? q.name : "";\n""", """        holes[h] = q.name;\n"""),
     ("a planned row's attribute is set as it is compared", RUNTIME, "        raws[h] = [name, value];\n", """        raws[h] = [name, `${name}="${value}"`];\n"""),
-    ("a planned row's handlers capture nothing", RUNTIME, "    found = { parts, capturing: parts.some((q) => Array.isArray(q) && q.some((v) => v.captures?.length > 0)) };\n", "    found = { parts, capturing: false };\n"),
+    ("a planned row's handlers capture nothing", RUNTIME, "    found = { parts, capturing: parts.some((q) => Array.isArray(q) && q.some((v) => v.captures?.length > 0 || v.fixed)) };\n", "    found = { parts, capturing: false };\n"),
     ("a planned row's text is written in the block's scope", RUNTIME, "      : (row) => (row.text ??= rowText(row.of, { ...row.env, computedValues: null }, row.others, row.key)),\n", "      : (row) => (row.text ??= rowText(row.of, { ...row.env, names: row.names, computedValues: null }, row.others, row.key)),\n"),
     ("a kept row's texts keep their anchors", RUNTIME, "      out.bare = !PW_SERVER && DELEGATED_ROWS;\n", "      out.bare = false;\n"),
     # --- a list inside a row ---------------------------------------------------

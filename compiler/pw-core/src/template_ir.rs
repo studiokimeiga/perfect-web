@@ -1633,8 +1633,8 @@ impl<'a> Lowering<'a> {
         let mut inner = self.clone();
         for b in bound {
             inner.names.remove(b);
-            inner.fixed.remove(b);
             inner.signals.remove(b);
+            inner.fixed.remove(b);
         }
         let mut written = Vec::new();
         for b in bound {
