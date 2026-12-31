@@ -752,7 +752,9 @@ pub fn handler(
     // The module signals it names, provided to its body (ADR-0144), each by
     // the type its declaration writes. The browser says which instance each
     // is, where the handler is attached.
-    for (name, signal) in crate::template_ir::signals_named(cx.hirs, cx.ws, unit, body) {
+    for (name, signal) in
+        crate::template_ir::signals_named(cx.hirs, cx.ws, unit, types.lexical(), body)
+    {
         if f.signals.contains_key(&name) {
             continue;
         }

@@ -119,10 +119,18 @@ fn first_value(
         other => return Err(format!("`{name}`'s type: {}", describe(&other))),
     };
     // A parameter that the page is asked for with has no value at build.
-    let asked = decl.params.iter().find(|p| {
-        let reads = |e: &crate::hir::ExprId| matches!(body.expr(*e), crate::hir::Expr::Name(n) if *n == p.name);
-        !instance.given.contains_key(&p.name) && body.walk_from(instance.init).iter().any(reads)
-    });
+    let lexical = crate::lexical::Lexical::build_in(hir, decl_id);
+    let read = |e| lexical.as_ref().and_then(|l| l.binder(e));
+    let asked = body
+        .walk_from(instance.init)
+        .into_iter()
+        .find_map(|e| match read(e) {
+            Some(crate::lexical::Binder::Param(i)) => decl
+                .params
+                .get(i)
+                .filter(|p| !instance.given.contains_key(&p.name)),
+            _ => None,
+        });
     if let Some(p) = asked {
         return Err(format!(
             "`{name}`'s first value is written when the page is built, and `{}` is not known \

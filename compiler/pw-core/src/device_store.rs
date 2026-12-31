@@ -43,6 +43,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::codes::{self, Code};
 use crate::diagnostics::{Detector, Diagnostic, Related, Repair, Severity};
 use crate::hir::{AttrValue, BinOp, Body, Decl, DeclId, DeclKind, Expr, ExprId, Hir, Node, Span};
+use crate::lexical::Lexical;
 use crate::privacy::{Label, Restriction};
 use crate::resolve::{DefId, Resolution};
 use crate::resolved::{Builtin, ResolvedType};
@@ -175,7 +176,11 @@ pub fn held_by(
         let Some(body) = decl.body.map(|b| hirs[def.unit].body(b)) else {
             continue;
         };
-        for (name, signal) in crate::template_ir::signals_named(hirs, ws, def.unit, body) {
+        let Some(lexical) = Lexical::build_in(hirs[def.unit], DeclId(def.decl)) else {
+            continue;
+        };
+        for (name, signal) in crate::template_ir::signals_named(hirs, ws, def.unit, &lexical, body)
+        {
             if let Some(k) = kept.get(&signal)
                 && !out.iter().any(|(_, d)| *d == signal)
             {

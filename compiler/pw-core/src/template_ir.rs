@@ -53,6 +53,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::fixed::Fixed;
 use crate::hir::{AttrValue, Body, DeclId, Expr, ExprId, Hir, Node, NodeId, unquote};
+use crate::lexical::Binder;
 use crate::resolve::{DefId, Resolution, Workspace};
 use crate::signatures::Signatures;
 use pw_syntax::stylesheet::is_style;
@@ -632,6 +633,8 @@ struct Indexer {
     /// The tag of each element around the node being lowered, outermost
     /// first: what its text is taken to be ([`as_shown`]).
     parents: Vec<String>,
+    /// Whether nothing is written yet in the `<pre>` just opened (ADR-0482).
+    opens_a_pre: bool,
 }
 
 /// **Where a layout's `<slot />` is** (ADR-0303): the index in the
@@ -1599,8 +1602,12 @@ impl<'a> Lowering<'a> {
     /// A value computed with a parameter this use fixes, which nothing computes yet.
     /// `pw check` refuses it where the view is used (PW5020).
     fn computed_with_fixed(&self, body: &Body, e: ExprId, at: &str) -> Option<Part> {
-        let reads =
-            |x: &ExprId| matches!(body.expr(*x), Expr::Name(n) if self.fixed.contains_key(n));
+        // A name bound nearer, by a `match` arm of the expression's own, is not the
+        // parameter.
+        let is_param = |x| matches!(self.types.lexical().binder(x), Some(Binder::Param(_)));
+        let reads = |x: &ExprId| {
+            matches!(body.expr(*x), Expr::Name(n) if self.fixed.contains_key(n)) && is_param(*x)
+        };
         body.walk_from(e).iter().any(reads).then(|| Part::Blocked {
             reason: "a view computes with a prop given as a fixed value (ADR-0482)".to_string(),
             at: at.to_string(),
@@ -1880,17 +1887,19 @@ pub(crate) fn provides_of(
 }
 
 /// **The module signals a body names**, each once, by the name it writes
-/// (ADR-0144).
+/// (ADR-0144), where no binding of the body hides it: a parameter `meal` is
+/// not the signal `meal` its module declares (ADR-0482).
 pub(crate) fn signals_named(
     hirs: &[&Hir],
     ws: &Workspace,
     unit: usize,
+    lexical: &crate::lexical::Lexical,
     body: &Body,
 ) -> Vec<(String, DefId)> {
     let mut out: Vec<(String, DefId)> = Vec::new();
-    for (_, e, _) in body.exprs() {
+    for (id, e, _) in body.exprs() {
         let Expr::Name(name) = e else { continue };
-        if out.iter().any(|(n, _)| n == name) {
+        if lexical.binder(id).is_some() || out.iter().any(|(n, _)| n == name) {
             continue;
         }
         if let Some(signal) = module_signal(hirs, ws, unit, name) {
@@ -2297,7 +2306,7 @@ fn inputs_of(body: &Body, e: ExprId, ctx: &Lowering<'_>) -> Vec<(String, String)
             continue;
         };
         let outside = match lexical.binder(x) {
-            Some(crate::lexical::Binder::Pattern(p)) => !inner.contains(&p),
+            Some(Binder::Pattern(p)) => !inner.contains(&p),
             Some(_) => true,
             // A signal, or a predicate the page asks of its reader, read by
             // the name its scope gives it (ADR-0307).
@@ -2376,6 +2385,7 @@ fn read_as_markup(css: &str, parents: &[String]) -> bool {
 }
 
 fn lower_node(body: &Body, id: NodeId, ctx: &Lowering<'_>, ix: &mut Indexer, out: &mut Vec<Chunk>) {
+    let opens_a_pre = std::mem::take(&mut ix.opens_a_pre);
     match body.node(id) {
         // **A `<style>`'s text is CSS** (ADR-0464): sent as it is written, since
         // HTML reads no escape in it. `ul &gt; li` is no selector.
@@ -2393,12 +2403,18 @@ fn lower_node(body: &Body, id: NodeId, ctx: &Lowering<'_>, ix: &mut Indexer, out
         }
         Node::Text(t) => {
             let text = as_shown(t, &ix.parents);
+            ix.opens_a_pre = opens_a_pre && text.is_empty();
             if !text.is_empty() {
                 out.push(Chunk::Static(escape_static_text(&text)));
             }
         }
         Node::Interpolation(e) if ctx.fixed(body, *e).is_some() => {
             let text = ctx.fixed(body, *e).map(|v| v.text()).unwrap_or_default();
+            // HTML drops the line break a `<pre>` opens with, so one is written for it.
+            if opens_a_pre && text.starts_with(['\n', '\r']) {
+                out.push(Chunk::Static("\n".to_string()));
+            }
+            ix.opens_a_pre = opens_a_pre && text.is_empty();
             out.push(Chunk::Static(escape_static_text(&text)));
         }
         Node::Interpolation(e) => out.push(Chunk::Dynamic(match ctx.path(body, *e) {
@@ -2450,24 +2466,40 @@ fn lower_node(body: &Body, id: NodeId, ctx: &Lowering<'_>, ix: &mut Indexer, out
             attrs,
             children,
             self_closing,
-        } => lower_element(
-            body,
-            Element {
-                tag,
-                attrs,
-                children,
-                self_closing: *self_closing,
-            },
-            ctx,
-            ix,
-            out,
-        ),
+        } => {
+            // A view writes its markup here, and an element its own tag.
+            ix.opens_a_pre = opens_a_pre && tag.starts_with(|c: char| c.is_ascii_uppercase());
+            lower_element(
+                body,
+                Element {
+                    tag,
+                    attrs,
+                    children,
+                    self_closing: *self_closing,
+                },
+                ctx,
+                ix,
+                out,
+            )
+        }
         Node::Block {
             directive,
             children,
             subject,
             ..
-        } => lower_block(body, id, directive, children, *subject, ctx, ix, out),
+        } => {
+            // **A condition the source fixes is no block** (ADR-0482): the branch it
+            // chooses is written in place, and the others nowhere.
+            if opens(directive.trim(), "{#if")
+                && let Some(e) = *subject
+                && ctx.fixed(body, e).is_some()
+            {
+                ix.opens_a_pre = opens_a_pre;
+                let (lead, branches) = split_branches(body, children);
+                return branch_of(body, e, &lead, &branches, ctx, ix, out);
+            }
+            lower_block(body, id, directive, children, *subject, ctx, ix, out);
+        }
         // A marker outside any block. The markup rules refuse it (PW5019).
         Node::Branch { marker, .. } => out.push(Chunk::Dynamic(Part::Blocked {
             reason: format!("`{marker}` stands outside any block"),
@@ -2526,6 +2558,31 @@ fn decided_by_the_device(
     fn own(body: &Body, n: NodeId, ctx: &Lowering<'_>) -> bool {
         match body.node(n) {
             Node::Interpolation(e) => reads_the_device(body, *e, ctx),
+            // Of an `{#if}` a fixed condition chooses, what is written (ADR-0482).
+            Node::Block {
+                directive,
+                subject: Some(e),
+                children,
+                ..
+            } if opens(directive.trim(), "{#if") => {
+                let (lead, branches) = split_branches(body, children);
+                let rest = branches.iter().map(|(m, run)| (m.condition, run));
+                for (condition, run) in std::iter::once((Some(*e), &lead)).chain(rest) {
+                    let fixed = condition.and_then(|c| ctx.fixed(body, c));
+                    if fixed.as_ref().is_some_and(|v| !v.truth()) {
+                        continue;
+                    }
+                    if condition.is_some_and(|c| reads_the_device(body, c, ctx))
+                        || run.iter().any(|n| own(body, *n, ctx))
+                    {
+                        return true;
+                    }
+                    if fixed.is_some() {
+                        return false;
+                    }
+                }
+                false
+            }
             Node::Block {
                 subject,
                 each,
@@ -2955,9 +3012,11 @@ fn lower_element(
     }
     ix.elements += 1;
     ix.parents.push(tag.to_string());
+    ix.opens_a_pre = tag.eq_ignore_ascii_case("pre");
     for c in children {
         lower_node(body, *c, ctx, ix, out);
     }
+    ix.opens_a_pre = false;
     ix.parents.pop();
     ix.elements -= 1;
     // A closing tag for everything that is not void, whether or not the source
@@ -3093,6 +3152,7 @@ fn compose(
         }
         let id = DeclId(def.decl);
         let path = crate::contract::component_id(hir, id);
+        ix.opens_a_pre = false;
         out.push(Chunk::Dynamic(Part::Instance {
             id: ix.part(),
             path,
@@ -3148,7 +3208,8 @@ fn compose(
     // A signal provided around it is the nearest `provide`'s instance. With
     // none, as in a view's own template, it is read by its name: a page that
     // provides nothing a view it uses needs is refused (PW5305).
-    for (name, signal) in signals_named(ctx.hirs, ctx.ws, def.unit, view) {
+    let types = crate::infer::Types::of_decl(ctx.sigs, ctx.hirs[def.unit], DeclId(def.decl), view);
+    for (name, signal) in signals_named(ctx.hirs, ctx.ws, def.unit, types.lexical(), view) {
         if signals.contains(&name) {
             continue;
         }
@@ -3165,12 +3226,7 @@ fn compose(
         handlers: ctx.handlers,
         hirs: ctx.hirs,
         ws: ctx.ws,
-        types: std::rc::Rc::new(crate::infer::Types::of_decl(
-            ctx.sigs,
-            ctx.hirs[def.unit],
-            DeclId(def.decl),
-            view,
-        )),
+        types: std::rc::Rc::new(types),
         sigs: ctx.sigs,
         unit: def.unit,
         decl: DeclId(def.decl),
@@ -3315,15 +3371,6 @@ fn lower_block(
     ix: &mut Indexer,
     out: &mut Vec<Chunk>,
 ) {
-    // **A condition the source fixes is no block** (ADR-0482): the branch it chooses
-    // is written in place, and the others nowhere.
-    if opens(directive.trim(), "{#if")
-        && let Some(e) = subject
-        && ctx.fixed(body, e).is_some()
-    {
-        let (lead, branches) = split_branches(body, children);
-        return branch_of(body, e, &lead, &branches, ctx, ix, out);
-    }
     // The block's own id comes BEFORE its children's, so document order and id
     // order agree — a patch stream that arrives in id order arrives in a order
     // the runtime can apply without buffering.
@@ -3745,6 +3792,7 @@ fn branch_of(
         }
     };
     let Some(value) = ctx.fixed(body, condition) else {
+        ix.opens_a_pre = false;
         let id = ix.part();
         ix.blocks.push(id);
         out.extend(

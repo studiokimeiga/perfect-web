@@ -290,7 +290,7 @@ fn check_as_written(
     // the rest, since a view told so is not told also where it is used.
     let (mut named, mut placed) = (Vec::new(), Vec::new());
     // ADR-0482: read where a view is first given a fixed value.
-    let unfixed = std::cell::LazyCell::new(|| crate::fixed::refused(hirs, workspace));
+    let props = std::cell::LazyCell::new(|| crate::fixed::props(hirs, workspace));
     for (i, u) in units.iter().enumerate() {
         // ADR-0047: a name used as a value resolves too, in lexical scope.
         let names = crate::names::check(workspace, hirs, i, &u.src);
@@ -301,7 +301,7 @@ fn check_as_written(
         let per_unit = resolution.entry(i).or_default();
         per_unit.extend(unresolved_uses(workspace, hirs, i, &u.hir));
         // ADR-0072: an element named with a capital letter is a view.
-        per_unit.extend(view_elements(workspace, hirs, i, &u.hir, &placed, &unfixed));
+        per_unit.extend(view_elements(workspace, hirs, i, &u.hir, &placed, &props));
         // ADR-0204: an element holds the children HTML permits, as it
         // renders them.
         per_unit.extend(nesting(workspace, hirs, i, &u.hir));
@@ -343,6 +343,12 @@ fn check_as_written(
         per_unit.extend(links(&u.hir));
         // ADR-0195's ruling 13: and a page loads from its own origin.
         per_unit.extend(crate::origins::check(&u.hir));
+        // ADR-0482: an address given to a view that writes it is asked what one written
+        // in the element is.
+        let given = crate::fixed::addresses_given(hirs, workspace, i, &props);
+        per_unit.extend(code_in_markup(&given));
+        per_unit.extend(crate::origins::check(&given));
+        crate::routes::check(&given, &routes, per_unit);
         // ADR-0185: an id names one element, a reference names one shown
         // with it, and ARIA is what WAI-ARIA defines.
         per_unit.extend(ids_and_aria(&u.hir));
@@ -6041,7 +6047,7 @@ fn view_elements(
     unit: usize,
     hir: &Hir,
     placed: &[crate::markup_place::Placed],
-    unfixed: &dyn std::ops::Deref<Target = crate::fixed::Refused>,
+    props: &dyn std::ops::Deref<Target = crate::fixed::Props>,
 ) -> Vec<Diagnostic> {
     use crate::resolve::Resolution;
 
@@ -6107,7 +6113,7 @@ fn view_elements(
                 }
                 if why.is_none() {
                     why = fixed.iter().find_map(|prop| {
-                        let does = unfixed.get(&def)?.get(*prop)?;
+                        let does = props.refused(def, prop)?;
                         Some(format!(
                             "`<{tag}>`'s prop `{prop}` is given a fixed value, and its markup \
                              {does}, which the build does not do yet"

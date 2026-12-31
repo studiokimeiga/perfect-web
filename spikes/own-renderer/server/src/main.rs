@@ -21283,6 +21283,32 @@ public query Store(",
         assert_eq!(lazy.lines().count() + 1, warm.lines().count());
     }
 
+    /// What the source fixes for a handler is captured as what its page gives is
+    /// (ADR-0482): the decision holds the handler to both.
+    #[test]
+    fn the_handler_table_names_what_the_source_fixes() {
+        let event = |handler: &str, captures: &[&str], fixed: serde_json::Value| {
+            serde_json::json!({ "chunk": "dynamic", "value": {
+                "part": "event", "id": 0, "owner": 0, "event": "press", "handler": handler,
+                "name": "", "captures": captures, "fixed": fixed,
+            } })
+        };
+        let template: Template = serde_json::from_value(serde_json::json!({
+            "path": "t.P", "name": "P", "params": [], "schema": "",
+            "chunks": [
+                event("h1", &["id"], serde_json::json!({ "label": "Add", "step": 3 })),
+                event("h2", &[], serde_json::json!({ "step": 3 })),
+                event("h3", &["id"], serde_json::json!({})),
+            ],
+        }))
+        .expect("a template");
+        let of = |h: &str| handler_table(std::slice::from_ref(&template))[h].clone();
+        assert_eq!(
+            [of("h1"), of("h2"), of("h3")],
+            ["id,label,step", "step", "id"]
+        );
+    }
+
     /// **A development build names its files as they are** (ADR-0399):
     /// no delivery id, so every document is written as it was,
     /// byte for byte, and every file is asked again before each use.

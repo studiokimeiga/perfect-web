@@ -334,6 +334,10 @@ fn a_views_signal_begins_at_a_fixed_value() {
     let own =
         "module t\n\npage P(id: Int) !{} {\n    signal n: Int = id\n    view { <p>{n}</p> }\n}\n";
     assert_eq!(refused(own), later.replace("from", "id"));
+    // A name a `match` arm binds is not the parameter it hides.
+    let hidden = own.replace("= id", "= match Some(4) { Some(id) => id, None => 0 }");
+    let why = refused(&hidden);
+    assert!(why.contains("a computed first value"), "{why}");
 }
 
 #[test]
@@ -448,6 +452,13 @@ fn what_no_browser_holds_and_a_brace_that_opens_nothing_are_told() {
     assert_eq!(of("<Labelled label=\"a { b\" />"), [brace]);
     assert_eq!(of("<Labelled label=\"{}\" />"), [brace]);
     assert_eq!(of("<Labelled label=\"a } b\" />"), Vec::<String>::new());
+    let src = page("", "<p>{9007199254740993}</p>");
+    let found = pw_core::check::check_program_sources(&[("t.pw".to_string(), src)]);
+    let told: Vec<_> = found.iter().flat_map(|(_, ds)| ds).collect();
+    assert!(
+        matches!(told.as_slice(), [one] if one.message.contains(" past 9007199254740992, the last whole")),
+        "{told:?}"
+    );
 }
 
 /// An address that runs code is none, whoever writes it (ADR-0094).
@@ -461,4 +472,233 @@ fn a_fixed_address_that_runs_code_is_refused() {
         Err(e) => format!("{e:?}"),
     };
     assert!(refused.contains("begins with `javascript:`"), "{refused}");
+}
+
+/// What `pw check` says of `markup` beside `views`, in a program whose pages are `/p`'s
+/// and `/other`'s: each code.
+fn routed(views: &str, markup: &str) -> Vec<String> {
+    let src = format!(
+        "module t\n\n{views}\n\npage P() {{\n    route \"/p\"\n    view {{\n        \
+         <title>t</title>\n        <main>{markup}</main>\n    }}\n}}\n\npage O() {{\n    \
+         route \"/other\"\n    view {{\n        <title>o</title>\n        <main><p>o</p></main>\n    \
+         }}\n}}\n"
+    );
+    let found = check_sources(&[("t.pw".to_string(), src)]);
+    let all = found.into_iter().flat_map(|(_, ds)| ds);
+    all.map(|d| d.code.to_string()).collect()
+}
+
+/// An address the source fixes is asked what one written in the element is, whether it is
+/// written there in braces, given to a view, or given on by one.
+#[test]
+fn a_fixed_address_is_held_to_what_a_written_one_is() {
+    let forms = "<button type=\"submit\">go</button></form>";
+    let asks = format!("><input name=\"q\" aria-label=\"q\" />{forms}");
+    let sends = format!("><input type=\"file\" name=\"f\" aria-label=\"f\" />{forms}");
+    for (open, attribute, close, address, code) in [
+        (
+            "<img alt=\"\"",
+            "src",
+            " />",
+            "https://evil.test/a.png",
+            Some("PW5052"),
+        ),
+        (
+            "<img alt=\"\"",
+            "src",
+            " />",
+            "//evil.test/a.png",
+            Some("PW5052"),
+        ),
+        ("<img alt=\"\"", "src", " />", "/a.png", None),
+        (
+            "<iframe title=\"a\"",
+            "src",
+            "></iframe>",
+            "https://evil.test/",
+            Some("PW5052"),
+        ),
+        ("<a", "href", ">x</a>", "/nope", Some("PW5009")),
+        ("<a", "href", ">x</a>", "/other", None),
+        ("<a", "href", ">x</a>", "javascript:go()", Some("PW5023")),
+        ("<a", "href", ">x</a>", "https://evil.test/", None),
+        (
+            "<form method=\"post\"",
+            "action",
+            &format!(">{forms}"),
+            "/other",
+            Some("PW5041"),
+        ),
+        (
+            "<form",
+            "action",
+            &format!(">{forms}"),
+            "/nope",
+            Some("PW5041"),
+        ),
+        ("<form", "action", &format!(">{forms}"), "/other", None),
+        ("<form", "action", &asks, "/other", Some("PW5050")),
+        ("<form", "action", &sends, "/nope", Some("PW5603")),
+    ] {
+        let expected: Vec<&str> = code.into_iter().collect();
+        let written = format!("{open} {attribute}=\"{address}\"{close}");
+        assert_eq!(routed("", &written), expected, "{written}");
+        let braces = format!("{open} {attribute}={{\"{address}\"}}{close}");
+        assert_eq!(routed("", &braces), expected, "{braces}");
+
+        let view = format!(
+            "view V(to: String) !{{}} {{\n    <div>{open} {attribute}={{to}}{close}</div>\n}}\n\n\
+             view On(at: String, say: String) !{{}} {{\n    <p>{{say}}</p>\n    <V to={{at}} />\n}}"
+        );
+        for used in [
+            format!("<V to=\"{address}\" />"),
+            format!("<V to={{\"{address}\"}} />"),
+            format!("<On at=\"{address}\" say=\"/nope\" />"),
+        ] {
+            assert_eq!(routed(&view, &used), expected, "{view}\n{used}");
+        }
+    }
+}
+
+/// A parameter is nearer than a signal of its module, in a view given one as in a page.
+#[test]
+fn a_prop_hides_a_signal_of_its_name() {
+    let meal = "signal meal: String\n\nview V(meal: String) !{} {\n    <p>{meal}</p>\n}";
+    let src = page(meal, "<V meal=\"x\" /><i>{meal}</i>")
+        .replace("signal open", "provide meal = \"none\"\n    signal open");
+    let by_hand = src.replace("<V meal=\"x\" />", "<p>x</p>");
+    assert_eq!(template(&src).chunks, template(&by_hand).chunks);
+
+    let src = page(meal, "<V meal={say} /><i>{meal}</i>")
+        .replace("signal open", "provide meal = \"none\"\n    signal open");
+    let by_hand = src.replace("<V meal={say} />", "<p>{say}</p>");
+    assert_eq!(template(&src).chunks, template(&by_hand).chunks);
+
+    // And a handler in it captures the prop.
+    let press = "signal meal: String\n\nview V(meal: String) !{} {\n    signal said: String = \"\"\n    \
+                 <button type=\"button\" on:press={() => said = meal}>{said}</button>\n}";
+    let other = press
+        .replace("V(meal", "V(dish")
+        .replace("= meal", "= dish");
+    let with = |view: &str, used: &str| {
+        let src =
+            page(view, used).replace("signal open", "provide meal = \"none\"\n    signal open");
+        format!("{:?}", template(&src).chunks)
+    };
+    assert_eq!(
+        with(press, "<V meal=\"x\" />").replace("meal", "dish"),
+        with(&other, "<V dish=\"x\" />")
+    );
+}
+
+/// A view that contains itself is told where a fixed value is given on to it, too.
+#[test]
+fn a_view_that_contains_itself_is_given_no_fixed_value_through_another() {
+    let views = "type N = N { id: Int, kids: List<N> }\n\n\
+                 view T(n: N, deep: Bool) !{} {\n    <div>{n.id}{#if deep}<b>d</b>{/if}\
+                 {#each n.kids as k (k.id)}<T n={k} deep={deep} />{/each}</div>\n}\n\n\
+                 view W(n: N, deep: Bool) !{} {\n    <T n={n} deep={deep} />\n}\n\n\
+                 view Out(n: N, d: Bool) !{} {\n    <W n={n} deep={d} />\n}";
+    for used in [
+        "<T n={r} deep />",
+        "<W n={r} deep={true} />",
+        "<Out n={r} d={true} />",
+    ] {
+        let src = page(views, used).replace("id: Int, say", "r: N, say");
+        let found = check_sources(&[("t.pw".to_string(), src.clone())]);
+        let told: Vec<_> = found.iter().flat_map(|(_, ds)| ds).collect();
+        assert_eq!(told.len(), 1, "{used}\n{told:?}");
+        assert_eq!(told[0].code, "PW5020");
+        let at = &src[told[0].primary_span.clone()];
+        assert!(used.contains(at), "{used}\n{at}");
+    }
+    let src = page(views, "<Out n={r} d={open} />").replace("id: Int, say", "r: N, say");
+    assert_eq!(said(&src), Vec::<String>::new());
+}
+
+/// A name bound nearer than a parameter is its own, in an expression as in a block.
+#[test]
+fn a_name_bound_in_an_expression_is_no_prop() {
+    let view = "view V(n: Int, m: Option<Int>) !{} {\n    \
+                <p>{n} {match m { Some(n) => n, None => 0 }}</p>\n}";
+    let used = "signal m: Option<Int> = None\n    signal open";
+    let src = page(view, "<V n={3} m={m} />").replace("signal open", used);
+    let by_hand = page("", "<p>3 {match m { Some(n) => n, None => 0 }}</p>");
+    let by_hand = by_hand.replace("signal open", used);
+    assert_eq!(template(&src).chunks, template(&by_hand).chunks);
+}
+
+/// Of a branch no fixed condition chooses, nothing is left: not what it reads either.
+#[test]
+fn a_branch_that_is_not_chosen_marks_nothing() {
+    let kept = "signal presses: Int = 0\n    storage device \"presses\"\n    \
+                privacy Device\n    conflict last_write_wins";
+    for (markup, written) in [
+        ("<p>{#if true}x{:else}{presses}{/if}</p>", "<p>x</p>"),
+        ("<p>{#if false}{presses}{:else}x{/if}</p>", "<p>x</p>"),
+        (
+            "<p>{#if false}{presses}{:else if true}x{:else}{presses}{/if}</p>",
+            "<p>x</p>",
+        ),
+        (
+            "<p>{#if false}a{:else}{presses}{/if}</p>",
+            "<p>{presses}</p>",
+        ),
+        (
+            "<p>{#if false}a{:else if open}{presses}{:else}b{/if}</p>",
+            "<p>{#if open}{presses}{:else}b{/if}</p>",
+        ),
+    ] {
+        let of = |m: &str| template(&page(kept, &format!("{m}<i>{{presses}}</i>"))).chunks;
+        assert_eq!(of(markup), of(written), "{markup}");
+    }
+}
+
+/// HTML drops a line break that opens a `<pre>`, and the page's text begins with it.
+#[test]
+fn a_pre_keeps_the_line_break_a_fixed_value_begins_with() {
+    let pre = "view Code(text: String) !{} {\n    <pre>{text}</pre>\n}";
+    let of = |used: &str| {
+        let chunks = template(&page(pre, used)).chunks;
+        let text: Vec<String> = chunks
+            .iter()
+            .filter_map(|c| match c {
+                Chunk::Static(s) => Some(s.clone()),
+                Chunk::Dynamic(_) => None,
+            })
+            .collect();
+        let text = text.concat();
+        let from = text.find("<pre>").expect("a pre") + 5;
+        text[from..text.find("</pre>").expect("its end")].to_string()
+    };
+    assert_eq!(of("<Code text=\"a\" />"), "a");
+    assert_eq!(of("<Code text={\"\\nfirst\"} />"), "\n\nfirst");
+    assert_eq!(of("<pre>{\"\\nfirst\"}</pre>"), "\n\nfirst");
+    assert_eq!(of("<pre>a{\"\\nfirst\"}</pre>"), "a\nfirst");
+}
+
+/// A text in braces on an element is written as one a view is given.
+#[test]
+fn an_attribute_in_braces_is_the_one_a_view_is_given() {
+    let view = "view V(t: String) !{} {\n    <p title={t} data-t=\"{t}\">x</p>\n}";
+    for text in [
+        "a",
+        "",
+        "a & b",
+        "&amp;",
+        "<b>",
+        "it's",
+        "a \\\"b\\\"",
+        "it's \\\"b\\\"",
+        "a\\nb",
+        "a \\{ b",
+    ] {
+        let braces = format!("<p title={{\"{text}\"}} data-t={{\"{text}\"}}>x</p>");
+        let given = format!("<V t={{\"{text}\"}} />");
+        assert_eq!(
+            template(&page("", &braces)).chunks,
+            template(&page(view, &given)).chunks,
+            "{text}"
+        );
+    }
 }

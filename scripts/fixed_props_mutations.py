@@ -4,9 +4,10 @@
 Each mutant undoes one part of it: what is a fixed value, how it is written in each
 place, which branch it chooses, what a handler is given of it, what a signal begins at,
 and what is refused. One of the compiler must fail `compiler/pw-core/tests/fixed_props.rs`,
-one of the server's renderer `runtime/pw-render/tests/properties.rs`, each at an `assert`,
-and one of the browser's renderer `spikes/own-renderer/renderer-agreement.test.mjs`, which
-asks both renderers the same.
+one of the server's renderer `runtime/pw-render/tests/properties.rs`, one of the host its
+own test of its handler table, each at an `assert`, and one of the browser's renderer, or of
+the code a page has for its own lists, `spikes/own-renderer/renderer-agreement.test.mjs`,
+which asks both renderers the same.
 
 Run from the repository root. The source is restored after every mutant, whatever
 happens.
@@ -27,6 +28,10 @@ VALUES = ROOT / "compiler/pw-core/src/values.rs"
 SIGNALS = ROOT / "compiler/pw-core/src/backend/signals.rs"
 RENDER = ROOT / "runtime/pw-render/src/lib.rs"
 RUNTIME = ROOT / "spikes/own-renderer/public/pw-runtime.mjs"
+OWN_ROWS = ROOT / "spikes/own-renderer/own-rows.mjs"
+HOST = ROOT / "spikes/own-renderer/server/src/main.rs"
+LOWER = ROOT / "compiler/pw-core/src/lower.rs"
+ORIGINS = ROOT / "compiler/pw-core/src/origins.rs"
 
 # (what, file, anchor, replacement)
 MUTANTS = [
@@ -127,7 +132,83 @@ MUTANTS = [
         "_ => escape_static_attribute(&v.text()),",
         "_ => v.text(),",
     ),
+    (
+        "a text in braces on an element is no text of its attribute",
+        LOWER,
+        "                if !canonical && !tag.starts_with(|c: char| c.is_ascii_uppercase()) {",
+        "                if false && !canonical {",
+    ),
+    (
+        "one that no quotes hold may load from any origin",
+        ORIGINS,
+        "                        Expr::Literal(l) => l.string_value().and_then(|text| {",
+        "                        Expr::Literal(l) => l.string_value().filter(|_| false).and_then(|text| {",
+    ),
+    (
+        "a line break that opens a `<pre>` is lost",
+        TEMPLATE,
+        "            if opens_a_pre && text.starts_with(['\\n', '\\r']) {",
+        "            if false && text.starts_with(['\\n', '\\r']) {",
+    ),
+    (
+        "one after a text in it is doubled",
+        TEMPLATE,
+        "            let text = as_shown(t, &ix.parents);\n"
+        "            ix.opens_a_pre = opens_a_pre && text.is_empty();",
+        "            let text = as_shown(t, &ix.parents);\n"
+        "            ix.opens_a_pre = opens_a_pre;",
+    ),
+    (
+        "one after a value in it is doubled",
+        TEMPLATE,
+        "            }\n"
+        "            ix.opens_a_pre = opens_a_pre && text.is_empty();",
+        "            }\n"
+        "            ix.opens_a_pre = opens_a_pre;",
+    ),
+    (
+        "one after an element in it is doubled",
+        TEMPLATE,
+        "            ix.opens_a_pre = opens_a_pre && tag.starts_with(|c: char| c.is_ascii_uppercase());",
+        "            ix.opens_a_pre = opens_a_pre;",
+    ),
+    (
+        "one after a block in it is doubled",
+        TEMPLATE,
+        "    let Some(value) = ctx.fixed(body, condition) else {\n"
+        "        ix.opens_a_pre = false;\n",
+        "    let Some(value) = ctx.fixed(body, condition) else {\n",
+    ),
+    (
+        "one in a branch that opens it is lost",
+        TEMPLATE,
+        "                ix.opens_a_pre = opens_a_pre;\n"
+        "                let (lead, branches)",
+        "                let (lead, branches)",
+    ),
     # --- which use, and which name
+    (
+        "a signal hides a prop of its name",
+        TEMPLATE,
+        "        if lexical.binder(id).is_some() || out.iter().any(|(n, _)| n == name) {",
+        "        if out.iter().any(|(n, _)| n == name) {",
+    ),
+    (
+        "a name a `match` binds is the prop of that name",
+        TEMPLATE,
+        " && is_param(*x)\n",
+        " && (true || is_param(*x))\n",
+    ),
+    (
+        "nor is it the page's, where a signal begins",
+        SIGNALS,
+        "            Some(crate::lexical::Binder::Param(i)) => decl\n"
+        "                .params\n"
+        "                .get(i)",
+        "            Some(_) => decl\n"
+        "                .params\n"
+        "                .first()",
+    ),
     (
         "a view gives its own value on under the page's name",
         TEMPLATE,
@@ -177,7 +258,35 @@ MUTANTS = [
         "        Some(((_, run), _)) => place(run, ix),",
         "        Some(((_, _), _)) => {}",
     ),
+    (
+        "a branch that is not written marks its element",
+        TEMPLATE,
+        "                    if fixed.as_ref().is_some_and(|v| !v.truth()) {\n"
+        "                        continue;",
+        "                    if false && fixed.as_ref().is_some_and(|v| !v.truth()) {\n"
+        "                        continue;",
+    ),
+    (
+        "one after the branch it chooses marks it",
+        TEMPLATE,
+        "                    if fixed.is_some() {\n"
+        "                        return false;",
+        "                    if false && fixed.is_some() {\n"
+        "                        return false;",
+    ),
     # --- what a handler is given
+    (
+        "a list's own code writes none where nothing else is captured",
+        OWN_ROWS,
+        "runs.some((v) => v.captures?.length > 0 || v.fixed);",
+        "runs.some((v) => v.captures?.length > 0);",
+    ),
+    (
+        "the host's table says none",
+        HOST,
+        "                    .chain(fixed.keys())\n",
+        "",
+    ),
     (
         "a handler reads it from the page",
         TEMPLATE,
@@ -218,8 +327,8 @@ MUTANTS = [
     (
         "a prop the page is asked for with is no error of its own",
         SIGNALS,
-        "!instance.given.contains_key(&p.name) && ",
-        "false && ",
+        "                .filter(|p| !instance.given.contains_key(&p.name)),",
+        "                .filter(|_| false),",
     ),
     # --- what is refused
     (
@@ -233,14 +342,75 @@ MUTANTS = [
     (
         "a view that gives it to one that does is not",
         FIXED,
-        "        if out.values().map(BTreeMap::len).sum::<usize>() == before {",
-        "        if true || out.values().map(BTreeMap::len).sum::<usize>() == before {",
+        "            if let Some(why) = out.refused.get(to).cloned() {",
+        "            if let Some(why) = out.refused.get(to).filter(|_| false).cloned() {",
     ),
     (
         "a view that contains itself is given one",
         CHECK,
         "                    && crate::template_ir::contains_itself(workspace, hirs, def)\n",
         "                    && false\n",
+    ),
+    (
+        "nor one that gives it to one",
+        FIXED,
+        "                            && crate::template_ir::contains_itself(ws, hirs, view)\n",
+        "                            && false\n",
+    ),
+    (
+        "nor however many views it is given on by",
+        FIXED,
+        "        if size(&out) == before {",
+        "        if true || size(&out) == before {",
+    ),
+    # --- an address
+    (
+        "one given to a view may run code",
+        CHECK,
+        "        per_unit.extend(code_in_markup(&given));\n",
+        "",
+    ),
+    (
+        "one given to a view may be another origin's",
+        CHECK,
+        "        per_unit.extend(crate::origins::check(&given));\n",
+        "",
+    ),
+    (
+        "one given to a view may name no route",
+        CHECK,
+        "        crate::routes::check(&given, &routes, per_unit);\n",
+        "",
+    ),
+    (
+        "one given on by a view is asked nothing",
+        FIXED,
+        "            if let Some(written) = out.addresses.get(to).cloned() {",
+        "            if let Some(written) = out.addresses.get(to).filter(|_| false).cloned() {",
+    ),
+    (
+        "each text a view is given is one",
+        FIXED,
+        "                let to = props.addresses.get(&(view, a.name.clone()));",
+        "                let to = props.addresses.iter().find(|(k, _)| k.0 == view).map(|(_, v)| v);",
+    ),
+    (
+        "a form's method is not read",
+        FIXED,
+        "&[\"rel\", \"itemprop\", \"method\", \"enctype\"]",
+        "&[\"rel\", \"itemprop\", \"enctype\"]",
+    ),
+    (
+        "nor what its fields are",
+        FIXED,
+        "Some(element(tag, read(attrs, &[\"type\", \"name\"])))",
+        "Some(element(tag, read(attrs, &[\"name\"])))",
+    ),
+    (
+        "nor what they are named",
+        FIXED,
+        "Some(element(tag, read(attrs, &[\"type\", \"name\"])))",
+        "Some(element(tag, read(attrs, &[\"type\"])))",
     ),
     (
         "any text is right for any prop",
@@ -268,6 +438,17 @@ def cargo(package, suite, tests):
     return result.valid, result.passed, result.failed
 
 
+def host():
+    """The host's own test of its handler table, which is in its source."""
+    command = ["cargo", "test", "--locked", "-p", "pw-dev-server", "--bin", "pw-dev-server"]
+    command += ["the_handler_table"]
+    r = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
+    result = cargo_assertion_results.validate(
+        r.returncode, r.stdout + r.stderr, root=ROOT, sources=[HOST]
+    )
+    return result.valid, result.passed, result.failed
+
+
 def compiler():
     return cargo("pw-core", "fixed_props", "compiler/pw-core/tests/fixed_props.rs")
 
@@ -291,13 +472,13 @@ def browser():
 
 
 # What runs for a mutant of each file: the compiler's own tests, unless it is a renderer's.
-RUNS = {RENDER: server, RUNTIME: browser}
+RUNS = {RENDER: server, RUNTIME: browser, OWN_ROWS: browser, HOST: host}
 
 
 def main():
     import mutation_baseline  # keeps what each command says, for a red baseline
 
-    for run in (compiler, server, browser):
+    for run in (compiler, server, browser, host):
         ran, passed, failed = run()
         print(f"baseline ({run.__name__}): {passed} passed, {failed} failed", flush=True)
         if not ran or failed or not passed:

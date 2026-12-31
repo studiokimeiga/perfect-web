@@ -18,20 +18,24 @@ Each was refused after it had been read rightly, since a template reads what it 
 path, and `"Add"` has none. What a page did instead was a view for each label, or a signal
 that nothing changes.
 
-And `true` was read as a name. `<Card wide={true} />`, `<button disabled={true}>`,
-`{#if true}` and `{true}` checked clean, were built, and asked the page for a value named
-`true`, which no page has.
+And `true` was read as a name. `<Card wide={true} />`, `<button disabled={true}>` and
+`{#if true}` checked clean, were built, and asked the page for a value named `true`, which
+no page has. `{true}` as text was refused as such a value (PW6601).
 
 ## Decision
 
-1. **A text, a whole number, `true` and `false` may be written wherever a template reads a
-   value**, and given to a view: `label="Add"`, `from={3}`, `from={-3}`, `wide={true}`, and
-   `wide` alone, which is `true` as it is on an element.
+1. **A text, a whole number, `true` and `false` may be written where a template shows a
+   value**, as text, as an attribute's value or as the condition of an `{#if}`, and given to
+   a view: `label="Add"`, `from={3}`, `from={-3}`, `wide={true}`, and `wide` alone, which is
+   `true` as it is on an element.
 2. **It is written into the template when the program is built.** A view is composed where it
    is used (ADR-0136), so what is built is the same, part for part, as the view's markup
    written there with the value in it: a text is escaped for where it stands, a truth is
    there or not as `disabled`, and `{#if wide}` is the branch it chooses, with nothing of the
-   others. Nothing of it is read when a page is asked for.
+   others. Nothing of it is read when a page is asked for. `title={"Add"}` on an element is
+   `title="Add"`, to each rule on what an attribute says as well. The line break that a value
+   begins a `<pre>` with is kept: HTML drops the one that a `<pre>` opens with, so one more is
+   written.
 3. **A handler that captures one is given it by the document**, as it is given what it
    captures of the page (`Part::Event::fixed`). A handler's module is one, whoever uses the
    view, so the value goes with the element. The host and the browser's renderer write it
@@ -43,7 +47,16 @@ And `true` was read as a name. `<Card wide={true} />`, `<button disabled={true}>
    and `label` alone is no `Bool` (PW0619).
 6. **What the build does not do yet is refused where the view is used** (PW5020): a view whose
    markup computes with the prop, `{n + 1}` or `{#if n > 1}`, itself or in a view that it
-   gives the prop to; and one that contains itself, which is made when the page runs.
+   gives the prop to; and one that contains itself, which is made when the page runs, or that
+   gives the prop to one that does.
+7. **An address is held to what a written one is, however it comes to its element.** `to` in
+   `<Go to="/nope" />`, where the view writes `<a href={to}>`, or gives it to a view that
+   does, is told what `<a href="/nope">` is: that it names no route (PW5009), that the page
+   loads from another origin (PW5052), that nothing answers the form it is the `action` of
+   (PW5041), that the form's fields are none its route takes (PW5050), or that it runs code
+   (PW5023). It is told where it is written, at the use of the view.
+8. **A view's parameter hides a signal of its module that has its name**, as it hides one in
+   a function. Until now the view's markup read the signal, whatever the prop was given.
 
 ## Why not
 
@@ -61,12 +74,23 @@ And `true` was read as a name. `<Card wide={true} />`, `<button disabled={true}>
   as it is there.
 - **A whole number past 2^53** is told so (PW5020): a browser counts exactly up to that.
 - **A `Float` and a record are not fixed yet**: `at={1.5}` is refused as computed (PW5020).
+- **Some places take no value written in braces**, and each says so, as before: the text of a
+  `<title>` (PW5029, PW6601) and of a `<textarea>` (PW5036), and a `<stream>`'s query, whose
+  arguments a template reads by path (PW6601). A `<meta>`'s `content` and a `<textarea>`'s
+  `value` take a text there, but for one that holds a `{` or both kinds of quote (PW5034,
+  PW5036).
+- **Of a text given to a view, only an address is asked what it says.** `<V kind="maybe" />`,
+  where the view writes `<p aria-hidden={kind}>`, is told nothing, where
+  `aria-hidden="maybe"` is (PW5033); nor is an `id` that two uses of a view are both given
+  (PW5031). A value that a page reads is not asked either.
 - **Nor is a type's case, and nothing says so**: `<V n={None} />` and `<V size={Large} />`
   check clean, are built, and ask the page for a value named `None`, as `{true}` did. So
   does `{#match None}`. It was so before this, and is the next thing to end: a template's
   every read held to what its page has, not a text hole's alone.
-- **Nor is a module's constant**: `from={limit}`, where `let limit: Int = 3` stands outside
-  the page. Shown as text it is refused as a value that no query binds (PW6601).
+- **Nor is a module's constant**, and only its text says so: `from={limit}`, where
+  `let limit: Int = 3` stands outside the page, is refused as a value that no query binds
+  (PW6601) where the view shows it as text. Where it is an attribute's value or an `{#if}`'s
+  condition it checks clean and is asked of the page, as a type's case is.
 - **An opaque type's value is not**: `<Row id="a" />` where `id: ItemId` is given as text.
 
 ## Acceptance
@@ -74,9 +98,11 @@ And `true` was read as a name. `<Card wide={true} />`, `<button disabled={true}>
 - `compiler/pw-core/tests/fixed_props.rs`: each kind of value in each place, held to the same
   markup written by hand; each way three branches can be fixed or left to the page; what is
   escaped, held to what the page's own value of the same text renders; what a handler
-  captures; what a signal begins at; and each refusal.
+  captures; what a signal begins at; an address in each element that has a rule on it,
+  written, in braces, given to a view and given on by one; and each refusal.
 - `runtime/pw-render/tests/properties.rs` and `renderer-agreement.test.mjs`: the host and the
-  browser write the same captures, over generated templates.
+  browser write the same captures, over generated templates. The host's own test asks its
+  handler table for them, which a press is held to.
 - `spikes/own-renderer/e2e/stepper.spec.mjs`, in three engines, over
   `examples/demo/stepper.pw`: three uses of one view, each with its own; one in a block the
   browser renders; and one in a list's rows, beside a value of its row.
