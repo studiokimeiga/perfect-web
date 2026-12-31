@@ -63,7 +63,8 @@ impl Fixed {
     pub(crate) fn truth(&self) -> bool {
         match self {
             Fixed::Text(s) => !s.is_empty(),
-            Fixed::Int(n) => *n != 0,
+            // A number has no truth, and is no condition (PW0609).
+            Fixed::Int(_) => true,
             Fixed::Bool(b) => *b,
         }
     }
@@ -86,6 +87,18 @@ impl Fixed {
             Fixed::Bool(b) => (*b).into(),
         }
     }
+}
+
+/// Whether `e` is a whole number that a browser does not hold exactly, as written.
+pub(crate) fn is_past_whole(body: &Body, e: ExprId) -> bool {
+    let e = match body.expr(e) {
+        Expr::Unary {
+            op: UnOp::Neg,
+            operand,
+        } => *operand,
+        _ => e,
+    };
+    matches!(body.expr(e), Expr::Literal(Literal::Int(n)) if whole(n).is_none())
 }
 
 /// A whole number a browser holds exactly (ADR-0033).

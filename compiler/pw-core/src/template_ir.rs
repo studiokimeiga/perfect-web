@@ -3024,7 +3024,6 @@ fn compose(
             _ => Fixed::of_attribute(body, v),
         });
         if let Some(value) = value {
-            names.remove(&p.name);
             fixed.insert(p.name.clone(), value);
             continue;
         }

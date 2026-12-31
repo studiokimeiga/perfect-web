@@ -56,6 +56,10 @@ And `true` was read as a name. `<Card wide={true} />`, `<button disabled={true}>
 ## Limits
 
 - **A text with a hole is computed**: `<Card title="Hello {name}" />` is refused, as before.
+- **A text says what is written, a `{` apart**: `label="a { b"` is told that its `{` opens no
+  expression, as an element's attribute is, and `label="AT&amp;T"` is those eight characters,
+  as it is there.
+- **A whole number past 2^53** is told so (PW5020): a browser counts exactly up to that.
 - **A `Float` and a record are not fixed yet**: `at={1.5}` is refused as computed (PW5020).
 - **Nor is a type's case, and nothing says so**: `<V n={None} />` and `<V size={Large} />`
   check clean, are built, and ask the page for a value named `None`, as `{true}` did. So

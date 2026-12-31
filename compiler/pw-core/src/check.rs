@@ -6106,6 +6106,18 @@ fn view_elements(
                 if why.is_none() {
                     why = attrs.iter().find_map(|a| match &a.value {
                         _ if fixed.contains(&a.name.as_str()) => None,
+                        // As an element's own attribute is told when the page is built.
+                        AttrValue::Static(_) => Some(format!(
+                            "`<{tag}>`'s prop `{}` has a `{{` that opens no expression",
+                            a.name
+                        )),
+                        AttrValue::Expr(e) if crate::fixed::is_past_whole(body, *e) => {
+                            Some(format!(
+                                "`<{tag}>`'s prop `{}` is past 9007199254740992, the last \
+                                 whole number that a browser counts up to exactly",
+                                a.name
+                            ))
+                        }
                         AttrValue::Expr(e)
                             if crate::template_ir::value_path_of(body, *e).is_none() =>
                         {

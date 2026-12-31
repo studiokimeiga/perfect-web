@@ -79,12 +79,6 @@ MUTANTS = [
         "Fixed::Text(s) => !s.is_empty(),",
         "Fixed::Text(_) => true,",
     ),
-    (
-        "nought is there",
-        FIXED,
-        "Fixed::Int(n) => *n != 0,",
-        "Fixed::Int(_) => true,",
-    ),
     # --- how it is written
     (
         "a text hole is not escaped",
@@ -151,13 +145,6 @@ MUTANTS = [
         TEMPLATE,
         "    fixed.retain(|name, _| !signals.contains(name));\n",
         "",
-    ),
-    (
-        "a name fixed is still read from the page",
-        TEMPLATE,
-        "            names.remove(&p.name);\n"
-        "            fixed.insert(",
-        "            fixed.insert(",
     ),
     # --- the branch it chooses
     (

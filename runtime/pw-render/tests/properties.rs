@@ -768,7 +768,7 @@ fn an_element_carries_exactly_the_paths_its_handler_reads() {
 
 #[test]
 fn what_the_source_fixes_is_carried_beside_what_is_read() {
-    // ADR-0482: `<Step by={5} label="a &quot;b&quot;" />`, whose handler captures both.
+    // ADR-0482: `<Step by={5} label={"a \"b\" <c>"} />`, whose handler captures both.
     let fixed = |paths: &[&str]| {
         let mut b = button_capturing(paths);
         let Chunk::Dynamic(Part::Event { fixed, .. }) = &mut b.chunks[1] else {
@@ -787,6 +787,7 @@ fn what_the_source_fixes_is_carried_beside_what_is_read() {
     );
     // And where the handler reads nothing of the page.
     let html = render(&fixed(&[]), &Env::new(), &[]).unwrap();
+    assert!(html.contains(" data-pw-captures="), "{html}");
     assert_eq!(
         captures_of(&html),
         serde_json::json!({ "by": 5, "label": "a \"b\" <c>" }),

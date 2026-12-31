@@ -146,6 +146,25 @@ fn an_if_is_the_branch_a_fixed_condition_chooses() {
         let used = format!("<C a={a} b={b} />");
         is_written_in_place(view, &used, &format!("<div>{left}</div>"));
     }
+    // What stands in an `{:else if}` that is fixed is still in the block of the first.
+    let page = |rest: &str| {
+        let src = page(
+            "query Q() -> String !{} { \"x\" }",
+            &format!(
+                "<div>{{#if open}}a{rest}<stream query={{Q()}}><p>b</p></stream>{{/if}}</div>"
+            ),
+        );
+        let found = build(&[&unit(&src).hir])
+            .into_iter()
+            .find(|t| t.path == "t.P~ui");
+        found.expect("the page").chunks
+    };
+    let by_hand = page("{:else}");
+    assert!(
+        format!("{by_hand:?}").contains("inside a block"),
+        "{by_hand:?}"
+    );
+    assert_eq!(page("{:else if true}"), by_hand);
     // With no `{:else}`, nothing is left; and text is tested for being there.
     let bare = "view B(a: String) !{} {\n    <div>{#if a}<b>{a}</b>{/if}</div>\n}";
     is_written_in_place(bare, "<B a=\"\" />", "<div></div>");
@@ -178,7 +197,8 @@ fn a_fixed_value_in_markup_is_written_there() {
 /// What a page's own value of the same text renders, in each place it is escaped.
 #[test]
 fn a_fixed_value_is_escaped_as_one_the_page_reads() {
-    let view = "view E(t: String) !{} {\n    <p>{t}</p>\n    <a href=\"/x/{t}\">y</a>\n}";
+    let view = "view E(t: String) !{} {\n    <p>{t}</p>\n    <a href=\"/x/{t}\">y</a>\n    \
+                <i title=\"of {t}\" lang={t}>z</i>\n}";
     let rendered = |used: &str, say: &str| {
         let found = template(&page(view, used));
         let found = serde_json::to_value(found).expect("writes");
@@ -186,7 +206,9 @@ fn a_fixed_value_is_escaped_as_one_the_page_reads() {
         let env = pw_render::Env::new()
             .set("say", pw_render::Value::Text(say.to_string()))
             .set("open", pw_render::Value::Bool(false));
-        let html = pw_render::render(&page, &env, &[]).expect("renders");
+        let html = pw_render::render(&page, &env, &[]);
+        assert!(html.is_ok(), "{html:?}");
+        let html = html.unwrap_or_default();
         // The marks that say where a page's own value is, which a fixed one has none of.
         let marks = |rest: &str| {
             (
@@ -207,7 +229,9 @@ fn a_fixed_value_is_escaped_as_one_the_page_reads() {
         for p in parts {
             bare.push_str(p.split_once('"').expect("a mark").1);
         }
-        bare
+        // `>` and `'` are written as themselves in what the build escapes: an attribute's
+        // value ends at its `"` alone.
+        bare.replace("&gt;", ">").replace("&#39;", "'")
     };
     for (literal, text) in [
         ("a", "a"),
@@ -385,6 +409,11 @@ fn a_view_that_computes_with_a_prop_is_given_no_fixed_one() {
             "{body}: {read:?}"
         );
     }
+    // However far the one that computes is, and whichever is written first.
+    let chain = "view A(n: Int) !{} {\n    <C n={n} />\n}\n\nview C(n: Int) !{} {\n    <D n={n} />\n}\n\n\
+                 view D(n: Int) !{} {\n    <p>{n + 1}</p>\n}";
+    let far = computes.replace("`<V>`", "`<A>`");
+    assert_eq!(said(&page(chain, "<A n={3} />")), [far]);
     // The other parameter is only written.
     assert_eq!(
         said(&page(sum, "<Sum n={id} m={3} />")),
@@ -400,6 +429,25 @@ fn a_view_that_computes_with_a_prop_is_given_no_fixed_one() {
         matches!(found.as_slice(), [one] if one.starts_with("PW5020 `<Tree>` contains itself, and its prop `deep`")),
         "{found:?}"
     );
+}
+
+/// What is not a value as written is told so, and not that it is computed.
+#[test]
+fn what_no_browser_holds_and_a_brace_that_opens_nothing_are_told() {
+    let of = |given: &str| {
+        let views = format!("{LABELLED}\n\nview N(n: Int) !{{}} {{\n    <p>{{n}}</p>\n}}");
+        said(&page(&views, given))
+    };
+    let past = "PW5020 `<N>`'s prop `n` is past 9007199254740992, the last whole number that a \
+                browser counts up to exactly";
+    assert_eq!(of("<N n={9007199254740993} />"), [past]);
+    assert_eq!(of("<N n={-9007199254740993} />"), [past]);
+    assert_eq!(of("<N n={9007199254740992} />"), Vec::<String>::new());
+    assert_eq!(of("<N n={-9007199254740992} />"), Vec::<String>::new());
+    let brace = "PW5020 `<Labelled>`'s prop `label` has a `{` that opens no expression";
+    assert_eq!(of("<Labelled label=\"a { b\" />"), [brace]);
+    assert_eq!(of("<Labelled label=\"{}\" />"), [brace]);
+    assert_eq!(of("<Labelled label=\"a } b\" />"), Vec::<String>::new());
 }
 
 /// An address that runs code is none, whoever writes it (ADR-0094).
