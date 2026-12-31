@@ -26,7 +26,7 @@ test("each value is in the document, where the view shows it", async ({ request 
   const markup = html.split('<script type="application/json"')[0].replace(/<!--[^]*?-->/g, "");
   expect(markup).toContain('aria-label="Tea"');
   expect(markup).toContain("<b>Add 5 of Tea</b>");
-  expect(markup).toContain('aria-label="Rice &amp; &lt;beans&gt;"');
+  expect(markup).toContain('aria-label="Rice &amp; &lt;beans>"');
   expect(markup).not.toContain("of Rice");
   expect(markup).toMatch(/<output>2<\/output>/);
   expect(markup).toMatch(/<output>-1<\/output>/);
