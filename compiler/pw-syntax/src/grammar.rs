@@ -313,30 +313,6 @@ pub fn pattern_kind(name: &str) -> PatternKind {
 pub const STMT_CLAUSE_KEYWORDS: &[&str] =
     &["because", "attributes_forced_layout_to", "when", "respects"];
 
-/// **Clause heads that are also words a body may begin with**: each heads a
-/// clause only where a name follows it on its line. `layout StoreLayout` is a
-/// page's clause and `layout.measure` an effect's path. `set` and `sets`
-/// take names; a table's clauses take their named fields. A call `set.size()`
-/// or `row.word`, or a binding `unique` alone on its line, is not a clause.
-/// In a block what follows the word tells these apart (`at_clause`), so there
-/// `order "x"` is a clause, with a value its rule refuses (ADR-0473).
-const NAMED_HEADS: &[&str] = &[
-    "layout", "set", "sets", "row", "order", "index", "unique", "refers", "window", "asset",
-    "sequence", "migrate",
-];
-
-/// **A table's ownership clauses** (track `row-ownership`, ADR-0384 H1):
-/// `owned by owner`, `shares with to` and `written by anyone` (L2,
-/// ADR-0395) head a clause only where a name follows on their line, as
-/// [`NAMED_HEADS`] do; `owned`, `shares` and `written` are names a body may
-/// begin with.
-const OWNERSHIP_HEADS: &[&str] = &["owned", "shares", "written"];
-
-/// A table's bounded clause takes a literal count on its line, and so does
-/// the version of a signal the device keeps (track `device-store`):
-/// `version 2`.
-const COUNTED_HEADS: &[&str] = &["bounded", "version"];
-
 /// **A clause that has no value**: `affine`, alone on its line. Any other head
 /// alone on a line of a block is a value's name there, `key` or `load`.
 const FLAG_HEADS: &[&str] = &["affine"];
@@ -437,15 +413,14 @@ pub const POLICY_KEYWORDS: &[&str] = &[
     // 4c, a read is bounded by construction: what one set read costs a
     // source, `sets one_call`, and a keyed read's set form, `set
     // hours_of_stores` on `fn hours_of`. A clause only where a name follows
-    // on its line (`at_policy_head`): `set` and `sets` are names a body may
+    // on its line (`at_clause`): `set` and `sets` are names a body may
     // begin with.
     "sets",
     "set",
     // Track `tables` (ADR-0338, D1): a table's row, its order, its indexes,
     // its references, its bound, and its change from the schema released.
-    // Its `key` is the clause a query's cache key is written with. Each is a
-    // clause only where its value follows on its line (`NAMED_HEADS`,
-    // `COUNTED_HEADS`).
+    // Its `key` is the clause a query's cache key is written with. In a block
+    // each is a clause only where its value follows on its line (`at_clause`).
     "row",
     "order",
     "index",
@@ -458,21 +433,18 @@ pub const POLICY_KEYWORDS: &[&str] = &[
     "migrate",
     // Track `row-ownership` (ADR-0384, H1): whose a table's rows are, `owned
     // by owner`, who else reads them, `shares with to`, and the fields their
-    // owner alone reads, `private sent, day`. `owned` and `shares` are
-    // clauses only where a name follows on their line (`NAMED_HEADS`);
-    // `private` is a declaration's visibility too, and heads a clause only
-    // where a field's name follows it (`private_heads_a_clause`).
+    // owner alone reads, `private sent, day`. `private` is a declaration's
+    // visibility too, and heads a clause only where a field's name follows it
+    // (`private_heads_a_clause`).
     "owned",
     "shares",
     "private",
     // L2 (ADR-0395): who may write a table no one owns, `written by
-    // anyone`, a clause only where a name follows on its line
-    // (`OWNERSHIP_HEADS`).
+    // anyone`.
     "written",
     // Track `device-store` (ADR-0366): the version of a value the device
-    // keeps, a clause only where its count follows on its line
-    // (`COUNTED_HEADS`); its `migrate` is a table's word, for the same
-    // thing: its change from the version released.
+    // keeps; its `migrate` is a table's word, for the same thing: its change
+    // from the version released.
     "version",
     // Track `uploads` (ADR-0260): where an upload's committed files are
     // served, and its limits, each a literal.
@@ -4101,20 +4073,18 @@ impl<'a> P<'a> {
         }
     }
 
-    /// **A head the parser knows, here.** `layout` is one only where a name
-    /// follows it on its line, `layout StoreLayout`: the word is also an
-    /// effect family's, and `layout.measure` written first in a body is not
-    /// a clause. Named heads require a name on their line (`NAMED_HEADS`),
-    /// and `bounded` requires a count (`COUNTED_HEADS`). `set.size()` is a call.
+    /// **A clause's word, where nothing but a clause can be**: before the brace. The
+    /// word is enough, so `row 3` is a clause whose value its rule refuses. Two of them
+    /// begin a declaration too, which may follow one that has no brace: `private fn f()`,
+    /// and `layout Shell()`, where `layout Shell` is a page's clause.
     fn at_policy_head(&self) -> bool {
         self.at(Kind::Ident)
             && POLICY_KEYWORDS.contains(&self.cur_text())
-            && (!NAMED_HEADS.contains(&self.cur_text())
-                || (self.nth_is(1, Kind::Ident) && !self.nth_starts_line(1)))
-            && (!COUNTED_HEADS.contains(&self.cur_text())
-                || (self.nth_is(1, Kind::Int) && !self.nth_starts_line(1)))
-            && (!OWNERSHIP_HEADS.contains(&self.cur_text()) || self.a_name_follows_on_its_line())
-            && (self.cur_text() != "private" || self.private_heads_a_clause())
+            && match self.cur_text() {
+                "private" => self.private_heads_a_clause(),
+                "layout" => !(self.a_name_follows_on_its_line() && self.nth_is(2, Kind::LParen)),
+                _ => true,
+            }
     }
 
     /// **A clause's word given its value as another language gives a setting one**,
@@ -6290,8 +6260,7 @@ mod tests {
     }
 
     /// The control: a table's word heads are names a body may begin with,
-    /// a clause only where a name (or, for `bounded`, a count) follows on
-    /// its line (`NAMED_HEADS`, `COUNTED_HEADS`).
+    /// a clause only where a value follows on its line (`at_clause`).
     #[test]
     fn a_tables_words_are_still_names_in_a_policy_block() {
         for (head, rest) in [
