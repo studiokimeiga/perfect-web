@@ -472,6 +472,10 @@ fn a_fixed_address_that_runs_code_is_refused() {
         Err(e) => format!("{e:?}"),
     };
     assert!(refused.contains("begins with `javascript:`"), "{refused}");
+    // Nor is it in the template, which holds none that a check did not ask about.
+    let templates = pw_core::template_ir::build(&[&unit(&src).hir]);
+    let blocked = "the address it is given begins with `javascript:`";
+    assert!(format!("{templates:?}").contains(blocked), "{templates:?}");
 }
 
 /// The markup of a page's template that no value of the page's decides.
@@ -756,6 +760,20 @@ fn a_form_of_a_method_the_page_knows_is_sent_by_either() {
             assert_eq!(got.len(), usize::from(told.is_some()), "{views}: {got:?}");
             assert!(got.iter().all(is_it), "{views}\n{markup}: {got:?}");
         }
+    }
+    // So is one whose address a use gives, and whose method that use does not know.
+    for (to, told) in [
+        ("/sign-out", None),
+        ("/other", None),
+        ("/nope", Some(nothing)),
+    ] {
+        let views = format!(
+            "view V(to: String, m: String) !{{}} {{\n    <form method={{m}} action={{to}}>\
+             <button type=\"submit\">go</button></form>\n}}\n\n\
+             view W(n: String) !{{}} {{\n    <V to=\"{to}\" m={{n}} />\n}}"
+        );
+        let got = told_of(&views, "<p>a</p>");
+        assert_eq!(got, told.into_iter().collect::<Vec<_>>(), "{to}");
     }
 }
 
