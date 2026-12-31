@@ -56,9 +56,13 @@ And `true` was read as a name. `<Card wide={true} />`, `<button disabled={true}>
 ## Limits
 
 - **A text with a hole is computed**: `<Card title="Hello {name}" />` is refused, as before.
-- **A `Float`, a type's case and a record are not fixed yet**: `at={1.5}`, `size={Large}`.
+- **A `Float` and a record are not fixed yet**: `at={1.5}` is refused as computed (PW5020).
+- **Nor is a type's case, and nothing says so**: `<V n={None} />` and `<V size={Large} />`
+  check clean, are built, and ask the page for a value named `None`, as `{true}` did. So
+  does `{#match None}`. It was so before this, and is the next thing to end: a template's
+  every read held to what its page has, not a text hole's alone.
 - **Nor is a module's constant**: `from={limit}`, where `let limit: Int = 3` stands outside
-  the page. It is refused as a value that no query binds (PW6601).
+  the page. Shown as text it is refused as a value that no query binds (PW6601).
 - **An opaque type's value is not**: `<Row id="a" />` where `id: ItemId` is given as text.
 
 ## Acceptance

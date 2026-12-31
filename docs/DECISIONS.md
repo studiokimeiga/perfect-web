@@ -3819,3 +3819,13 @@ given to the types a program declares, and to each inside an answer, however dee
 in a `Result<List<Cart>, E>` had none.
 - What a reader's query answers is that reader's whatever its type, so `log.public(query
   Note())` is refused (PW5006). Amends ADR-0318.
+
+**2026-12-31 — a view may be given a value the source fixes.**
+
+[ADR-0482](DECISIONS/ADR-0482-a-view-may-be-given-a-value-the-source-fixes.md):
+`<Button label="Add" />` was refused, and `<Card wide={true} />` checked clean and asked
+its page for a value named `true`. A text, a whole number, `true` and `false` are written
+into the template when the program is built, wherever a template reads a value, and a
+handler that captures one is given it by the document.
+- A view that computes with such a prop, `{n + 1}`, is refused where it is given one
+  (PW5020), and so is a text with a hole. Amends ADR-0073, ADR-0130 and ADR-0136.
