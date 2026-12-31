@@ -1928,7 +1928,7 @@ const renderer = (() => {
       while (p.body[i + 1]?.value?.part === "event" && p.body[i + 1].value.owner === c.value.owner) run.push(p.body[++i].value);
       parts.push(run);
     }
-    found = { parts, capturing: parts.some((q) => Array.isArray(q) && q.some((v) => v.captures?.length > 0)) };
+    found = { parts, capturing: parts.some((q) => Array.isArray(q) && q.some((v) => v.captures?.length > 0 || v.fixed)) };
     holeParts.set(p, found);
     return found;
   };
@@ -2085,8 +2085,11 @@ const renderer = (() => {
   /** What `parts` capture, as text before it is escaped; `null` for nothing. */
   function capturedText(parts, e) {
     const paths = new Map();
+    const fixed = new Map();
     for (const p of parts) {
       if (p.part !== "event") continue;
+      // What the source fixes (ADR-0482), as the server writes it.
+      for (const name of Object.keys(p.fixed ?? {})) fixed.set(name, JSON.stringify(p.fixed[name]));
       const renames = p.renames ?? {};
       for (const path of p.captures ?? []) {
         // `item.id` of a view given `entry` is `entry.id` (ADR-0136).
@@ -2100,8 +2103,8 @@ const renderer = (() => {
         paths.set(path, at);
       }
     }
-    if (paths.size === 0) return null;
-    const object = new Map();
+    if (paths.size === 0 && fixed.size === 0) return null;
+    const object = new Map(fixed);
     for (const path of [...paths.keys()].sort(byPoint)) {
       const at = paths.get(path);
       const v = readCaptured(e, at);

@@ -15215,11 +15215,20 @@ fn handler_table(templates: &[Template]) -> BTreeMap<String, String> {
                 continue;
             };
             if let pw_render::ir::Part::Event {
-                handler, captures, ..
+                handler,
+                captures,
+                fixed,
+                ..
             } = p
                 && !handler.is_empty()
             {
-                out.insert(handler.clone(), captures.join(","));
+                // One the source fixes is captured too (ADR-0482).
+                let all: Vec<&str> = captures
+                    .iter()
+                    .chain(fixed.keys())
+                    .map(String::as_str)
+                    .collect();
+                out.insert(handler.clone(), all.join(","));
             }
             // Every region, as `find_part` walks them. Until 2026-10-03 this
             // named the three block kinds, so a handler in a stream's arm was

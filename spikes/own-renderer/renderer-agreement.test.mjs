@@ -279,7 +279,9 @@ function generated(seed) {
           for (let j = r.int(3); j > 0; j--) captures.push(choose("any", values));
           const renames = {};
           if (captures.length && r.chance(0.3)) renames[captures[0].split(".")[0]] = r.pick(Object.keys(values)) ?? "x";
-          run.push({ chunk: "dynamic", value: { part: "event", id: id(), owner, event: "press", handler: "h", name: "n", captures, ...(Object.keys(renames).length ? { renames } : {}) } });
+          // What the source fixes is in the document beside it (ADR-0482).
+          const fixed = r.chance(0.3) ? { fixed: { kept_by: r.pick([0, -3, true, false, "", 'a "b" <c>\\\n\u0001é😀']) } } : {};
+          run.push({ chunk: "dynamic", value: { part: "event", id: id(), owner, event: "press", handler: "h", name: "n", captures, ...(Object.keys(renames).length ? { renames } : {}), ...fixed } });
         }
         return run;
       }
@@ -741,6 +743,7 @@ function uncaptured(part) {
       if (c.chunk !== "dynamic" || c.value.part !== "event") continue;
       c.value.captures = [];
       delete c.value.renames;
+      delete c.value.fixed;
     }
   }
   return copy;
