@@ -324,6 +324,33 @@ fn a_payment_for_an_order_the_reader_has_not_placed_changes_nothing() {
     });
 }
 
+/// **The data's own `settle` places the order that is named, and no other**:
+/// the program asks first which payment the order awaits (ADR-0457), and the
+/// data does not take its word for it. The control: the order's own reference
+/// places it. Nothing here is committed.
+#[test]
+fn the_data_settles_no_order_by_anothers_reference() {
+    paying(|s, _| {
+        placed_awaiting(s);
+        let owner = s.owner("a");
+        let own = awaited_reference(s, &owner);
+        let staged = s.data.begin("a");
+        let settle = staged.ops()["store:data/user-orders#settle"].clone();
+        let answered = |reference: &str| {
+            let args = [
+                Val::String(owner.clone()),
+                Val::String(reference.to_string()),
+                Val::Variant("succeeded".into(), None),
+            ];
+            format!("{:?}", settle(&args).expect("answered"))
+        };
+        let of_another = answered("o-another");
+        assert!(of_another.contains("awaiting-payment"), "{of_another}");
+        let of_its_own = answered(&own);
+        assert!(of_its_own.contains("placed"), "{of_its_own}");
+    });
+}
+
 /// **A payment given up that the order does not await leaves it awaiting**, though it was
 /// begun for that order: for a press whose answer was lost (ADR-0457). The order is still
 /// swept where nobody pays. The control: the one that it awaits places it.

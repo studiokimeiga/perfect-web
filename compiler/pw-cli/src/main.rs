@@ -2,6 +2,8 @@
 //!
 //! ```text
 //! pw check <path>...     parse and report diagnostics
+//! pw check <dir>         the same of a whole app (ADR-0459)
+//! pw lsp                 the same, to an editor
 //! pw explain <path>...   print the semantic facts a developer would otherwise infer
 //! ```
 //!
@@ -20,7 +22,11 @@ use std::process::ExitCode;
 use pw_core::diagnostics::Diagnostic;
 use pw_core::report::{render, render_findings};
 
+mod lsp;
+mod new;
+mod project;
 mod test_command;
+use project::{app_sources_of, pw_files_under, repository};
 
 /// The `pw explain` surface: the semantic facts a developer would otherwise
 /// have to infer by reading the whole file.
@@ -1152,60 +1158,6 @@ fn flag_values(args: &[String], flag: &str) -> Vec<String> {
         .collect()
 }
 
-/// The repository this `pw` was built in: its standard packages, and the
-/// runtime and the packaging a host serves an app with (ADR-0149's
-/// `program_in` finds the packages the same way).
-fn repository() -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
-
-/// **A whole app's sources** (ADR-0429): the standard packages (`pw-std`,
-/// `pw-platform-web`), which every app is built with, then each path as
-/// given, a directory as each `.pw` file under it; a file named twice, as an
-/// app that names a package's files does, is one source. Each absolute, as
-/// the record of what a build was built from names it.
-fn app_sources_of(paths: &[&String]) -> Result<Vec<String>, String> {
-    if paths.is_empty() {
-        return Err("give the app's sources: its .pw files, or a directory of them".to_string());
-    }
-    let packages = repository()
-        .join("packages")
-        .canonicalize()
-        .map_err(|e| format!("the standard packages: {e}"))?;
-    let mut given = Vec::new();
-    for path in paths {
-        let path = std::path::Path::new(path.as_str());
-        if path.is_dir() {
-            let before = given.len();
-            pw_files_under(path, &mut given).map_err(|e| format!("{}: {e}", path.display()))?;
-            if given.len() == before {
-                return Err(format!("{} holds no .pw file", path.display()));
-            }
-        } else {
-            given.push(path.to_path_buf());
-        }
-    }
-    let mut given: Vec<std::path::PathBuf> = given
-        .into_iter()
-        .map(|p| {
-            p.canonicalize()
-                .map_err(|e| format!("{}: {e}", p.display()))
-        })
-        .collect::<Result<_, _>>()?;
-    let mut sources = Vec::new();
-    for package in ["pw-std", "pw-platform-web"] {
-        pw_files_under(&packages.join(package), &mut sources)
-            .map_err(|e| format!("{package}: {e}"))?;
-    }
-    sources.append(&mut given);
-    let mut seen = std::collections::BTreeSet::new();
-    Ok(sources
-        .into_iter()
-        .filter(|p| seen.insert(p.clone()))
-        .map(|p| p.display().to_string())
-        .collect())
-}
-
 /// **What a production build does with what the page reports about itself**
 /// for its tests (ADR-0430): a build to serve drops it; one for a suite that
 /// reads it keeps it (`--report`). A development build is its runtime as
@@ -1560,25 +1512,10 @@ fn emit_component_command(paths: &[&String], component_id: &str, out: &str) -> E
     }
 }
 
-/// Every `.pw` file under `dir`, recursively, in order.
-fn pw_files_under(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) -> std::io::Result<()> {
-    let mut entries: Vec<std::fs::DirEntry> = std::fs::read_dir(dir)?.collect::<Result<_, _>>()?;
-    entries.sort_by_key(|e| e.path());
-    for e in entries {
-        let p = e.path();
-        if p.is_dir() {
-            pw_files_under(&p, out)?;
-        } else if p.extension().is_some_and(|x| x == "pw") {
-            out.push(p);
-        }
-    }
-    Ok(())
-}
-
 /// **A directory's program** (ADR-0149): every `.pw` file under it, and the
 /// standard packages.
 fn program_in(dir: &str) -> Result<Vec<pw_core::check::Unit>, String> {
-    let packages = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages");
+    let packages = repository().join("packages");
     let mut paths = Vec::new();
     for p in ["pw-std", "pw-platform-web"] {
         pw_files_under(&packages.join(p), &mut paths).map_err(|e| format!("{p}: {e}"))?;
@@ -1655,11 +1592,22 @@ fn main() -> ExitCode {
         let _ = &previous;
     }));
 
-    match std::panic::catch_unwind(run) {
-        Ok(code) => code,
+    // The parser and the checks call themselves for each level an expression is
+    // nested, and a stack that is full ends the process, an editor's server
+    // too. 256 MB is asked for, and what is not used is not taken.
+    let running = std::thread::Builder::new()
+        .name("main".to_string())
+        .stack_size(256 << 20)
+        .spawn(run);
+    match running.map(|running| running.join()) {
+        Ok(Ok(code)) => code,
         // Distinct from an ordinary diagnostic failure, so a script can tell
         // "your program is wrong" from "the compiler is wrong".
-        Err(_) => ExitCode::from(101),
+        Ok(Err(_)) => ExitCode::from(101),
+        Err(e) => {
+            eprintln!("pw: cannot start: {e}");
+            ExitCode::from(101)
+        }
     }
 }
 
@@ -1667,6 +1615,15 @@ fn run() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let plain = args.iter().any(|a| a == "--plain");
     let cmd = args.first().map(|s| s.as_str()).unwrap_or("");
+    // `pw lsp` (ADR-0459): an editor speaks to it. Some say how with a flag,
+    // as `--stdio`, which is the one way there is.
+    if cmd == "lsp" {
+        return lsp::serve();
+    }
+    // `pw new NAME` (ADR-0459): an app to start from.
+    if cmd == "new" {
+        return new::command(&args.iter().skip(1).collect::<Vec<_>>());
+    }
     // `pw diff OLD NEW [--json]` (ADR-0149): two directories, each a whole
     // program, with the standard packages added to both.
     if cmd == "diff" {
@@ -1715,17 +1672,22 @@ fn run() -> ExitCode {
     // directory given read for its `.pw` files and the standard packages
     // added where it names none of them, checked as `pw check` checks them
     // and then built.
+    // **And `pw check DIR`** (ADR-0459): the same sources, so the two read one
+    // program. Files alone are checked as they are given.
     let dist = (cmd == "build")
         .then(|| flag_value(&args, "--dist"))
         .flatten();
-    if dist.is_some() {
-        app_sources = match app_sources_of(&paths) {
-            Ok(sources) => sources,
+    let mut project_lock = None;
+    if dist.is_some() || (cmd == "check" && paths.iter().any(|p| Path::new(p).is_dir())) {
+        let app = match app_sources_of(&paths) {
+            Ok(app) => app,
             Err(e) => {
-                eprintln!("pw build: {e}");
+                eprintln!("pw {cmd}: {e}");
                 return ExitCode::from(2);
             }
         };
+        app_sources = app.sources;
+        project_lock = app.schema_lock;
         paths = app_sources.iter().collect();
     }
 
@@ -1754,9 +1716,18 @@ fn run() -> ExitCode {
              emit-speculations|build> <path.pw>... [--plain]"
         );
         eprintln!();
-        eprintln!("  check          parse and report diagnostics");
+        eprintln!(
+            "  check          parse and report diagnostics; of a directory, a whole app: what its"
+        );
+        eprintln!(
+            "                 pleris.json names, or each .pw file in it, and the standard packages"
+        );
         eprintln!(
             "  test           run the tests an app declares, each `test \"..\" {{ expect .. }}`"
+        );
+        eprintln!("  new            write an app to start from: pw new NAME");
+        eprintln!(
+            "  lsp            the same diagnostics, to an editor, over standard input and output"
         );
         eprintln!("  explain        print types, effects, privacy and derived placement");
         eprintln!("  fmt            rewrite files canonically; --check reports instead");
@@ -1802,14 +1773,12 @@ fn run() -> ExitCode {
         eprintln!("pw: --schema-lock needs a file");
         return ExitCode::from(2);
     }
-    let released = match release_path.flatten() {
-        Some(path) => match std::fs::read_to_string(path)
-            .map_err(|e| e.to_string())
-            .and_then(|text| pw_core::tables::Schema::read(&text))
-        {
+    // The one given is the one asked for; else the project file's (ADR-0459).
+    let released = match release_path.flatten().or(project_lock.as_ref()) {
+        Some(path) => match project::released(path) {
             Ok(schema) => Some(schema),
             Err(e) => {
-                eprintln!("pw: {path}: {e}");
+                eprintln!("pw: {e}");
                 return ExitCode::from(2);
             }
         },
