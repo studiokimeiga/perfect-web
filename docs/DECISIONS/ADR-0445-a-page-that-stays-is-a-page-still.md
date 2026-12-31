@@ -142,10 +142,11 @@ its reader does something in it.** That a load began says neither.
   yet answered, to more than 64 KiB (measured, 2026-12-30). Such a press says that it did not work.
 - A link to a file is asked for twice, once by the runtime and once by the browser, as
   before.
-- **What a browser does with a file it is given is its own.** Playwright's WebKit on Linux
-  shows a type that it can, such as a page or a table, though its
-  `content-disposition` says to keep it. There the page is left, as after any link. The
-  tests keep a type that no engine shows, and one says what that WebKit does.
+- **What a browser does with a file it is given is its own.** The WebKit of Playwright
+  1.58 on Linux showed a type that it could, such as a page or a table, though its
+  `content-disposition` said to keep it. There the page was left, as after any link. That
+  of 1.66.1 keeps it, as on a Mac, and a test holds each to that. WebKit shows a page to
+  keep by another word than `attachment`, on both.
 
 ## Acceptance
 
