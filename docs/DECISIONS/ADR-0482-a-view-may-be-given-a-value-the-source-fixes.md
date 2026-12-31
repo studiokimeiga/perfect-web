@@ -56,8 +56,9 @@ no page has. `{true}` as text was refused as such a value (PW6601).
    (PW5041), that the form's fields are none its route takes (PW5050), that the form is no
    upload's (PW5603), or that it runs code (PW5023). It is told where it is written, at the
    use of the view, once however many elements of the view hold it. A form is asked with all
-   that the same use gives it, its method and its fields too: a method that only the page
-   knows is no longer read as `get`.
+   that the same use gives it, its method and its fields too. One whose method only the page
+   knows was read as a `get`; it is told where neither a `get` nor a `post` is answered, and
+   of its fields where only a `get` is.
 8. **A view's parameter hides a signal of its module that has its name**, as it hides one in
    a function. Until now the view's markup read the signal, whatever the prop was given.
 
@@ -76,6 +77,8 @@ no page has. `{true}` as text was refused as such a value (PW6601).
   expression, as an element's attribute is, and `label="AT&amp;T"` is those eight characters,
   as it is there.
 - **A whole number past 2^53** is told so (PW5020): a browser counts exactly up to that.
+- **`hidden={"until-found"}` writes `hidden`**, as it does for a page's value; in quotes,
+  `hidden="until-found"` is written as it stands.
 - **A `Float` and a record are not fixed yet**: `at={1.5}` is refused as computed (PW5020).
 - **Some places take no value written in braces**, and each says so, as before: the text of a
   `<title>` (PW5029, PW6601) and of a `<textarea>` (PW5036), and a `<stream>`'s query, whose

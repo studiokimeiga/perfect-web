@@ -458,8 +458,20 @@ MUTANTS = [
     (
         "a method that nothing fixes is `GET`",
         ROUTES,
-        "        .any(|a| a.name == \"method\" && matches!(a.value, AttrValue::Expr(_)))\n",
-        "        .any(|a| false && a.name == \"method\" && matches!(a.value, AttrValue::Expr(_)))\n",
+        "        .any(|a| a.name == \"method\" && matches!(a.value, AttrValue::Expr(_)));\n",
+        "        .any(|a| false && a.name == \"method\" && matches!(a.value, AttrValue::Expr(_)));\n",
+    ),
+    (
+        "a method that nothing fixes is answered by anything",
+        ROUTES,
+        "    if !answered.is_empty() {\n",
+        "    if only_the_page_knows || !answered.is_empty() {\n",
+    ),
+    (
+        "one that a `post` answers too is asked its fields",
+        ROUTES,
+        "        if answered == [\"GET\"] {\n",
+        "        if answered.contains(&\"GET\") || only_the_page_knows {\n",
     ),
     (
         "one that nothing fixes is none, in the form asked",

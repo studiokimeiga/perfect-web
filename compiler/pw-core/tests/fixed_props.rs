@@ -656,19 +656,30 @@ fn a_form_is_what_its_whole_use_gives() {
                  view On(at: String, by: String, n: String) !{{}} {{\n    \
                  <V to={{at}} m={{by}} n={{n}} />\n}}"
             );
-            // Alone, a view says nothing of what it is not given: one that says where and
-            // how is told there, and so is one that names an upload.
+            // Alone, a view says nothing of what it is not given: one that says where is
+            // told there, where no way to send it is right, and so is one that names an
+            // upload.
             let alone = program(&view, "<p>a</p>");
-            let is_whole = !written.contains("{to}") && !written.contains("{m}");
-            let is_wrong = to == "/nope" || method == "post";
-            let is_told = written.contains("/uploads") || (is_whole && is_wrong);
+            let says_how = !written.contains("{m}");
+            let is_wrong = match says_how {
+                true => method == "post",
+                false => written.contains("\"q\""),
+            };
+            let is_told = !written.contains("{to}") && (to != "/other" || is_wrong);
             assert_eq!(alone.is_empty(), !is_told, "{view}\n{alone:?}");
-            let expected = if is_told { &alone } else { &expected };
+            let mut wrong = alone;
+            // A `post` that nothing answers is the use's mistake, and the field the view's.
+            if !is_told || (!says_how && to == "/other" && method == "post") {
+                wrong.extend(expected.clone());
+            }
+            wrong.sort();
             for used in [
                 format!("<V to=\"{to}\" m=\"{method}\" n=\"{name}\" />"),
                 format!("<On at={{\"{to}\"}} by={{\"{method}\"}} n={{\"{name}\"}} />"),
             ] {
-                assert_eq!(&program(&view, &used), expected, "{view}\n{used}");
+                let mut told = program(&view, &used);
+                told.sort();
+                assert_eq!(told, wrong, "{view}\n{used}");
             }
         }
     }
@@ -701,6 +712,49 @@ fn a_form_that_sends_a_file_is_given_nothing_of_how() {
                 told[0].starts_with("PW5603") && told[0].ends_with(&said),
                 "{told:?}"
             );
+        }
+    }
+}
+
+/// A form whose method only the page knows is sent by either: it is told where neither is
+/// answered, once, and of its fields where only a `get` is.
+#[test]
+fn a_form_of_a_method_the_page_knows_is_sent_by_either() {
+    let view = |to: &str, field: &str| {
+        format!(
+            "view V(m: String) !{{}} {{\n    <form method={{m}} action=\"{to}\">{field}\
+             <button type=\"submit\">go</button></form>\n}}"
+        )
+    };
+    let field = "<input name=\"q\" aria-label=\"q\" />";
+    let nothing = "PW5041 a form is sent to `/nope`, and nothing answers it";
+    for (to, field, told) in [
+        ("/nope", "", Some(nothing)),
+        ("/other", "", None),
+        ("/other", field, Some("PW5050")),
+        ("/sign-out", "", None),
+        ("/sign-out", field, None),
+        // This page answers a `get` there too, and takes no `q`: a `post` may be meant.
+        ("/sign-out", &format!("{field} "), None),
+    ] {
+        let any = "page Any(n: String) {\n    route \"/{n}\"\n    view {\n        \
+                   <title>{n}</title>\n        <main><p>{n}</p></main>\n    }\n}";
+        let written = match field.ends_with(' ') {
+            true => format!("{any}\n\n{}", view(to, field)),
+            false => view(to, field),
+        };
+        let given_on = format!("{written}\n\nview W(n: String) !{{}} {{\n    <V m={{n}} />\n}}");
+        let right = if to == "/sign-out" { "post" } else { "get" };
+        // Told in the view, whatever a use of it gives.
+        for (views, markup) in [
+            (&written, "<p>a</p>".to_string()),
+            (&written, format!("<V m=\"{right}\" />")),
+            (&given_on, format!("<W n=\"{right}\" />")),
+        ] {
+            let got = told_of(views, &markup);
+            let is_it = |t: &String| told.is_some_and(|w| t.starts_with(w));
+            assert_eq!(got.len(), usize::from(told.is_some()), "{views}: {got:?}");
+            assert!(got.iter().all(is_it), "{views}\n{markup}: {got:?}");
         }
     }
 }
