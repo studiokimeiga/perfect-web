@@ -275,8 +275,8 @@ fn a_views_signal_begins_at_a_fixed_value() {
         })
         .collect();
     let (three, four) = (
-        r#"last {"case":0,"value":[3]}"#,
-        r#"last {"case":0,"value":[-4]}"#,
+        r#"last {"$case":"some","value":3}"#,
+        r#"last {"$case":"some","value":-4}"#,
     );
     assert_eq!(
         first,
@@ -299,22 +299,17 @@ fn a_views_signal_begins_at_a_fixed_value() {
     assert!(t.chunks.iter().any(reads), "{t:#?}");
 
     // What the page is asked with is not known when it is built.
+    let refused = |src: &str| {
+        let found = pw_core::backend::signals::compile(&[unit(src)]).expect("checks");
+        found[0].signals.clone().expect_err("no data")
+    };
     let later = "`n`'s first value is written when the page is built, and `from` is not known until \
                  the page is asked for";
-    let src = page(view, "<C from={id} name=\"a\" on />");
-    let found = said(&src);
-    assert!(
-        matches!(found.as_slice(), [one] if one.ends_with(later)),
-        "{found:?}"
-    );
+    let given = page(view, "<C from={id} name=\"a\" on />");
+    assert_eq!(refused(&given), later);
     let own =
         "module t\n\npage P(id: Int) !{} {\n    signal n: Int = id\n    view { <p>{n}</p> }\n}\n";
-    let found = said(own);
-    let later = later.replace("from", "id");
-    assert!(
-        matches!(found.as_slice(), [one] if one.ends_with(&later)),
-        "{found:?}"
-    );
+    assert_eq!(refused(own), later.replace("from", "id"));
 }
 
 #[test]
