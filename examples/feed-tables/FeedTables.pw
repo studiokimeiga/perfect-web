@@ -1,0 +1,15 @@
+module FeedTables
+import PostImage
+import People
+import Posts
+import Likes
+import Follows
+import Messages
+import Talks
+import Marks
+source FeedTables
+    holds        PostImage, People, Posts, Likes, Follows, Messages, Talks, Marks
+    transactions serializable
+    reads        strong
+    changes      none
+    sets         one_call

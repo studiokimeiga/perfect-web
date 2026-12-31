@@ -1818,6 +1818,16 @@ fn instantiate(
                     && instantiate(sigs, &args[0], o, subst)
                     && instantiate(sigs, &args[1], e, subst)
             }
+            // Until 2026-12-26 a helper given a map or a set was refused as
+            // given another type than its own (ADR-0456).
+            (Builtin::Map, Type::Map(k, v)) => {
+                args.len() == 2
+                    && instantiate(sigs, &args[0], k, subst)
+                    && instantiate(sigs, &args[1], v, subst)
+            }
+            (Builtin::Set, Type::Set(t)) => {
+                args.first().is_some_and(|a| instantiate(sigs, a, t, subst))
+            }
             (Builtin::Function, Type::Function(ps, r)) => match args.split_last() {
                 Some((dr, dps)) => {
                     dps.len() == ps.len()

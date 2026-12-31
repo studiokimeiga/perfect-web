@@ -3670,6 +3670,20 @@ that only the host's own user, and root, can come to. No port, no route, no pass
 - A search is the program's own, over a table it reads whole. It is refused somewhere
   above 2,400 rows, by the instructions one call is given.
 
+**2026-12-26 — the feed on tables of its own.**
+
+[ADR-0456](DECISIONS/ADR-0456-the-feed-on-tables-of-its-own.md): `examples/feed-tables`
+is the feed page for page over tables it declares, beside the hand-written one until that
+is removed.
+- One sequence orders everything, so one mark says what is unread. A person likes a post
+  once. Notifications are read from what they tell of.
+- A deployment's first rows are a file it names (`PW_TABLES_FIRST_ROWS`), put in once in
+  a database's life.
+- Deleting a post hides what answers it, which stays stored until G3.
+- A thread takes 500 posts, and 60 above one, so that its page can always be shown.
+- A record literal is held to the type it names, by a path too, and a program's own
+  function may be given a map or a set.
+
 **2026-12-27 — a table that names a user says who may read it.**
 
 [ADR-0462](DECISIONS/ADR-0462-a-table-that-names-a-user-says-who-may-read-it.md):

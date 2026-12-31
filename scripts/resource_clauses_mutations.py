@@ -258,6 +258,12 @@ MUTANTS = [
         "                let l = me.label(body, acquired);\n                if !l.is_public() {\n",
     ),
     (
+        "a `return` in no clause of a held resource is what holds it makes",
+        AFFINE,
+        "                Some(&p) if is_resource(self.body, p) => {\n",
+        "                Some(&p) if false && is_resource(self.body, p) => {\n",
+    ),
+    (
         "a block after any call of `release` is its clause",
         AFFINE,
         "matches!(self.body.expr(at), Expr::Block { .. }) && around(p).is_some_and(statement)\n",

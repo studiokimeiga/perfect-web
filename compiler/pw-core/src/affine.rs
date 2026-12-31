@@ -650,7 +650,8 @@ impl Holding<'_, '_> {
     }
 
     /// The value of a `return`, given by what the `return` is in: the nearest clause, or
-    /// the declaration.
+    /// the declaration. One that stands in a component's `resource` and in none of its
+    /// clauses is no one's ([`Body::returns`]).
     fn given_back(&self, at: ExprId) -> Holder {
         let mut root = at;
         loop {
@@ -658,6 +659,9 @@ impl Holding<'_, '_> {
                 return holder;
             }
             match self.parents.get(&root) {
+                Some(&p) if is_resource(self.body, p) => {
+                    return Holder::Nothing(Dropped::Statement(self.body.expr_span(at)));
+                }
                 Some(&p) => root = p,
                 None => return self.given(at),
             }

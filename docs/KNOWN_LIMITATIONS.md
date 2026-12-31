@@ -1,5 +1,27 @@
 # Known limitations
 
+## The feed on its own tables, 2026-12-26 (ADR-0456)
+
+- **What a deleted post leaves stays in the database**: its likes, and what answers it,
+  its author's own answers too. No page of posts shows them, and none can be answered
+  or liked.
+- **A notification can outlive its place**: where only a post in the middle of a thread
+  was deleted, a reply further down, or a like of one, is still told of and counted, and
+  its link says that there is no such post.
+- **A thread takes 500 posts, and 60 above one.** Anyone who may reply can fill it, and
+  for good. What is hidden counts, since it is read with the rest: whoever fills a thread
+  under an answer of their own and then deletes that answer leaves one that looks short
+  and takes no more.
+- **A reader's notifications are the newest 300 of each kind**, listed and counted, and unread
+  messages from the 300 people last heard from. The list of conversations holds the 200
+  last written to and the 200 last heard from, and the first 200 characters of each
+  one's last message.
+- **A post's number tells of what is private.** Posts, likes, follows and messages take
+  numbers from one sequence, so whoever posts twice learns how many of all of them came
+  between, and not whose.
+- **On two hosts at once, a like, a reply or a follow can be taken as read unseen**,
+  where it was numbered before the newest one its reader saw, and written after.
+
 ## Searching a table, 2026-12-26 (ADR-0455)
 
 - **There is no index of text.** A program searches a table by reading it whole and
