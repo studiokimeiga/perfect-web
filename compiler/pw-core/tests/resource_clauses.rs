@@ -9,6 +9,11 @@
 //! test states one case, with its control.
 
 use pw_core::check::check_sources;
+use pw_core::effects::Inference;
+use pw_core::lower::lower_file;
+use pw_core::resolve::Workspace;
+use pw_core::signatures::Signatures;
+use pw_syntax::parse_tree;
 
 /// The `.pw` files of `dir`, under the repository, by name.
 fn files(dir: &str) -> Vec<(String, String)> {
@@ -262,10 +267,9 @@ fn what_a_release_is_given_is_what_was_acquired() {
         format!(" {{\n    {secret}\n    let k = 1\n    {logs}\n}}"),
         format!(" {{\n    log.public(\"a\")\n    {secret}\n    {logs}\n}}"),
         format!(" {{\n    scope component\n    {logs}\n    {secret}\n}}"),
-        format!(
-            " {{\n    acquire {{\n        let k = secrets.payments()\n        k\n    }}\n    \
-             release(h) {{\n        let same = h\n        log.public(\"it is {{same}}\")\n    }}\n}}"
-        ),
+        " {\n    acquire {\n        let k = secrets.payments()\n        k\n    }\n    \
+             release(h) {\n        let same = h\n        log.public(\"it is {same}\")\n    }\n}"
+            .to_string(),
     ] {
         let src = program(row, "", &clauses);
         assert_eq!(said(&found(&src)), [("PW5006", refused)], "{src}");
@@ -292,4 +296,246 @@ fn what_a_release_is_given_is_what_was_acquired() {
     }
     let right = " {\n    acquire { 1 }\n    release(h) { sized(h) }\n}";
     assert_eq!(said(&found(&program("", "", right))), []);
+}
+
+/// A declaration of each kind with `WORK` in its body or its clause, the clause alone and
+/// below a line of its declaration's own.
+fn each_with(work: &str, row: &str) -> Vec<String> {
+    let mut out = vec![format!(
+        "fn made(n: Int) -> Int !{{{row}}} {{\n{work}\n}}\n"
+    )];
+    for line in ["", "    let k = 1\n"] {
+        out.extend([
+            format!(
+                "resource made(n: Int) -> Int !{{{row}}} {{\n{line}    acquire {{\n{work}\n    \
+                 }}\n    release(h) {{ () }}\n}}\n"
+            ),
+            format!(
+                "resource made(n: Int) -> Int !{{{row}}} {{\n{line}    acquire {{ 1 }}\n    \
+                 release(h) {{\n{work}\n    }}\n}}\n"
+            ),
+            format!("paint made(n: Int) !{{{row}}} {{\n{line}    draw(c) {{\n{work}\n    }}\n}}\n"),
+        ]);
+    }
+    out
+}
+
+/// The module every program below is written in.
+const MODULE: &str = "module m\n\nimport log\nimport secrets\nimport List\n\
+     import capability.{ Payments, Public, Secret }\n\n\
+     type Price = Price { id: Int }\n\n\
+     fn row(n: Int) -> Int !{ database.read<Price> }\n    host \"store:data/x#a\"\n\n\
+     fn tried(n: Int) -> Result<Int, String> !{} { Ok(n) }\n\n\
+     fn says() -> () !{ log<Public> } { log.public(\"a\") }\n\n";
+
+/// **A clause's block is work as a function's is**, wherever it stands: what a function is
+/// told of a statement, a clause that holds it is told. Until 2026-12-31 a rule that goes
+/// down through a body from its root read a declared clause's block where a line of its
+/// declaration stood above it, and not where none did.
+#[test]
+fn a_clause_is_told_what_a_function_is() {
+    let logs = " log<Public>, secret<Payments> ";
+    let decided = |then: &str| format!("        let s = secrets.payments()\n{then}\n        1");
+    let reads = " database.read<Price> ";
+    for (row, work, told) in [
+        ("", "        tried(1)\n        2".to_string(), "PW0618"),
+        (
+            "",
+            "        if n == 1 { tried(1) }\n        2".into(),
+            "PW0618",
+        ),
+        (
+            "",
+            "        for i in [1] { tried(i) }\n        2".into(),
+            "PW0618",
+        ),
+        (
+            logs,
+            decided("        if s == s { log.public(\"a\") }"),
+            "PW5006",
+        ),
+        (logs, decided("        if s == s { says() }"), "PW5006"),
+        (
+            logs,
+            decided("        if n == 1 { () } else if s == s { log.public(\"a\") }"),
+            "PW5006",
+        ),
+        (
+            logs,
+            decided("        match s == s {\n true => log.public(\"a\"),\n false => ()\n }"),
+            "PW5006",
+        ),
+        (
+            logs,
+            decided(
+                "        let mut a = \"a\"\n        if s == s { a = \"b\" }\n        log.public(a)",
+            ),
+            "PW5006",
+        ),
+        (
+            reads,
+            "        for i in [1, 2] { row(i) }\n        1".into(),
+            "PW0405",
+        ),
+        (
+            reads,
+            "        let xs = List.map([1, 2], i => row(i))\n        1".into(),
+            "PW0405",
+        ),
+        (
+            reads,
+            "        let g = i => row(i)\n        let xs = List.map([1, 2], g)\n        1".into(),
+            "PW0405",
+        ),
+    ] {
+        for each in each_with(&work, row) {
+            let told_of: Vec<String> = found(&format!("{MODULE}{each}"))
+                .into_iter()
+                .map(|f| f.0)
+                .collect();
+            assert_eq!(told_of, [told], "{each}");
+        }
+    }
+    // The controls: each made right is told nothing.
+    for (row, work) in [
+        ("", "        let a = tried(1)\n        2".to_string()),
+        (
+            " log<Public> ",
+            "        if n == n { log.public(\"a\") }\n        1".into(),
+        ),
+        (reads, "        row(1)\n        1".into()),
+        ("", "        let f = y => y + 1\n        f(1)".into()),
+    ] {
+        for each in each_with(&work, row) {
+            assert_eq!(said(&found(&format!("{MODULE}{each}"))), [], "{each}");
+        }
+    }
+}
+
+/// **What a clause performs, its declaration does**, so who uses it does. A resource that
+/// declares no row had its clause's effects told to no one who called it, unless a line
+/// stood above the clause.
+#[test]
+fn what_a_clause_performs_reaches_who_uses_it() {
+    let uses = "\nfn through(n: Int) {\n    made(n)\n    ()\n}\n\n\
+         fn pure() -> () !{} {\n    through(1)\n    ()\n}\n";
+    let each = |work: &str| -> Vec<String> {
+        let all = each_with(work, "").into_iter();
+        all.filter(|e| e.starts_with("resource"))
+            .map(|e| format!("{MODULE}{}{uses}", e.replace(" !{}", "")))
+            .collect()
+    };
+    for src in each("        log.public(\"a\")\n        1") {
+        let told = found(&src);
+        let codes: Vec<&str> = told.iter().map(|f| f.0.as_str()).collect();
+        assert_eq!(codes, ["PW0400"], "{src}\n{told:?}");
+        assert!(told[0].1.contains("log<Public>"), "{told:?}");
+    }
+    for src in each("        1") {
+        assert_eq!(said(&found(&src)), [], "{src}");
+    }
+    // As a rule that asks a body alone is answered.
+    for of in each_with("        says()\n        1", " log<Public> ") {
+        let src = format!("{MODULE}{of}");
+        let hir = lower_file(&src, &parse_tree(&src).green);
+        let ws = Workspace::build(&[&hir]);
+        let sigs = Signatures::build(&ws, &[&hir]);
+        let mut inference = Inference::new(&sigs, &ws);
+        inference.run(&[&hir]);
+        let made = hir
+            .all_decls()
+            .find(|(_, d)| d.name == "made")
+            .expect("made");
+        let body = hir.body(made.1.body.expect("a body"));
+        let sources = inference.infer_at(0, body).sources;
+        let effects: Vec<&str> = sources.iter().map(|s| s.effect.as_str()).collect();
+        assert_eq!(effects, ["log<Public>"], "{src}");
+    }
+}
+
+/// **A resource an element mounts does its work in its own scope**, as a query a page binds
+/// does: `<map-container resource={StoreMap} />` (A-007) is no call of the view that writes
+/// it. Named anywhere else it may be called there, and is charged.
+#[test]
+fn one_an_element_mounts_is_charged_to_no_view() {
+    for resource in each_with("        log.public(\"a\")\n        1", " log<Public> ")
+        .into_iter()
+        .filter(|e| e.starts_with("resource"))
+    {
+        let view = |inside: &str| {
+            format!("{MODULE}{resource}\nview V(n: Int) !{{}} {{\n    {inside}\n}}\n")
+        };
+        let mounts = view("<map-box resource={made} n={n} />");
+        let codes = |src: &str| -> Vec<String> { found(src).into_iter().map(|f| f.0).collect() };
+        assert_eq!(codes(&mounts), [""; 0], "{mounts}");
+        let holds = format!(
+            "{MODULE}{resource}\nfn same(f: fn(Int) -> Int) -> String !{{}} {{ \"a\" }}\n\n\
+             fn holds() -> String !{{}} {{ same(made) }}\n"
+        );
+        assert_eq!(codes(&holds), ["PW0400"], "{holds}");
+    }
+}
+
+/// **What a resource answers is what its `acquire` makes**, and whose that is goes with it.
+/// It was its last statement's: a `release` below a line of the declaration's own said whose
+/// the resource is, and an `acquire` never did.
+#[test]
+fn whose_a_resource_is_is_whose_its_acquire_made() {
+    let row = " log<Public>, secret<Payments> ";
+    let uses = format!(
+        "\nfn logs() -> () !{{{row}}} {{\n    log.public(made(1))\n}}\n\n\
+         fn holds() -> () !{{{row}}} {{\n    let m = made(1)\n    log.public(m)\n}}\n"
+    );
+    let codes = |acquire: &str, release: &str, line: &str| -> Vec<String> {
+        let src = format!(
+            "{MODULE}resource made(n: Int) !{{{row}}} {{\n{line}    acquire {{ {acquire} }}\n    \
+             release(h) {{ {release} }}\n}}\n{uses}"
+        );
+        found(&src).into_iter().map(|f| f.0).collect()
+    };
+    let secret = "secrets.payments()";
+    for line in ["", "    let k = 1\n"] {
+        for made in [
+            secret.to_string(),
+            format!("let s = {secret}\n        s"),
+            format!("if n == 1 {{ return {secret} }}\n        \"a\""),
+            format!("let s = {secret}\n        if s == s {{ \"a\" }} else {{ \"b\" }}"),
+        ] {
+            assert_eq!(
+                codes(&made, "()", line),
+                ["PW5006", "PW5006"],
+                "{line}{made}"
+            );
+        }
+        for ends in [
+            secret.to_string(),
+            format!("if n == 1 {{ return {secret} }}\n        ()"),
+        ] {
+            assert_eq!(codes("\"a\"", &ends, line), [""; 0], "{line}{ends}");
+        }
+    }
+    // A declaration's own line is no part of what it answers.
+    let k = "    let k = secrets.payments()\n";
+    assert_eq!(codes("\"a\"", "()", k), [""; 0]);
+}
+
+/// A component's `resource` gives its `release` what its `acquire` made, in either order.
+#[test]
+fn a_components_release_is_given_it_in_either_order() {
+    let program = |clauses: [&str; 2]| {
+        format!(
+            "{MODULE}component C(n: Int) {{\n    resource map {{\n        scope component\n        \
+             {}\n        {}\n    }}\n    view {{ <p>a</p> }}\n}}\n",
+            clauses[0], clauses[1]
+        )
+    };
+    let (acquire, release) = ("acquire { \"a\" }", "release(h) { row(h) }");
+    for clauses in [[acquire, release], [release, acquire]] {
+        let src = program(clauses);
+        let told = found(&src);
+        let of = |code: &str| told.iter().filter(|f| f.0 == code).count();
+        assert_eq!(of("PW0605"), 1, "{src}\n{told:?}");
+        let right = found(&src.replace("\"a\" }", "1 }"));
+        assert!(right.iter().all(|f| f.0 != "PW0605"), "{right:?}");
+    }
 }

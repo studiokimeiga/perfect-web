@@ -524,26 +524,20 @@ impl ExecutionContext {
         !matches!(self, ExecutionContext::OptimisticTransition)
     }
 
-    /// **Do this root's effects belong to the declaration that owns it?**
+    /// **Do this root's effects belong to the declaration that owns it, beside what its
+    /// body performs?**
     ///
-    /// `true` for a painter's `draw`, a resource's `acquire` and `release`:
-    /// those blocks ARE the declaration's work, and they were statements in its
-    /// body until they became roots. Preserving that is the migration being
-    /// faithful — architect ruling, 2026-08-11: *for `Draw`, `Acquire`, and
-    /// `Release`, don't invent new legality rules now; encode only the
-    /// semantics/rules they already have.*
+    /// `true` for an event's key and an invalidated entry's. A painter's `draw`, a
+    /// resource's `acquire` and `release` ARE the declaration's work (architect ruling,
+    /// 2026-08-11), and what its body performs has theirs ([`Body::work`], ADR-0251).
     ///
     /// `false` for an optimistic clause. It runs on the client at a different
     /// time, and a command whose row absorbed it would be indistinguishable
     /// from one that performed the transition itself.
-    pub fn contributes_to_declaration(self) -> bool {
+    pub fn adds_to_declaration(self) -> bool {
         matches!(
             self,
-            ExecutionContext::Draw
-                | ExecutionContext::Acquire
-                | ExecutionContext::Release
-                | ExecutionContext::Emitted
-                | ExecutionContext::Invalidated
+            ExecutionContext::Emitted | ExecutionContext::Invalidated
         )
     }
 
@@ -673,6 +667,16 @@ impl Decl {
         self.policies
             .iter()
             .flat_map(|p| p.roots.iter().map(move |r| (p, r)))
+    }
+
+    /// The block of a resource's `acquire` clause: what the resource answers, and what its
+    /// `release` is given.
+    pub fn acquired(&self) -> Option<ExprId> {
+        let acquire = |r: &&TermRoot| r.context == ExecutionContext::Acquire;
+        self.term_roots()
+            .map(|(_, r)| r)
+            .find(acquire)
+            .map(|r| r.root)
     }
 
     /// The roots of one context.
@@ -922,8 +926,13 @@ impl Body {
     /// Every expression reachable from `root`, parents before children, and
     /// then from each of its clauses' blocks ([`Body::blocks`]).
     pub fn walk(&self) -> Vec<ExprId> {
-        let roots = std::iter::once(self.root).chain(self.blocks.iter().copied());
-        roots.flat_map(|r| self.walk_from(r)).collect()
+        self.work().flat_map(|r| self.walk_from(r)).collect()
+    }
+
+    /// Where the declaration's own work begins: its statements, and each of its clauses'
+    /// blocks. A rule that goes down through a body's code begins at each.
+    pub fn work(&self) -> impl Iterator<Item = ExprId> + '_ {
+        std::iter::once(self.root).chain(self.blocks.iter().copied())
     }
 
     /// The same walk, rooted at an arbitrary expression. Used where a check is

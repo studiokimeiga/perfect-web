@@ -24,7 +24,7 @@ MUTANTS = [
     (
         "a `return`'s value is left out",
         LABELS,
-        "        returns(body, body.root, &mut early);\n",
+        "        returns(body, made, &mut early);\n",
         "        let _ = returns;\n",
     ),
     (

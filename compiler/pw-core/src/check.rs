@@ -9942,13 +9942,15 @@ pub(crate) fn summaries(
         let mut next = out.clone();
         for &(unit, id) in &bodies {
             let hir = hirs[unit];
-            let Some(b) = hir.decl(id).body else {
+            let decl = hir.decl(id);
+            let Some(b) = decl.body else {
                 continue;
             };
             let body = hir.body(b);
+            let made = decl.acquired().unwrap_or(body.root);
             let value =
                 crate::labels::Labels::of_decl(sigs, hir, id, body, &imports[unit], Some(&out))
-                    .value_of_body(body);
+                    .value_of_body(body, made);
             if !value.is_public() {
                 let def = crate::resolve::DefId { unit, decl: id.0 };
                 let held = next.entry(def).or_default();
@@ -12187,18 +12189,10 @@ fn effect_rows(
         });
     }
 
-    // **Plus the named roots that ARE this declaration's work.**
-    //
-    // A painter's `draw` block and a resource's `acquire`/`release` blocks
-    // became named roots on 2026-08-11 so their headers could bind. They are
-    // not reachable from `body.root`, and every rule below reads `found` — so
-    // without this, `R-041`'s `dom.mutate` inside a painter stopped being seen
-    // by the rule whose whole subject it is.
-    //
-    // An optimistic clause is excluded by `contributes_to_declaration`: it runs
-    // on the client at a different time.
+    // **Plus the named roots that add to it**: an event's key, an invalidated entry's. An
+    // optimistic clause's do not: it runs on the client at a different time.
     for (_, root) in decl.term_roots() {
-        if !root.context.contributes_to_declaration() {
+        if !root.context.adds_to_declaration() {
             continue;
         }
         found

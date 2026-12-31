@@ -59,6 +59,8 @@ pub enum Context {
     Command,
     /// A subscription's owned scope.
     Subscription,
+    /// The scope of a resource an element mounts (A-007).
+    Mounted,
     /// A streamed region's task, after the shell is sent.
     StreamTask,
     /// An event handler, when the user acts.
@@ -82,7 +84,7 @@ impl Context {
     pub fn belongs_to_another_declaration(self) -> bool {
         matches!(
             self,
-            Context::Query | Context::Command | Context::Subscription
+            Context::Query | Context::Command | Context::Subscription | Context::Mounted
         )
     }
 
@@ -111,6 +113,7 @@ impl Context {
             Context::Query => "the query's own placement",
             Context::Command => "the command's own placement",
             Context::Subscription => "the subscription's scope",
+            Context::Mounted => "the mounted resource's scope",
             Context::StreamTask => "a streamed region, after the shell is sent",
             Context::Interaction => "an event handler, when the user acts",
             Context::FramePhase => "a later frame phase",
@@ -158,6 +161,8 @@ pub fn elsewhere(body: &Body) -> Vec<Elsewhere> {
                             Context::Interaction
                         } else if tag == "stream" && a.name == "query" {
                             Context::StreamTask
+                        } else if crate::template_ir::mounts(a) {
+                            Context::Mounted
                         } else {
                             continue;
                         };
@@ -259,6 +264,9 @@ mod tests {
         assert!(Context::Query.belongs_to_another_declaration());
         assert!(!Context::Query.runs_later());
 
+        assert!(Context::Mounted.belongs_to_another_declaration());
+        assert!(!Context::Mounted.runs_later());
+
         assert!(!Context::FramePhase.belongs_to_another_declaration());
         assert!(Context::FramePhase.runs_later());
 
@@ -281,7 +289,12 @@ mod tests {
         ] {
             assert!(c.yields_value(), "{c:?} produces a value for this body");
         }
-        for c in [Context::Render, Context::Interaction, Context::FramePhase] {
+        for c in [
+            Context::Render,
+            Context::Mounted,
+            Context::Interaction,
+            Context::FramePhase,
+        ] {
             assert!(!c.yields_value(), "{c:?} does not");
         }
     }

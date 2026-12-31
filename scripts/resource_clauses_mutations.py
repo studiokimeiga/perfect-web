@@ -6,7 +6,9 @@ holding its value, a clause's value dropped, and a statement's `release`
 block's; the obligation a `release` clause owes, in each form, and only
 where its `acquire` acquires; the clause it runs through, the releases and
 bindings counted in it, an alias read in it; what an `acquire` clause binds
-moving to its resource; and the label the diagnostic gives. The tests of
+moving to its resource; and the label the diagnostic gives. And what a
+clause's block is told: a failure dropped, a log a secret decides, a read
+for each element, whose work it is, and whose its value is. The tests of
 each must then fail.
 
 Run from the repository root; `just e14-resource-clauses` records the
@@ -22,6 +24,12 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 AFFINE = ROOT / "compiler/pw-core/src/affine.rs"
 LEXICAL = ROOT / "compiler/pw-core/src/lexical.rs"
 LABELS = ROOT / "compiler/pw-core/src/labels.rs"
+ANNOTATIONS = ROOT / "compiler/pw-core/src/annotations.rs"
+BOUNDED = ROOT / "compiler/pw-core/src/bounded.rs"
+CONTEXTS = ROOT / "compiler/pw-core/src/contexts.rs"
+CHECK = ROOT / "compiler/pw-core/src/check.rs"
+EFFECTS = ROOT / "compiler/pw-core/src/effects.rs"
+HIR = ROOT / "compiler/pw-core/src/hir.rs"
 
 # (what is undone, file, anchor, replacement)
 MUTANTS = [
@@ -120,6 +128,80 @@ MUTANTS = [
         AFFINE,
         "    let acquired = if a.clause.is_some() {\n",
         "    let acquired = if false && a.clause.is_some() {\n",
+    ),
+    (
+        "a failure dropped in a declared clause is told to no one",
+        ANNOTATIONS,
+        "    for at in body.work() {\n",
+        "    for at in [body.root] {\n",
+    ),
+    (
+        "a clause's own value is dropped",
+        ANNOTATIONS,
+        "        let fate = if at == body.root { fate } else { Fate::Used };\n",
+        "        let fate = if at == body.root { fate } else { Fate::Dropped };\n",
+    ),
+    (
+        "what decides a log in a declared clause is not asked",
+        LABELS,
+        "        for at in body.work() {\n            self.under(",
+        "        for at in [body.root] {\n            self.under(",
+    ),
+    (
+        "a read for each element in a declared clause is not",
+        BOUNDED,
+        "        for (lambda, handed) in body.work().flat_map(callbacks) {\n",
+        "        for (lambda, handed) in callbacks(body.root) {\n",
+    ),
+    (
+        "what a declared clause performs is not its declaration's",
+        EFFECTS,
+        "        for at in body.work() {\n            let mut found =\n",
+        "        for at in [body.root] {\n            let mut found =\n",
+    ),
+    (
+        "what a declared clause performs is not its body's, asked of the body alone",
+        EFFECTS,
+        "        for at in body.work() {\n            out.absorb(self.infer_rooted(",
+        "        for at in [body.root] {\n            out.absorb(self.infer_rooted(",
+    ),
+    (
+        "a resource an element mounts is charged to its view",
+        CONTEXTS,
+        "                        } else if crate::template_ir::mounts(a) {\n",
+        "                        } else if false && crate::template_ir::mounts(a) {\n",
+    ),
+    (
+        "what a declared clause performs is twice its declaration's",
+        HIR,
+        "            ExecutionContext::Emitted | ExecutionContext::Invalidated\n        )\n    }\n",
+        "            ExecutionContext::Emitted\n                | ExecutionContext::Invalidated\n"
+        "                | ExecutionContext::Draw\n                | ExecutionContext::Acquire\n"
+        "                | ExecutionContext::Release\n        )\n    }\n",
+    ),
+    (
+        "whose a resource is is whose its last clause's value is",
+        CHECK,
+        "            let made = decl.acquired().unwrap_or(body.root);\n",
+        "            let made = body.blocks.last().copied().unwrap_or(body.root);\n",
+    ),
+    (
+        "whose a resource is is no one's",
+        CHECK,
+        "            let made = decl.acquired().unwrap_or(body.root);\n",
+        "            let made = body.root;\n",
+    ),
+    (
+        "a failure's or a return's label in any clause is the resource's",
+        LABELS,
+        "            .walk_from(made)\n",
+        "            .walk()\n",
+    ),
+    (
+        "a component's `release` above its `acquire` is given nothing",
+        LEXICAL,
+        "                        if let Some(a) = acquired {\n",
+        "                        if let Some(a) = acquired.filter(|a| stmts[..i].contains(a)) {\n",
     ),
 ]
 

@@ -43,16 +43,34 @@ ADR-0250's tests found. Date: 2026-10-07. Milestone: E14.
 4. **An alias in a clause is read** (`affine::alias_of`), `let end =
    Maps.destroy` then `end(handle)`, as in a body (ADR-0080).
 5. **What a `release` clause is given is what its `acquire` made, whose it is and its
-   type** (added 2026-12-31). A component's `resource` had it so (ADR-0066). A declared
-   one's `h` had no type and no label, so `release(h) { log.public(h) }` wrote a secret
-   to a public log and was told nothing, and `sized(h)` was not held to what `sized`
-   takes. One account says both now (`Lexical::released`). It came to light where
-   ADR-0473 read these clauses below a line of the body too: there they had been read
-   as a statement's, and told.
+   type** (added 2026-12-31), in either order. A component's `resource` had it so where
+   its `acquire` stood first (ADR-0066). A declared one's `h` had no label, so `release(h)
+   { log.public(h) }` wrote a secret to a public log and was told nothing; and where the
+   resource declares no answer, no type, so `sized(h)` was not held to what `sized` takes.
+   One account says both now (`Lexical::released`). Where a resource's declared answer is
+   not what its `acquire` makes, `h` has the declared type (ADR-0473's limits).
+6. **A clause's block is work as a function's is** (added 2026-12-31). A rule that goes
+   down through a body begins at its statements and at each clause's block (`Body::work`).
+   Four began at the statements alone, so in a `draw`, an `acquire` or a `release` no one
+   was told of a failure dropped (PW0618), of a log that a secret decides (PW5006), or of a
+   read for each element (PW0405). And a resource that declares no row had what its
+   clauses perform told to no one who called it. Each was told where a line of the
+   declaration stood above the clause, since the clause was then read as a statement.
+   ADR-0473 reads one alike wherever it stands, and had made both silent.
+7. **What a resource answers is what its `acquire` makes, and whose that is goes with it**
+   (`Decl::acquired`, added 2026-12-31). It was whose the body's last statement is: no
+   one's, or below a line the `release` clause's. `log.public(Key(1))` was told nothing
+   where `Key`'s `acquire` reads a secret, and was refused where only its `release` does.
+8. **A resource an element mounts works in its own scope** (`Context::Mounted`, added
+   2026-12-31), as a query that a page binds does. A-007's view writes `<map-container
+   resource={StoreMap} />` and declares that it performs nothing. What `StoreMap` does in
+   the browser was charged to that view where the resource declares its row, and by
+   decision 6 would have been where it does not. Named as a value anywhere else, a resource
+   may be called there, and is charged.
 
 ## Acceptance
 
-- **`compiler/pw-core/tests/resource_clauses.rs`, 8 tests**, each in both
+- **`compiler/pw-core/tests/resource_clauses.rs`, 13 tests**, each in both
   forms (A-007's declaration and A-019's statement) where it applies, with
   its control: a `release` that ends its handle, and one that ends nothing;
   ended twice, and on one branch; a `release` owing nothing where its
@@ -60,11 +78,15 @@ ADR-0250's tests found. Date: 2026-10-07. Milestone: E14.
   drops, and one that is its value; an acquisition in a command's `emits`
   key; an alias in a `release` clause; a name an `acquire` clause binds,
   moved to its resource, and one not its value; and what a `release` is given, by six
-  ways to write the two clauses, logged, and given to a function.
+  ways to write the two clauses, logged, and given to a function. Eleven kinds of
+  mistake in a function, and in an `acquire`, a `release` and a `draw`, alone and below a
+  line: each is told what the function is. What a clause performs, by who calls it; whose
+  a resource is, by what its `acquire` and its `release` make; and one that an element
+  mounts.
 - **The whole workspace's tests**, the accepted corpus among them: A-007,
   A-019 and A-024 check clean.
-- **`scripts/resource_clauses_mutations.py`: 16 mutants**, recorded by `just
-  e14-resource-clauses`: 16 of 16 killed.
+- **`scripts/resource_clauses_mutations.py`: 28 mutants**, recorded by `just
+  e14-resource-clauses`: 28 of 28 killed.
 - **The chain runs on the push** (ADR-0245).
 
 ## Not claimed
@@ -74,3 +96,10 @@ ADR-0250's tests found. Date: 2026-10-07. Milestone: E14.
   refused, not followed into it.
 - **What ADR-0250 does not claim**: a resource matched where it is made, kept
   in a value, or acquired in a keyword's block without a name.
+- **A name the author gives a function that is also a clause's.** In a component's
+  `resource`, `release(h) { .. }` is checked as a call too where the module has a
+  function `release`: of its arguments (PW0604), of its failure (PW0618), and `acquire`
+  as a query's name (PW0629). As it was before; a `resource` declaration's is not.
+- **A second name in `release(h, j)`** has no type and no label, and no one is told.
+- **A component's own `resource map { .. }` gives `map` no type and no label.** What is
+  read of `map` in its view is told nothing. As it was before.

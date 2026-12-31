@@ -507,7 +507,8 @@ impl<'p, 'i> Reads<'p, 'i> {
         let mut seen: BTreeSet<ExprId> = BTreeSet::new();
         // Written as an argument: the callbacks the walk reads
         // (`effects::callbacks`).
-        for (lambda, handed) in crate::effects::callbacks(body, body.root) {
+        let callbacks = |at| crate::effects::callbacks(body, at);
+        for (lambda, handed) in body.work().flat_map(callbacks) {
             let Some(called) = cx.calls.get(&handed.call) else {
                 continue;
             };

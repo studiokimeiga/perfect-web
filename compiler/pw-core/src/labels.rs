@@ -443,11 +443,13 @@ impl<'a> Labels<'a> {
     /// back is decided there. What calling its declaration carries. Until
     /// ADR-0252 a `return` inside a branch or a loop was left out, and a
     /// helper returning a secret early was public to its callers.
-    pub fn value_of_body(&self, body: &Body) -> Label {
+    ///
+    /// A resource's is what its `acquire` makes: `made` is where the value is.
+    pub fn value_of_body(&self, body: &Body, made: ExprId) -> Label {
         let mut early = Vec::new();
-        returns(body, body.root, &mut early);
+        returns(body, made, &mut early);
         let tried = body
-            .walk()
+            .walk_from(made)
             .into_iter()
             .filter_map(|id| match body.expr(id) {
                 Expr::Try { value } => Some((id, *value)),
@@ -456,7 +458,7 @@ impl<'a> Labels<'a> {
         early
             .into_iter()
             .chain(tried)
-            .fold(self.label(body, body.root), |acc, (at, value)| {
+            .fold(self.label(body, made), |acc, (at, value)| {
                 let l = acc.join(&self.label(body, value));
                 match self.condition(at) {
                     Some((c, _)) => l.join(c),
@@ -479,10 +481,12 @@ impl<'a> Labels<'a> {
             .unwrap_or_default()
     }
 
-    /// Each expression's conditions, from the root down.
+    /// Each expression's conditions, from where the body's work begins down.
     fn conditions_of(&self, body: &Body) -> BTreeMap<ExprId, (Label, ExprId)> {
         let mut out = BTreeMap::new();
-        self.under(body, body.root, &(Label::public(), body.root), &mut out);
+        for at in body.work() {
+            self.under(body, at, &(Label::public(), at), &mut out);
+        }
         out
     }
 

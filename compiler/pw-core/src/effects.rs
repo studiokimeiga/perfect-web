@@ -169,6 +169,14 @@ pub fn callbacks(body: &Body, root: ExprId) -> BTreeMap<ExprId, Handed> {
 }
 
 impl Inferred {
+    /// What another part of the same body was found to do, with this.
+    fn absorb(&mut self, other: Inferred) {
+        self.effects.extend(other.effects);
+        self.sources.extend(other.sources);
+        self.evidence.absorb(&other.evidence);
+        self.calls.extend(other.calls);
+    }
+
     /// Effects performed but not declared. Empty means the row is honest.
     ///
     /// An **open row** — one the author did not write at all — is not checked:
@@ -448,10 +456,14 @@ impl<'a> Inference<'a> {
         types: &crate::infer::Types<'_>,
         mut reads: Option<&mut BTreeSet<DefId>>,
     ) -> Inferred {
-        let mut out =
-            self.calls_with_types(unit, body, body.root, Some(types), reads.as_deref_mut());
-        self.member_effects(body, body.root, types, &mut out, reads.as_deref_mut());
-        self.value_effects(unit, body, body.root, types, &mut out, reads);
+        let mut out = Inferred::default();
+        for at in body.work() {
+            let mut found =
+                self.calls_with_types(unit, body, at, Some(types), reads.as_deref_mut());
+            self.member_effects(body, at, types, &mut found, reads.as_deref_mut());
+            self.value_effects(unit, body, at, types, &mut found, reads.as_deref_mut());
+            out.absorb(found);
+        }
         out
     }
 
@@ -741,7 +753,11 @@ impl<'a> Inference<'a> {
 
     /// What one body performs, resolving unqualified calls within `unit`.
     pub fn infer_at(&self, unit: usize, body: &Body) -> Inferred {
-        self.infer_rooted(unit, body, body.root)
+        let mut out = Inferred::default();
+        for at in body.work() {
+            out.absorb(self.infer_rooted(unit, body, at));
+        }
+        out
     }
 
     /// The same inference, over one subtree.
@@ -1172,7 +1188,7 @@ impl<'a> Inference<'a> {
         out: &mut Vec<String>,
     ) {
         for (_, root) in decl.term_roots() {
-            if !root.context.contributes_to_declaration() {
+            if !root.context.adds_to_declaration() {
                 continue;
             }
             out.extend(self.infer_rooted(unit, b, root.root).effects);
