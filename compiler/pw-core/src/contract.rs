@@ -1718,16 +1718,10 @@ fn contracts_with_privacy(
             // reading the session through a query of its own was allowed at
             // build).
             let def = crate::resolve::DefId { unit, decl: id.0 };
-            // And a page holds what its layout does (ADR-0303), as PW5001 and placement
-            // read it. Until 2026-12-31 the contract of a page whose layout alone read the
-            // session said it could be made at build.
-            let shown = crate::layouts::of(hirs, ws, unit, decl)
-                .map_or_else(Label::public, |layout| privacy.holds(layout));
             let demand = Demand {
                 effects: effects.clone(),
                 label: crate::check::declaration_label(hir, labels, inference, unit, decl)
-                    .join(&privacy.holds(def))
-                    .join(&shown),
+                    .join(&privacy.holds(def)),
                 declared: crate::check::declared_world(decl),
             };
             if decl.kind == DeclKind::Page {

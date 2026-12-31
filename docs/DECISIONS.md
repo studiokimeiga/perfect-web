@@ -3822,4 +3822,4 @@ is no one's: a user's favourites are of the same `Store` as everyone's list.
   whatever its type, so `log.public(query Note())` is refused (PW5006), and its contract
   names the reader to preserve.
 - A view that keeps on the device a text it is given is told at the prop (PW6804), and a
-  page's contract holds what its layout does. Amends ADR-0318, ADR-0303 and ADR-0366.
+  page's contract names the readers its layout reads for. Amends ADR-0318, ADR-0303 and ADR-0366.

@@ -2,7 +2,7 @@
 
 Date: 2026-12-30. Status: accepted. Amends ADR-0318 §3 (a record's scope is its scoped
 producers'), ADR-0366 (what a device keeps is asked at a view's prop too) and ADR-0303 (a
-page's contract holds what its layout makes). Milestone: E14 (charter §7.8, §8.5).
+page's contract names the readers its layout reads for). Milestone: E14 (charter §7.8, §8.5).
 
 ## Context
 
@@ -54,8 +54,7 @@ Two more things were wrong beside it:
 5. **A contract says whose an answer is** by that label as well as by its type: `user query
    CartHours(..) -> String` has its user to preserve (`binding::remote_support`). So has what
    a page or its layout computes, where either reads a user's value, what a materialization
-   makes of one, and what a predicate answers. And a page's contract holds what its layout
-   does: one whose layout alone read the session was said to be placed at build.
+   makes of one, and what a predicate answers.
 6. **A view that keeps on the device what it is given is asked at the prop** (PW6804), as one
    whose handler captures it is: `kept = t` in a view is told where a page gives `t` a user's
    text, through any view between them. It was the text's type that refused it.
