@@ -567,8 +567,10 @@ def browser():
     r = subprocess.run(
         ["node", "--test", "--test-reporter=spec", suite], cwd=ROOT, capture_output=True, text=True
     )
-    count = lambda what: sum(int(n) for n in re.findall(rf"(?m)^ℹ {what} (\d+)$", r.stdout))
-    passed, failed = count("pass"), count("fail")
+    passed, failed = (
+        sum(int(n) for n in re.findall(rf"(?m)^ℹ {what} (\d+)$", r.stdout))
+        for what in ("pass", "fail")
+    )
     return passed + failed > 0, passed, failed
 
 
