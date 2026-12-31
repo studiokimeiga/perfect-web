@@ -123,21 +123,11 @@ MUTANTS = [
     (
         "a page's `view` is a word",
         RULE,
-        "                _ if heads_one || within(&clauses, &body.expr_span(line)) => false,\n",
-        "                _ if within(&clauses, &body.expr_span(line)) => false,\n",
-    ),
-    (
-        "a clause is a line",
-        RULE,
-        "                _ if heads_one || within(&clauses, &body.expr_span(line)) => false,\n",
         "                _ if heads_one => false,\n",
+        "",
     ),
-    (
-        "clauses are not in order",
-        RULE,
-        "    clauses.sort_by_key(|at| at.start);\n",
-        "    clauses.sort_by_key(|at| std::cmp::Reverse(at.start));\n",
-    ),
+    # Two of a clause among the lines are retired with their code, which changed
+    # nothing that is said once every clause there is told (ADR-0480).
     # Three of a clause that its block does not read are retired with their code
     # (ADR-0480): `clauses_read_by_nothing_mutations.py` plants them where the one
     # rule for every block is.

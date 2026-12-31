@@ -63,16 +63,10 @@ pub(crate) fn check(hir: &Hir, src: &str, sigs: &Signatures, names: &Names) -> P
     let undeclared: Words = undeclared
         .map(|d| (d.primary_span.start, d.primary_span.end))
         .collect();
-    let mut clauses: BTreeMap<DeclId, Vec<(&str, Span)>> = BTreeMap::new();
-    for c in &names.clauses {
-        let of = clauses.entry(c.decl).or_default();
-        of.push((&c.head, c.span.clone()));
-    }
     for (id, decl) in hir.all_decls() {
         let Some(b) = decl.body else { continue };
         let before = out.found.len();
-        let clauses = clauses.remove(&id).unwrap_or_default();
-        let place = Place::of(hir, id, hir.body(b), src, sigs, &undeclared, clauses);
+        let place = Place::of(hir, id, hir.body(b), src, sigs, &undeclared);
         place.operands(&mut out.found);
         place.in_a_value(&mut out);
         place.shown_nowhere(&mut out);
@@ -197,7 +191,6 @@ impl<'a> Place<'a> {
         src: &'a str,
         sigs: &'a Signatures,
         undeclared: &'a Words,
-        clauses: Vec<(&'a str, Span)>,
     ) -> Self {
         let decl = hir.decl(id);
         let mut parents = BTreeMap::new();
@@ -224,7 +217,7 @@ impl<'a> Place<'a> {
                 _ => {}
             }
         }
-        let (lines, blocks) = shown_lines(decl, body, src, &clauses);
+        let (lines, blocks) = shown_lines(decl, body, src);
         Place {
             hir,
             id,
@@ -900,19 +893,17 @@ fn is_return(body: &Body, e: ExprId) -> bool {
 
 /// **The lines a declaration shows**: a view's, and those of a `view { .. }` in
 /// it. Of a page's own block, its markup, which is sent as it stands, a `return`,
-/// and a text or a `{value}` beside what it shows. A clause is no line. And the
-/// block of each line that has one.
+/// and a text or a `{value}` beside what it shows. And the block of each line that
+/// has one. A clause there is told as one that nothing reads (ADR-0480), and a line
+/// with an error of its own is told that alone (`told_once`).
 fn shown_lines(
     decl: &Decl,
     body: &Body,
     src: &str,
-    clauses: &[(&str, Span)],
 ) -> (BTreeSet<ExprId>, BTreeMap<ExprId, ExprId>) {
     let is_view = |e: ExprId| matches!(body.expr(e), Expr::Name(n) if n == "view");
     let is_markup = |e: ExprId| matches!(body.expr(e), Expr::Template { .. });
     let is_block = |e: ExprId| matches!(body.expr(e), Expr::Block { .. });
-    let mut clauses: Vec<Span> = clauses.iter().map(|(_, at)| at.clone()).collect();
-    clauses.sort_by_key(|at| at.start);
     // `task.spawn(work) { .. }`: a block after a call or a name, on its line, is
     // that one's, and shows nothing. `{name} {n}` are two, and `"Total" {n}`.
     let is_its_own = |line: ExprId, before: Option<ExprId>| {
@@ -956,7 +947,7 @@ fn shown_lines(
                 its_block.insert(of, line);
             }
             let shown = match own {
-                _ if heads_one || within(&clauses, &body.expr_span(line)) => false,
+                _ if heads_one => false,
                 _ if is_a_view => true,
                 true => {
                     is_markup(line)
