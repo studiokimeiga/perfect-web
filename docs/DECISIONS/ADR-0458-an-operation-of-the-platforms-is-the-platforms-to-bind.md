@@ -23,7 +23,7 @@ and a text, the platform's beside the application's.
 
 No program in the repository bound an operation of `pw:`: not the store's and the
 feed's, whose hand-written layers are in packages of their own (`store:data`, `feed:data`),
-nor the site, the benchmarks or the playground's. One test did, as a control.
+nor the site, the benchmarks or the playground's. Tests of the compiler did, as controls.
 
 ## Decision
 

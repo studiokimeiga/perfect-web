@@ -1422,10 +1422,11 @@ Generality at open:        85/85 invariants generality-tested
 
 ## C39: five accepted programs that build, 2026-12-27
 
-Opened because five accepted programs checked and did not build: each read a
-query, or ran a command, whose body was `todo`. No specification changes. Each
-now reads one with a body, and leaves
-`examples/accepted/build-refusals.json`, which holds four. C35 is still not
+Opened because five accepted programs (A-014, A-025, A-026, A-027, A-034)
+checked and did not build: each read a query, or named a command, whose body
+was `todo`. No specification changes. Each now names one with a body, A-005's
+for A-014, and leaves `examples/accepted/build-refusals.json`, which holds
+four. C35 is still not
 here, as C36 says.
 
 ```text

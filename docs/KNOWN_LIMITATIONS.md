@@ -238,7 +238,7 @@ value before reload. The
 changes the test's observation boundary, not production persistence behavior;
 it is not evidence of a privacy leak.
 
-The accepted-program corpus still has nine exact backend refusals.
+The accepted-program corpus still has four exact backend refusals.
 Read-only scoping also found that custom tags such as `<map-container/>`
 are parsed as a short tag plus an attribute, and a body-level `use`
 annotation is not validated like a `let` annotation. A build-time markdown
