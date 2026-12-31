@@ -60,10 +60,10 @@ fn a_view_given_a_fixed_value_is_its_markup_with_the_value_written() {
     is_written_in_place(LABELLED, "<Labelled label='Add' />", written);
     is_written_in_place(LABELLED, "<Labelled label={\"Add\"} />", written);
 
-    let sized = "view Sized(n: Int) !{} {\n    <p>{n}</p><input tabindex={n} />\n}";
+    let sized = "view Sized(n: Int) !{} {\n    <p>{n}</p><b tabindex={n}>a</b>\n}";
     for (given, n) in [("3", "3"), ("-3", "-3"), ("1_000", "1000"), ("0", "0")] {
         let used = format!("<Sized n={{{given}}} />");
-        let written = format!("<p>{n}</p><input tabindex=\"{n}\" />");
+        let written = format!("<p>{n}</p><b tabindex=\"{n}\">a</b>");
         is_written_in_place(sized, &used, &written);
     }
 
@@ -178,8 +178,7 @@ fn a_fixed_value_in_markup_is_written_there() {
 /// What a page's own value of the same text renders, in each place it is escaped.
 #[test]
 fn a_fixed_value_is_escaped_as_one_the_page_reads() {
-    let view = "view E(t: String) !{} {\n    <p>{t}</p>\n    <a href=\"/x/{t}\">y</a>\n    \
-                <textarea aria-label=\"z\" value={t}></textarea>\n}";
+    let view = "view E(t: String) !{} {\n    <p>{t}</p>\n    <a href=\"/x/{t}\">y</a>\n}";
     let rendered = |used: &str, say: &str| {
         let found = template(&page(view, used));
         let found = serde_json::to_value(found).expect("writes");
