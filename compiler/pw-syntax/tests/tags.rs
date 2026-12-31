@@ -582,6 +582,21 @@ fn what_is_read_again_costs_no_more_than_itself() {
         start.elapsed()
     };
     is_less_than(36, || time(60), || time(240));
+    // An element that nothing closes is known by the tags after it. Where one is
+    // taken for its own, `</pre>` for a `<p>`'s, the rest of the file is read again
+    // for each: what is told is the same, and these took 20 times as long.
+    let time = |last: &str| {
+        let views: String = (0..200)
+            .map(|n| format!("view V{n}() {{\n    <p>a\n}}\n\n"))
+            .collect();
+        let src = format!("module t\n\n{views}view W() {{\n    <{last}>b</{last}>\n}}\n");
+        let start = Instant::now();
+        let p = parse_tree(&src);
+        let took = start.elapsed();
+        assert_eq!(p.errors.len(), 200, "{:?}", p.errors);
+        took
+    };
+    is_less_than(3, || time("div"), || time("pre"));
 }
 
 /// A name is every character HTML has in one, among those a program writes.
