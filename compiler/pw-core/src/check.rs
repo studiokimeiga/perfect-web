@@ -343,12 +343,6 @@ fn check_as_written(
         per_unit.extend(links(&u.hir));
         // ADR-0195's ruling 13: and a page loads from its own origin.
         per_unit.extend(crate::origins::check(&u.hir));
-        // ADR-0482: an address given to a view that writes it is asked what one written
-        // in the element is.
-        let given = crate::fixed::addresses_given(hirs, workspace, i, &props);
-        per_unit.extend(code_in_markup(&given));
-        per_unit.extend(crate::origins::check(&given));
-        crate::routes::check(&given, &routes, per_unit);
         // ADR-0185: an id names one element, a reference names one shown
         // with it, and ARIA is what WAI-ARIA defines.
         per_unit.extend(ids_and_aria(&u.hir));
@@ -548,6 +542,17 @@ fn check_as_written(
                 &visible_types[i],
                 u,
             ));
+            // ADR-0482: an address given to a view that writes it, or written in braces,
+            // is asked what one written in quotes is.
+            let addresses = crate::fixed::addresses_given(hirs, workspace, i);
+            let ask = |given: &hir::Hir| {
+                let mut told = code_in_markup(given);
+                told.extend(crate::origins::check(given));
+                told.extend(crate::uploads::forms_given(hirs, given));
+                crate::routes::check(given, &routes, &mut told);
+                told
+            };
+            add_untold(&mut out, &ask(&addresses.known), ask(&addresses.given));
             // ADR-0473: a clause written as another language writes a setting is told
             // as that, and nothing in its line as what it would be there.
             let miswritten = &named[i].miswritten;
@@ -592,6 +597,18 @@ fn check_as_written(
         },
         unread,
     )
+}
+
+/// What is `told` of the addresses given to views, but for what `out` says of one as it is
+/// written, what its view is told `alone`, and what two elements of a view say alike.
+fn add_untold(out: &mut Vec<Diagnostic>, alone: &[Diagnostic], told: Vec<Diagnostic>) {
+    let place = |d: &Diagnostic| (d.code, d.primary_span.start, d.primary_span.end);
+    let of_the_source: BTreeSet<_> = out.iter().map(place).collect();
+    let words = |d: &Diagnostic| (place(d), d.message.clone());
+    let mut said: BTreeSet<_> = alone.iter().map(words).collect();
+    let once = |d: &Diagnostic| said.insert(words(d));
+    let untold = |d: &Diagnostic| !of_the_source.contains(&place(d));
+    out.extend(told.into_iter().filter(untold).filter(once));
 }
 
 /// **A type, a view or a page written alone is told once** (ADR-0467).

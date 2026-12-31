@@ -213,19 +213,6 @@ pub fn check(hir: &Hir) -> Vec<Diagnostic> {
                                 None => None,
                             }
                         }
-                        // A text that no quotes hold, or with a `{` in it.
-                        Expr::Literal(l) => l.string_value().and_then(|text| {
-                            let origin = addresses(&name, &text)
-                                .into_iter()
-                                .find_map(another_origin)?;
-                            Some(format!(
-                                "`<{tag} {}>` in `{}` loads from {}, another origin: a page \
-                                 loads from its own",
-                                a.name,
-                                decl.name,
-                                describe(&origin)
-                            ))
-                        }),
                         _ if element == "link" => Some(computed(tag, &a.name, &decl.name)),
                         _ => None,
                     },

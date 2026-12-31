@@ -8,7 +8,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::hir::{
-    Attr, AttrValue, Body, BodyId, DeclId, DeclKind, Expr, ExprId, Hir, Literal, Node, NodeId, UnOp,
+    Attr, AttrValue, Body, BodyId, DeclId, DeclKind, Expr, ExprId, Hir, Literal, Node, NodeId,
+    Span, UnOp,
 };
 use crate::lexical::{Binder, Lexical};
 use crate::resolve::{DefId, Namespace, Resolution, Workspace};
@@ -119,9 +120,6 @@ pub(crate) struct Props {
     /// Those no fixed value can be given for yet, each with why: the markup computes with
     /// it, or gives it to a view that does or that contains itself.
     refused: BTreeMap<Prop, String>,
-    /// The address attributes that are one, and no more: each by its element, in the view
-    /// that writes it.
-    addresses: BTreeMap<Prop, BTreeSet<(DefId, NodeId, String)>>,
 }
 
 impl Props {
@@ -147,10 +145,6 @@ pub(crate) fn props(hirs: &[&Hir], ws: &Workspace) -> Props {
                     Use::Computed(why) => {
                         out.refused.entry((def, param)).or_insert(why);
                     }
-                    Use::Address(n, name) => {
-                        let written = out.addresses.entry((def, param)).or_default();
-                        written.insert((def, n, name));
-                    }
                     Use::Given(view, prop) => {
                         let named = crate::resolve::declaration(hirs, view).map(|d| &d.name);
                         if let Some(named) = named
@@ -166,23 +160,13 @@ pub(crate) fn props(hirs: &[&Hir], ws: &Workspace) -> Props {
         }
     }
     loop {
-        let size = |p: &Props| {
-            (
-                p.refused.len(),
-                p.addresses.values().map(BTreeSet::len).sum(),
-            )
-        };
-        let before: (usize, usize) = size(&out);
+        let before = out.refused.len();
         for (from, to) in &given {
             if let Some(why) = out.refused.get(to).cloned() {
                 out.refused.entry(from.clone()).or_insert(why);
             }
-            if let Some(written) = out.addresses.get(to).cloned() {
-                let own = out.addresses.entry(from.clone()).or_default();
-                own.extend(written);
-            }
         }
-        if size(&out) == before {
+        if out.refused.len() == before {
             return out;
         }
     }
@@ -199,120 +183,289 @@ fn view_named(ws: &Workspace, unit: usize, tag: &str) -> Option<DefId> {
     }
 }
 
-/// **The addresses a file's declarations give the views they use**, each as the element
-/// the view writes it in, with the address as its text and the span it is given at. Each
-/// rule on an address reads a program, and this is the program with it written
+/// **The addresses a file's declarations write in braces and give the views they use**, each
+/// as the element that holds it, with the address as its text and the span it is given at.
+/// Each rule on an address reads a program, and this is the program with it written
 /// (ADR-0482).
-pub(crate) fn addresses_given(
-    hirs: &[&Hir],
-    ws: &Workspace,
-    unit: usize,
-    props: &dyn std::ops::Deref<Target = Props>,
-) -> Hir {
+pub(crate) fn addresses_given(hirs: &[&Hir], ws: &Workspace, unit: usize) -> Addresses {
     let hir = hirs[unit];
-    let mut out = Hir::default();
-    for (id, decl) in hir.all_decls() {
-        let Some(body) = decl.body.map(|b| hir.body(b)) else {
-            continue;
+    let uploads = crate::uploads::routes(hirs);
+    let mut out = Addresses::default();
+    for (id, _) in hir.all_decls() {
+        let mut asked = Asked {
+            hirs,
+            ws,
+            uploads: &uploads,
+            within: Vec::new(),
+            given: Written::new(),
+            known: Written::new(),
         };
-        let owner = DeclId(out.decls.len() as u32);
-        let mut written = Body::empty(owner);
-        let mut roots = Vec::new();
-        for n in body.walk_markup(&markup(body)) {
-            let Node::Element { tag, attrs, .. } = body.node(n) else {
-                continue;
-            };
-            let Some(view) = view_named(ws, unit, tag) else {
-                continue;
-            };
-            for a in attrs {
-                let Some(Fixed::Text(text)) = Fixed::of_attribute(body, &a.value) else {
-                    continue;
-                };
-                let value = format!("\"{text}\"");
-                let to = props.addresses.get(&(view, a.name.clone()));
-                for (at, element, name) in to.into_iter().flatten() {
-                    let within = hirs[at.unit];
-                    let within = within.decl(DeclId(at.decl)).body.map(|b| within.body(b));
-                    let element = within.and_then(|b| with_address(b, *element, name, &value, a));
-                    if let Some((element, children)) = element {
-                        let mut place = |n| NodeId(written.nodes.alloc(n, a.span.clone()));
-                        let children = children.into_iter().map(&mut place).collect();
-                        roots.push(place(match element {
-                            Node::Element { tag, attrs, .. } => Node::Element {
-                                tag,
-                                attrs,
-                                children,
-                                self_closing: false,
-                            },
-                            other => other,
-                        }));
-                    }
-                }
-            }
-        }
-        if roots.is_empty() {
-            continue;
-        }
-        let template = Expr::Template {
-            parts: Vec::new(),
-            roots,
-        };
-        written.root = ExprId(written.exprs.alloc(template, hir.decl_span(id)));
-        let body = BodyId(out.bodies.alloc(written, hir.decl_span(id)));
-        let mut decl = decl.clone();
-        decl.body = Some(body);
-        decl.children = Vec::new();
-        out.decls.alloc(decl, hir.decl_span(id));
+        asked.markup(DefId { unit, decl: id.0 }, None);
+        asked.given.end(hir, id, &mut out.given);
+        asked.known.end(hir, id, &mut out.known);
     }
     out
 }
 
-/// The element `n` of `body` with `name` given `value` at `given`, and its fields, which a
-/// rule on a form's address reads. Of the other attributes, those such a rule reads.
-fn with_address(
-    body: &Body,
-    n: NodeId,
-    name: &str,
-    value: &str,
-    given: &Attr,
-) -> Option<(Node, Vec<Node>)> {
-    let Node::Element {
-        tag,
-        attrs,
-        children,
-        ..
-    } = body.node(n)
-    else {
-        return None;
-    };
-    let read = |attrs: &[Attr], names: &[&str]| -> Vec<Attr> {
-        let read = attrs.iter().filter(|a| names.contains(&a.name.as_str()));
-        let span = || given.span.clone();
-        read.map(|a| Attr {
-            span: span(),
-            ..a.clone()
-        })
-        .collect()
-    };
-    let element = |tag: &str, attrs| Node::Element {
-        tag: tag.to_string(),
-        attrs,
-        children: Vec::new(),
-        self_closing: false,
-    };
-    let fields = body.walk_markup(children).into_iter();
-    let fields = fields.filter_map(|c| match body.node(c) {
-        Node::Element { tag, attrs, .. } => Some(element(tag, read(attrs, &["type", "name"]))),
-        _ => None,
-    });
-    let mut all = read(attrs, &["rel", "itemprop", "method", "enctype"]);
-    all.push(Attr {
-        name: name.to_string(),
-        value: AttrValue::Static(value.to_string()),
-        span: given.span.clone(),
-    });
-    Some((element(tag, all), fields.collect()))
+/// A file's [`addresses_given`], as programs.
+#[derive(Default)]
+pub(crate) struct Addresses {
+    /// Each with all that its use gives.
+    pub given: Hir,
+    /// Each that its view writes, as the view alone knows it: what is told of one here is
+    /// told in the view.
+    pub known: Hir,
+}
+
+/// A value the source fixes, and where the file that is asked writes it: nowhere, for one
+/// that a view it uses writes.
+type Told = (Fixed, Option<Span>);
+
+/// The markup of the declaration that is asked, or of a view it uses, with what each
+/// parameter of that is given there.
+struct Markup<'a> {
+    body: &'a Body,
+    lexical: Lexical,
+    given: Option<BTreeMap<String, Told>>,
+}
+
+impl Markup<'_> {
+    /// The value that the source fixes `e` to, `alone` in the file of its markup.
+    fn as_known(&self, e: ExprId, at: &Span, alone: bool) -> Option<Fixed> {
+        let (value, given) = self.fixed(e, at)?;
+        (!alone || given.is_none()).then_some(value)
+    }
+
+    /// The value that the source fixes `e` to.
+    fn fixed(&self, e: ExprId, at: &Span) -> Option<Told> {
+        if let (Some(given), Expr::Name(n)) = (&self.given, self.body.expr(e))
+            && let Some(Binder::Param(_)) = self.lexical.binder(e)
+        {
+            return given.get(n).cloned();
+        }
+        Some((Fixed::written(self.body, e)?, self.here(at)))
+    }
+
+    /// The value that the source fixes an attribute to.
+    fn of(&self, a: &Attr) -> Option<Told> {
+        match a.value {
+            AttrValue::Expr(e) => self.fixed(e, &a.span),
+            _ => Some((
+                Fixed::of_attribute(self.body, &a.value)?,
+                self.here(&a.span),
+            )),
+        }
+    }
+
+    /// Where the file that is asked gives what a view's form sends or how, to an address that
+    /// the view writes: which of the two is wrong is known there alone.
+    fn sent_as_given(&self, tag: &str, attrs: &[Attr], children: &[NodeId]) -> Option<Span> {
+        if tag != "form" {
+            return None;
+        }
+        let of = |attrs: &[Attr], names: &[&str]| {
+            let mut read = attrs.iter().filter(|a| names.contains(&a.name.as_str()));
+            read.find_map(|a| self.of(a)?.1)
+        };
+        let of_a_field = |n: NodeId| match self.body.node(n) {
+            Node::Element { attrs, .. } => of(attrs, &OF_A_FIELD),
+            _ => None,
+        };
+        let fields = self.body.walk_markup(children);
+        of(attrs, &OF_AN_ADDRESS).or_else(|| fields.into_iter().find_map(of_a_field))
+    }
+
+    /// `at`, where this is markup of the file that is asked.
+    fn here(&self, at: &Span) -> Option<Span> {
+        self.given.is_none().then(|| at.clone())
+    }
+}
+
+/// What a rule on an address reads beside it: of its own element, and of a form's fields.
+const OF_AN_ADDRESS: [&str; 4] = ["rel", "itemprop", "method", "enctype"];
+const OF_A_FIELD: [&str; 2] = ["type", "name"];
+
+/// One declaration's addresses, as it gives them and as the views they are in know them.
+struct Asked<'a> {
+    hirs: &'a [&'a Hir],
+    ws: &'a Workspace,
+    /// The routes that uploads declare.
+    uploads: &'a [String],
+    /// The declaration, and each view inside it that is walked.
+    within: Vec<DefId>,
+    given: Written,
+    known: Written,
+}
+
+impl<'a> Asked<'a> {
+    /// Each address in the markup of `def`, a view's where it is `given` something.
+    fn markup(&mut self, def: DefId, given: Option<BTreeMap<String, Told>>) {
+        let hir: &'a Hir = self.hirs[def.unit];
+        let id = DeclId(def.decl);
+        let (Some(body), Some(lexical)) = (
+            hir.decl(id).body.map(|b| hir.body(b)),
+            Lexical::build_in(hir, id),
+        ) else {
+            return;
+        };
+        let inside = Markup {
+            body,
+            lexical,
+            given,
+        };
+        self.within.push(def);
+        for n in body.walk_markup(&markup(body)) {
+            let Node::Element {
+                tag,
+                attrs,
+                children,
+                ..
+            } = body.node(n)
+            else {
+                continue;
+            };
+            let Some(view) = view_named(self.ws, def.unit, tag) else {
+                // One in quotes, in the file that is asked, was asked where it is.
+                let unasked = |a: &&Attr| {
+                    let in_quotes = matches!(a.value, AttrValue::Static(_));
+                    is_address(&a.name) && !(in_quotes && inside.given.is_none())
+                };
+                for a in attrs.iter().filter(unasked) {
+                    let Some((Fixed::Text(text), given)) = inside.of(a) else {
+                        continue;
+                    };
+                    let is_the_views = given.is_none();
+                    let by_use = || inside.sent_as_given(tag, attrs, children);
+                    // A form that sends a file is told in its view, if any of it is given.
+                    let is_told = tag == "form"
+                        && crate::uploads::sends_a_file(body, attrs, children, self.uploads);
+                    let Some(at) = given.or_else(by_use).filter(|_| !is_told) else {
+                        continue;
+                    };
+                    let address = (a.name.as_str(), text.as_str(), &at);
+                    self.given.element(&inside, n, address, false);
+                    if is_the_views {
+                        self.known.element(&inside, n, address, true);
+                    }
+                }
+                continue;
+            };
+            let given: BTreeMap<String, Told> = (attrs.iter())
+                .filter_map(|a| Some((a.name.clone(), inside.of(a)?)))
+                .collect();
+            // Only a text that the file asked gives is an address to ask it of.
+            let is_one = |v: &Told| matches!(v, (Fixed::Text(_), Some(_)));
+            if given.values().any(is_one) && !self.within.contains(&view) {
+                self.markup(view, Some(given));
+            }
+        }
+        self.within.pop();
+    }
+}
+
+/// Elements that hold an address, in a body of their own.
+struct Written {
+    body: Body,
+    roots: Vec<NodeId>,
+}
+
+impl Written {
+    fn new() -> Written {
+        Written {
+            body: Body::empty(DeclId(0)),
+            roots: Vec::new(),
+        }
+    }
+
+    /// The body of `out`'s next declaration, which is `id` of `hir` but for it.
+    fn end(mut self, hir: &Hir, id: DeclId, out: &mut Hir) {
+        if self.roots.is_empty() {
+            return;
+        }
+        let at = hir.decl_span(id);
+        let template = Expr::Template {
+            parts: Vec::new(),
+            roots: self.roots,
+        };
+        self.body.owner = DeclId(out.decls.len() as u32);
+        self.body.root = ExprId(self.body.exprs.alloc(template, at.clone()));
+        let body = BodyId(out.bodies.alloc(self.body, at.clone()));
+        let mut decl = hir.decl(id).clone();
+        decl.body = Some(body);
+        decl.children = Vec::new();
+        out.decls.alloc(decl, at);
+    }
+
+    /// The element `n` with the address `text` as its `name`, given `at`; and its fields,
+    /// which a rule on a form's address reads. Of the other attributes, those such a rule
+    /// reads: `alone`, what its view says of them.
+    fn element(&mut self, inside: &Markup, n: NodeId, address: (&str, &str, &Span), alone: bool) {
+        let (name, text, at) = address;
+        let Node::Element {
+            tag,
+            attrs,
+            children,
+            ..
+        } = inside.body.node(n)
+        else {
+            return;
+        };
+        let mut fields = Vec::new();
+        for c in inside.body.walk_markup(children) {
+            if let Node::Element { tag, attrs, .. } = inside.body.node(c) {
+                let read = self.read(inside, attrs, &OF_A_FIELD, (at, alone));
+                fields.push(self.place(tag, read, Vec::new(), at));
+            }
+        }
+        let mut all = self.read(inside, attrs, &OF_AN_ADDRESS, (at, alone));
+        all.push(Attr {
+            name: name.to_string(),
+            value: AttrValue::Static(format!("\"{text}\"")),
+            span: at.clone(),
+        });
+        let element = self.place(tag, all, fields, at);
+        self.roots.push(element);
+    }
+
+    /// Those of `attrs` that `names` names, each as the text that the use gives it. One
+    /// that only the page knows is a name there, as it is in the markup.
+    fn read(
+        &mut self,
+        inside: &Markup,
+        attrs: &[Attr],
+        names: &[&str],
+        (at, alone): (&Span, bool),
+    ) -> Vec<Attr> {
+        let mut out = Vec::new();
+        for a in attrs.iter().filter(|a| names.contains(&a.name.as_str())) {
+            let value = match a.value {
+                AttrValue::Expr(e) => match inside.as_known(e, at, alone) {
+                    Some(value) => AttrValue::Static(format!("\"{}\"", value.text())),
+                    None => {
+                        let unread = Expr::Name(a.name.clone());
+                        AttrValue::Expr(ExprId(self.body.exprs.alloc(unread, at.clone())))
+                    }
+                },
+                _ => a.value.clone(),
+            };
+            out.push(Attr {
+                name: a.name.clone(),
+                value,
+                span: at.clone(),
+            });
+        }
+        out
+    }
+
+    fn place(&mut self, tag: &str, attrs: Vec<Attr>, children: Vec<NodeId>, at: &Span) -> NodeId {
+        let element = Node::Element {
+            tag: tag.to_string(),
+            attrs,
+            children,
+            self_closing: false,
+        };
+        NodeId(self.body.nodes.alloc(element, at.clone()))
+    }
 }
 
 /// The markup a body writes, by its roots.
@@ -329,8 +482,6 @@ fn markup(body: &Body) -> Vec<NodeId> {
 /// What a view's markup does with a parameter, other than to write it as text.
 enum Use {
     Computed(String),
-    /// An element's attribute that holds an address, and this is the whole of it.
-    Address(NodeId, String),
     Given(DefId, String),
 }
 
@@ -381,9 +532,7 @@ fn uses(hir: &Hir, id: DeclId, unit: usize, ws: &Workspace) -> Vec<(String, Use)
                         continue;
                     };
                     match (view, body.expr(*e)) {
-                        (_, Expr::Name(_)) if view.is_some() || is_address(&a.name) => {
-                            nested.push((*e, view.ok_or(n), a.name.clone()));
-                        }
+                        (Some(view), Expr::Name(_)) => nested.push((*e, view, a.name.clone())),
                         (None, Expr::Interpolated { parts, .. }) => {
                             for p in parts {
                                 read(*p, true, COMPUTES);
@@ -396,15 +545,9 @@ fn uses(hir: &Hir, id: DeclId, unit: usize, ws: &Workspace) -> Vec<(String, Use)
             }
         }
     }
-    for (e, to, given) in nested {
+    for (e, view, prop) in nested {
         if let Some(name) = param(e) {
-            out.push((
-                name,
-                match to {
-                    Ok(view) => Use::Given(view, given),
-                    Err(element) => Use::Address(element, given),
-                },
-            ));
+            out.push((name, Use::Given(view, prop)));
         }
     }
     out

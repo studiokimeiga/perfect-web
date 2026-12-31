@@ -307,6 +307,13 @@ fn form(
     if sends_file || value("enctype").is_some() || to_upload || !is_internal(&target) {
         return;
     }
+    // One whose method only the page knows is sent somewhere that nobody here can say.
+    if attrs
+        .iter()
+        .any(|a| a.name == "method" && matches!(a.value, AttrValue::Expr(_)))
+    {
+        return;
+    }
     let method = value("method").map_or_else(|| "GET".to_string(), |(m, _)| m.to_ascii_uppercase());
     if table.answers(&method, &target) {
         // A GET form's fields are its address's query (HTML's "mutate action

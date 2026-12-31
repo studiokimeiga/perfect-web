@@ -4104,10 +4104,13 @@ fn escape_static_text(s: &str) -> String {
 
 /// **A `<textarea>`'s value written in the source, as its text** (ADR-0221),
 /// escaped as the renderer escapes one a value gives
-/// (`pw_render::escape::content`). An attribute written in the source holds
-/// no newline, so none is doubled.
+/// (`pw_render::escape::content`): a newline first is doubled, since HTML drops
+/// the one that a `<textarea>` opens with.
 fn escape_static_content(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
+    if s.starts_with(['\n', '\r']) {
+        out.push('\n');
+    }
     for c in s.chars() {
         match c {
             '&' => out.push_str("&amp;"),

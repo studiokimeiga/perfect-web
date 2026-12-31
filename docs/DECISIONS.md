@@ -3829,7 +3829,7 @@ is no one's: a user's favourites are of the same `Store` as everyone's list.
 [ADR-0482](DECISIONS/ADR-0482-a-view-may-be-given-a-value-the-source-fixes.md):
 `<Button label="Add" />` was refused, and `<Card wide={true} />` checked clean and asked
 its page for a value named `true`. A text, a whole number, `true` and `false` are written
-into the template when the program is built, wherever a template reads a value, and a
-handler that captures one is given it by the document.
+into the template when the program is built, where it shows a value, decides by one or gives
+one to a view, and a handler that captures one is given it by the document.
 - A view that computes with such a prop, `{n + 1}`, is refused where it is given one
   (PW5020), and so is a text with a hole. Amends ADR-0073, ADR-0130 and ADR-0136.

@@ -160,12 +160,14 @@ fn own_tokens(n: &SyntaxNode) -> Vec<pw_syntax::SyntaxToken> {
 }
 
 /// **`title={"Add"}` on an element is `title="Add"`** (ADR-0482), so each rule on the text
-/// of an attribute reads it. A directive's value is not text, and one with a `{` or with
-/// both quotes in it stays the expression it is.
-fn written_in_braces(b: &BodyBuilder, a: &mut Attr) {
+/// of an attribute reads it. A directive's value is not text; that of one that is there or
+/// not, as `hidden`, says which; and one with a `{` or with both quotes in it stays the
+/// expression it is.
+fn written_in_braces(b: &BodyBuilder, tag: &str, a: &mut Attr) {
     if let AttrValue::Expr(e) = a.value
         && let Some(Expr::Literal(l)) = b.exprs.get(e.index())
         && !a.name.contains(':')
+        && !crate::template_ir::is_boolean(tag, &a.name)
         && let Some(text) = l.string_value().filter(|t| !t.contains('{'))
         && let Some(written) = crate::hir::quoted(&text)
     {
@@ -1752,7 +1754,7 @@ impl Lowerer<'_> {
                     .unwrap_or_default();
                 if !canonical && !tag.starts_with(|c: char| c.is_ascii_uppercase()) {
                     for a in &mut attrs {
-                        written_in_braces(b, a);
+                        written_in_braces(b, &tag, a);
                     }
                 }
                 let children: Vec<NodeId> = node

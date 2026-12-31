@@ -474,18 +474,36 @@ fn a_fixed_address_that_runs_code_is_refused() {
     assert!(refused.contains("begins with `javascript:`"), "{refused}");
 }
 
+/// The markup of a page's template that no value of the page's decides.
+fn written(src: &str) -> String {
+    let chunks = template(src).chunks;
+    let text = chunks.iter().map(|c| match c {
+        Chunk::Static(s) => s.as_str(),
+        Chunk::Dynamic(_) => "",
+    });
+    text.collect()
+}
+
 /// What `pw check` says of `markup` beside `views`, in a program whose pages are `/p`'s
 /// and `/other`'s: each code.
 fn routed(views: &str, markup: &str) -> Vec<String> {
-    let src = format!(
+    let told = told_of(views, markup);
+    let code = |told: String| told.split(' ').next().unwrap_or_default().to_string();
+    told.into_iter().map(code).collect()
+}
+
+/// [`routed`]'s, each code with its message.
+fn told_of(views: &str, markup: &str) -> Vec<String> {
+    said(&program_of(views, markup))
+}
+
+fn program_of(views: &str, markup: &str) -> String {
+    format!(
         "module t\n\n{views}\n\npage P() {{\n    route \"/p\"\n    view {{\n        \
          <title>t</title>\n        <main>{markup}</main>\n    }}\n}}\n\npage O() {{\n    \
          route \"/other\"\n    view {{\n        <title>o</title>\n        <main><p>o</p></main>\n    \
          }}\n}}\n"
-    );
-    let found = check_sources(&[("t.pw".to_string(), src)]);
-    let all = found.into_iter().flat_map(|(_, ds)| ds);
-    all.map(|d| d.code.to_string()).collect()
+    )
 }
 
 /// An address the source fixes is asked what one written in the element is, whether it is
@@ -494,7 +512,6 @@ fn routed(views: &str, markup: &str) -> Vec<String> {
 fn a_fixed_address_is_held_to_what_a_written_one_is() {
     let forms = "<button type=\"submit\">go</button></form>";
     let asks = format!("><input name=\"q\" aria-label=\"q\" />{forms}");
-    let sends = format!("><input type=\"file\" name=\"f\" aria-label=\"f\" />{forms}");
     for (open, attribute, close, address, code) in [
         (
             "<img alt=\"\"",
@@ -538,7 +555,6 @@ fn a_fixed_address_is_held_to_what_a_written_one_is() {
         ),
         ("<form", "action", &format!(">{forms}"), "/other", None),
         ("<form", "action", &asks, "/other", Some("PW5050")),
-        ("<form", "action", &sends, "/nope", Some("PW5603")),
     ] {
         let expected: Vec<&str> = code.into_iter().collect();
         let written = format!("{open} {attribute}=\"{address}\"{close}");
@@ -558,13 +574,134 @@ fn a_fixed_address_is_held_to_what_a_written_one_is() {
             assert_eq!(routed(&view, &used), expected, "{view}\n{used}");
         }
     }
-    // One with both quotes in it stays in its braces.
+    // One with both quotes or a `{` in it stays in its braces.
     for (address, expected) in [
         ("https://evil.test/a?b='\\\"'", vec!["PW5052"]),
+        ("https://evil.test/a\\{b", vec!["PW5052"]),
         ("/a?b='\\\"'", vec![]),
     ] {
         let markup = format!("<img alt=\"\" src={{\"{address}\"}} />");
         assert_eq!(routed("", &markup), expected, "{markup}");
+    }
+    for address in ["/nope?b='\\\"'", "/nope\\{b"] {
+        let link = format!("<a href={{\"{address}\"}}>x</a>");
+        assert_eq!(routed("", &link), ["PW5009"], "{link}");
+        let form = format!("<form method=\"post\" action={{\"{address}\"}}>{forms}");
+        assert_eq!(routed("", &form), ["PW5041"], "{form}");
+    }
+    // A name that the view binds is not the one it is given.
+    let bound = "query Ways() -> List<String> !{}\n    freshness 5.minutes\n{\n    [\"a\"]\n}\n\n\
+                 view V(to: String, ways: List<String>) !{} {\n    <ul>\n        \
+                 {#each ways as to (to)}<li><a href={to}>{to}</a></li>{/each}\n    </ul>\n}";
+    let used = "<V to=\"/nope\" ways={ways} />";
+    let page = "    view {\n        <title>t</title>";
+    let asks = format!("    let ways = query Ways()\n{page}");
+    let src = program_of(bound, used).replace(page, &asks);
+    assert_eq!(said(&src), Vec::<String>::new());
+    // Two elements of a view that write one address are told of it once, where it is given.
+    let twice = "view V(to: String) !{} {\n    <p><a href={to}>x</a> or <a href={to}>y</a></p>\n}";
+    assert_eq!(routed(twice, "<V to=\"/nope\" />"), ["PW5009"]);
+    assert_eq!(
+        routed(twice, "<V to=\"/nope\" /><V to=\"/nope\" />"),
+        ["PW5009", "PW5009"]
+    );
+}
+
+/// An upload, as a program declares one.
+const BANNER: &str = "upload Banner\n    route      \"/uploads/banner\"\n    \
+                      serves     \"/banners\"\n    max_bytes  1_000_000\n    types      png\n    \
+                      max_width  2048\n    max_height 512\n\n";
+
+/// A form is asked with everything its use gives it: written in place, given to the view
+/// that holds the form, or given on by one. The first form of this read the address alone,
+/// told a right method as `GET`, and crashed on one written in braces.
+#[test]
+fn a_form_is_what_its_whole_use_gives() {
+    let program = |views: &str, markup: &str| told_of(&format!("{BANNER}{views}"), markup);
+    for (to, method, name, right) in [
+        ("/other", "get", "", true),
+        ("/other", "get", "q", false),
+        ("/other", "post", "q", false),
+        ("/nope", "get", "", false),
+        ("/uploads/banner", "post", "", false),
+    ] {
+        let form = |to: &str, method: &str, name: &str| {
+            let field = match name {
+                "" => String::new(),
+                _ => format!("<input name={name} aria-label=\"q\" />"),
+            };
+            format!(
+                "<form method={method} action={to}>{field}\
+                 <button type=\"submit\">go</button></form>"
+            )
+        };
+        let named = |written: &str| match name {
+            "" => String::new(),
+            _ => written.to_string(),
+        };
+        let (here, how) = (format!("\"{to}\""), format!("\"{method}\""));
+        let what = named("{\"q\"}");
+        let expected = program("", &form(&here, &how, &what));
+        assert_eq!(expected.is_empty(), right, "{to} {method}: {expected:?}");
+
+        for written in [
+            form("{to}", "{m}", &named("{n}")),
+            form(&here, "{m}", &what),
+            form("{to}", &how, &what),
+            form(&here, &how, &named("{n}")),
+        ] {
+            let view = format!(
+                "view V(to: String, m: String, n: String) !{{}} {{\n    <p>{{to}} {{m}} {{n}}</p>\n    \
+                 {written}\n}}\n\n\
+                 view On(at: String, by: String, n: String) !{{}} {{\n    \
+                 <V to={{at}} m={{by}} n={{n}} />\n}}"
+            );
+            // Alone, a view says nothing of what it is not given: one that says where and
+            // how is told there, and so is one that names an upload.
+            let alone = program(&view, "<p>a</p>");
+            let is_whole = !written.contains("{to}") && !written.contains("{m}");
+            let is_wrong = to == "/nope" || method == "post";
+            let is_told = written.contains("/uploads") || (is_whole && is_wrong);
+            assert_eq!(alone.is_empty(), !is_told, "{view}\n{alone:?}");
+            let expected = if is_told { &alone } else { &expected };
+            for used in [
+                format!("<V to=\"{to}\" m=\"{method}\" n=\"{name}\" />"),
+                format!("<On at={{\"{to}\"}} by={{\"{method}\"}} n={{\"{name}\"}} />"),
+            ] {
+                assert_eq!(&program(&view, &used), expected, "{view}\n{used}");
+            }
+        }
+    }
+}
+
+/// A form that sends a file writes where and how in itself, and is told so there alone.
+#[test]
+fn a_form_that_sends_a_file_is_given_nothing_of_how() {
+    let form = |to: &str, method: &str, enctype: &str| {
+        format!(
+            "<form method={method} enctype={enctype} action={to}>\
+             <input type=\"file\" name=\"f\" aria-label=\"f\" />\
+             <button type=\"submit\">go</button></form>"
+        )
+    };
+    let (to, post, multipart) = ("\"/uploads/banner\"", "\"post\"", "\"multipart/form-data\"");
+    let right = form(to, post, multipart);
+    assert_eq!(told_of(BANNER, &right), Vec::<String>::new());
+    for (name, given) in [
+        ("action", form("{x}", post, multipart)),
+        ("method", form(to, "{x}", multipart)),
+        ("enctype", form(to, post, "{x}")),
+    ] {
+        let view = format!("{BANNER}view V(x: String) !{{}} {{\n    {given}\n}}");
+        for used in ["<p>a</p>", "<V x=\"/nope\" />", "<V x=\"post\" />"] {
+            let told = told_of(&view, used);
+            let said = format!("is given its `{name}`, where an upload's is written in it");
+            assert_eq!(told.len(), 1, "{view}\n{used}\n{told:?}");
+            assert!(
+                told[0].starts_with("PW5603") && told[0].ends_with(&said),
+                "{told:?}"
+            );
+        }
     }
 }
 
@@ -672,15 +809,7 @@ fn a_branch_that_is_not_chosen_marks_nothing() {
 fn a_pre_keeps_the_line_break_a_fixed_value_begins_with() {
     let pre = "view Code(text: String) !{} {\n    <pre>{text}</pre>\n}";
     let of = |used: &str| {
-        let chunks = template(&page(pre, used)).chunks;
-        let text: Vec<String> = chunks
-            .iter()
-            .filter_map(|c| match c {
-                Chunk::Static(s) => Some(s.clone()),
-                Chunk::Dynamic(_) => None,
-            })
-            .collect();
-        let text = text.concat();
+        let text = written(&page(pre, used));
         let from = text.find("<pre>").expect("a pre") + 5;
         text[from..text.find("</pre>").expect("its end")].to_string()
     };
@@ -724,5 +853,35 @@ fn an_attribute_in_braces_is_the_one_a_view_is_given() {
             template(&page(view, &given)).chunks,
             "{text}"
         );
+    }
+}
+
+/// One that is there or not is what a value of it is, in braces as given to a view: an empty
+/// text is not there.
+#[test]
+fn an_attribute_that_is_there_or_not_is_asked_which() {
+    let view = "view V(h: String) !{} {\n    <p hidden={h}>x</p>\n}";
+    for (text, place) in [("", "<p>x</p>"), ("until-found", "<p hidden>x</p>")] {
+        let place = template(&page("", place)).chunks;
+        for used in [
+            format!("<p hidden={{\"{text}\"}}>x</p>"),
+            format!("<V h=\"{text}\" />"),
+        ] {
+            assert_eq!(template(&page(view, &used)).chunks, place, "{used}");
+        }
+    }
+}
+
+/// HTML drops a line break that a `<textarea>` opens with, so one that its value begins
+/// with is written twice, as the renderer writes one it is given.
+#[test]
+fn a_textarea_keeps_the_line_break_a_fixed_value_begins_with() {
+    for text in ["\n", "\nx", "\n\nx", "x\n", "x", "", "\r\nx"] {
+        let source = text.replace('\n', "\\n").replace('\r', "\\r");
+        let used = format!("<textarea aria-label=\"a\" value={{\"{source}\"}}></textarea>");
+        let html = written(&page("", &used));
+        let content = pw_render::escape::content(text);
+        let held = format!("<textarea aria-label=\"a\">{content}</textarea>");
+        assert!(html.contains(&held), "{used}\n{html:?}\n{held:?}");
     }
 }

@@ -53,8 +53,11 @@ no page has. `{true}` as text was refused as such a value (PW6601).
    `<Go to="/nope" />`, where the view writes `<a href={to}>`, or gives it to a view that
    does, is told what `<a href="/nope">` is: that it names no route (PW5009), that the page
    loads from another origin (PW5052), that nothing answers the form it is the `action` of
-   (PW5041), that the form's fields are none its route takes (PW5050), or that it runs code
-   (PW5023). It is told where it is written, at the use of the view.
+   (PW5041), that the form's fields are none its route takes (PW5050), that the form is no
+   upload's (PW5603), or that it runs code (PW5023). It is told where it is written, at the
+   use of the view, once however many elements of the view hold it. A form is asked with all
+   that the same use gives it, its method and its fields too: a method that only the page
+   knows is no longer read as `get`.
 8. **A view's parameter hides a signal of its module that has its name**, as it hides one in
    a function. Until now the view's markup read the signal, whatever the prop was given.
 
@@ -79,6 +82,12 @@ no page has. `{true}` as text was refused as such a value (PW6601).
   arguments a template reads by path (PW6601). A `<meta>`'s `content` and a `<textarea>`'s
   `value` take a text there, but for one that holds a `{` or both kinds of quote (PW5034,
   PW5036).
+- **An upload's form writes where it is sent and how in itself** (PW5603): a view whose form
+  sends a file and takes its `action`, `method` or `enctype` is refused, whatever each use of
+  it gives. It was refused before too, as one that states none.
+- **An address is asked where it is given, whether or not the view shows it there**: in a
+  branch that a use does not choose, as in one that a page never shows. And a link to a part
+  of a page (`#top`) is not asked for that part through a view (PW6106).
 - **Of a text given to a view, only an address is asked what it says.** `<V kind="maybe" />`,
   where the view writes `<p aria-hidden={kind}>`, is told nothing, where
   `aria-hidden="maybe"` is (PW5033); nor is an `id` that two uses of a view are both given
@@ -99,7 +108,8 @@ no page has. `{true}` as text was refused as such a value (PW6601).
   markup written by hand; each way three branches can be fixed or left to the page; what is
   escaped, held to what the page's own value of the same text renders; what a handler
   captures; what a signal begins at; an address in each element that has a rule on it,
-  written, in braces, given to a view and given on by one; and each refusal.
+  written, in braces, given to a view and given on by one; a form's method and fields given
+  with it or apart from it; and each refusal.
 - `runtime/pw-render/tests/properties.rs` and `renderer-agreement.test.mjs`: the host and the
   browser write the same captures, over generated templates. The host's own test asks its
   handler table for them, which a press is held to.

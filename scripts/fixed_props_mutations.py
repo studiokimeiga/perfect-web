@@ -31,7 +31,8 @@ RUNTIME = ROOT / "spikes/own-renderer/public/pw-runtime.mjs"
 OWN_ROWS = ROOT / "spikes/own-renderer/own-rows.mjs"
 HOST = ROOT / "spikes/own-renderer/server/src/main.rs"
 LOWER = ROOT / "compiler/pw-core/src/lower.rs"
-ORIGINS = ROOT / "compiler/pw-core/src/origins.rs"
+ROUTES = ROOT / "compiler/pw-core/src/routes.rs"
+UPLOADS = ROOT / "compiler/pw-core/src/uploads.rs"
 
 # (what, file, anchor, replacement)
 MUTANTS = [
@@ -137,12 +138,6 @@ MUTANTS = [
         LOWER,
         "                if !canonical && !tag.starts_with(|c: char| c.is_ascii_uppercase()) {",
         "                if false && !canonical {",
-    ),
-    (
-        "one that no quotes hold may load from any origin",
-        ORIGINS,
-        "                        Expr::Literal(l) => l.string_value().and_then(|text| {",
-        "                        Expr::Literal(l) => l.string_value().filter(|_| false).and_then(|text| {",
     ),
     (
         "a line break that opens a `<pre>` is lost",
@@ -360,57 +355,151 @@ MUTANTS = [
     (
         "nor however many views it is given on by",
         FIXED,
-        "        if size(&out) == before {",
-        "        if true || size(&out) == before {",
+        "        if out.refused.len() == before {",
+        "        if true || out.refused.len() == before {",
     ),
     # --- an address
     (
         "one given to a view may run code",
         CHECK,
-        "        per_unit.extend(code_in_markup(&given));\n",
-        "",
+        "                let mut told = code_in_markup(given);\n",
+        "                let mut told = Vec::new();\n",
     ),
     (
         "one given to a view may be another origin's",
         CHECK,
-        "        per_unit.extend(crate::origins::check(&given));\n",
+        "                told.extend(crate::origins::check(given));\n",
         "",
     ),
     (
         "one given to a view may name no route",
         CHECK,
-        "        crate::routes::check(&given, &routes, per_unit);\n",
+        "                crate::routes::check(given, &routes, &mut told);\n",
         "",
+    ),
+    (
+        "a form given an upload's address is not asked",
+        CHECK,
+        "                told.extend(crate::uploads::forms_given(hirs, given));\n",
+        "",
+    ),
+    (
+        "one written in braces is not asked",
+        FIXED,
+        "                    is_address(&a.name) && !(in_quotes && inside.given.is_none())\n",
+        "                    is_address(&a.name) && inside.given.is_some()\n",
     ),
     (
         "one given on by a view is asked nothing",
         FIXED,
-        "            if let Some(written) = out.addresses.get(to).cloned() {",
-        "            if let Some(written) = out.addresses.get(to).filter(|_| false).cloned() {",
+        "        if let (Some(given), Expr::Name(n)) = (&self.given, self.body.expr(e))\n",
+        "        if let (Some(given), Expr::Name(n)) = (&self.given.clone().filter(|g| !g.contains_key(\"at\")), self.body.expr(e))\n",
     ),
     (
         "each text a view is given is one",
         FIXED,
-        "                let to = props.addresses.get(&(view, a.name.clone()));",
-        "                let to = props.addresses.iter().find(|(k, _)| k.0 == view).map(|(_, v)| v);",
+        "            return given.get(n).cloned();\n",
+        "            return given.get(n).or(given.values().next()).cloned();\n",
     ),
     (
-        "a form's method is not read",
+        "a name bound in a view is what it was given",
         FIXED,
-        "&[\"rel\", \"itemprop\", \"method\", \"enctype\"]",
-        "&[\"rel\", \"itemprop\", \"enctype\"]",
+        "            && let Some(Binder::Param(_)) = self.lexical.binder(e)\n",
+        "            && self.lexical.binder(e).is_some()\n",
+    ),
+    (
+        "a form's method is not what its use gives",
+        FIXED,
+        "const OF_AN_ADDRESS: [&str; 4] = [\"rel\", \"itemprop\", \"method\", \"enctype\"];",
+        "const OF_AN_ADDRESS: [&str; 3] = [\"rel\", \"itemprop\", \"enctype\"];",
+    ),
+    (
+        "nor how it is sent",
+        FIXED,
+        "const OF_AN_ADDRESS: [&str; 4] = [\"rel\", \"itemprop\", \"method\", \"enctype\"];",
+        "const OF_AN_ADDRESS: [&str; 3] = [\"rel\", \"itemprop\", \"method\"];",
     ),
     (
         "nor what its fields are",
         FIXED,
-        "Some(element(tag, read(attrs, &[\"type\", \"name\"])))",
-        "Some(element(tag, read(attrs, &[\"name\"])))",
+        "const OF_A_FIELD: [&str; 2] = [\"type\", \"name\"];",
+        "const OF_A_FIELD: [&str; 1] = [\"name\"];",
     ),
     (
         "nor what they are named",
         FIXED,
-        "Some(element(tag, read(attrs, &[\"type\", \"name\"])))",
-        "Some(element(tag, read(attrs, &[\"type\"])))",
+        "const OF_A_FIELD: [&str; 2] = [\"type\", \"name\"];",
+        "const OF_A_FIELD: [&str; 1] = [\"type\"];",
+    ),
+    (
+        "an address that a view writes is not asked with what its use gives",
+        FIXED,
+        "                    let by_use = || inside.sent_as_given(tag, attrs, children);\n",
+        "                    let by_use = || None;\n",
+    ),
+    (
+        "nor with what its fields are given",
+        FIXED,
+        "        of(attrs, &OF_AN_ADDRESS).or_else(|| fields.into_iter().find_map(of_a_field))\n",
+        "        of(attrs, &OF_AN_ADDRESS).or_else(|| fields.into_iter().filter(|_| false).find_map(of_a_field))\n",
+    ),
+    (
+        "what a view is told alone is told of its use",
+        CHECK,
+        "    let mut said: BTreeSet<_> = alone.iter().map(words).collect();\n",
+        "    let mut said: BTreeSet<_> = alone.iter().filter(|_| false).map(words).collect();\n",
+    ),
+    (
+        "what a view alone knows is what its use gives",
+        FIXED,
+        "        (!alone || given.is_none()).then_some(value)\n",
+        "        (alone || !alone || given.is_none()).then_some(value)\n",
+    ),
+    (
+        "a method that nothing fixes is `GET`",
+        ROUTES,
+        "        .any(|a| a.name == \"method\" && matches!(a.value, AttrValue::Expr(_)))\n",
+        "        .any(|a| false && a.name == \"method\" && matches!(a.value, AttrValue::Expr(_)))\n",
+    ),
+    (
+        "one that nothing fixes is none, in the form asked",
+        FIXED,
+        "                        let unread = Expr::Name(a.name.clone());\n",
+        "                        continue;\n"
+        "                        #[allow(unreachable_code)]\n"
+        "                        let unread = Expr::Name(a.name.clone());\n",
+    ),
+    (
+        "a form that sends a file is told in its view and at its use",
+        FIXED,
+        "                    let Some(at) = given.or_else(by_use).filter(|_| !is_told) else {\n",
+        "                    let Some(at) = given.or_else(by_use).filter(|_| is_told || !is_told) else {\n",
+    ),
+    (
+        "what a file form is given is told as not written",
+        UPLOADS,
+        "                attrs.iter().any(has).then(said)\n",
+        "                attrs.iter().any(has).then(said).filter(|_| false)\n",
+    ),
+    (
+        "two elements of a view say one address twice",
+        CHECK,
+        "    let once = |d: &Diagnostic| said.insert(words(d));\n",
+        "    let once = |d: &Diagnostic| said.insert(words(d)) || true;\n",
+    ),
+    (
+        "one that is there or not is there where its text is empty",
+        LOWER,
+        "        && !crate::template_ir::is_boolean(tag, &a.name)\n",
+        "",
+    ),
+    (
+        "the line break that opens a `<textarea>` is lost",
+        TEMPLATE,
+        "    if s.starts_with(['\\n', '\\r']) {\n"
+        "        out.push('\\n');\n"
+        "    }\n",
+        "",
     ),
     (
         "any text is right for any prop",
