@@ -324,15 +324,15 @@ fn what_a_release_is_given_is_what_was_acquired() {
         )
     };
     let row = " log<Public>, secret<Payments> ";
-    let secret = "acquire { secrets.payments() }";
+    let labelled = "acquire { secrets.payments() }";
     let logs = "release(h) { log.public(h) }";
     let refused = "cannot log a `Secret<Payments>` value at privacy level `Public`";
     for clauses in [
-        format!(" {{\n    {secret}\n    {logs}\n}}"),
-        format!(" {{\n    let k = 1\n    {secret}\n    {logs}\n}}"),
-        format!(" {{\n    {secret}\n    let k = 1\n    {logs}\n}}"),
-        format!(" {{\n    log.public(\"a\")\n    {secret}\n    {logs}\n}}"),
-        format!(" {{\n    scope component\n    {logs}\n    {secret}\n}}"),
+        format!(" {{\n    {labelled}\n    {logs}\n}}"),
+        format!(" {{\n    let k = 1\n    {labelled}\n    {logs}\n}}"),
+        format!(" {{\n    {labelled}\n    let k = 1\n    {logs}\n}}"),
+        format!(" {{\n    log.public(\"a\")\n    {labelled}\n    {logs}\n}}"),
+        format!(" {{\n    scope component\n    {logs}\n    {labelled}\n}}"),
         " {\n    acquire {\n        let k = secrets.payments()\n        k\n    }\n    \
              release(h) {\n        let same = h\n        log.public(\"it is {same}\")\n    }\n}"
             .to_string(),
@@ -641,10 +641,10 @@ fn one_an_element_mounts_does_what_the_browser_may() {
              view V(n: Int) !{{}} {{\n    <map-box resource={{made}} n={{n}} />\n}}\n"
         )
     };
-    let secret = "let s = secrets.payments()";
+    let labelled = "let s = secrets.payments()";
     for (row, work, effect) in [
-        (" !{ secret<Payments> }", secret, "secret<Payments>"),
-        ("", secret, "secret.read"),
+        (" !{ secret<Payments> }", labelled, "secret<Payments>"),
+        ("", labelled, "secret.read"),
         (" !{ database }", "row(1)", "database.read<Price>"),
         (
             " !{ database.read<Price> }",
@@ -686,13 +686,13 @@ fn whose_a_resource_is_is_whose_its_acquire_made() {
         );
         found(&src).into_iter().map(|f| f.0).collect()
     };
-    let secret = "secrets.payments()";
+    let labelled = "secrets.payments()";
     for line in ["", "    let k = 1\n"] {
         for made in [
-            secret.to_string(),
-            format!("let s = {secret}\n        s"),
-            format!("if n == 1 {{ return {secret} }}\n        \"a\""),
-            format!("let s = {secret}\n        if s == s {{ \"a\" }} else {{ \"b\" }}"),
+            labelled.to_string(),
+            format!("let s = {labelled}\n        s"),
+            format!("if n == 1 {{ return {labelled} }}\n        \"a\""),
+            format!("let s = {labelled}\n        if s == s {{ \"a\" }} else {{ \"b\" }}"),
             "let n = fails()?\n        \"a\"".to_string(),
         ] {
             assert_eq!(
@@ -702,8 +702,8 @@ fn whose_a_resource_is_is_whose_its_acquire_made() {
             );
         }
         for ends in [
-            secret.to_string(),
-            format!("if n == 1 {{ return {secret} }}\n        ()"),
+            labelled.to_string(),
+            format!("if n == 1 {{ return {labelled} }}\n        ()"),
             "let n = fails()?\n        ()".to_string(),
         ] {
             assert_eq!(codes("\"a\"", &ends, line), [""; 0], "{line}{ends}");
@@ -713,14 +713,14 @@ fn whose_a_resource_is_is_whose_its_acquire_made() {
     let k = "    let k = secrets.payments()\n";
     assert_eq!(codes("\"a\"", "()", k), [""; 0]);
     for line in [
-        format!("    if n == 1 {{ return {secret} }}\n"),
+        format!("    if n == 1 {{ return {labelled} }}\n"),
         "    let k = fails()?\n".to_string(),
     ] {
         assert_eq!(codes("\"a\"", "()", &line), ["PW5006", "PW5006"], "{line}");
     }
     let last = format!(
         "{MODULE}resource made(n: Int) !{{{row}}} {{\n    acquire {{ \"a\" }}\n    \
-         release(h) {{ () }}\n    {secret}\n}}\n{uses}"
+         release(h) {{ () }}\n    {labelled}\n}}\n{uses}"
     );
     let told: Vec<String> = found(&last).into_iter().map(|f| f.0).collect();
     assert_eq!(told, ["PW5006", "PW5006"], "{last}");
