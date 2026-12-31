@@ -36,9 +36,10 @@ that is made at build.
    row says `session.read`, and neither its keyword, its result nor its parameters name a
    reader or an organization, what it answers is `Session<SessionId>`. A secret names none:
    `fn token() -> Secret<Payments> !{ session.read }` answers a reader's own key, and what
-   is fetched with it is theirs. A function that answers nothing keeps nothing.
-   The first to read it may say whose it is. The host finds a user by the session, so what a
-   `user query` makes of it is the user's, and its page may say `privacy User`.
+   is fetched with it is theirs. A host's function that answers nothing keeps nothing.
+   Until one that reads it says whose it is, it is the session's. The host finds a user by
+   the session, so what a `user query` makes of it is the user's, and its page may say
+   `privacy User`.
    This is read by every rule that asks what a declaration reads: the shared cache's
    (PW5001), where a page may be made (PW5002), since no session is there to read at build,
    and what a page says of itself (PW5057).
@@ -78,6 +79,10 @@ that is made at build.
 - **A function held by a name is not followed**: `let f = mine`, and `{f(1)}` in the markup.
   Nor is a module's `let` (ADR-0480). In one that makes a value the backend stopped each form
   tried.
+- **A keyword that brings the value is not named.** `user materialize M`, with
+  `partition public`, is told that it keeps "what it answers", which is the user's.
+- **The help for a shared cache that a reader's own key fills is half of it** (PW5001): it
+  says to cache what the secret fetched, and that is the reader's too.
 - **One thing is told at a time.** With the cart gone, another reader's value that the body
   keeps is told next.
 
