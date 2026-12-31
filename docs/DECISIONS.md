@@ -3693,6 +3693,21 @@ and is told what to call or declare instead.
   module's name are an application's to take.
 - No program in the repository bound one.
 
+**2026-12-27 — a project file and a language server.**
+
+[ADR-0459](DECISIONS/ADR-0459-a-project-file-and-a-language-server.md):
+- `pleris.json` names an app's sources, and the schema lock it is held to. A key it does not
+  have is refused.
+- `pw check DIR` checks a whole app with the standard packages, as `pw build --dist` builds it.
+- The language server is `pw lsp`, and makes the full check that `pw check` makes. Beside a
+  file that does not parse, the rest is checked with the last of its texts that did.
+- It also gives an outline, formatting, the fixes that are edits, and what a name is and
+  where it is declared, read from the program as it was checked. `docs/EDITORS.md` sets up
+  Neovim and Helix.
+- `pw new NAME` writes the guide's notes app into an empty directory, and writes over nothing.
+- An edit is checked in 13 ms in the notes app and 298 ms in the store, optimized; in 77 ms
+  and 2 s as `cargo build` makes `pw`.
+
 **2026-12-27 — a table that names a user says who may read it.**
 
 [ADR-0462](DECISIONS/ADR-0462-a-table-that-names-a-user-says-who-may-read-it.md):

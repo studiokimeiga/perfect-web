@@ -1,0 +1,412 @@
+ADR-0459 - an app to start from
+
+produced by: just e14-new-app
+commit: 65052209b27d691cc333de9b8f3f34ba53fbc38f
+rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
+
+== pw new (compiler/pw-cli/tests/new.rs)
+
+test a_new_app_is_served_from_outside_the_repository ... ignored, needs pw-dev-server, built beside pw
+test nothing_that_is_there_is_written_over ... ok
+test a_new_app_checks_and_builds_where_it_is ... ok
+test result: ok. 2 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 1.01s
+
+== mutation controls (scripts/new_app_mutations.py)
+
+
+running 2 tests
+test nothing_that_is_there_is_written_over ... ok
+test a_new_app_checks_and_builds_where_it_is ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 1.07s
+
+
+
+running 1 test
+test new::tests::what_cannot_be_written_whole_is_not_there ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 21 filtered out; finished in 0.00s
+
+
+
+running 2 tests
+test nothing_that_is_there_is_written_over ... FAILED
+test a_new_app_checks_and_builds_where_it_is ... ok
+
+failures:
+
+---- nothing_that_is_there_is_written_over stdout ----
+
+thread 'nothing_that_is_there_is_written_over' (6774501) panicked at compiler/pw-cli/tests/new.rs:97:5:
+pw new: mine/README.md: File exists (os error 17)
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    nothing_that_is_there_is_written_over
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.97s
+
+error: test failed, to rerun pass `-p pw-cli --test new`
+
+what is there is written beside: KILLED (1 of 2 tests fail)
+warning: unused variable: `wrong`
+  --> compiler/pw-cli/src/new.rs:48:9
+   |
+48 |     let wrong = |e: std::io::Error| format!("{}: {e}", dir.display());
+   |         ^^^^^ help: if this is intentional, prefix it with an underscore: `_wrong`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+
+running 2 tests
+test nothing_that_is_there_is_written_over ... FAILED
+test a_new_app_checks_and_builds_where_it_is ... ok
+
+failures:
+
+---- nothing_that_is_there_is_written_over stdout ----
+
+thread 'nothing_that_is_there_is_written_over' (6774789) panicked at compiler/pw-cli/tests/new.rs:97:5:
+pw new: mine/README.md: File exists (os error 17)
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    nothing_that_is_there_is_written_over
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 1.02s
+
+error: test failed, to rerun pass `-p pw-cli --test new`
+
+what is there is written over: KILLED (1 of 2 tests fail)
+
+running 2 tests
+test a_new_app_checks_and_builds_where_it_is ... FAILED
+test nothing_that_is_there_is_written_over ... ok
+
+failures:
+
+---- a_new_app_checks_and_builds_where_it_is stdout ----
+
+thread 'a_new_app_checks_and_builds_where_it_is' (6774996) panicked at compiler/pw-cli/tests/new.rs:54:5:
+assertion `left == right` failed
+  left: "module Notes\n"
+ right: "module Notes\n\nimport List\nimport capability.{ User, UserId, id_of }\nimport context.{ current_user }\n\ntype Note = Note { author: UserId, text: String }\n\ntable Notes\n    row   Note\n    key   author, text\n    owned by author\n\nuser query MyNotes(me: User<UserId>) -> List<String>\n    cache private\n    key   me\n{\n    List.map(Notes.of_author(me), note => note.text)\n}\n\npredicate SignedIn\n    says \"Sign in to keep notes.\"\n\nopaque type PressId = String\n\ncommand add(text: String) -> Result<(), Note>\n    requires      SignedIn\n    idempotent_by PressId\n    invalidates   MyNotes(current_user())\n    optimistic    MyNotes(current_user()) as notes => List.concat(notes, [text])\n{\n    let me = current_user()\n    Notes.insert(me, Note { author: id_of(me), text: text })\n}\n\ncommand remove(text: String) -> ()\n    requires      SignedIn\n    idempotent_by PressId\n    invalidates   MyNotes(current_user())\n    optimistic    MyNotes(current_user()) as notes => List.filter(notes, note => note != text)\n{\n    Notes.delete(current_user(), text)\n}\n\nuser page Home() {\n    route \"/\"\n    cache private\n\n    signal draft: String = \"\"\n    signal said: String = \"\"\n    let notes = query MyNotes(current_user())\n\n    view {\n        <title>Notes</title>\n        <main>\n            <h1>My notes</h1>\n            <form method=\"get\" action=\"/sign-in\" hidden={SignedIn}>\n                <button type=\"submit\">Sign in</button>\n            </form>\n            <form hidden={!SignedIn} on:submit|prevent={() => match add(draft) {\n                Ok(_) => {\n                    draft = \"\"\n                    said = \"Saved.\"\n                },\n                Err(note) => said = \"You already have that one.\",\n            }}>\n                <label>New note <input bind:value={draft} /></label>\n                <button type=\"submit\">Add</button>\n            </form>\n            <p role=\"status\">{said}</p>\n            <ul>\n                {#each notes as note (note)}\n                    <li>\n                        {note}\n                        {#if SignedIn}<button type=\"button\" on:press={() => remove(note)}>Remove</button>{/if}\n                    </li>\n                {/each}\n            </ul>\n        </main>\n    }\n}\n"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_new_app_checks_and_builds_where_it_is
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.67s
+
+error: test failed, to rerun pass `-p pw-cli --test new`
+
+the app is not the guide's: KILLED (1 of 2 tests fail)
+warning: unused import: `FILE`
+ --> compiler/pw-cli/src/new.rs:8:22
+  |
+8 | use crate::project::{FILE, needed};
+  |                      ^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `PROJECT` is never used
+  --> compiler/pw-cli/src/new.rs:12:7
+   |
+12 | const PROJECT: &str = "{ \"sources\": [\".\"] }\n";
+   |       ^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+
+running 2 tests
+test a_new_app_checks_and_builds_where_it_is ... FAILED
+test nothing_that_is_there_is_written_over ... ok
+
+failures:
+
+---- a_new_app_checks_and_builds_where_it_is stdout ----
+
+thread 'a_new_app_checks_and_builds_where_it_is' (6775198) panicked at compiler/pw-cli/tests/new.rs:55:5:
+assertion `left == right` failed
+  left: ""
+ right: "{ \"sources\": [\".\"] }\n"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_new_app_checks_and_builds_where_it_is
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.65s
+
+error: test failed, to rerun pass `-p pw-cli --test new`
+
+the project file is left out: KILLED (1 of 2 tests fail)
+
+running 2 tests
+test nothing_that_is_there_is_written_over ... ok
+test a_new_app_checks_and_builds_where_it_is ... FAILED
+
+failures:
+
+---- a_new_app_checks_and_builds_where_it_is stdout ----
+
+thread 'a_new_app_checks_and_builds_where_it_is' (6775445) panicked at compiler/pw-cli/tests/new.rs:63:5:
+assertion `left == right` failed
+  left: ""
+ right: "dist/\n"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_new_app_checks_and_builds_where_it_is
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.96s
+
+error: test failed, to rerun pass `-p pw-cli --test new`
+
+the build is not ignored: KILLED (1 of 2 tests fail)
+
+running 2 tests
+test nothing_that_is_there_is_written_over ... ok
+test a_new_app_checks_and_builds_where_it_is ... FAILED
+
+failures:
+
+---- a_new_app_checks_and_builds_where_it_is stdout ----
+
+thread 'a_new_app_checks_and_builds_where_it_is' (6775714) panicked at compiler/pw-cli/tests/new.rs:77:9:
+# my-notes
+
+A Pleris app: notes that a person signed in keeps. All of it is in `Notes.pw`.
+
+Check it, and build it:
+
+```sh
+pw check .
+pw build --dist dist .
+```
+
+Then serve it with the development server, `pw-dev-server`, which is beside `pw`. In a
+checkout of Pleris, `cargo build -p pw-dev-server` builds it, as
+`target/debug/pw-dev-server`.
+
+```sh
+PORT=7741 PW_IDENTITY=dev-accounts pw-dev-server dist
+```
+
+It is ./compiler/pw-cli://127.0.0.1:7741.
+
+- The notes are kept in memory, and are gone when the server stops, unless it is given a
+  PostgreSQL database.
+- `pleris.json` says which files are the app: every `.pw` file here.
+- An editor shows what is wrong as you type: `docs/EDITORS.md`, in Pleris's repository.
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_new_app_checks_and_builds_where_it_is
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.97s
+
+error: test failed, to rerun pass `-p pw-cli --test new`
+
+the readme names the checkout it is from: KILLED (1 of 2 tests fail)
+
+running 2 tests
+test nothing_that_is_there_is_written_over ... FAILED
+test a_new_app_checks_and_builds_where_it_is ... ok
+
+failures:
+
+---- nothing_that_is_there_is_written_over stdout ----
+
+thread 'nothing_that_is_there_is_written_over' (6776033) panicked at compiler/pw-cli/tests/new.rs:111:5:
+assertion `left == right` failed: pw new:  is an app that keeps notes. Its README.md says how to run it.
+  cd 
+  pw check .
+
+  left: Some(0)
+ right: Some(2)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    nothing_that_is_there_is_written_over
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 1.03s
+
+error: test failed, to rerun pass `-p pw-cli --test new`
+
+an app with no name is written here: KILLED (1 of 2 tests fail)
+
+running 1 test
+test new::tests::what_cannot_be_written_whole_is_not_there ... FAILED
+
+failures:
+
+---- new::tests::what_cannot_be_written_whole_is_not_there stdout ----
+
+thread 'new::tests::what_cannot_be_written_whole_is_not_there' (6776220) panicked at compiler/pw-cli/src/new.rs:139:9:
+what was made is removed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    new::tests::what_cannot_be_written_whole_is_not_there
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 21 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p pw-cli --bin pw`
+
+a file is left of an app that is not whole: KILLED (1 of 1 tests fail)
+
+running 1 test
+test new::tests::what_cannot_be_written_whole_is_not_there ... FAILED
+
+failures:
+
+---- new::tests::what_cannot_be_written_whole_is_not_there stdout ----
+
+thread 'new::tests::what_cannot_be_written_whole_is_not_there' (6776369) panicked at compiler/pw-cli/src/new.rs:139:9:
+what was made is removed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    new::tests::what_cannot_be_written_whole_is_not_there
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 21 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p pw-cli --bin pw`
+
+a directory is left of an app that is not whole: KILLED (1 of 1 tests fail)
+
+running 1 test
+test new::tests::what_cannot_be_written_whole_is_not_there ... FAILED
+
+failures:
+
+---- new::tests::what_cannot_be_written_whole_is_not_there stdout ----
+
+thread 'new::tests::what_cannot_be_written_whole_is_not_there' (6776604) panicked at compiler/pw-cli/src/new.rs:147:9:
+what was there is there
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    new::tests::what_cannot_be_written_whole_is_not_there
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 21 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p pw-cli --bin pw`
+
+all that is there goes with an app that is not whole: KILLED (1 of 1 tests fail)
+
+running 2 tests
+test nothing_that_is_there_is_written_over ... FAILED
+test a_new_app_checks_and_builds_where_it_is ... ok
+
+failures:
+
+---- nothing_that_is_there_is_written_over stdout ----
+
+thread 'nothing_that_is_there_is_written_over' (6776807) panicked at compiler/pw-cli/tests/new.rs:106:5:
+# Notes
+
+A Pleris app: notes that a person signed in keeps. All of it is in `Notes.pw`.
+
+Check it, and build it:
+
+```sh
+pw check .
+pw build --dist dist .
+```
+
+Then serve it with the development server, `pw-dev-server`, which is beside `pw`. In a
+checkout of Pleris, `cargo build -p pw-dev-server` builds it, as
+`target/debug/pw-dev-server`.
+
+```sh
+PORT=7741 PW_IDENTITY=dev-accounts pw-dev-server dist
+```
+
+It is at http://127.0.0.1:7741.
+
+- The notes are kept in memory, and are gone when the server stops, unless it is given a
+  PostgreSQL database.
+- `pleris.json` says which files are the app: every `.pw` file here.
+- An editor shows what is wrong as you type: `docs/EDITORS.md`, in Pleris's repository.
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    nothing_that_is_there_is_written_over
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.99s
+
+error: test failed, to rerun pass `-p pw-cli --test new`
+
+the readme is of the path and not of the name: KILLED (1 of 2 tests fail)
+
+running 2 tests
+test nothing_that_is_there_is_written_over ... FAILED
+test a_new_app_checks_and_builds_where_it_is ... ok
+
+failures:
+
+---- nothing_that_is_there_is_written_over stdout ----
+
+thread 'nothing_that_is_there_is_written_over' (6777039) panicked at compiler/pw-cli/tests/new.rs:116:9:
+assertion `left == right` failed: pw new: one is an app that keeps notes. Its README.md says how to run it.
+  cd one
+  pw check .
+
+  left: Some(0)
+ right: Some(2)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    nothing_that_is_there_is_written_over
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 1.00s
+
+error: test failed, to rerun pass `-p pw-cli --test new`
+
+two names are one app: KILLED (1 of 2 tests fail)
+
+running 2 tests
+test nothing_that_is_there_is_written_over ... FAILED
+test a_new_app_checks_and_builds_where_it_is ... ok
+
+failures:
+
+---- nothing_that_is_there_is_written_over stdout ----
+
+thread 'nothing_that_is_there_is_written_over' (6777247) panicked at compiler/pw-cli/tests/new.rs:116:9:
+assertion `left == right` failed: pw new: --help is an app that keeps notes. Its README.md says how to run it.
+  cd --help
+  pw check .
+
+  left: Some(0)
+ right: Some(2)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    nothing_that_is_there_is_written_over
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.98s
+
+error: test failed, to rerun pass `-p pw-cli --test new`
+
+a flag is an app's name: KILLED (1 of 2 tests fail)
+13 of 13 mutants killed; valid=True, restored=True
+memory bound: no process was stopped
