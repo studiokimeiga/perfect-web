@@ -25,6 +25,13 @@ impl CheckSession {
         super::validate_with(&self.units, released)
     }
 
+    /// The files as they were last checked, in the order given: none where one
+    /// did not parse. For a reader of what the check read, as an editor's
+    /// server is.
+    pub fn units(&self) -> &[Unit] {
+        &self.units
+    }
+
     /// Number of files lowered this revision, or None on a file parse failure.
     fn refresh(&mut self, files: &[(String, String)]) -> Option<usize> {
         self.units.truncate(files.len());
@@ -115,7 +122,7 @@ mod tests {
         compare(&mut session, &files, None);
         files.pop();
         compare(&mut session, &files, None);
-        assert_eq!(session.units.len(), 1);
+        assert_eq!(session.units().len(), 1);
         files.push(file("a/app.pw", "module a\nquery N() -> Int { 4 }\n"));
         compare(&mut session, &files, None);
     }

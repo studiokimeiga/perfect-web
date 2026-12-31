@@ -3697,6 +3697,21 @@ until that is removed.
 - It holds 200 stores and 1,000 dishes, which is what a search of them all is known to
   bear. A text in ASCII is put in another case without a search of Unicode's tables.
 
+**2026-12-27 — a project file and a language server.**
+
+[ADR-0459](DECISIONS/ADR-0459-a-project-file-and-a-language-server.md):
+- `pleris.json` names an app's sources, and the schema lock it is held to. A key it does not
+  have is refused.
+- `pw check DIR` checks a whole app with the standard packages, as `pw build --dist` builds it.
+- The language server is `pw lsp`, and makes the full check that `pw check` makes. Beside a
+  file that does not parse, the rest is checked with the last of its texts that did.
+- It also gives an outline, formatting, the fixes that are edits, and what a name is and
+  where it is declared, read from the program as it was checked. `docs/EDITORS.md` sets up
+  Neovim and Helix.
+- `pw new NAME` writes the guide's notes app into an empty directory, and writes over nothing.
+- An edit is checked in 13 ms in the notes app and 298 ms in the store, optimized; in 77 ms
+  and 2 s as `cargo build` makes `pw`.
+
 **2026-12-27 — what a host keeps for its readers has an end.**
 
 [ADR-0460](DECISIONS/ADR-0460-what-a-host-keeps-for-its-readers-has-an-end.md):
