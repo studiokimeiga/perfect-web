@@ -96,10 +96,10 @@ text is told, at the prop. One keyword says both whose a type is and whose an an
 - **A signal of a module carries no label**: `mine = note` in one place and `kept = mine` in
   another keeps a user's text on the device, untold. So it was where the page gives the
   signal its value; where a view does, the text's type refused it.
-- **What a value decides carries no label**: `if t == "vegan" { kept = "vegan" }` keeps on
-  the device what a user's text answered, untold, where `kept = if t == "vegan" { .. }` is
-  told. So it was where a page writes it; a view was refused by the text's type. It is to be
-  decided with the signal of a module, above.
+- **PW6804 does not ask what decides an assignment**: `if t == "vegan" { kept = "vegan" }`
+  keeps on the device what a user's text answered, untold, where `kept = if t == "vegan"
+  { .. }` is told. So it was where a page writes it; a view was refused by the text's type.
+  It is to be decided with the signal of a module, above.
 - **More is refused than was**: a view with a handler that captures an `Order`, where a `user
   query` answers a `Result<List<Order>, OrderError>`, is told so in its own file, as it was
   where the query answered a `List<Order>`. It is a `user view`.

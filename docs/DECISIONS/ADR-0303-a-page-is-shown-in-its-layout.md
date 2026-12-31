@@ -205,4 +205,6 @@ Recorded by `just e14-layouts` in `docs/evidence/E14/layouts.txt`:
 ## Amended, 2026-12-30: whose a page's contract says it is
 
 ADR-0483: what a page computes is preserved for the readers its layout reads for as well,
-and the page is placed where both may be.
+and a page whose layout holds a reader's value is not placed at build. What a layout
+performs is not yet the page's: a layout that reads a secret is placed at the origin, and a
+page shown in it may still be placed anywhere.
