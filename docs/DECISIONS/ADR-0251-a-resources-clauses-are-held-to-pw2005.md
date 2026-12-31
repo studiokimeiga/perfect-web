@@ -60,7 +60,8 @@ ADR-0250's tests found. Date: 2026-10-07. Milestone: E14.
    declaration stood above the clause, since the clause was then read as a statement.
    ADR-0473 reads one alike wherever it stands, and had made both silent.
    A `return` in an `acquire` gives its value to the resource too: it was refused as
-   dropped. One in a `release` gives it to no one, whatever the clause stands in. Which
+   dropped. One in a `release` gives it to no one, whatever the clause stands in, and nor
+   does one in a component's `resource` that stands in no clause of it. Which
    `return`s give back a block's value is asked in one place, by whose a value is, what
    moves out of it and what a read is keyed by (`Body::returns`). What a
    `release` reads by `h`, it reads by what its `acquire` made, so a resource made for each
@@ -99,8 +100,8 @@ ADR-0250's tests found. Date: 2026-10-07. Milestone: E14.
   browser grants.
 - **The whole workspace's tests**, the accepted corpus among them: A-007,
   A-019 and A-024 check clean.
-- **`scripts/resource_clauses_mutations.py`: 45 mutants**, recorded by `just
-  e14-resource-clauses`: 45 of 45 killed.
+- **`scripts/resource_clauses_mutations.py`: 46 mutants**, recorded by `just
+  e14-resource-clauses`: 46 of 46 killed.
 - **The chain runs on the push** (ADR-0245).
 
 ## Not claimed
@@ -112,6 +113,9 @@ ADR-0250's tests found. Date: 2026-10-07. Milestone: E14.
 - **A resource that the server calls runs its own lines and neither clause.** One with a
   last line of its own, called by a query, is compiled as a function of those lines, so its
   `acquire` never runs. One of clauses alone is refused (PW6601). As it was before.
+- **Whose `h` is, is asked as a function's caller asks it**, so a failure that the `acquire`
+  may end in counts, though a `release` runs only where there was none; and so does each
+  `?` in a function value or a held resource. A right program may be refused for it.
 - **What ADR-0250 does not claim**: a resource matched where it is made, kept
   in a value, or acquired in a keyword's block without a name.
 - **A name the author gives a function that is also a clause's.** In a component's
