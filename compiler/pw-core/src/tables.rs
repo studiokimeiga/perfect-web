@@ -729,7 +729,8 @@ fn read(id: DeclId, d: &Decl) -> Table {
         };
         if let Some(why) = fault {
             let written = format!("{} {v}", p.name);
-            t.unread.push((span, format!("`{}` {why}", written.trim_end())));
+            t.unread
+                .push((span, format!("`{}` {why}", written.trim_end())));
         }
     }
     t

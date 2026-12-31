@@ -1972,10 +1972,13 @@ fn policy_value(
     use crate::policy::Domain;
     let fault = |value: &str| {
         // A table's clause is told how it is written by `tables::check`, with a wrong
-        // value or with none: `order` names one field of the row, `order added`.
+        // value or with none: `order` names one field of the row, `order added`. That
+        // reads no line that is not a clause, as a word alone in a block is not.
         let kind = written.hir.decl(written.id).kind;
-        let needs_one = crate::policy::domain_on(written.head, kind)
-            .is_some_and(|d| !matches!(d, Domain::Flag | Domain::Body) && !d.is_told_by_its_table());
+        let needs_one = crate::policy::domain_on(written.head, kind).is_some_and(|d| {
+            !matches!(d, Domain::Flag | Domain::Body)
+                && (written.another_way || !d.is_told_by_its_table())
+        });
         let empty = value.is_empty() && needs_one;
         match empty {
             true => Some("it is given no value".to_string()),

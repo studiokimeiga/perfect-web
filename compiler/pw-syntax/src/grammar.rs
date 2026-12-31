@@ -4030,15 +4030,15 @@ impl<'a> P<'a> {
     /// word is a value's name where an operator, a `.` or a call's `(` follows it,
     /// or where it stands alone.
     fn at_clause(&self, written: Written) -> bool {
-        // After a line a `{` may be a value's, `key {n}` in a view, so only a
-        // clause that is a block has one there.
+        // After a line a `{` or a `(` may be a value's, so only a clause that is a
+        // block has one there. In a view a `{` is a text's hole, `key {n}`, on any line.
         let (flag, block, labels) = match written {
             Written::BeforeTheBrace => {
                 return self.at_policy_head() || self.at_a_clause_written_another_way();
             }
             Written::AloneInIt if self.at_a_clause_written_another_way() => return true,
-            Written::AloneInIt => (true, self.at_policy_head(), true),
-            Written::First { labels } => (true, self.at_policy_head(), labels),
+            Written::AloneInIt => (true, true, true),
+            Written::First { labels } => (true, true, labels),
             Written::AfterALine { flags, labels } => (flags, false, labels),
         };
         let (head, next) = (self.cur_text(), self.nth(1));
@@ -4058,7 +4058,7 @@ impl<'a> P<'a> {
             Kind::LBrace if is_block => true,
             Kind::LParen if is_block => !self.at_ordinary_call(),
             _ if alone => flag && FLAG_HEADS.contains(&head),
-            Kind::LBrace => block,
+            Kind::LBrace => block && labels,
             Kind::LParen => block && !self.at_ordinary_call(),
             // No value takes a `[` after it.
             Kind::LBracket => true,
@@ -4189,7 +4189,8 @@ impl<'a> P<'a> {
     /// declares nothing: `private page` is a field named `page` (ADR-0473).
     fn private_heads_a_clause(&self) -> bool {
         if !self.a_name_follows_on_its_line() {
-            return false;
+            // A declaration begins with a name, on its line or the next.
+            return !self.nth_is(1, Kind::Ident);
         }
         let next = &self.src[self.nth(1).span.clone()];
         let ends = [Kind::Comma, Kind::Semi, Kind::RBrace, Kind::Eof];
