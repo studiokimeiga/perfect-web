@@ -472,8 +472,11 @@ fn the_cli_turns_a_panic_into_a_marked_internal_error() {
     // `no_corpus_file_panics_the_compiler` fails first.
     let cli = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../pw-cli/src/main.rs");
     let src = std::fs::read_to_string(cli).expect("pw-cli source");
+    // It runs on a thread of its own, for its stack (ADR-0459), and a panic
+    // ends that thread alone: what joins it answers 101, which is no
+    // diagnostic's code.
     assert!(
-        src.contains("catch_unwind"),
+        src.contains("running.join()") && src.contains("Ok(Err(_)) => ExitCode::from(101)"),
         "the CLI must contain an unexpected panic rather than dying"
     );
     assert!(

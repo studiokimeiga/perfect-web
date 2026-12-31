@@ -128,8 +128,8 @@ MUTANTS = [
      '        println!("pw test: the program is refused, so no test ran");\n'
      "        return ExitCode::SUCCESS;\n"),
     ("the tests of a refused program are run", COMMAND,
-     "    if refused(&sources, asked.plain) {\n",
-     "    if refused(&sources, asked.plain) && false {\n"),
+     "    if refused(&sources, released.as_ref(), asked.plain) {\n",
+     "    if refused(&sources, released.as_ref(), asked.plain) && false {\n"),
     ("an option there is none of is taken for a path", COMMAND,
      '            flag if flag.starts_with("--") => return Err(format!("no option `{flag}`")),\n',
      ""),
