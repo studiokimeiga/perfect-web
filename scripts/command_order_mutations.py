@@ -544,10 +544,10 @@ SUITES = {"server": cargo_tests, "process": cargo_tests, "browser": browser_test
 
 
 def main():
+    import mutation_baseline  # keeps what each command says, for a red baseline
     # `--suites server,process` runs those alone, as a partial run says it is.
     chosen = sys.argv[2].split(",") if sys.argv[1:2] == ["--suites"] else [*SUITES]
     mutants = [m for m in MUTANTS if m[1] in chosen]
-    import mutation_baseline  # keeps what each command says, for a red baseline
     # Stopped from outside, the source is still restored: SIGTERM raises
     # here, and the `finally` below runs.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))

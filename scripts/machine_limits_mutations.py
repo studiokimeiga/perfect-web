@@ -103,9 +103,11 @@ def digest():
 
 
 def main():
+    import mutation_baseline  # keeps what each command says, for a red baseline
     before = digest()
     if run_tests() != 0:
         print("FAIL: the unmutated baseline is not green; no control can mean anything")
+        mutation_baseline.explain()
         return 1
     print(f"baseline: {HOW_MANY} passed")
     for what, path, anchor, replacement in MUTANTS:
