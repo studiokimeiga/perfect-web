@@ -557,6 +557,21 @@ fn a_value_named_as_a_clause_is_told_as_any_is() {
             "fn f(x: Int) -> Int !{} {\n    let @ = y => y\n    @(x) { x }\n}\n",
             None,
         ),
+        // A function of the module's: what it is given is held to what it takes, and what
+        // it answers to where it stands.
+        (
+            "fn @(a: String) -> Int !{} { 1 }\n\nfn f(x: Int) -> Int !{} {\n    @(x)\n    { x }\n}\n",
+            Some("PW0605"),
+        ),
+        (
+            "fn @(a: Int) -> Int !{} { a }\n\nfn f(x: Int) -> Int !{} {\n    let y = \"a\"\n    \
+             @(y) { x }\n}\n",
+            Some("PW0605"),
+        ),
+        (
+            "fn @(a: Int) -> Int !{} { a }\n\nfn f(x: Int) -> Int !{} {\n    @(x) { x }\n}\n",
+            None,
+        ),
     ] {
         for word in ["release", "acquire", "draw", "on_mount", "on_unmount"] {
             let src = format!("module t\n\n{src}");

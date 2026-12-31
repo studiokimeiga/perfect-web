@@ -20,6 +20,8 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 AFFINE = ROOT / "compiler/pw-core/src/affine.rs"
+LEXICAL = ROOT / "compiler/pw-core/src/lexical.rs"
+LABELS = ROOT / "compiler/pw-core/src/labels.rs"
 
 # (what is undone, file, anchor, replacement)
 MUTANTS = [
@@ -60,10 +62,22 @@ MUTANTS = [
         "        if true || r.context != Cx::Release {\n            continue;\n        }\n",
     ),
     (
+        "what a declared `release` is given is no one's",
+        LEXICAL,
+        "            if root.context == ExecutionContext::Release\n",
+        "            if false && root.context == ExecutionContext::Release\n",
+    ),
+    (
+        "a secret that is released is no secret",
+        LABELS,
+        "                    me.bindings.entry(binder).or_insert((l, at));\n",
+        "                    let _ = (binder, l, at);\n",
+    ),
+    (
         "a statement's release clause owes nothing",
         AFFINE,
-        "    for (clause, acquire) in types.lexical().released() {\n",
-        "    for (clause, acquire) in types.lexical().released().filter(|_| false) {\n",
+        "    for (binder, _, acquire) in types.lexical().released() {\n",
+        "    for (binder, _, acquire) in types.lexical().released().filter(|_| false) {\n",
     ),
     (
         "a release owes what its acquire did not acquire",

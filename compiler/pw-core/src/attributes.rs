@@ -70,6 +70,40 @@ pub(crate) const BOOLEAN_ELSEWHERE: &[&str] = &[
     "webkitdirectory",
 ];
 
+/// Those whose presence is their value on a custom element too: every element's, and those
+/// that a component of anyone's means so, as `<my-dialog open={shown}>`. Another that a
+/// standard gives one or two elements, `alpha` or `credentialless`, is its author's there,
+/// a text if a text is given. So is one that a table above gains, until it is put here.
+pub(crate) const BOOLEAN_ON_A_CUSTOM_ELEMENT: &[&str] = &[
+    "allowfullscreen",
+    "async",
+    "autofocus",
+    "autoplay",
+    "checked",
+    "controls",
+    "customelementregistry",
+    "default",
+    "defer",
+    "disabled",
+    "formnovalidate",
+    "headingreset",
+    "hidden",
+    "inert",
+    "ismap",
+    "itemscope",
+    "loop",
+    "multiple",
+    "muted",
+    "nomodule",
+    "novalidate",
+    "open",
+    "playsinline",
+    "readonly",
+    "required",
+    "reversed",
+    "selected",
+];
+
 /// **SVG's elements**, but those HTML has too (`a`, `script`, `style` and
 /// `title`), in lower case: SVG 2, <https://www.w3.org/TR/SVG2/eltindex.html>,
 /// read on 2026-12-27. A view may hold a part of a drawing, `<g>..</g>`.

@@ -42,21 +42,29 @@ ADR-0250's tests found. Date: 2026-10-07. Milestone: E14.
    this `release` must end it".
 4. **An alias in a clause is read** (`affine::alias_of`), `let end =
    Maps.destroy` then `end(handle)`, as in a body (ADR-0080).
+5. **What a `release` clause is given is what its `acquire` made, whose it is and its
+   type** (added 2026-12-31). A component's `resource` had it so (ADR-0066). A declared
+   one's `h` had no type and no label, so `release(h) { log.public(h) }` wrote a secret
+   to a public log and was told nothing, and `sized(h)` was not held to what `sized`
+   takes. One account says both now (`Lexical::released`). It came to light where
+   ADR-0473 read these clauses below a line of the body too: there they had been read
+   as a statement's, and told.
 
 ## Acceptance
 
-- **`compiler/pw-core/tests/resource_clauses.rs`, 7 tests**, each in both
+- **`compiler/pw-core/tests/resource_clauses.rs`, 8 tests**, each in both
   forms (A-007's declaration and A-019's statement) where it applies, with
   its control: a `release` that ends its handle, and one that ends nothing;
   ended twice, and on one branch; a `release` owing nothing where its
   `acquire` acquires nothing; an acquisition a `release` clause's statement
   drops, and one that is its value; an acquisition in a command's `emits`
   key; an alias in a `release` clause; a name an `acquire` clause binds,
-  moved to its resource, and one not its value.
+  moved to its resource, and one not its value; and what a `release` is given, by six
+  ways to write the two clauses, logged, and given to a function.
 - **The whole workspace's tests**, the accepted corpus among them: A-007,
   A-019 and A-024 check clean.
-- **`scripts/resource_clauses_mutations.py`: 14 mutants**, recorded by `just
-  e14-resource-clauses`: 14 of 14 killed.
+- **`scripts/resource_clauses_mutations.py`: 16 mutants**, recorded by `just
+  e14-resource-clauses`: 16 of 16 killed.
 - **The chain runs on the push** (ADR-0245).
 
 ## Not claimed

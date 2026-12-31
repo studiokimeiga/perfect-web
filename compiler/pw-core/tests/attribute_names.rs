@@ -532,7 +532,9 @@ fn a_boolean_attribute_is_one_whatever_its_case() {
 }
 
 /// **A custom element's names are its author's**, and HTML's `alpha` and
-/// `switch` are an `<input>`'s: a text there stays one.
+/// `switch` are an `<input>`'s: a text there stays one. So with each name that one or two of
+/// HTML's elements have: `<my-frame credentialless={name}>` was sent as the name alone, and
+/// refused in quotes, when the tables grew by them and these two were all that was left out.
 #[test]
 fn a_custom_elements_attribute_is_the_text_it_is_given() {
     let sent = |markup: &str| {
@@ -553,7 +555,59 @@ fn a_custom_elements_attribute_is_the_text_it_is_given() {
         assert!(!built.contains("BooleanAttribute"), "{markup}\n{built}");
         assert!(!built.contains("Blocked"), "{markup}\n{built}");
     }
-    assert!(sent("<my-tag open={open}></my-tag>").contains("BooleanAttribute"));
+    for name in [
+        "alpha",
+        "autopictureinpicture",
+        "credentialless",
+        "disablepictureinpicture",
+        "disableremoteplayback",
+        "shadowrootclonable",
+        "shadowrootcustomelementregistry",
+        "shadowrootdelegatesfocus",
+        "shadowrootserializable",
+        "switch",
+        "webkitdirectory",
+    ] {
+        for value in ["{name}", "\"a {name}\""] {
+            let markup = format!("<my-tag {name}={value}></my-tag>");
+            let built = sent(&markup);
+            assert!(!built.contains("BooleanAttribute"), "{markup}\n{built}");
+            assert!(!built.contains("Blocked"), "{markup}\n{built}");
+        }
+    }
+    // The names a component of anyone's means by being there, and those of every element.
+    for name in [
+        "allowfullscreen",
+        "async",
+        "autofocus",
+        "autoplay",
+        "checked",
+        "controls",
+        "customelementregistry",
+        "default",
+        "defer",
+        "disabled",
+        "formnovalidate",
+        "headingreset",
+        "hidden",
+        "inert",
+        "ismap",
+        "itemscope",
+        "loop",
+        "multiple",
+        "muted",
+        "nomodule",
+        "novalidate",
+        "open",
+        "playsinline",
+        "readonly",
+        "required",
+        "reversed",
+        "selected",
+    ] {
+        let markup = format!("<my-tag {name}={{open}}></my-tag>");
+        assert!(sent(&markup).contains("BooleanAttribute"), "{markup}");
+    }
 }
 
 /// What the language itself writes in a tag, and what other standards add.

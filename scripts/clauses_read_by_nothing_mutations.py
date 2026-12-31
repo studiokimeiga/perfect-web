@@ -44,14 +44,14 @@ MUTANTS = [
     (
         "a value named as a clause is no value there",
         LEXICAL,
-        "        if find(scope, head).is_some() && !self.body.exprs().any(|(_, e, _)| reads(e)) {",
+        "        if !self.body.exprs().any(|(_, e, _)| reads(e)) {",
         "        if false && !self.body.exprs().any(|(_, e, _)| reads(e)) {",
     ),
     (
         "a clause that a statement reads is a call of what has its name",
         LEXICAL,
-        "        if find(scope, head).is_some() && !self.body.exprs().any(|(_, e, _)| reads(e)) {",
-        "        if find(scope, head).is_some() && (true || self.body.exprs().any(|(_, e, _)| reads(e))) {",
+        "        if !self.body.exprs().any(|(_, e, _)| reads(e)) {",
+        "        if true || self.body.exprs().any(|(_, e, _)| reads(e)) {",
     ),
     (
         "the note of a clause in a block is a declaration's",

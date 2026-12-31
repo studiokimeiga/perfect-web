@@ -42,8 +42,10 @@ The language's promise is that such a mistake is found before anyone meets it.
    `autoComplete` and `srcSet` are sent as they are written and work, so they are no
    error. One did not work: `readOnly={false}` was sent as `readOnly="false"`, which
    HTML reads as true. A boolean attribute is one in any case now, and which are is
-   the index's to say too: `<input switch={on}>` was sent as text. A custom element's
-   `alpha` and `switch` are its author's, and stay the text they are given.
+   the index's to say too: `<input switch={on}>` was sent as text. What HTML gives one or
+   two elements is, on a custom element, its author's, and stays the text it is given:
+   `alpha`, `credentialless` and nine more. What a component of anyone's means by being
+   there, `open` or `disabled`, and what every element has are read as HTML reads them.
 5. **It is told what to write**, the first of these that is true of it:
    - a name of another framework's is told HTML's, or the block that does the same,
      from the one table of ADR-0463: `className` is `class`, `v-if` is

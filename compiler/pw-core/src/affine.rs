@@ -238,7 +238,11 @@ fn released_clauses(
             matched: None,
         });
     }
-    for (clause, acquire) in types.lexical().released() {
+    for (binder, _, acquire) in types.lexical().released() {
+        // A declaration's own are above.
+        let Binder::Clause(clause, 0) = binder else {
+            continue;
+        };
         let Some(ty) = acquires(body, sigs, types, acquire) else {
             continue;
         };
@@ -255,7 +259,7 @@ fn released_clauses(
             continue;
         };
         out.push(Acquired {
-            binder: Binder::Clause(clause, 0),
+            binder,
             name,
             ty,
             span: body.expr_span(block),
