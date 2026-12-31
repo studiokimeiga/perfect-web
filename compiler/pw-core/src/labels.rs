@@ -338,12 +338,10 @@ impl<'a> Labels<'a> {
             // A `release(h) { .. }` clause's `h` carries what its resource
             // acquired.
             let released: Vec<_> = me.types.lexical().released().collect();
-            for (clause, acquired) in released {
+            for (binder, at, acquired) in released {
                 let l = me.label(body, acquired);
                 if !l.is_public() {
-                    me.bindings
-                        .entry(Binder::Clause(clause, 0))
-                        .or_insert((l, body.expr_span(clause)));
+                    me.bindings.entry(binder).or_insert((l, at));
                 }
             }
 
