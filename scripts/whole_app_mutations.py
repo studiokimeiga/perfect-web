@@ -22,19 +22,21 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CLI = ROOT / "compiler/pw-cli/src/main.rs"
+# Which files an app is, since ADR-0459.
+PROJECT = ROOT / "compiler/pw-cli/src/project.rs"
 
 # (what is undone, file, anchor, replacement)
 MUTANTS = [
-    ("the standard packages are not added", CLI,
+    ("the standard packages are not added", PROJECT,
      '    for package in ["pw-std", "pw-platform-web"] {\n        pw_files_under(&packages.join(package), &mut sources)\n',
      '    for package in Vec::<&str>::new() {\n        pw_files_under(&packages.join(package), &mut sources)\n'),
-    ("a source named twice is built twice", CLI,
+    ("a source named twice is built twice", PROJECT,
      "        .filter(|p| seen.insert(p.clone()))\n",
      "        .filter(|p| {\n            seen.insert(p.clone());\n            true\n        })\n"),
-    ("a directory is read as a file", CLI,
-     "        if path.is_dir() {\n            let before = given.len();\n",
-     "        if false {\n            let before = given.len();\n"),
-    ("an app of no sources is built", CLI,
+    ("a directory is read as a file", PROJECT,
+     "        } else if path.is_dir() {\n            let before = given.len();\n",
+     "        } else if false {\n            let before = given.len();\n"),
+    ("an app of no sources is built", PROJECT,
      "    if paths.is_empty() {\n        return Err(\"give the app's sources: its .pw files, or a directory of them\".to_string());\n    }\n",
      ""),
     ("the runtime is not written", CLI,

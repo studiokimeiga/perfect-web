@@ -102,6 +102,9 @@ import 'just/guests-work.just'
 import 'just/operator.just'
 import 'just/operation-faults.just'
 import 'just/feed-tables.just'
+import 'just/project-file.just'
+import 'just/language-server.just'
+import 'just/new-app.just'
 
 default:
     @just --list
