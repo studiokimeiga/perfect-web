@@ -1,25 +1,35 @@
 ADR-0262 - a host binding is an operation a host provides
 
 produced by: just e14-host-bindings
-commit: 83ad1ab1f92c0bc4377dfc72df28643828771bb5
-ci: https://github.com/studiokimeiga/perfect-web/actions/runs/43929087203 (Ubuntu 24.04.5 LTS on GitHub Actions, x86_64)
+commit: 5b173855b7d5cac76444aba2667557f615ea736e
 rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
 
 == the checker (compiler/pw-core/tests/host_bindings.rs)
 
 test the_uploads_tracks_binding_with_no_interface_is_refused_where_it_is_written ... ok
 test a_malformed_binding_stops_the_build_at_check_and_never_reaches_wit ... ok
+test a_module_is_the_platforms_by_its_text_and_not_by_a_name_it_takes ... ok
+test what_the_platform_gives_is_called ... ok
 test each_part_of_a_binding_is_a_wit_identifier ... ok
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.30s
+test an_application_binds_no_operation_of_the_platforms ... ok
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.02s
 
 == mutation controls (scripts/host_binding_mutations.py)
 
-baseline: 3 passed, 0 failed
-a binding is any string again: KILLED (3 of 3 tests fail)
-a binding needs no interface: KILLED (2 of 3 tests fail)
-a binding needs no namespace: KILLED (1 of 3 tests fail)
-a word of an identifier may mix cases: KILLED (1 of 3 tests fail)
-an identifier may begin with what is not a letter: KILLED (1 of 3 tests fail)
-an identifier may hold an underscore: KILLED (1 of 3 tests fail)
-6 of 6 mutants killed
+baseline: 6 passed, 0 failed
+a binding is any string again: KILLED (4 of 6 tests fail)
+a binding needs no interface: KILLED (2 of 6 tests fail)
+a binding needs no namespace: KILLED (1 of 6 tests fail)
+a word of an identifier may mix cases: KILLED (2 of 6 tests fail)
+an identifier may begin with what is not a letter: KILLED (1 of 6 tests fail)
+an identifier may hold an underscore: KILLED (1 of 6 tests fail)
+any module binds an operation of the platform's: KILLED (3 of 6 tests fail)
+a module is the platform's by its path: KILLED (1 of 6 tests fail)
+`pw:host` alone is the platform's: KILLED (2 of 6 tests fail)
+a namespace is the platform's by how it begins: KILLED (1 of 6 tests fail)
+a table's operation bound by hand is told twice: KILLED (1 of 6 tests fail)
+what an `upload` gives is the program's own binding: KILLED (1 of 6 tests fail)
+a source of the platform's is compared with its line endings: KILLED (1 of 6 tests fail)
+any function of the platform's is the one to call: KILLED (1 of 6 tests fail)
+14 of 14 mutants killed
 memory bound: no process was stopped

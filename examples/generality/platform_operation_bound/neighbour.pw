@@ -1,0 +1,18 @@
+// @status: NEIGHBOUR
+// @invariant: platform_operation_bound
+// @dimension: valid neighbour — the same operation in the application's own package
+module generality.application.carts
+
+type Cart = Cart { items: Int }
+
+fn kept(id: Int) -> Cart !{ database.read<Cart> }
+    host "shop:data/carts#get"
+
+public query Kept(id: Int) -> Cart
+    freshness   0.seconds
+    consistency strong
+    cache       shared
+    key         id
+{
+    kept(id)
+}
