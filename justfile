@@ -107,6 +107,7 @@ import 'just/clauses-read-by-nothing.just'
 import 'just/shared-fragment.just'
 import 'just/operator.just'
 import 'just/operation-faults.just'
+import 'just/type-owners.just'
 
 default:
     @just --list

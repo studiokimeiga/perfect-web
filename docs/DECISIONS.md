@@ -3809,3 +3809,13 @@ body makes now: through a call, a view, a parameter it is found by, or a record 
 - A function that the host answers, and whose row says `session.read`, answers the
   session's, where neither its keyword nor its types say whose. A shared cache is held to that too (PW5001).
 - Amends ADR-0118 and ADR-0128; ends the limit ADR-0474 calls its first follow-up.
+
+**2026-12-30 — what the language declares is no one's.**
+
+[ADR-0483](DECISIONS/ADR-0483-what-the-language-declares-is-no-ones.md):
+One `user query CartHours(..) -> String` made every text in the program a user's: a page
+with a list of days of its own was refused where a button read one. A reader's scope is
+given to the types a program declares, and to each inside an answer, however deep: a `Cart`
+in a `Result<List<Cart>, E>` had none.
+- What a reader's query answers is that reader's whatever its type, so `log.public(query
+  Note())` is refused (PW5006). Amends ADR-0318.

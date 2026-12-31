@@ -43,7 +43,7 @@ use std::collections::BTreeMap;
 use crate::hir::Hir;
 use crate::privacy::{Label, Restriction};
 use crate::resolve::DefId;
-use crate::resolved::{ResolvedType, TypeKey};
+use crate::resolved::{Builtin, ResolvedType, TypeKey};
 use crate::signatures::Signatures;
 
 /// **What the whole program says about a type, gathered once.**
@@ -121,15 +121,25 @@ impl TypeFacts {
                     _ => continue,
                 };
                 let Some(result) = sig.result() else { continue };
-                let produced = if result.as_builtin().is_some() {
-                    result.args().first().unwrap_or(result)
-                } else {
-                    result
+                // What it fails with is no one's: any query may fail with it.
+                let parts = match result.as_builtin() {
+                    Some(Builtin::Result) => result.args().get(..1).unwrap_or_default(),
+                    _ => std::slice::from_ref(result),
                 };
-                // Joined with every other scoped producer's: a type a
-                // session's query and a user's both make holds either's.
-                let held = f.scoped.entry(produced.semantic_key()).or_default();
-                *held = held.join(&Label::of(restriction));
+                for part in parts {
+                    Self::walk(part, &mut |t| {
+                        // **A type the program declares is made of what its query
+                        // answers, and a text is not** (ADR-0483). Until 2026-12-30
+                        // one user's query of a `String` made every text a user's.
+                        if t.def_id().is_none() {
+                            return;
+                        }
+                        // Joined with every other scoped producer's: a type a
+                        // session's query and a user's both make holds either's.
+                        let held = f.scoped.entry(t.semantic_key()).or_default();
+                        *held = held.join(&Label::of(restriction.clone()));
+                    });
+                }
             }
         }
         f
