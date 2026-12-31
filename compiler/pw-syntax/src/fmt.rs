@@ -52,9 +52,37 @@ pub fn format_tree(root: &SyntaxNode) -> String {
     f.out
 }
 
-/// Convenience: parse and format.
+/// Parse and format. **Every line ends as most of the file's lines do**: in
+/// `\r\n` or in `\n`, and in `\n` where as many end in each. A string over
+/// several lines holds its line ends, so they are as written.
 pub fn format_source(src: &str) -> String {
-    format_tree(&crate::grammar::parse_tree(src).green)
+    let format = |src: &str| format_tree(&crate::grammar::parse_tree(src).green);
+    let windows = src.matches("\r\n").count();
+    if windows == 0 {
+        return format(src);
+    }
+    let strings = |t: &SyntaxToken| t.kind() == K::Str;
+    let mut written = tokens(src).filter(strings);
+    let mut out = String::new();
+    for token in tokens(&format(&src.replace("\r\n", "\n"))) {
+        let string = strings(&token).then(|| written.next()).flatten();
+        match string {
+            Some(string) => out.push_str(string.text()),
+            None if windows * 2 > src.matches('\n').count() => {
+                out.push_str(&token.text().replace('\n', "\r\n"));
+            }
+            None => out.push_str(token.text()),
+        }
+    }
+    out
+}
+
+/// Each token of a source as its tree holds it, which reads markup as markup
+/// where the lexer alone reads it as code.
+fn tokens(src: &str) -> impl Iterator<Item = SyntaxToken> {
+    let tree = crate::grammar::parse_tree(src).green;
+    tree.descendants_with_tokens()
+        .filter_map(|e| e.into_token())
 }
 
 struct Fmt {
@@ -433,17 +461,17 @@ fn policy_of(t: &SyntaxToken) -> Option<SyntaxNode> {
 /// 5 _000_000` for `max_bytes 5_000_000`: the lexer read both as `5` and
 /// `_000_000` then.
 pub fn meaning_kept(before: &str, after: &str) -> Result<(), String> {
-    // Each source's significant tokens as its tree holds them, which reads
-    // markup as markup where the lexer alone reads it as code.
-    let tokens = |src: &str| -> Vec<SyntaxToken> {
-        crate::grammar::parse_tree(src)
-            .green
-            .descendants_with_tokens()
-            .filter_map(|e| e.into_token())
+    let significant = |src: &str| -> Vec<SyntaxToken> {
+        tokens(src)
             .filter(|t| !t.kind().is_trivia() && t.kind() != K::Eof)
             .collect()
     };
-    let (was, is) = (tokens(before), tokens(after));
+    let (was, is) = (significant(before), significant(after));
+    // How a line ends says nothing, but in a string, which holds it.
+    let same = |w: &SyntaxToken, n: &SyntaxToken| {
+        let ends = |t: &SyntaxToken| t.text().replace("\r\n", "\n");
+        w.text() == n.text() || (w.kind() != K::Str && ends(w) == ends(n))
+    };
     let line = |t: &SyntaxToken| {
         before[..usize::from(t.text_range().start())]
             .matches('\n')
@@ -451,7 +479,7 @@ pub fn meaning_kept(before: &str, after: &str) -> Result<(), String> {
             + 1
     };
     for (w, n) in was.iter().zip(&is) {
-        if w.kind() != n.kind() || w.text() != n.text() {
+        if w.kind() != n.kind() || !same(w, n) {
             return Err(format!(
                 "line {}: `{}` would be `{}`",
                 line(w),
@@ -647,6 +675,31 @@ mod tests {
         let once = format_source(src);
         let twice = format_source(&once);
         assert_eq!(once, twice, "fmt(fmt(x)) must equal fmt(x)");
+    }
+
+    #[test]
+    fn a_file_keeps_the_ends_its_lines_have() {
+        let src = "module m\n// one\nfn  f() {\n  // two\n  g()\n}\n\n\n\nview V() {\n    <p>\n  a\n    </p>\n}\n";
+        let windows = |text: &str| text.replace('\n', "\r\n");
+        let out = format_source(src);
+        assert_eq!(format_source(&windows(src)), windows(&out));
+        assert_eq!(format_source(&windows(&out)), windows(&out));
+        assert_eq!(meaning_kept(&windows(src), &windows(&out)), Ok(()));
+        // A file with both gets the one that most of its lines have, and a
+        // newline where as many have each.
+        let one = |text: &str| text.replacen('\n', "\r\n", 1);
+        assert_eq!(format_source(&one(src)), out);
+        assert_eq!(meaning_kept(&one(src), &out), Ok(()));
+        // A string over several lines says its line ends.
+        let text = "module m\r\n\r\nfn f() {\r\n    \"\"\"a\nb\"\"\"\r\n}\r\n";
+        assert_eq!(format_source(text), text);
+        assert!(meaning_kept(text, &text.replace("a\nb", "a\r\nb")).is_err());
+        let most = windows(src).replacen("\r\n", "\n", 1);
+        assert_eq!(format_source(&most), windows(&out));
+        assert_eq!(
+            format_source("module m\r\n\nfn f() {\r\n}\n"),
+            "module m\n\nfn f() {\n}\n"
+        );
     }
 
     #[test]
