@@ -1,28 +1,28 @@
 ADR-0467 - a record is opened by its type's name
 
 produced by: just e14-record-heads
-commit: 157de3dee0f8d16db8636bf255709e9e5bde2009
-ci: https://github.com/studiokimeiga/perfect-web/actions/runs/53006634469 (Ubuntu 24.04.5 LTS on GitHub Actions, x86_64)
+commit: 7cbb0a910518f726410705a5165300b7b3ebc7f4
+ci: https://github.com/studiokimeiga/perfect-web/actions/runs/53011678526 (Ubuntu 24.04.5 LTS on GitHub Actions, x86_64)
 rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
 
 == records, names alone and capitals (compiler/pw-core/tests)
 
      Running tests/case_names.rs (target/debug/deps/case_names-644157b02af89ada)
 test a_case_written_twice_in_one_pattern_binds_nothing ... ok
-test a_case_named_in_lowercase_is_refused_where_it_is_declared ... ok
 test a_template_arms_field_that_is_a_case_is_no_arm ... ok
+test a_case_named_in_lowercase_is_refused_where_it_is_declared ... ok
 test a_misspelt_case_is_a_case_its_type_lacks_not_a_binding ... ok
 test another_types_case_is_refused_against_this_one ... ok
 test true_and_false_are_bools_cases_in_a_pattern ... ok
 test a_type_named_in_lowercase_is_refused_where_it_is_declared ... ok
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.83s
      Running tests/fields_alone.rs (target/debug/deps/fields_alone-fbb875ac31dd2671)
 test a_field_alone_that_names_nothing_is_told ... ok
 test a_resource_given_alone_is_the_resource ... ok
 test a_users_id_given_alone_is_the_users ... ok
 test a_secret_given_alone_is_a_secret ... ok
 test a_page_builds_a_record_of_a_field_alone ... ok
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.41s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.94s
      Running tests/names_alone.rs (target/debug/deps/names_alone-c7f29ee61cc182c8)
 test a_predicate_is_a_value ... ok
 test a_type_a_press_calls_is_told_once ... ok
@@ -32,12 +32,12 @@ test what_markup_or_a_command_names_is_no_value ... ok
 test what_is_said_to_write_is_right ... ok
 test a_type_is_no_value ... ok
 test what_names_a_value_is_one ... ok
-test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.80s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.68s
      Running tests/record_heads.rs (target/debug/deps/record_heads-3647a365cc558ec4)
 test a_comma_left_out_is_told_as_that ... ok
-test a_field_alone_is_the_value_of_its_name ... ok
-test a_record_is_taken_apart_by_no_pattern ... ok
 test a_block_after_a_capital_is_no_records ... ok
+test a_record_is_taken_apart_by_no_pattern ... ok
+test a_field_alone_is_the_value_of_its_name ... ok
 test a_case_is_built_by_no_record ... ok
 test a_type_whose_import_failed_is_told_by_its_import ... ok
 test a_type_a_module_does_not_declare_is_told ... ok
@@ -45,10 +45,10 @@ test a_records_type_is_one_that_is_declared ... ok
 test braces_on_the_next_line_open_the_record ... ok
 test what_is_no_field_is_told_once ... ok
 test an_empty_body_is_a_body ... ok
-test a_type_with_no_fields_is_built_by_no_record ... ok
 test a_head_holds_a_record_in_parentheses ... ok
+test a_type_with_no_fields_is_built_by_no_record ... ok
 test what_stands_before_braces_is_checked ... ok
-test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.44s
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.86s
 
 == mutation controls (scripts/record_head_mutations.py)
 
