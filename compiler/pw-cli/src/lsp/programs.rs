@@ -574,11 +574,11 @@ impl Program {
     fn check(&mut self, inputs: &Inputs) -> Findings {
         // A bug in the compiler, for a test that has none to show. It ends the
         // check as a panic does, and prints nothing.
-        #[cfg(test)]
-        if inputs
-            .files
-            .iter()
-            .any(|(_, text)| text.contains("// stops"))
+        if cfg!(test)
+            && inputs
+                .files
+                .iter()
+                .any(|(_, text)| text.contains("// stops"))
         {
             std::panic::resume_unwind(Box::new(()));
         }
