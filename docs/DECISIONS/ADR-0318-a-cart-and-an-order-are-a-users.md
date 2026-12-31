@@ -342,8 +342,8 @@ Recorded by `just e14-store-accounts` in
 ## Amended, 2026-12-30: what the language declares is no one's
 
 ADR-0483: §3's scope is given to the types a program declares, not to a `String` or a `List`;
-to each written in an answer, not the first alone; and to none that a query kept for everyone
-answers too. What §4's keywords open answers is labelled as the reader's, whatever its type.
+to each written in an answer, not the first alone; and to none that a declaration with `cache
+shared` answers too. What §4's keywords open answers is labelled as the reader's, whatever its type.
 
 ## Not claimed
 

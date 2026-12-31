@@ -33,24 +33,31 @@ Two more things were wrong beside it:
 
 ## Decision
 
-1. **A scope is given to a type that the program declares, and to no other.** `String`,
-   `Int`, `Bool`, `Float`, and a `List`, an `Option` or a `Map` as such, are the language's,
-   and no one's for who answers them.
+1. **A scope is given to a declared type, and to no other.** `String`, `Int`, `Bool`,
+   `Float`, and a `List`, an `Option` or a `Map` as such, are the language's, and no one's
+   for who answers them.
 2. **Every declared type written in what a scoped declaration answers is given it**, at
    whatever depth: `Cart` in `Result<Map<String, List<Cart>>, CartError>`. Not the error of a
    `Result`: many queries fail with the same one, and it says why, not whose.
-3. **But not a type that a query kept for everyone answers too.** Beside `query Stores() ->
-   List<Store>` with `cache shared`, `user query Favourites() -> List<Store>` makes no `Store`
-   a user's, nor what a `Store` is made of: its fields' types, its cases', and theirs. That
-   such a query may be kept for everyone is itself asked of it (PW5001).
+3. **But not a type that a declaration with `cache shared` answers too.** Beside `query
+   Stores() -> List<Store>` with that clause, `user query Favourites() -> List<Store>` makes
+   no `Store` a user's, nor what a `Store` is made of: its fields' types, its cases', and
+   theirs. So `cache shared` is what to write where one list of favourites has made each view
+   of a `Store` a user's. That what is kept so holds no one reader's value is itself asked
+   (PW5001).
 4. **What a `session` or `user` declaration answers is labelled as that reader's** where it
    is read, whatever its type and whatever it is: a query, a subscription, a function or a
    resource, with a body or a host's (`check::summaries`). So a text it answers is refused in
    a public page's handler, in a view that is given it, where it is given, and in
    `log.public`; and so is one of the user's own favourites.
 5. **A contract says whose an answer is** by that label as well as by its type: `user query
-   CartHours(..) -> String` has its user to preserve, and so has what a page computes that
-   reads a user's value (`binding::remote_support`).
+   CartHours(..) -> String` has its user to preserve (`binding::remote_support`). So has what
+   a page or its layout computes, where either reads a user's value, what a materialization
+   makes of one, and what a predicate answers. And a page's contract holds what its layout
+   does: one whose layout alone read the session was said to be placed at build.
+6. **A view that keeps on the device what it is given is asked at the prop** (PW6804), as one
+   whose handler captures it is: `kept = t` in a view is told where a page gives `t` a user's
+   text, through any view between them. It was the text's type that refused it.
 
 A view with a parameter of a text is right in every page, and the page that gives it a user's
 text is told, at the prop. One keyword says both whose a type is and whose an answer is
@@ -83,6 +90,13 @@ text is told, at the prop. One keyword says both whose a type is and whose an an
   more than it must.
 - **What a page computes is the readers' of the whole page** in its contract, though the one
   value it computes from may be anyone's.
+- **A contract says whose an argument is by its type alone**: `query Loud(t: String)` owes no
+  reader for `t`, whoever a caller gives it a text of. The caller's own rules ask that.
+- **A signal of a module carries no label**: `mine = note` in one place and `kept = mine` in
+  another keeps a user's text on the device, untold. So it was where the page gives the
+  signal its value; where a view does, the text's type refused it.
+- **A `materialize` that is `partition public` and is made by a `user fn`** is told nothing,
+  as before (ADR-0481 reads the queries it is made from).
 - **More is refused than was**: a view with a handler that captures an `Order`, where a `user
   query` answers a `Result<List<Order>, OrderError>`, is told so in its own file, as it was
   where the query answered a `List<Order>`. It is a `user view`.
@@ -93,9 +107,12 @@ text is told, at the prop. One keyword says both whose a type is and whose an an
   a query of each of two readers answers each of nine types; what each of nine declarations of
   each reader answers, captured by a page and by a view it is given to, with the same
   declaration of no reader as the control; a type that everyone's query answers too, in five
-  shapes; what a user's query answers, logged; and a record at each of seven depths. A program
-  that does not parse fails them.
+  shapes; what a user's query answers, logged; and a record at each of seven depths. A row
+  told anything else fails them, so one that does not parse does.
 - `compiler/pw-core/src/binding.rs` and `tests/component_contract.rs`: the contract of a
-  reader's text, of one that a function passes on, and of what a page computes of it.
+  reader's text, of one that a function passes on, of what a page and its layout compute of
+  it, of a materialization and of a predicate; and where a page is placed with its layout.
+- `compiler/pw-core/tests/device_store.rs`: a view that keeps what it is given, itself, made
+  into another text, a field of it, and through a view between.
 - `scripts/type_owners_mutations.py`: each planted bug must fail one of them.
 - `docs/evidence/E14/type-owners.txt`, by `just e14-type-owners`.

@@ -1506,7 +1506,6 @@ fn contracts_with_privacy(
     // capture, asked here about a signature: one boundary-transfer analysis,
     // two policies over it.
     let type_facts = crate::boundary::TypeFacts::build(hirs, sigs);
-    let made = crate::check::summaries(hirs, sigs);
     // How private each page is, which what it computes is.
     let mut pages_hold: BTreeMap<crate::resolve::DefId, Label> = BTreeMap::new();
 
@@ -1719,10 +1718,16 @@ fn contracts_with_privacy(
             // reading the session through a query of its own was allowed at
             // build).
             let def = crate::resolve::DefId { unit, decl: id.0 };
+            // And a page holds what its layout does (ADR-0303), as PW5001 and placement
+            // read it. Until 2026-12-31 the contract of a page whose layout alone read the
+            // session said it could be made at build.
+            let shown = crate::layouts::of(hirs, ws, unit, decl)
+                .map_or_else(Label::public, |layout| privacy.holds(layout));
             let demand = Demand {
                 effects: effects.clone(),
                 label: crate::check::declaration_label(hir, labels, inference, unit, decl)
-                    .join(&privacy.holds(def)),
+                    .join(&privacy.holds(def))
+                    .join(&shown),
                 declared: crate::check::declared_world(decl),
             };
             if decl.kind == DeclKind::Page {
@@ -1785,7 +1790,7 @@ fn contracts_with_privacy(
                 Some(signature) => crate::binding::binding_support(
                     signature,
                     &type_facts,
-                    made.get(&def).unwrap_or(&Label::public()),
+                    &privacy.makes(def, decl),
                 ),
                 None => crate::binding::BindingSupport {
                     local: crate::binding::LocalSupport::Direct,

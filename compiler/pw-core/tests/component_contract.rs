@@ -796,15 +796,83 @@ fn what_a_page_computes_of_its_readers_text_has_the_reader_to_preserve() {
             other => panic!("{other:?}"),
         }
     };
-    assert_eq!(
-        owed("user query"),
+    let users = |ty: &str| {
         [Obligation::PreservePrincipal {
             principal: "User<UserId>".into(),
             position: "result".into(),
-            ty: Some("String".into()),
+            ty: Some(ty.into()),
         }]
-    );
+    };
+    assert_eq!(owed("user query"), users("String"));
     assert_eq!(owed("query"), Vec::<Obligation>::new());
+
+    // And what its layout computes, which is a part of the page; what a materialization
+    // makes; and what a predicate answers, whose body no other body calls.
+    let of = |program: String, kind: &str| {
+        let all = build(&[&program]);
+        let found: Vec<_> = all
+            .iter()
+            .filter(|c| c.exports.iter().any(|e| e.kind == kind))
+            .collect();
+        assert_eq!(found.len(), 1, "{kind}: {all:#?}");
+        match &found[0].exports[0].binding.remote {
+            RemoteSupport::Transferable => Vec::new(),
+            RemoteSupport::Conditional { obligations } => obligations.clone(),
+            other => panic!("{other:?}"),
+        }
+    };
+    let layout = |keyword: &str| {
+        format!(
+            "module t.notes\n\n{keyword} Note() -> String !{{}}\n{{\n    \"x\"\n}}\n\n\
+             layout Main() {{\n    let note = query Note()\n    view {{\n        \
+             <header><p>{{if note == \"x\" {{ \"a\" }} else {{ \"b\" }}}}</p></header>\n        \
+             <slot />\n    }}\n}}\n\npage P() {{\n    route \"/p\"\n    layout Main\n    \
+             view {{ <title>t</title><main><p>a</p></main> }}\n}}\n"
+        )
+    };
+    let fragment = |keyword: &str| {
+        format!(
+            "module t.notes\n\n{keyword} note() -> String !{{}} {{ \"x\" }}\n\n\
+             materialize Frag() -> String {{\n    placement origin\n    partition public\n    \
+             regenerate on_invalidation\n    note()\n}}\n"
+        )
+    };
+    let predicate = |keyword: &str| {
+        format!(
+            "module t.notes\n\n{keyword} open() -> Bool !{{}} {{ true }}\n\n\
+             predicate Open()\n    says \"no\"\n{{\n    open()\n}}\n"
+        )
+    };
+    let none = Vec::<Obligation>::new();
+    assert_eq!(of(layout("user query"), "derived"), users("String"));
+    assert_eq!(of(layout("query"), "derived"), none);
+    assert_eq!(of(fragment("user fn"), "materialization"), users("String"));
+    assert_eq!(of(fragment("fn"), "materialization"), none);
+    assert_eq!(of(predicate("user fn"), "predicate"), users("Bool"));
+    assert_eq!(of(predicate("fn"), "predicate"), none);
+}
+
+/// **A page holds what its layout does, where it may be placed too**: one whose layout reads
+/// a user's value is not made at build, as a page that reads it is not (ADR-0282).
+#[test]
+fn a_page_is_placed_with_its_layout() {
+    let places = |keyword: &str| {
+        let program = format!(
+            "module t.notes\n\n{keyword} Note() -> String !{{}}\n{{\n    \"x\"\n}}\n\n\
+             layout Main() {{\n    let note = query Note()\n    \
+             view {{ <header><p>{{note}}</p></header><slot /> }}\n}}\n\n\
+             page P() {{\n    route \"/p\"\n    layout Main\n    \
+             view {{ <title>t</title><main><p>a</p></main> }}\n}}\n"
+        );
+        let page = one(&[&program], "t.notes.P~ui");
+        format!("{:?}", page.allowed_placements)
+    };
+    assert!(
+        !places("user query").contains("build"),
+        "{}",
+        places("user query")
+    );
+    assert!(places("query").contains("build"), "{}", places("query"));
 }
 
 // --- the callable-operation layer -------------------------------------------

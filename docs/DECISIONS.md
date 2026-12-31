@@ -3820,7 +3820,9 @@ given to the types a program declares, and to each written in an answer, however
 is no one's: a user's favourites are of the same `Store` as everyone's list.
 - What a reader's query, subscription, function or resource answers is that reader's
   whatever its type, so `log.public(query Note())` is refused (PW5006), and its contract
-  names the reader to preserve. Amends ADR-0318.
+  names the reader to preserve.
+- A view that keeps on the device a text it is given is told at the prop (PW6804), and a
+  page's contract holds what its layout does. Amends ADR-0318, ADR-0303 and ADR-0366.
 
 **2026-12-31 — a view may be given a value the source fixes.**
 
