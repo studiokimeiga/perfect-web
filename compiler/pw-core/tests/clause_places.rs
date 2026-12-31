@@ -132,4 +132,14 @@ fn a_clause_word_in_a_functions_body_is_a_name() {
             .any(|d| d.starts_with("PW0021") && d.contains("nothing_y")),
         "{found:#?}"
     );
+    // Nor does a block of its own, where the grammar reads no clause (ADR-0473), and
+    // only the names' walk says so.
+    for head in ["fn f(a: Bool) -> Int !{}", "query F(a: Bool) -> Int !{}"] {
+        let block = "if a {\n        cache nothing_y\n        1\n    } else {\n        2\n    }";
+        let found = reported(&format!("{DECLS}{head} {{\n    {block}\n}}\n"));
+        let names = ["`cache` does not resolve", "`nothing_y` does not resolve"];
+        for name in names {
+            assert!(found.iter().any(|d| d.contains(name)), "{head}\n{found:#?}");
+        }
+    }
 }
