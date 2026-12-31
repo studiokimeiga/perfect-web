@@ -1,19 +1,19 @@
 ADR-0481 - a shared fragment keeps no one reader's value
 
 produced by: just e14-shared-fragment
-commit: 8a89fb6e876080fdfed7010fc0a8da8d8c29dd4e
+commit: 99e4dd9da0c3fae150d11d83d1c05103c21697b5
 rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
 
 == what a shared fragment is told that it keeps (compiler/pw-core/tests/shared_fragment.rs)
 
-test what_it_depends_on_is_told_once ... ok
 test each_is_told_of_its_own ... ok
+test what_it_depends_on_is_told_once ... ok
 test what_the_host_reads_is_whose_its_reader_says ... ok
 test what_is_public_or_kept_apart_is_right ... ok
 test what_the_host_reads_of_the_session_is_the_sessions ... ok
 test a_shared_value_keeps_none_either ... ok
 test a_shared_fragment_keeps_no_readers_value ... ok
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.70s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.81s
 
 == mutation controls (scripts/shared_fragment_mutations.py)
 

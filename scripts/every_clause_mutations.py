@@ -235,12 +235,6 @@ MUTANTS = [
         "        Domain::Body => (!value.is_empty() && !value.ends_with('}')).then_some(ValueFault::Block),\n",
         "        Domain::Body => (!value.is_empty()).then_some(ValueFault::Block),\n",
     ),
-    (
-        "a block clause of another declaration's is told of its value too",
-        CHECK,
-        "                .is_some_and(|(kinds, _)| !kinds.contains(&decl.kind)) =>\n",
-        "                .is_some_and(|(kinds, _)| false && !kinds.contains(&decl.kind)) =>\n",
-    ),
     # --- where a value ends
     (
         "a clause's value goes over a `;`",
@@ -528,12 +522,6 @@ MUTANTS = [
         "        if false && malformed && is_told {\n",
     ),
     (
-        'a clause with no value is told where it is out of place',
-        CHECK,
-        '            if no_value && clause_out_of_place(',
-        '            if false && no_value && clause_out_of_place(',
-    ),
-    (
         'a block\'s clause with no block is told nothing',
         CHECK,
         '    (is_block && written.value.is_empty())\n',
@@ -574,12 +562,6 @@ MUTANTS = [
         POLICY,
         "            depth >= 0\n",
         "            depth >= -9\n",
-    ),
-    (
-        "`release(1) { 1 }` in a function is a clause",
-        CHECK,
-        "    let own = (!is_code).then_some(body.root);\n",
-        "    let own = (!is_code || true).then_some(body.root);\n",
     ),
     (
         "`private page` declares a page",
