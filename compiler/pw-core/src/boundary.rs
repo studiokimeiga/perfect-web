@@ -38,7 +38,7 @@
 //! capture whose type this build cannot name is exactly that case, and the
 //! corpus has one.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::hir::Hir;
 use crate::privacy::{Label, Restriction};
@@ -59,7 +59,8 @@ pub struct TypeFacts {
     resources: BTreeMap<TypeKey, String>,
     /// Derived from the one signature privacy analysis, never authored here.
     declared_labels: BTreeMap<TypeKey, Label>,
-    /// Types produced by a scoped declaration, with the scope: every
+    /// Types the program declares, produced by a scoped declaration and by none
+    /// that keeps what it answers for everyone (ADR-0483), with the scope: every
     /// scoped producer's, joined (track `store-accounts`, ADR-0318). Until
     /// 2026-10-09 the last producer written kept its scope alone, so a type
     /// one `session query` and one user's query both produce carried
@@ -85,6 +86,8 @@ impl TypeFacts {
             }
         }
 
+        // The declared types that some query answers and keeps for everyone.
+        let mut everyones: BTreeSet<TypeKey> = BTreeSet::new();
         for (unit, hir) in hirs.iter().enumerate() {
             for (id, d) in hir.all_decls() {
                 let def = DefId { unit, decl: id.0 };
@@ -109,39 +112,36 @@ impl TypeFacts {
                         f.resources.insert(ty.semantic_key(), sig.path.clone());
                     }
                 }
-                // `private` is a user's (ADR-0270), as the label a `private`
-                // declaration gives and resume.rs's `manifest_scope` read it.
-                // Until 2026-10-09 a type only `private` queries produce
-                // carried no scope here, so a view's parameter of it crossed
-                // into a public manifest unrefused (R-064).
-                let restriction = match d.visibility.as_deref() {
-                    Some("session") => Restriction::Session("SessionId".into()),
-                    Some("user") => Restriction::User("UserId".into()),
-                    Some("organization") => Restriction::Organization("OrganizationId".into()),
-                    _ => continue,
-                };
                 let Some(result) = sig.result() else { continue };
-                // What it fails with is no one's: any query may fail with it.
-                let parts = match result.as_builtin() {
-                    Some(Builtin::Result) => result.args().get(..1).unwrap_or_default(),
-                    _ => std::slice::from_ref(result),
-                };
-                for part in parts {
-                    Self::walk(part, &mut |t| {
-                        // **A type the program declares is made of what its query
-                        // answers, and a text is not** (ADR-0483). Until 2026-12-30
-                        // one user's query of a `String` made every text a user's.
-                        if t.def_id().is_none() {
-                            return;
-                        }
-                        // Joined with every other scoped producer's: a type a
-                        // session's query and a user's both make holds either's.
-                        let held = f.scoped.entry(t.semantic_key()).or_default();
-                        *held = held.join(&Label::of(restriction.clone()));
-                    });
+                // As a value it answers is labelled (`check::summaries`).
+                let reader = crate::check::label_of(d);
+                if reader.is_public() {
+                    // **What a query keeps for everyone is no one's by its type**
+                    // (ADR-0483), nor is what that is made of: a user's favourites
+                    // are of the same `Store` as the list of them all. That it may
+                    // be kept so is asked of the query (PW5001).
+                    if crate::check::declared_cache(d).is_some_and(|(v, _)| v == "shared") {
+                        Self::walk_answer(result, &mut |t| {
+                            Self::made_of(sigs, t, &mut everyones);
+                        });
+                    }
+                    continue;
                 }
+                Self::walk_answer(result, &mut |t| {
+                    // **A type the program declares is made of what its query
+                    // answers, and a text is not** (ADR-0483). Until 2026-12-30
+                    // one user's query of a `String` made every text a user's.
+                    if t.def_id().is_none() {
+                        return;
+                    }
+                    // Joined with every other scoped producer's: a type a
+                    // session's query and a user's both make holds either's.
+                    let held = f.scoped.entry(t.semantic_key()).or_default();
+                    *held = held.join(&reader);
+                });
             }
         }
+        f.scoped.retain(|ty, _| !everyones.contains(ty));
         f
     }
 
@@ -206,6 +206,38 @@ impl TypeFacts {
             resource,
             produced_scope,
             function,
+        }
+    }
+
+    /// Each type in what a query answers, but not in what it fails with, which is no
+    /// one's: any query may fail with it.
+    fn walk_answer(result: &ResolvedType, f: &mut impl FnMut(&ResolvedType)) {
+        match result.as_builtin() {
+            Some(Builtin::Result) => {
+                if let Some(answer) = result.args().first() {
+                    Self::walk(answer, f);
+                }
+            }
+            _ => Self::walk(result, f),
+        }
+    }
+
+    /// `ty`, where the program declares it, with each such type in its fields and its
+    /// cases, and in theirs.
+    fn made_of(sigs: &Signatures, ty: &ResolvedType, out: &mut BTreeSet<TypeKey>) {
+        let Some(decl) = ty.def_id().and_then(|d| sigs.type_decl(d)) else {
+            return;
+        };
+        if !out.insert(ty.semantic_key()) {
+            return;
+        }
+        let fields = decl.record.iter().flatten().map(|(_, t)| t);
+        let cases = decl.variants.iter().flatten().flat_map(|(_, t)| t);
+        for part in fields
+            .chain(cases)
+            .filter_map(crate::resolved::TypeResolution::resolved)
+        {
+            Self::walk(part, &mut |t| Self::made_of(sigs, t, out));
         }
     }
 

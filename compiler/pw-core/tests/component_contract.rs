@@ -771,6 +771,42 @@ query Lookup(id: StoreId) -> Result<Store, StoreError>
     );
 }
 
+/// **What a page computes of its reader's values is its reader's** (ADR-0483), in the
+/// contract of the component that computes it: a text's type says nothing of whose it is.
+#[test]
+fn what_a_page_computes_of_its_readers_text_has_the_reader_to_preserve() {
+    use pw_core::binding::{Obligation, RemoteSupport};
+
+    let program = |keyword: &str| {
+        format!(
+            "module t.notes\n\n{keyword} Note() -> String !{{}}\n{{\n    \"x\"\n}}\n\n\
+             page P() {{\n    route \"/p\"\n    cache private\n    let note = query Note()\n    \
+             view {{ <title>t</title><main><p>{{if note == \"x\" {{ \"a\" }} else {{ \"b\" }}}}</p></main> }}\n}}\n"
+        )
+    };
+    let owed = |keyword: &str| {
+        let all = build(&[&program(keyword)]);
+        let part = all
+            .iter()
+            .find(|c| c.exports.iter().any(|e| e.kind == "derived"))
+            .expect("the page computes a part");
+        match &part.exports[0].binding.remote {
+            RemoteSupport::Transferable => Vec::new(),
+            RemoteSupport::Conditional { obligations } => obligations.clone(),
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(
+        owed("user query"),
+        [Obligation::PreservePrincipal {
+            principal: "User<UserId>".into(),
+            position: "result".into(),
+            ty: Some("String".into()),
+        }]
+    );
+    assert_eq!(owed("query"), Vec::<Obligation>::new());
+}
+
 // --- the callable-operation layer -------------------------------------------
 
 /// **Every operation's authority is held by the component that calls it.**

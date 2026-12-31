@@ -3815,10 +3815,12 @@ body makes now: through a call, a view, a parameter it is found by, or a record 
 [ADR-0483](DECISIONS/ADR-0483-what-the-language-declares-is-no-ones.md):
 One `user query CartHours(..) -> String` made every text in the program a user's: a page
 with a list of days of its own was refused where a button read one. A reader's scope is
-given to the types a program declares, and to each inside an answer, however deep: a `Cart`
-in a `Result<List<Cart>, E>` had none.
-- What a reader's query answers is that reader's whatever its type, so `log.public(query
-  Note())` is refused (PW5006). Amends ADR-0318.
+given to the types a program declares, and to each written in an answer, however deep: a
+`Cart` in a `Result<List<Cart>, E>` had none. A type that a `cache shared` query answers too
+is no one's: a user's favourites are of the same `Store` as everyone's list.
+- What a reader's query, subscription, function or resource answers is that reader's
+  whatever its type, so `log.public(query Note())` is refused (PW5006), and its contract
+  names the reader to preserve. Amends ADR-0318.
 
 **2026-12-31 — a view may be given a value the source fixes.**
 

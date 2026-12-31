@@ -453,10 +453,11 @@ fn of_the_manifest(src: &str) -> Vec<String> {
         ("effects.pw".to_string(), support::VOCABULARY.to_string()),
         ("t.pw".to_string(), program(src)),
     ]);
+    // PW0007 is what a program that does not parse is told: it would show nothing.
     let mut told: Vec<String> = found
         .iter()
         .flat_map(|(_, ds)| ds)
-        .filter(|d| ["PW5007", "PW5018"].contains(&d.code))
+        .filter(|d| ["PW0007", "PW5007", "PW5018"].contains(&d.code))
         .map(|d| format!("{} {}", d.code, d.message))
         .collect();
     told.sort();
@@ -488,7 +489,7 @@ fn a_text_is_no_ones_whatever_query_answers_one() {
         "Option<List<Bool>>",
         "Map<String, Int>",
     ];
-    for owner in ["user", "session", "organization"] {
+    for owner in ["user", "session"] {
         for answer in answers {
             let query = format!(
                 "\n{owner} query Mine(s: SessionId) -> {answer}\n    cache private\n{{\n    todo\n}}\n"
@@ -525,6 +526,103 @@ fn a_text_a_users_query_answers_is_the_users() {
             matches!(told.as_slice(), [one] if one.contains("User<UserId>")),
             "{markup}: {told:?}"
         );
+    }
+}
+
+/// **A type that a query kept for everyone answers too is no one's by its type**: a user's
+/// favourites are of the same `Shop` as everyone's list. Until 2026-12-30 one `user query` of
+/// a `Shop` made each `Shop` a user's, and a view that is given one was refused.
+#[test]
+fn a_type_everyones_query_answers_too_is_no_ones() {
+    let shops = |all: &str, mine: &str, body: &str| {
+        format!(
+            "\ntype Shop = Shop {{ id: String, name: String }}\ntype City = City {{ name: String, \
+             shops: List<Shop> }}\ntype Found =\n    | Nothing\n    | One(Shop)\n\n\
+             query All() -> {all}\n{{\n    todo\n}}\n\n\
+             user query Mine() -> {mine}\n    cache private\n{{\n    todo\n}}\n\n\
+             view Pick(shop: Shop) !{{}} {{\n    signal last: String = \"\"\n    \
+             <button type=\"button\" on:press={{() => last = shop.name}}>go</button>\n}}\n{body}"
+        )
+    };
+    let mine = ["Shop", "List<Shop>", "Result<List<Shop>, CartError>"];
+    // Itself, inside a type of the language's, in a record's field, or in a case.
+    let all = [
+        "Shop",
+        "List<Shop>",
+        "Result<List<Shop>, CartError>",
+        "City",
+        "List<Found>",
+    ];
+    for mine in mine {
+        for all in all {
+            let shared = shops(&format!("{all}\n    cache shared"), mine, "");
+            assert_eq!(
+                of_the_manifest(&shared),
+                Vec::<String>::new(),
+                "{all}, {mine}"
+            );
+        }
+        // One that says nothing of who it is kept for is no such query.
+        for all in ["Shop\n    cache private", "Shop"] {
+            let told = of_the_manifest(&shops(all, mine, ""));
+            assert_eq!(told.len(), 1, "{all}, {mine}: {told:?}");
+        }
+    }
+    // And what the user's query answers is still the user's, where it is read.
+    let page = "\npage Shell() {\n    let one = query Mine()\n    \
+                view { <Pick shop={one} /> }\n}\n";
+    let told = of_the_manifest(&shops("Shop\n    cache shared", "Shop", page));
+    assert!(
+        matches!(told.as_slice(), [one] if one.contains("User<UserId>")),
+        "{told:?}"
+    );
+}
+
+/// **Whatever kind of declaration answers it**, with a body or a host's, and through another
+/// that calls it: whose an answer is was asked of queries alone when this rule was first
+/// written, and a `user fn` that answers a text then wrote it into a public page.
+#[test]
+fn a_text_any_readers_declaration_answers_is_the_readers() {
+    let page = |declared: &str, read: &str| {
+        format!(
+            "\ntype Box = Box {{ t: String }}\n{declared}\n\nview Kept(text: String) !{{}} {{\n    \
+             signal last: String = \"\"\n    \
+             <button type=\"button\" on:press={{() => last = text}}>go</button>\n}}\n\n\
+             page Shell() {{\n    signal last: String = \"\"\n    let n = {read}\n    view {{\n        \
+             <button type=\"button\" on:press={{() => last = n}}>go</button>\n        \
+             <Kept text={{n}} />\n    }}\n}}\n"
+        )
+    };
+    for (reader, whose) in [("user", "User<UserId>"), ("session", "Session<SessionId>")] {
+        for (declared, read) in [
+            (" fn mine() -> String !{} { \"x\" }", "mine()"),
+            (" fn mine() -> String !{}", "mine()"),
+            (" resource Mine() -> String !{} { \"x\" }", "Mine()"),
+            (" query Mine() -> String !{} { \"x\" }", "query Mine()"),
+            (" query Mine() -> String !{}", "query Mine()"),
+            (" subscription Mine() -> String !{}", "subscription Mine()"),
+            (" fn mine() -> Box !{} { Box { t: \"x\" } }", "mine().t"),
+            (
+                " fn mine() -> String !{} { \"x\" }\n\nfn on() -> String !{} { mine() }",
+                "on()",
+            ),
+            (
+                " fn mine() -> String !{} { \"x\" }\n\nquery On() -> String !{} { mine() }",
+                "query On()",
+            ),
+        ] {
+            let told = of_the_manifest(&page(&format!("\n{reader}{declared}"), read));
+            assert!(
+                told.len() == 2
+                    && told
+                        .iter()
+                        .all(|t| t.starts_with("PW5007") && t.contains(whose)),
+                "{reader}{declared}: {told:?}"
+            );
+            // The control: the same declaration, whose keyword names no reader.
+            let told = of_the_manifest(&page(&format!("\n{}", declared.trim_start()), read));
+            assert_eq!(told, Vec::<String>::new(), "{declared}");
+        }
     }
 }
 

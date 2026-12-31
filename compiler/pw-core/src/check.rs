@@ -10012,14 +10012,14 @@ pub(crate) fn summaries(
             }
         }
     }
-    // What a `user query` answers is its user's (ADR-0318), whatever its type: a text
-    // says of itself no owner (ADR-0483).
+    // What a `user query` or a `user fn` answers is its user's (ADR-0318), whatever its
+    // type: a text says of itself no owner (ADR-0483).
     let mut out: BTreeMap<crate::resolve::DefId, Label> = BTreeMap::new();
     for (unit, hir) in hirs.iter().enumerate() {
         for (id, decl) in hir.all_decls() {
-            let read = matches!(decl.kind, DeclKind::Query | DeclKind::Subscription);
-            if read && !label_of(decl).is_public() {
-                out.insert(crate::resolve::DefId { unit, decl: id.0 }, label_of(decl));
+            let reader = label_of(decl);
+            if !reader.is_public() {
+                out.insert(crate::resolve::DefId { unit, decl: id.0 }, reader);
             }
         }
     }
