@@ -53,8 +53,8 @@ MUTANTS = [
     (
         "a statement's `release` block holds its value",
         AFFINE,
-        "                    if matches!(before, Some(Expr::Call { callee, .. })\n",
-        "                    if false && matches!(before, Some(Expr::Call { callee, .. })\n",
+        "                    if ends(body, stmts, at) {\n",
+        "                    if false {\n",
     ),
     (
         "a release clause owes nothing",
@@ -180,8 +180,8 @@ MUTANTS = [
         "a parameter an element is given as its resource is the declaration's",
         EFFECTS,
         "        if lexical.binder(root).is_some() {\n            return None;\n        }\n"
-        "        let path = path_of(body, e);\n",
-        "        let _ = (root, lexical);\n        let path = path_of(body, e);\n",
+        "        // Among",
+        "        let _ = (root, lexical);\n        // Among",
     ),
     (
         "a mounted resource performs what it likes",
@@ -217,8 +217,8 @@ MUTANTS = [
     (
         "a `return` in a `release` clause is held",
         AFFINE,
-        "                return Holder::Nothing(Dropped::Clause(self.body.expr_span(root)));\n",
-        "                return Holder::Kept;\n",
+        "            false => Holder::Nothing(Dropped::Clause(body.expr_span(root))),\n",
+        "            false => Holder::Kept,\n",
     ),
     (
         "a resource named to a loop reads once",
@@ -229,8 +229,38 @@ MUTANTS = [
     (
         "what a `release` reads by is no key of its resource's",
         BOUNDED,
-        "            return self.depends(cx, made, wanted, elements, seen);\n",
-        "            return None.filter(|_| made == made);\n",
+        "            return std::iter::once(made)\n",
+        "            return std::iter::empty()\n",
+    ),
+    (
+        "what a `release` reads by is no key where its `acquire` returns it",
+        BOUNDED,
+        "                .chain(early.into_iter().map(|(_, value)| value))\n",
+        "                .chain(early.into_iter().map(|(_, value)| value).take(0))\n",
+    ),
+    (
+        "a family in a mounted resource's row hides what it performs",
+        CHECK,
+        "                .filter(|e| refused(e))\n",
+        "",
+    ),
+    (
+        "a `return` in a `release` clause is what the clause stands in makes",
+        AFFINE,
+        "                Some((_, Expr::Block { stmts })) if ends(body, stmts, root) => break,\n",
+        "",
+    ),
+    (
+        "a name that a `release` clause returns is what the clause stands in gives",
+        AFFINE,
+        "            for s in stmts.iter().filter(|s| !ends(body, stmts, **s)) {\n",
+        "            for s in stmts.iter() {\n",
+    ),
+    (
+        "a type of its name hides a mounted resource",
+        EFFECTS,
+        "            self.workspace.resolve_path_in(unit, term, &path)\n",
+        "            Some(term).map(|_| self.workspace.resolve(unit, &path)).unwrap()\n",
     ),
     (
         "whose a resource is is whose its last clause's value is",

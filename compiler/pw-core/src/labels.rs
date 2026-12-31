@@ -869,7 +869,7 @@ impl<'a> Labels<'a> {
 /// Each `return e` under `id`, outside a function value, whose `return`
 /// leaves the function value and not the body (ADR-0252): the `return`,
 /// and `e`.
-fn returns(body: &Body, id: ExprId, out: &mut Vec<(ExprId, ExprId)>) {
+pub(crate) fn returns(body: &Body, id: ExprId, out: &mut Vec<(ExprId, ExprId)>) {
     match body.expr(id) {
         Expr::Lambda { .. } => return,
         Expr::Block { stmts } => {

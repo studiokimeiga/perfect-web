@@ -1013,10 +1013,13 @@ impl<'a> Inference<'a> {
         if lexical.binder(root).is_some() {
             return None;
         }
+        // Among what an expression names, so a type of its name does not hide it.
+        let term = crate::resolve::Namespace::Term;
         let path = path_of(body, e);
-        let def = match self.sigs.by_path(&path) {
-            Some(sig) => sig.definition,
-            None => self.resolved(unit, &path)?,
+        let (Resolution::Local(def) | Resolution::Imported { def, .. }) =
+            self.workspace.resolve_path_in(unit, term, &path)
+        else {
+            return None;
         };
         (self.sigs.kind_of(def) == Some(DeclKind::Resource)).then_some(def)
     }

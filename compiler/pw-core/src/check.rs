@@ -3157,16 +3157,20 @@ fn handlers_run_in_the_browser(
             if declared_world(resource) == Some(World::Browser) {
                 continue;
             }
-            // As its row says it, where the row does.
+            let refused =
+                |e: &str| World::Browser.grants(e, platform) == crate::placement::Grant::No;
+            // As its row says it, where the row does. One that says a family, `database`,
+            // says nothing that the browser refuses, and what it performs is told.
             let row: Vec<String> = resource
                 .declared_effects
                 .iter()
                 .flatten()
                 .map(|e| e.written.clone())
+                .filter(|e| refused(e))
                 .collect();
             for effect in inference.effects_of_def(def).into_iter().flatten() {
                 let said = row.contains(effect) || !crate::effects::row_covers(&row, effect);
-                if said && World::Browser.grants(effect, platform) == crate::placement::Grant::No {
+                if said && refused(effect) {
                     out.push(mounted_outside_the_browser(decl, body, at, effect));
                 }
             }

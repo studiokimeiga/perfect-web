@@ -518,6 +518,16 @@ struct Unheld {
     carried: bool,
 }
 
+/// Whether `at` is the block of a `release(h) { .. }` among `stmts`.
+fn ends(body: &Body, stmts: &[ExprId], at: ExprId) -> bool {
+    let release = |e: ExprId| match body.expr(e) {
+        Expr::Call { callee, .. } => matches!(body.expr(*callee), Expr::Name(n) if n == "release"),
+        _ => false,
+    };
+    matches!(body.expr(at), Expr::Block { .. })
+        && stmts.windows(2).any(|w| w[1] == at && release(w[0]))
+}
+
 /// The walk from an acquiring call up to what holds its value.
 struct Holding<'a, 'b> {
     body: &'b Body,
@@ -572,10 +582,7 @@ impl Holding<'_, '_> {
                     // `release(h) { .. }`, a statement's clause: what its
                     // block ends in nothing reads (ADR-0251), as a
                     // declaration's `release` clause's.
-                    if matches!(before, Some(Expr::Call { callee, .. })
-                        if matches!(body.expr(*callee), Expr::Name(n) if n == "release"))
-                        && matches!(body.expr(at), Expr::Block { .. })
-                    {
+                    if ends(body, stmts, at) {
                         return Holder::Nothing(Dropped::Clause(body.expr_span(at)));
                     }
                     // `return e`: the value of the function the `return` is
@@ -654,20 +661,24 @@ impl Holding<'_, '_> {
         }
     }
 
-    /// The value of a `return`, given by what the `return` is in: the declaration, or a
-    /// clause, whose resource holds it, or nothing does.
+    /// The value of a `return`, given by what the `return` is in: the declaration, or the
+    /// nearest clause, whose resource holds it, or nothing does.
     fn given_back(&self, at: ExprId) -> Holder {
+        let body = self.body;
         let mut root = at;
         while !self.resource.contains(&root) {
-            let Some(&up) = self.parents.get(&root) else {
-                if root == self.body.root {
-                    return self.given(at);
-                }
-                return Holder::Nothing(Dropped::Clause(self.body.expr_span(root)));
-            };
-            root = up;
+            let up = self.parents.get(&root);
+            match up.map(|&p| (p, body.expr(p))) {
+                Some((_, Expr::Block { stmts })) if ends(body, stmts, root) => break,
+                Some((p, _)) => root = p,
+                None if root == body.root => return self.given(at),
+                None => break,
+            }
         }
-        Holder::Kept
+        match self.resource.contains(&root) {
+            true => Holder::Kept,
+            false => Holder::Nothing(Dropped::Clause(body.expr_span(root))),
+        }
     }
 
     /// The value `at` holds, given to the declaration's caller.
@@ -1187,6 +1198,11 @@ fn returned(body: &Body, types: &Types<'_>, id: ExprId, out: &mut BTreeSet<ExprI
                     value_of(body, types, w[1], out);
                 }
             }
+            // One in a `release` clause gives nothing to what the clause stands in.
+            for s in stmts.iter().filter(|s| !ends(body, stmts, **s)) {
+                returned(body, types, *s, out);
+            }
+            return;
         }
         _ => {}
     }

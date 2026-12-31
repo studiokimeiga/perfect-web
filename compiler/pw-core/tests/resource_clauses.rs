@@ -260,6 +260,33 @@ fn a_return_in_a_clause_gives_what_the_clause_does() {
     let f = found(&dropped[0]);
     let clause = "affine resource `MapHandle` is acquired, and its clause drops it";
     assert!(said(&f).contains(&("PW2005", clause)), "{f:#?}");
+    // The nearest clause's, in a resource that an `acquire` holds.
+    let nested = |release: &str| {
+        let inner = format!(
+            "resource inner {{\n            scope component\n            \
+             acquire {{ {CREATE} }}\n            release(j) {{ {release} }}\n        }}\n        \
+             {CREATE}"
+        );
+        both(&inner, "Maps.destroy(handle)")
+    };
+    for src in nested("Maps.destroy(j)") {
+        assert_eq!(found(&src), vec![], "{src}");
+    }
+    for (release, says) in [
+        (format!("Maps.destroy(j)\n return {CREATE}"), clause),
+        (
+            "return j".to_string(),
+            "affine resource `j: MapHandle` is not consumed on every path",
+        ),
+        (
+            format!("let y = {CREATE}\n Maps.destroy(j)\n return y"),
+            "affine resource `y: MapHandle` is not consumed on every path",
+        ),
+    ] {
+        for src in nested(&release) {
+            assert_eq!(said(&found(&src)), [("PW2005", says)], "{src}");
+        }
+    }
 }
 
 /// **What a `release` is given is what its resource acquired**: whose it is, and its type, in a
@@ -424,6 +451,7 @@ fn a_clause_is_told_what_a_function_is() {
         "acquire { row(n) }\n    release(h) { () }",
         "acquire { n }\n    release(h) { let r = row(h); () }",
         "acquire { let m = n; m }\n    release(h) { let r = row(h); () }",
+        "acquire {\n if n > 0 { return n }\n 1\n }\n    release(h) { let r = row(h); () }",
     ] {
         for uses in [
             "List.map(xs, made)",
@@ -529,6 +557,13 @@ fn one_an_element_mounts_is_charged_to_no_view() {
         );
         assert_eq!(codes(&holds), ["PW0400"], "{holds}");
     }
+    // A type of its name is another thing.
+    let typed = format!(
+        "{MODULE}resource Price(n: Int) -> Int !{{ log<Public> }} {{\n    \
+         acquire {{ log.public(\"a\"); 1 }}\n    release(h) {{ () }}\n}}\n\n\
+         view V(n: Int) !{{}} {{\n    <map-box resource={{Price}} n={{n}} />\n}}\n"
+    );
+    assert_eq!(codes(&typed), [""; 0], "{typed}");
     // A name of the view's own is what the view was given.
     let given = format!(
         "{MODULE}resource made(n: Int) -> Int !{{ secret<Payments> }} {{\n    \
@@ -553,6 +588,7 @@ fn one_an_element_mounts_does_what_the_browser_may() {
     for (row, work, effect) in [
         (" !{ secret<Payments> }", secret, "secret<Payments>"),
         ("", secret, "secret.read"),
+        (" !{ database }", "row(1)", "database.read<Price>"),
         (
             " !{ database.read<Price> }",
             "row(1)",

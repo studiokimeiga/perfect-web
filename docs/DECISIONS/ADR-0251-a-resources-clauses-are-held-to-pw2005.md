@@ -58,8 +58,9 @@ ADR-0250's tests found. Date: 2026-10-07. Milestone: E14.
    declaration stood above the clause, since the clause was then read as a statement.
    ADR-0473 reads one alike wherever it stands, and had made both silent.
    A `return` in an `acquire` gives its value to the resource too: it was refused as
-   dropped. What a `release` reads by `h`, it reads by what its `acquire` made, so a
-   resource made for each element is told of that read as of any other.
+   dropped. One in a `release` gives it to no one, whatever the clause stands in. What a
+   `release` reads by `h`, it reads by what its `acquire` made, so a resource made for each
+   element is told of that read as of any other.
 7. **Whose a resource is is whose its `acquire` makes, and whose its own lines answer**
    (`Decl::acquired`, added 2026-12-31): a `return` above the clauses, a failure passed on
    with `?`, or a last line below them. It was whose the body's last statement is, so
@@ -71,9 +72,10 @@ ADR-0250's tests found. Date: 2026-10-07. Milestone: E14.
    nothing. What `StoreMap` does in the browser was charged to that view where the resource
    declares its row, and by decision 6 would have been where it does not. What it does is
    held to what the browser grants, as a handler's work is (PW5005, ADR-0113), so one that
-   reads a secret is refused where it is mounted. That is a resource named there, and
-   nothing else: a call of one, or of a function, is the view's own work, and so is a
-   resource named as a value anywhere else.
+   reads a secret is refused where it is mounted; one whose row says a family, `database`,
+   is told what it performs. That is a resource named there, and nothing else: a call of
+   one, or of a function, is the view's own work, and so is a resource named as a value
+   anywhere else.
 
 ## Acceptance
 
@@ -93,8 +95,8 @@ ADR-0250's tests found. Date: 2026-10-07. Milestone: E14.
   browser grants.
 - **The whole workspace's tests**, the accepted corpus among them: A-007,
   A-019 and A-024 check clean.
-- **`scripts/resource_clauses_mutations.py`: 38 mutants**, recorded by `just
-  e14-resource-clauses`: 38 of 38 killed.
+- **`scripts/resource_clauses_mutations.py`: 43 mutants**, recorded by `just
+  e14-resource-clauses`: 43 of 43 killed.
 - **The chain runs on the push** (ADR-0245).
 
 ## Not claimed
@@ -114,4 +116,5 @@ ADR-0250's tests found. Date: 2026-10-07. Milestone: E14.
   as a query's name (PW0629). As it was before; a `resource` declaration's is not.
 - **A second name in `release(h, j)`** has no type and no label, and no one is told.
 - **A component's own `resource map { .. }` gives `map` no type and no label.** What is
-  read of `map` in its view is told nothing. As it was before.
+  read of `map` in its view is told nothing. And where the module declares a `resource map`
+  too, `resource={map}` in that view is taken for the module's. As it was before.
