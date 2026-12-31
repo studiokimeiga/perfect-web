@@ -861,7 +861,7 @@ test("a page that owes an order's goes there though a link's answer was nothing"
 });
 
 test("an order answered once its reader had the browser ask for a file is gone to", async ({ page, front, browserName }) => {
-  test.skip(browserName === "webkit", "it ends a command in flight as it begins to load a page");
+  test.skip(browserName === "webkit", "it tells the page nothing of a command in flight as it begins to load a page");
   front.on("/export", FILE);
   const { until, open: answer } = gate();
   const { seen, sent, open } = await ordered(page, front, async (route) => {
