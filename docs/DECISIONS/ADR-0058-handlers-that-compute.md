@@ -118,3 +118,43 @@ open questions. A handler binds its event by a typed parameter, a closed
 record of plain data that the runtime reads synchronously in the listener. A
 handler may read its command's answer, decoded by the codec the server
 encoded it with.
+
+## Amended, 2026-12-31: what answers on the server stays there
+
+A query called from a handler was refused, and so was a command called inside
+a function value. Each was asked at a call that names it. Held as a value,
+neither was asked:
+
+- `let g: fn(Int) -> Result<Int, String> = add`, or `ap(add, 3)`, compiled the
+  command's body into the handler's file. The browser ran it and sent nothing,
+  so `requires` was asked of nobody and nothing was invalidated.
+- `List.map(xs, add)` did the same, and so did each of these with a query.
+- A resource's body was compiled for a handler that called it.
+- A part of the page a signal decides, `{n + num(1)}`, an optimistic value and
+  a step between two versions of a kept value (ADR-0366) were not asked at all.
+  Each is the browser's, and a query they called was answered in it.
+- On the server, a query that held a command as a value ran its body with
+  nothing its declaration says. ADR-0157 refuses the call (PW0339).
+
+The question is now asked in the one place that compiles a named declaration's
+body, whichever way it is named:
+
+1. **A command's body is compiled nowhere it is named.** A call in a handler's
+   own body sends it. That is the only way to run one.
+2. **Nor is a materialization's**, as PW0027 says of a call to one.
+3. **In the browser, a `fn`'s body is compiled, and no other declaration's.**
+   What the browser runs is a handler, a part a signal decides, an optimistic
+   value and a step between kept versions.
+
+A query is still a function on the server, where another query may call it or
+give it to `List.map`. A part that only the server computes, `{shop.count +
+num(1)}`, may call one too.
+
+**Rejected: a rule of the checker's on names alone.** A command named in
+`on:press={add}` is the handler that calls it (ADR-0199), and a query's name is
+a function on the server. Which it is depends on where the code runs, which the
+lowering knows and a name does not. `pw check` tells what the lowering refuses,
+as PW6601.
+
+Every program in the repository is told what it was told before. The tests are
+in `compiler/pw-core/tests/server_code_stays_on_the_server.rs`.

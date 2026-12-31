@@ -10,7 +10,9 @@
 //! each function with the signal's value as the document holds it, in
 //! `js_pure`'s wire form.
 
-use crate::page_values::{Derived, Live, PageValues};
+use std::collections::BTreeSet;
+
+use crate::page_values::{Analysis, Derived, Live, PageValues};
 
 use super::ir::Lowering;
 use super::lower::{self, Context};
@@ -115,6 +117,13 @@ pub(crate) struct Entry<'a> {
     row: Option<&'a str>,
 }
 
+/// **The computed parts that the browser computes as well as a host**, each by its
+/// component's id: those a page's module holds.
+pub(crate) fn in_browser(analysis: &Analysis) -> BTreeSet<&str> {
+    let plans = analysis.pages.iter().filter_map(|p| p.plan.as_ref().ok());
+    plans.flat_map(entries).map(|entry| entry.derived).collect()
+}
+
 /// Each function `plan`'s module holds: its live parts' that compute, then
 /// its rows'.
 fn entries(plan: &PageValues) -> Vec<Entry<'_>> {
@@ -192,7 +201,7 @@ fn migrations(cx: &Context<'_>, page: &str) -> Result<String, String> {
             let decl = crate::resolve::declaration(cx.hirs, target)
                 .ok_or_else(|| format!("`{step}` has no declaration"))?;
             let span = decl.name_span.clone();
-            let function = match lower::function(cx, target.unit, decl, span) {
+            let function = match lower::function(cx, target.unit, decl, span, true) {
                 Lowering::Lowered(f) => f,
                 other => return Err(format!("`{signal}`'s migration `{step}`: {other}")),
             };
@@ -231,7 +240,7 @@ fn module(
             .iter()
             .find(|d| d.component_id == entry.derived)
             .ok_or_else(|| format!("part {} of `{page}` lifted no function", entry.part))?;
-        match lower::hole(cx, d) {
+        match lower::hole(cx, d, true) {
             Lowering::Lowered(f) => functions.push(f),
             other => return Err(format!("part {} of `{page}`: {other}", entry.part)),
         }

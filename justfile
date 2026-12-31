@@ -849,6 +849,8 @@ e10-handlers-compute:
        echo "rust: $(rustc --version)"; echo "node: $(node --version)"; echo; \
        echo "== what each handler sends, run under Node (compiler/pw-core/tests/handlers.rs)"; echo; \
        cargo test --locked -p pw-core --test handlers 2>&1 | grep -E '^(test |test result)|panicked at'; \
+       echo; echo "== what answers on the server stays there (compiler/pw-core/tests/server_code_stays_on_the_server.rs)"; echo; \
+       cargo test --locked -p pw-core --test server_code_stays_on_the_server 2>&1 | grep -E '^(test |test result)|panicked at'; \
        echo; echo "== mutation controls (scripts/handler_mutations.py)"; echo; \
        python3 scripts/handler_mutations.py; \
        echo; \

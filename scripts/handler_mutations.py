@@ -18,6 +18,15 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 LOWER = ROOT / "compiler/pw-core/src/backend/lower.rs"
 JS_PURE = ROOT / "compiler/pw-core/src/backend/js_pure.rs"
 JS = ROOT / "compiler/pw-core/src/backend/js.rs"
+COMPUTED = ROOT / "compiler/pw-core/src/backend/computed.rs"
+
+# Where the lowering asks what a declaration is: of a callee, and of a name held as a value.
+ASKS = """        if let Some(refused) = self.not_compiled_here(decl, &span) {
+            return refused;
+        }
+"""
+INLINED = ASKS + "        let Some(body_id) = decl.body else {\n"
+HELD = ASKS + "        if crate::backend::intrinsic_binding(decl).is_some()\n"
 
 # (what is undone, file, anchor, replacement)
 MUTANTS = [
@@ -43,8 +52,68 @@ MUTANTS = [
     (
         "a query called from a handler is let through",
         LOWER,
-        "            && decl.kind == DeclKind::Query\n        {",
-        "            && decl.kind == DeclKind::Query\n            && false\n        {",
+        "            DeclKind::Query => (\n                \"a query answered in the browser\",",
+        "            DeclKind::Query if false => (\n                \"a query answered in the browser\",",
+    ),
+    (
+        "a query's body is compiled for the browser",
+        LOWER,
+        "            _ if !self.internal.borrow().in_browser => return None,\n",
+        "            _ => return None,\n",
+    ),
+    (
+        "a command's body is run where it is named",
+        LOWER,
+        "            DeclKind::Command => (\n                \"a command's body run",
+        "            DeclKind::Command if false => (\n                \"a command's body run",
+    ),
+    (
+        "a materialization is run where it is named",
+        LOWER,
+        "            DeclKind::Materialize => (\n                \"a materialization run",
+        "            DeclKind::Materialize if false => (\n                \"a materialization run",
+    ),
+    (
+        "a callee and a name given to a list operation are not asked what they are",
+        LOWER,
+        INLINED,
+        INLINED.replace("if let", "if false && let"),
+    ),
+    (
+        "a name held as a function value is not asked what it is",
+        LOWER,
+        HELD,
+        HELD.replace("if let", "if false && let"),
+    ),
+    (
+        "a handler is compiled as the server's",
+        LOWER,
+        "        in_browser: true,\n        ..Internal::default()",
+        "        in_browser: false,\n        ..Internal::default()",
+    ),
+    (
+        "an optimistic value is compiled as the server's",
+        LOWER,
+        "        f.internal.borrow_mut().in_browser = true;\n",
+        "",
+    ),
+    (
+        "a part the browser computes is compiled as the server's",
+        LOWER,
+        "        match hole(cx, d, in_browser.contains(d.component_id.as_str())) {",
+        "        match hole(cx, d, false) {",
+    ),
+    (
+        "every computed part is compiled as the browser's",
+        LOWER,
+        "        match hole(cx, d, in_browser.contains(d.component_id.as_str())) {",
+        "        match hole(cx, d, true) {",
+    ),
+    (
+        "a step between kept versions is compiled as the server's",
+        COMPUTED,
+        "lower::function(cx, target.unit, decl, span, true)",
+        "lower::function(cx, target.unit, decl, span, false)",
     ),
     (
         "a captured value read in a function value is not named",
@@ -108,6 +177,9 @@ MUTANTS = [
 
 TESTS = [
     ["cargo", "test", "--quiet", "--locked", "-p", "pw-core", "--test", "handlers"],
+    # What answers on the server stays there (ADR-0058, amended 2026-12-31).
+    ["cargo", "test", "--quiet", "--locked", "-p", "pw-core",
+     "--test", "server_code_stays_on_the_server"],
 ]
 
 
