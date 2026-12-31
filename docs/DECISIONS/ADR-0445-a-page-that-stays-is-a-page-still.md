@@ -138,8 +138,8 @@ its reader does something in it.** That a load began says neither.
 - **As it begins to load a page, WebKit tells the page nothing more of a command in
   flight**, which is given up at its deadline, and loads no handler's code until it is
   done, a file's or not (measured, 2026-12-24). Firefox and WebKit end at once a command
-  not sent with `keepalive`: one that comes, with the page's others not yet answered, to
-  more than 64 KiB (measured, 2026-12-30). Such a press says that it did not work.
+  not sent with `keepalive`: one that comes, with the page's others sent with it and not
+  yet answered, to more than 64 KiB (measured, 2026-12-30). Such a press says that it did not work.
 - A link to a file is asked for twice, once by the runtime and once by the browser, as
   before.
 - **What a browser does with a file it is given is its own.** Playwright's WebKit on Linux
@@ -196,8 +196,8 @@ where a script goes back and the load is then stopped.
 
 A load that is stopped is the same in Chromium and Firefox now, and the page takes presses.
 Firefox also answers a command in flight as it begins to load a page, where the command is
-sent with `keepalive`, as each is while the page's unanswered ones come to no more than
-64 KiB. One more test runs in it for that.
+sent with `keepalive`, as each is while it and the page's others sent so, and not yet
+answered, come to no more than 64 KiB. One more test runs in it for that.
 
 An independent review measured this in 225 runs: 25 things done meanwhile, for a link, an
 order's page and a page read again, in the three, with the runtime's own functions in a
