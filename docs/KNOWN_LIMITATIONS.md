@@ -241,7 +241,9 @@ memory adapter does (ADR-0338's D3), with these limits:
   - a press whose session's lock is held for more than nine seconds is told
     "This did not work. Try again.", though the holder may be the same press
     on another host, which commits afterwards. Pressed again, it may be done
-    twice.
+    twice. Where the page saw a sending of it lost, it says instead that the
+    press may have gone through (ADR-0460), and this is left only where the
+    page saw none.
 - **References of a composite key or across sources** are refused, as
   memory refuses them; CockroachDB (T5) is not tried.
 

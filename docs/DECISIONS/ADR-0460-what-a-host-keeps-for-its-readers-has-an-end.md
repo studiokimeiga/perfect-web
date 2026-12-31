@@ -225,7 +225,10 @@ again, so its outcome is kept, and is let go of by neither bound above.
   outcome is not known. Once the records can be read, no run of this host's can still commit.
   Another host's can, and nothing is lost by it: sent here again, the press finds that
   commit's record, or waits for that host's turn on the session and finds it then. Of two
-  commits only one can write the interaction's record, so only one stands. It was held until
+  commits only one can write the interaction's record, so only one stands. One that waited
+  may still read what the other left and answer an error its command declares, `NotFound` of
+  a row the same press removed: where nothing conflicted the record is not asked again
+  (ADR-0397), so its reader is told wrongly, and nothing is done twice. It was held until
   the host stopped, with nothing that could settle it.
 - **One sent to its commit, with no record, is kept as long as the host runs.** That there is none proves
   nothing: the database may be at that commit still. Run again, the command could take

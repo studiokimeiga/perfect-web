@@ -5689,7 +5689,9 @@ impl Server {
     /// read and hold none of it is enough. Another host may be running the same
     /// press, and commit it after this. So may it where this host never had the
     /// press at all: sent here again, it finds that commit's record, or its own
-    /// commit does, as each writes one under the interaction's one key.
+    /// commit does, as each writes one under the interaction's one key. It may
+    /// be answered an error that its command declares, by what that commit left
+    /// (ADR-0397): told wrongly then, and not done twice.
     fn settle_outcomes(&self) {
         let waiting = self.unsettled.lock().expect("unsettled").len();
         for _ in 0..waiting.min(SETTLED_AT_ONCE) {
@@ -7120,7 +7122,6 @@ impl Server {
     /// again, so a burst of posts was a burst of renders for each reader,
     /// and a reader's own read waited behind them.
     fn tell_waiting(&self) {
-        self.reread_owed();
         let waiting = std::mem::take(&mut *self.telling.lock().expect("telling"));
         #[cfg(test)]
         if !waiting.is_empty() {
@@ -7164,6 +7165,8 @@ impl Server {
         // And each document that reads an entry made again (ADR-0277).
         let made = std::mem::take(&mut *self.made.lock().expect("made"));
         self.tell_kept(&made);
+        // Last, one after another: a slow one keeps no other session waiting.
+        self.reread_owed();
     }
 
     /// **`other`'s open documents read again and sent what changed**
