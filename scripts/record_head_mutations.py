@@ -26,10 +26,8 @@ Run from the repository root; `just e14-record-heads` records the output. The
 source is restored after every mutant, whatever happens.
 """
 
-import os
 import pathlib
 import re
-import signal
 import subprocess
 import sys
 
@@ -374,51 +372,69 @@ MUTANTS = [
 ]
 
 CARGO = [
-    "cargo", "test", "--quiet", "--locked", "--no-fail-fast", "-p", "pw-core",
+    "cargo", "test", "--color=never", "--locked", "--no-fail-fast", "-p", "pw-core",
     "--test", "record_heads", "--test", "names_alone", "--test", "case_names",
-    "--test", "fields_alone",
+    "--test", "fields_alone", "--", "--format=pretty",
 ]
 
-# How long one command may run. Past the bound it is killed with everything
-# it started, and the run counts as failing.
-BOUND = 900
+TARGETS = {CARGO[i + 1] for i, arg in enumerate(CARGO) if arg == "--test"}
 
 
-def bounded(cmd, **kw):
-    """(output, returncode), or (output, None) when it ran past the bound."""
-    p = subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.PIPE,
-                         stderr=subprocess.STDOUT, text=True, **kw)
+def inventory(status, output):
+    """Require every target, every named test and a consistent native exit."""
+    import cargo_test_results
+
+    result = cargo_test_results.parse(status, output)
+    if not result.valid:
+        return None
+    targets = re.findall(r"^\s*Running tests/(\w+)\.rs ", output, re.M)
+    if sorted(targets) != sorted(TARGETS):
+        return None
+    summaries = re.findall(
+        r"^test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed; "
+        r"0 ignored; 0 measured; 0 filtered out;", output, re.M
+    )
+    if len(summaries) != len(TARGETS) or any(int(p) + int(f) == 0 for p, f in summaries):
+        return None
+    names = re.findall(r"^test (\S+) \.\.\. (ok|FAILED)$", output, re.M)
+    if len(names) != result.passed + result.failed:
+        return None
+    if sum(verdict == "FAILED" for _, verdict in names) != result.failed:
+        return None
+    return sorted(name for name, _ in names), result.failed
+
+
+def cargo_tests(baseline=False):
+    import producer_process
+
     try:
-        out, _ = p.communicate(timeout=BOUND)
-        return out, p.returncode
+        child = producer_process.run(CARGO, cwd=ROOT, timeout=900)
     except subprocess.TimeoutExpired:
-        os.killpg(p.pid, signal.SIGKILL)
-        out, _ = p.communicate()
-        return out, None
-
-
-def cargo_tests():
-    """(built, passed, failed) over the tests."""
-    out, code = bounded(CARGO, cwd=ROOT)
-    if code is None:
-        return True, 0, 1
-    found = re.findall(r"test result: \w+\. (\d+) passed; (\d+) failed", out)
-    if not found:
-        return False, 0, 0
-    return True, sum(int(p) for p, _ in found), sum(int(f) for _, f in found)
+        print("FAIL: Cargo timed out")
+        return None
+    result = inventory(child.returncode, child.stdout)
+    if result is None or (baseline and result[1]):
+        print(child.stdout)
+    elif baseline:
+        for line in child.stdout.splitlines():
+            if line.startswith("test ") or line.lstrip().startswith("Running tests/"):
+                print(line)
+    return result
 
 
 def main():
-    import mutation_baseline  # keeps what each command says, for a red baseline
-    # Stopped from outside, the source is still restored: SIGTERM raises
-    # here, and the `finally` below runs.
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
-    built, passed, failed = cargo_tests()
-    print(f"baseline: {passed} passed, {failed} failed", flush=True)
-    if not built or failed or not passed:
+    import mutation_baseline
+    import mutation_source
+
+    watch = mutation_baseline.mutation_bound.start()
+    baseline = cargo_tests(baseline=True)
+    if not baseline or baseline[1] or (watch and watch.stopped):
         print("FAIL: the unmutated baseline is not green; no mutant can mean anything")
         mutation_baseline.explain()
         return 1
+    names, _ = baseline
+    print("\n== mutation controls (scripts/record_head_mutations.py)\n")
+    print(f"baseline: {len(names)} passed, 0 failed", flush=True)
 
     survivors = 0
     for what, path, anchor, replacement in MUTANTS:
@@ -427,15 +443,13 @@ def main():
             print(f"{what}: ANCHOR NOT FOUND EXACTLY ONCE in {path.name}")
             survivors += 1
             continue
-        try:
-            path.write_text(original.replace(anchor, replacement, 1))
-            built, passed, failed = cargo_tests()
-        finally:
-            path.write_text(original)
-        if not built:
-            verdict = "KILLED (does not build)"
-        elif failed:
-            verdict = f"KILLED ({failed} of {passed + failed} tests fail)"
+        with mutation_source.changed(path, original, original.replace(anchor, replacement, 1)):
+            result = cargo_tests()
+        if not result or result[0] != names or (watch and watch.stopped):
+            print(f"FAIL: {what}: invalid or incomplete Cargo result")
+            return 1
+        if result[1]:
+            verdict = f"KILLED ({result[1]} of {len(names)} tests fail)"
         else:
             verdict = "SURVIVED"
             survivors += 1
