@@ -1,0 +1,11 @@
+// What a reader has read, up to: of each conversation, and, with no one, of their
+// notifications.
+module Marks
+import capability.{ UserId }
+
+type Mark = Mark { reader: UserId, with: UserId, at: Int }
+
+table Marks
+    row   Mark
+    key   reader, with
+    owned by reader

@@ -88,6 +88,16 @@ public query Stocked(m: Map<Sku, Int>, k: Sku, v: Int) -> Map<Sku, Int> { Map.in
 public query Seats(xs: List<Seat>) -> Set<Seat> { Set.from_list(xs) }
 
 public query Flagged(xs: List<Flag>) -> Set<Flag> { Set.from_list(xs) }
+
+fn climb(above: Map<Int, Int>, from: Int, by: Int) -> Int !{} {
+    match Map.get(above, from) { Some(next) => climb(above, next, by + 1), None => by }
+}
+
+public query Climbed(from: List<Int>, to: List<Int>, at: Int) -> Int { climb(Map.from_lists(from, to), at, 0) }
+
+fn held<T>(found: Set<Int>, among: Map<Int, T>, x: Int) -> Bool !{} { Set.contains(found, x) & Map.contains(among, x) }
+
+public query Held(xs: List<Int>, x: Int) -> Bool { held(Set.from_list(xs), Map.from_lists(xs, xs), x) }
 ";
 
 struct Rng(u64);
@@ -561,4 +571,27 @@ fn a_map_keyed_by_a_bool_or_an_opaque_type_answers_as_a_btreemap_does() {
         ),
         Ok(some(Some(Val::S64(1))))
     );
+}
+
+/// **A helper is given a map or a set as it is given a list** (ADR-0456), and may call
+/// itself with it. Until 2026-12-26 the build refused each, as another type than its own.
+#[test]
+fn a_helper_is_given_a_map_or_a_set() {
+    for id in ["m.Climbed", "m.Held"] {
+        let built = pw_core::backend::component::compile(&units(&[("m.pw", PROGRAM)]), id);
+        assert!(built.is_ok(), "{id}: {:?}", built.err());
+    }
+    let ints = |xs: &[i64]| Val::List(xs.iter().map(|x| Val::S64(*x)).collect());
+    let climbed = compiled("m.Climbed");
+    for (at, by) in [(5, 3), (4, 2), (9, 0)] {
+        let args = [ints(&[3, 4, 5]), ints(&[1, 3, 4]), Val::S64(at)];
+        assert_eq!(call(&climbed, &args), Ok(Val::S64(by)), "from {at}");
+    }
+    let held = compiled("m.Held");
+    for (x, is) in [(2, true), (7, false)] {
+        assert_eq!(
+            call(&held, &[ints(&[2, 3]), Val::S64(x)]),
+            Ok(Val::Bool(is))
+        );
+    }
 }

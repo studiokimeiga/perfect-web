@@ -6,12 +6,19 @@
 import { execFileSync } from "node:child_process";
 import { PORT } from "../host-metadata.mjs";
 
-/** The schema `engine`'s hosts of this run keep the tables in. */
-export const schemaOf = (engine) => `pw_e2e_tables_${PORT}_${engine}_${process.env.PW_E2E_TABLES_RUN}`;
+/** The feed's hosts on PostgreSQL (ADR-0456): one of each role per engine, as in
+ * the main suite, each with a schema of its own. */
+export const FEED_ROLES = ["feed", "identity", "notifications", "messages", "uploads"];
+
+/** The schema `engine`'s hosts of this run keep the tables in; `role`'s, where
+ * the run has hosts of several. */
+export const schemaOf = (engine, role) =>
+  `pw_e2e_tables_${PORT}_${role ? `${role}_` : ""}${engine}_${process.env.PW_E2E_TABLES_RUN}`;
 
 /** `schema` dropped, where `psql` can; one left behind holds a run's entries
  * and nothing else. */
 export function dropped(schema) {
+  if (!process.env.PW_TABLES_DATABASE_URL) return;
   try {
     execFileSync("psql", [process.env.PW_TABLES_DATABASE_URL ?? "", "-qAtc", `DROP SCHEMA IF EXISTS ${schema} CASCADE`], {
       stdio: "ignore",

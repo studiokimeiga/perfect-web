@@ -36,6 +36,7 @@ def programs():
     std = paths('packages/pw-std/*.pw') + paths('packages/pw-platform-web/*.pw')
     base = std + paths('examples/lib/*.pw') + paths('examples/domain.pw')
     accepted = paths('examples/accepted/*.pw')
+    tables = [ROOT / f'examples/tables/{name}.pw' for name in ('Lists', 'Items', 'ListData')]
     out = [('accepted', base + accepted), ('store', base + paths('examples/store/*.pw')),
         ('feed', std + paths('examples/feed/*.pw')), ('kiokun', std + paths('examples/kiokun/*.pw')),
         ('todomvc', std + paths('examples/todomvc/*.pw')),
@@ -45,8 +46,13 @@ def programs():
         # The demos of the store's own cart, beside the store (ADR-0443).
         ('store-demo', base + paths('examples/store/*.pw') + paths('examples/store/demo/*.pw')),
         # Track `tables` (ADR-0338): the program tables.rs builds, the
-        # platform's packages and its four sources.
-        ('tables', std + paths('examples/tables/*.pw')),
+        # platform's packages and its four sources. Beside it, the same three
+        # of tables with the queries alone, and with the commands of the
+        # engine's tests, which are built apart: no command of one tells a
+        # query of another.
+        *((name, std + tables + paths(f'examples/tables/{source}.pw'))
+          for name, source in (('tables', 'app'), ('tables-reader', 'reader'),
+                               ('tables-writer', 'writer'), ('tables-guarded', 'guarded'))),
         # Track `row-ownership` (ADR-0384's H1 and H2): the owned table's
         # fixture, the program its tests build from the platform's packages.
         ('owned', std + paths('examples/owned/*.pw')),
@@ -56,6 +62,9 @@ def programs():
         # The app the guide's lessons end with (ADR-0452), which `notes.sh`
         # builds for the browser suite from the platform's packages.
         ('notes', std + paths('examples/notes/*.pw')),
+        # The feed over tables it declares (ADR-0456), which `feed-tables.sh`
+        # builds from the platform's packages.
+        ('feed-tables', std + paths('examples/feed-tables/*.pw')),
         # An app with tests beside its code (ADR-0465): a build has none of them.
         ('tested', std + paths('examples/tested/*.pw')),
         # A page in a font its build ships (ADR-0466), which `lettering.sh`

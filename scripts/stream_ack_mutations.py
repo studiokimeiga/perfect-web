@@ -38,7 +38,7 @@ MUTANTS = [
 ]
 
 TESTS = [
-    ["cargo", "test", "--quiet", "--locked", "-p", "pw-dev-server", "stream"],
+    ["cargo", "test", "--quiet", "--locked", "-p", "pw-dev-server", "--bin", "pw-dev-server", "stream"],
 ]
 
 

@@ -121,16 +121,24 @@ impl TablesPg {
         build: &std::path::Path,
         database: &Database,
     ) -> Result<Option<TablesPg>, String> {
-        let path = build.join("contracts.json");
-        let contracts = std::fs::read_to_string(&path)
-            .map_err(|e| format!("{}: {e}", path.display()))
-            .and_then(|text| {
-                ComponentContract::from_json(&text).map_err(|e| format!("contracts.json: {e}"))
-            })?;
-        if !tables::imports_tables(&contracts) {
-            return Ok(None);
+        match tables::contracts_with_tables(build)? {
+            Some(contracts) => TablesPg::from_build(build, &contracts, database).map(Some),
+            None => Ok(None),
         }
-        TablesPg::from_build(build, &contracts, database).map(Some)
+    }
+
+    /// The deployment's first rows, once in this database's life (ADR-0456).
+    pub(crate) fn first_rows(&self, first: &crate::first_rows::FirstRows) -> Result<bool, String> {
+        first.put(
+            self.tables.host_tables(),
+            |rows| self.tables.seed_once(rows),
+            |e| match e {
+                pw_table_postgres::Error::Conflict { table, .. } => {
+                    format!("`{table}` has a row by one's key already")
+                }
+                other => format!("{other:?}"),
+            },
+        )
     }
 
     /// **The layer for a build whose contracts import its tables**, on

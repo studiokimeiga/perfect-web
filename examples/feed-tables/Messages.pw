@@ -1,0 +1,15 @@
+// A message is its sender's and its receiver's to read, and no one else's.
+module Messages
+import capability.{ UserId }
+
+type Message = Message { sender: UserId, id: Int, receiver: UserId, text: String }
+
+table Messages
+    row    Message
+    key    sender, id
+    order  id
+    owned  by sender
+    shares with receiver
+    index  by_sender_receiver on sender, receiver
+    index  by_receiver on receiver
+    index  by_receiver_sender on receiver, sender
