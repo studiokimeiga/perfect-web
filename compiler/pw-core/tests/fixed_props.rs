@@ -249,6 +249,74 @@ fn a_handler_is_given_the_fixed_value_it_captures() {
     assert_eq!(events.next(), None);
 }
 
+/// `<Counter from={3} />`: a view's own signal, and one it provides, begin at a value it
+/// is given, which is written at build as any first value is (ADR-0130).
+#[test]
+fn a_views_signal_begins_at_a_fixed_value() {
+    let view = "view C(from: Int, name: String, on: Bool) !{} {\n    \
+                signal n: Int = from\n    signal last: Option<Int> = Some(from)\n    \
+                signal names: List<String> = [name, \"b\"]\n    signal shown: Bool = on\n    \
+                <button type=\"button\" on:press={() => n = n + from}>{n} {shown}</button>\n    \
+                <p>{#match last}{:Some(x)}{x}{:None}none{/match}</p>\n    \
+                <ul>{#each names as x (x)}<li>{x}</li>{/each}</ul>\n}";
+    let two = "<C from={3} name=\"a\" on /><C from={-4} name=\"c\" on={false} />";
+    let src = page(view, two);
+    assert_eq!(said(&src), Vec::<String>::new());
+    let found = pw_core::backend::signals::compile(&[unit(&src)]).expect("checks");
+    let signals = found[0].signals.as_ref().expect("data");
+    let first: Vec<String> = signals
+        .iter()
+        .map(|s| {
+            format!(
+                "{} {}",
+                s.name.split('~').next().expect("a name"),
+                s.initial
+            )
+        })
+        .collect();
+    let (three, four) = (
+        r#"last {"case":0,"value":[3]}"#,
+        r#"last {"case":0,"value":[-4]}"#,
+    );
+    assert_eq!(
+        first,
+        [
+            "open false",
+            "n 3",
+            three,
+            "names [\"a\",\"b\"]",
+            "shown true",
+            "n -4",
+            four,
+            "names [\"c\",\"b\"]",
+            "shown false",
+        ]
+    );
+    // One of a parameter's name is the signal, wherever the markup reads it.
+    let shadow = "view S(n: Int) !{} {\n    signal n: Int = 7\n    <p>{n}</p>\n}";
+    let t = template(&page(shadow, "<S n={3} />"));
+    let reads = |c: &Chunk| matches!(c, Chunk::Dynamic(Part::Text { value, .. }) if value.starts_with("n~"));
+    assert!(t.chunks.iter().any(reads), "{t:#?}");
+
+    // What the page is asked with is not known when it is built.
+    let later = "`n`'s first value is written when the page is built, and `from` is not known until \
+                 the page is asked for";
+    let src = page(view, "<C from={id} name=\"a\" on />");
+    let found = said(&src);
+    assert!(
+        matches!(found.as_slice(), [one] if one.ends_with(later)),
+        "{found:?}"
+    );
+    let own =
+        "module t\n\npage P(id: Int) !{} {\n    signal n: Int = id\n    view { <p>{n}</p> }\n}\n";
+    let found = said(own);
+    let later = later.replace("from", "id");
+    assert!(
+        matches!(found.as_slice(), [one] if one.ends_with(&later)),
+        "{found:?}"
+    );
+}
+
 #[test]
 fn a_fixed_value_of_another_type_is_told_so() {
     let view = "view V(n: Int, t: String, on: Bool, at: Option<String>) !{} {\n    \

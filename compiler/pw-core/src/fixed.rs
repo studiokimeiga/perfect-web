@@ -68,6 +68,16 @@ impl Fixed {
         }
     }
 
+    /// As the backend makes it, with its type.
+    pub(crate) fn constant(&self) -> (crate::backend::ir::Const, crate::backend::ir::Type) {
+        use crate::backend::ir::{Const, Type};
+        match self {
+            Fixed::Text(s) => (Const::Str(s.clone()), Type::Str),
+            Fixed::Int(n) => (Const::Int(*n), Type::Int),
+            Fixed::Bool(b) => (Const::Bool(*b), Type::Bool),
+        }
+    }
+
     /// As a document carries it to a handler that captures it.
     pub(crate) fn json(&self) -> serde_json::Value {
         match self {

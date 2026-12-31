@@ -692,6 +692,8 @@ pub struct Instance {
     pub origin: (usize, DeclId),
     /// Its first value: a `signal`'s initializer, or a `provide`'s value.
     pub init: ExprId,
+    /// What the source fixes of the names it reads (ADR-0482): this use's props.
+    pub(crate) given: BTreeMap<String, Fixed>,
     /// Its type, as written.
     pub ty: InstanceType,
     /// The blocks it is inside, outermost first. Its value ends when one of
@@ -1201,6 +1203,7 @@ pub fn lowered(
                 name: name.clone(),
                 origin: (unit, id),
                 init,
+                given: BTreeMap::new(),
                 ty: InstanceType::Written(*t),
                 within: Vec::new(),
             });
@@ -1212,6 +1215,7 @@ pub fn lowered(
             name: name.clone(),
             origin: (unit, id),
             init: value,
+            given: BTreeMap::new(),
             ty: InstanceType::Declared(signal),
             within: Vec::new(),
         });
@@ -1238,6 +1242,7 @@ pub fn lowered(
                 name: name.clone(),
                 origin: (signal.unit, DeclId(signal.decl)),
                 init,
+                given: BTreeMap::new(),
                 ty: InstanceType::Declared(signal),
                 within: Vec::new(),
             });
@@ -1440,6 +1445,7 @@ fn lower_layout(
                 name: fresh.clone(),
                 origin: (def.unit, id),
                 init,
+                given: BTreeMap::new(),
                 ty: InstanceType::Written(*t),
                 within: Vec::new(),
             });
@@ -1453,6 +1459,7 @@ fn lower_layout(
             name: fresh.clone(),
             origin: (def.unit, id),
             init: value,
+            given: BTreeMap::new(),
             ty: InstanceType::Declared(signal),
             within: Vec::new(),
         });
@@ -3118,6 +3125,7 @@ fn compose(
             name: fresh.clone(),
             origin,
             init,
+            given: fixed.clone(),
             ty: InstanceType::Written(*t),
             within: ix.blocks.clone(),
         });
@@ -3130,6 +3138,7 @@ fn compose(
             name: fresh.clone(),
             origin,
             init: value,
+            given: fixed.clone(),
             ty: InstanceType::Declared(signal),
             within: ix.blocks.clone(),
         });
@@ -3148,6 +3157,8 @@ fn compose(
         names.insert(name.clone(), instance);
         signals.insert(name);
     }
+    // A signal of a parameter's name is what its markup reads.
+    fixed.retain(|name, _| !signals.contains(name));
     if !ix.views.contains(&def) {
         ix.views.push(def);
     }
