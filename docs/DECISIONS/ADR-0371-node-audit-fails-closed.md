@@ -355,11 +355,19 @@ same.
 machine. `glob` is reached by `@marko/run@0.11.8`, in `spikes/marko-stream-resume`
 and `spikes/pw-to-marko`. Nothing that is shipped holds either.
 
-- `ws` moves to 7.5.16 (2026-12-18), by its override.
+- `ws` moves to 7.5.16 (2026-12-18), by its override. A message of 200,000
+  characters makes the round trip between its client and its server. Cypress itself
+  was not run with it, here or in this pull request's CI: `e14-todomvc`,
+  `e14-device-store-cypress` and `e14-head-to-head` run it, next time they are
+  recorded.
 - `glob` moves to 15.0.14 (2026-12-25), by its override: no 14 has a patch for the
   last two. This is a second major past the range `@marko/run` asks for. It calls
   `glob` once, `glob("{.tsconfig*,tsconfig*.json}", { root })`, as recorded on
-  2026-11-02.
+  2026-11-02. That call gives the same matches under 14.0.6 and 15.0.14 in a folder
+  of three configurations, in both benchmark baselines, and in
+  `spikes/marko-stream-resume`, where there are none. Linked with 15.0.14,
+  `marko-run build` succeeds in both spikes (`spikes/pw-to-marko` with its static,
+  counter and streamed routes), and `measure.mjs` of the first passes its checks.
 - `glob` 15.0.14 asks for `minimatch` `^11.0.26` and `path-scurry` `^4.1.5`. The
   overrides hold them at 11.0.26 (2026-12-25) and 4.1.5 (2026-12-22): the lock
   would otherwise take releases of two and three days ago, which nothing asks for.
