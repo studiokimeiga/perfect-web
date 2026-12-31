@@ -3805,5 +3805,7 @@ reads none (PW5105), and `policy::read_in` says which statement's block reads wh
 [ADR-0481](DECISIONS/ADR-0481-a-shared-fragment-keeps-no-one-readers-value.md):
 A materialization that is `partition public` and shows `{query Cart(1)}` checked clean, and
 its one entry is served to everyone. PW5101 read what it `depends_on`. It reads what the
-body makes now: through a call, a view, a parameter or a record. Amends ADR-0118; ends the
-first limit of ADR-0474.
+body makes now: through a call, a view, a parameter it is found by, or a record made there.
+- A function that the host answers, and whose row says `session.read`, answers the
+  session's, where its types do not say whose. A shared cache is held to that too (PW5001).
+- Amends ADR-0118 and ADR-0128; ends the limit ADR-0474 calls its first follow-up.

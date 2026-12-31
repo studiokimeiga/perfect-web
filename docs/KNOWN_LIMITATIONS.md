@@ -1046,9 +1046,6 @@ awaited in order. What remains:
   materializer keeps it and never reads it, so a fragment runs where the
   host runs it, at the origin; the checker holds what a program declares
   to what it holds, and no work moves to the edge.
-- **A secret laundered through a materialization's body** (ADR-0282):
-  ADR-0129's summaries follow functions, queries, commands, subscriptions
-  and resources, and not a materialization's body.
 - **A call through a local is charged its namesake's effects** (ADR-0283):
   the effect inference's call walk resolves a callee's name without its
   scope, so a local `found` that shadows `fn found` is charged `fn found`'s

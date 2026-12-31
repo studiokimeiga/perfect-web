@@ -28,6 +28,8 @@ const READ: &str = "module t
 import capability.{ Organization, OrganizationId, Payments, Secret, Session, SessionId }
 import capability.{ User, UserId }
 
+type Carts = Carts { count: Int }
+
 session query Cart(n: Int) -> Int { n }
 
 user query Mine(n: Int) -> Int { n }
@@ -108,7 +110,11 @@ fn a_shared_fragment_keeps_no_readers_value() {
         // A function that reads it, and answers a number.
         ("view { <p>{carts(1)}</p> }", "`carts`", session),
         // One that the host answers, and whose row alone says that it reads the session.
-        ("view { <p>{basket(1)}</p> }", "`basket`", session),
+        (
+            "let b = basket(1)\n    view { <p>{b}</p> }",
+            "`basket`",
+            session,
+        ),
         // No key names an organization here, as a shared cache's may (ADR-0128).
         (
             "let s = seats()\n    view { <p>a</p> }",
@@ -192,7 +198,10 @@ fn what_is_public_or_kept_apart_is_right() {
             "view { <p>{query Menu(id)}</p><Plain id={id} /> }",
         ),
         // The host's own number, which no session is read for.
-        ("partition public", "view { <p>{visits()}</p> }"),
+        (
+            "partition public",
+            "let v = visits()\n    view { <p>{v}</p> }",
+        ),
         ("partition private", "view { <p>{query Cart(1)}</p> }"),
         ("partition private", "view { <Shown /> }"),
     ] {
@@ -266,4 +275,12 @@ fn what_the_host_reads_of_the_session_is_the_sessions() {
     assert_eq!(cached("basket(1)"), says("Session<SessionId>"));
     assert_eq!(cached("sum_of(who())"), says("User<UserId>"));
     assert_eq!(cached("visits()"), Vec::<String>::new());
+    // And no session is there to read where a page is made at build.
+    let built = of_a_source(&format!(
+        "{READ}\npage P {{\n    route \"/p\"\n    placement build\n    \
+         view {{ <title>a</title><p>{{basket(1)}}</p> }}\n}}\n"
+    ));
+    let built: Vec<_> = built.iter().map(|t| &t[2][..]).collect();
+    let said = "`P` cannot run in any world: it holds Session<SessionId>";
+    assert_eq!(built, [said]);
 }
