@@ -548,6 +548,22 @@ fn layout_is_a_declaration_and_a_clause_only_where_a_name_follows() {
     );
 }
 
+/// **A layout may stand below a declaration that has no brace**, where `layout` heads
+/// a page's clause too (ADR-0473): one with its parameters is a declaration.
+#[test]
+fn a_layout_below_a_declaration_with_no_brace_is_a_layout() {
+    let shell = "layout Shell() {\n    view {\n        <main><slot /></main>\n    }\n}\n";
+    let bare = [
+        "event E(a: Int)",
+        "signal s: Bool",
+        "predicate P(a: Int)\n    says \"No.\"",
+    ];
+    for above in bare {
+        let src = format!("module t\n\n{above}\n\n{shell}");
+        assert_eq!(reported(&[("t.pw", &src)]), Vec::<String>::new(), "{src}");
+    }
+}
+
 #[test]
 fn a_layouts_computed_part_is_named_by_the_layout() {
     // A part a host computes is read by a path the compiler names
