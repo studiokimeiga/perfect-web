@@ -294,7 +294,7 @@ fn a_brace_after_a_word_of_a_view_is_a_value() {
     }
     // Nor is a word that would name a table's field a clause there: it is the text it
     // looks like, and is told so once, in each place.
-    for text in ["order {n}", "row, n", "bounded {n}"] {
+    for text in ["order {n}", "row, n", "bounded {n}", "route {n}"] {
         for first in ["", "let a = n\n    "] {
             let src = format!(
                 "module t\n\nview V(n: Int) !{{}} {{\n    {first}{text}\n    <p>a</p>\n}}\n"
@@ -302,6 +302,95 @@ fn a_brace_after_a_word_of_a_view_is_a_value() {
             assert_eq!(told(&src), [["PW5056", text]], "{src}");
         }
     }
+}
+
+/// **Before the brace a clause's word is enough**, as nothing else can be there: with a
+/// wrong value or with none, it is told what it takes. `order "added"` was told "expected
+/// a declaration", as was all that followed it.
+#[test]
+fn before_the_brace_a_clauses_word_is_enough() {
+    // What the library declares is not what is asked here.
+    let of_a_table = |table: String| {
+        let row = "type R =\n    R {\n        id: Int,\n    }";
+        let found = told(&format!("module T\n\n{row}\n\ntable T{table}\n"));
+        let found = found.into_iter().filter(|[code, _]| code != "PW5201");
+        found.collect::<Vec<_>>()
+    };
+    let table = |clause: &str| of_a_table(format!("\n    row R\n    key id\n    {clause}\n{{\n}}"));
+    let kinds = [
+        "order", "index", "unique", "refers", "window", "asset", "migrate", "owned", "shares",
+        "written", "private",
+    ];
+    for word in kinds {
+        for value in ["", " 3", " \"x\"", " .a", " + a"] {
+            let line = format!("{word}{value}");
+            assert_eq!(table(&line), [["PW0361", &line]], "{line}");
+        }
+    }
+    for word in ["bounded", "sequence"] {
+        for value in ["", " a", " \"x\""] {
+            let line = format!("{word}{value}");
+            assert_eq!(table(&line), [["PW0335", &line]], "{line}");
+        }
+    }
+    // One that a table must have is told of its value alone, and not as missing too.
+    for word in ["row", "key"] {
+        for value in ["", " 3", " \"x\""] {
+            let line = format!("{word}{value}");
+            let other = if word == "row" { "key id" } else { "row R" };
+            let found = of_a_table(format!("\n    {line}\n    {other}\n{{\n}}"));
+            assert_eq!(found, [["PW0361", &line]], "{line}");
+        }
+    }
+    // `private` too, whatever is below it: a clause, or the brace.
+    for below in ["order id", "bounded 5"] {
+        let found = table(&format!("private\n    {below}"));
+        assert_eq!(found, [["PW0361", "private"]], "{below}");
+    }
+    // And of a declaration that takes no such clause, as whose it is.
+    for word in kinds
+        .into_iter()
+        .chain(["bounded", "sequence", "row", "version", "layout", "set"])
+    {
+        for value in ["", " 3", " a"] {
+            let line = format!("{word}{value}");
+            let src =
+                format!("module t\n\nquery Q(a: Int) -> Int !{{}}\n    {line}\n{{\n    a\n}}\n");
+            assert_eq!(told(&src), [["PW5105", &line]], "{line}");
+        }
+    }
+    // A function's `set` with no value names nothing, and is told so once.
+    let set = "module t\n\nfn f(a: Int) -> Int !{}\n    set\n{\n    a\n}\n";
+    assert_eq!(told(set), [["PW0335", "set"]]);
+    // In its block a word alone is no clause, so the table does not read it, and it is
+    // told what it lacks.
+    let block = " {\n    order\n    row R\n    key id\n}";
+    assert_eq!(of_a_table(block.to_string()), [["PW0335", "order"]]);
+    let src = format!("module T\n\ntype R = R {{ id: Int }}\n\ntable T{block}\n");
+    let found = check_sources(&[("t.pw".to_string(), src)]);
+    let mut said = found.iter().flat_map(|(_, ds)| ds).map(|d| &d.message);
+    assert!(said.any(|m| m == "`order`: it is given no value"));
+}
+
+/// Two of those words begin a declaration too, which may follow one with no brace.
+#[test]
+fn a_layout_and_a_private_function_follow_a_declaration_with_no_brace() {
+    let layout = "layout Shell() {\n    view {\n        <main><slot /></main>\n    }\n}\n";
+    let predicate = "predicate P(a: Int)\n    says \"No.\"";
+    for bare in ["event E(a: Int)", "signal s: Bool", predicate] {
+        right(&format!("module t\n\n{bare}\n\n{layout}"));
+        let below = layout.replace("layout ", "layout // the frame\n");
+        right(&format!("module t\n\n{bare}\n\n{below}"));
+        for private in [
+            "private fn g() -> Int !{} { 1 }",
+            "private\nfn g() -> Int !{} { 1 }",
+        ] {
+            right(&format!("module t\n\n{bare}\n\n{private}\n"));
+        }
+    }
+    // And a page is shown in one, which its clause names.
+    let page = "page P()\n    layout Shell\n{\n    view {\n        <p>a</p>\n    }\n}\n";
+    right(&format!("module t\n\n{layout}\n{page}"));
 }
 
 /// **Each kind of declaration reads its clauses on every line of its block**, but
@@ -522,6 +611,15 @@ fn a_clauses_word_that_names_a_value_is_a_value() {
     assert_eq!(codes(&q("Who", "key.nosuch\n    1")), ["PW0610"]);
     // And the control: with its value after it, it is the clause.
     assert_eq!(clauses(&q("Int", "key key\n    1"), "Q"), ["key key"]);
+    // A call of one is a call, whatever is below it: here, a block with the answer.
+    for word in ["row", "key", "layout", "set", "cache"] {
+        for line in ["W(a) {\n        1\n    }", "W(a)\n    { 1 }", "W(a)\n    1"] {
+            let src = format!(
+                "module t\n\nfn W(a: Int) -> Int !{{}} {{ a }}\n\nquery Q(a: Int) -> Int !{{}} {{\n    {line}\n}}\n"
+            );
+            right(&src.replace('W', word));
+        }
+    }
 }
 
 /// **A clause's word that heads none is told**, in each place. The grammar reads no
@@ -1457,8 +1555,8 @@ fn a_statements_own_block_tells_a_clause_written_another_way() {
         )
     };
     // The value of one that is right is a clause's word too, and no clause.
-    let kept = codes(&in_a_resource("scope component\n        cache private"));
-    assert!(!kept.contains(&"PW0335".to_string()), "{kept:?}");
+    let kept = told(&in_a_resource("scope component\n        cache private"));
+    assert_eq!(kept, [["PW5105", "cache private"]]);
     // Whatever the statement itself is named.
     for name in ["cache", "scope", "private"] {
         let called =
@@ -1476,7 +1574,7 @@ fn a_statements_own_block_tells_a_clause_written_another_way() {
             "scope component\n",
             "scope component\n        cache private\n",
         );
-        assert_eq!(codes(&called), kept, "{name}");
+        assert_eq!(told(&called), kept, "{name}");
     }
     // A label names nothing, so what has its word changes nothing.
     let label = in_a_resource("scope: component").replace("let one = 1", "let scope = 1");
@@ -1511,9 +1609,11 @@ fn a_statements_own_block_tells_a_clause_written_another_way() {
             codes(&src)
         );
     }
-    // Nor is the word beside it a clause, and it is not told to be one.
-    let beside = codes(&in_a_resource("cache private").replace("resource made", "resource cache"));
-    assert!(!beside.contains(&"PW0335".to_string()), "{beside:?}");
+    // Nor is the word beside it a clause, and it is told as the name it is.
+    let beside = in_a_resource("cache private").replace("resource made", "resource cache");
+    let mut beside = codes(&beside);
+    beside.sort_unstable();
+    assert_eq!(beside, ["PW0021", "PW0030"]);
     let ended = told(&in_a_resource("scope component; order: 1"));
     // Which a `resource` does not read, however it is written (ADR-0480).
     let order = ["PW5105", "order: 1"].map(String::from);
@@ -1538,7 +1638,7 @@ fn a_statements_own_block_tells_a_clause_written_another_way() {
     }
     // An animation's labels are what it moves, `order` too, which has its own rule.
     let animated = "module t\n\ncomponent C() {\n    animate pulse {\n        order: 1 -> 2\n    }\n    view {\n        <p>a</p>\n    }\n}\n";
-    assert!(!codes(animated).contains(&"PW0335".to_string()));
+    assert_eq!(codes(animated), ["PW0401"]);
 }
 
 /// **Code in a clause is read with no braces around the clauses**, as it is with them: the

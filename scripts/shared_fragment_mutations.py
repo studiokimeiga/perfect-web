@@ -95,8 +95,8 @@ MUTANTS = [
     (
         "a reader's value is told before the secret beside it",
         CHECK,
-        "if secrets.is_public() { &kept } else { &secrets };",
-        "if true { &kept } else { &secrets };",
+        "if secret.is_public() { &kept } else { &secret };",
+        "if true { &kept } else { &secret };",
     ),
     (
         "what the host reads of the session is nobody's",

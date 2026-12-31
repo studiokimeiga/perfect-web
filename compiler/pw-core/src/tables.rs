@@ -367,6 +367,14 @@ pub struct Table {
 }
 
 impl Table {
+    /// Is its `word` clause written, with a value that is told already?
+    fn misreads(&self, word: &str) -> bool {
+        self.unread.iter().any(|(_, why)| {
+            let written = why.split(['`', ' ']).nth(1);
+            written == Some(word)
+        })
+    }
+
     /// The owner's field, where the table is owned.
     pub fn owner_field(&self) -> Option<&str> {
         self.owner.as_ref().map(|o| o.value.as_str())
@@ -728,7 +736,9 @@ fn read(id: DeclId, d: &Decl) -> Table {
             _ => None,
         };
         if let Some(why) = fault {
-            t.unread.push((span, format!("`{} {v}` {why}", p.name)));
+            let written = format!("{} {v}", p.name);
+            t.unread
+                .push((span, format!("`{}` {why}", written.trim_end())));
         }
     }
     t
@@ -1933,12 +1943,14 @@ fn shape(
     }
     // The row: a record type declared here.
     let Some(row) = &t.row else {
-        out.push(malformed(
-            format!("`{}` states no `row`: the record type of its rows", t.name),
-            t.span.clone(),
-            Vec::new(),
-            "write `row` and a record type declared in this module".to_string(),
-        ));
+        if !t.misreads("row") {
+            out.push(malformed(
+                format!("`{}` states no `row`: the record type of its rows", t.name),
+                t.span.clone(),
+                Vec::new(),
+                "write `row` and a record type declared in this module".to_string(),
+            ));
+        }
         return out;
     };
     let fields: Vec<(String, Option<ResolvedType>)> =
@@ -2036,6 +2048,7 @@ fn shape(
         }
     };
     match &t.key {
+        None if t.misreads("key") => {}
         None => out.push(malformed(
             format!(
                 "`{}` states no `key`: the fields that identify a row",

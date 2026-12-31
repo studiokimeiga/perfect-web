@@ -548,6 +548,44 @@ fn layout_is_a_declaration_and_a_clause_only_where_a_name_follows() {
     );
 }
 
+/// **A layout may stand below a declaration that has no brace**, where `layout` heads
+/// a page's clause too (ADR-0473): one with its parameters is a declaration.
+#[test]
+fn a_layout_below_a_declaration_with_no_brace_is_a_layout() {
+    let shell = "layout Shell() {\n    view {\n        <main><slot /></main>\n    }\n}\n";
+    let bare = [
+        "event E(a: Int)",
+        "signal s: Bool",
+        "predicate P(a: Int)\n    says \"No.\"",
+    ];
+    for above in bare {
+        let src = format!("module t\n\n{above}\n\n{shell}");
+        assert_eq!(reported(&[("t.pw", &src)]), Vec::<String>::new(), "{src}");
+    }
+}
+
+/// **A page's `layout Shell()` is its clause, and told once**: a page has a block, so the
+/// layout is not one declared above it. Read as one, it took the page's block, and what
+/// was told was a layout with no slot.
+#[test]
+fn a_pages_layout_with_parentheses_is_told_at_the_clause() {
+    let shell = "layout Shell() {\n    view {\n        <main><slot /></main>\n    }\n}\n";
+    let block = "{\n    view {\n        <title>a</title><p>a</p>\n    }\n}\n";
+    for declared in [shell, ""] {
+        for clauses in [
+            "route \"/p\"\n    layout Shell()",
+            "layout Shell()\n    route \"/p\"",
+        ] {
+            let src = format!("module t\n\n{declared}\npage P()\n    {clauses}\n{block}");
+            let found = reported(&[("t.pw", &src)]);
+            assert!(
+                matches!(found.as_slice(), [one] if one.starts_with("PW0352 `layout Shell()`")),
+                "{src}{found:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_layouts_computed_part_is_named_by_the_layout() {
     // A part a host computes is read by a path the compiler names

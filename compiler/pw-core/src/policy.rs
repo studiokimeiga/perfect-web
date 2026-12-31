@@ -213,6 +213,24 @@ pub enum Domain {
     Writers,
 }
 
+impl Domain {
+    /// Is a clause of this domain told how it is written by its table (PW0361), with a
+    /// wrong value or with none?
+    pub(crate) fn is_told_by_its_table(self) -> bool {
+        matches!(
+            self,
+            Domain::RowType
+                | Domain::Fields
+                | Domain::Index
+                | Domain::Reference
+                | Domain::Migration
+                | Domain::Owner
+                | Domain::Sharers
+                | Domain::Writers
+        )
+    }
+}
+
 /// One policy operator, with the semantic kind of each argument.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Op {

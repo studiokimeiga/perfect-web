@@ -1969,12 +1969,17 @@ fn policy_value(
     unit: usize,
     written: &Written,
 ) -> Option<Diagnostic> {
+    use crate::policy::Domain;
     let fault = |value: &str| {
-        let empty = value.is_empty()
-            && !matches!(
-                crate::policy::domain_of(written.head),
-                None | Some(crate::policy::Domain::Flag | crate::policy::Domain::Body)
-            );
+        // A table's clause is told how it is written by `tables::check`, with a wrong
+        // value or with none: `order` names one field of the row, `order added`. That
+        // reads no line that is not a clause, as a word alone in a block is not.
+        let kind = written.hir.decl(written.id).kind;
+        let needs_one = crate::policy::domain_on(written.head, kind).is_some_and(|d| {
+            !matches!(d, Domain::Flag | Domain::Body)
+                && (written.another_way || !d.is_told_by_its_table())
+        });
+        let empty = value.is_empty() && needs_one;
         match empty {
             true => Some("it is given no value".to_string()),
             false => value_fault(workspace, unit, written, value),
@@ -9098,8 +9103,8 @@ fn privacy_and_placement(
     if let Some(shared) = kept_shared {
         // A secret first, where one is kept: its help is another's, and a private entry
         // would keep it.
-        let secrets = only_secrets(&kept);
-        let told_of = if secrets.is_public() { &kept } else { &secrets };
+        let secret = only_secrets(&kept);
+        let told_of = if secret.is_public() { &kept } else { &secret };
         let is_kept = |s: &HeldFrom| {
             let mut brought = s.label.restrictions();
             brought.any(|r| told_of.restrictions().any(|k| k == r))

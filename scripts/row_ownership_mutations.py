@@ -777,9 +777,10 @@ MUTANTS = [
     ("written is no clause of a table", GRAMMAR,
      '    "written",\n    // Track `device-store` (ADR-0366): the version of a value the device\n',
      "    // Track `device-store` (ADR-0366): the version of a value the device\n"),
-    ("written heads a clause where no name follows", GRAMMAR,
-     'const OWNERSHIP_HEADS: &[&str] = &["owned", "shares", "written"];\n',
-     'const OWNERSHIP_HEADS: &[&str] = &["owned", "shares"];\n'),
+    ("written heads a clause only where a name follows", GRAMMAR,
+     '                "private" => self.private_heads_a_clause(),\n                "layout"',
+     '                "private" => self.private_heads_a_clause(),\n'
+     '                "written" => self.nth_is(1, Kind::Ident),\n                "layout"'),
     ("a public table's reads take a handle", TABLES,
      "    if t.public {\n        return Reading::Plain;\n    }\n",
      "    if t.public && false {\n        return Reading::Plain;\n    }\n"),
