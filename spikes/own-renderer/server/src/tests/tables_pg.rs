@@ -1865,6 +1865,13 @@ fn a_press_that_conflicted_is_run_again_whatever_its_command_declares() {
     assert_eq!(schema.count("pw_interactions"), "1");
 }
 
+/// `text` signed by the owner as `interaction` on `s`, for a thread of its
+/// own: it asserts nothing, so that a test fails at one assertion, its own
+/// (the strict mutation producer counts no other failure as a kill).
+fn pressed_as(s: &Server, text: &str, interaction: &str) -> Result<Answered, String> {
+    s.command_answer(SIGN, "owner", &[serde_json::json!(text)], Some(interaction))
+}
+
 /// How many of `s`'s outcomes are not known.
 fn unsettled(s: &Server) -> usize {
     s.unsettled.lock().asserted("unsettled").len()
@@ -1927,11 +1934,11 @@ fn a_press_that_kept_nothing_is_let_go_of_once_the_records_are_read() {
         let _ = go.recv_timeout(REACHED);
     }));
     let (left, there, here) = std::thread::scope(|scope| {
-        let there = scope.spawn(|| sign(&b, "owner", "Once", "i-1"));
+        let there = scope.spawn(|| pressed_as(&b, "Once", "i-1"));
         reached.recv_timeout(REACHED).asserted("the other runs it");
         a.let_go_of_readers();
         let left = (unsettled(&a), a.commands.commands_held());
-        let here = scope.spawn(|| sign(&a, "owner", "Once", "i-1"));
+        let here = scope.spawn(|| pressed_as(&a, "Once", "i-1"));
         while !here.is_finished() && schema.waiting() == "0" {
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -1939,7 +1946,8 @@ fn a_press_that_kept_nothing_is_let_go_of_once_the_records_are_read() {
         (left, there.join(), here.join())
     });
     assert_eq!(left, (0, 0), "let go of");
-    let (there, here) = (there.asserted("the other"), here.asserted("this one"));
+    let there = there.asserted("the other ended").asserted("the other");
+    let here = here.asserted("this one ended").asserted("this one");
     assert!(there.committed && here.committed, "{there:?}, {here:?}");
     assert_eq!(schema.count(ENTRIES), "1");
     assert_eq!(schema.count("pw_interactions"), "1");
@@ -2130,7 +2138,7 @@ fn a_press_answered_from_a_record_waits_for_no_other_of_its_session() {
         let (answered, sent) = std::thread::scope(|scope| {
             let other = turns.lock().asserted("another press's turn");
             let pressed = scope.spawn(|| {
-                let answer = sign(&b, "owner", text, interaction);
+                let answer = pressed_as(&b, text, interaction);
                 // Nor does what other sessions are to be told.
                 if !is_heard {
                     b.tell_waiting();
@@ -2144,7 +2152,8 @@ fn a_press_answered_from_a_record_waits_for_no_other_of_its_session() {
             let answered = pressed.is_finished();
             let sent = waiting_frames(&b, "owner").len();
             drop(other);
-            assert!(pressed.join().asserted("answered").committed);
+            let answer = pressed.join().asserted("ended").asserted("answered");
+            assert!(answer.committed, "{answer:?}");
             (answered, sent)
         });
         assert!(answered, "it waited for the session's turn");

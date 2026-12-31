@@ -475,6 +475,8 @@ SOURCES = [
     SERVER / "src/tests/sign_in.rs",
     SERVER / "src/identity.rs",
     SERVER / "src/tests/tables.rs",
+    # What a test of a press sent again asserts of each of its answers.
+    SERVER / "src/tests/sent_again.rs",
     SERVER / "src/tests/conformance.rs",
     SERVER / "tests/durable_tables.rs",
 ]
