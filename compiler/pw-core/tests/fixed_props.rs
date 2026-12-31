@@ -1,0 +1,354 @@
+//! **A value the source fixes is written into the template** (ADR-0482): `label="Add"`,
+//! `size={3}`, `wide={true}` or `wide` alone, given to a view, and the same values in an
+//! element's own attributes, its text and its conditions.
+//!
+//! Until then `<Card label="Add" />` and `<Card size={3} />` were refused, and
+//! `<Card wide={true} />`, `<button disabled={true}>` and `{#if true}` checked, built, and
+//! read a value named `true` that no page has.
+//!
+//! What each test compares with is the same markup written in place.
+
+use pw_core::check::{Unit, check_sources};
+use pw_core::lower::lower_file;
+use pw_core::template_ir::{Chunk, Part, Template, build};
+use pw_syntax::parse_tree;
+
+/// A page of `markup`, beside `views`, with a signal to decide by.
+fn page(views: &str, markup: &str) -> String {
+    format!(
+        "module t\n\n{views}\n\npage P(id: Int, say: String) !{{}} {{\n    \
+         signal open: Bool = false\n    view {{\n        \
+         <button type=\"button\" on:press={{() => open = !open}}>{{open}}</button>\n        \
+         {markup}\n    }}\n}}\n"
+    )
+}
+
+fn unit(src: &str) -> Unit {
+    let (path, hir) = ("t.pw".to_string(), lower_file(src, &parse_tree(src).green));
+    let src = src.to_string();
+    Unit { path, hir, src }
+}
+
+/// The page's template, once the checker says nothing of `src`.
+fn template(src: &str) -> Template {
+    assert_eq!(said(src), Vec::<String>::new(), "{src}");
+    let found = build(&[&unit(src).hir]);
+    let page = found.into_iter().find(|t| t.path == "t.P~ui");
+    page.expect("the page")
+}
+
+/// What `pw check` says of `src`: each code and message.
+fn said(src: &str) -> Vec<String> {
+    let found = check_sources(&[("t.pw".to_string(), src.to_string())]);
+    let all = found.into_iter().flat_map(|(_, ds)| ds);
+    all.map(|d| format!("{} {}", d.code, d.message)).collect()
+}
+
+/// Whether the view used as `used` builds the template `inlined` does.
+fn is_written_in_place(view: &str, used: &str, inlined: &str) {
+    let (composed, by_hand) = (template(&page(view, used)), template(&page("", inlined)));
+    assert_eq!(composed.chunks, by_hand.chunks, "{view}\n{used}");
+    assert_eq!(composed.schema, by_hand.schema, "{view}\n{used}");
+}
+
+const LABELLED: &str = "view Labelled(label: String) !{} {\n    <p title={label}>{label}</p>\n}";
+
+#[test]
+fn a_view_given_a_fixed_value_is_its_markup_with_the_value_written() {
+    let written = "<p title=\"Add\">Add</p>";
+    is_written_in_place(LABELLED, "<Labelled label=\"Add\" />", written);
+    is_written_in_place(LABELLED, "<Labelled label='Add' />", written);
+    is_written_in_place(LABELLED, "<Labelled label={\"Add\"} />", written);
+
+    let sized = "view Sized(n: Int) !{} {\n    <p>{n}</p><input tabindex={n} />\n}";
+    for (given, n) in [("3", "3"), ("-3", "-3"), ("1_000", "1000"), ("0", "0")] {
+        let used = format!("<Sized n={{{given}}} />");
+        let written = format!("<p>{n}</p><input tabindex=\"{n}\" />");
+        is_written_in_place(sized, &used, &written);
+    }
+
+    // A truth: a boolean attribute's presence, the text of any other, and its text.
+    let wide = "view W(on: Bool) !{} {\n    \
+                <button type=\"button\" disabled={on} aria-pressed={on}>{on}</button>\n}";
+    let on = "<button type=\"button\" disabled aria-pressed=\"true\">true</button>";
+    let off = "<button type=\"button\" aria-pressed=\"false\">false</button>";
+    is_written_in_place(wide, "<W on={true} />", on);
+    is_written_in_place(wide, "<W on />", on);
+    is_written_in_place(wide, "<W on={false} />", off);
+}
+
+#[test]
+fn a_value_in_an_address_is_one_component_of_it() {
+    let view = "view To(id: String) !{} {\n    <a href=\"/items/{id}?of={id}\">x</a>\n}";
+    let written = "<a href=\"/items/a%20b%2Fc?of=a%20b%2Fc\">x</a>";
+    is_written_in_place(view, "<To id=\"a b/c\" />", written);
+    // Beside one the page reads, whose address is still its own.
+    let both = "view To(kind: String, id: Int) !{} {\n    <a href=\"/{kind}/{id}/\">x</a>\n}";
+    is_written_in_place(
+        both,
+        "<To kind=\"a b\" id={id} />",
+        "<a href=\"/a%20b/{id}/\">x</a>",
+    );
+    // And the whole of one, as written there.
+    let whole = "view Go(to: String) !{} {\n    <a href={to}>x</a>\n}";
+    is_written_in_place(
+        whole,
+        "<Go to=\"/a?b=1&c=2\" />",
+        "<a href=\"/a?b=1&c=2\">x</a>",
+    );
+}
+
+#[test]
+fn a_view_gives_a_fixed_value_on() {
+    let views = format!(
+        "{LABELLED}\n\nview Twice(label: String, wide: Bool) !{{}} {{\n    \
+         <Labelled label={{label}} />\n    {{#if wide}}<Labelled label=\"Wide\" />{{/if}}\n}}"
+    );
+    is_written_in_place(
+        &views,
+        "<Twice label=\"Add\" wide />",
+        "<p title=\"Add\">Add</p>\n    <p title=\"Wide\">Wide</p>",
+    );
+    // A name the view binds is its own, whatever its parameter was given.
+    let shadowed = "view S(x: String, xs: List<Int>) !{} {\n    \
+                    <ul title={x}>{#each xs as x (x)}<li>{x}</li>{/each}</ul>\n}";
+    let src =
+        page(shadowed, "<S x=\"a\" xs={ids} />").replace("id: Int", "id: Int, ids: List<Int>");
+    let by_hand = "<ul title=\"a\">{#each ids as x (x)}<li>{x}</li>{/each}</ul>";
+    let by_hand = page("", by_hand).replace("id: Int", "id: Int, ids: List<Int>");
+    assert_eq!(template(&src).chunks, template(&by_hand).chunks);
+}
+
+/// Each way a condition of three branches can be fixed, or left to the page.
+#[test]
+fn an_if_is_the_branch_a_fixed_condition_chooses() {
+    let view = "view C(a: Bool, b: Bool) !{} {\n    \
+                <div>{#if a}<b>A</b>{:else if b}<i>B</i>{:else}<u>C</u>{/if}</div>\n}";
+    let page_decides = [
+        // a, b: what is left of the block.
+        ("{true}", "{true}", "<b>A</b>"),
+        ("{true}", "{open}", "<b>A</b>"),
+        ("{false}", "{true}", "<i>B</i>"),
+        ("{false}", "{false}", "<u>C</u>"),
+        (
+            "{false}",
+            "{open}",
+            "{#if open}<i>B</i>{:else}<u>C</u>{/if}",
+        ),
+        ("{open}", "{true}", "{#if open}<b>A</b>{:else}<i>B</i>{/if}"),
+        (
+            "{open}",
+            "{false}",
+            "{#if open}<b>A</b>{:else}<u>C</u>{/if}",
+        ),
+    ];
+    for (a, b, left) in page_decides {
+        let used = format!("<C a={a} b={b} />");
+        is_written_in_place(view, &used, &format!("<div>{left}</div>"));
+    }
+    // With no `{:else}`, nothing is left; and text is tested for being there.
+    let bare = "view B(a: String) !{} {\n    <div>{#if a}<b>{a}</b>{/if}</div>\n}";
+    is_written_in_place(bare, "<B a=\"\" />", "<div></div>");
+    is_written_in_place(bare, "<B a=\"x\" />", "<div><b>x</b></div>");
+}
+
+/// The same in an element's own markup, and in a page's own.
+#[test]
+fn a_fixed_value_in_markup_is_written_there() {
+    for (markup, written) in [
+        (
+            "<button type=\"button\" disabled={true}>x</button>",
+            "<button type=\"button\" disabled>x</button>",
+        ),
+        (
+            "<button type=\"button\" disabled={false}>x</button>",
+            "<button type=\"button\">x</button>",
+        ),
+        ("{#if true}<p>a</p>{:else}<p>b</p>{/if}", "<p>a</p>"),
+        ("{#if false}<p>a</p>{:else}<p>b</p>{/if}", "<p>b</p>"),
+        (
+            "<p title={\"a\"}>{\"b\"} {3} {true}</p>",
+            "<p title=\"a\">b 3 true</p>",
+        ),
+    ] {
+        is_written_in_place("", markup, written);
+    }
+}
+
+/// What a page's own value of the same text renders, in each place it is escaped.
+#[test]
+fn a_fixed_value_is_escaped_as_one_the_page_reads() {
+    let view = "view E(t: String) !{} {\n    <p>{t}</p>\n    <a href=\"/x/{t}\">y</a>\n    \
+                <textarea aria-label=\"z\" value={t}></textarea>\n}";
+    let rendered = |used: &str, say: &str| {
+        let found = template(&page(view, used));
+        let found = serde_json::to_value(found).expect("writes");
+        let page: pw_render::Template = serde_json::from_value(found).expect("reads");
+        let env = pw_render::Env::new()
+            .set("say", pw_render::Value::Text(say.to_string()))
+            .set("open", pw_render::Value::Bool(false));
+        let html = pw_render::render(&page, &env, &[]).expect("renders");
+        // The marks that say where a page's own value is, which a fixed one has none of.
+        let marks = |rest: &str| {
+            (
+                rest.len() - rest.trim_start_matches(|c: char| c != '>').len(),
+                1,
+            )
+        };
+        let mut out = String::new();
+        let mut rest = html.as_str();
+        while let Some(i) = rest.find("<!--pw:") {
+            out.push_str(&rest[..i]);
+            let (n, end) = marks(&rest[i..]);
+            rest = &rest[i + n + end..];
+        }
+        out.push_str(rest);
+        let mut parts = out.split(" data-pw=\"");
+        let mut bare = parts.next().unwrap_or_default().to_string();
+        for p in parts {
+            bare.push_str(p.split_once('"').expect("a mark").1);
+        }
+        bare
+    };
+    for (literal, text) in [
+        ("a", "a"),
+        ("<b>&amp; \\\"it's\\\"</b>", "<b>&amp; \"it's\"</b>"),
+        ("a b/c?d#e%f&g=h", "a b/c?d#e%f&g=h"),
+        ("\\nfirst", "\nfirst"),
+        ("é日😀", "é日😀"),
+        ("</textarea><script>", "</textarea><script>"),
+        ("", ""),
+    ] {
+        let fixed = rendered(&format!("<E t={{\"{literal}\"}} />"), "");
+        assert_eq!(fixed, rendered("<E t={say} />", text), "{literal}");
+    }
+}
+
+/// What a handler captures of a fixed value, the document carries (ADR-0136).
+#[test]
+fn a_handler_is_given_the_fixed_value_it_captures() {
+    let view = "view Step(by: Int, name: String, from: Int) !{} {\n    signal n: Int = 0\n    \
+                <button type=\"button\" on:press={() => n = n + by + from}>{name} {n}</button>\n}";
+    let src = page(view, "<Step by={5} name=\"Up\" from={id} />");
+    assert_eq!(said(&src), Vec::<String>::new());
+    let b = pw_core::build::build(&[unit(&src)]).expect("builds");
+    assert!(b.refusals().is_empty(), "{:#?}", b.refusals());
+    let t = b.templates.iter().find(|t| t.path == "t.P~ui");
+    let mut events = t.expect("the page").chunks.iter().filter_map(|c| match c {
+        Chunk::Dynamic(Part::Event {
+            captures,
+            fixed,
+            renames,
+            ..
+        }) if !captures.is_empty() => Some((captures.clone(), fixed.clone(), renames.clone())),
+        _ => None,
+    });
+    let (captures, fixed, renames) = events.next().expect("the view's handler");
+    assert_eq!(captures, ["from"]);
+    assert_eq!(serde_json::to_string(&fixed).expect("writes"), "{\"by\":5}");
+    assert_eq!(renames["from"], "id");
+    assert_eq!(events.next(), None);
+}
+
+#[test]
+fn a_fixed_value_of_another_type_is_told_so() {
+    let view = "view V(n: Int, t: String, on: Bool, at: Option<String>) !{} {\n    \
+                <p>{n}{t}{on}{#match at}{:Some(a)}{a}{:None}{/match}</p>\n}";
+    let given = |n: &str, t: &str, on: &str| {
+        let src = page(view, &format!("<V {n} {t} {on} at={{maybe}} />"));
+        said(&src.replace("id: Int", "id: Int, maybe: Option<String>"))
+    };
+    let right = given("n={1}", "t=\"a\"", "on");
+    assert_eq!(right, Vec::<String>::new());
+    for (n, t, on, wrong) in [
+        (
+            "n=\"1\"",
+            "t=\"a\"",
+            "on",
+            "PW0619 `<V>`'s prop `n` is given as text, and it takes `Int`",
+        ),
+        (
+            "n",
+            "t=\"a\"",
+            "on",
+            "PW0619 `<V>`'s prop `n` is given no value, and it is no `Bool`: it takes `Int`",
+        ),
+        (
+            "n={1}",
+            "t",
+            "on",
+            "PW0619 `<V>`'s prop `t` is given no value, and it is no `Bool`: it takes `String`",
+        ),
+        (
+            "n={1}",
+            "t=\"a\"",
+            "on=\"true\"",
+            "PW0619 `<V>`'s prop `on` is given as text, and it takes `Bool`",
+        ),
+    ] {
+        assert_eq!(given(n, t, on), [wrong]);
+    }
+    for (n, t, on) in [
+        ("n={true}", "t=\"a\"", "on"),
+        ("n={1}", "t={1}", "on"),
+        ("n={1}", "t=\"a\"", "on={\"a\"}"),
+    ] {
+        let found = given(n, t, on);
+        assert!(
+            matches!(found.as_slice(), [one] if one.starts_with("PW0605")),
+            "{n} {t} {on}: {found:?}"
+        );
+    }
+}
+
+/// What is not built yet is said where the view is used, however deep it computes.
+#[test]
+fn a_view_that_computes_with_a_prop_is_given_no_fixed_one() {
+    let computes = "PW5020 `<V>`'s prop `n` is given a fixed value, and its markup computes with it, \
+                    which the build does not do yet";
+    let sum = "view Sum(n: Int, m: Int) !{} {\n    <p>{n + 1} {m}</p>\n}\n\n";
+    for body in [
+        "<p>{n + 1}</p>",
+        "<p>{#if n > 1}a{/if}</p>",
+        "<p>{#if on}a{:else if n > 1}b{/if}</p>",
+        "<p tabindex={n + 1}>a</p>",
+        "<Sum n={n} m={n} />",
+    ] {
+        let view = format!("{sum}view V(n: Int, on: Bool) !{{}} {{\n    {body}\n}}");
+        assert_eq!(said(&page(&view, "<V n={3} on />")), [computes], "{body}");
+        // The control: a value the page has.
+        let read = said(&page(&view, "<V n={id} on />"));
+        assert!(
+            read.iter().all(|s| !s.starts_with("PW5020")),
+            "{body}: {read:?}"
+        );
+    }
+    // The other parameter is only written.
+    assert_eq!(
+        said(&page(sum, "<Sum n={id} m={3} />")),
+        Vec::<String>::new()
+    );
+    // And one a view that contains itself takes, which is given it as it runs.
+    let tree = "view Tree(of: List<Int>, deep: Bool) !{} {\n    \
+                <ul>{#each of as n (n)}<li>{n}</li>{/each}</ul>\n    \
+                {#if deep}<Tree of={of} deep={deep} />{/if}\n}";
+    let src = page(tree, "<Tree of={ids} deep />").replace("id: Int", "id: Int, ids: List<Int>");
+    let found = said(&src);
+    assert!(
+        matches!(found.as_slice(), [one] if one.starts_with("PW5020 `<Tree>` contains itself, and its prop `deep`")),
+        "{found:?}"
+    );
+}
+
+/// An address that runs code is none, whoever writes it (ADR-0094).
+#[test]
+fn a_fixed_address_that_runs_code_is_refused() {
+    let view = "view Go(to: String) !{} {\n    <a href={to}>x</a>\n}";
+    let src = page(view, "<Go to=\"javascript:go()\" />");
+    let built = pw_core::build::build(&[unit(&src)]);
+    let refused = match built {
+        Ok(b) => format!("{:?}", b.refusals()),
+        Err(e) => format!("{e:?}"),
+    };
+    assert!(refused.contains("begins with `javascript:`"), "{refused}");
+}
