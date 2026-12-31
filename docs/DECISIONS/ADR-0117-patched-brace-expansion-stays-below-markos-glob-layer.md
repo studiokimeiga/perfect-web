@@ -38,6 +38,6 @@ The override is deliberately scoped to `>=5.0.0 <5.0.12`; it does not force a
 
 ## Update, 2026-12-30
 
-`minimatch` 11.0.25 asks for `brace-expansion` `^5.1.6`, so the lock holds 5.1.6
+`minimatch` 11.0.25, and 11.0.26 after it, asks for `brace-expansion` `^5.1.6`, so the lock holds 5.1.6
 now (ADR-0371, "2026-12-30 dependency refresh"). The override stays for any other
 package that asks for a 5.0 below 5.0.12.
