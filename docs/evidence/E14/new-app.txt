@@ -1,7 +1,7 @@
 ADR-0459 - an app to start from
 
 produced by: just e14-new-app
-commit: 844dc042cac5a5e5deb9e127d02e55f6fc622450
+commit: 65052209b27d691cc333de9b8f3f34ba53fbc38f
 rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
 
 == pw new (compiler/pw-cli/tests/new.rs)
@@ -18,7 +18,7 @@ running 2 tests
 test nothing_that_is_there_is_written_over ... ok
 test a_new_app_checks_and_builds_where_it_is ... ok
 
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 2.03s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 1.07s
 
 
 
@@ -37,7 +37,7 @@ failures:
 
 ---- nothing_that_is_there_is_written_over stdout ----
 
-thread 'nothing_that_is_there_is_written_over' (5912677) panicked at compiler/pw-cli/tests/new.rs:97:5:
+thread 'nothing_that_is_there_is_written_over' (6774501) panicked at compiler/pw-cli/tests/new.rs:97:5:
 pw new: mine/README.md: File exists (os error 17)
 
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
@@ -46,7 +46,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     nothing_that_is_there_is_written_over
 
-test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 1.16s
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.97s
 
 error: test failed, to rerun pass `-p pw-cli --test new`
 
@@ -68,7 +68,7 @@ failures:
 
 ---- nothing_that_is_there_is_written_over stdout ----
 
-thread 'nothing_that_is_there_is_written_over' (5912949) panicked at compiler/pw-cli/tests/new.rs:97:5:
+thread 'nothing_that_is_there_is_written_over' (6774789) panicked at compiler/pw-cli/tests/new.rs:97:5:
 pw new: mine/README.md: File exists (os error 17)
 
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
@@ -77,7 +77,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     nothing_that_is_there_is_written_over
 
-test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 1.19s
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 1.02s
 
 error: test failed, to rerun pass `-p pw-cli --test new`
 
@@ -91,7 +91,7 @@ failures:
 
 ---- a_new_app_checks_and_builds_where_it_is stdout ----
 
-thread 'a_new_app_checks_and_builds_where_it_is' (5913158) panicked at compiler/pw-cli/tests/new.rs:54:5:
+thread 'a_new_app_checks_and_builds_where_it_is' (6774996) panicked at compiler/pw-cli/tests/new.rs:54:5:
 assertion `left == right` failed
   left: "module Notes\n"
  right: "module Notes\n\nimport List\nimport capability.{ User, UserId, id_of }\nimport context.{ current_user }\n\ntype Note = Note { author: UserId, text: String }\n\ntable Notes\n    row   Note\n    key   author, text\n    owned by author\n\nuser query MyNotes(me: User<UserId>) -> List<String>\n    cache private\n    key   me\n{\n    List.map(Notes.of_author(me), note => note.text)\n}\n\npredicate SignedIn\n    says \"Sign in to keep notes.\"\n\nopaque type PressId = String\n\ncommand add(text: String) -> Result<(), Note>\n    requires      SignedIn\n    idempotent_by PressId\n    invalidates   MyNotes(current_user())\n    optimistic    MyNotes(current_user()) as notes => List.concat(notes, [text])\n{\n    let me = current_user()\n    Notes.insert(me, Note { author: id_of(me), text: text })\n}\n\ncommand remove(text: String) -> ()\n    requires      SignedIn\n    idempotent_by PressId\n    invalidates   MyNotes(current_user())\n    optimistic    MyNotes(current_user()) as notes => List.filter(notes, note => note != text)\n{\n    Notes.delete(current_user(), text)\n}\n\nuser page Home() {\n    route \"/\"\n    cache private\n\n    signal draft: String = \"\"\n    signal said: String = \"\"\n    let notes = query MyNotes(current_user())\n\n    view {\n        <title>Notes</title>\n        <main>\n            <h1>My notes</h1>\n            <form method=\"get\" action=\"/sign-in\" hidden={SignedIn}>\n                <button type=\"submit\">Sign in</button>\n            </form>\n            <form hidden={!SignedIn} on:submit|prevent={() => match add(draft) {\n                Ok(_) => {\n                    draft = \"\"\n                    said = \"Saved.\"\n                },\n                Err(note) => said = \"You already have that one.\",\n            }}>\n                <label>New note <input bind:value={draft} /></label>\n                <button type=\"submit\">Add</button>\n            </form>\n            <p role=\"status\">{said}</p>\n            <ul>\n                {#each notes as note (note)}\n                    <li>\n                        {note}\n                        {#if SignedIn}<button type=\"button\" on:press={() => remove(note)}>Remove</button>{/if}\n                    </li>\n                {/each}\n            </ul>\n        </main>\n    }\n}\n"
@@ -101,7 +101,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     a_new_app_checks_and_builds_where_it_is
 
-test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.86s
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.67s
 
 error: test failed, to rerun pass `-p pw-cli --test new`
 
@@ -131,7 +131,7 @@ failures:
 
 ---- a_new_app_checks_and_builds_where_it_is stdout ----
 
-thread 'a_new_app_checks_and_builds_where_it_is' (5913379) panicked at compiler/pw-cli/tests/new.rs:55:5:
+thread 'a_new_app_checks_and_builds_where_it_is' (6775198) panicked at compiler/pw-cli/tests/new.rs:55:5:
 assertion `left == right` failed
   left: ""
  right: "{ \"sources\": [\".\"] }\n"
@@ -141,7 +141,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     a_new_app_checks_and_builds_where_it_is
 
-test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.85s
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.65s
 
 error: test failed, to rerun pass `-p pw-cli --test new`
 
@@ -155,7 +155,7 @@ failures:
 
 ---- a_new_app_checks_and_builds_where_it_is stdout ----
 
-thread 'a_new_app_checks_and_builds_where_it_is' (5913561) panicked at compiler/pw-cli/tests/new.rs:63:5:
+thread 'a_new_app_checks_and_builds_where_it_is' (6775445) panicked at compiler/pw-cli/tests/new.rs:63:5:
 assertion `left == right` failed
   left: ""
  right: "dist/\n"
@@ -165,7 +165,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     a_new_app_checks_and_builds_where_it_is
 
-test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 1.03s
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.96s
 
 error: test failed, to rerun pass `-p pw-cli --test new`
 
@@ -179,7 +179,7 @@ failures:
 
 ---- a_new_app_checks_and_builds_where_it_is stdout ----
 
-thread 'a_new_app_checks_and_builds_where_it_is' (5913887) panicked at compiler/pw-cli/tests/new.rs:77:9:
+thread 'a_new_app_checks_and_builds_where_it_is' (6775714) panicked at compiler/pw-cli/tests/new.rs:77:9:
 # my-notes
 
 A Pleris app: notes that a person signed in keeps. All of it is in `Notes.pw`.
@@ -212,7 +212,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     a_new_app_checks_and_builds_where_it_is
 
-test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 1.01s
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.97s
 
 error: test failed, to rerun pass `-p pw-cli --test new`
 
@@ -226,7 +226,7 @@ failures:
 
 ---- nothing_that_is_there_is_written_over stdout ----
 
-thread 'nothing_that_is_there_is_written_over' (5914117) panicked at compiler/pw-cli/tests/new.rs:111:5:
+thread 'nothing_that_is_there_is_written_over' (6776033) panicked at compiler/pw-cli/tests/new.rs:111:5:
 assertion `left == right` failed: pw new:  is an app that keeps notes. Its README.md says how to run it.
   cd 
   pw check .
@@ -252,7 +252,7 @@ failures:
 
 ---- new::tests::what_cannot_be_written_whole_is_not_there stdout ----
 
-thread 'new::tests::what_cannot_be_written_whole_is_not_there' (5914420) panicked at compiler/pw-cli/src/new.rs:139:9:
+thread 'new::tests::what_cannot_be_written_whole_is_not_there' (6776220) panicked at compiler/pw-cli/src/new.rs:139:9:
 what was made is removed
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -273,7 +273,7 @@ failures:
 
 ---- new::tests::what_cannot_be_written_whole_is_not_there stdout ----
 
-thread 'new::tests::what_cannot_be_written_whole_is_not_there' (5914589) panicked at compiler/pw-cli/src/new.rs:139:9:
+thread 'new::tests::what_cannot_be_written_whole_is_not_there' (6776369) panicked at compiler/pw-cli/src/new.rs:139:9:
 what was made is removed
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -294,7 +294,7 @@ failures:
 
 ---- new::tests::what_cannot_be_written_whole_is_not_there stdout ----
 
-thread 'new::tests::what_cannot_be_written_whole_is_not_there' (5914823) panicked at compiler/pw-cli/src/new.rs:147:9:
+thread 'new::tests::what_cannot_be_written_whole_is_not_there' (6776604) panicked at compiler/pw-cli/src/new.rs:147:9:
 what was there is there
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -316,7 +316,7 @@ failures:
 
 ---- nothing_that_is_there_is_written_over stdout ----
 
-thread 'nothing_that_is_there_is_written_over' (5914988) panicked at compiler/pw-cli/tests/new.rs:106:5:
+thread 'nothing_that_is_there_is_written_over' (6776807) panicked at compiler/pw-cli/tests/new.rs:106:5:
 # Notes
 
 A Pleris app: notes that a person signed in keeps. All of it is in `Notes.pw`.
@@ -349,7 +349,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     nothing_that_is_there_is_written_over
 
-test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 1.07s
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.99s
 
 error: test failed, to rerun pass `-p pw-cli --test new`
 
@@ -363,7 +363,7 @@ failures:
 
 ---- nothing_that_is_there_is_written_over stdout ----
 
-thread 'nothing_that_is_there_is_written_over' (5915277) panicked at compiler/pw-cli/tests/new.rs:116:9:
+thread 'nothing_that_is_there_is_written_over' (6777039) panicked at compiler/pw-cli/tests/new.rs:116:9:
 assertion `left == right` failed: pw new: one is an app that keeps notes. Its README.md says how to run it.
   cd one
   pw check .
@@ -376,7 +376,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     nothing_that_is_there_is_written_over
 
-test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 1.10s
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 1.00s
 
 error: test failed, to rerun pass `-p pw-cli --test new`
 
@@ -390,7 +390,7 @@ failures:
 
 ---- nothing_that_is_there_is_written_over stdout ----
 
-thread 'nothing_that_is_there_is_written_over' (5915657) panicked at compiler/pw-cli/tests/new.rs:116:9:
+thread 'nothing_that_is_there_is_written_over' (6777247) panicked at compiler/pw-cli/tests/new.rs:116:9:
 assertion `left == right` failed: pw new: --help is an app that keeps notes. Its README.md says how to run it.
   cd --help
   pw check .
@@ -403,7 +403,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     nothing_that_is_there_is_written_over
 
-test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 1.44s
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.98s
 
 error: test failed, to rerun pass `-p pw-cli --test new`
 

@@ -1,7 +1,7 @@
 ADR-0459 - which files are a program
 
 produced by: just e14-project-file
-commit: 844dc042cac5a5e5deb9e127d02e55f6fc622450
+commit: 65052209b27d691cc333de9b8f3f34ba53fbc38f
 rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
 
 == a directory, and its project file (compiler/pw-cli/tests/project.rs)
@@ -12,7 +12,7 @@ test a_project_file_names_the_sources ... ok
 test a_file_named_twice_is_checked_once ... ok
 test a_project_is_held_to_the_schema_lock_it_names ... ok
 test a_directory_is_checked_as_the_long_command_checks_it ... ok
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.34s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.20s
 
 == mutation controls (scripts/project_file_mutations.py)
 
@@ -25,7 +25,7 @@ test a_file_named_twice_is_checked_once ... ok
 test a_project_is_held_to_the_schema_lock_it_names ... ok
 test a_directory_is_checked_as_the_long_command_checks_it ... ok
 
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.42s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.27s
 
 
 warning: unused variable: `released`
@@ -49,7 +49,7 @@ failures:
 
 ---- a_project_is_held_to_the_schema_lock_it_names stdout ----
 
-thread 'a_project_is_held_to_the_schema_lock_it_names' (5901981) panicked at compiler/pw-cli/tests/project.rs:262:5:
+thread 'a_project_is_held_to_the_schema_lock_it_names' (6767355) panicked at compiler/pw-cli/tests/project.rs:262:5:
 assertion `left == right` failed: no tests: these files declare none, so nothing was checked
 write one beside the code it is about: test ".." { expect .. }
 
@@ -61,7 +61,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     a_project_is_held_to_the_schema_lock_it_names
 
-test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.33s
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.21s
 
 error: test failed, to rerun pass `-p pw-cli --test project`
 
@@ -69,9 +69,9 @@ error: test failed, to rerun pass `-p pw-cli --test project`
 
 running 6 tests
 test a_directory_is_checked_as_the_long_command_checks_it ... FAILED
-test a_project_file_names_the_sources ... FAILED
 test a_file_named_twice_is_checked_once ... FAILED
 test a_project_file_that_is_wrong_is_refused_by_what_is_wrong ... FAILED
+test a_project_file_names_the_sources ... FAILED
 test what_is_a_tools_is_no_source_and_a_link_is_followed_once ... FAILED
 test a_project_is_held_to_the_schema_lock_it_names ... FAILED
 
@@ -79,23 +79,15 @@ failures:
 
 ---- a_directory_is_checked_as_the_long_command_checks_it stdout ----
 
-thread 'a_directory_is_checked_as_the_long_command_checks_it' (5902550) panicked at compiler/pw-cli/tests/project.rs:87:5:
+thread 'a_directory_is_checked_as_the_long_command_checks_it' (6767568) panicked at compiler/pw-cli/tests/project.rs:87:5:
 assertion `left == right` failed: pw: cannot read examples/guestbook: Is a directory (os error 21)
 
   left: Some(2)
  right: Some(0)
 
----- a_project_file_names_the_sources stdout ----
-
-thread 'a_project_file_names_the_sources' (5902552) panicked at compiler/pw-cli/tests/project.rs:136:5:
-assertion `left == right` failed: without a project file: pw: cannot read /private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-project-sources-2296/app: Is a directory (os error 21)
-
-  left: Some(2)
- right: Some(1)
-
 ---- a_file_named_twice_is_checked_once stdout ----
 
-thread 'a_file_named_twice_is_checked_once' (5902551) panicked at compiler/pw-cli/tests/project.rs:110:5:
+thread 'a_file_named_twice_is_checked_once' (6767569) panicked at compiler/pw-cli/tests/project.rs:110:5:
 assertion `left == right` failed: pw: cannot read examples/guestbook: Is a directory (os error 21)
 
   left: Some(2)
@@ -103,23 +95,31 @@ assertion `left == right` failed: pw: cannot read examples/guestbook: Is a direc
 
 ---- a_project_file_that_is_wrong_is_refused_by_what_is_wrong stdout ----
 
-thread 'a_project_file_that_is_wrong_is_refused_by_what_is_wrong' (5902553) panicked at compiler/pw-cli/tests/project.rs:193:9:
-{ sources: 1 }: pw: cannot read /private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-project-malformed-2296: Is a directory (os error 21)
+thread 'a_project_file_that_is_wrong_is_refused_by_what_is_wrong' (6767571) panicked at compiler/pw-cli/tests/project.rs:193:9:
+{ sources: 1 }: pw: cannot read /private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-project-malformed-9874: Is a directory (os error 21)
 
+
+---- a_project_file_names_the_sources stdout ----
+
+thread 'a_project_file_names_the_sources' (6767570) panicked at compiler/pw-cli/tests/project.rs:136:5:
+assertion `left == right` failed: without a project file: pw: cannot read /private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-project-sources-9874/app: Is a directory (os error 21)
+
+  left: Some(2)
+ right: Some(1)
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- what_is_a_tools_is_no_source_and_a_link_is_followed_once stdout ----
 
-thread 'what_is_a_tools_is_no_source_and_a_link_is_followed_once' (5902555) panicked at compiler/pw-cli/tests/project.rs:215:5:
-assertion `left == right` failed: pw: cannot read /private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-project-walk-2296/app: Is a directory (os error 21)
+thread 'what_is_a_tools_is_no_source_and_a_link_is_followed_once' (6767573) panicked at compiler/pw-cli/tests/project.rs:215:5:
+assertion `left == right` failed: pw: cannot read /private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-project-walk-9874/app: Is a directory (os error 21)
 
   left: Some(2)
  right: Some(0)
 
 ---- a_project_is_held_to_the_schema_lock_it_names stdout ----
 
-thread 'a_project_is_held_to_the_schema_lock_it_names' (5902554) panicked at compiler/pw-cli/tests/project.rs:252:5:
-assertion `left == right` failed: pw: cannot read /private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-project-lock-2296/app: Is a directory (os error 21)
+thread 'a_project_is_held_to_the_schema_lock_it_names' (6767572) panicked at compiler/pw-cli/tests/project.rs:252:5:
+assertion `left == right` failed: pw: cannot read /private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-project-lock-9874/app: Is a directory (os error 21)
 
   left: Some(2)
  right: Some(0)
@@ -133,7 +133,7 @@ failures:
     a_project_is_held_to_the_schema_lock_it_names
     what_is_a_tools_is_no_source_and_a_link_is_followed_once
 
-test result: FAILED. 0 passed; 6 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.91s
+test result: FAILED. 0 passed; 6 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.79s
 
 error: test failed, to rerun pass `-p pw-cli --test project`
 
@@ -151,7 +151,7 @@ failures:
 
 ---- a_project_file_names_the_sources stdout ----
 
-thread 'a_project_file_names_the_sources' (5902820) panicked at compiler/pw-cli/tests/project.rs:160:5:
+thread 'a_project_file_names_the_sources' (6767748) panicked at compiler/pw-cli/tests/project.rs:160:5:
 [1m[91merror[0m[1m: [PW0020] no module named `shared.kinds` in this workspace[0m
  [1m[94m--> [0mapp.pw:3:1
   [1m[94m|[0m
@@ -184,7 +184,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     a_project_file_names_the_sources
 
-test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.37s
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.24s
 
 error: test failed, to rerun pass `-p pw-cli --test project`
 
@@ -202,7 +202,7 @@ failures:
 
 ---- a_project_is_held_to_the_schema_lock_it_names stdout ----
 
-thread 'a_project_is_held_to_the_schema_lock_it_names' (5903343) panicked at compiler/pw-cli/tests/project.rs:245:5:
+thread 'a_project_is_held_to_the_schema_lock_it_names' (6768068) panicked at compiler/pw-cli/tests/project.rs:245:5:
 assertion `left == right` failed: [1m[91merror[0m[1m: [PW5201] unknown effect family `database`[0m
  [1m[94m--> [0mNotes.pw:6:5
   [1m[94m|[0m
@@ -328,17 +328,17 @@ pw build: 1 file(s), 11 error(s), 0 warning(s); nothing built
 
   left: Some(1)
  right: Some(0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- what_is_a_tools_is_no_source_and_a_link_is_followed_once stdout ----
 
-thread 'what_is_a_tools_is_no_source_and_a_link_is_followed_once' (5903344) panicked at compiler/pw-cli/tests/project.rs:218:5:
+thread 'what_is_a_tools_is_no_source_and_a_link_is_followed_once' (6768069) panicked at compiler/pw-cli/tests/project.rs:218:5:
 pw check: 3 file(s), no diagnostics
 
-note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- a_directory_is_checked_as_the_long_command_checks_it stdout ----
 
-thread 'a_directory_is_checked_as_the_long_command_checks_it' (5903339) panicked at compiler/pw-cli/tests/project.rs:87:5:
+thread 'a_directory_is_checked_as_the_long_command_checks_it' (6768064) panicked at compiler/pw-cli/tests/project.rs:87:5:
 assertion `left == right` failed: error: [PW5201] unknown effect family `database`
  --> Books.pw:6:5
   |
@@ -1612,7 +1612,7 @@ pw check: 4 file(s), 104 error(s), 0 warning(s)
 
 ---- a_file_named_twice_is_checked_once stdout ----
 
-thread 'a_file_named_twice_is_checked_once' (5903340) panicked at compiler/pw-cli/tests/project.rs:110:5:
+thread 'a_file_named_twice_is_checked_once' (6768065) panicked at compiler/pw-cli/tests/project.rs:110:5:
 assertion `left == right` failed: [1m[91merror[0m[1m: [PW5201] unknown effect family `database`[0m
  [1m[94m--> [0mBooks.pw:6:5
   [1m[94m|[0m
@@ -2891,7 +2891,7 @@ failures:
     a_project_is_held_to_the_schema_lock_it_names
     what_is_a_tools_is_no_source_and_a_link_is_followed_once
 
-test result: FAILED. 2 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.85s
+test result: FAILED. 2 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.68s
 
 error: test failed, to rerun pass `-p pw-cli --test project`
 
@@ -2909,7 +2909,7 @@ failures:
 
 ---- a_file_named_twice_is_checked_once stdout ----
 
-thread 'a_file_named_twice_is_checked_once' (5903623) panicked at compiler/pw-cli/tests/project.rs:117:5:
+thread 'a_file_named_twice_is_checked_once' (6768358) panicked at compiler/pw-cli/tests/project.rs:117:5:
 assertion `left == right` failed
   left: (Some(1), "\u{1b}[1m\u{1b}[91merror\u{1b}[0m\u{1b}[1m: [PW0361] `Guestbook` names 2 source declarations: `Books`'s database cannot be identified by this bare name\u{1b}[0m\n  \u{1b}[1m\u{1b}[94m--> \u{1b}[0mBooks.pw:5:7\n   \u{1b}[1m\u{1b}[94m|\u{1b}[0m\n\u{1b}[1m\u{1b}[94m 5\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m   table Books\n   \u{1b}[1m\u{1b}[94m|\u{1b}[0m         \u{1b}[1m\u{1b}[91m^^^^^\u{1b}[0m \u{1b}[1m\u{1b}[91m`Guestbook` names 2 source declarations: `Books`'s database cannot be identified by this bare name\u{1b}[0m\n   \u{1b}[1m\u{1b}[94m|\u{1b}[0m\n  \u{1b}[1m\u{1b}[94m::: \u{1b}[0m./examples/guestbook/book.pw:28:1\n   \u{1b}[1m\u{1b}[94m|\u{1b}[0m\n\u{1b}[1m\u{1b}[94m28\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[94m/\u{1b}[0m source Guestbook\n\u{1b}[1m\u{1b}[94m29\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m     holds        Books, Entries\n\u{1b}[1m\u{1b}[94m30\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m     transactions serializable\n\u{1b}[1m\u{1b}[94m31\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m     reads        strong\n\u{1b}[1m\u{1b}[94m32\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m     changes      none\n   \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[94m|_____________________-\u{1b}[0m \u{1b}[1m\u{1b}[94msource `guestbook.book.Guestbook`\u{1b}[0m\n   \u{1b}[1m\u{1b}[94m|\u{1b}[0m\n  \u{1b}[1m\u{1b}[94m::: \u{1b}[0m./examples/guestbook/book.pw:28:1\n   \u{1b}[1m\u{1b}[94m|\u{1b}[0m\n\u{1b}[1m\u{1b}[94m28\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[94m/\u{1b}[0m source Guestbook\n\u{1b}[1m\u{1b}[94m29\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m     holds        Books, Entries\n\u{1b}[1m\u{1b}[94m30\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m     transactions serializable\n\u{1b}[1m\u{1b}[94m31\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m     reads        strong\n\u{1b}[1m\u{1b}[94m32\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m     changes      none\n   \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[94m|_____________________-\u{1b}[0m \u{1b}[1m\u{1b}[94msource `guestbook.book.Guestbook`\u{1b}[0m\n   \u{1b}[1m\u{1b}[94m|\u{1b}[0m\n   \u{1b}[1m\u{1b}[94m= \u{1b}[0m\u{1b}[1mnote\u{1b}[0m: A table is the program's statement of its data: its row is a record type declared beside it, in the module of its name, whose functions are its reads and writes; its key, order and indexes name the row's fields, each of a type every adapter keys a row by (an `Int`, a `String`, a `Bool`, an opaque type over one, or cases that carry no value); and a reference names a table keyed by the field's type.\n   \u{1b}[1m\u{1b}[94m= \u{1b}[0m\u{1b}[1mhelp\u{1b}[0m: name each source distinctly; the host seam needs qualified source identity before duplicate names can be accepted\n\u{1b}[1m\u{1b}[91merror\u{1b}[0m\u{1b}[1m: [PW0361] `Guestbook` names 2 source declarations: `Entries`'s database cannot be identified by this bare name\u{1b}[0m\n  \u{1b}[1m\u{1b}[94m--> \u{1b}[0mEntries.pw:24:14\n   \u{1b}[1m\u{1b}[94m|\u{1b}[0m\n\u{1b}[1m\u{1b}[94m24\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m   public table Entries\n   \u{1b}[1m\u{1b}[94m|\u{1b}[0m                \u{1b}[1m\u{1b}[91m^^^^^^^\u{1b}[0m \u{1b}[1m\u{1b}[91m`Guestbook` names 2 source declarations: `Entries`'s database cannot be identified by this bare name\u{1b}[0m\n   \u{1b}[1m\u{1b}[94m|\u{1b}[0m\n  \u{1b}[1m\u{1b}[94m::: \u{1b}[0m./examples/guestbook/book.pw:28:1\n   \u{1b}[1m\u{1b}[94m|\u{1b}[0m\n\u{1b}[1m\u{1b}[94m28\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[94m/\u{1b}[0m source Guestbook\n\u{1b}[1m\u{1b}[94m29\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m     holds        Books, Entries\n\u{1b}[1m\u{1b}[94m30\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m     transactions serializable\n\u{1b}[1m\u{1b}[94m31\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m     reads        strong\n\u{1b}[1m\u{1b}[94m32\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m     changes      none\n   \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[94m|_____________________-\u{1b}[0m \u{1b}[1m\u{1b}[94msource `guestbook.book.Guestbook`\u{1b}[0m\n   \u{1b}[1m\u{1b}[94m|\u{1b}[0m\n  \u{1b}[1m\u{1b}[94m::: \u{1b}[0m./examples/guestbook/book.pw:28:1\n   \u{1b}[1m\u{1b}[94m|\u{1b}[0m\n\u{1b}[1m\u{1b}[94m28\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[94m/\u{1b}[0m source Guestbook\n\u{1b}[1m\u{1b}[94m29\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m     holds        Books, Entries\n\u{1b}[1m\u{1b}[94m30\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m     transactions serializable\n\u{1b}[1m\u{1b}[94m31\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m     reads        strong\n\u{1b}[1m\u{1b}[94m32\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m     changes      none\n   \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[94m|_____________________-\u{1b}[0m \u{1b}[1m\u{1b}[94msource `guestbook.book.Guestbook`\u{1b}[0m\n   \u{1b}[1m\u{1b}[94m|\u{1b}[0m\n   \u{1b}[1m\u{1b}[94m= \u{1b}[0m\u{1b}[1mnote\u{1b}[0m: A table is the program's statement of its data: its row is a record type declared beside it, in the module of its name, whose functions are its reads and writes; its key, order and indexes name the row's fields, each of a type every adapter keys a row by (an `Int`, a `String`, a `Bool`, an opaque type over one, or cases that carry no value); and a reference names a table keyed by the field's type.\n   \u{1b}[1m\u{1b}[94m= \u{1b}[0m\u{1b}[1mhelp\u{1b}[0m: name each source distinctly; the host seam needs qualified source identity before duplicate names can be accepted\n\u{1b}[1m\u{1b}[91merror\u{1b}[0m\u{1b}[1m: [PW0024] `guestbook.book` is declared twice in this module\u{1b}[0m\n \u{1b}[1m\u{1b}[94m--> \u{1b}[0m./examples/guestbook/book.pw:1:1\n  \u{1b}[1m\u{1b}[94m|\u{1b}[0m\n\u{1b}[1m\u{1b}[94m1\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m module guestbook.book\n  \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[91m^\u{1b}[0m\n  \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m\n  \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[91m`guestbook.book` is declared twice in this module\u{1b}[0m\n  \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[94mresolved against the workspace module graph\u{1b}[0m\n  \u{1b}[1m\u{1b}[94m|\u{1b}[0m\n  \u{1b}[1m\u{1b}[94m= \u{1b}[0m\u{1b}[1mnote\u{1b}[0m: Names are visible through lexical scope, module membership, or an explicit import — and through nothing else. External implementation is allowed; a missing declaration is not.\n  \u{1b}[1m\u{1b}[94m= \u{1b}[0m\u{1b}[1mhelp\u{1b}[0m: rename one of them; `guestbook.book` can name one thing per namespace\n\u{1b}[1m\u{1b}[91merror\u{1b}[0m\u{1b}[1m: [PW0351] `predicate SignedIn` is declared in `guestbook.book` already: a refusal by it is told in one set of words\u{1b}[0m\n  \u{1b}[1m\u{1b}[94m--> \u{1b}[0m./examples/guestbook/book.pw:92:11\n   \u{1b}[1m\u{1b}[94m|\u{1b}[0m\n\u{1b}[1m\u{1b}[94m92\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m   predicate SignedIn\n   \u{1b}[1m\u{1b}[94m|\u{1b}[0m             \u{1b}[1m\u{1b}[91m^^^^^^^^\u{1b}[0m \u{1b}[1m\u{1b}[91m`predicate SignedIn` is declared in `guestbook.book` already: a refusal by it is told in one set of words\u{1b}[0m\n   \u{1b}[1m\u{1b}[94m|\u{1b}[0m\n  \u{1b}[1m\u{1b}[94m::: \u{1b}[0m./examples/guestbook/book.pw:92:1\n   \u{1b}[1m\u{1b}[94m|\u{1b}[0m\n\u{1b}[1m\u{1b}[94m92\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[94m/\u{1b}[0m predicate SignedIn\n\u{1b}[1m\u{1b}[94m93\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m     says \"Sign in to sign the guestbook.\"\n   \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[94m|_________________________________________-\u{1b}[0m \u{1b}[1m\u{1b}[94m`predicate SignedIn` is first declared here\u{1b}[0m\n   \u{1b}[1m\u{1b}[94m|\u{1b}[0m\n   \u{1b}[1m\u{1b}[94m= \u{1b}[0m\u{1b}[1mhelp\u{1b}[0m: declare it once, and import it where it is required\n\u{1b}[1m\u{1b}[91merror\u{1b}[0m\u{1b}[1m: [PW0605] argument 2 of `List.concat` is declared `List<guestbook.book.Line>` and this is `List<guestbook.book.Line>`\u{1b}[0m\n   \u{1b}[1m\u{1b}[94m--> \u{1b}[0m./examples/guestbook/book.pw:122:26\n    \u{1b}[1m\u{1b}[94m|\u{1b}[0m\n\u{1b}[1m\u{1b}[94m122\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m     List.concat([entry], shown)\n    \u{1b}[1m\u{1b}[94m|\u{1b}[0m     \u{1b}[1m\u{1b}[94m---------------------\u{1b}[0m\u{1b}[1m\u{1b}[91m^^^^^\u{1b}[0m\u{1b}[1m\u{1b}[94m-\u{1b}[0m\n    \u{1b}[1m\u{1b}[94m|\u{1b}[0m     \u{1b}[1m\u{1b}[94m|\u{1b}[0m                    \u{1b}[1m\u{1b}[91m|\u{1b}[0m\n    \u{1b}[1m\u{1b}[94m|\u{1b}[0m     \u{1b}[1m\u{1b}[94m|\u{1b}[0m                    \u{1b}[1m\u{1b}[91margument 2 of `List.concat` is declared `List<guestbook.book.Line>` and this is `List<guestbook.book.Line>`\u{1b}[0m\n    \u{1b}[1m\u{1b}[94m|\u{1b}[0m     \u{1b}[1m\u{1b}[94min this call to `List.concat`\u{1b}[0m\n    \u{1b}[1m\u{1b}[94m|\u{1b}[0m\n    \u{1b}[1m\u{1b}[94m= \u{1b}[0m\u{1b}[1mnote\u{1b}[0m: a value passed to a declared parameter or field must have the declared type; two types with one representation are still two types\n    \u{1b}[1m\u{1b}[94m= \u{1b}[0m\u{1b}[1mhelp\u{1b}[0m: pass a `List<guestbook.book.Line>`, or change the declaration\n\u{1b}[1m\u{1b}[91merror\u{1b}[0m\u{1b}[1m: [PW0024] `List` is declared twice in this module\u{1b}[0m\n \u{1b}[1m\u{1b}[94m--> \u{1b}[0m./packages/pw-std/list.pw:1:1\n  \u{1b}[1m\u{1b}[94m|\u{1b}[0m\n\u{1b}[1m\u{1b}[94m1\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m // @corpus: platform\n  \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[91m^\u{1b}[0m\n  \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[94m|\u{1b}[0m\n  \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[91m`List` is declared twice in this module\u{1b}[0m\n  \u{1b}[1m\u{1b}[94m|\u{1b}[0m \u{1b}[1m\u{1b}[94mresolved against the workspace module graph\u{1b}[0m\n  \u{1b}[1m\u{1b}[94m|\u{1b}[0m\n  \u{1b}[1m\u{1b}[94m= \u{1b}[0m\u{1b}[1mnote\u{1b}[0m: Names are visible through lexical scope, module membership, or an explicit import — and through nothing else. External implementation is allowed; a missing declaration is not.\n  \u{1b}[1m\u{1b}[94m= \u{1b}[0m\u{1b}[1mhelp\u{1b}[0m: rename one of them; `List` can name one thing per namespace\npw check: 28 file(s), 6 error(s), 0 warning(s)\n")
  right: (Some(0), "pw check: 26 file(s), no diagnostics\n")
@@ -2917,9 +2917,9 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- a_project_is_held_to_the_schema_lock_it_names stdout ----
 
-thread 'a_project_is_held_to_the_schema_lock_it_names' (5903626) panicked at compiler/pw-cli/tests/project.rs:269:5:
+thread 'a_project_is_held_to_the_schema_lock_it_names' (6768361) panicked at compiler/pw-cli/tests/project.rs:269:5:
 assertion `left == right` failed: [1m[91merror[0m[1m: [PW0024] `Notes` is declared twice in this module[0m
- [1m[94m--> [0m/private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-project-lock-2509/app/Notes.pw:1:1
+ [1m[94m--> [0m/private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-project-lock-10048/app/Notes.pw:1:1
   [1m[94m|[0m
 [1m[94m1[0m [1m[94m|[0m module Notes
   [1m[94m|[0m [1m[91m^[0m
@@ -2939,7 +2939,7 @@ failures:
     a_file_named_twice_is_checked_once
     a_project_is_held_to_the_schema_lock_it_names
 
-test result: FAILED. 4 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.64s
+test result: FAILED. 4 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.66s
 
 error: test failed, to rerun pass `-p pw-cli --test project`
 
@@ -2957,7 +2957,7 @@ failures:
 
 ---- a_project_file_that_is_wrong_is_refused_by_what_is_wrong stdout ----
 
-thread 'a_project_file_that_is_wrong_is_refused_by_what_is_wrong' (5903980) panicked at compiler/pw-cli/tests/project.rs:192:9:
+thread 'a_project_file_that_is_wrong_is_refused_by_what_is_wrong' (6768659) panicked at compiler/pw-cli/tests/project.rs:192:9:
 assertion `left == right` failed: { sources: 1 }: pw check: 23 file(s), no diagnostics
 
   left: Some(0)
@@ -2966,7 +2966,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- a_project_file_names_the_sources stdout ----
 
-thread 'a_project_file_names_the_sources' (5903979) panicked at compiler/pw-cli/tests/project.rs:144:5:
+thread 'a_project_file_names_the_sources' (6768658) panicked at compiler/pw-cli/tests/project.rs:144:5:
 assertion `left == right` failed: error: [PW0020] no module named `shared.kinds` in this workspace
  --> app.pw:3:1
   |
@@ -2998,7 +2998,7 @@ pw check: 23 file(s), 2 error(s), 0 warning(s)
 
 ---- a_project_is_held_to_the_schema_lock_it_names stdout ----
 
-thread 'a_project_is_held_to_the_schema_lock_it_names' (5903981) panicked at compiler/pw-cli/tests/project.rs:257:5:
+thread 'a_project_is_held_to_the_schema_lock_it_names' (6768660) panicked at compiler/pw-cli/tests/project.rs:257:5:
 assertion `left == right` failed: pw check: 23 file(s), no diagnostics
 
   left: Some(0)
@@ -3010,7 +3010,7 @@ failures:
     a_project_file_that_is_wrong_is_refused_by_what_is_wrong
     a_project_is_held_to_the_schema_lock_it_names
 
-test result: FAILED. 3 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.42s
+test result: FAILED. 3 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.26s
 
 error: test failed, to rerun pass `-p pw-cli --test project`
 
@@ -3028,7 +3028,7 @@ failures:
 
 ---- a_project_file_that_is_wrong_is_refused_by_what_is_wrong stdout ----
 
-thread 'a_project_file_that_is_wrong_is_refused_by_what_is_wrong' (5904424) panicked at compiler/pw-cli/tests/project.rs:192:9:
+thread 'a_project_file_that_is_wrong_is_refused_by_what_is_wrong' (6768914) panicked at compiler/pw-cli/tests/project.rs:192:9:
 assertion `left == right` failed: { "sources": ["."], "schema-lock": "schema.lock" }: pw check: 23 file(s), no diagnostics
 
   left: Some(0)
@@ -3039,7 +3039,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     a_project_file_that_is_wrong_is_refused_by_what_is_wrong
 
-test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.56s
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.47s
 
 error: test failed, to rerun pass `-p pw-cli --test project`
 
@@ -3057,7 +3057,7 @@ failures:
 
 ---- a_project_file_that_is_wrong_is_refused_by_what_is_wrong stdout ----
 
-thread 'a_project_file_that_is_wrong_is_refused_by_what_is_wrong' (5905387) panicked at compiler/pw-cli/tests/project.rs:192:9:
+thread 'a_project_file_that_is_wrong_is_refused_by_what_is_wrong' (6769206) panicked at compiler/pw-cli/tests/project.rs:192:9:
 assertion `left == right` failed: { "sources": [] }: pw check: 22 file(s), no diagnostics
 
   left: Some(0)
@@ -3068,7 +3068,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     a_project_file_that_is_wrong_is_refused_by_what_is_wrong
 
-test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.43s
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.23s
 
 error: test failed, to rerun pass `-p pw-cli --test project`
 
@@ -3086,7 +3086,7 @@ failures:
 
 ---- a_project_file_that_is_wrong_is_refused_by_what_is_wrong stdout ----
 
-thread 'a_project_file_that_is_wrong_is_refused_by_what_is_wrong' (5906318) panicked at compiler/pw-cli/tests/project.rs:192:9:
+thread 'a_project_file_that_is_wrong_is_refused_by_what_is_wrong' (6769419) panicked at compiler/pw-cli/tests/project.rs:192:9:
 assertion `left == right` failed: { "sources": ["gone.pw"] }: pw check: 22 file(s), no diagnostics
 
   left: Some(0)
@@ -3097,7 +3097,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     a_project_file_that_is_wrong_is_refused_by_what_is_wrong
 
-test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.45s
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.24s
 
 error: test failed, to rerun pass `-p pw-cli --test project`
 
@@ -3123,7 +3123,7 @@ failures:
 
 ---- a_project_file_that_is_wrong_is_refused_by_what_is_wrong stdout ----
 
-thread 'a_project_file_that_is_wrong_is_refused_by_what_is_wrong' (5906675) panicked at compiler/pw-cli/tests/project.rs:192:9:
+thread 'a_project_file_that_is_wrong_is_refused_by_what_is_wrong' (6769637) panicked at compiler/pw-cli/tests/project.rs:192:9:
 assertion `left == right` failed: { "sources": ["empty"] }: pw check: 22 file(s), no diagnostics
 
   left: Some(0)
@@ -3134,7 +3134,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     a_project_file_that_is_wrong_is_refused_by_what_is_wrong
 
-test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.38s
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.22s
 
 error: test failed, to rerun pass `-p pw-cli --test project`
 
@@ -3162,7 +3162,7 @@ failures:
 
 ---- a_project_is_held_to_the_schema_lock_it_names stdout ----
 
-thread 'a_project_is_held_to_the_schema_lock_it_names' (5907022) panicked at compiler/pw-cli/tests/project.rs:257:5:
+thread 'a_project_is_held_to_the_schema_lock_it_names' (6769875) panicked at compiler/pw-cli/tests/project.rs:257:5:
 assertion `left == right` failed: pw check: 23 file(s), no diagnostics
 
   left: Some(0)
@@ -3173,7 +3173,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     a_project_is_held_to_the_schema_lock_it_names
 
-test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.30s
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.24s
 
 error: test failed, to rerun pass `-p pw-cli --test project`
 
@@ -3191,7 +3191,7 @@ failures:
 
 ---- a_project_is_held_to_the_schema_lock_it_names stdout ----
 
-thread 'a_project_is_held_to_the_schema_lock_it_names' (5907708) panicked at compiler/pw-cli/tests/project.rs:277:5:
+thread 'a_project_is_held_to_the_schema_lock_it_names' (6770114) panicked at compiler/pw-cli/tests/project.rs:277:5:
 assertion `left == right` failed: [1m[91merror[0m[1m: [PW0366] `Notes.text` was released and is no field of `Notes`'s row: its values would be lost[0m
  [1m[94m--> [0mNotes.pw:6:5
   [1m[94m|[0m
@@ -3212,7 +3212,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     a_project_is_held_to_the_schema_lock_it_names
 
-test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.28s
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.22s
 
 error: test failed, to rerun pass `-p pw-cli --test project`
 
@@ -3230,7 +3230,7 @@ failures:
 
 ---- a_project_is_held_to_the_schema_lock_it_names stdout ----
 
-thread 'a_project_is_held_to_the_schema_lock_it_names' (5908591) panicked at compiler/pw-cli/tests/project.rs:286:5:
+thread 'a_project_is_held_to_the_schema_lock_it_names' (6770437) panicked at compiler/pw-cli/tests/project.rs:286:5:
 assertion `left == right` failed: pw check: 24 file(s), no diagnostics
 
   left: Some(0)
@@ -3241,7 +3241,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     a_project_is_held_to_the_schema_lock_it_names
 
-test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.45s
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.34s
 
 error: test failed, to rerun pass `-p pw-cli --test project`
 
@@ -3259,7 +3259,7 @@ failures:
 
 ---- a_project_is_held_to_the_schema_lock_it_names stdout ----
 
-thread 'a_project_is_held_to_the_schema_lock_it_names' (5908847) panicked at compiler/pw-cli/tests/project.rs:269:5:
+thread 'a_project_is_held_to_the_schema_lock_it_names' (6771187) panicked at compiler/pw-cli/tests/project.rs:269:5:
 assertion `left == right` failed: pw check: two projects given name two schema locks
 
   left: Some(2)
@@ -3270,7 +3270,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     a_project_is_held_to_the_schema_lock_it_names
 
-test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.34s
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.43s
 
 error: test failed, to rerun pass `-p pw-cli --test project`
 
@@ -3288,7 +3288,7 @@ failures:
 
 ---- a_project_file_that_is_wrong_is_refused_by_what_is_wrong stdout ----
 
-thread 'a_project_file_that_is_wrong_is_refused_by_what_is_wrong' (5909339) panicked at compiler/pw-cli/tests/project.rs:192:9:
+thread 'a_project_file_that_is_wrong_is_refused_by_what_is_wrong' (6771690) panicked at compiler/pw-cli/tests/project.rs:192:9:
 assertion `left == right` failed: { "sources": ["empty/README"] }: pw check: 23 file(s), no diagnostics
 
   left: Some(0)
@@ -3299,7 +3299,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     a_project_file_that_is_wrong_is_refused_by_what_is_wrong
 
-test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.57s
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.31s
 
 error: test failed, to rerun pass `-p pw-cli --test project`
 
@@ -3317,9 +3317,9 @@ failures:
 
 ---- what_is_a_tools_is_no_source_and_a_link_is_followed_once stdout ----
 
-thread 'what_is_a_tools_is_no_source_and_a_link_is_followed_once' (5909858) panicked at compiler/pw-cli/tests/project.rs:234:5:
+thread 'what_is_a_tools_is_no_source_and_a_link_is_followed_once' (6771922) panicked at compiler/pw-cli/tests/project.rs:234:5:
 assertion `left == right` failed
-  left: (Some(1), "error: [PW0606] `shared.kinds.kinds` declares its result `Int` and this produces `String`\n --> /private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-project-walk-3848/app/.git/kinds.pw:4:5\n  |\n3 | fn kinds() -> Int !{} {\n  |    ----- `kinds` declares its result here\n4 |     \"3\"\n  |     ^^^ `shared.kinds.kinds` declares its result `Int` and this produces `String`\n  |\n  = note: every value a body returns — its last expression, each branch of it, and each `return` — must have the result type its signature declares\n  = help: produce a `Int` here, or change the declared result\nerror: [PW0024] `shared.kinds` is declared twice in this module\n --> .kinds.pw:1:1\n  |\n1 | module shared.kinds\n  | ^\n  | |\n  | `shared.kinds` is declared twice in this module\n  | resolved against the workspace module graph\n  |\n  = note: Names are visible through lexical scope, module membership, or an explicit import — and through nothing else. External implementation is allowed; a missing declaration is not.\n  = help: rename one of them; `shared.kinds` can name one thing per namespace\nerror: [PW0606] `shared.kinds.kinds` declares its result `Int` and this produces `String`\n --> .kinds.pw:4:5\n  |\n3 | fn kinds() -> Int !{} {\n  |    ----- `kinds` declares its result here\n4 |     \"3\"\n  |     ^^^ `shared.kinds.kinds` declares its result `Int` and this produces `String`\n  |\n  = note: every value a body returns — its last expression, each branch of it, and each `return` — must have the result type its signature declares\n  = help: produce a `Int` here, or change the declared result\nerror: [PW0024] `shared.kinds` is declared twice in this module\n --> /private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-project-walk-3848/shared/kinds.pw:1:1\n  |\n1 | module shared.kinds\n  | ^\n  | |\n  | `shared.kinds` is declared twice in this module\n  | resolved against the workspace module graph\n  |\n  = note: Names are visible through lexical scope, module membership, or an explicit import — and through nothing else. External implementation is allowed; a missing declaration is not.\n  = help: rename one of them; `shared.kinds` can name one thing per namespace\nerror: [PW0024] `shared.kinds` is declared twice in this module\n --> /private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-project-walk-3848/app/node_modules/one/kinds.pw:1:1\n  |\n1 | module shared.kinds\n  | ^\n  | |\n  | `shared.kinds` is declared twice in this module\n  | resolved against the workspace module graph\n  |\n  = note: Names are visible through lexical scope, module membership, or an explicit import — and through nothing else. External implementation is allowed; a missing declaration is not.\n  = help: rename one of them; `shared.kinds` can name one thing per namespace\nerror: [PW0606] `shared.kinds.kinds` declares its result `Int` and this produces `String`\n --> /private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-project-walk-3848/app/node_modules/one/kinds.pw:4:5\n  |\n3 | fn kinds() -> Int !{} {\n  |    ----- `kinds` declares its result here\n4 |     \"3\"\n  |     ^^^ `shared.kinds.kinds` declares its result `Int` and this produces `String`\n  |\n  = note: every value a body returns — its last expression, each branch of it, and each `return` — must have the result type its signature declares\n  = help: produce a `Int` here, or change the declared result\npw check: 28 file(s), 6 error(s), 0 warning(s)\n")
+  left: (Some(1), "error: [PW0606] `shared.kinds.kinds` declares its result `Int` and this produces `String`\n --> /private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-project-walk-10842/app/.git/kinds.pw:4:5\n  |\n3 | fn kinds() -> Int !{} {\n  |    ----- `kinds` declares its result here\n4 |     \"3\"\n  |     ^^^ `shared.kinds.kinds` declares its result `Int` and this produces `String`\n  |\n  = note: every value a body returns — its last expression, each branch of it, and each `return` — must have the result type its signature declares\n  = help: produce a `Int` here, or change the declared result\nerror: [PW0024] `shared.kinds` is declared twice in this module\n --> .kinds.pw:1:1\n  |\n1 | module shared.kinds\n  | ^\n  | |\n  | `shared.kinds` is declared twice in this module\n  | resolved against the workspace module graph\n  |\n  = note: Names are visible through lexical scope, module membership, or an explicit import — and through nothing else. External implementation is allowed; a missing declaration is not.\n  = help: rename one of them; `shared.kinds` can name one thing per namespace\nerror: [PW0606] `shared.kinds.kinds` declares its result `Int` and this produces `String`\n --> .kinds.pw:4:5\n  |\n3 | fn kinds() -> Int !{} {\n  |    ----- `kinds` declares its result here\n4 |     \"3\"\n  |     ^^^ `shared.kinds.kinds` declares its result `Int` and this produces `String`\n  |\n  = note: every value a body returns — its last expression, each branch of it, and each `return` — must have the result type its signature declares\n  = help: produce a `Int` here, or change the declared result\nerror: [PW0024] `shared.kinds` is declared twice in this module\n --> /private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-project-walk-10842/shared/kinds.pw:1:1\n  |\n1 | module shared.kinds\n  | ^\n  | |\n  | `shared.kinds` is declared twice in this module\n  | resolved against the workspace module graph\n  |\n  = note: Names are visible through lexical scope, module membership, or an explicit import — and through nothing else. External implementation is allowed; a missing declaration is not.\n  = help: rename one of them; `shared.kinds` can name one thing per namespace\nerror: [PW0024] `shared.kinds` is declared twice in this module\n --> /private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-project-walk-10842/app/node_modules/one/kinds.pw:1:1\n  |\n1 | module shared.kinds\n  | ^\n  | |\n  | `shared.kinds` is declared twice in this module\n  | resolved against the workspace module graph\n  |\n  = note: Names are visible through lexical scope, module membership, or an explicit import — and through nothing else. External implementation is allowed; a missing declaration is not.\n  = help: rename one of them; `shared.kinds` can name one thing per namespace\nerror: [PW0606] `shared.kinds.kinds` declares its result `Int` and this produces `String`\n --> /private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-project-walk-10842/app/node_modules/one/kinds.pw:4:5\n  |\n3 | fn kinds() -> Int !{} {\n  |    ----- `kinds` declares its result here\n4 |     \"3\"\n  |     ^^^ `shared.kinds.kinds` declares its result `Int` and this produces `String`\n  |\n  = note: every value a body returns — its last expression, each branch of it, and each `return` — must have the result type its signature declares\n  = help: produce a `Int` here, or change the declared result\npw check: 28 file(s), 6 error(s), 0 warning(s)\n")
  right: (Some(0), "pw check: 25 file(s), no diagnostics\n")
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -3327,7 +3327,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     what_is_a_tools_is_no_source_and_a_link_is_followed_once
 
-test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.65s
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.23s
 
 error: test failed, to rerun pass `-p pw-cli --test project`
 
@@ -3345,9 +3345,9 @@ failures:
 
 ---- what_is_a_tools_is_no_source_and_a_link_is_followed_once stdout ----
 
-thread 'what_is_a_tools_is_no_source_and_a_link_is_followed_once' (5910273) panicked at compiler/pw-cli/tests/project.rs:234:5:
+thread 'what_is_a_tools_is_no_source_and_a_link_is_followed_once' (6772144) panicked at compiler/pw-cli/tests/project.rs:234:5:
 assertion `left == right` failed
-  left: (Some(2), "pw check: /private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-project-walk-3954/app/gone.pw: No such file or directory (os error 2)\n")
+  left: (Some(2), "pw check: /private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-project-walk-10905/app/gone.pw: No such file or directory (os error 2)\n")
  right: (Some(0), "pw check: 25 file(s), no diagnostics\n")
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -3355,7 +3355,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     what_is_a_tools_is_no_source_and_a_link_is_followed_once
 
-test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.45s
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.24s
 
 error: test failed, to rerun pass `-p pw-cli --test project`
 
@@ -3366,14 +3366,14 @@ test what_is_a_tools_is_no_source_and_a_link_is_followed_once ... FAILED
 test a_project_file_that_is_wrong_is_refused_by_what_is_wrong ... ok
 test a_project_file_names_the_sources ... ok
 test a_file_named_twice_is_checked_once ... ok
-test a_project_is_held_to_the_schema_lock_it_names ... ok
 test a_directory_is_checked_as_the_long_command_checks_it ... ok
+test a_project_is_held_to_the_schema_lock_it_names ... ok
 
 failures:
 
 ---- what_is_a_tools_is_no_source_and_a_link_is_followed_once stdout ----
 
-thread 'what_is_a_tools_is_no_source_and_a_link_is_followed_once' (5910921) panicked at compiler/pw-cli/tests/project.rs:215:5:
+thread 'what_is_a_tools_is_no_source_and_a_link_is_followed_once' (6772608) panicked at compiler/pw-cli/tests/project.rs:215:5:
 assertion `left == right` failed: error: [PW0020] no module named `shared.kinds` in this workspace
  --> app.pw:3:1
   |
@@ -3408,7 +3408,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     what_is_a_tools_is_no_source_and_a_link_is_followed_once
 
-test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.50s
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.28s
 
 error: test failed, to rerun pass `-p pw-cli --test project`
 

@@ -55,6 +55,9 @@ opening one of them could not know what to check it with.
      a project names is passed by while a file of that project is open, and not after. `pw
      check DIR` does read them: there a person named the directory. A buffer never saved is
      checked alone.
+   - **A nearest project that has never said what it names has what is under it**: its file
+     could not be read since the server started, and its own directory is the best guess.
+     Those files are told that they are not checked, and why.
    - **What is open is read as the editor holds it**, and the rest from the disk before each
      check, so nothing watches files. What another program writes is seen at the next edit
      or save.
@@ -112,7 +115,7 @@ opening one of them could not know what to check it with.
    - It installs nothing, starts no repository and asks nothing.
    - **The app needs the checkout `pw` was built in**: the standard packages, the runtime
      and the server are read from it. A `pw` that is installed by itself is another
-     decision (ADR-0468).
+     decision.
 7. **How an editor is set up is in `docs/EDITORS.md`**, for Neovim and Helix, from their
    own documentation.
 
