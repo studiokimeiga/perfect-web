@@ -259,6 +259,8 @@ pub fn check(
                 .unwrap_or_else(|| crate::lexical::Lexical::build(decl, body)),
             hirs,
             in_a_form: summaries.markup.in_a_form.contains(&def),
+            said: summaries.markup.said.contains(&def),
+            listed: crate::controls::within(body, |n| crate::controls::is_a(body, n, "datalist")),
         };
         cx.provides(&mut out);
         cx.assignments(&mut out);
@@ -680,6 +682,10 @@ struct Flows<'a> {
     hirs: &'a [&'a Hir],
     /// Some use of this view is inside a `<form>`.
     in_a_form: bool,
+    /// The same of an `<option>` there whose text is its value.
+    said: bool,
+    /// What is in a `<datalist>`, which is not sent.
+    listed: std::collections::BTreeSet<crate::hir::NodeId>,
 }
 
 impl Flows<'_> {
@@ -1019,9 +1025,35 @@ impl Flows<'_> {
             let Expr::Template { roots, .. } = self.body.expr(e) else {
                 continue;
             };
+            if self.said {
+                self.text_sent(roots, out);
+            }
             for &root in roots {
                 self.element(root, self.in_a_form, out);
             }
+        }
+    }
+
+    /// The same of what an option says, where that is its value.
+    fn text_sent(&self, children: &[crate::hir::NodeId], out: &mut Vec<Diagnostic>) {
+        for n in self.body.walk_markup(children) {
+            let Node::Interpolation(value) = *self.body.node(n) else {
+                continue;
+            };
+            if !self.device(value) {
+                continue;
+            }
+            out.push(diagnostic(
+                codes::DEVICE_VALUE_SENT,
+                "device_value_sent",
+                (self.body.expr_span(value), self.origin(value)),
+                format!(
+                    "{}, and the text of an `<option>` inside a `<form>` is sent with it",
+                    self.blame(value)
+                ),
+                KEPT_EXPLAINED,
+                "show it as text, which the browser keeps, or outside the form",
+            ));
         }
     }
 
@@ -1038,7 +1070,8 @@ impl Flows<'_> {
                     "input" | "select" | "textarea" | "button" | "option"
                 );
                 // `form="f"` puts a control in that form, wherever it is.
-                let in_form = in_form || (control && attrs.iter().any(|a| a.name == "form"));
+                let in_form =
+                    in_form || (control && crate::controls::attribute(attrs, "form").is_some());
                 for attr in attrs {
                     let AttrValue::Expr(value) = attr.value else {
                         continue;
@@ -1057,7 +1090,9 @@ impl Flows<'_> {
                         ),
                         _ if in_form
                             && control
-                            && matches!(bare, "value" | "name" | "checked" | "selected") =>
+                            && ["value", "name", "checked", "selected"]
+                                .iter()
+                                .any(|n| bare.eq_ignore_ascii_case(n)) =>
                         {
                             Some(format!(
                                 "`<{tag}>` is inside a `<form>`, which sends its controls' values"
@@ -1077,6 +1112,14 @@ impl Flows<'_> {
                         KEPT_EXPLAINED,
                         "show it as text, which the browser keeps, or outside the form",
                     ));
+                }
+                // What an option says is its value where it states none. A
+                // `<textarea>`'s text holds no value (PW5036).
+                if in_form
+                    && !self.listed.contains(&node)
+                    && crate::controls::says_its_value(self.body, node)
+                {
+                    self.text_sent(children, out);
                 }
                 let in_form = in_form || tag == "form";
                 for &c in children {

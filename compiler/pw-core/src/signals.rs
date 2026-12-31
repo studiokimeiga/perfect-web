@@ -1101,12 +1101,16 @@ pub(crate) fn provided_in(sigs: &Signatures, unit: usize, body: &Body) -> Vec<(D
         .collect()
 }
 
-/// The view an element's tag names, where it names one.
+/// The view an element's tag names, where it names one, as the page is
+/// rendered: a type, a query or a function of the same name is another
+/// (ADR-0136). Until 2026-12-30 the first of any kind was asked, and a view
+/// called as one was followed by no rule here.
 pub(crate) fn view_named(sigs: &Signatures, unit: usize, tag: &str) -> Option<DefId> {
     if !tag.starts_with(|c: char| c.is_ascii_uppercase()) {
         return None;
     }
-    match sigs.workspace().resolve(unit, tag) {
+    let ui = crate::resolve::Namespace::Ui;
+    match sigs.workspace().resolve_in(unit, ui, tag) {
         Resolution::Local(d) | Resolution::Imported { def: d, .. }
             if sigs.kind_of(d) == Some(DeclKind::View) =>
         {
@@ -1164,22 +1168,19 @@ pub(crate) fn composed(
     out
 }
 
-/// The views a body's markup uses inside a `<form>` there, and whether its
-/// `<slot />` is in one.
-pub(crate) fn in_a_form(sigs: &Signatures, unit: usize, body: &Body) -> (Vec<DefId>, bool) {
+/// The views a body's markup uses inside an element that `holder` says is one
+/// to look in, and whether its `<slot />` is in one.
+pub(crate) fn used_in(
+    sigs: &Signatures,
+    unit: usize,
+    body: &Body,
+    holder: impl Fn(crate::hir::NodeId) -> bool,
+) -> (Vec<DefId>, bool) {
     let (mut views, mut slot) = (Vec::new(), false);
-    for n in body.walk_markup(&body.markup()) {
-        let Node::Element { tag, children, .. } = body.node(n) else {
-            continue;
-        };
-        if tag != "form" {
-            continue;
-        }
-        for within in body.walk_markup(children) {
-            if let Node::Element { tag, .. } = body.node(within) {
-                slot |= tag == "slot";
-                views.extend(view_named(sigs, unit, tag));
-            }
+    for n in crate::controls::within(body, holder) {
+        if let Node::Element { tag, .. } = body.node(n) {
+            slot |= tag == "slot";
+            views.extend(view_named(sigs, unit, tag));
         }
     }
     (views, slot)

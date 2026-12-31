@@ -155,7 +155,9 @@ fn props_in(
         if !tag.starts_with(|c: char| c.is_ascii_uppercase()) {
             continue;
         }
-        let (Resolution::Local(def) | Resolution::Imported { def, .. }) = ws.resolve(at, tag)
+        let ui = crate::resolve::Namespace::Ui;
+        let (Resolution::Local(def) | Resolution::Imported { def, .. }) =
+            ws.resolve_in(at, ui, tag)
         else {
             continue;
         };

@@ -9361,7 +9361,12 @@ fn cross(
 ) -> bool {
     let mut grew = false;
     let mut left = gives.clone();
-    while let Some(def) = left.pop_first() {
+    // Any body may ask of a name: once more of all, and not at each.
+    let mut again = false;
+    while let Some(def) = left.pop_first().or_else(|| {
+        left = std::mem::take(&mut again).then(|| gives.clone())?;
+        left.pop_first()
+    }) {
         let hir = hirs[def.unit];
         let id = crate::hir::DeclId(def.decl);
         let decl = hir.decl(id);
@@ -9371,12 +9376,21 @@ fn cross(
         let of = &imports[def.unit];
         let labels = crate::labels::Labels::of_decl_as_used(sigs, hir, id, body, of, out);
         let (uses, puts) = (labels.uses(body, &decl.name), labels.puts(body, &decl.name));
+        let named = labels.named(body, &decl.name);
         for (kind, handed) in labels.holds(body, &decl.name) {
             let held = out.holds.entry(def).or_default();
             let first = !held.contains_key(&kind);
             if held.entry(kind).or_default().join(&handed) | first {
                 grew = true;
                 left.extend(out.markup.shown_in.get(&def).into_iter().flatten());
+            }
+        }
+        // That it is there is news to what it acts on, whatever it tells.
+        for (named, kind, handed) in named {
+            let held = out.named.entry((named, def)).or_default();
+            let first = !held.contains_key(&kind);
+            if held.entry(kind).or_default().join(&handed) | first {
+                (grew, again) = (true, true);
             }
         }
         for (view, used) in uses {
@@ -9410,15 +9424,26 @@ fn markup(
     hirs: &[&Hir],
     sigs: &Signatures,
 ) -> (crate::labels::Markup, BTreeSet<crate::resolve::DefId>) {
-    use crate::controls::{Held, Shown};
+    use crate::controls::{Held, Here, Kind, Shown};
     use crate::resolve::DefId;
     let mut out = crate::labels::Markup::default();
     let mut gives = BTreeSet::new();
     // The bodies where each view is always shown.
-    let mut there: BTreeMap<DefId, Vec<DefId>> = BTreeMap::new();
+    let mut there: BTreeMap<DefId, Vec<(DefId, crate::controls::Place)>> = BTreeMap::new();
+    // And those that show it in no element.
+    let mut headed: BTreeMap<DefId, Vec<DefId>> = BTreeMap::new();
     let mut provide: BTreeMap<DefId, BTreeSet<DefId>> = BTreeMap::new();
-    // The layouts whose slot is in a form.
-    let mut around = Vec::new();
+    /// What a view may be shown inside of.
+    const AROUND: [fn(&Body, crate::hir::NodeId) -> bool; 5] = [
+        |body, n| crate::controls::is_a(body, n, "form"),
+        |body, n| !crate::controls::leaves_alike(body, n),
+        |body, n| !crate::controls::is_known(body, n),
+        crate::controls::may_shut,
+        crate::controls::may_hide,
+    ];
+    // The views in each, and the layouts whose slot is.
+    let mut around: [(BTreeSet<DefId>, Vec<DefId>); 5] = Default::default();
+    let mut options = BTreeMap::new();
     for (unit, hir) in hirs.iter().enumerate() {
         for (id, decl) in hir.all_decls() {
             let Some(body) = decl.body.map(|b| hir.body(b)) else {
@@ -9452,14 +9477,46 @@ fn markup(
             let held = Held::of(body, &body.markup(), &shows);
             let always = held.controls.iter().filter(|c| c.always);
             out.always.extend(always.map(|c| (def, c.is)));
+            // Of its buttons that Enter may press, all are, or it says nothing.
+            let mut buttons = held.controls.iter().filter(|c| c.is == Kind::Default);
+            if !held.views.is_empty() || !buttons.all(|c| c.always) {
+                out.always.remove(&(def, Kind::Default));
+            }
+            let mut buttons = held.controls.iter().filter(|c| c.is == Kind::Submit);
+            if !buttons.all(|c| c.always) {
+                out.off.insert(def);
+            }
+            let parts = crate::controls::parts_around(body);
+            for view in &held.views {
+                let of = parts.get(&view.at).cloned().unwrap_or_default();
+                out.places.entry(view.is).or_default().insert((def, of));
+            }
+            let mut all = body.walk_markup(&body.markup());
+            all.retain(|n| crate::controls::is_a_radio(body, *n));
+            let of = all
+                .iter()
+                .map(|n| parts.get(n).cloned().unwrap_or_default());
+            out.radios.insert(def, of.collect());
             for view in held.views.iter().filter(|v| v.always) {
-                there.entry(view.is).or_default().push(def);
+                there.entry(view.is).or_default().push((def, view.around));
+            }
+            // A `<legend>` of its own, or of a view that is not known, or a view's.
+            if crate::controls::may_head(body, &|n| shows(n).is_empty()) {
+                out.heads.insert(def);
+            }
+            let heads = |v: &&Here<DefId>| crate::controls::may_head(body, &|n| n == v.at);
+            for view in held.views.iter().filter(heads) {
+                headed.entry(view.is).or_default().push(def);
             }
             if let Some(layout) = crate::layouts::of(hirs, sigs.workspace(), unit, decl) {
                 out.slots.entry(layout).or_default().insert(def);
                 gives.insert(layout);
             }
-            if assigns || !used.is_empty() || !held.controls.is_empty() {
+            // Text that is always there gives nothing.
+            let holds = held.controls.iter().any(|c| {
+                !matches!(c.is, Kind::Seen | Kind::Text) || !out.always.contains(&(def, c.is))
+            });
+            if assigns || !used.is_empty() || holds {
                 gives.insert(def);
             }
             let named = body.exprs().filter_map(|(e, x, _)| match x {
@@ -9474,35 +9531,78 @@ fn markup(
                     provide.entry(signal).or_default().insert(def);
                 }
             }
-            let (views, slot) = crate::signals::in_a_form(sigs, unit, body);
-            out.in_a_form.extend(views);
-            if slot {
-                around.push(def);
+            for (holds, (views, slots)) in AROUND.iter().zip(&mut around) {
+                let (used, slot) = crate::signals::used_in(sigs, unit, body, |n| holds(body, n));
+                views.extend(used);
+                slots.extend(slot.then_some(def));
+            }
+            // What a list suggests is not sent, and an option of a `<select>`
+            // that is in a form, or names one, is.
+            let sent = crate::controls::within(body, |n| crate::controls::sends(body, n));
+            let listed =
+                crate::controls::within(body, |n| crate::controls::is_a(body, n, "datalist"));
+            let said = |n| crate::controls::says_its_value(body, n) && !listed.contains(&n);
+            let (views, _) =
+                crate::signals::used_in(sigs, unit, body, |n| said(n) && sent.contains(&n));
+            out.said.extend(views);
+            let (views, _) = crate::signals::used_in(sigs, unit, body, said);
+            options.insert(def, views);
+            if crate::controls::may_stay(body, &held) {
+                out.partial.insert(def);
+            }
+            let all = body.walk_markup(&body.markup());
+            if all.iter().any(|n| crate::controls::is_loose(body, *n)) {
+                out.loose.insert(def);
             }
             out.shows.insert(def, used);
         }
     }
-    for layout in around {
-        let pages = out.slots.get(&layout).into_iter().flatten();
-        out.in_a_form.extend(pages);
-    }
-    // What is in a form, and all it shows.
-    out.in_a_form = out.all_shown(out.in_a_form.iter().copied());
+    // What a layout holds there is its pages. What is in one, and all it shows.
+    [out.in_a_form, out.apart, out.odd, out.shut, out.hid] = around.map(|(mut views, slots)| {
+        let pages = slots.iter().filter_map(|layout| out.slots.get(layout));
+        views.extend(pages.flatten());
+        out.all_shown(views)
+    });
+    let in_a_form = options
+        .iter()
+        .filter(|(def, _)| out.in_a_form.contains(def));
+    out.said.extend(in_a_form.flat_map(|(_, views)| views));
+    out.said = out.all_shown(out.said.iter().copied());
     let mut shown_in: BTreeMap<DefId, BTreeSet<DefId>> = BTreeMap::new();
+    let mut inside = shown_in.clone();
     for def in out.shows.keys() {
-        for shown in out.shown_by(*def) {
-            shown_in.entry(shown).or_default().insert(*def);
+        let mut left: Vec<_> = out.shown_by(*def).collect();
+        for shown in &left {
+            shown_in.entry(*shown).or_default().insert(*def);
+        }
+        while let Some(shown) = left.pop() {
+            if inside.entry(shown).or_default().insert(*def) {
+                left.extend(out.shown_by(shown));
+            }
         }
     }
-    out.shown_in = shown_in;
+    (out.shown_in, out.inside) = (shown_in, inside);
+    for held in [&mut out.loose, &mut out.off] {
+        let by = held.iter().filter_map(|def| out.inside.get(def));
+        let by = Vec::from_iter(by.flatten().copied());
+        held.extend(by);
+    }
     // And a view that always holds one, always shown.
     let mut left: Vec<_> = out.always.iter().copied().collect();
     while let Some((view, kind)) = left.pop() {
-        for def in there.get(&view).into_iter().flatten() {
+        // A button beside the view's own is not asked of here.
+        let there = there.get(&view).filter(|_| kind != Kind::Default);
+        let there = there.into_iter().flatten();
+        for (def, _) in there.filter(|(_, around)| around.leaves(kind)) {
             if out.always.insert((*def, kind)) {
                 left.push((*def, kind));
             }
         }
+    }
+    let mut left: Vec<_> = out.heads.iter().copied().collect();
+    while let Some(view) = left.pop() {
+        let by = headed.get(&view).into_iter().flatten();
+        left.extend(by.filter(|def| out.heads.insert(**def)));
     }
     let views = out.shows.clone();
     let shows = |def: &DefId| views.get(def).into_iter().flatten().copied();
@@ -9543,6 +9643,19 @@ fn markup(
         out.provided.insert(signal, by);
     }
     alone(&mut out.roots);
+    // A layout is part of each page it holds, and so is all it shows.
+    let held = |root: DefId| {
+        let (mut all, mut left) = (BTreeSet::new(), vec![root]);
+        while let Some(def) = left.pop() {
+            if all.insert(def) {
+                left.extend(out.slots.get(&def).into_iter().flatten());
+            }
+        }
+        all
+    };
+    let of = out.roots.iter();
+    let of = of.map(|(def, roots)| (*def, roots.iter().flat_map(|r| held(*r)).collect()));
+    out.pages = of.collect();
     (out, gives)
 }
 
@@ -10244,7 +10357,9 @@ fn view_tops(
     out: &mut Vec<String>,
 ) {
     use crate::resolve::Resolution;
-    let (Resolution::Local(def) | Resolution::Imported { def, .. }) = workspace.resolve(unit, tag)
+    let ui = crate::resolve::Namespace::Ui;
+    let (Resolution::Local(def) | Resolution::Imported { def, .. }) =
+        workspace.resolve_in(unit, ui, tag)
     else {
         return;
     };
