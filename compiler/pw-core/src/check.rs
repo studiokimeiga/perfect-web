@@ -9098,8 +9098,8 @@ fn privacy_and_placement(
     if let Some(shared) = kept_shared {
         // A secret first, where one is kept: its help is another's, and a private entry
         // would keep it.
-        let secrets = only_secrets(&kept);
-        let told_of = if secrets.is_public() { &kept } else { &secrets };
+        let secret = only_secrets(&kept);
+        let told_of = if secret.is_public() { &kept } else { &secret };
         let is_kept = |s: &HeldFrom| {
             let mut brought = s.label.restrictions();
             brought.any(|r| told_of.restrictions().any(|k| k == r))
