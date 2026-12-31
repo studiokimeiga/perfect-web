@@ -6234,6 +6234,12 @@ mod tests {
             "{:?}",
             texts(&p, K::Policy)
         );
+        // Whatever follows it before the brace, for its rule to refuse.
+        for line in ["written 3", "written \"x\"", "written"] {
+            let src = format!("table Topics\n    row Topic\n    {line}\n{{\n}}\n");
+            let p = parse_tree(&src);
+            assert_eq!(texts(&p, K::Policy), ["row Topic", line], "{:?}", p.errors);
+        }
     }
 
     /// The control: `owned`, `shares` and `written` are names a body may
