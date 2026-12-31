@@ -2013,34 +2013,29 @@ fn lower_meta(body: &Body, n: NodeId, ctx: &Lowering<'_>, ix: &mut Indexer) -> P
                     if open > 0 {
                         content.push(TitlePiece::Text(rest[..open].to_string()));
                     }
-                    let hole = holes.next();
-                    rest = &after[close + 1..];
-                    if let Some(v) = hole.and_then(|h| ctx.fixed(body, *h)) {
-                        content.push(TitlePiece::Text(v.text()));
-                        continue;
-                    }
-                    let Some(path) = hole.and_then(|h| ctx.path(body, *h).map(|p| (p, *h))) else {
+                    let Some(path) = holes
+                        .next()
+                        .and_then(|h| ctx.path(body, *h).map(|p| (p, *h)))
+                    else {
                         return blocked("a value in metadata is read by its path");
                     };
                     let read = ctx.read(path.0);
                     values.push((read.clone(), path.1));
                     content.push(TitlePiece::Value(read));
+                    rest = &after[close + 1..];
                 }
                 if !rest.is_empty() {
                     content.push(TitlePiece::Text(rest.to_string()));
                 }
             }
-            _ => match ctx.fixed(body, *e) {
-                Some(v) => content.push(TitlePiece::Text(v.text())),
-                None => {
-                    let Some(path) = ctx.path(body, *e) else {
-                        return blocked("a value in metadata is read by its path");
-                    };
-                    let read = ctx.read(path);
-                    values.push((read.clone(), *e));
-                    content.push(TitlePiece::Value(read));
-                }
-            },
+            _ => {
+                let Some(path) = ctx.path(body, *e) else {
+                    return blocked("a value in metadata is read by its path");
+                };
+                let read = ctx.read(path);
+                values.push((read.clone(), *e));
+                content.push(TitlePiece::Value(read));
+            }
         },
         _ => return blocked("metadata has content (PW5034)"),
     }
@@ -2099,9 +2094,12 @@ fn lower_canonical(
     let mut given: BTreeMap<String, (TitlePiece, Option<(String, ExprId)>)> = BTreeMap::new();
     for (i, a) in args.iter().enumerate() {
         let param = a.name.clone().unwrap_or_else(|| params[i].to_string());
-        let piece = match ctx.fixed(body, a.value) {
-            Some(v) => (TitlePiece::Text(v.text()), None),
-            None => {
+        let piece = match body.expr(a.value) {
+            Expr::Literal(l @ crate::hir::Literal::Str(_)) => match l.string_value() {
+                Some(t) => (TitlePiece::Text(t), None),
+                None => return blocked("an argument is text, or a value the page reads"),
+            },
+            _ => {
                 let Some(path) = ctx.path(body, a.value) else {
                     return blocked("a value in a canonical address is read by its path (PW5051)");
                 };
@@ -2149,10 +2147,6 @@ fn lower_title(body: &Body, n: NodeId, ctx: &Lowering<'_>, ix: &mut Indexer) -> 
         match body.node(*c) {
             Node::Text(t) => pieces.push(TitlePiece::Text(t.clone())),
             Node::Interpolation(e) => {
-                if let Some(v) = ctx.fixed(body, *e) {
-                    pieces.push(TitlePiece::Text(v.text()));
-                    continue;
-                }
                 let Some(path) = ctx.path(body, *e) else {
                     return blocked("a value in a title is read by its path");
                 };
@@ -2723,10 +2717,6 @@ fn lower_element(
             content = Some(match &a.value {
                 AttrValue::None => Chunk::Static(String::new()),
                 AttrValue::Static(v) => Chunk::Static(escape_static_content(unquote(v))),
-                AttrValue::Expr(e) if ctx.fixed(body, *e).is_some() => {
-                    let text = ctx.fixed(body, *e).map(|v| v.text()).unwrap_or_default();
-                    Chunk::Static(escape_static_content(&text))
-                }
                 AttrValue::Expr(e) => match ctx.path(body, *e).map(|v| ctx.read(v)) {
                     Some(value) if !matches!(body.expr(*e), Expr::Interpolated { .. }) => {
                         let owner =
@@ -4056,14 +4046,19 @@ fn escape_static_text(s: &str) -> String {
 
 /// **A `<textarea>`'s value written in the source, as its text** (ADR-0221),
 /// escaped as the renderer escapes one a value gives
-/// (`pw_render::escape::content`): a newline first is doubled, as the parser drops one.
+/// (`pw_render::escape::content`). An attribute written in the source holds
+/// no newline, so none is doubled.
 fn escape_static_content(s: &str) -> String {
-    let lead = if s.starts_with(['\n', '\r']) {
-        "\n"
-    } else {
-        ""
-    };
-    format!("{lead}{}", escape_static_text(s))
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
 /// A value inside an address, as one component of it (`pw_render::escape::url_component`).
