@@ -287,6 +287,16 @@ fn a_return_in_a_clause_gives_what_the_clause_does() {
             assert_eq!(said(&found(&src)), [("PW2005", says)], "{src}");
         }
     }
+    // Nor is one that stands in the held resource, in no clause of it.
+    let loose = format!(
+        "resource inner {{\n            scope component\n            return {CREATE}\n            \
+         acquire {{ {CREATE} }}\n            release(j) {{ Maps.destroy(j) }}\n        }}\n        \
+         {CREATE}"
+    );
+    for src in both(&loose, "Maps.destroy(handle)") {
+        let dropped = "affine resource `MapHandle` is acquired, and its statement drops it";
+        assert_eq!(said(&found(&src)), [("PW2005", dropped)], "{src}");
+    }
     // A block after a call of the module's own `release` is no clause of a resource.
     let own = "fn release(k: Int) -> () { () }\n\n\
                fn made(c: ElementRef, l: LatLng) -> Result<MapHandle, MapError> {\n    \

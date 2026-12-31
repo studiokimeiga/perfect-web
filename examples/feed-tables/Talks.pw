@@ -1,0 +1,15 @@
+// Who has written to whom: one row for each way, kept at its newest message, so that
+// whoever writes much hides no one who wrote little. Its two readers are the message's.
+module Talks
+import capability.{ UserId }
+
+type Talk = Talk { sender: UserId, receiver: UserId, last: Int, said: String }
+
+table Talks
+    row    Talk
+    key    sender, receiver
+    order  last
+    owned  by sender
+    shares with receiver
+    index  by_sender on sender
+    index  by_receiver on receiver
