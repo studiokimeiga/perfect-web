@@ -316,8 +316,10 @@ Pleris is a research project, and these are true today (2026-12-27):
 - **One server in production.** Two servers on one database do tell each
   other's open pages of a change (ADR-0369, ADR-0440), and tests hold them to
   it, but the production setup is one machine (ADR-0447).
-- **No project tooling.** There is no `pw new`, no project file and no
-  editor support yet: you name the standard packages on the command line.
+- **Little project tooling.** `pw new` writes an app to start from. Through
+  `pw lsp` an editor shows what `pw check` says, says what a name is, goes to
+  where it is declared and formats a file. It completes nothing yet, and no
+  editor has been tried with it (ADR-0459).
 - **Some programs that make sense cannot be built.** A `<title>` that reads
   a signal and a computed list in an `{#each}` are two. The compiler says so
   (PW6601) and does not guess. [The tour's last section](tour-pages.md#what-cannot-be-built-yet)
