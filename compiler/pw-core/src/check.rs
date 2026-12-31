@@ -3143,6 +3143,35 @@ fn named_handler_outside_the_browser(
     }
 }
 
+/// A resource that an element mounts performs an effect the browser cannot grant.
+fn mounted_outside_the_browser(decl: &Decl, body: &Body, at: ExprId, effect: &str) -> Diagnostic {
+    Diagnostic {
+        code: crate::codes::DECLARED_PLACEMENT_CANNOT_GRANT.id,
+        invariant: crate::codes::DECLARED_PLACEMENT_CANNOT_GRANT.invariant,
+        reason: "mounted_resource_performs_outside_the_browser",
+        detector: Detector::PatternMatrix,
+        severity: Severity::Error,
+        message: format!(
+            "`{}` mounts `{}`, which performs `{effect}`, and the browser cannot grant it",
+            decl.name,
+            path_of(body, at)
+        ),
+        primary_span: body.expr_span(at),
+        related: Vec::new(),
+        explanation: Some(
+            "An element's resource is acquired where the element is, in the browser, and what \
+             the resource performs, the browser must grant (ADR-0251)."
+                .to_string(),
+        ),
+        repairs: vec![Repair {
+            description: format!(
+                "perform `{effect}` in a query, and give the resource what the query answers"
+            ),
+            replacement: None,
+        }],
+    }
+}
+
 fn handlers_run_in_the_browser(
     inference: &crate::effects::Inference,
     platform: &dyn Placements,
@@ -3157,12 +3186,43 @@ fn handlers_run_in_the_browser(
         let Some(body) = decl.body.map(|b| hir.body(b)) else {
             continue;
         };
-        // Every handler (ADR-0134), written `resumable(..)` or not.
+        // Every handler (ADR-0134), written `resumable(..)` or not, and each resource that
+        // an element mounts (ADR-0251).
         let handlers = crate::resume::handlers_in(body);
-        if handlers.is_empty() {
+        let mounts = crate::template_ir::mounted(body);
+        if handlers.is_empty() && mounts.is_empty() {
             continue;
         }
         let lexical = crate::lexical::Lexical::build(decl, body);
+        for at in mounts {
+            let Some(def) = inference.mounted(unit, &lexical, body, at) else {
+                continue;
+            };
+            let Some(resource) = crate::resolve::declaration(hirs, def) else {
+                continue;
+            };
+            // One that says it is placed in the browser is told there.
+            if declared_world(resource) == Some(World::Browser) {
+                continue;
+            }
+            let refused =
+                |e: &str| World::Browser.grants(e, platform) == crate::placement::Grant::No;
+            // As its row says it, where the row does. One that says a family, `database`,
+            // says nothing that the browser refuses, and what it performs is told.
+            let row: Vec<String> = resource
+                .declared_effects
+                .iter()
+                .flatten()
+                .map(|e| e.written.clone())
+                .filter(|e| refused(e))
+                .collect();
+            for effect in inference.effects_of_def(def).into_iter().flatten() {
+                let said = row.contains(effect) || !crate::effects::row_covers(&row, effect);
+                if said && refused(effect) {
+                    out.push(mounted_outside_the_browser(decl, body, at, effect));
+                }
+            }
+        }
         for lambda in handlers {
             // A declaration named as the handler (ADR-0199): a command is a
             // request, which it performs; any other runs here, and performs
@@ -10031,13 +10091,18 @@ pub(crate) fn summaries(
         let mut next = out.clone();
         for &(unit, id) in &bodies {
             let hir = hirs[unit];
-            let Some(b) = hir.decl(id).body else {
+            let decl = hir.decl(id);
+            let Some(b) = decl.body else {
                 continue;
             };
             let body = hir.body(b);
-            let value =
-                crate::labels::Labels::of_decl(sigs, hir, id, body, &imports[unit], Some(&out))
-                    .value_of_body(body);
+            let labels =
+                crate::labels::Labels::of_decl(sigs, hir, id, body, &imports[unit], Some(&out));
+            // What its lines answer, and what a resource's `acquire` makes (ADR-0251).
+            let value = std::iter::once(body.root)
+                .chain(decl.acquired())
+                .map(|at| labels.value_of_body(body, at))
+                .fold(Label::public(), |a, b| a.join(&b));
             if !value.is_public() {
                 let def = crate::resolve::DefId { unit, decl: id.0 };
                 let held = next.entry(def).or_default();
@@ -12276,18 +12341,10 @@ fn effect_rows(
         });
     }
 
-    // **Plus the named roots that ARE this declaration's work.**
-    //
-    // A painter's `draw` block and a resource's `acquire`/`release` blocks
-    // became named roots on 2026-08-11 so their headers could bind. They are
-    // not reachable from `body.root`, and every rule below reads `found` — so
-    // without this, `R-041`'s `dom.mutate` inside a painter stopped being seen
-    // by the rule whose whole subject it is.
-    //
-    // An optimistic clause is excluded by `contributes_to_declaration`: it runs
-    // on the client at a different time.
+    // **Plus the named roots that add to it**: an event's key, an invalidated entry's. An
+    // optimistic clause's do not: it runs on the client at a different time.
     for (_, root) in decl.term_roots() {
-        if !root.context.contributes_to_declaration() {
+        if !root.context.adds_to_declaration() {
             continue;
         }
         found
@@ -12299,7 +12356,10 @@ fn effect_rows(
     // ONE model (`contexts.rs`) rather than a list of syntax exceptions: a
     // query dependency, a named declaration, a streamed region, a handler and
     // a later frame phase are the same fact seen six ways.
-    let regions = crate::contexts::elsewhere(body);
+    let regions = crate::contexts::elsewhere(body, |e| {
+        let mounted = |l| inference.mounted(at, l, body, e);
+        inference.lexical(at, id).and_then(mounted).is_some()
+    });
     // A value the template computes performs nothing, wherever it is
     // rendered (below).
     let every = found.sources.clone();

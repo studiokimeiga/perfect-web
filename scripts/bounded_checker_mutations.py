@@ -216,8 +216,8 @@ MUTANTS = [
     (
         "a function named as a callback is none",
         BOUNDED,
-        "        (self.decl_of(def).kind == DeclKind::Fn).then_some(def)\n",
-        "        (self.decl_of(def).kind != DeclKind::Fn).then_some(def)\n",
+        "        matches!(self.decl_of(def).kind, DeclKind::Fn | DeclKind::Resource).then_some(def)\n",
+        "        matches!(self.decl_of(def).kind, DeclKind::Resource).then_some(def)\n",
     ),
     (
         "a source that states no `sets` batches",
