@@ -828,6 +828,6 @@ askers_time_ending`, `an_answer_whose_shared_read_has_ended_waits_for_no_
 later_one`, `answers_from_records_at_once_share_one_read_of_the_
 outbox`, `a_press_that_outwaited_its_sessions_lock_finds_the_other_hosts_
 commit`, `a_press_waits_for_its_sessions_lock_no_longer_than_its_page_waits`)
-and twenty-five mutants in `durable_tables_mutations.py`: fifteen
-killed on 2026-12-27, and ten written on 2026-12-28 and not run yet. No test holds a conflict met by the last look at the
+and twenty-five mutants in `durable_tables_mutations.py`: each
+killed in the script's 97 of 97 on 2026-12-30. No test holds a conflict met by the last look at the
 session.
