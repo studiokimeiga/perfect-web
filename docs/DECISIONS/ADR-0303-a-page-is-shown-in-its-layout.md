@@ -211,5 +211,6 @@ of them read (`check::Reads`).
 ## Amended, 2026-12-30: whose a page's contract says it is
 
 ADR-0483: what a page computes is preserved for the readers its layout reads for as well.
-What a layout performs is not yet the page's: a layout that reads a secret is placed at the origin, and a
-page shown in it may still be placed anywhere.
+What a layout performs is not yet the page's. Where a layout binds a secret, the page is
+placed at the origin with it. Where a function it calls reads a secret and answers nothing of
+it, the layout is placed at the origin, and a page shown in it may still be placed anywhere.
