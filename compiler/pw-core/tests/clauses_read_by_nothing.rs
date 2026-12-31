@@ -580,6 +580,13 @@ fn a_value_named_as_a_clause_is_told_as_any_is() {
                 scope component\n        acquire { 1 }\n        release(h) { h }\n    }\n    \
                 <p>{release}</p>\n}\n";
     right(read);
+    // And one of no block of code is told so there: until ADR-0480 it was told nothing.
+    let bare = read
+        .replace("C(release: Int)", "C(x: Int)")
+        .replace("release(h) { h }", "release x")
+        .replace("{release}", "{x}");
+    let codes: Vec<_> = told(&bare).into_iter().map(|t| t[0].clone()).collect();
+    assert_eq!(codes, ["PW0335"], "{bare}");
 }
 
 /// **What a clause that nothing reads holds is nothing's.** Its value named a session's
