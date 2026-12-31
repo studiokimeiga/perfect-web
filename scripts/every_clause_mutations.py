@@ -506,7 +506,7 @@ MUTANTS = [
     (
         'the head of a block in a block of its own is a call',
         CHECK,
-        '                if unowned && !heads.contains(&id) {\n',
+        '                if unowned && !is_a_clause(id) {\n',
         '                if unowned {\n',
     ),
     (

@@ -22,6 +22,7 @@ CHECK = ROOT / "compiler/pw-core/src/check.rs"
 NAMES = ROOT / "compiler/pw-core/src/names.rs"
 POLICY = ROOT / "compiler/pw-core/src/policy.rs"
 SCOPE = ROOT / "compiler/pw-core/src/scope.rs"
+LEXICAL = ROOT / "compiler/pw-core/src/lexical.rs"
 
 SUITES = [
     (
@@ -32,6 +33,26 @@ SUITES = [
 
 # (what, file, anchor, replacement)
 MUTANTS = [
+    # --- a name that a clause has too
+    (
+        "a clause's word before a block is no call, whatever has the name",
+        CHECK,
+        "                if unowned && !is_a_clause(id) {",
+        "                let names = |d| crate::policy::domain_of(&path) == Some(d);\n"
+        "                if unowned && !is_a_clause(id) && !names(crate::policy::Domain::Body) {",
+    ),
+    (
+        "a value named as a clause is no value there",
+        LEXICAL,
+        "        if find(scope, head).is_some() && !self.body.exprs().any(|(_, e, _)| reads(e)) {",
+        "        if false && !self.body.exprs().any(|(_, e, _)| reads(e)) {",
+    ),
+    (
+        "a clause that a statement reads is a call of what has its name",
+        LEXICAL,
+        "        if find(scope, head).is_some() && !self.body.exprs().any(|(_, e, _)| reads(e)) {",
+        "        if find(scope, head).is_some() && (true || self.body.exprs().any(|(_, e, _)| reads(e))) {",
+    ),
     (
         "the note of a clause in a block is a declaration's",
         CHECK,
