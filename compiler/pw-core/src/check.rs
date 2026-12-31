@@ -9479,10 +9479,7 @@ fn labelled_reads(
     }
 
     let mut out = Vec::new();
-    for id in body.walk() {
-        let Some(called) = called_at(body, inference, at, id) else {
-            continue;
-        };
+    for (id, called, def) in called_in(body, inference, at) {
         // RESOLVED. `Cart` in one module and `Cart` in another are two
         // declarations with two labels, and taking the join of both made a
         // page's privacy depend on what an unrelated module happened to call
@@ -9491,9 +9488,6 @@ fn labelled_reads(
         // A name that resolves to nothing contributes nothing — which is the
         // honest answer, and narrower than the join it replaces. A page reading
         // a query it never imported is a resolution error, reported as one.
-        let Some(def) = inference.called_from(at, &called) else {
-            continue;
-        };
         let Some(found) = labels.get(&def).filter(|l| !l.is_public()) else {
             continue;
         };
@@ -9839,35 +9833,57 @@ fn reads_of(
     inference: &crate::effects::Inference<'_>,
     at: usize,
 ) -> Vec<crate::resolve::DefId> {
-    let called = called_in(body, inference, at).map(|(_, def)| def);
+    let called = (called_in(body, inference, at).into_iter()).map(|(_, _, def)| def);
     let shown = crate::signals::composed(sigs, at, body).into_iter();
     called.chain(shown.map(|(_, view, _, _)| view)).collect()
 }
 
-/// Each declaration a body calls, or names as a query, as written, and which it is.
-fn called_in<'a>(
-    body: &'a Body,
-    inference: &'a crate::effects::Inference<'_>,
+/// Each declaration a body calls, or names as a query: the expression that does, the name
+/// as written, and which declaration it is.
+fn called_in(
+    body: &Body,
+    inference: &crate::effects::Inference<'_>,
     at: usize,
-) -> impl Iterator<Item = (String, crate::resolve::DefId)> + 'a {
-    let named = body
-        .walk()
-        .into_iter()
-        .filter_map(move |id| called_at(body, inference, at, id));
-    named.filter_map(move |called| {
-        let def = inference.called_from(at, &called)?;
-        Some((called, def))
-    })
+) -> Vec<(ExprId, String, crate::resolve::DefId)> {
+    let walked = body.walk();
+    // The `v.owned` of `v.owned()` is that call's, and no read of its own.
+    let callees: BTreeSet<ExprId> = (walked.iter())
+        .filter_map(|id| match body.expr(*id) {
+            Expr::Call { callee, .. } => Some(*callee),
+            _ => None,
+        })
+        .collect();
+    (walked.into_iter())
+        .filter(|id| !matches!(body.expr(*id), Expr::Field { .. }) || !callees.contains(id))
+        .filter_map(|id| called_at(body, inference, at, id).map(|(name, def)| (id, name, def)))
+        .collect()
 }
 
-/// What the expression `id` calls, as written. `query Cart(session)` parses as a
-/// keyword statement and `Cart(session)` as a call, and both name a declaration.
+/// What the expression `id` calls, as written, and which declaration that is.
+/// `query Cart(session)` parses as a keyword statement and `Cart(session)` as a call, and
+/// both name one. So does a member function read as a member (ADR-0048): `v.owned` runs the
+/// `owned` that the type of `v` has, and a field of that name is no function's.
 fn called_at(
     body: &Body,
     inference: &crate::effects::Inference<'_>,
     at: usize,
     id: ExprId,
-) -> Option<String> {
+) -> Option<(String, crate::resolve::DefId)> {
+    let member = match body.expr(id) {
+        Expr::Field { .. } => Some(id),
+        Expr::Call { callee, .. } if matches!(body.expr(*callee), Expr::Field { .. }) => {
+            Some(*callee)
+        }
+        _ => None,
+    };
+    if let Some(field) = member
+        && let Some(run) = inference.member_run(at, body, id, field)
+    {
+        let Expr::Field { name, .. } = body.expr(field) else {
+            return None;
+        };
+        return run.map(|def| (name.clone(), def));
+    }
     let called = match body.expr(id) {
         // A call through a local is the local's, never a declaration
         // of its spelling's (ADR-0063).
@@ -9885,7 +9901,11 @@ fn called_at(
         }
         _ => return None,
     };
-    (!called.is_empty()).then_some(called)
+    if called.is_empty() {
+        return None;
+    }
+    let def = inference.called_from(at, &called)?;
+    Some((called, def))
 }
 
 /// **One thing that a declaration reads, shows or is given**, as a cause chain
@@ -9947,8 +9967,8 @@ fn held_from<'a>(
         return out;
     };
     // A command that a button sends is a request, and brings nothing (ADR-0113).
-    let read = called_in(body, inference, at).filter(|(_, r)| !reads.commands.contains(r));
-    for (called, read) in read {
+    let read = called_in(body, inference, at).into_iter();
+    for (_, called, read) in read.filter(|(_, _, r)| !reads.commands.contains(r)) {
         let name = called.rsplit('.').next().unwrap_or(&called);
         out.push(source(format!("`{name}`"), brings(read)));
     }

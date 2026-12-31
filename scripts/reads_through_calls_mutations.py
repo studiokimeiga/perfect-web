@@ -129,8 +129,26 @@ MUTANTS = [
     (
         "a command that a button sends is named",
         CHECK,
-        "    let read = called_in(body, inference, at).filter(|(_, r)| !reads.commands.contains(r));\n",
-        "    let read = called_in(body, inference, at);\n",
+        "    for (_, called, read) in read.filter(|(_, _, r)| !reads.commands.contains(r)) {\n",
+        "    for (_, called, read) in read {\n",
+    ),
+    (
+        "a member function read as a member is no call",
+        CHECK,
+        "        Expr::Field { .. } => Some(id),\n        Expr::Call { callee, .. } if matches!",
+        "        Expr::Call { callee, .. } if matches!",
+    ),
+    (
+        "what a field holds is taken for the function of its name",
+        CHECK,
+        "        return run.map(|def| (name.clone(), def));\n",
+        "        if let Some(def) = run {\n            return Some((name.clone(), def));\n        }\n",
+    ),
+    (
+        "a member call is a read of its member too",
+        CHECK,
+        "        .filter(|id| !matches!(body.expr(*id), Expr::Field { .. }) || !callees.contains(id))\n",
+        "        .filter(|_| callees.len() < usize::MAX)\n",
     ),
     (
         "a query is named for the secret that it uses",
