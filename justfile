@@ -101,6 +101,7 @@ import 'just/payer-rows.just'
 import 'just/guests-work.just'
 import 'just/operator.just'
 import 'just/operation-faults.just'
+import 'just/type-owners.just'
 
 default:
     @just --list

@@ -3715,3 +3715,13 @@ What stands before `{ }` is read, whatever it is: `foo(nosuch) { }` had checked.
 is `Dog { age, name }`, its type named with a capital, and in the head of an `if`, a
 `for` or a `match` it is in parentheses (PW0032; builds ruling 1 of ADR-0195).
 - A type written where a value is, `h(Dog)`, is refused (PW0027).
+
+**2026-12-30 — what the language declares is no one's.**
+
+[ADR-0483](DECISIONS/ADR-0483-what-the-language-declares-is-no-ones.md):
+One `user query CartHours(..) -> String` made every text in the program a user's: a page
+with a list of days of its own was refused where a button read one. A reader's scope is
+given to the types a program declares, and to each inside an answer, however deep: a `Cart`
+in a `Result<List<Cart>, E>` had none.
+- What a reader's query answers is that reader's whatever its type, so `log.public(query
+  Note())` is refused (PW5006). Amends ADR-0318.
