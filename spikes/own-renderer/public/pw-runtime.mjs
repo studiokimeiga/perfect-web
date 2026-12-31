@@ -2082,6 +2082,13 @@ const renderer = (() => {
   /** The one place what a handler captures is escaped. */
   const escapedCaptures = (text) => (text === null ? null : escAttribute(text));
 
+  /** Where a view's handler reads what it captures: `item.id` of a view given `entry` is
+   * `entry.id` (ADR-0136). */
+  function capturedAt(path, renames) {
+    const [root] = path.split(".", 1);
+    return Object.hasOwn(renames, root) ? renames[root] + path.slice(root.length) : path;
+  }
+
   /** What `parts` capture, as text before it is escaped; `null` for nothing. */
   function capturedText(parts, e) {
     const paths = new Map();
@@ -2090,13 +2097,8 @@ const renderer = (() => {
       if (p.part !== "event") continue;
       // What the source fixes (ADR-0482).
       for (const [name, v] of Object.entries(p.fixed ?? {})) object.set(name, captured(v));
-      const renames = p.renames ?? {};
       for (const path of p.captures ?? []) {
-        // `item.id` of a view given `entry` is `entry.id` (ADR-0136).
-        const dot = path.indexOf(".");
-        const root = dot < 0 ? path : path.slice(0, dot);
-        let at = path;
-        if (Object.hasOwn(renames, root)) at = dot < 0 ? renames[root] : `${renames[root]}${path.slice(dot)}`;
+        const at = capturedAt(path, p.renames ?? {});
         if (paths.has(path) && paths.get(path) !== at) {
           throw unrepresented("two handlers on one element capture one name from two places");
         }

@@ -98,7 +98,7 @@ MUTANTS = [
     ("keys sort as JavaScript's strings do", RUNTIME, """    return `{${[...v.keys()].sort(byPoint).map(""", """    return `{${[...v.keys()].sort().map("""),
     ("captures are not escaped", RUNTIME, "  const escapedCaptures = (text) => (text === null ? null : escAttribute(text));\n", "  const escapedCaptures = (text) => text;\n"),
     ("one name from two places is not refused", RUNTIME, """        if (paths.has(path) && paths.get(path) !== at) {\n          throw unrepresented("two handlers on one element capture one name from two places");\n        }\n""", ""),
-    ("a rename is not followed", RUNTIME, """        if (Object.hasOwn(renames, root)) at = dot < 0 ? renames[root] : `${renames[root]}${path.slice(dot)}`;\n""", ""),
+    ("a rename is not followed", RUNTIME, """    return Object.hasOwn(renames, root) ? renames[root] + path.slice(root.length) : path;\n""", """    return root === null ? renames[root] : path;\n"""),
     ("one path through another's value is taken", RUNTIME, """    if (at.has(leaf)) throw unrepresented("one capture path runs through another's value");\n""", ""),
     # --- what changed ----------------------------------------------------------
     ("a changed text is not told", RUNTIME, "            out.push([p.id, { text: y }]);\n", ""),
