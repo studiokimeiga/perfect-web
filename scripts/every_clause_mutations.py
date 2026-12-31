@@ -26,6 +26,7 @@ NAMES = ROOT / "compiler/pw-core/src/names.rs"
 HIR = ROOT / "compiler/pw-core/src/hir.rs"
 ROUTES = ROOT / "compiler/pw-core/src/routes.rs"
 POLICY = ROOT / "compiler/pw-core/src/policy.rs"
+BOUNDED = ROOT / "compiler/pw-core/src/bounded.rs"
 
 SUITES = [
     ("every_clause", ROOT / "compiler/pw-core/tests/every_clause.rs"),
@@ -148,6 +149,36 @@ MUTANTS = [
         GRAMMAR,
         "            Kind::LBrace => block && labels,\n",
         "            Kind::LBrace => block,\n",
+    ),
+    (
+        "`private` with no field after it is a declaration's, before the brace",
+        GRAMMAR,
+        "            return !self.nth_is(1, Kind::Ident);\n",
+        "            return false;\n",
+    ),
+    (
+        "`private` on the line above its function is a clause",
+        GRAMMAR,
+        "            return !self.nth_is(1, Kind::Ident);\n",
+        "            return true;\n",
+    ),
+    (
+        "a table's clause with no value is told twice",
+        CHECK,
+        "                && (written.another_way || !d.is_told_by_its_table())\n",
+        "",
+    ),
+    (
+        "a word alone in a table's block is told to have a space and its value",
+        CHECK,
+        "                && (written.another_way || !d.is_told_by_its_table())\n",
+        "                && !d.is_told_by_its_table()\n",
+    ),
+    (
+        "a function's `set` with no value names a function too",
+        BOUNDED,
+        "decl.kind != DeclKind::Fn || policy.value.trim().is_empty()",
+        "decl.kind != DeclKind::Fn",
     ),
     (
         "a `[` after a word says that it is a value",

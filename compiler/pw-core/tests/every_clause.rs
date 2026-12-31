@@ -309,14 +309,14 @@ fn a_brace_after_a_word_of_a_view_is_a_value() {
 /// a declaration", as was all that followed it.
 #[test]
 fn before_the_brace_a_clauses_word_is_enough() {
-    let table = |clause: &str| {
-        let row = "type R =\n    R {\n        id: Int,\n        a: Int,\n    }";
-        let src =
-            format!("module T\n\n{row}\n\ntable T\n    row R\n    key id\n    {clause}\n{{\n}}\n");
-        // What the library declares is not what is asked here.
-        let found = told(&src).into_iter().filter(|[code, _]| code != "PW5201");
+    // What the library declares is not what is asked here.
+    let of_a_table = |table: String| {
+        let row = "type R =\n    R {\n        id: Int,\n    }";
+        let found = told(&format!("module T\n\n{row}\n\ntable T{table}\n"));
+        let found = found.into_iter().filter(|[code, _]| code != "PW5201");
         found.collect::<Vec<_>>()
     };
+    let table = |clause: &str| of_a_table(format!("\n    row R\n    key id\n    {clause}\n{{\n}}"));
     let kinds = [
         "order", "index", "unique", "refers", "window", "asset", "migrate", "owned", "shares",
         "written", "private",
@@ -348,6 +348,9 @@ fn before_the_brace_a_clauses_word_is_enough() {
     // A function's `set` with no value names nothing, and is told so once.
     let set = "module t\n\nfn f(a: Int) -> Int !{}\n    set\n{\n    a\n}\n";
     assert_eq!(told(set), [["PW0335", "set"]]);
+    // In its block a word alone is no clause, so the table does not read it.
+    let inside = of_a_table(" {\n    order\n    row R\n    key id\n}".to_string());
+    assert_eq!(inside, [["PW0335", "order"]]);
 }
 
 /// Two of those words begin a declaration too, which may follow one with no brace.

@@ -119,6 +119,16 @@ fn every_head_the_grammar_knows_has_a_place() {
     assert_eq!(unplaced, Vec::<&str>::new());
 }
 
+/// A table's clause with no value is told how it is written, by its word.
+#[test]
+fn a_tables_clause_with_no_value_is_told_its_form() {
+    let row = "type R =\n    R {\n        id: Int,\n    }";
+    let table = "table T\n    row R\n    key id\n    order\n{\n}";
+    let found = reported(&format!("module T\n\n{row}\n\n{table}\n"));
+    let form = "PW0361 `order` names one field of the row: `order added`";
+    assert!(found.iter().any(|d| d == form), "{found:#?}");
+}
+
 /// **A code body admits no clause** (ADR-0216, the owner's ruling 0047-a,
 /// its interim). `cache nothing_y` in a function's body was a clause nothing
 /// read, and `nothing_y` was never resolved.
