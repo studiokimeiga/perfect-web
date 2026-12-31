@@ -104,6 +104,7 @@ import 'just/markup-place.just'
 import 'just/guests-work.just'
 import 'just/every-clause.just'
 import 'just/clauses-read-by-nothing.just'
+import 'just/shared-fragment.just'
 import 'just/operator.just'
 import 'just/operation-faults.just'
 

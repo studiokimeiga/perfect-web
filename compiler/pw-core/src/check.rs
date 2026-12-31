@@ -8851,6 +8851,52 @@ pub(crate) fn declared_world(decl: &Decl) -> Option<World> {
     ALL_WORLDS.iter().copied().find(|w| w.name() == v)
 }
 
+/// PW5101: the materialization `id` is `shared`, and what its body makes is `kept`, by
+/// what it holds `from` (ADR-0481).
+fn keeps_a_readers(
+    hir: &Hir,
+    id: crate::hir::DeclId,
+    shared: &crate::hir::Policy,
+    from: Option<&HeldFrom>,
+    kept: &Label,
+) -> Diagnostic {
+    let name = &hir.decl(id).name;
+    let (what, label) = from.map_or(("what its body makes", kept), |s| (&s.name, &s.label));
+    let instead = match from.map(|s| &s.by) {
+        Some(By::Param(_)) => "give it a parameter that is no reader's".to_string(),
+        _ => format!("leave {what} out of it and read it in the page"),
+    };
+    let repair = match label.holds_a_secret() {
+        true => format!("keep in `{name}` what the secret fetched, and not the secret"),
+        false => format!("materialize `{name}` with `partition private`, or {instead}"),
+    };
+    Diagnostic {
+        code: crate::codes::PRIVATE_IN_SHARED_MATERIALIZATION.id,
+        invariant: crate::codes::PRIVATE_IN_SHARED_MATERIALIZATION.invariant,
+        reason: "restricted_value_in_shared_fragment",
+        detector: Detector::DeclarationRule,
+        severity: Severity::Error,
+        message: format!(
+            "`{name}` is materialized into a shared entry and keeps {what}, which is {label}"
+        ),
+        primary_span: shared.span.clone(),
+        related: vec![Related::new(
+            hir.decl_span(id),
+            format!("`{name}` is declared here"),
+        )],
+        explanation: Some(
+            "A shared materialization is made for whoever asks first, and served to everyone \
+             after. So the first reader's value would be kept where the rest read it. What it \
+             depends on is asked the same (ADR-0481)."
+                .to_string(),
+        ),
+        repairs: vec![Repair {
+            description: repair,
+            replacement: None,
+        }],
+    }
+}
+
 /// PW5057: the page `id` shows what is `more` than it `says`, from `from`
 /// (ADR-0480).
 fn says_too_little(
@@ -9009,6 +9055,26 @@ fn privacy_and_placement(
                 },
             });
         }
+    }
+
+    // 1a. And in a shared fragment's entry (ADR-0481). What it depends on, and what
+    // its value reads, the resource graph tells first (PW5101).
+    let shared = (decl.policy("partition"))
+        .filter(|p| decl.kind == DeclKind::Materialize && p.value.trim() == "public");
+    let whole = hir.decl_span(id);
+    let told = |d: &Diagnostic| {
+        d.code == crate::codes::PRIVATE_IN_SHARED_MATERIALIZATION.id
+            && whole.contains(&d.primary_span.start)
+    };
+    let kept = reads.answers(def);
+    let kept_shared = shared.filter(|_| !kept.is_public() && !out.iter().any(told));
+    if let Some(shared) = kept_shared {
+        let is_kept = |s: &HeldFrom| {
+            let mut brought = s.label.restrictions();
+            brought.any(|r| kept.restrictions().any(|k| k == r))
+        };
+        let from = sources(&|r| reads.answers(r)).into_iter().find(is_kept);
+        out.push(keeps_a_readers(hir, id, shared, from.as_ref(), &kept));
     }
 
     // 1b. What a page says of itself (ADR-0480): what it shows, its layout's
