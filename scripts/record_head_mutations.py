@@ -387,21 +387,50 @@ def inventory(status, output):
     result = cargo_test_results.parse(status, output)
     if not result.valid:
         return None
-    targets = re.findall(r"^\s*Running tests/(\w+)\.rs ", output, re.M)
-    if sorted(targets) != sorted(TARGETS):
+    sections = re.split(r"^ +Running tests/(\w+)\.rs .*\n", output, flags=re.M)
+    if sorted(sections[1::2]) != sorted(TARGETS):
         return None
-    summaries = re.findall(
-        r"^test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed; "
-        r"0 ignored; 0 measured; 0 filtered out;", output, re.M
-    )
-    if len(summaries) != len(TARGETS) or any(int(p) + int(f) == 0 for p, f in summaries):
+    names = []
+    for target, section in zip(sections[1::2], sections[2::2]):
+        summaries = re.findall(
+            r"^test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed; "
+            r"0 ignored; 0 measured; 0 filtered out;", section, re.M
+        )
+        tests = re.findall(r"^test (\S+) \.\.\. (ok|FAILED)$", section, re.M)
+        passed = sum(verdict == "ok" for _, verdict in tests)
+        if not tests or summaries != [(str(passed), str(len(tests) - passed))]:
+            return None
+        names.extend((target, name) for name, _ in tests)
+    if len(names) != result.passed + result.failed or len(set(names)) != len(names):
         return None
-    names = re.findall(r"^test (\S+) \.\.\. (ok|FAILED)$", output, re.M)
-    if len(names) != result.passed + result.failed:
-        return None
-    if sum(verdict == "FAILED" for _, verdict in names) != result.failed:
-        return None
-    return sorted(name for name, _ in names), result.failed
+    return sorted(names), result.failed
+
+
+def valid_report(report):
+    """Check the complete report, including diagnostics emitted on exit."""
+    import ci_summary
+    import evidence_counts
+
+    if ci_summary.memory_failures(report) or "produced by: just e14-record-heads\n" not in report:
+        return False
+    baseline, _, controls = report.partition("== mutation controls")
+    result = inventory(0, baseline)
+    if not result:
+        return False
+    count = len(result[0])
+    if f"baseline: {count} passed, 0 failed\n" not in controls:
+        return False
+    blocks = evidence_counts.blocks(controls)
+    if len(blocks) != 1:
+        return False
+    _, killed, total, verdicts = blocks[0]
+    if not total or killed != total or evidence_counts.disagree(MUTANTS, killed, total, verdicts):
+        return False
+    for _, _, verdict in verdicts:
+        match = re.fullmatch(rf"KILLED \((\d+) of {count} tests fail\)", verdict)
+        if not match or not 1 <= int(match[1]) <= count:
+            return False
+    return True
 
 
 def cargo_tests(baseline=False):
@@ -460,4 +489,8 @@ def main():
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--check-report":
+        if not valid_report(pathlib.Path(sys.argv[2]).read_text()):
+            sys.exit("FAIL: incomplete or invalid record-head evidence")
+        sys.exit(0)
     sys.exit(main())

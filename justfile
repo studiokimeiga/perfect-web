@@ -6201,6 +6201,7 @@ e14-record-heads:
        echo "== records, names alone and capitals (compiler/pw-core/tests)"; echo; \
        python3 scripts/record_head_mutations.py; \
      } > "$report"; \
+     python3 scripts/record_head_mutations.py --check-report "$report"; \
      grep -E "^test result|mutants killed|panicked at" "$report"; \
      mv "$report" docs/evidence/E14/record-heads.txt
 
