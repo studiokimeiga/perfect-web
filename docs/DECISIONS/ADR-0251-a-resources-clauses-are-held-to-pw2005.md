@@ -57,20 +57,27 @@ ADR-0250's tests found. Date: 2026-10-07. Milestone: E14.
    clauses perform told to no one who called it. Each was told where a line of the
    declaration stood above the clause, since the clause was then read as a statement.
    ADR-0473 reads one alike wherever it stands, and had made both silent.
-7. **What a resource answers is what its `acquire` makes, and whose that is goes with it**
-   (`Decl::acquired`, added 2026-12-31). It was whose the body's last statement is: no
-   one's, or below a line the `release` clause's. `log.public(Key(1))` was told nothing
-   where `Key`'s `acquire` reads a secret, and was refused where only its `release` does.
-8. **A resource an element mounts works in its own scope** (`Context::Mounted`, added
-   2026-12-31), as a query that a page binds does. A-007's view writes `<map-container
-   resource={StoreMap} />` and declares that it performs nothing. What `StoreMap` does in
-   the browser was charged to that view where the resource declares its row, and by
-   decision 6 would have been where it does not. Named as a value anywhere else, a resource
-   may be called there, and is charged.
+   A `return` in an `acquire` gives its value to the resource too: it was refused as
+   dropped. What a `release` reads by `h`, it reads by what its `acquire` made, so a
+   resource made for each element is told of that read as of any other.
+7. **Whose a resource is is whose its `acquire` makes, and whose its own lines answer**
+   (`Decl::acquired`, added 2026-12-31): a `return` above the clauses, a failure passed on
+   with `?`, or a last line below them. It was whose the body's last statement is, so
+   `log.public(Key(1))` was told nothing where `Key`'s `acquire` reads a secret, and was
+   refused where only its `release` does.
+8. **A resource an element mounts works in its own scope, in the browser**
+   (`Context::Mounted`, added 2026-12-31), as a query that a page binds works in its own.
+   A-007's view writes `<map-container resource={StoreMap} />` and declares that it performs
+   nothing. What `StoreMap` does in the browser was charged to that view where the resource
+   declares its row, and by decision 6 would have been where it does not. What it does is
+   held to what the browser grants, as a handler's work is (PW5005, ADR-0113), so one that
+   reads a secret is refused where it is mounted. That is a resource named there, and
+   nothing else: a call of one, or of a function, is the view's own work, and so is a
+   resource named as a value anywhere else.
 
 ## Acceptance
 
-- **`compiler/pw-core/tests/resource_clauses.rs`, 13 tests**, each in both
+- **`compiler/pw-core/tests/resource_clauses.rs`, 15 tests**, each in both
   forms (A-007's declaration and A-019's statement) where it applies, with
   its control: a `release` that ends its handle, and one that ends nothing;
   ended twice, and on one branch; a `release` owing nothing where its
@@ -81,19 +88,24 @@ ADR-0250's tests found. Date: 2026-10-07. Milestone: E14.
   ways to write the two clauses, logged, and given to a function. Eleven kinds of
   mistake in a function, and in an `acquire`, a `release` and a `draw`, alone and below a
   line: each is told what the function is. What a clause performs, by who calls it; whose
-  a resource is, by what its `acquire` and its `release` make; and one that an element
-  mounts.
+  a resource is, by what its `acquire`, its `release` and its own lines make; a `return` in
+  a clause; and what an element mounts, by what else it may be given and by what the
+  browser grants.
 - **The whole workspace's tests**, the accepted corpus among them: A-007,
   A-019 and A-024 check clean.
-- **`scripts/resource_clauses_mutations.py`: 26 mutants**, recorded by `just
-  e14-resource-clauses`: 26 of 26 killed.
+- **`scripts/resource_clauses_mutations.py`: 38 mutants**, recorded by `just
+  e14-resource-clauses`: 38 of 38 killed.
 - **The chain runs on the push** (ADR-0245).
 
 ## Not claimed
 
 - **A clause's own value beyond its resource.** A `draw` clause's or a
   transition's value is read by its runtime; an acquisition there is
-  refused, not followed into it.
+  refused, not followed into it. A failure that a `release` ends in, `release(h) {
+  tried(h) }`, is told to no one.
+- **A resource that the server calls runs its own lines and neither clause.** One with a
+  last line of its own, called by a query, is compiled as a function of those lines, so its
+  `acquire` never runs. One of clauses alone is refused (PW6601). As it was before.
 - **What ADR-0250 does not claim**: a resource matched where it is made, kept
   in a value, or acquired in a keyword's block without a name.
 - **A name the author gives a function that is also a clause's.** In a component's

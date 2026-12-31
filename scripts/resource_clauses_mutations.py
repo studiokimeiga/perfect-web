@@ -28,6 +28,7 @@ ANNOTATIONS = ROOT / "compiler/pw-core/src/annotations.rs"
 CONTEXTS = ROOT / "compiler/pw-core/src/contexts.rs"
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
 EFFECTS = ROOT / "compiler/pw-core/src/effects.rs"
+BOUNDED = ROOT / "compiler/pw-core/src/bounded.rs"
 
 # (what is undone, file, anchor, replacement)
 MUTANTS = [
@@ -112,8 +113,8 @@ MUTANTS = [
     (
         "what an `acquire` clause binds does not move to its resource",
         AFFINE,
-        "    for r in resource {\n        value_of(body, types, *r, &mut out);\n    }\n",
-        "    for r in resource.iter().filter(|_| false) {\n        value_of(body, types, *r, &mut out);\n    }\n",
+        "    for r in resource {\n        value_of(body, types, *r, &mut out);\n",
+        "    for r in resource {\n",
     ),
     (
         "an alias in a clause is not read",
@@ -160,20 +161,94 @@ MUTANTS = [
     (
         "a resource an element mounts is charged to its view",
         CONTEXTS,
+        "                        } else if crate::template_ir::mounts(a) && resource(e) {\n",
+        "                        } else if false && resource(e) {\n",
+    ),
+    (
+        "anything an element is given as its resource is charged to no one",
+        CONTEXTS,
+        "                        } else if crate::template_ir::mounts(a) && resource(e) {\n",
         "                        } else if crate::template_ir::mounts(a) {\n",
-        "                        } else if false && crate::template_ir::mounts(a) {\n",
+    ),
+    (
+        "a function an element is given as its resource is one",
+        EFFECTS,
+        "        (self.sigs.kind_of(def) == Some(DeclKind::Resource)).then_some(def)\n",
+        "        Some(def)\n",
+    ),
+    (
+        "a parameter an element is given as its resource is the declaration's",
+        EFFECTS,
+        "        if lexical.binder(root).is_some() {\n            return None;\n        }\n"
+        "        let path = path_of(body, e);\n",
+        "        let _ = (root, lexical);\n        let path = path_of(body, e);\n",
+    ),
+    (
+        "a mounted resource performs what it likes",
+        CHECK,
+        "                    out.push(mounted_outside_the_browser(decl, body, at, effect));\n",
+        "",
+    ),
+    (
+        "one that says it is placed in the browser is told again where it is mounted",
+        CHECK,
+        "            if declared_world(resource) == Some(World::Browser) {\n",
+        "            if false {\n",
+    ),
+    (
+        "what a mounted resource's row says is told again as it is inferred",
+        CHECK,
+        "                let said = row.contains(effect) || "
+        "!crate::effects::row_covers(&row, effect);\n",
+        "                let said = row.contains(effect) || !row.contains(effect);\n",
+    ),
+    (
+        "a `return` in an `acquire` clause moves nothing to its resource",
+        AFFINE,
+        "        returned(body, types, *r, &mut out);\n",
+        "",
+    ),
+    (
+        "a `return` in a clause is the declaration's",
+        AFFINE,
+        "                            None => self.given_back(at),\n",
+        "                            None => self.given(at),\n",
+    ),
+    (
+        "a `return` in a `release` clause is held",
+        AFFINE,
+        "                return Holder::Nothing(Dropped::Clause(self.body.expr_span(root)));\n",
+        "                return Holder::Kept;\n",
+    ),
+    (
+        "a resource named to a loop reads once",
+        BOUNDED,
+        "        matches!(self.decl_of(def).kind, DeclKind::Fn | DeclKind::Resource).then_some(def)\n",
+        "        matches!(self.decl_of(def).kind, DeclKind::Fn).then_some(def)\n",
+    ),
+    (
+        "what a `release` reads by is no key of its resource's",
+        BOUNDED,
+        "            return self.depends(cx, made, wanted, elements, seen);\n",
+        "            return None.filter(|_| made == made);\n",
     ),
     (
         "whose a resource is is whose its last clause's value is",
         CHECK,
-        "            let made = decl.acquired().unwrap_or(body.root);\n",
-        "            let made = body.blocks.last().copied().unwrap_or(body.root);\n",
+        "                .chain(decl.acquired())\n",
+        "                .chain(body.blocks.last().copied())\n",
     ),
     (
         "whose a resource is is no one's",
         CHECK,
-        "            let made = decl.acquired().unwrap_or(body.root);\n",
-        "            let made = body.root;\n",
+        "                .chain(decl.acquired())\n",
+        "",
+    ),
+    (
+        "what a resource's own lines answer is no one's",
+        CHECK,
+        "            let value = std::iter::once(body.root)\n",
+        "            let value = std::iter::once(decl.acquired().unwrap_or(body.root))\n",
     ),
     (
         "a failure's or a return's label in any clause is the resource's",

@@ -221,7 +221,7 @@ impl Lexical {
         self.outer.iter().copied()
     }
 
-    /// Every `release(h) { .. }` clause after an `acquire { .. }` in its resource, a
+    /// Every `release(h) { .. }` clause whose resource has an `acquire { .. }`, a
     /// declared one's or a component's: `h`, where it is written, and the block whose value
     /// it is.
     pub fn released(&self) -> impl Iterator<Item = (Binder, Span, ExprId)> + '_ {

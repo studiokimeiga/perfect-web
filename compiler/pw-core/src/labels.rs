@@ -444,7 +444,7 @@ impl<'a> Labels<'a> {
     /// ADR-0252 a `return` inside a branch or a loop was left out, and a
     /// helper returning a secret early was public to its callers.
     ///
-    /// A resource's is what its `acquire` makes: `made` is where the value is.
+    /// `made` is where the value is: a body's lines, or a resource's `acquire`.
     pub fn value_of_body(&self, body: &Body, made: ExprId) -> Label {
         let mut early = Vec::new();
         returns(body, made, &mut early);

@@ -454,6 +454,10 @@ impl<'p, 'i> Reads<'p, 'i> {
         if wanted(b) {
             return Some(b);
         }
+        // What a `release` is given is what its `acquire` made (ADR-0251).
+        if let Some((_, _, made)) = cx.lexical.released().find(|(h, ..)| *h == b) {
+            return self.depends(cx, made, wanted, elements, seen);
+        }
         let Binder::Pattern(p) = b else {
             return None;
         };
@@ -1023,7 +1027,7 @@ impl<'p, 'i> Reads<'p, 'i> {
             Some(sig) => sig.definition,
             None => self.inference.resolved_from(cx.unit, &path)?,
         };
-        (self.decl_of(def).kind == DeclKind::Fn).then_some(def)
+        matches!(self.decl_of(def).kind, DeclKind::Fn | DeclKind::Resource).then_some(def)
     }
 
     /// The text of `span` in `src`, or nothing where it is not there.

@@ -38,7 +38,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use crate::hir::{Body, Decl, Expr, ExprId, Hir, Span};
+use crate::hir::{Body, Decl, DeclKind, Expr, ExprId, Hir, Span};
 use crate::ontology::Facet;
 use crate::resolve::{DefId, Resolution, Workspace};
 use crate::signatures::Signatures;
@@ -998,6 +998,27 @@ impl<'a> Inference<'a> {
     /// effect propagation does. A second resolver would agree until it did not.
     pub fn resolved_from(&self, unit: usize, path: &str) -> Option<DefId> {
         self.resolved(unit, path)
+    }
+
+    /// **The resource that an element's `resource={..}` names** (A-007), where `e` is a
+    /// declaration's name and that declaration is a resource (ADR-0251).
+    pub fn mounted(
+        &self,
+        unit: usize,
+        lexical: &crate::lexical::Lexical,
+        body: &Body,
+        e: ExprId,
+    ) -> Option<DefId> {
+        let root = crate::resume::root_name(body, e)?;
+        if lexical.binder(root).is_some() {
+            return None;
+        }
+        let path = path_of(body, e);
+        let def = match self.sigs.by_path(&path) {
+            Some(sig) => sig.definition,
+            None => self.resolved(unit, &path)?,
+        };
+        (self.sigs.kind_of(def) == Some(DeclKind::Resource)).then_some(def)
     }
 
     /// What a CALL names, preferring the namespace calls live in.

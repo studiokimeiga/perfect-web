@@ -242,6 +242,26 @@ fn what_an_acquire_clause_binds_moves_to_its_resource() {
     }
 }
 
+/// A `return` in a clause gives back the clause's value: an `acquire`'s is the resource's to
+/// hold, and a `release`'s is no one's.
+#[test]
+fn a_return_in_a_clause_gives_what_the_clause_does() {
+    let early = format!("if center.lat > 0.0 {{ return {CREATE} }}\n        ");
+    for made in [
+        format!("return {CREATE}"),
+        format!("{early}{CREATE}"),
+        format!("let made = {CREATE}\n        return made"),
+    ] {
+        for src in both(&made, "Maps.destroy(handle)") {
+            assert_eq!(found(&src), vec![], "{src}");
+        }
+    }
+    let dropped = both(CREATE, &format!("{early}Maps.destroy(handle)"));
+    let f = found(&dropped[0]);
+    let clause = "affine resource `MapHandle` is acquired, and its clause drops it";
+    assert!(said(&f).contains(&("PW2005", clause)), "{f:#?}");
+}
+
 /// **What a `release` is given is what its resource acquired**: whose it is, and its type, in a
 /// `resource` that a module declares as in a component's. A declared one's was nothing's, so a
 /// secret was logged by the way it is ended; and once ADR-0473 read these clauses below a
@@ -398,6 +418,26 @@ fn a_clause_is_told_what_a_function_is() {
             assert_eq!(told_of, [told], "{each}");
         }
     }
+    // One given the key of a read reads as often as it is made: named, and where its
+    // `release` reads by what its `acquire` answers.
+    for clauses in [
+        "acquire { row(n) }\n    release(h) { () }",
+        "acquire { n }\n    release(h) { let r = row(h); () }",
+        "acquire { let m = n; m }\n    release(h) { let r = row(h); () }",
+    ] {
+        for uses in [
+            "List.map(xs, made)",
+            "List.map(xs, i => made(i))",
+            "for x in xs { let m = made(x); () }\n    xs",
+        ] {
+            let src = format!(
+                "{MODULE}resource made(n: Int) -> Int {{\n    {clauses}\n}}\n\n\
+                 fn uses(xs: List<Int>) -> List<Int> {{\n    {uses}\n}}\n"
+            );
+            let codes: Vec<String> = found(&src).into_iter().map(|f| f.0).collect();
+            assert_eq!(codes, ["PW0405"], "{src}");
+        }
+    }
     // The controls: each made right is told nothing.
     for (row, work) in [
         ("", "        let a = tried(1)\n        2".to_string()),
@@ -457,9 +497,11 @@ fn what_a_clause_performs_reaches_who_uses_it() {
 
 /// **A resource an element mounts does its work in its own scope**, as a query a page binds
 /// does: `<map-container resource={StoreMap} />` (A-007) is no call of the view that writes
-/// it. Named anywhere else it may be called there, and is charged.
+/// it. Named anywhere else it may be called there, and is charged; and so is anything else
+/// that is written there.
 #[test]
 fn one_an_element_mounts_is_charged_to_no_view() {
+    let codes = |src: &str| -> Vec<String> { found(src).into_iter().map(|f| f.0).collect() };
     for resource in each_with("        log.public(\"a\")\n        1", " log<Public> ")
         .into_iter()
         .filter(|e| e.starts_with("resource"))
@@ -468,19 +510,75 @@ fn one_an_element_mounts_is_charged_to_no_view() {
             format!("{MODULE}{resource}\nview V(n: Int) !{{}} {{\n    {inside}\n}}\n")
         };
         let mounts = view("<map-box resource={made} n={n} />");
-        let codes = |src: &str| -> Vec<String> { found(src).into_iter().map(|f| f.0).collect() };
         assert_eq!(codes(&mounts), [""; 0], "{mounts}");
+        for charged in [
+            "made(n)",
+            "logs",
+            "logs(n)",
+            "if n == 1 { made } else { made }",
+        ] {
+            let src = format!(
+                "{}\nfn logs(n: Int) -> Int !{{ log<Public> }} {{ log.public(\"a\"); 1 }}\n",
+                view(&format!("<map-box resource={{{charged}}} n={{n}} />"))
+            );
+            assert!(codes(&src).contains(&"PW0400".to_string()), "{src}");
+        }
         let holds = format!(
             "{MODULE}{resource}\nfn same(f: fn(Int) -> Int) -> String !{{}} {{ \"a\" }}\n\n\
              fn holds() -> String !{{}} {{ same(made) }}\n"
         );
         assert_eq!(codes(&holds), ["PW0400"], "{holds}");
     }
+    // A name of the view's own is what the view was given.
+    let given = format!(
+        "{MODULE}resource made(n: Int) -> Int !{{ secret<Payments> }} {{\n    \
+         acquire {{ let s = secrets.payments(); 1 }}\n    release(h) {{ () }}\n}}\n\n\
+         view V(made: Int) !{{}} {{\n    <map-box resource={{made}} />\n}}\n"
+    );
+    assert_eq!(codes(&given), [""; 0], "{given}");
 }
 
-/// **What a resource answers is what its `acquire` makes**, and whose that is goes with it.
-/// It was its last statement's: a `release` below a line of the declaration's own said whose
-/// the resource is, and an `acquire` never did.
+/// Its scope is the browser's, as a handler's is (ADR-0113), so what it does is what the
+/// browser may.
+#[test]
+fn one_an_element_mounts_does_what_the_browser_may() {
+    let program = |of: &str, row: &str, work: &str| {
+        format!(
+            "{MODULE}resource made(n: Int) -> Int{row} {{\n{of}    \
+             acquire {{\n        {work}\n        1\n    }}\n    release(h) {{ () }}\n}}\n\n\
+             view V(n: Int) !{{}} {{\n    <map-box resource={{made}} n={{n}} />\n}}\n"
+        )
+    };
+    let secret = "let s = secrets.payments()";
+    for (row, work, effect) in [
+        (" !{ secret<Payments> }", secret, "secret<Payments>"),
+        ("", secret, "secret.read"),
+        (
+            " !{ database.read<Price> }",
+            "row(1)",
+            "database.read<Price>",
+        ),
+    ] {
+        let src = program("", row, work);
+        let f = found(&src);
+        let says = format!(
+            "`V` mounts `made`, which performs `{effect}`, and the browser cannot grant it"
+        );
+        assert_eq!(said(&f), [("PW5005", says.as_str())], "{src}");
+        assert_eq!(f[0].2, "made", "{src}");
+        // One that says where it is placed is told there, and once.
+        let placed = found(&program("    placement browser\n", row, work));
+        assert_eq!(placed.len(), 1, "{placed:?}");
+        assert!(!placed[0].1.contains("mounts"), "{placed:?}");
+    }
+    for row in ["", " !{ log<Public> }"] {
+        assert_eq!(found(&program("", row, "log.public(\"a\")")), [], "{row}");
+    }
+}
+
+/// **What a resource answers is its `acquire`'s and its lines'**, and whose each is goes with
+/// it. It was its last statement's: a `release` below a line of the declaration's own said
+/// whose the resource is, and an `acquire` never did.
 #[test]
 fn whose_a_resource_is_is_whose_its_acquire_made() {
     let row = " log<Public>, secret<Payments> ";
@@ -518,9 +616,21 @@ fn whose_a_resource_is_is_whose_its_acquire_made() {
             assert_eq!(codes("\"a\"", &ends, line), [""; 0], "{line}{ends}");
         }
     }
-    // A declaration's own line is no part of what it answers.
+    // A declaration's own line that answers nothing says nothing, and one that does does.
     let k = "    let k = secrets.payments()\n";
     assert_eq!(codes("\"a\"", "()", k), [""; 0]);
+    for line in [
+        format!("    if n == 1 {{ return {secret} }}\n"),
+        "    let k = fails()?\n".to_string(),
+    ] {
+        assert_eq!(codes("\"a\"", "()", &line), ["PW5006", "PW5006"], "{line}");
+    }
+    let last = format!(
+        "{MODULE}resource made(n: Int) !{{{row}}} {{\n    acquire {{ \"a\" }}\n    \
+         release(h) {{ () }}\n    {secret}\n}}\n{uses}"
+    );
+    let told: Vec<String> = found(&last).into_iter().map(|f| f.0).collect();
+    assert_eq!(told, ["PW5006", "PW5006"], "{last}");
 }
 
 /// A component's `resource` gives its `release` what its `acquire` made, in either order.

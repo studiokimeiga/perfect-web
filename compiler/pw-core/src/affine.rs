@@ -583,7 +583,7 @@ impl Holding<'_, '_> {
                     if matches!(before, Some(Expr::Name(n)) if n == "return") {
                         return match self.enclosing_lambda(p) {
                             Some(l) => Holder::Nothing(Dropped::Returned(body.expr_span(l))),
-                            None => self.given(at),
+                            None => self.given_back(at),
                         };
                     }
                     if i + 1 < stmts.len() {
@@ -652,6 +652,22 @@ impl Holding<'_, '_> {
             }
             at = p;
         }
+    }
+
+    /// The value of a `return`, given by what the `return` is in: the declaration, or a
+    /// clause, whose resource holds it, or nothing does.
+    fn given_back(&self, at: ExprId) -> Holder {
+        let mut root = at;
+        while !self.resource.contains(&root) {
+            let Some(&up) = self.parents.get(&root) else {
+                if root == self.body.root {
+                    return self.given(at);
+                }
+                return Holder::Nothing(Dropped::Clause(self.body.expr_span(root)));
+            };
+            root = up;
+        }
+        Holder::Kept
     }
 
     /// The value `at` holds, given to the declaration's caller.
@@ -1123,10 +1139,11 @@ fn tails(
         value_of(body, types, body.root, &mut out);
         returned(body, types, body.root, &mut out);
     }
-    // What an `acquire` clause holds at its end moves to the resource, whose
-    // `release` clause ends it (ADR-0251).
+    // What an `acquire` clause holds at its end, or gives back early, moves to the
+    // resource, whose `release` clause ends it (ADR-0251).
     for r in resource {
         value_of(body, types, *r, &mut out);
+        returned(body, types, *r, &mut out);
     }
     out
 }
