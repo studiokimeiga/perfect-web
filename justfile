@@ -6192,6 +6192,8 @@ e14-logical-mixed:
 # (compiler/pw-core/tests/record_heads.rs, names_alone.rs, case_names.rs), and
 # the mutation controls (scripts/record_head_mutations.py).
 e14-record-heads:
+    # The four test targets read these programs at runtime.
+    # packages/pw-std/*.pw packages/pw-platform-web/*.pw examples/lib/*.pw examples/domain.pw
     @mkdir -p docs/evidence/E14
     @report="$(mktemp docs/evidence/E14/.record-heads.XXXXXX)"; \
      trap 'status=$?; if [ "$status" -ne 0 ]; then cat "$report" >&2; fi; rm -f "$report"; exit "$status"' EXIT; \

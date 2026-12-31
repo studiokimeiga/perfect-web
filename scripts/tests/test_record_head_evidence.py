@@ -9,6 +9,16 @@ import record_head_mutations as records
 
 
 class RecordHeads(unittest.TestCase):
+    def test_changed_program_inputs_require_fresh_evidence(self):
+        recipe = ["e14-record-heads"]
+        for path in (
+            "packages/pw-platform-web/capability.pw", "packages/pw-std/types.pw",
+            "examples/lib/new.pw", "examples/domain.pw",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(ci_plan.recipes_for({path: [(1, 1)]}, 0, recipe), recipe)
+        self.assertEqual(ci_plan.recipes_for({"examples/feed/app.pw": [(1, 1)]}, 0, recipe), [])
+
     def test_report_is_committed_and_planned(self):
         path = "docs/evidence/E14/record-heads.txt"
         body = ci_plan.bodies()["e14-record-heads"]
@@ -32,7 +42,7 @@ class RecordHeads(unittest.TestCase):
             for target in sorted(records.TARGETS)
         )
         self.assertEqual(records.inventory(101, output), ([(t, t) for t in sorted(records.TARGETS)], 4))
-        self.assertIsNone(records.inventory(101, output.splitlines(keepends=True)[3:][0]))
+        self.assertIsNone(records.inventory(101, "".join(output.splitlines(keepends=True)[3:])))
         self.assertIsNone(records.inventory(101, output.replace("0 passed; 1 failed", "1 passed; 0 failed", 1)))
         self.assertIsNone(records.inventory(-9, output))
         self.assertIsNone(records.inventory(101, output + "error: could not compile pw-core"))
