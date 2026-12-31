@@ -7,6 +7,11 @@ e14-feed-tables:
        echo "e14-feed-tables: refused, it needs PW_TABLES_DATABASE_URL, a throwaway PostgreSQL database"; \
        exit 1; \
      fi
+    @most="$(psql "${PW_TABLES_DATABASE_URL:-${PW_STORE_DATABASE_URL:-${PW_FEED_DATABASE_URL:-}}}" -Atc 'SHOW max_connections' 2>/dev/null || true)"; \
+     if [ -n "$most" ] && [ "$most" -lt 300 ]; then \
+       echo "e14-feed-tables: refused, its fifteen hosts need a PostgreSQL of max_connections = 300, and this one takes $most"; \
+       exit 1; \
+     fi
     @BUILD_ONLY=1 bash spikes/own-renderer/run.sh > /dev/null
     @bash spikes/own-renderer/feed-tables.sh > /dev/null
     @cargo build --quiet --locked -p pw-dev-server
