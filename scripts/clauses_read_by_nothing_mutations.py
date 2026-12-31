@@ -109,8 +109,8 @@ MUTANTS = [
     (
         "a clause takes the next block, wherever it stands",
         CHECK,
-        "            between.is_some_and(|b| b.trim().is_empty() && (below || !b.contains('\\n')))\n",
-        "            let _ = below;\n            between.is_some()\n",
+        "(below || !between.contains('\\n')) && pw_syntax::lex(between).iter().all(nothing)",
+        "below || pw_syntax::lex(between).iter().all(nothing) || true",
     ),
     (
         "one with a block of its own takes a second",
@@ -121,14 +121,26 @@ MUTANTS = [
     (
         "one that is a word alone takes the block below it",
         CHECK,
-        "(below || !b.contains('\\n'))",
+        "(below || !between.contains('\\n'))",
         "(below || true)",
     ),
     (
         "one that is a block of code takes none below it",
         CHECK,
-        "(below || !b.contains('\\n'))",
-        "(below && false || !b.contains('\\n'))",
+        "(below || !between.contains('\\n'))",
+        "(below && false || !between.contains('\\n'))",
+    ),
+    (
+        "a comment parts a clause from its block",
+        CHECK,
+        "t.kind.is_trivia() || t.kind == pw_syntax::Kind::Eof",
+        "matches!(t.kind, pw_syntax::Kind::Whitespace | pw_syntax::Kind::Eof)",
+    ),
+    (
+        "a hook takes no block below it",
+        CHECK,
+        "crate::policy::domain_of(head) == Some(crate::policy::Domain::Body)",
+        "crate::policy::block_of(head).is_some()",
     ),
     (
         "an error told first in an unread clause is told nowhere",

@@ -197,18 +197,22 @@ fn unread_in(hir: &Hir, src: &str, named: &crate::names::Names) -> Vec<hir::Span
     // Its own block is the one beside it, and where it has one no other is: the next is
     // a line of its own, as `view { .. }` below `acquire { 1 }`.
     let with_its_block = |(id, head, at): (hir::DeclId, &String, &hir::Span)| {
-        let below = crate::policy::block_of(head).is_some();
+        let below = crate::policy::domain_of(head) == Some(crate::policy::Domain::Body);
         let beside = |s: &hir::Span| {
-            let between = src.get(at.end..s.start);
-            between.is_some_and(|b| b.trim().is_empty() && (below || !b.contains('\n')))
+            let between = src.get(at.end..s.start).unwrap_or_default();
+            let nothing =
+                |t: &pw_syntax::Token| t.kind.is_trivia() || t.kind == pw_syntax::Kind::Eof;
+            (below || !between.contains('\n')) && pw_syntax::lex(between).iter().all(nothing)
         };
         let has_one = src[at.clone()].trim_end().ends_with('}');
         let body = hir.decl(id).body.map(|b| hir.body(b));
         let block = body.filter(|_| !has_one).and_then(|body| {
-            let mut blocks = body
+            let blocks = body
                 .exprs()
                 .filter(|(e, x, _)| matches!(x, Expr::Block { .. }) && *e != body.root);
-            blocks.find_map(|(_, _, s)| beside(s).then_some(s.end))
+            let after = blocks.map(|(_, _, s)| s).filter(|s| s.start >= at.end);
+            let next = after.min_by_key(|s| s.start).filter(|s| beside(s));
+            next.map(|s| s.end)
         });
         at.start..block.unwrap_or(at.end)
     };

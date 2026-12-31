@@ -628,6 +628,8 @@ fn what_stands_after_an_unread_clause_is_told() {
         "invalidates",
         "release",
         "release\n       ",
+        "on_mount\n       ",
+        "acquire // the cart\n       ",
     ] {
         let src = page(&format!(
             "route \"/x/{{id}}\"\n    privacy Public\n    \
