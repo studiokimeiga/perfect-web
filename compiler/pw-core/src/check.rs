@@ -74,6 +74,28 @@ impl PrivacyFacts {
     pub(crate) fn labels(&self) -> &BTreeMap<crate::resolve::DefId, Label> {
         &self.labels
     }
+
+    /// **Whose what `decl` makes is** (ADR-0483), as its contract says: what a call of it
+    /// makes, or everything it observes where nothing calls it, as a materialization is
+    /// and a predicate.
+    pub(crate) fn makes(&self, def: crate::resolve::DefId, decl: &Decl) -> Label {
+        match is_called(decl.kind) {
+            true => self.summaries.get(&def).cloned().unwrap_or_default(),
+            false => self.reads.answers(def),
+        }
+    }
+}
+
+/// What a body may call, or read as a query: [`summaries`] follows its value.
+fn is_called(kind: DeclKind) -> bool {
+    matches!(
+        kind,
+        DeclKind::Fn
+            | DeclKind::Query
+            | DeclKind::Command
+            | DeclKind::Subscription
+            | DeclKind::Resource
+    )
 }
 
 pub(crate) fn privacy_facts(
@@ -9266,15 +9288,7 @@ pub(crate) fn summaries(
     let mut bodies = Vec::new();
     for (unit, hir) in hirs.iter().enumerate() {
         for (id, decl) in hir.all_decls() {
-            let callable = matches!(
-                decl.kind,
-                DeclKind::Fn
-                    | DeclKind::Query
-                    | DeclKind::Command
-                    | DeclKind::Subscription
-                    | DeclKind::Resource
-            );
-            if callable && decl.body.is_some() {
+            if is_called(decl.kind) && decl.body.is_some() {
                 bodies.push((unit, id));
             }
         }

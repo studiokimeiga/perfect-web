@@ -236,6 +236,7 @@ pub fn check(
     for (id, decl) in hir.all_decls() {
         let Some(b) = decl.body else { continue };
         let body = hir.body(b);
+        kept_by_a_view(hirs, sigs, &kept, summaries, (unit, id), &mut out);
         // Only a body that names one: no other value can carry its label,
         // since server code cannot read a signal (ADR-0130, R8).
         let names_one = body.walk().into_iter().any(|e| match body.expr(e) {
@@ -263,6 +264,149 @@ pub fn check(
     }
     out
 }
+
+/// The restrictions of `label` that the device may keep no value of: a reader's, or a
+/// secret's.
+fn foreign(label: &Label) -> Vec<String> {
+    let others = label.restrictions().filter(|r| **r != Restriction::Device);
+    others.map(|r| r.to_string()).collect()
+}
+
+/// **PW6804 where a view keeps what it is given** (ADR-0483): the prop is asked, since the
+/// view's parameter is of a type that says nothing of whose its value is.
+fn kept_by_a_view(
+    hirs: &[&Hir],
+    sigs: &Signatures,
+    kept: &BTreeMap<DefId, Kept>,
+    summaries: &BTreeMap<DefId, Label>,
+    (unit, id): (usize, DeclId),
+    out: &mut Vec<Diagnostic>,
+) {
+    let hir = hirs[unit];
+    let Some(body) = hir.decl(id).body.map(|b| hir.body(b)) else {
+        return;
+    };
+    let props = crate::resume::props_in(body, sigs.workspace(), unit);
+    if props.is_empty() {
+        return;
+    }
+    let imports = crate::labels::imported_modules(hir);
+    let labels = crate::labels::Labels::of_decl(sigs, hir, id, body, &imports, Some(summaries));
+    for (e, view, tag, prop) in props {
+        let label = labels.label(body, e);
+        let whose = foreign(&label);
+        if whose.is_empty() {
+            continue;
+        }
+        let given = (view, prop.as_str(), &label);
+        let Some(signal) = keeps(hirs, sigs, kept, summaries, given, &mut BTreeSet::new()) else {
+            continue;
+        };
+        let Some(declared) = crate::resolve::declaration(hirs, signal) else {
+            continue;
+        };
+        let name = &declared.name;
+        out.push(diagnostic(
+            codes::DEVICE_KEEPS_ITS_OWN,
+            "device_keeps_its_own",
+            (
+                body.expr_span(e),
+                Related::in_unit(
+                    signal.unit,
+                    hirs[signal.unit].decl_span(DeclId(signal.decl)),
+                    format!("`{name}` is kept on this device"),
+                ),
+            ),
+            format!(
+                "`<{tag}>` keeps its prop `{prop}` on this device, in `{name}`, and this value is \
+                 {}",
+                whose.join(" and ")
+            ),
+            KEEPS_ITS_OWN,
+            KEEPS_ITS_OWN_REPAIR,
+        ));
+    }
+}
+
+/// The signal the device keeps that a handler of `view` gives a value made from its
+/// parameter `prop`, holding `label`: in the view, or in one that it gives it to.
+fn keeps(
+    hirs: &[&Hir],
+    sigs: &Signatures,
+    kept: &BTreeMap<DefId, Kept>,
+    summaries: &BTreeMap<DefId, Label>,
+    (view, prop, label): (DefId, &str, &Label),
+    asked: &mut BTreeSet<(DefId, String)>,
+) -> Option<DefId> {
+    if !asked.insert((view, prop.to_string())) {
+        return None;
+    }
+    let hir = hirs[view.unit];
+    let id = DeclId(view.decl);
+    let decl = hir.decl(id);
+    let body = hir.body(decl.body?);
+    let i = decl.params.iter().position(|p| p.name == prop)?;
+    let imports = crate::labels::imported_modules(hir);
+    let labels = |given: Option<(usize, &Label)>| {
+        crate::labels::Labels::of_decl_given(sigs, hir, id, body, &imports, Some(summaries), given)
+    };
+    let (alone, given) = (labels(None), labels(Some((i, label))));
+    // What the view keeps whatever it is given is told in the view.
+    let is_given = |e: ExprId| foreign(&given.label(body, e)) != foreign(&alone.label(body, e));
+    let lexical = crate::lexical::Lexical::build_in(hir, id)
+        .unwrap_or_else(|| crate::lexical::Lexical::build(decl, body));
+    for (signal, _, value) in assigned(sigs, kept, view.unit, body, &lexical) {
+        if is_given(value) {
+            return Some(signal);
+        }
+    }
+    let props = crate::resume::props_in(body, sigs.workspace(), view.unit);
+    props.into_iter().find_map(|(e, used, _, to)| {
+        let label = given.label(body, e);
+        let given = is_given(e).then_some((used, to.as_str(), &label))?;
+        keeps(hirs, sigs, kept, summaries, given, asked)
+    })
+}
+
+/// Each assignment in `body` to a signal the device keeps: the signal, what it is
+/// assigned to and the value.
+fn assigned(
+    sigs: &Signatures,
+    kept: &BTreeMap<DefId, Kept>,
+    unit: usize,
+    body: &Body,
+    lexical: &crate::lexical::Lexical,
+) -> Vec<(DefId, ExprId, ExprId)> {
+    let mut out = Vec::new();
+    for e in body.walk() {
+        let Expr::Binary {
+            op: BinOp::Assign,
+            lhs,
+            rhs,
+        } = body.expr(e)
+        else {
+            continue;
+        };
+        // Where no binding of the body hides it.
+        let Expr::Name(n) = body.expr(*lhs) else {
+            continue;
+        };
+        if body.provides.contains(&e) || lexical.binder(*lhs).is_some() {
+            continue;
+        }
+        if let Some(signal) = kept_named(sigs, kept, unit, n) {
+            out.push((signal, *lhs, *rhs));
+        }
+    }
+    out
+}
+
+const KEEPS_ITS_OWN: &str = "What the device keeps stays on it after the session it was read \
+     in has ended: on a shared computer, the next person's (ADR-0366, decision 5). A \
+     session's, a user's or an organization's value belongs to that reader, and a secret \
+     never leaves the origin.";
+const KEEPS_ITS_OWN_REPAIR: &str = "keep the device's own, or public data; a user's value kept \
+     on the device, partitioned and cleared at sign-out, is a later version's";
 
 fn diagnostic(
     code: Code,
@@ -791,18 +935,6 @@ impl Flows<'_> {
         }
     }
 
-    /// The signal the device keeps that `target`, an assignment's left
-    /// side, names, where no binding of the body hides it.
-    fn assigns_kept(&self, target: ExprId) -> Option<(DefId, String)> {
-        let Expr::Name(n) = self.body.expr(target) else {
-            return None;
-        };
-        if self.lexical.binder(target).is_some() {
-            return None;
-        }
-        kept_named(self.sigs, self.kept, self.unit, n).map(|d| (d, n.clone()))
-    }
-
     /// PW6808: no `provide` gives one a value.
     fn provides(&self, out: &mut Vec<Diagnostic>) {
         for &e in &self.body.provides {
@@ -830,44 +962,24 @@ impl Flows<'_> {
 
     /// PW6804: what a device keeps is its own, or public.
     fn assignments(&self, out: &mut Vec<Diagnostic>) {
-        for e in self.body.walk() {
-            let Expr::Binary {
-                op: BinOp::Assign,
-                lhs,
-                rhs,
-            } = self.body.expr(e)
-            else {
+        for (_, to, value) in assigned(self.sigs, self.kept, self.unit, self.body, &self.lexical) {
+            let whose = foreign(&self.labels.label(self.body, value));
+            let Expr::Name(name) = self.body.expr(to) else {
                 continue;
             };
-            if self.body.provides.contains(&e) {
-                continue;
-            }
-            let Some((_, name)) = self.assigns_kept(*lhs) else {
-                continue;
-            };
-            let label = self.labels.label(self.body, *rhs);
-            let foreign: Vec<String> = label
-                .restrictions()
-                .filter(|r| **r != Restriction::Device)
-                .map(|r| r.to_string())
-                .collect();
-            if foreign.is_empty() {
+            if whose.is_empty() {
                 continue;
             }
             out.push(diagnostic(
                 codes::DEVICE_KEEPS_ITS_OWN,
                 "device_keeps_its_own",
-                (self.body.expr_span(*rhs), self.origin(*lhs)),
+                (self.body.expr_span(value), self.origin(to)),
                 format!(
                     "`{name}` is kept on this device, and this value is {}",
-                    foreign.join(" and ")
+                    whose.join(" and ")
                 ),
-                "What the device keeps stays on it after the session it was read in has ended: \
-                 on a shared computer, the next person's (ADR-0366, decision 5). A session's, a \
-                 user's or an organization's value belongs to that reader, and a secret never \
-                 leaves the origin.",
-                "keep the device's own, or public data; a user's value kept on the device, \
-                 partitioned and cleared at sign-out, is a later version's",
+                KEEPS_ITS_OWN,
+                KEEPS_ITS_OWN_REPAIR,
             ));
         }
     }

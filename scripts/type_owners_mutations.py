@@ -20,11 +20,13 @@ BOUNDARY = ROOT / "compiler/pw-core/src/boundary.rs"
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
 BINDING = ROOT / "compiler/pw-core/src/binding.rs"
 CONTRACT = ROOT / "compiler/pw-core/src/contract.rs"
+DEVICE = ROOT / "compiler/pw-core/src/device_store.rs"
 
 SUITES = [
     (["--test", "boundary_matrix"], ROOT / "compiler/pw-core/tests/boundary_matrix.rs"),
     (["--lib", "binding::"], BINDING),
     (["--test", "component_contract"], ROOT / "compiler/pw-core/tests/component_contract.rs"),
+    (["--test", "device_store"], ROOT / "compiler/pw-core/tests/device_store.rs"),
 ]
 
 # (what, file, anchor, replacement)
@@ -129,6 +131,43 @@ MUTANTS = [
         CONTRACT,
         "                pages_hold.insert(def, demand.label.clone());\n",
         "",
+    ),
+    (
+        "a page's contract leaves out what its layout reads",
+        CONTRACT,
+        "                .map_or_else(Label::public, |layout| privacy.holds(layout));\n",
+        "                .map_or_else(Label::public, |_| Label::public());\n",
+    ),
+    (
+        "what nothing calls makes no one's value",
+        CHECK,
+        "            false => self.reads.answers(def),\n",
+        "            false => Label::public(),\n",
+    ),
+    # --- and that a view keeps none of it
+    (
+        "a view that keeps what it is given is told nothing",
+        DEVICE,
+        "        kept_by_a_view(hirs, sigs, &kept, summaries, (unit, id), &mut out);\n",
+        "",
+    ),
+    (
+        "one that a view between gives it to is not asked",
+        DEVICE,
+        "        keeps(hirs, sigs, kept, summaries, given, asked)\n",
+        "        keeps(hirs, sigs, kept, summaries, given, asked).filter(|_| false)\n",
+    ),
+    (
+        "a view keeps its first prop, whichever it keeps",
+        DEVICE,
+        "    let i = decl.params.iter().position(|p| p.name == prop)?;\n",
+        "    let i = decl.params.iter().position(|_| true)?;\n",
+    ),
+    (
+        "what a view keeps of its own is its prop's",
+        DEVICE,
+        "    let is_given = |e: ExprId| foreign(&given.label(body, e)) != foreign(&alone.label(body, e));\n",
+        "    let is_given = |e: ExprId| foreign(&given.label(body, e)) != foreign(&alone.label(body, e)) || !foreign(&alone.label(body, e)).is_empty();\n",
     ),
 ]
 

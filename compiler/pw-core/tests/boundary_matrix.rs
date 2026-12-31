@@ -453,11 +453,12 @@ fn of_the_manifest(src: &str) -> Vec<String> {
         ("effects.pw".to_string(), support::VOCABULARY.to_string()),
         ("t.pw".to_string(), program(src)),
     ]);
-    // PW0007 is what a program that does not parse is told: it would show nothing.
+    // PW2005 is `program`'s own: its `finish` ends a transaction by its row alone. Any other
+    // code is told, so a row that does not parse, or is wrong otherwise, fails.
     let mut told: Vec<String> = found
         .iter()
         .flat_map(|(_, ds)| ds)
-        .filter(|d| ["PW0007", "PW5007", "PW5018"].contains(&d.code))
+        .filter(|d| d.code != "PW2005")
         .map(|d| format!("{} {}", d.code, d.message))
         .collect();
     told.sort();

@@ -60,7 +60,7 @@ pub struct TypeFacts {
     /// Derived from the one signature privacy analysis, never authored here.
     declared_labels: BTreeMap<TypeKey, Label>,
     /// Types the program declares, produced by a scoped declaration and by none
-    /// that keeps what it answers for everyone (ADR-0483), with the scope: every
+    /// with `cache shared` (ADR-0483), with the scope: every
     /// scoped producer's, joined (track `store-accounts`, ADR-0318). Until
     /// 2026-10-09 the last producer written kept its scope alone, so a type
     /// one `session query` and one user's query both produce carried
@@ -86,7 +86,7 @@ impl TypeFacts {
             }
         }
 
-        // The declared types that some query answers and keeps for everyone.
+        // The declared types that something answers with `cache shared`.
         let mut everyones: BTreeSet<TypeKey> = BTreeSet::new();
         for (unit, hir) in hirs.iter().enumerate() {
             for (id, d) in hir.all_decls() {
@@ -116,10 +116,10 @@ impl TypeFacts {
                 // As a value it answers is labelled (`check::summaries`).
                 let reader = crate::check::label_of(d);
                 if reader.is_public() {
-                    // **What a query keeps for everyone is no one's by its type**
+                    // **What is answered with `cache shared` is no one's by its type**
                     // (ADR-0483), nor is what that is made of: a user's favourites
                     // are of the same `Store` as the list of them all. That it may
-                    // be kept so is asked of the query (PW5001).
+                    // be kept so is asked where it is answered (PW5001).
                     if crate::check::declared_cache(hir, d).is_some_and(|(v, _)| v == "shared") {
                         Self::walk_answer(result, &mut |t| {
                             Self::made_of(sigs, t, &mut everyones);
