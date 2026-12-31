@@ -588,10 +588,16 @@ test("a block kept in pieces is the text the renderer writes, the second time to
     rendered += 1;
     const second = device.block(request.part, device.env(values()), templates);
     assert.equal(numbered(textOfKept(second)), numbered(whole), wire(request));
-    first.lists.forEach((list, i) => list.rows.forEach((row, k) => {
-      assert.equal(row, second.lists[i].rows[k], "a row nothing changed is the row kept");
-      again += 1;
-    }));
+    // Where the block shows its list once: one inside another's row is shown by each.
+    const shown = new Map();
+    for (const list of first.lists) shown.set(list.part, (shown.get(list.part) ?? 0) + 1);
+    first.lists.forEach((list, i) => {
+      if (shown.get(list.part) !== 1) return;
+      list.rows.forEach((row, k) => {
+        assert.equal(row, second.lists[i].rows[k], "a row nothing changed is the row kept");
+        again += 1;
+      });
+    });
   }
   assert.ok(rendered > 500, `rendered ${rendered}`);
   assert.ok(again > 50, `kept ${again} rows`);
@@ -800,7 +806,7 @@ function holesAgree(row, at) {
       }
     }
   });
-  const captures = parts.some((q) => Array.isArray(q) && q.some((v) => v.captures?.length > 0));
+  const captures = parts.some((q) => Array.isArray(q) && q.some((v) => v.captures?.length > 0 || v.fixed));
   assert.equal(row.capturing, captures, `whether its handlers capture: ${at}`);
   return parts.length;
 }

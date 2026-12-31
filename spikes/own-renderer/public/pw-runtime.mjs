@@ -2085,11 +2085,11 @@ const renderer = (() => {
   /** What `parts` capture, as text before it is escaped; `null` for nothing. */
   function capturedText(parts, e) {
     const paths = new Map();
-    const fixed = new Map();
+    const object = new Map();
     for (const p of parts) {
       if (p.part !== "event") continue;
-      // What the source fixes (ADR-0482), as the server writes it.
-      for (const name of Object.keys(p.fixed ?? {})) fixed.set(name, JSON.stringify(p.fixed[name]));
+      // What the source fixes (ADR-0482).
+      for (const [name, v] of Object.entries(p.fixed ?? {})) object.set(name, captured(v));
       const renames = p.renames ?? {};
       for (const path of p.captures ?? []) {
         // `item.id` of a view given `entry` is `entry.id` (ADR-0136).
@@ -2103,15 +2103,13 @@ const renderer = (() => {
         paths.set(path, at);
       }
     }
-    if (paths.size === 0 && fixed.size === 0) return null;
-    const object = new Map(fixed);
     for (const path of [...paths.keys()].sort(byPoint)) {
       const at = paths.get(path);
       const v = readCaptured(e, at);
       if (v === NONE) throw missing(at);
       insertAt(object, path, captured(v));
     }
-    return written(object);
+    return object.size ? written(object) : null;
   }
 
   function capturesAttribute(run, e, text = capturedText(run, e)) {
