@@ -17,10 +17,10 @@ import domain.{ MenuItemId }
 type Save = Save { saver: UserId, item: MenuItemId, added: Int }
 
 table Saves
-    row     Save
-    key     saver, item
-    order   added
-    owned   by saver
+    row   Save
+    key   saver, item
+    order added
+    owned by saver
 
 // The items a reader saved, in the order they saved them, and how many.
 type SavedItems = SavedItems {
