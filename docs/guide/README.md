@@ -67,5 +67,5 @@ resources and tasks, the frame phases of layout code, and WIT components
 are in the ADRs and the reference apps (`examples/feed`, `examples/store`,
 `examples/kiokun-site`), not here yet.
 
-There is no `pw new` and no editor support yet: you name the standard
-packages on the command line, as the tutorial shows.
+`pw new` writes an app to start from, and `pw lsp` is a language server for
+an editor ([Editors](../EDITORS.md), ADR-0459). It completes nothing yet.
