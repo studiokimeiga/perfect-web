@@ -201,3 +201,8 @@ Recorded by `just e14-layouts` in `docs/evidence/E14/layouts.txt`:
 - **Nested layouts** (a layout shown in a layout), **a layout's own title
   template** ("%s · Store"), **a layout given the page's parameters**, and
   **more than one slot**.
+
+## Amended, 2026-12-30: whose a page's contract says it is
+
+ADR-0483: what a page computes is preserved for the readers its layout reads for as well,
+and the page is placed where both may be.
