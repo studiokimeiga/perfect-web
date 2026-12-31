@@ -15,8 +15,8 @@ Each mutant undoes one piece:
 - what the page holds: its privacy label without its layout's, its reads in
   the graph without its layout's, a layout's views provided nothing, its
   speculation without its layout's bindings;
-- the clause: `layout` allowed on any declaration, and taken for a clause
-  where no name follows it;
+- the clause: `layout` allowed on any declaration, taken for a clause where a
+  layout is declared, and for a declaration where a page names one;
 - the host: a query a page and its layout both bind read twice for one
   document.
 
@@ -175,8 +175,14 @@ MUTANTS = [
     (
         "a `layout` with its parameters is a clause of what is above it",
         GRAMMAR,
-        '                "layout" => !(self.a_name_follows_on_its_line() && self.nth_is(2, Kind::LParen)),\n',
-        "",
+        "always || !(self.nth_is(1, Kind::Ident) && self.nth_is(2, Kind::LParen))",
+        "true",
+    ),
+    (
+        "a page's `layout Shell()` is a layout declared below the page",
+        GRAMMAR,
+        "always || !(self.nth_is(1, Kind::Ident) && self.nth_is(2, Kind::LParen))",
+        "!(self.nth_is(1, Kind::Ident) && self.nth_is(2, Kind::LParen))",
     ),
     (
         "a query a page and its layout both bind is read twice",

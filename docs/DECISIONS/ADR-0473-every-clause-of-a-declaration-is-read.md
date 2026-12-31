@@ -65,8 +65,9 @@ key }` was refused, and `load.nothing`, first in a body, was a clause that nothi
    `order "added"` and `written` alone were told "expected a declaration" (PW0007), as was
    all that followed, and three lists in the grammar said which words were. Each is told
    what it takes now. Two of the words begin a declaration too, which may follow one with
-   no brace: `private fn f()`, and `layout Shell()`, where `layout Shell` is a page's
-   clause. In a view a `{` after a word is a text's hole, on any line: `route {n}`.
+   no brace: `private fn f()` and `layout Shell()`. A page has a brace, so above it
+   `layout Shell()` is the page's clause, and is told so (PW0352). In a view a `{` after a
+   word is a text's hole, on any line: `route {n}`.
 4. **After a line, only a clause that is there to be read is one.** A word that the
    compiler does not know is a name there, as before (PW0021), where at the head it is an
    unknown policy (PW0005). A `;` in the braces ends a clause, as it ends a statement:
@@ -136,11 +137,12 @@ key }` was refused, and `load.nothing`, first in a body, was a clause that nothi
    rule for calls passed every such word over, so `route("/x")` was told nothing in a
    function too. The `release(h)` of a `release(h) { .. }` is no call in the block of a
    declaration that reads clauses, or of a statement. In code, a function's or an `if`'s,
-   it is one.
+   it is one. A function may be named so too: `row(a)`, first in a query's block, is a
+   call of it, whatever is below.
 9. **A clause with no value is told so** (PW0335), and so is `release` or `release handle`,
-   a block's clause with no block. Nothing read either one before the brace. A table's is
-   told how it is written, as one with a wrong value is, and once (PW0361): `order` names
-   one field of the row. A call of nothing in a clause is told once: `acquire {
+   a block's clause with no block. Nothing read either one before the brace. There a
+   table's is told how it is written, as one with a wrong value is, and once (PW0361):
+   `order` names one field of the row, and `row 3` is not told that the table has no `row`. A call of nothing in a clause is told once: `acquire {
    nowhere(1) }` was told as a name and as a call, at one place.
 10. **A clause's code is read as any code is.** The blocks that are the declaration's own
     work, a resource's `acquire` and `release` and a painter's `draw`, are part of what a
@@ -210,6 +212,14 @@ key }` was refused, and `load.nothing`, first in a body, was a clause that nothi
   `route        "/x"; cache        private`, above a longer word. What they say is the same.
 - **A comment inside a value that runs over two lines is read as part of it**, so the
   value is told to be wrong. A comment after a value is not.
+- **A word that heads no block, and a block beside it, is told as a clause**: first in a
+  query's block, `row { 1 }` is told to belong to a table, where `row` is a parameter too.
+  It was a value and a block that nothing kept.
+- **`layout Shell()` above the brace of what is no page begins a layout**, which takes the
+  block: a query is told of a layout with no slot, and that its names are nothing. Only a
+  page, a layout, a component and a view are known to have a brace.
+- **In its braces, a table's `row` alone is told twice**: that it has no value, and that
+  the table states no `row`.
 - **A labelled line that is no clause's, `title: "x"` on a page, is told nothing**, as
   before: the grammar reads `word: value` on any line.
 - **A comma after a clause was passed over after a line, and is told now**:

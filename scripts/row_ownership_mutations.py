@@ -780,7 +780,7 @@ MUTANTS = [
     ("written heads a clause only where a name follows", GRAMMAR,
      '                "private" => self.private_heads_a_clause(),\n                "layout"',
      '                "private" => self.private_heads_a_clause(),\n'
-     '                "written" => self.a_name_follows_on_its_line(),\n                "layout"'),
+     '                "written" => self.nth_is(1, Kind::Ident),\n                "layout"'),
     ("a public table's reads take a handle", TABLES,
      "    if t.public {\n        return Reading::Plain;\n    }\n",
      "    if t.public && false {\n        return Reading::Plain;\n    }\n"),

@@ -333,6 +333,20 @@ fn before_the_brace_a_clauses_word_is_enough() {
             assert_eq!(table(&line), [["PW0335", &line]], "{line}");
         }
     }
+    // One that a table must have is told of its value alone, and not as missing too.
+    for word in ["row", "key"] {
+        for value in ["", " 3", " \"x\""] {
+            let line = format!("{word}{value}");
+            let other = if word == "row" { "key id" } else { "row R" };
+            let found = of_a_table(format!("\n    {line}\n    {other}\n{{\n}}"));
+            assert_eq!(found, [["PW0361", &line]], "{line}");
+        }
+    }
+    // `private` too, whatever is below it: a clause, or the brace.
+    for below in ["order id", "bounded 5"] {
+        let found = table(&format!("private\n    {below}"));
+        assert_eq!(found, [["PW0361", "private"]], "{below}");
+    }
     // And of a declaration that takes no such clause, as whose it is.
     for word in kinds
         .into_iter()
@@ -365,6 +379,8 @@ fn a_layout_and_a_private_function_follow_a_declaration_with_no_brace() {
     let predicate = "predicate P(a: Int)\n    says \"No.\"";
     for bare in ["event E(a: Int)", "signal s: Bool", predicate] {
         right(&format!("module t\n\n{bare}\n\n{layout}"));
+        let below = layout.replace("layout ", "layout // the frame\n");
+        right(&format!("module t\n\n{bare}\n\n{below}"));
         for private in [
             "private fn g() -> Int !{} { 1 }",
             "private\nfn g() -> Int !{} { 1 }",
@@ -595,6 +611,15 @@ fn a_clauses_word_that_names_a_value_is_a_value() {
     assert_eq!(codes(&q("Who", "key.nosuch\n    1")), ["PW0610"]);
     // And the control: with its value after it, it is the clause.
     assert_eq!(clauses(&q("Int", "key key\n    1"), "Q"), ["key key"]);
+    // A call of one is a call, whatever is below it: here, a block with the answer.
+    for word in ["row", "key", "layout", "set", "cache"] {
+        for line in ["W(a) {\n        1\n    }", "W(a)\n    { 1 }", "W(a)\n    1"] {
+            let src = format!(
+                "module t\n\nfn W(a: Int) -> Int !{{}} {{ a }}\n\nquery Q(a: Int) -> Int !{{}} {{\n    {line}\n}}\n"
+            );
+            right(&src.replace('W', word));
+        }
+    }
 }
 
 /// **A clause's word that heads none is told**, in each place. The grammar reads no

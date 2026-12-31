@@ -20,6 +20,7 @@ import cargo_assertion_results
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 GRAMMAR = ROOT / "compiler/pw-syntax/src/grammar.rs"
+TABLES = ROOT / "compiler/pw-core/src/tables.rs"
 LOWER = ROOT / "compiler/pw-core/src/lower.rs"
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
 NAMES = ROOT / "compiler/pw-core/src/names.rs"
@@ -75,7 +76,7 @@ MUTANTS = [
         "a word the parser does not know is a clause after a line",
         GRAMMAR,
         "        let unknown_too = !matches!(written, Written::AfterALine { .. });\n",
-        "        let unknown_too = written != Written::BeforeTheBrace || true;\n",
+        "        let unknown_too = true || !matches!(written, Written::AfterALine { .. });\n",
     ),
     # --- what says that a word is a value's name
     (
@@ -129,8 +130,14 @@ MUTANTS = [
     (
         "a call of a clause's word is a clause",
         GRAMMAR,
-        "            Kind::LParen => block && !self.at_ordinary_call(),\n",
+        "            Kind::LParen => false,\n",
         "            Kind::LParen => block,\n",
+    ),
+    (
+        "a call of a clause's word is one where a block is below it",
+        GRAMMAR,
+        "            Kind::LParen => false,\n",
+        "            Kind::LParen => block && !self.at_ordinary_call(),\n",
     ),
     (
         "an operator does not say that a word is a value",
@@ -153,14 +160,38 @@ MUTANTS = [
     (
         "`private` with no field after it is a declaration's, before the brace",
         GRAMMAR,
-        "            return !self.nth_is(1, Kind::Ident);\n",
-        "            return false;\n",
+        "        if !self.nth_is(1, Kind::Ident) {\n            return true;\n",
+        "        if !self.nth_is(1, Kind::Ident) {\n            return false;\n",
     ),
     (
         "`private` on the line above its function is a clause",
         GRAMMAR,
-        "            return !self.nth_is(1, Kind::Ident);\n",
-        "            return true;\n",
+        "        if alone && !self.nth_starts_line(1) {\n",
+        "        if alone || self.nth_starts_line(1) {\n",
+    ),
+    (
+        "`private` on the line above a clause is a declaration's",
+        GRAMMAR,
+        "        if alone && !self.nth_starts_line(1) {\n",
+        "        if self.nth_starts_line(1) {\n            return false;\n        }\n        if alone {\n",
+    ),
+    (
+        "`layout` on the line above its name is a clause",
+        GRAMMAR,
+        "always || !(self.nth_is(1, Kind::Ident) && ",
+        "always || !(self.nth_is(1, Kind::Ident) && !self.nth_starts_line(1) && ",
+    ),
+    (
+        "a table's `row` with a wrong value is told as missing too",
+        TABLES,
+        '        if !t.misreads("row") {\n',
+        '        if !t.misreads("~") {\n',
+    ),
+    (
+        "a table's `key` with a wrong value is told as missing too",
+        TABLES,
+        '        None if t.misreads("key") => {}\n',
+        "",
     ),
     (
         "a table's clause with no value is told twice",
@@ -203,12 +234,6 @@ MUTANTS = [
         POLICY,
         "        Domain::Body => (!value.is_empty() && !value.ends_with('}')).then_some(ValueFault::Block),\n",
         "        Domain::Body => (!value.is_empty()).then_some(ValueFault::Block),\n",
-    ),
-    (
-        "a block clause of another declaration's is told of its value too",
-        CHECK,
-        "                .is_some_and(|(kinds, _)| !kinds.contains(&decl.kind)) =>\n",
-        "                .is_some_and(|(kinds, _)| false && !kinds.contains(&decl.kind)) =>\n",
     ),
     # --- where a value ends
     (
@@ -497,12 +522,6 @@ MUTANTS = [
         "        if false && malformed && is_told {\n",
     ),
     (
-        'a clause with no value is told where it is out of place',
-        CHECK,
-        '            if no_value && clause_out_of_place(',
-        '            if false && no_value && clause_out_of_place(',
-    ),
-    (
         'a block\'s clause with no block is told nothing',
         CHECK,
         '    (is_block && written.value.is_empty())\n',
@@ -545,28 +564,22 @@ MUTANTS = [
         "            depth >= -9\n",
     ),
     (
-        "`release(1) { 1 }` in a function is a clause",
-        CHECK,
-        "    let own = (!is_code).then_some(body.root);\n",
-        "    let own = (!is_code || true).then_some(body.root);\n",
-    ),
-    (
         "`private page` declares a page",
         GRAMMAR,
-        "        if self.nth_starts_line(2) || ends.contains(&self.nth(2).kind) {\n",
-        "        if false && (self.nth_starts_line(2) || ends.contains(&self.nth(2).kind)) {\n",
+        "        if alone && !self.nth_starts_line(1) {\n",
+        "        if false && alone {\n",
     ),
     (
         "`private page` does, at the end of its line",
         GRAMMAR,
-        "        if self.nth_starts_line(2) || ends.contains(&self.nth(2).kind) {\n",
-        "        if ends.contains(&self.nth(2).kind) {\n",
+        "        let alone = self.nth_starts_line(2) || ends.contains(&self.nth(2).kind);\n",
+        "        let alone = ends.contains(&self.nth(2).kind);\n",
     ),
     (
         "`private page, at` does",
         GRAMMAR,
-        "        if self.nth_starts_line(2) || ends.contains(&self.nth(2).kind) {\n",
-        "        if self.nth_starts_line(2) {\n",
+        "        let ends = [Kind::Comma, Kind::Semi, Kind::RBrace, Kind::Eof];\n",
+        "        let ends = [Kind::Semi, Kind::RBrace, Kind::Eof];\n",
     ),
     (
         '`(private)` is no other way to write one',
@@ -796,12 +809,6 @@ MUTANTS = [
         GRAMMAR,
         "may_be_a_block && self.at_block_policy_header()",
         "self.at_block_policy_header()",
-    ),
-    (
-        "above the brace `layout: Shell` is an unknown word",
-        GRAMMAR,
-        "return self.at_policy_head() || self.at_a_clause_written_another_way();",
-        "return self.at_policy_head();",
     ),
     (
         "a statement's own block tells no clause",

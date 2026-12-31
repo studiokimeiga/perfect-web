@@ -367,8 +367,9 @@ impl Clauses {
 /// **Where a list of clauses stands.**
 #[derive(Clone, Copy, PartialEq)]
 enum Written {
-    /// Before the brace.
-    BeforeTheBrace,
+    /// Before the brace, and whether the declaration always has one: a page has, and
+    /// an event has none.
+    BeforeTheBrace { always: bool },
     /// In a block that holds clauses alone.
     AloneInIt,
     /// First in the block.
@@ -412,9 +413,8 @@ pub const POLICY_KEYWORDS: &[&str] = &[
     "changes",
     // 4c, a read is bounded by construction: what one set read costs a
     // source, `sets one_call`, and a keyed read's set form, `set
-    // hours_of_stores` on `fn hours_of`. A clause only where a name follows
-    // on its line (`at_clause`): `set` and `sets` are names a body may
-    // begin with.
+    // hours_of_stores` on `fn hours_of`. In a block a clause only where its value
+    // follows (`at_clause`): `set` and `sets` are names a body may begin with.
     "sets",
     "set",
     // Track `tables` (ADR-0338, D1): a table's row, its order, its indexes,
@@ -434,7 +434,7 @@ pub const POLICY_KEYWORDS: &[&str] = &[
     // Track `row-ownership` (ADR-0384, H1): whose a table's rows are, `owned
     // by owner`, who else reads them, `shares with to`, and the fields their
     // owner alone reads, `private sent, day`. `private` is a declaration's
-    // visibility too, and heads a clause only where a field's name follows it
+    // visibility too, and heads a clause where no declaration follows it
     // (`private_heads_a_clause`).
     "owned",
     "shares",
@@ -484,9 +484,9 @@ pub const POLICY_KEYWORDS: &[&str] = &[
     // fragment, and the forms the fragment takes: `fragment filter "/" =>
     // "all", "/active" => "active"`.
     "fragment",
-    // The layout a page is shown in: `layout StoreLayout`. A clause only
-    // where a name follows on its line (`at_policy_head`): `layout.measure`
-    // is an effect's path, and a body may begin with one.
+    // The layout a page is shown in: `layout StoreLayout`. `layout Shell()` may be
+    // a declaration (`at_policy_head`), and `layout.measure`, an effect's path, may
+    // begin a body (`at_clause`).
     "layout",
     "privacy",
     "storage",
@@ -4033,9 +4033,7 @@ impl<'a> P<'a> {
         // After a line a `{` or a `(` may be a value's, so only a clause that is a
         // block has one there. In a view a `{` is a text's hole, `key {n}`, on any line.
         let (flag, block, labels) = match written {
-            Written::BeforeTheBrace => {
-                return self.at_policy_head() || self.at_a_clause_written_another_way();
-            }
+            Written::BeforeTheBrace { always } => return self.at_policy_head(always),
             Written::AloneInIt if self.at_a_clause_written_another_way() => return true,
             Written::AloneInIt => (true, true, true),
             Written::First { labels } => (true, true, labels),
@@ -4059,7 +4057,8 @@ impl<'a> P<'a> {
             Kind::LParen if is_block => !self.at_ordinary_call(),
             _ if alone => flag && FLAG_HEADS.contains(&head),
             Kind::LBrace => block && labels,
-            Kind::LParen => block && !self.at_ordinary_call(),
+            // `row(a) { .. }` is a call, and a block after it.
+            Kind::LParen => false,
             // No value takes a `[` after it.
             Kind::LBracket => true,
             // And a label names nothing. What one gives a block is code, not a value.
@@ -4076,13 +4075,16 @@ impl<'a> P<'a> {
     /// **A clause's word, where nothing but a clause can be**: before the brace. The
     /// word is enough, so `row 3` is a clause whose value its rule refuses. Two of them
     /// begin a declaration too, which may follow one that has no brace: `private fn f()`,
-    /// and `layout Shell()`, where `layout Shell` is a page's clause.
-    fn at_policy_head(&self) -> bool {
+    /// and `layout Shell()`. Above a brace that is still to come, `always`, a page's
+    /// `layout Shell()` is its clause, with the parentheses one too many.
+    fn at_policy_head(&self, always: bool) -> bool {
         self.at(Kind::Ident)
             && POLICY_KEYWORDS.contains(&self.cur_text())
             && match self.cur_text() {
                 "private" => self.private_heads_a_clause(),
-                "layout" => !(self.a_name_follows_on_its_line() && self.nth_is(2, Kind::LParen)),
+                "layout" => {
+                    always || !(self.nth_is(1, Kind::Ident) && self.nth_is(2, Kind::LParen))
+                }
                 _ => true,
             }
     }
@@ -4165,11 +4167,6 @@ impl<'a> P<'a> {
         self.nth_is(after, Kind::Arrow)
     }
 
-    /// Is the token after this one a name, on this one's line?
-    fn a_name_follows_on_its_line(&self) -> bool {
-        self.nth_is(1, Kind::Ident) && !self.nth_starts_line(1)
-    }
-
     /// Did the statement that began at `from` give a clause's word a value as
     /// another language gives a setting one: `route = "/x"`, `route: "/x"`,
     /// `route => "/x"`?
@@ -4188,13 +4185,15 @@ impl<'a> P<'a> {
     /// visibility, as it always was. A declaration's word with nothing after it
     /// declares nothing: `private page` is a field named `page` (ADR-0473).
     fn private_heads_a_clause(&self) -> bool {
-        if !self.a_name_follows_on_its_line() {
-            // A declaration begins with a name, on its line or the next.
-            return !self.nth_is(1, Kind::Ident);
+        if !self.nth_is(1, Kind::Ident) {
+            return true;
         }
         let next = &self.src[self.nth(1).span.clone()];
         let ends = [Kind::Comma, Kind::Semi, Kind::RBrace, Kind::Eof];
-        if self.nth_starts_line(2) || ends.contains(&self.nth(2).kind) {
+        let alone = self.nth_starts_line(2) || ends.contains(&self.nth(2).kind);
+        // On the next line a declaration's word begins one: a field of its name is
+        // written on this one.
+        if alone && !self.nth_starts_line(1) {
             return true;
         }
         if self.begins_a_declaration(1) || UI_NOUNS.contains(&next) {
@@ -4225,7 +4224,7 @@ impl<'a> P<'a> {
     /// The `( .. ) {` form is unambiguous in either position, because a
     /// declaration's body never follows a parameter list at a policy head.
     fn policies(&mut self, written: Written) -> bool {
-        let in_block = written != Written::BeforeTheBrace;
+        let in_block = !matches!(written, Written::BeforeTheBrace { .. });
         // After a line of a block, a word the parser does not know is a name.
         let unknown_too = !matches!(written, Written::AfterALine { .. });
         let mut separated = false;
@@ -4603,8 +4602,8 @@ impl<'a> P<'a> {
                 let written = self.cur_span();
                 self.bump();
                 self.expr(0);
-                if self.at_policy_head() && self.newline_ahead() {
-                    self.policies(Written::BeforeTheBrace);
+                if self.at_policy_head(false) && self.newline_ahead() {
+                    self.policies(Written::BeforeTheBrace { always: false });
                 } else {
                     self.errors.push(SyntaxError {
                         code: "PW5306",
@@ -4680,7 +4679,7 @@ impl<'a> P<'a> {
             //
             // Read in HEADER position: a `fn`'s body is its implementation, and
             // a host-bound one has none, so there is no brace to be inside.
-            self.policies(Written::BeforeTheBrace);
+            self.policies(Written::BeforeTheBrace { always: false });
             self.body();
             self.finish();
             return true;
@@ -4708,7 +4707,7 @@ impl<'a> P<'a> {
             if self.at(Kind::Bang) {
                 self.effect_row();
             }
-            self.policies(Written::BeforeTheBrace);
+            self.policies(Written::BeforeTheBrace { always: true });
             // **A UI declaration's policies are inside its braces too.**
             //
             // `page StorePage(id) { placement origin  cache private  .. }`.
@@ -4794,7 +4793,7 @@ impl<'a> P<'a> {
             if self.at(Kind::Bang) {
                 self.effect_row();
             }
-            self.policies(Written::BeforeTheBrace);
+            self.policies(Written::BeforeTheBrace { always: false });
             // Every data-operation noun reads its policies inside its braces
             // too, since 2026-08-11. `resource StoreMap(..) { placement browser
             // affine  acquire { .. }  release(h) { .. } }` wrote four policies
@@ -6243,7 +6242,7 @@ mod tests {
     }
 
     /// The control: `owned`, `shares` and `written` are names a body may
-    /// begin with, a clause only where a name follows on their line.
+    /// begin with, a clause only where a value follows on their line.
     #[test]
     fn owned_and_shares_are_still_names_in_a_policy_block() {
         for (head, rest) in [

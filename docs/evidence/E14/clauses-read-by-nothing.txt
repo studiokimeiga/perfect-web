@@ -1,29 +1,29 @@
 ADR-0480 - a clause that nothing reads is told
 
 produced by: just e14-clauses-read-by-nothing
-commit: 01ceeaa7c9730787071f3144b8685d3a8e83d79e
+commit: 99e4dd9da0c3fae150d11d83d1c05103c21697b5
 rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
 
 == a clause in each block that reads none, and what a page says of itself (compiler/pw-core/tests/clauses_read_by_nothing.rs)
 
 test a_function_named_as_a_clause_is_called ... ok
-test a_clause_in_a_block_is_told_why ... ok
-test a_block_in_a_statements_reads_none ... ok
-test a_page_is_held_to_its_keyword ... ok
 test a_clause_in_a_block_inside_a_body_is_told ... ok
-test a_statements_block_says_each_clause_once ... ok
-test a_page_outlives_a_component ... ok
-test a_page_is_held_to_what_it_is_given ... ok
-test a_scope_is_told_of_what_creates_it ... ok
+test a_block_in_a_statements_reads_none ... ok
 test a_clause_of_another_declaration_is_told_which ... ok
-test a_statements_block_reads_its_own ... ok
+test a_clause_in_a_block_is_told_why ... ok
+test a_scope_is_told_of_what_creates_it ... ok
+test a_page_is_held_to_its_keyword ... ok
+test a_page_is_held_to_what_it_is_given ... ok
+test a_page_outlives_a_component ... ok
+test a_statements_block_says_each_clause_once ... ok
 test one_written_another_way_is_told_where_it_stands ... ok
+test a_statements_block_reads_its_own ... ok
 test a_pages_privacy_is_a_labels_name ... ok
 test a_clause_in_a_view_is_told ... ok
 test what_stands_after_an_unread_clause_is_told ... ok
 test a_page_holds_no_more_than_it_says ... ok
 test what_an_unread_clause_holds_is_not_the_pages ... ok
-test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
 
 == mutation controls (scripts/clauses_read_by_nothing_mutations.py)
 

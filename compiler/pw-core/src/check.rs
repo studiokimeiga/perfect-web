@@ -1533,7 +1533,7 @@ fn unresolved_uses(
         // another execution context — so it is added here by name rather than
         // found by walking. It is the SAME rule below, not a second one.
         let mut reachable = body.walk();
-        let heads = heads_of_blocks(body, decl.kind);
+        let heads = heads_of_blocks(body);
         for (_, root) in decl.term_roots() {
             // A block of the declaration's own work is in the walk above.
             if !body.blocks.contains(&root.root) {
@@ -1840,12 +1840,7 @@ fn policy_values(workspace: &crate::resolve::Workspace, unit: usize, hir: &Hir) 
     for (id, decl) in hir.all_decls() {
         for p in &decl.policies {
             let value = p.value.trim();
-            // Where it is no clause of this declaration, that is told (PW5105).
             let as_written = (p.another_way.as_ref()).map_or(value, |w| w.written.as_str());
-            let no_value = value.is_empty() || p.another_way.is_some();
-            if no_value && clause_out_of_place(hir, id, &p.name, p.span.clone()).is_some() {
-                continue;
-            }
             let written = Written {
                 hir,
                 id,
@@ -2136,13 +2131,6 @@ fn value_fault(
         }
         Some(Domain::DeclRef) => (workspace.resolve(unit, value) == Resolution::Unresolved)
             .then(|| format!("`{value}` names no declaration visible here")),
-        // Where it is no clause of this declaration, that is what is told (PW5105).
-        Some(Domain::Body)
-            if crate::policy::declared_by(head)
-                .is_some_and(|(kinds, _)| !kinds.contains(&decl.kind)) =>
-        {
-            None
-        }
         Some(Domain::LabelCtor) if decl.kind == DeclKind::Page => {
             let labels = crate::policy::PAGE_PRIVACY;
             (!labels.contains(&value))
@@ -7183,17 +7171,14 @@ fn ambiguous_bare_call(
 }
 
 /// The heads of the clauses that are a block of code, in blocks of their own:
-/// the `release(h)` of `release(h) { .. }`, which is no call. A block that is code,
-/// a function's or an `if`'s, holds no clause (ADR-0216).
-fn heads_of_blocks(body: &Body, kind: DeclKind) -> BTreeSet<ExprId> {
-    use DeclKind as K;
-    let is_code = matches!(kind, K::Fn | K::Query | K::Command | K::Task | K::Test);
-    let own = (!is_code).then_some(body.root);
+/// the `release(h)` of `release(h) { .. }`, which is no call. One in a block that is
+/// code, a function's or an `if`'s, is told that nothing reads it (ADR-0480).
+fn heads_of_blocks(body: &Body) -> BTreeSet<ExprId> {
     let of_statements = body.exprs().filter_map(|(_, e, _)| match e {
         Expr::Keyword { block, .. } => *block,
         _ => None,
     });
-    let clauses: BTreeSet<ExprId> = own.into_iter().chain(of_statements).collect();
+    let clauses: BTreeSet<ExprId> = std::iter::once(body.root).chain(of_statements).collect();
     let is_a_head = |e: ExprId| {
         matches!(body.expr(e), Expr::Call { callee, .. }
             if matches!(body.expr(*callee), Expr::Name(n)
