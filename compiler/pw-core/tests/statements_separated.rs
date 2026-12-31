@@ -119,14 +119,15 @@ fn a_clause_in_a_block_is_one_clause() {
     // read `nothing_here` as `scope`'s value, and nothing resolved it.
     let semi = a019(|s| s.replace("scope component", "scope component; nothing_here"));
     assert_eq!(codes(&semi), vec![("PW0021", "nothing_here")]);
-    // A `,` does not end it: a list is one value.
+    // A `,` does not end it: a list is one value, and the clause is told whole that the
+    // block it is written in reads none of (ADR-0480).
     let list = a019(|s| {
         s.replace(
             "scope component",
             "scope component\n        placement browser, edge",
         )
     });
-    assert_eq!(list, vec![]);
+    assert_eq!(codes(&list), vec![("PW5105", "placement browser, edge")]);
     // After a block, the line takes nothing.
     let after = a019(|s| {
         s.replace(
