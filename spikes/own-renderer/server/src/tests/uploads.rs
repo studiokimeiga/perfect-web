@@ -8,7 +8,7 @@
 use super::*;
 
 /// A fixture a real encoder wrote (`scripts/uploads_fixtures.py`).
-fn fixture(name: &str) -> Vec<u8> {
+pub(super) fn fixture(name: &str) -> Vec<u8> {
     let at = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../e2e/uploads");
     std::fs::read(at.join(name)).expect("a fixture")
 }
