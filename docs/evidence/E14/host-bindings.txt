@@ -1,7 +1,7 @@
 ADR-0262 - a host binding is an operation a host provides
 
 produced by: just e14-host-bindings
-commit: 5b173855b7d5cac76444aba2667557f615ea736e
+commit: 11077fd2adb4e02e67652c2e219e97254ca46277
 rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
 
 == the checker (compiler/pw-core/tests/host_bindings.rs)
@@ -12,7 +12,7 @@ test a_module_is_the_platforms_by_its_text_and_not_by_a_name_it_takes ... ok
 test what_the_platform_gives_is_called ... ok
 test each_part_of_a_binding_is_a_wit_identifier ... ok
 test an_application_binds_no_operation_of_the_platforms ... ok
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.02s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.32s
 
 == mutation controls (scripts/host_binding_mutations.py)
 
