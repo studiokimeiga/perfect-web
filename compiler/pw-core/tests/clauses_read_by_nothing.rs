@@ -782,13 +782,13 @@ fn a_page_is_held_to_what_it_is_given() {
     assert_eq!(given("privacy User"), Vec::<String>::new());
     let says = "`P` says `privacy Public`, and holds User<UserId> from its parameter `who`";
     assert_eq!(given("privacy Public"), [says]);
-    let of_a_secret = program(
+    let shown = program(
         "module t\n\nimport capability.{ Payments, Secret }\n\n\
          query Key(n: Int) -> Secret<Payments> { Secret(\"\") }\n\n\
          page P() {\n    route \"/p\"\n    privacy Public\n    \
          view { <title>a</title><p>{query Key(1)}</p> }\n}\n"
             .to_string(),
     );
-    let codes: Vec<_> = of_a_secret.iter().map(|(code, _)| *code).collect();
-    assert_eq!(codes, ["PW5003"], "{of_a_secret:?}");
+    let codes: Vec<_> = shown.iter().map(|(code, _)| *code).collect();
+    assert_eq!(codes, ["PW5003"], "{shown:?}");
 }
