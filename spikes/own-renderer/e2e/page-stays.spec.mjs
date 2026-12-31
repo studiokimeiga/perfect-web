@@ -497,6 +497,30 @@ test("a place in the page gone back to while another is on its way gives this on
   await expect.poll(() => sent.times).toBe(2);
 });
 
+test("a place in the page gone back to by the browser's own button holds the page where that may not be so", async ({ page, front, browserName }) => {
+  test.skip(browserName === "webkit", "it does not say that a load was stopped");
+  slowly(front, OTHERS);
+  const sent = await sentTo(page, "**");
+  await store(page, front);
+  await page.evaluate(() => (location.hash = "main"));
+  await page.evaluate(link);
+  const add = page.getByRole("button", { name: "Add Espresso" });
+  await add.click();
+  await expect(page.locator("#header-cart-count")).toHaveText("1");
+  const leaves = page.evaluate(() => new Promise((leaves) => addEventListener("beforeunload", leaves, { once: true })));
+  await pressIn(page, "#export", 0);
+  await leaves;
+  await page.waitForTimeout(300);
+  // Each ends the load, as it says here. Firefox tells the page no more of it than
+  // where a script goes back, and the load goes on.
+  await expect(page.goBack({ waitUntil: "commit" })).rejects.toThrow(/ERR_ABORTED|CANCELLED_OLD_LOAD/);
+  await add.click({ noWaitAfter: true });
+  await page.waitForTimeout(500);
+  expect(sent.times).toBe(browserName === "chromium" ? 2 : 1);
+  await page.locator("#header-cart").click({ noWaitAfter: true });
+  await expect(page).toHaveURL(/\/cart$/);
+});
+
 test("an order is sent once, whoever goes back to a place in the page as its page comes", async ({ page, front, browserName }) => {
   test.skip(browserName === "chromium", "it ends the load, and says so");
   const { sent, open } = await orderedOverAndOver(page, front, () => OTHERS);
@@ -837,7 +861,7 @@ test("a page that owes an order's goes there though a link's answer was nothing"
 });
 
 test("an order answered once its reader had the browser ask for a file is gone to", async ({ page, front, browserName }) => {
-  test.skip(browserName !== "chromium", "the others end a command in flight as they begin to load a page");
+  test.skip(browserName === "webkit", "it ends a command in flight as it begins to load a page");
   front.on("/export", FILE);
   const { until, open: answer } = gate();
   const { seen, sent, open } = await ordered(page, front, async (route) => {

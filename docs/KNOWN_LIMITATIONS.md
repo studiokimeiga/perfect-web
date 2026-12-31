@@ -1015,8 +1015,9 @@ awaited in order. What remains:
   lets the page take presses again only where the browser says it stopped
   (Chromium's Navigation API, and Firefox 162's): Firefox 146 has none, and
   WebKit's, 27.2's too, aborts nothing. There the page stays leaving until a
-  link is followed in it or it is loaded again (ADR-0445). A link to a file, or
-  to an empty answer, leaves a page that goes on.
+  link is followed in it or it is loaded again (ADR-0445). So it does in Firefox
+  162 where its Back button, to a place in the page, ended the load. A link to a
+  file, or to an empty answer, leaves a page that goes on.
   A press that never answers holds the navigation as long as the browser
   waits for it.
 - **WebKitGTK's network process can crash when a navigation cancels a

@@ -5527,7 +5527,8 @@ function leaveFor(url, reload = false) {
  * its own, and stops nothing: Chromium's signal aborts, and the load goes on;
  * WebKit's does not, and the load is gone. One gone back to is the other way
  * about: Chromium ends the load, and WebKit goes on (measured, ADR-0445).
- * Firefox goes on too, though its signal aborts: Chromium alone is believed. */
+ * Firefox's signal aborts, and its load goes on where a script went back, and
+ * ends where its button did: the page cannot tell, so Chromium alone is believed. */
 function watch({ signal }, url, reload) {
   const its = watching;
   let since = null;
