@@ -144,10 +144,10 @@ MUTANTS = [
         "            _ => !self.a_value_goes_on(),\n",
     ),
     (
-        "a word that heads no block has one, first in the braces",
+        "a text's hole is a clause's value, first in a view",
         GRAMMAR,
-        "            Written::First { labels } => (true, self.at_policy_head(), labels),\n",
-        "            Written::First { labels } => (true, true, labels),\n",
+        "            Kind::LBrace => block && labels,\n",
+        "            Kind::LBrace => block,\n",
     ),
     (
         "a `[` after a word says that it is a value",

@@ -294,7 +294,7 @@ fn a_brace_after_a_word_of_a_view_is_a_value() {
     }
     // Nor is a word that would name a table's field a clause there: it is the text it
     // looks like, and is told so once, in each place.
-    for text in ["order {n}", "row, n", "bounded {n}"] {
+    for text in ["order {n}", "row, n", "bounded {n}", "route {n}"] {
         for first in ["", "let a = n\n    "] {
             let src = format!(
                 "module t\n\nview V(n: Int) !{{}} {{\n    {first}{text}\n    <p>a</p>\n}}\n"
@@ -302,6 +302,74 @@ fn a_brace_after_a_word_of_a_view_is_a_value() {
             assert_eq!(told(&src), [["PW5056", text]], "{src}");
         }
     }
+}
+
+/// **Before the brace a clause's word is enough**, as nothing else can be there: with a
+/// wrong value or with none, it is told what it takes. `order "added"` was told "expected
+/// a declaration", as was all that followed it.
+#[test]
+fn before_the_brace_a_clauses_word_is_enough() {
+    let table = |clause: &str| {
+        let row = "type R =\n    R {\n        id: Int,\n        a: Int,\n    }";
+        let src =
+            format!("module t\n\n{row}\n\ntable T\n    row R\n    key id\n    {clause}\n{{\n}}\n");
+        // What the library declares is not what is asked here.
+        let found = told(&src).into_iter().filter(|[code, _]| code != "PW5201");
+        found.collect::<Vec<_>>()
+    };
+    let kinds = [
+        "order", "index", "unique", "refers", "window", "asset", "migrate", "owned", "shares",
+        "written", "private",
+    ];
+    for word in kinds {
+        for value in ["", " 3", " \"x\"", " .a", " + a"] {
+            let line = format!("{word}{value}");
+            assert_eq!(table(&line), [["PW0361", &line]], "{line}");
+        }
+    }
+    for word in ["bounded", "sequence"] {
+        for value in ["", " a", " \"x\""] {
+            let line = format!("{word}{value}");
+            assert_eq!(table(&line), [["PW0335", &line]], "{line}");
+        }
+    }
+    // And of a declaration that takes no such clause, as whose it is.
+    for word in kinds
+        .into_iter()
+        .chain(["bounded", "sequence", "row", "version", "layout", "set"])
+    {
+        for value in ["", " 3", " a"] {
+            let line = format!("{word}{value}");
+            let src =
+                format!("module t\n\nquery Q(a: Int) -> Int !{{}}\n    {line}\n{{\n    a\n}}\n");
+            assert_eq!(told(&src), [["PW5105", &line]], "{line}");
+        }
+    }
+    // A function's `set` with no value names nothing, and is told so once.
+    let set = "module t\n\nfn f(a: Int) -> Int !{}\n    set\n{\n    a\n}\n";
+    assert_eq!(told(set), [["PW0335", "set"]]);
+}
+
+/// Two of those words begin a declaration too, which may follow one with no brace.
+#[test]
+fn a_layout_and_a_private_function_follow_a_declaration_with_no_brace() {
+    let layout = "layout Shell() {\n    view {\n        <main><slot /></main>\n    }\n}\n";
+    for bare in [
+        "event E(a: Int)",
+        "signal s: Bool",
+        "host fn f(a: Int) -> Int !{}",
+    ] {
+        right(&format!("module t\n\n{bare}\n\n{layout}"));
+        for private in [
+            "private fn g() -> Int !{} { 1 }",
+            "private\nfn g() -> Int !{} { 1 }",
+        ] {
+            right(&format!("module t\n\n{bare}\n\n{private}\n"));
+        }
+    }
+    // And a page is shown in one, which its clause names.
+    let page = "page P()\n    layout Shell\n{\n    view {\n        <p>a</p>\n    }\n}\n";
+    right(&format!("module t\n\n{layout}\n{page}"));
 }
 
 /// **Each kind of declaration reads its clauses on every line of its block**, but
@@ -1457,8 +1525,8 @@ fn a_statements_own_block_tells_a_clause_written_another_way() {
         )
     };
     // The value of one that is right is a clause's word too, and no clause.
-    let kept = codes(&in_a_resource("scope component\n        cache private"));
-    assert!(!kept.contains(&"PW0335".to_string()), "{kept:?}");
+    let kept = told(&in_a_resource("scope component\n        cache private"));
+    assert_eq!(kept, [["PW5105", "cache private"]]);
     // Whatever the statement itself is named.
     for name in ["cache", "scope", "private"] {
         let called =
@@ -1511,9 +1579,11 @@ fn a_statements_own_block_tells_a_clause_written_another_way() {
             codes(&src)
         );
     }
-    // Nor is the word beside it a clause, and it is not told to be one.
-    let beside = codes(&in_a_resource("cache private").replace("resource made", "resource cache"));
-    assert!(!beside.contains(&"PW0335".to_string()), "{beside:?}");
+    // Nor is the word beside it a clause, and it is told as the name it is.
+    let beside = told(&in_a_resource("cache private").replace("resource made", "resource cache"));
+    let mut beside: Vec<_> = beside.iter().map(|[code, _]| code.as_str()).collect();
+    beside.sort_unstable();
+    assert_eq!(beside, ["PW0021", "PW0030"]);
     let ended = told(&in_a_resource("scope component; order: 1"));
     // Which a `resource` does not read, however it is written (ADR-0480).
     let order = ["PW5105", "order: 1"].map(String::from);
@@ -1538,7 +1608,7 @@ fn a_statements_own_block_tells_a_clause_written_another_way() {
     }
     // An animation's labels are what it moves, `order` too, which has its own rule.
     let animated = "module t\n\ncomponent C() {\n    animate pulse {\n        order: 1 -> 2\n    }\n    view {\n        <p>a</p>\n    }\n}\n";
-    assert!(!codes(animated).contains(&"PW0335".to_string()));
+    assert_eq!(codes(animated), ["PW0401"]);
 }
 
 /// **Code in a clause is read with no braces around the clauses**, as it is with them: the

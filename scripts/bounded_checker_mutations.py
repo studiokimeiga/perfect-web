@@ -68,9 +68,12 @@ MUTANTS = [
         "    \"set\",\n",
         "",
     ),
-    ('`set` and `sets` head a clause wherever they are written', GRAMMAR,
-     'const NAMED_HEADS: &[&str] = &[\n    "layout", "set", "sets", "row",',
-     'const NAMED_HEADS: &[&str] = &[\n    "layout", "row",'),
+    (
+        "a call of `set`, first in its block, is a clause",
+        GRAMMAR,
+        "            _ => !self.a_value_goes_on() && &self.src",
+        "            _ => (block || !self.a_value_goes_on()) && &self.src",
+    ),
     (
         "`sets` takes any value",
         POLICY,

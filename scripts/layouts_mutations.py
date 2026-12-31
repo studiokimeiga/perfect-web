@@ -173,10 +173,10 @@ MUTANTS = [
         '        "layout" => (EVERY, "a page"),\n',
     ),
     (
-        "`layout` is a clause whatever follows it",
+        "a `layout` with its parameters is a clause of what is above it",
         GRAMMAR,
-        "                || (self.nth_is(1, Kind::Ident) && !self.nth_starts_line(1)))\n",
-        "                || true)\n",
+        '                "layout" => !(self.a_name_follows_on_its_line() && self.nth_is(2, Kind::LParen)),\n',
+        "",
     ),
     (
         "a query a page and its layout both bind is read twice",
