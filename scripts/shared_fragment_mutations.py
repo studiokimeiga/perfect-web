@@ -58,8 +58,8 @@ MUTANTS = [
     (
         "the first thing it reads is named, whatever that is",
         CHECK,
-        "            brought.any(|r| kept.restrictions().any(|k| k == r))\n",
-        "            brought.any(|r| kept.restrictions().any(|k| k == r)) || true\n",
+        "            brought.any(|r| told_of.restrictions().any(|k| k == r))\n",
+        "            brought.any(|r| told_of.restrictions().any(|k| k == r)) || true\n",
     ),
     (
         "what it is named for is all that it keeps",
@@ -70,14 +70,44 @@ MUTANTS = [
     (
         "what only its type says is told by nothing",
         CHECK,
-        "    if let Some(shared) = kept_shared {\n        let is_kept",
-        "    if let Some(shared) = kept_shared.filter(|_| decl.ret.is_none()) {\n        let is_kept",
+        "        out.push(keeps_a_readers(hir, id, shared, from.as_ref(), &kept));\n",
+        "        if from.is_some() {\n            out.push(keeps_a_readers(hir, id, shared, from.as_ref(), &kept));\n        }\n",
     ),
     (
         "a parameter is told to be left out",
         CHECK,
-        "        Some(By::Param(_)) => \"give it a parameter",
-        "        Some(By::Param(_)) if false => \"give it a parameter",
+        "        Some(By::Param(_)) => format!(\"give `{name}` a parameter",
+        "        Some(By::Param(_)) if false => format!(\"give `{name}` a parameter",
+    ),
+    (
+        "a value is told to be kept apart, where no page reads it",
+        CHECK,
+        "        false if decl.ret.is_some() => instead,\n",
+        "",
+    ),
+    (
+        "a reader's value is told before the secret beside it",
+        CHECK,
+        "if secrets.is_public() { &kept } else { &secrets };",
+        "if true { &kept } else { &secrets };",
+    ),
+    (
+        "what the host reads of the session is nobody's",
+        CHECK,
+        "match unsaid && the_host_reads_the_session(decl) {",
+        "match unsaid && false && the_host_reads_the_session(decl) {",
+    ),
+    (
+        "what the host answers of whom it is given is the session's",
+        CHECK,
+        "let unsaid = sig.label.is_public() && given.is_none();",
+        "let unsaid = sig.label.is_public();",
+    ),
+    (
+        "all that the host answers is the session's",
+        CHECK,
+        'decl.body.is_none() && row.any(|e| e.path == "session.read")',
+        "decl.body.is_none() && row.next().is_some()",
     ),
     (
         "a secret is told to be kept apart",

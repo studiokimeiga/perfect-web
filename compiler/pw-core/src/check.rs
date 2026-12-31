@@ -8844,6 +8844,15 @@ pub(crate) fn label_of(decl: &Decl) -> Label {
     }
 }
 
+/// **Does the host read the session to answer `decl`** (ADR-0481)? Its row is all there is
+/// to say so, where it has no body: `fn basket() -> Int !{ session.read } host ".."`.
+/// What such a function answers is the session's, unless its result or what it is given
+/// says whose it is.
+fn the_host_reads_the_session(decl: &Decl) -> bool {
+    let mut row = decl.declared_effects.iter().flatten();
+    decl.body.is_none() && row.any(|e| e.path == "session.read")
+}
+
 /// The world a declaration pins: its `placement` clause, before the brace or on
 /// any line of its block (ADR-0473).
 pub(crate) fn declared_world(decl: &Decl) -> Option<World> {
@@ -8860,14 +8869,18 @@ fn keeps_a_readers(
     from: Option<&HeldFrom>,
     kept: &Label,
 ) -> Diagnostic {
-    let name = &hir.decl(id).name;
-    let (what, label) = from.map_or(("what its body makes", kept), |s| (&s.name, &s.label));
+    let decl = hir.decl(id);
+    let name = &decl.name;
+    let (what, label) = from.map_or(("what it answers", kept), |s| (&s.name, &s.label));
     let instead = match from.map(|s| &s.by) {
-        Some(By::Param(_)) => "give it a parameter that is no reader's".to_string(),
-        _ => format!("leave {what} out of it and read it in the page"),
+        Some(By::Param(_)) => format!("give `{name}` a parameter that is no reader's"),
+        Some(_) => format!("leave {what} out of `{name}` and read it in the page"),
+        None => format!("have `{name}` answer what any reader may see"),
     };
     let repair = match label.holds_a_secret() {
         true => format!("keep in `{name}` what the secret fetched, and not the secret"),
+        // No page reads a private one that makes a value yet (ADR-0277).
+        false if decl.ret.is_some() => instead,
         false => format!("materialize `{name}` with `partition private`, or {instead}"),
     };
     Diagnostic {
@@ -9069,9 +9082,13 @@ fn privacy_and_placement(
     let kept = reads.answers(def);
     let kept_shared = shared.filter(|_| !kept.is_public() && !out.iter().any(told));
     if let Some(shared) = kept_shared {
+        // A secret first, where one is kept: its help is another's, and a private entry
+        // would keep it.
+        let secrets = only_secrets(&kept);
+        let told_of = if secrets.is_public() { &kept } else { &secrets };
         let is_kept = |s: &HeldFrom| {
             let mut brought = s.label.restrictions();
-            brought.any(|r| kept.restrictions().any(|k| k == r))
+            brought.any(|r| told_of.restrictions().any(|k| k == r))
         };
         let from = sources(&|r| reads.answers(r)).into_iter().find(is_kept);
         out.push(keeps_a_readers(hir, id, shared, from.as_ref(), &kept));
@@ -9512,8 +9529,14 @@ impl Reads {
                 let def = crate::resolve::DefId { unit, decl: id.0 };
                 me.declared.insert(def, label_of(decl));
                 if let Some(sig) = sigs.by_def(def) {
-                    me.results.insert(def, sig.label.clone());
-                    if let Some(given) = given_label(sigs, sig) {
+                    let given = given_label(sigs, sig);
+                    let unsaid = sig.label.is_public() && given.is_none();
+                    let result = match unsaid && the_host_reads_the_session(decl) {
+                        true => Label::session("SessionId"),
+                        false => sig.label.clone(),
+                    };
+                    me.results.insert(def, result);
+                    if let Some(given) = given {
                         me.returned.insert(def, given.label.clone());
                         me.given.insert(def, given);
                     }

@@ -787,21 +787,40 @@ fn a_secret_that_a_materialization_keeps_is_its_pages() {
         "PW5001 `Home` is Secret<Payments> and declares a shared cache",
         "PW5003 `kept` is Secret<Payments> and is rendered into markup",
     ];
+    // And its own entry, which every reader is served, is told of it (ADR-0481).
+    let keeps = |name: &str, what: &str| {
+        format!(
+            "PW5101 `{name}` is materialized into a shared entry and keeps `{what}`, which \
+             is Secret<Payments>"
+        )
+    };
     let made = "Held { key: secrets.payments(), name: news }";
-    for (what, kept) in [
-        ("made in its body", materialize("Kept", "Held", made)),
-        ("made by a function", materialize("Kept", "Held", "held()")),
-        ("in a query", query("Kept", "", "Held", "held()")),
+    for (what, kept, its_own) in [
+        (
+            "made in its body",
+            materialize("Kept", "Held", made),
+            vec![keeps("Kept", "payments")],
+        ),
+        (
+            "made by a function",
+            materialize("Kept", "Held", "held()"),
+            vec![keeps("Kept", "held")],
+        ),
+        ("in a query", query("Kept", "", "Held", "held()"), vec![]),
     ] {
-        assert_eq!(told(&kept, "<p>{kept.name}</p>"), both, "{what}");
-        assert_eq!(told(&kept, "<p>a</p>"), both[..1], "{what}, not shown");
+        let expected = [&its_own[..], &both.map(String::from)].concat();
+        assert_eq!(told(&kept, "<p>{kept.name}</p>"), expected, "{what}");
+        let unshown = &expected[..expected.len() - 1];
+        assert_eq!(told(&kept, "<p>a</p>"), unshown, "{what}, not shown");
     }
     let inner = materialize("Inner", "Held", made);
     let outer = format!(
         "{inner}{}",
         materialize("Kept", "String", "let i = query Inner()\n    i.name")
     );
-    assert_eq!(told(&outer, "<p>a</p>"), both[..1], "through a second");
+    let of_both = [keeps("Inner", "payments"), keeps("Kept", "Inner")];
+    let expected = [&of_both[..], &[both[0].to_string()]].concat();
+    assert_eq!(told(&outer, "<p>a</p>"), expected, "through a second");
     // The control: a key that it signs with is not in what it keeps.
     let signs = materialize("Kept", "String", "signed(secrets.payments())");
     assert_eq!(told(&signs, "<p>{kept}</p>"), [""; 0]);

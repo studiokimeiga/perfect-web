@@ -25,7 +25,8 @@ fn sources(src: &str) -> Vec<(String, String)> {
 
 const READ: &str = "module t
 
-import capability.{ Payments, Secret, Session, SessionId, User, UserId }
+import capability.{ Organization, OrganizationId, Payments, Secret, Session, SessionId }
+import capability.{ User, UserId }
 
 session query Cart(n: Int) -> Int { n }
 
@@ -36,6 +37,19 @@ public query Menu(id: String) -> String { id }
 fn who() -> User<UserId> !{ } { todo }
 
 fn key() -> Secret<Payments> !{ } { todo }
+
+fn carts(n: Int) -> Int { Cart(n) }
+
+fn seats() -> Organization<OrganizationId> !{ } { todo }
+
+fn basket(n: Int) -> Int !{ session.read }
+    host \"store:data/carts#basket\"
+
+fn visits() -> Int !{ database.read<Carts> }
+    host \"store:data/carts#visits\"
+
+fn sum_of(who: User<UserId>) -> Int !{ session.read }
+    host \"store:data/carts#sum\"
 
 view Shown() { <b>{query Cart(1)}</b> }
 
@@ -91,6 +105,16 @@ fn a_shared_fragment_keeps_no_readers_value() {
             "`who`",
             "User<UserId>",
         ),
+        // A function that reads it, and answers a number.
+        ("view { <p>{carts(1)}</p> }", "`carts`", session),
+        // One that the host answers, and whose row alone says that it reads the session.
+        ("view { <p>{basket(1)}</p> }", "`basket`", session),
+        // No key names an organization here, as a shared cache's may (ADR-0128).
+        (
+            "let s = seats()\n    view { <p>a</p> }",
+            "`seats`",
+            "Organization<OrganizationId>",
+        ),
         // Beside what anybody may see, the one that nobody else may is named.
         (
             "view { <p>{query Menu(id)}</p><Plain id={id} /><Shown /> }",
@@ -99,7 +123,7 @@ fn a_shared_fragment_keeps_no_readers_value() {
         ),
     ] {
         let help = format!(
-            "materialize `M` with `partition private`, or leave {what} out of it and read it in the page"
+            "materialize `M` with `partition private`, or leave {what} out of `M` and read it in the page"
         );
         let expected = [["PW5101", "partition public", &keeps(what, label), &help]];
         assert_eq!(
@@ -110,7 +134,7 @@ fn a_shared_fragment_keeps_no_readers_value() {
     }
     // Its parameter, which each entry is found by.
     let help =
-        "materialize `M` with `partition private`, or give it a parameter that is no reader's";
+        "materialize `M` with `partition private`, or give `M` a parameter that is no reader's";
     let said = keeps("its parameter `s`", session);
     let of_a_parameter = told(
         "s: Session<SessionId>",
@@ -123,9 +147,9 @@ fn a_shared_fragment_keeps_no_readers_value() {
     );
 }
 
-/// **And a value that is kept, as markup is**: a record that its body makes of what a
-/// function answers. A secret in one is nobody's to keep, and a private entry would keep
-/// it too, so the help is not to.
+/// **And a value that is kept, as markup is.** No page reads a private one that makes a
+/// value (ADR-0277), so the help does not say to make it one. A secret is nobody's to keep,
+/// and is told before a reader's value beside it.
 #[test]
 fn a_shared_value_keeps_none_either() {
     let of = |makes: &str, result: &str| {
@@ -137,7 +161,7 @@ fn a_shared_value_keeps_none_either() {
         );
         of_a_source(&src)
     };
-    let help = "materialize `M` with `partition private`, or leave `who` out of it and read it in the page";
+    let help = "leave `who` out of `M` and read it in the page";
     let said = keeps("`who`", "User<UserId>");
     let who = of("Who { who: who() }", "Who");
     assert_eq!(who, [["PW5101", "partition public", &said, help]]);
@@ -145,9 +169,11 @@ fn a_shared_value_keeps_none_either() {
     let said = keeps("`key`", "Secret<Payments>");
     let key = of("Kept { key: key() }", "Kept");
     assert_eq!(key, [["PW5101", "partition public", &said, help]]);
+    let beside = of("let u = who()\n    Kept { key: key() }", "Kept");
+    assert_eq!(beside, [["PW5101", "partition public", &said, help]]);
     // What nothing is read for, and its own type says.
-    let help = "materialize `M` with `partition private`, or leave what its body makes out of it and read it in the page";
-    let said = keeps("what its body makes", "User<UserId>");
+    let help = "have `M` answer what any reader may see";
+    let said = keeps("what it answers", "User<UserId>");
     let typed = of("todo", "User<UserId>");
     let typed: Vec<_> = typed.iter().filter(|t| t[0] == "PW5101").collect();
     assert_eq!(typed, [&["PW5101", "partition public", &said, help]]);
@@ -165,6 +191,8 @@ fn what_is_public_or_kept_apart_is_right() {
             "partition public",
             "view { <p>{query Menu(id)}</p><Plain id={id} /> }",
         ),
+        // The host's own number, which no session is read for.
+        ("partition public", "view { <p>{visits()}</p> }"),
         ("partition private", "view { <p>{query Cart(1)}</p> }"),
         ("partition private", "view { <Shown /> }"),
     ] {
@@ -173,7 +201,7 @@ fn what_is_public_or_kept_apart_is_right() {
     }
 }
 
-/// **Each brings its own**: of a user's and a session's, the first is told, as a user's
+/// **Each brings its own**: of a session's and a user's, the first is told, as a session's
 /// alone; and one shared materialization is told whatever is told of another.
 #[test]
 fn each_is_told_of_its_own() {
@@ -209,4 +237,33 @@ fn what_it_depends_on_is_told_once() {
     );
     let codes: Vec<_> = found.iter().map(|t| (&t[0][..], &t[1][..])).collect();
     assert_eq!(codes, [("PW5101", "depends_on Cart(1)")], "{found:?}");
+    // And a query that its value reads, which the resource graph tells.
+    let found = of_a_source(&format!(
+        "{READ}\nmaterialize M(id: String) -> Int {{\n    placement origin\n    \
+         partition public\n    query Cart(1)\n}}\n"
+    ));
+    let messages: Vec<_> = found.iter().map(|t| &t[2][..]).collect();
+    let said = "`M` is materialized into a shared entry and depends on `Cart`, which is \
+                declared `session`";
+    assert_eq!(messages, [said]);
+}
+
+/// **What the host reads of the session is the session's**, in a shared cache as in a
+/// shared fragment, where the function's own types say nothing of whose it is. Where what it
+/// is given says, it is that.
+#[test]
+fn what_the_host_reads_of_the_session_is_the_sessions() {
+    let cached = |makes: &str| {
+        let src = format!(
+            "{READ}\npublic query Q(id: String) -> Int\n    cache shared\n    \
+             key id\n    freshness 5.seconds\n{{ {makes} }}\n"
+        );
+        let found = of_a_source(&src).into_iter();
+        let found = found.map(|[code, _, message, _]| format!("{code} {message}"));
+        found.collect::<Vec<_>>()
+    };
+    let says = |label: &str| vec![format!("PW5001 `Q` is {label} and declares a shared cache")];
+    assert_eq!(cached("basket(1)"), says("Session<SessionId>"));
+    assert_eq!(cached("sum_of(who())"), says("User<UserId>"));
+    assert_eq!(cached("visits()"), Vec::<String>::new());
 }
