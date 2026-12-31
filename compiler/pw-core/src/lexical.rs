@@ -29,7 +29,7 @@ use std::collections::BTreeMap;
 
 use crate::hir::{
     AttrValue, Body, Decl, DeclId, ExecutionContext, Expr, ExprId, Hir, Node, NodeId, Pattern,
-    PatternId, Span, TermRoot,
+    PatternId, Span,
 };
 
 /// **Where a local name is bound.**
@@ -169,16 +169,13 @@ impl Lexical {
         // A term root is its own tree, reached from no statement: it sees the
         // declaration's parameters and its own binders, and nothing the body
         // binds.
-        let acquires = |r: &TermRoot| r.context == ExecutionContext::Acquire;
-        let acquired = decl.term_roots().find(|(_, r)| acquires(r));
         for (i, (_, root)) in decl.term_roots().enumerate() {
             // A declared resource's two clauses, as a component's `resource` has them.
             if root.context == ExecutionContext::Release
-                && let (Some((_, a)), Some((_, at))) = (acquired, root.binders.first())
+                && let (Some(acquired), Some((_, at))) = (decl.acquired(), root.binders.first())
             {
-                walk.out
-                    .released
-                    .push((Binder::Term(i, 0), at.clone(), a.root));
+                let h = Binder::Term(i, 0);
+                walk.out.released.push((h, at.clone(), acquired));
             }
             let mut scope = params.clone();
             scope.extend(
@@ -224,7 +221,7 @@ impl Lexical {
         self.outer.iter().copied()
     }
 
-    /// Every `release(h) { .. }` clause after an `acquire { .. }` in its resource, a
+    /// Every `release(h) { .. }` clause whose resource has an `acquire { .. }`, a
     /// declared one's or a component's: `h`, where it is written, and the block whose value
     /// it is.
     pub fn released(&self) -> impl Iterator<Item = (Binder, Span, ExprId)> + '_ {
@@ -268,8 +265,13 @@ impl Walk<'_> {
                 let depth = scope.len();
                 let root = id == self.body.root;
                 let mut i = 0;
-                // The block after the last `acquire`, for a `release` after it.
-                let mut acquired = None;
+                // The block of its `acquire`, for a `release` before it or after.
+                let is_acquire = |s| matches!(self.body.expr(s), Expr::Name(n) if n == "acquire");
+                let is_block = |s| matches!(self.body.expr(s), Expr::Block { .. });
+                let acquired = stmts
+                    .windows(2)
+                    .find(|w| is_acquire(w[0]) && is_block(w[1]));
+                let acquired = acquired.map(|w| w[1]);
                 while let Some(&s) = stmts.get(i) {
                     // A declaration nested before this statement sees what
                     // is in scope here (ADR-0066).
@@ -283,12 +285,6 @@ impl Walk<'_> {
                     }
                     // `release(h) { .. }`: the call's names bind in the block
                     // after it, a clause written as a statement (ADR-0047).
-                    if let Some(&next) = stmts.get(i + 1)
-                        && matches!(self.body.expr(s), Expr::Name(n) if n == "acquire")
-                        && matches!(self.body.expr(next), Expr::Block { .. })
-                    {
-                        acquired = Some(next);
-                    }
                     if let Some(&next) = stmts.get(i + 1)
                         && let Some(names) = self.clause_names(id, s, next)
                     {

@@ -31,8 +31,8 @@ MUTANTS = [
     (
         "a unit body's last value is used",
         ANNOTATIONS,
-        "    unused(body, body.root, fate, false, &handlers, &mut dropped);",
-        "    unused(body, body.root, Fate::Used, false, &handlers, &mut dropped);",
+        "        let fate = if at == body.root { fate } else { Fate::Used };\n",
+        "        let _ = (at, fate);\n        let fate = Fate::Used;\n",
     ),
     (
         "a statement's value is used",

@@ -101,8 +101,9 @@ The last two are the worst. `privacy` reads as a promise, an author who writes
   `let me: String = Cart()`, read by `title={me}` in a page that says `privacy Public`, is told
   nothing, by this rule or the shared-cache rule. Such a page is built with a
   place for the attribute, and nothing to fill it.
-- **A query whose first line is its own function `release(a)`**, with a block on the next
-  line, is told of a clause: the two are how one is written.
+- **A query whose first line is its own function `release`, `acquire` or `draw`**, with a
+  block after it, on that line or the next, is told of a clause: the two are how one is
+  written.
 
 ## Acceptance
 

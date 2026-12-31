@@ -2425,6 +2425,31 @@ pub(crate) fn mounts(a: &crate::hir::Attr) -> bool {
     a.name == "resource" && matches!(a.value, AttrValue::Expr(_))
 }
 
+/// What each `resource={..}` in a body's markup says.
+pub(crate) fn mounted(body: &Body) -> Vec<ExprId> {
+    let mut out = Vec::new();
+    for id in body.walk() {
+        let Expr::Template { roots, .. } = body.expr(id) else {
+            continue;
+        };
+        for n in body.walk_markup(roots) {
+            let Node::Element { attrs, .. } = body.node(n) else {
+                continue;
+            };
+            out.extend(
+                attrs
+                    .iter()
+                    .filter(|a| mounts(a))
+                    .filter_map(|a| match a.value {
+                        AttrValue::Expr(e) => Some(e),
+                        _ => None,
+                    }),
+            );
+        }
+    }
+    out
+}
+
 /// The element being lowered, as one value.
 ///
 /// Four of these travelled as separate parameters and clippy was right to
