@@ -348,9 +348,14 @@ fn before_the_brace_a_clauses_word_is_enough() {
     // A function's `set` with no value names nothing, and is told so once.
     let set = "module t\n\nfn f(a: Int) -> Int !{}\n    set\n{\n    a\n}\n";
     assert_eq!(told(set), [["PW0335", "set"]]);
-    // In its block a word alone is no clause, so the table does not read it.
-    let inside = of_a_table(" {\n    order\n    row R\n    key id\n}".to_string());
-    assert_eq!(inside, [["PW0335", "order"]]);
+    // In its block a word alone is no clause, so the table does not read it, and it is
+    // told what it lacks.
+    let block = " {\n    order\n    row R\n    key id\n}";
+    assert_eq!(of_a_table(block.to_string()), [["PW0335", "order"]]);
+    let src = format!("module T\n\ntype R = R {{ id: Int }}\n\ntable T{block}\n");
+    let found = check_sources(&[("t.pw".to_string(), src)]);
+    let mut said = found.iter().flat_map(|(_, ds)| ds).map(|d| &d.message);
+    assert!(said.any(|m| m == "`order`: it is given no value"));
 }
 
 /// Two of those words begin a declaration too, which may follow one with no brace.
