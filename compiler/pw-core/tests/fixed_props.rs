@@ -558,6 +558,14 @@ fn a_fixed_address_is_held_to_what_a_written_one_is() {
             assert_eq!(routed(&view, &used), expected, "{view}\n{used}");
         }
     }
+    // One with both quotes in it stays in its braces.
+    for (address, expected) in [
+        ("https://evil.test/a?b='\\\"'", vec!["PW5052"]),
+        ("/a?b='\\\"'", vec![]),
+    ] {
+        let markup = format!("<img alt=\"\" src={{\"{address}\"}} />");
+        assert_eq!(routed("", &markup), expected, "{markup}");
+    }
 }
 
 /// A parameter is nearer than a signal of its module, in a view given one as in a page.
@@ -648,6 +656,11 @@ fn a_branch_that_is_not_chosen_marks_nothing() {
             "<p>{#if false}a{:else if open}{presses}{:else}b{/if}</p>",
             "<p>{#if open}{presses}{:else}b{/if}</p>",
         ),
+        // A block's markers come before what it shows, so a line break in it is kept.
+        (
+            "<pre>{#if false}a{:else if open}{\"\\nb\"}{/if}</pre>",
+            "<pre>{#if open}{\"\\nb\"}{/if}</pre>",
+        ),
     ] {
         let of = |m: &str| template(&page(kept, &format!("{m}<i>{{presses}}</i>"))).chunks;
         assert_eq!(of(markup), of(written), "{markup}");
@@ -675,6 +688,17 @@ fn a_pre_keeps_the_line_break_a_fixed_value_begins_with() {
     assert_eq!(of("<Code text={\"\\nfirst\"} />"), "\n\nfirst");
     assert_eq!(of("<pre>{\"\\nfirst\"}</pre>"), "\n\nfirst");
     assert_eq!(of("<pre>a{\"\\nfirst\"}</pre>"), "a\nfirst");
+    // Nothing but the first thing in it: a value before it, an element, a block.
+    assert_eq!(of("<pre>{\"a\"}{\"\\nfirst\"}</pre>"), "a\nfirst");
+    assert_eq!(of("<pre><br />{\"\\nfirst\"}</pre>"), "<br>\nfirst");
+    assert_eq!(of("<pre><b>a</b>{\"\\nfirst\"}</pre>"), "<b>a</b>\nfirst");
+    // And it is the first where what is written before it is nothing.
+    assert_eq!(of("<pre>{\"\"}{\"\\nfirst\"}</pre>"), "\n\nfirst");
+    assert_eq!(of("<pre>{#if true}{\"\\nfirst\"}{/if}</pre>"), "\n\nfirst");
+    assert_eq!(
+        of("<pre>{#if false}a{/if}{\"\\nfirst\"}</pre>"),
+        "\n\nfirst"
+    );
 }
 
 /// A text in braces on an element is written as one a view is given.
