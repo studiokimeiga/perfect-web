@@ -4,7 +4,7 @@
 clause.
 
 Each mutant undoes one piece:
-- the syntax: `set` and `sets` clause heads, and only where a name follows;
+- the syntax: `set` and `sets` clause heads, and `set.size()` a name's;
 - `sets`' values: its words and `chunked`'s size;
 - the call graph the effect walk records, a pure call's too;
 - the loops: a combinator by its signature, a function of the program's
@@ -59,8 +59,8 @@ MUTANTS = [
     (
         "`sets` is no clause",
         GRAMMAR,
-        "    // begin with.\n    \"sets\",\n",
-        "    // begin with.\n",
+        "    \"sets\",\n    \"set\",\n",
+        "    \"set\",\n",
     ),
     (
         "`set` is no clause",
@@ -68,9 +68,12 @@ MUTANTS = [
         "    \"set\",\n",
         "",
     ),
-    ('`set` and `sets` head a clause wherever they are written', GRAMMAR,
-     'const NAMED_HEADS: &[&str] = &[\n    "layout", "set", "sets", "row",',
-     'const NAMED_HEADS: &[&str] = &[\n    "layout", "row",'),
+    (
+        "`set.size()`, first in its block, is a clause",
+        GRAMMAR,
+        "            _ => !self.a_value_goes_on() && &self.src",
+        "            _ => (block || !self.a_value_goes_on()) && &self.src",
+    ),
     (
         "`sets` takes any value",
         POLICY,

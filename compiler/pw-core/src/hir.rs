@@ -367,6 +367,18 @@ pub struct Policy {
     /// also roots, in the `Key` context: they are terms, and the name is not.
     pub keys: Vec<ClauseKey>,
     pub span: Span,
+    /// **How it is written, where that is no clause's form** (ADR-0473):
+    /// `cache: private`. `value` is what is meant, `private`, so that every other
+    /// rule reads the clause, and one alone says how it is written.
+    pub another_way: Option<AnotherWay>,
+}
+
+/// What follows the word of a clause written another way, and whether a `,` follows
+/// that.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnotherWay {
+    pub written: String,
+    pub comma: bool,
 }
 
 /// **A declaration a clause names, and its key** (ADR-0088):
@@ -482,6 +494,13 @@ pub enum ExecutionContext {
 }
 
 impl ExecutionContext {
+    /// Is it a block of the declaration's own work, `draw(ctx) { .. }`? The others are
+    /// a clause's terms.
+    pub fn is_the_declarations_own(self) -> bool {
+        use ExecutionContext as X;
+        matches!(self, X::Draw | X::Acquire | X::Release)
+    }
+
     /// The world this context runs in, where it has one.
     pub fn placement(self) -> Option<&'static str> {
         match self {
@@ -747,6 +766,11 @@ pub struct Body {
     /// value is checked against the signal's type, as any assignment's is;
     /// the rules about signals ask here.
     pub provides: std::collections::BTreeSet<ExprId>,
+    /// **The blocks of its clauses that are its work** (ADR-0473): a painter's
+    /// `draw`, a resource's `acquire` and `release`, which no statement reaches.
+    /// [`Body::walk`] goes through them after the statements, so a rule about a
+    /// body's code is a rule about theirs.
+    pub blocks: Vec<ExprId>,
 }
 
 /// The name a `bind:value` handler gives its event (ADR-0142): one no source
@@ -769,6 +793,7 @@ impl Body {
             param_types: Default::default(),
             bound: Default::default(),
             provides: Default::default(),
+            blocks: Vec::new(),
         }
     }
 
@@ -894,9 +919,11 @@ impl Body {
         }
     }
 
-    /// Every expression reachable from `root`, parents before children.
+    /// Every expression reachable from `root`, parents before children, and
+    /// then from each of its clauses' blocks ([`Body::blocks`]).
     pub fn walk(&self) -> Vec<ExprId> {
-        self.walk_from(self.root)
+        let roots = std::iter::once(self.root).chain(self.blocks.iter().copied());
+        roots.flat_map(|r| self.walk_from(r)).collect()
     }
 
     /// The same walk, rooted at an arbitrary expression. Used where a check is
@@ -1572,6 +1599,7 @@ mod tests {
             param_types: Default::default(),
             bound: Default::default(),
             provides: Default::default(),
+            blocks: Vec::new(),
         }
     }
 

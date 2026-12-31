@@ -183,8 +183,8 @@ MUTANTS = [
     (
         "a block in a head is the head",
         GRAMMAR,
-        "        self.headed(false, |p| p.block_of(policies_first));\n",
-        "        self.block_of(policies_first);\n",
+        "        self.headed(false, |p| p.block_of(clauses));\n",
+        "        self.block_of(clauses);\n",
     ),
     (
         "an arm in a head is the head",
@@ -219,7 +219,7 @@ MUTANTS = [
     (
         "a missing value takes the `}` after it",
         GRAMMAR,
-        "                if !self.at(Kind::RBrace) {\n                    self.bump();\n",
+        "                if !self.at(Kind::RBrace) && !self.the_pages() {\n                    self.bump();\n",
         "                {\n                    self.bump();\n",
     ),
     (

@@ -351,7 +351,7 @@ codes! {
     // ADR-0303: a page is shown in its layout, which the pages that name it
     // share.
     LAYOUT_NAMES_A_LAYOUT = "PW0352" / layout_names_a_layout / 1, DeclarationRules,
-        "a page's `layout` clause names a layout, once";
+        "a page's `layout` clause names a layout";
     LAYOUT_TAKES_NOTHING = "PW0353" / layout_takes_nothing / 1, DeclarationRules,
         "a layout is given nothing by the page it shows: it declares no parameters";
     // ADR-0338 (track `tables`, D1): an app's data, declared as tables, whose
@@ -638,7 +638,7 @@ codes! {
     HANDLE_USED_LATE = "PW2003" / handle_used_late / 1, ScopeGraph,
         "a handle cannot be used after its owning scope has exited";
     SCOPE_OUTLIVES_OWNER = "PW2004" / scope_outlives_owner / 1, ScopeGraph,
-        "a subscription cannot declare a scope that outlives its owner";
+        "a subscription or a resource cannot declare a scope that outlives its owner";
 
     // --- privacy, placement, unsafe boundaries (PW50xx) -------------------
     PRIVATE_IN_SHARED_CACHE = "PW5001" / private_in_shared_cache / 1, Privacy,
@@ -726,6 +726,10 @@ codes! {
     // the button's label, so HTML lets it be neither missing nor empty.
     IMAGE_WITHOUT_ALT = "PW5053" / image_without_alt / 1, Markup,
         "an image says what it shows: an `<img>` has an `alt`, empty only where it shows nothing a reader needs, and an image button an `alt` that says what it does";
+    // ADR-0471: until 2026-12-27 `<p className="big">`, `<img scr="/a.png">`
+    // and `<button href="/x">` checked clean, and were sent and did nothing.
+    UNKNOWN_ATTRIBUTE = "PW5054" / unknown_attribute / 1, Markup,
+        "an attribute is one its element has, as HTML's standard says, or a name of the program's own that begins with `data-`";
     // ADR-0042. Until 2026-09-25 nothing read a block's markers: `{:else}`
     // was dropped and both of an `if`'s branches rendered together.
     MALFORMED_TEMPLATE_BLOCK = "PW5019" / malformed_template_block / 1, Markup,
@@ -830,12 +834,23 @@ codes! {
     // the paragraph and dropped the sum.
     MARKUP_AS_AN_OPERAND = "PW5047" / markup_as_an_operand / 1, Markup,
         "markup is shown where it is written, and is no operand of an arithmetic, comparison or logical operator";
+    // ADR-0472: `{if a { <p>b</p> } else { <p>c</p> }}` sent both paragraphs,
+    // after the rest of the view, and `"Hello"` on a line of its own nothing.
+    MARKUP_IN_A_VALUE = "PW5055" / markup_in_a_value / 1, Markup,
+        "markup is a line of its view, or stands in other markup: a view chooses it with `{#if}` or `{#match}`, and repeats it with `{#each}`";
+    // ADR-0472 too.
+    SHOWN_NOWHERE = "PW5056" / shown_nowhere / 1, Markup,
+        "a line of a view that is no markup is a `let` or a `signal`, or what the view provides: a value is shown in an element";
     // ADR-0307: the owner's finding of 2026-10-08, a press refused in
     // silence; the compiler holds what the page can tell before the press.
     CONTROL_WHERE_REFUSED = "PW5048" / control_where_refused / 1, Markup,
         "a control whose command requires a predicate is shown where the page asks that predicate of its reader and it holds";
     READER_PREDICATE_SHARED = "PW5049" / reader_predicate_shared / 1, Privacy,
         "a page that asks a predicate of its reader is its reader's: a page served to everyone asks none";
+    // ADR-0480: `privacy Public` on a page that shows a session's cart checked, and
+    // so did `privacy Nonsense`: no rule read a page's.
+    HOLDS_MORE_THAN_IT_SAYS = "PW5057" / holds_more_than_it_says / 1, Privacy,
+        "a page shows nothing that is more private than its `privacy` says";
 
     // --- the resource dependency graph (PW51xx, E6) -----------------------
     //
@@ -853,6 +868,7 @@ codes! {
     // ADR-0092: a query that `emits`, a command that listens and a `fn` that
     // emits each checked until 2026-09-26, and nothing read what they said.
     // ADR-0216: every head, since `freshness` on a command did too.
+    // ADR-0480: and a clause in a block that reads none, `route` in a `view`.
     CLAUSE_OUT_OF_PLACE = "PW5105" / clause_out_of_place / 1, ResourceGraph,
         "a clause belongs to a declaration that reads it";
     // ADR-0091: `invalidates_on InventoryChanged(id, item)`, with `item`

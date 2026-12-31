@@ -1728,7 +1728,7 @@ fn contracts_with_privacy(
                 label: crate::check::declaration_label(hir, labels, inference, unit, decl)
                     .join(&privacy.holds(def))
                     .join(&shown),
-                declared: crate::check::declared_world(hir, decl),
+                declared: crate::check::declared_world(decl),
             };
             if decl.kind == DeclKind::Page {
                 pages_hold.insert(def, demand.label.clone());

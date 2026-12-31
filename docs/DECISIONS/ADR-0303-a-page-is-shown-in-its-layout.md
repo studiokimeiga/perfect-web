@@ -202,6 +202,12 @@ Recorded by `just e14-layouts` in `docs/evidence/E14/layouts.txt`:
   template** ("%s · Store"), **a layout given the page's parameters**, and
   **more than one slot**.
 
+## Amended by ADR-0474 (2026-12-28)
+
+Decision 4's label was joined by the cache and placement rules, and not by the
+page's contract or PW5004. A page now reads its layout in the derivation that all
+of them read (`check::Reads`).
+
 ## Amended, 2026-12-30: whose a page's contract says it is
 
 ADR-0483: what a page computes is preserved for the readers its layout reads for as well,

@@ -937,8 +937,21 @@ fn files(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
 }
 
 /// Tests that hold what a page does, to be put among a program's
-/// declarations: a handler that sends a command and one that does nothing, a
-/// signal, a query, markup, a loop and a function value.
+/// declarations: a signal, a query, a loop and a function value.
+const HOLDS_ALL: &str = "test \"what a test holds is in no build\" {
+    signal pressed: Int = 0
+    let entries = query Latest(current_user(), 7919)
+    for n in [1, 2] {
+        expect List.map([n], m => m * 7919) == [n * 7919]
+    }
+    expect List.length(entries) == 0
+}
+
+";
+
+/// The same with markup too, and in it a handler that sends a command and one
+/// that does nothing. No program that checks has such a test (ADR-0472), and
+/// what prints a part of a build prints it of one that does not check.
 const HOLDS_A_PAGE: &str = "test \"what a test holds is in no build\" {
     signal pressed: Int = 0
     let entries = query Latest(current_user(), 7919)
@@ -959,21 +972,21 @@ const HOLDS_A_PAGE: &str = "test \"what a test holds is in no build\" {
 
 ";
 
-/// The guestbook with tests in it, or without: at the end of one file, and
-/// among another's declarations, where what is after them moves.
-fn guestbook(app: &App, tests: bool) {
+/// The guestbook with no tests in it, or with some: at the end of one file, and
+/// `held` among another's declarations, where what is after them moves.
+fn guestbook(app: &App, held: Option<&str>) {
     let from = repository().join("examples/guestbook");
     for file in ["Books.pw", "Entries.pw", "book.pw", "pages.pw"] {
         let mut source = std::fs::read_to_string(from.join(file)).expect("the guestbook");
-        if tests && file == "Entries.pw" {
+        if held.is_some() && file == "Entries.pw" {
             source.push_str(
                 "\ntest \"words are trimmed\" {\n    expect words(\"  hi \") == \
                  Some(Words(\"hi\"))\n}\n",
             );
         }
-        if tests && file == "pages.pw" {
+        if file == "pages.pw" {
             let page = source.find("user page Book()").expect("its page");
-            source.insert_str(page, HOLDS_A_PAGE);
+            source.insert_str(page, held.unwrap_or_default());
         }
         std::fs::write(app.0.join(file), source).expect("a source");
     }
@@ -1005,7 +1018,7 @@ fn a_build_is_the_same_with_tests_and_without() {
         .collect();
     let sources = ["Books.pw", "Entries.pw", "book.pw", "pages.pw"];
     let built = |how: &str, tests: bool| {
-        guestbook(&app, tests);
+        guestbook(&app, tests.then_some(HOLDS_ALL));
         let out = format!("{how}-{tests}");
         let mut args = vec!["build", how, &out];
         if how == "--out" {
@@ -1023,7 +1036,8 @@ fn a_build_is_the_same_with_tests_and_without() {
     }
 }
 
-/// Each command that prints or writes one part of a build is a producer too.
+/// Each command that prints or writes one part of a build is a producer too:
+/// two of them of a program that checks alone.
 #[test]
 fn what_each_emit_command_makes_is_the_same_with_tests_and_without() {
     let app = App::new("emitted", &[]);
@@ -1044,15 +1058,12 @@ fn what_each_emit_command_makes_is_the_same_with_tests_and_without() {
         "emit-handlers",
         "emit-speculations",
     ] {
-        let mut made = [false, true].map(|tests| {
-            guestbook(&app, tests);
-            let out = format!("{command}-{tests}");
-            std::fs::create_dir(app.0.join(&out)).expect("a directory");
+        let checks = matches!(command, "emit-handlers" | "emit-speculations");
+        let held = if checks { HOLDS_ALL } else { HOLDS_A_PAGE };
+        let mut made = [None, Some(held)].map(|held| {
+            guestbook(&app, held);
             let mut args = vec![command, "--plain"];
-            if matches!(
-                command,
-                "emit-marko" | "emit-handlers" | "emit-speculations"
-            ) {
+            if checks || command == "emit-marko" {
                 args.extend(["--out", "made"]);
             }
             args.extend(packages.iter().map(String::as_str));

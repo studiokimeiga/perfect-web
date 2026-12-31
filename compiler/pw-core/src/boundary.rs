@@ -120,7 +120,7 @@ impl TypeFacts {
                     // (ADR-0483), nor is what that is made of: a user's favourites
                     // are of the same `Store` as the list of them all. That it may
                     // be kept so is asked where it is answered (PW5001).
-                    if crate::check::declared_cache(hir, d).is_some_and(|(v, _)| v == "shared") {
+                    if crate::check::declared_cache(d).is_some_and(|(v, _)| v == "shared") {
                         Self::walk_answer(result, &mut |t| {
                             Self::made_of(sigs, t, &mut everyones);
                         });

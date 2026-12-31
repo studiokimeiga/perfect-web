@@ -361,9 +361,8 @@ fn an_elements_name_holds_its_hyphens() {
         // No void element, and so it has a closing tag.
         ("<br-x>a</br-x>", "br-x"),
         ("<map-pin />", "map-pin"),
-        // Controls: a name with none, and a hyphen that is no name's.
+        // Controls: a name with none. `<card -x>` is refused (ADR-0469).
         ("<card class=\"x\">a</card>", "card"),
-        ("<card -x>a</card>", "card"),
         ("<h1>a</h1>", "h1"),
     ] {
         let src = page(tag);
@@ -394,6 +393,12 @@ fn no_spelling_of_a_style_holds_a_value() {
                 let src = page(&format!("<{name}{after}>{{css}}</{close}>"));
                 let p = parse_tree(&src);
                 assert_eq!(tree_text(&p.green), src);
+                // The next tag begins before this one ends: it holds what
+                // follows it as any element does, and is refused (ADR-0469).
+                if after == "<" {
+                    assert!(!p.ok(), "{src}");
+                    continue;
+                }
                 let found = inside(&p.green);
                 let ends = |c: char| c.is_ascii_whitespace() || matches!(c, '/' | '>');
                 let tag = format!("{name}{after}>");

@@ -213,6 +213,24 @@ pub enum Domain {
     Writers,
 }
 
+impl Domain {
+    /// Is a clause of this domain told how it is written by its table (PW0361), with a
+    /// wrong value or with none?
+    pub(crate) fn is_told_by_its_table(self) -> bool {
+        matches!(
+            self,
+            Domain::RowType
+                | Domain::Fields
+                | Domain::Index
+                | Domain::Reference
+                | Domain::Migration
+                | Domain::Owner
+                | Domain::Sharers
+                | Domain::Writers
+        )
+    }
+}
+
 /// One policy operator, with the semantic kind of each argument.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Op {
@@ -507,6 +525,10 @@ pub fn domain_on(head: &str, kind: crate::hir::DeclKind) -> Option<Domain> {
     }
 }
 
+/// **Whose what a page shows may be**, as its `privacy` says (ADR-0480): each is a
+/// label's kind. A replicated value's says which one's, `User(consumer)`.
+pub const PAGE_PRIVACY: &[&str] = &["Public", "Session", "User", "Organization"];
+
 /// **The execution context a block policy's contents run in.**
 ///
 /// Architect ruling, 2026-08-11: the policy operator's identity selects the
@@ -762,9 +784,23 @@ pub fn declared_by(head: &str) -> Option<(&'static [crate::hir::DeclKind], &'sta
         // Written only in statements.
         "intrinsic_height" => (&[], "a `subtree` block"),
         "because" | "attributes_forced_layout_to" => (&[], "an `unsafe` statement"),
-        "on_mount" | "on_unmount" | "respects" => (&[], "a component's body"),
+        "on_mount" | "on_unmount" => (&[], "an `unsafe.lifecycle` statement"),
+        "respects" => (&[], "an `animate` statement"),
         _ => return None,
     })
+}
+
+/// **Which declarations read `head`**, for one in a block that does not (ADR-0480).
+/// [`declared_by`] lists the heads that another rule places for every kind, so that a
+/// declaration's own is told once. In a `view { .. }` or an `if` no other rule asks.
+pub fn taken_by(head: &str) -> Option<(&'static [crate::hir::DeclKind], &'static str)> {
+    use crate::hir::DeclKind as K;
+    match head {
+        "requires" => Some((&[K::Query, K::Command], "a command or a query")),
+        "not_found_on" | "redirect_on" => Some((&[K::Page], "a page")),
+        "rollback" => Some((&[], "")),
+        _ => declared_by(head),
+    }
 }
 
 /// **May `head` be written more than once in one declaration?** An
@@ -996,6 +1032,8 @@ pub enum ValueFault {
     World(String),
     /// A flag written with a value.
     Flag,
+    /// No block, where the clause is one: `release handle` (ADR-0473).
+    Block,
     /// Not a whole number greater than zero, as digits (track `uploads`).
     Count,
     /// Not an operation a host provides (ADR-0262), and why.
@@ -1093,6 +1131,90 @@ pub fn storage(value: &str) -> Option<(&str, Option<&str>)> {
     (!name.contains('"') && !name.contains('\\')).then_some((word, Some(name)))
 }
 
+/// **The clauses that the block of a statement reads** (ADR-0473): `scope` in a
+/// component's `resource map { .. }`. Any other block reads none (ADR-0480): a page's
+/// `view { .. }`, an `if`'s. A clause there was one that nothing read, and
+/// `route "/x"` in a page's `view` checked.
+pub fn read_in(statement: &str) -> &'static [&'static str] {
+    match statement {
+        "resource" => &["scope", "acquire", "release"],
+        "observe" | "subscribe" => &["scope"],
+        "subtree" => &["intrinsic_height"],
+        "animate" => &["respects"],
+        "unsafe.lifecycle" => &["on_mount", "on_unmount"],
+        _ => &[],
+    }
+}
+
+/// **What a clause's value is meant to be**, written as another language gives a
+/// setting its value (ADR-0473): `private`, of `(private)`, `= private`,
+/// `: private` and `=> private`.
+pub fn meant(value: &str) -> Option<&str> {
+    let value = value.trim();
+    let one = |inner: &&str| {
+        let mut depth = 0i32;
+        inner.chars().all(|c| {
+            depth += i32::from(c == '(') - i32::from(c == ')');
+            depth >= 0
+        })
+    };
+    let after = value
+        .strip_prefix("=>")
+        .or_else(|| value.strip_prefix([':', '=']));
+    let in_parentheses = || value.strip_prefix('(')?.strip_suffix(')').filter(one);
+    after.or_else(in_parentheses).map(str::trim)
+}
+
+/// **Where in `rest`, what follows the word `head`, the value is that is meant**, of
+/// a clause written another way (ADR-0473). None of one written as a clause is, whose
+/// value may be in parentheses of its own, after a space; nor of a block of code.
+pub fn meant_of(head: &str, rest: &str) -> Option<std::ops::Range<usize>> {
+    let is_one = rest.trim_start().starts_with([':', '=']) || rest.starts_with('(');
+    let is_block = domain_of(head) == Some(Domain::Body);
+    let value = meant(rest).filter(|_| is_one && !is_block)?;
+    // A name in quotes is that name. A route, a host's operation and a key of a
+    // device's store are texts.
+    let quoted = value.strip_prefix('"').and_then(|v| v.strip_suffix('"'));
+    let names = matches!(
+        domain_of(head)?,
+        Domain::LabelCtor
+            | Domain::LayoutRef
+            | Domain::CaseRef
+            | Domain::ParamRef
+            | Domain::ParamList
+            | Domain::PredicateRef
+            | Domain::TypeRef
+            | Domain::DeclRef
+            | Domain::RowType
+            | Domain::Fields
+    );
+    let is_no_text =
+        |v: &&str| names || value_fault(head, value).is_some() && value_fault(head, v).is_none();
+    let value = (quoted.filter(|v| !v.contains('"')).filter(is_no_text)).unwrap_or(value);
+    let start = value.as_ptr() as usize - rest.as_ptr() as usize;
+    Some(start..start + value.len())
+}
+
+/// How a clause that is a block of code is written, where `head` is one's.
+pub fn block_of(head: &str) -> Option<&'static str> {
+    match (domain_of(head)?, head) {
+        (Domain::Body, "release") => Some("release(held) { .. }"),
+        (Domain::Body, "draw") => Some("draw(ctx) { .. }"),
+        (Domain::Body, "acquire") => Some("acquire { .. }"),
+        _ => None,
+    }
+}
+
+/// Is a clause's value a text, `route "/x"` and `says "Try again"`? What the text
+/// begins with, then.
+pub fn text_of(head: &str) -> Option<&'static str> {
+    match domain_of(head)? {
+        Domain::RoutePattern => Some("/"),
+        Domain::Str => Some(""),
+        _ => None,
+    }
+}
+
 pub fn value_fault(head: &str, value: &str) -> Option<ValueFault> {
     let value = value.trim();
     match domain_of(head)? {
@@ -1122,6 +1244,9 @@ pub fn value_fault(head: &str, value: &str) -> Option<ValueFault> {
             .find(|w| !crate::placement::ALL_WORLDS.iter().any(|x| x.name() == *w))
             .map(|w| ValueFault::World(w.to_string())),
         Domain::Flag => (!value.is_empty()).then_some(ValueFault::Flag),
+        // A block's value is written to its `}`. One that is kept as statements has
+        // none here, and its block is the next.
+        Domain::Body => (!value.is_empty() && !value.ends_with('}')).then_some(ValueFault::Block),
         Domain::Count => count(value).is_none().then_some(ValueFault::Count),
         Domain::HostOp => host_op(value).err().map(ValueFault::HostOp),
         Domain::Operator(ops, words) => {

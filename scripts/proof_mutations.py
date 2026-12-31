@@ -29,8 +29,8 @@ MUTANTS = [
         "J08",
         "PW5001: a shared cache is not asked what it holds",
         CHECK,
-        '        declared_cache(hir, decl).filter(|(v, _)| v == "shared" && !held.safe_in_shared_cache())\n',
-        '        declared_cache(hir, decl).filter(|(v, _)| v == "shared" && !held.safe_in_shared_cache() && false)\n',
+        '        declared_cache(decl).filter(|(v, _)| v == "shared" && !held.safe_in_shared_cache())\n',
+        '        declared_cache(decl).filter(|(v, _)| v == "shared" && !held.safe_in_shared_cache() && false)\n',
     ),
     (
         "F01",

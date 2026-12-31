@@ -1572,8 +1572,9 @@ impl<'p, 'i> Reads<'p, 'i> {
                 let Some(policy) = decl.policy("set") else {
                     continue;
                 };
-                if decl.kind != DeclKind::Fn {
-                    // PW5105's: a clause on a declaration it is not for.
+                // PW5105's, a clause on a declaration it is not for, and PW0335's, one
+                // given no value.
+                if decl.kind != DeclKind::Fn || policy.value.trim().is_empty() {
                     continue;
                 }
                 let def = Self::def(unit, id);

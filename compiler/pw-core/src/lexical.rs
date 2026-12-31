@@ -278,7 +278,7 @@ impl Walk<'_> {
                         acquired = Some(next);
                     }
                     if let Some(&next) = stmts.get(i + 1)
-                        && let Some(names) = self.clause_names(s, next)
+                        && let Some(names) = self.clause_names(id, s, next, scope)
                     {
                         if let Some(a) = acquired {
                             self.out.released.insert(s, a);
@@ -365,8 +365,16 @@ impl Walk<'_> {
 
     /// `release(h) { .. }`: a clause of the body's own domain, applied to
     /// names and followed by a block. The names it binds there, where `s` and
-    /// `next` are such a pair. Its other arguments are walked as uses.
-    fn clause_names(&mut self, s: ExprId, next: ExprId) -> Option<Vec<String>> {
+    /// `next` are such a pair in the block `within`. Its other arguments are walked as
+    /// uses. Where some scope binds `release` it is a call of that, but in a block whose
+    /// statement reads the clause, as the name check has it (ADR-0480).
+    fn clause_names(
+        &self,
+        within: ExprId,
+        s: ExprId,
+        next: ExprId,
+        scope: &Scope,
+    ) -> Option<Vec<String>> {
         let Expr::Call { callee, args } = self.body.expr(s) else {
             return None;
         };
@@ -378,6 +386,13 @@ impl Walk<'_> {
             Some(crate::policy::Domain::Body)
         ) || !matches!(self.body.expr(next), Expr::Block { .. })
         {
+            return None;
+        }
+        let reads = |e: &Expr| {
+            matches!(e, Expr::Keyword { keyword, block: Some(b), .. }
+                if *b == within && crate::policy::read_in(keyword).contains(&head.as_str()))
+        };
+        if find(scope, head).is_some() && !self.body.exprs().any(|(_, e, _)| reads(e)) {
             return None;
         }
         let mut names = Vec::new();

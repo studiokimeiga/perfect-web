@@ -14,7 +14,7 @@ code the compiler can emit, from its registry, `compiler/pw-core/src/codes.rs`.
 - **What the program must hold to**: the registry's own sentence.
 - **ADR**: the decisions its registry entry cites, where it cites one.
 
-245 codes are registered; 117 of them cite an ADR in the registry.
+249 codes are registered; 121 of them cite an ADR in the registry.
 A code whose entry cites none is marked `—`: search `docs/DECISIONS/` for its
 number or its symbol.
 
@@ -90,7 +90,7 @@ number or its symbol.
 | PW0350 | `redirect_names_a_case` | a page's `redirect_on` names a case a query it reads can answer, which carries the one parameter of the page's route, and says whether the move is permanent | [0295](../DECISIONS/ADR-0295-a-page-at-another-address-of-the-page-is-moved-there.md) |
 | PW0351 | `predicate_declared` | a predicate a program declares says, in one string with no hole, what a reader is told when it refuses, is declared once, and is given its parameters by type wherever a `requires` names it | [0302](../DECISIONS/ADR-0302-a-refusal-is-told-where-the-press-was.md) |
 | PW0313 | `retry_unbounded` | a retry policy must be bounded | — |
-| PW0352 | `layout_names_a_layout` | a page's `layout` clause names a layout, once | [0303](../DECISIONS/ADR-0303-a-page-is-shown-in-its-layout.md) |
+| PW0352 | `layout_names_a_layout` | a page's `layout` clause names a layout | [0303](../DECISIONS/ADR-0303-a-page-is-shown-in-its-layout.md) |
 | PW0353 | `layout_takes_nothing` | a layout is given nothing by the page it shows: it declares no parameters | — |
 | PW0361 | `table_malformed` | a table's row is a record declared beside it, in the module of its name, and its key, order, indexes and references name the row's fields, each of a type every adapter keys a row by | [0338](../DECISIONS/ADR-0338-three-databases.md) |
 | PW0362 | `data_not_declared` | a table's rows are reached only through the functions its declaration gives | — |
@@ -183,7 +183,7 @@ number or its symbol.
 | PW2005 | `affine_not_consumed_once` | an affine value must be consumed exactly once, in the scope that acquired it | — |
 | PW2002 | `task_detached` | an ordinary task cannot be detached from its scope | — |
 | PW2003 | `handle_used_late` | a handle cannot be used after its owning scope has exited | — |
-| PW2004 | `scope_outlives_owner` | a subscription cannot declare a scope that outlives its owner | — |
+| PW2004 | `scope_outlives_owner` | a subscription or a resource cannot declare a scope that outlives its owner | — |
 
 ## Privacy
 
@@ -205,6 +205,7 @@ number or its symbol.
 | PW5040 | `handle_to_browser` | a session's handle never reaches the browser: no query's, subscription's or command's answer, and nothing markup prints, holds one | [0264](../DECISIONS/ADR-0264-a-sessions-handle-never-reaches-the-browser.md) |
 | PW5046 | `layout_audience` | a page declares at least its layout's audience: its document holds what its layout shows and its resume manifest what the layout's handlers capture | [0303](../DECISIONS/ADR-0303-a-page-is-shown-in-its-layout.md) |
 | PW5049 | `reader_predicate_shared` | a page that asks a predicate of its reader is its reader's: a page served to everyone asks none | — |
+| PW5057 | `holds_more_than_it_says` | a page shows nothing that is more private than its `privacy` says | [0480](../DECISIONS/ADR-0480-a-clause-that-nothing-reads-is-told.md) |
 
 ## Placement
 
@@ -224,6 +225,7 @@ number or its symbol.
 | PW5013 | `handler_on_inert` | interactive behaviour belongs on an element that can receive it | — |
 | PW5014 | `control_without_label` | a form control must have something that names it | — |
 | PW5053 | `image_without_alt` | an image says what it shows: an `<img>` has an `alt`, empty only where it shows nothing a reader needs, and an image button an `alt` that says what it does | [0404](../DECISIONS/ADR-0404-an-image-says-what-it-shows.md), [0343](../DECISIONS/ADR-0343-a-guide-whose-examples-compile.md), [0405](../DECISIONS/ADR-0405-an-input-button-names-itself.md) |
+| PW5054 | `unknown_attribute` | an attribute is one its element has, as HTML's standard says, or a name of the program's own that begins with `data-` | [0471](../DECISIONS/ADR-0471-an-attribute-is-one-its-element-has.md) |
 | PW5019 | `malformed_template_block` | a template block closes with its own name and holds only the markers it takes | [0042](../DECISIONS/ADR-0042-template-branches-and-attributes.md) |
 | PW5020 | `view_element` | an element named with a capital letter is a view the compiler composes | [0072](../DECISIONS/ADR-0072-an-element-named-with-a-capital-is-a-view.md) |
 | PW5021 | `loop_key` | a loop's key is its element, or a field read from it | [0073](../DECISIONS/ADR-0073-a-template-reads-each-value-by-path.md) |
@@ -249,6 +251,8 @@ number or its symbol.
 | PW5044 | `slot_misplaced` | a `<slot />` is its layout's: once, at the top of the layout's own view, outside any block, loop, match or stream, with nothing in it | [0303](../DECISIONS/ADR-0303-a-page-is-shown-in-its-layout.md) |
 | PW5045 | `layout_without_slot` | a layout shows the page that names it in a `<slot />` | — |
 | PW5047 | `markup_as_an_operand` | markup is shown where it is written, and is no operand of an arithmetic, comparison or logical operator | [0243](../DECISIONS/ADR-0243-a-blocks-statements-are-separated.md) |
+| PW5055 | `markup_in_a_value` | markup is a line of its view, or stands in other markup: a view chooses it with `{#if}` or `{#match}`, and repeats it with `{#each}` | [0472](../DECISIONS/ADR-0472-markup-is-a-line-of-its-view.md) |
+| PW5056 | `shown_nowhere` | a line of a view that is no markup is a `let` or a `signal`, or what the view provides: a value is shown in an element | [0472](../DECISIONS/ADR-0472-markup-is-a-line-of-its-view.md) |
 | PW5048 | `control_where_refused` | a control whose command requires a predicate is shown where the page asks that predicate of its reader and it holds | [0307](../DECISIONS/ADR-0307-a-control-is-shown-where-its-commands-predicates-hold.md) |
 
 ## Caches, keys and invalidation
@@ -257,7 +261,7 @@ number or its symbol.
 |---|---|---|---|
 | PW5100 | `graph_edge_unresolved` | a dependency, event or invalidation target must name something the program declares | — |
 | PW5101 | `private_in_shared_materialization` | a shared materialization may only depend on data every reader of its cache entry may see | — |
-| PW5105 | `clause_out_of_place` | a clause belongs to a declaration that reads it | [0088](../DECISIONS/ADR-0088-a-clause-names-a-declaration-and-gives-it-its-key.md), [0092](../DECISIONS/ADR-0092-a-graph-clause-belongs-to-a-declaration-that-can-mean-it.md), [0216](../DECISIONS/ADR-0216-every-clause-belongs-to-a-declaration-that-reads-it.md) |
+| PW5105 | `clause_out_of_place` | a clause belongs to a declaration that reads it | [0088](../DECISIONS/ADR-0088-a-clause-names-a-declaration-and-gives-it-its-key.md), [0092](../DECISIONS/ADR-0092-a-graph-clause-belongs-to-a-declaration-that-can-mean-it.md), [0216](../DECISIONS/ADR-0216-every-clause-belongs-to-a-declaration-that-reads-it.md), [0480](../DECISIONS/ADR-0480-a-clause-that-nothing-reads-is-told.md) |
 | PW5104 | `listener_key` | a listener's argument is one of its declaration's parameters, or `_` | [0091](../DECISIONS/ADR-0091-a-listener-binds-its-entrys-key.md) |
 | PW5103 | `clause_names_another_kind` | a clause names a declaration of its kind: a resource or a materialization to read, a resource to invalidate, an event to emit or listen for | [0255](../DECISIONS/ADR-0255-a-materialization-may-read-another.md) |
 | PW5106 | `write_not_invalidated` | a command invalidates what it writes: each cached reader of the data it changes, by name or through an event the reader listens for | [0101](../DECISIONS/ADR-0101-a-command-invalidates-what-it-writes.md) |

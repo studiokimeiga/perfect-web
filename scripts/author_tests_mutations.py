@@ -40,6 +40,8 @@ PROGRAM = ROOT / "compiler/pw-core/src/program.rs"
 HIR = ROOT / "compiler/pw-core/src/hir.rs"
 HIR_LOWER = ROOT / "compiler/pw-core/src/lower.rs"
 GRAMMAR = ROOT / "compiler/pw-syntax/src/grammar.rs"
+HABITS = ROOT / "compiler/pw-syntax/src/habits.rs"
+MARKUP = ROOT / "compiler/pw-core/src/markup_place.rs"
 
 RUNNER = ["-p", "pw-test"]
 BINARY = ["-p", "pw-cli", "--test", "author_tests"]
@@ -62,6 +64,8 @@ SUITES = {
     HIR: [RULES, BINARY],
     HIR_LOWER: [BINARY],
     GRAMMAR: [PARSER],
+    HABITS: [PARSER],
+    MARKUP: [RULES],
 }
 
 # (what, file, anchor, replacement)
@@ -268,6 +272,30 @@ MUTANTS = [
     ("a test may be named by nothing, or by a value", GRAMMAR,
      "        if plain.is_none_or(|name| name.trim().is_empty()) {\n",
      "        if false && plain.is_none_or(|name| name.trim().is_empty()) {\n"),
+    ("a test's own help gives way to another language's habit", HABITS,
+     ' || error.code.starts_with("PW71") {\n',
+     ' || error.code.starts_with("PW79") {\n'),
+    ("a test that holds markup is told to write a view", MARKUP,
+     "if self.decl.kind == DeclKind::Test {\n",
+     "if false && self.decl.kind == DeclKind::Test {\n"),
+    ("two of markup compared in a test are told of braces", MARKUP,
+     "                DeclKind::Test => IN_A_TEST,\n",
+     ""),
+    ("an attribute's `=` in an `expect` is told as a comparison", GRAMMAR,
+     "            if Self::begins_markup(&toks, i) {\n",
+     "            if false && Self::begins_markup(&toks, i) {\n"),
+    ("the `=` of a `===` is told as a name's", GRAMMAR,
+     "                Kind::Eq if i > 0 && toks[i - 1].kind == Kind::Cmp => {}\n",
+     ""),
+    ("what follows a `===` is another statement", GRAMMAR,
+     "            if k == Kind::Cmp && self.at(Kind::Eq) {\n",
+     "            if false && k == Kind::Cmp && self.at(Kind::Eq) {\n"),
+    ("a help repeats what the language does not read", GRAMMAR,
+     "        (read && !text.contains('\\n')).then_some(text)\n",
+     "        ((read || !read) && !text.contains('\\n')).then_some(text)\n"),
+    ("a test is named by its quotes and what follows them", GRAMMAR,
+     "held.chars().next().filter(|c| matches!(c, '\\'' | '`'))",
+     "held.chars().next().filter(|_| false)"),
     # --- what ships --------------------------------------------------------
     ("a build is made of the program with its tests", PROGRAM,
      "        .map(|u| u.hir.without_tests().filter(|_| tests == Tests::Left))\n",
