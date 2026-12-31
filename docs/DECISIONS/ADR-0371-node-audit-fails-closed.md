@@ -332,5 +332,41 @@ moves three packages and nothing else: `minimatch` 11.0.10 to 11.0.25,
 (BlueOak-1.0.0, MIT, BlueOak-1.0.0), and none has an install lifecycle script.
 No allowance, severity, validator or audit policy changes.
 
+**After:** `minimatch` is no longer reported. Eight advisories published later the
+same evening are, against `ws` and `glob`; the next section takes them.
+
+## 2026-12-31 dependency refresh: ws and glob
+
+PR #210's CI at `c0d89ca01` ("licenses and advisories") refused eight advisories
+published from 2026-12-30 21:04Z to 2026-12-31 00:30Z, after the section above was
+written. The lock's versions are master's, so every pull request is refused the
+same.
+
+| Package | Advisories | Patched |
+| --- | --- | --- |
+| `ws` 7.5.14 | GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr (high) | 7.5.15 |
+| `ws` 7.5.14 | GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525 (high) | 7.5.16 |
+| `glob` 14.0.6 | GHSA-hp5p-9wvv-f553, GHSA-c2rc-mfgr-7g6v (moderate) | 14.0.8, 14.0.9 |
+| `glob` 14.0.6 | GHSA-ph72-6qx5-m2gq (moderate) | 15.0.5 |
+| `glob` 14.0.6 | GHSA-w4g8-mp59-hhc3 (low) | 15.0.14 |
+
+`ws` 7 is reached by `cypress` -> `chrome-remote-interface`, in
+`spikes/todomvc-cypress`, which runs a test suite against a server on the same
+machine. `glob` is reached by `@marko/run@0.11.8`, in `spikes/marko-stream-resume`
+and `spikes/pw-to-marko`. Nothing that is shipped holds either.
+
+- `ws` moves to 7.5.16 (2026-12-18), by its override.
+- `glob` moves to 15.0.14 (2026-12-25), by its override: no 14 has a patch for the
+  last two. This is a second major past the range `@marko/run` asks for. It calls
+  `glob` once, `glob("{.tsconfig*,tsconfig*.json}", { root })`, as recorded on
+  2026-11-02.
+- `glob` 15.0.14 asks for `minimatch` `^11.0.26` and `path-scurry` `^4.1.5`. The
+  overrides hold them at 11.0.26 (2026-12-25) and 4.1.5 (2026-12-22): the lock
+  would otherwise take releases of two and three days ago, which nothing asks for.
+- `lru-cache` 11.5.2 and `minipass` 7.1.3 leave the lock, since `glob` 15 asks for
+  neither.
+
+No allowance, severity, validator or audit policy changes.
+
 **After:** `scripts/audit-node.sh` prints `audit-node: OK (no new advisories; 4
 accepted and documented, each reported)`, exit 0.
