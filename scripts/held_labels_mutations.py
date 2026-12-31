@@ -73,8 +73,8 @@ MUTANTS = [
     (
         "the contract reads the keywords alone",
         CONTRACT,
-        "                    .join(&privacy.holds(def))\n",
-        "",
+        "                    .join(&privacy.holds(def)),\n",
+        ",\n",
     ),
     (
         "a refusal names no label",

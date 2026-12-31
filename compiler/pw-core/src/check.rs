@@ -299,7 +299,13 @@ fn check_as_written(
     }
     for (i, u) in units.iter().enumerate() {
         let per_unit = resolution.entry(i).or_default();
-        per_unit.extend(unresolved_uses(workspace, hirs, i, &u.hir));
+        per_unit.extend(unresolved_uses(
+            workspace,
+            hirs,
+            i,
+            &u.hir,
+            &named[i].clauses,
+        ));
         // ADR-0072: an element named with a capital letter is a view.
         per_unit.extend(view_elements(workspace, hirs, i, &u.hir, &placed, &props));
         // ADR-0204: an element holds the children HTML permits, as it
@@ -1506,6 +1512,7 @@ fn unresolved_uses(
     hirs: &[&Hir],
     unit: usize,
     hir: &Hir,
+    clauses: &[crate::names::Clause],
 ) -> Vec<Diagnostic> {
     use crate::resolve::Resolution;
 
@@ -1556,7 +1563,12 @@ fn unresolved_uses(
         // another execution context — so it is added here by name rather than
         // found by walking. It is the SAME rule below, not a second one.
         let mut reachable = body.walk();
-        let heads = heads_of_blocks(body);
+        // The `release(h)` of `release(h) { .. }` is no call where the name check, which
+        // knows what has the name `release`, took it for a clause.
+        let is_a_clause = |id: ExprId| {
+            let at = body.expr_span(id);
+            (clauses.iter()).any(|c| c.decl == decl_id && c.span == at)
+        };
         for (_, root) in decl.term_roots() {
             // A block of the declaration's own work is in the walk above.
             if !body.blocks.contains(&root.root) {
@@ -1634,7 +1646,7 @@ fn unresolved_uses(
                     }
                     _ => bare_call_is_unowned(workspace, unit, &path, &in_scope),
                 };
-                if unowned && !heads.contains(&id) {
+                if unowned && !is_a_clause(id) {
                     // `Circle(3)`: a case, alone. The types it sees that
                     // declare one: one is the case's type, as for a case
                     // without a payload (ADR-0198, ADR-0195's ruling 5);
@@ -7191,36 +7203,6 @@ fn ambiguous_bare_call(
             replacement: None,
         }],
     }
-}
-
-/// The heads of the clauses that are a block of code, in blocks of their own:
-/// the `release(h)` of `release(h) { .. }`, which is no call. One in a block that is
-/// code, a function's or an `if`'s, is told that nothing reads it (ADR-0480).
-fn heads_of_blocks(body: &Body) -> BTreeSet<ExprId> {
-    let of_statements = body.exprs().filter_map(|(_, e, _)| match e {
-        Expr::Keyword { block, .. } => *block,
-        _ => None,
-    });
-    let clauses: BTreeSet<ExprId> = std::iter::once(body.root).chain(of_statements).collect();
-    let is_a_head = |e: ExprId| {
-        matches!(body.expr(e), Expr::Call { callee, .. }
-            if matches!(body.expr(*callee), Expr::Name(n)
-                if matches!(crate::policy::domain_of(n), Some(crate::policy::Domain::Body))))
-    };
-    let of_a_block = |stmts: &[ExprId]| -> Vec<ExprId> {
-        let pairs = stmts.windows(2);
-        pairs
-            .filter(|two| is_a_head(two[0]) && matches!(body.expr(two[1]), Expr::Block { .. }))
-            .map(|two| two[0])
-            .collect()
-    };
-    clauses
-        .into_iter()
-        .flat_map(|b| match body.expr(b) {
-            Expr::Block { stmts } => of_a_block(stmts),
-            _ => Vec::new(),
-        })
-        .collect()
 }
 
 fn bare_call_is_unowned(

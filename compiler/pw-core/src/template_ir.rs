@@ -998,18 +998,17 @@ pub const VOID_ELEMENTS: &[&str] = &[
 /// `readOnly="false"` where `locked` was false, and the field could not be
 /// typed in.
 ///
-/// **A custom element's `alpha` or `switch` is its author's.** HTML has them for
-/// an `<input>`, and `<color-picker alpha="{n}%">` is a text.
+/// **What HTML gives one or two elements is, on a custom element, its author's**:
+/// `alpha` is an `<input>`'s, and `<color-picker alpha="{n}%">` is a text.
 pub(crate) fn is_boolean(tag: &str, name: &str) -> bool {
-    if tag.contains('-') && matches!(&*name.to_ascii_lowercase(), "alpha" | "switch") {
-        return false;
+    let is_one = |names: &[&str]| names.iter().any(|b| name.eq_ignore_ascii_case(b));
+    if tag.contains('-') {
+        return is_one(crate::attributes::BOOLEAN_ON_A_CUSTOM_ELEMENT);
     }
-    let mut known = crate::html_attributes::BOOLEAN
-        .iter()
-        .chain(crate::attributes::BOOLEAN_ELSEWHERE)
+    is_one(crate::html_attributes::BOOLEAN)
+        || is_one(crate::attributes::BOOLEAN_ELSEWHERE)
         // `until-found` is a value of it, and a page's is a condition.
-        .chain(&["hidden"]);
-    known.any(|b| name.eq_ignore_ascii_case(b))
+        || is_one(&["hidden"])
 }
 
 /// Handler identities by where the lambda is, from `resume_artifacts::located`.

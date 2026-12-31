@@ -1,7 +1,8 @@
 # ADR-0483: what the language declares is no one's
 
 Date: 2026-12-30. Status: accepted. Amends ADR-0318 §3 (a record's scope is its scoped
-producers'). Milestone: E14 (charter §7.8, §8.5).
+producers'), ADR-0366 (what a device keeps is asked at a view's prop too) and ADR-0303 (a
+page's contract names the readers its layout reads for). Milestone: E14 (charter §7.8, §8.5).
 
 ## Context
 
@@ -53,8 +54,7 @@ Two more things were wrong beside it:
 5. **A contract says whose an answer is** by that label as well as by its type: `user query
    CartHours(..) -> String` has its user to preserve (`binding::remote_support`). So has what
    a page or its layout computes, where either reads a user's value, what a materialization
-   makes of one, and what a predicate answers. And a page's contract holds what its layout
-   does: one whose layout alone read the session was said to be placed at build.
+   makes of one, and what a predicate answers.
 6. **A view that keeps on the device what it is given is asked at the prop** (PW6804), as one
    whose handler captures it is: `kept = t` in a view is told where a page gives `t` a user's
    text, through any view between them. It was the text's type that refused it.
@@ -95,8 +95,10 @@ text is told, at the prop. One keyword says both whose a type is and whose an an
 - **A signal of a module carries no label**: `mine = note` in one place and `kept = mine` in
   another keeps a user's text on the device, untold. So it was where the page gives the
   signal its value; where a view does, the text's type refused it.
-- **A `materialize` that is `partition public` and is made by a `user fn`** is told nothing,
-  as before (ADR-0481 reads the queries it is made from).
+- **PW6804 does not ask what decides an assignment**: `if t == "vegan" { kept = "vegan" }`
+  keeps on the device what a user's text answered, untold, where `kept = if t == "vegan"
+  { .. }` is told. So it was where a page writes it; a view was refused by the text's type.
+  It is to be decided with the signal of a module, above.
 - **More is refused than was**: a view with a handler that captures an `Order`, where a `user
   query` answers a `Result<List<Order>, OrderError>`, is told so in its own file, as it was
   where the query answered a `List<Order>`. It is a `user view`.

@@ -28,7 +28,8 @@
 use std::collections::BTreeMap;
 
 use crate::hir::{
-    AttrValue, Body, Decl, DeclId, Expr, ExprId, Hir, Node, NodeId, Pattern, PatternId,
+    AttrValue, Body, Decl, DeclId, ExecutionContext, Expr, ExprId, Hir, Node, NodeId, Pattern,
+    PatternId, Span, TermRoot,
 };
 
 /// **Where a local name is bound.**
@@ -82,9 +83,9 @@ pub struct Lexical {
     /// Each stream part's element: the stream's query, and whether the part
     /// is its success (`ready`) or its failure (`failed`).
     streams: BTreeMap<NodeId, (ExprId, bool)>,
-    /// A `release(h) { .. }` clause, and the `acquire { .. }` block before it
-    /// in its resource, whose value its name is.
-    released: BTreeMap<ExprId, ExprId>,
+    /// The name a `release(h) { .. }` clause gives what its resource acquired, where it is
+    /// written, and the `acquire { .. }` whose value it is.
+    released: Vec<(Binder, Span, ExprId)>,
 }
 
 /// The names in scope, innermost last.
@@ -168,7 +169,17 @@ impl Lexical {
         // A term root is its own tree, reached from no statement: it sees the
         // declaration's parameters and its own binders, and nothing the body
         // binds.
+        let acquires = |r: &TermRoot| r.context == ExecutionContext::Acquire;
+        let acquired = decl.term_roots().find(|(_, r)| acquires(r));
         for (i, (_, root)) in decl.term_roots().enumerate() {
+            // A declared resource's two clauses, as a component's `resource` has them.
+            if root.context == ExecutionContext::Release
+                && let (Some((_, a)), Some((_, at))) = (acquired, root.binders.first())
+            {
+                walk.out
+                    .released
+                    .push((Binder::Term(i, 0), at.clone(), a.root));
+            }
             let mut scope = params.clone();
             scope.extend(
                 root.binders
@@ -213,10 +224,11 @@ impl Lexical {
         self.outer.iter().copied()
     }
 
-    /// Every `release(h) { .. }` clause after an `acquire { .. }` in its
-    /// resource: the clause, and the block whose value `h` is.
-    pub fn released(&self) -> impl Iterator<Item = (ExprId, ExprId)> + '_ {
-        self.released.iter().map(|(c, a)| (*c, *a))
+    /// Every `release(h) { .. }` clause after an `acquire { .. }` in its resource, a
+    /// declared one's or a component's: `h`, where it is written, and the block whose value
+    /// it is.
+    pub fn released(&self) -> impl Iterator<Item = (Binder, Span, ExprId)> + '_ {
+        self.released.iter().map(|(h, at, a)| (*h, at.clone(), *a))
     }
 
     /// Every stream part that binds a name: its element, the stream's query,
@@ -278,10 +290,11 @@ impl Walk<'_> {
                         acquired = Some(next);
                     }
                     if let Some(&next) = stmts.get(i + 1)
-                        && let Some(names) = self.clause_names(s, next)
+                        && let Some(names) = self.clause_names(id, s, next)
                     {
                         if let Some(a) = acquired {
-                            self.out.released.insert(s, a);
+                            let (h, at) = (Binder::Clause(s, 0), self.body.expr_span(s));
+                            self.out.released.push((h, at, a));
                         }
                         let inner = scope.len();
                         for (k, name) in names.into_iter().enumerate() {
@@ -365,8 +378,10 @@ impl Walk<'_> {
 
     /// `release(h) { .. }`: a clause of the body's own domain, applied to
     /// names and followed by a block. The names it binds there, where `s` and
-    /// `next` are such a pair. Its other arguments are walked as uses.
-    fn clause_names(&mut self, s: ExprId, next: ExprId) -> Option<Vec<String>> {
+    /// `next` are such a pair in the block `within`. Its other arguments are walked as
+    /// uses. In a block whose statement reads no such clause it is a call of whatever has the
+    /// name, a `let`, a parameter or a function, as the name check has it (ADR-0480).
+    fn clause_names(&self, within: ExprId, s: ExprId, next: ExprId) -> Option<Vec<String>> {
         let Expr::Call { callee, args } = self.body.expr(s) else {
             return None;
         };
@@ -378,6 +393,13 @@ impl Walk<'_> {
             Some(crate::policy::Domain::Body)
         ) || !matches!(self.body.expr(next), Expr::Block { .. })
         {
+            return None;
+        }
+        let reads = |e: &Expr| {
+            matches!(e, Expr::Keyword { keyword, block: Some(b), .. }
+                if *b == within && crate::policy::read_in(keyword).contains(&head.as_str()))
+        };
+        if !self.body.exprs().any(|(_, e, _)| reads(e)) {
             return None;
         }
         let mut names = Vec::new();

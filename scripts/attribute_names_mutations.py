@@ -275,20 +275,20 @@ MUTANTS = [
     (
         "a custom element's `alpha` is its presence",
         IR,
-        "    if tag.contains('-') && matches!(&*name.to_ascii_lowercase(),",
-        "    if tag.is_empty() && matches!(&*name.to_ascii_lowercase(),",
-    ),
-    (
-        "a custom element's `Switch` is its presence",
-        IR,
-        "    if tag.contains('-') && matches!(&*name.to_ascii_lowercase(),",
-        "    if tag.contains('-') && matches!(name,",
+        "    if tag.contains('-') {\n        return is_one(",
+        "    if tag.is_empty() {\n        return is_one(",
     ),
     (
         "a custom element's `open` is a text",
         IR,
-        '    if tag.contains(\'-\') && matches!(&*name.to_ascii_lowercase(), "alpha" | "switch") {\n',
-        "    if tag.contains('-') {\n",
+        "        return is_one(crate::attributes::BOOLEAN_ON_A_CUSTOM_ELEMENT);\n",
+        "        return false;\n",
+    ),
+    (
+        "and so is one that every element has",
+        RULE,
+        '    "headingreset",\n    "hidden",\n',
+        '    "hidden",\n',
     ),
     (
         '`xlinkHref` is taken',
@@ -632,20 +632,20 @@ MUTANTS = [
     (
         'a boolean attribute is one in its own case alone',
         IR,
-        '    known.any(|b| name.eq_ignore_ascii_case(b))\n',
-        '    known.any(|b| name == *b)\n',
+        'names.iter().any(|b| name.eq_ignore_ascii_case(b));\n',
+        'names.contains(&name);\n',
     ),
     (
         "another standard's boolean is text",
         IR,
-        '        .chain(crate::attributes::BOOLEAN_ELSEWHERE)\n',
+        '        || is_one(crate::attributes::BOOLEAN_ELSEWHERE)\n',
         '',
     ),
     (
         '`hidden` is text',
         IR,
-        '        .chain(&["hidden"]);\n',
-        '        .chain(&[]);\n',
+        '        || is_one(&["hidden"])\n',
+        '',
     ),
     (
         'a boolean the standard marks is text',

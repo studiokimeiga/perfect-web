@@ -522,6 +522,88 @@ fn a_function_named_as_a_clause_is_called() {
     assert_eq!(of(""), 1);
 }
 
+/// **And whatever else has the name is what any name is.** `let release = 1`, then
+/// `release(x) { x }`, called a number and was told nothing.
+#[test]
+fn a_value_named_as_a_clause_is_told_as_any_is() {
+    // Beside each word, the same program with a name that no clause has.
+    let told_of = |src: &str, word: &str| {
+        let told = told(&src.replace('@', word));
+        let said = |t: [String; 4]| t.map(|part| part.replace(word, "@"));
+        told.into_iter().map(said).collect::<Vec<_>>()
+    };
+    for (src, code) in [
+        (
+            "fn f(x: Int) -> Int !{} {\n    let @ = 1\n    @(x) { x }\n}\n",
+            Some("PW0614"),
+        ),
+        (
+            "fn f(x: Int) -> Int !{} {\n    let @ = 1\n    @() { x }\n}\n",
+            Some("PW0614"),
+        ),
+        (
+            "fn f(x: Int, @: Int) -> Int !{} {\n    @(x) { x }\n}\n",
+            Some("PW0614"),
+        ),
+        (
+            "query Q(x: Int) -> Int !{} {\n    let @ = 1\n    @(x) { x }\n}\n",
+            Some("PW0614"),
+        ),
+        (
+            "test \"a\" {\n    let @ = 1\n    @(1) { 1 }\n    expect 1 == 1\n}\n",
+            Some("PW0614"),
+        ),
+        (
+            "fn f(x: Int) -> Int !{} {\n    let @ = y => y\n    @(x) { x }\n}\n",
+            None,
+        ),
+        // A function of the module's: what it is given is held to what it takes, and what
+        // it answers to where it stands.
+        (
+            "fn @(a: String) -> Int !{} { 1 }\n\nfn f(x: Int) -> Int !{} {\n    @(x)\n    { x }\n}\n",
+            Some("PW0605"),
+        ),
+        (
+            "fn @(a: Int) -> Int !{} { a }\n\nfn f(x: Int) -> Int !{} {\n    let y = \"a\"\n    \
+             @(y) { x }\n}\n",
+            Some("PW0605"),
+        ),
+        (
+            "fn @(a: Int) -> Int !{} { a }\n\nfn f(x: Int) -> Int !{} {\n    @(x) { x }\n}\n",
+            None,
+        ),
+    ] {
+        for word in ["release", "acquire", "draw", "on_mount", "on_unmount"] {
+            let src = format!("module t\n\n{src}");
+            let found = told_of(&src, word);
+            assert_eq!(found, told_of(&src, "other"), "{word}: {src}");
+            let codes: Vec<&str> = found.iter().map(|t| t[0].as_str()).collect();
+            assert_eq!(codes, code.into_iter().collect::<Vec<_>>(), "{word}: {src}");
+        }
+    }
+    // A table is no function, whatever its name is.
+    let table = "module @\n\ntype R = R { id: Int }\n\ntable @\n    row R\n    key id\n\n\
+                 fn f(x: Int) -> Int !{} {\n    @(x) { x }\n}\n";
+    for word in ["release", "other"] {
+        let mut of_the_call = told_of(table, word);
+        of_the_call.retain(|t| t[1] == "@(x)");
+        let codes: Vec<&str> = of_the_call.iter().map(|t| t[0].as_str()).collect();
+        assert_eq!(codes, ["PW0021"], "{word}: {of_the_call:?}");
+    }
+    // Where the block's statement reads the clause, it is that, and binds its names.
+    let read = "module t\n\ncomponent C(release: Int) {\n    resource map {\n        \
+                scope component\n        acquire { 1 }\n        release(h) { h }\n    }\n    \
+                <p>{release}</p>\n}\n";
+    right(read);
+    // And one of no block of code is told so there: until ADR-0480 it was told nothing.
+    let bare = read
+        .replace("C(release: Int)", "C(x: Int)")
+        .replace("release(h) { h }", "release x")
+        .replace("{release}", "{x}");
+    let codes: Vec<_> = told(&bare).into_iter().map(|t| t[0].clone()).collect();
+    assert_eq!(codes, ["PW0335"], "{bare}");
+}
+
 /// **What a clause that nothing reads holds is nothing's.** Its value named a session's
 /// cart, so the page was told that it held one, or asked who its reader is, and each
 /// help was for a page that held nothing.

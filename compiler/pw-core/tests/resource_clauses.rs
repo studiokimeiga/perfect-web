@@ -236,3 +236,60 @@ fn what_an_acquire_clause_binds_moves_to_its_resource() {
         );
     }
 }
+
+/// **What a `release` is given is what its resource acquired**: whose it is, and its type, in a
+/// `resource` that a module declares as in a component's. A declared one's was nothing's, so a
+/// secret was logged by the way it is ended; and once ADR-0473 read these clauses below a
+/// line of the body too, one there, which had been told, was not.
+#[test]
+fn what_a_release_is_given_is_what_was_acquired() {
+    let program = |row: &str, answer: &str, clauses: &str| {
+        format!(
+            "module m\n\nimport log\nimport secrets\n\
+             import capability.{{ Payments, Public, Secret }}\n\n\
+             type Handle = Handle {{ id: Int }}\n\nfn sized(n: Int) -> () !{{}} {{ () }}\n\n\
+             fn tried() -> Result<Handle, String> !{{}} {{ Ok(Handle {{ id: 1 }}) }}\n\n\
+             resource map(n: Int){answer} !{{{row}}}{clauses}\n"
+        )
+    };
+    let row = " log<Public>, secret<Payments> ";
+    let secret = "acquire { secrets.payments() }";
+    let logs = "release(h) { log.public(h) }";
+    let refused = "cannot log a `Secret<Payments>` value at privacy level `Public`";
+    for clauses in [
+        format!(" {{\n    {secret}\n    {logs}\n}}"),
+        format!(" {{\n    let k = 1\n    {secret}\n    {logs}\n}}"),
+        format!(" {{\n    {secret}\n    let k = 1\n    {logs}\n}}"),
+        format!(" {{\n    log.public(\"a\")\n    {secret}\n    {logs}\n}}"),
+        format!(" {{\n    scope component\n    {logs}\n    {secret}\n}}"),
+        format!(
+            " {{\n    acquire {{\n        let k = secrets.payments()\n        k\n    }}\n    \
+             release(h) {{\n        let same = h\n        log.public(\"it is {{same}}\")\n    }}\n}}"
+        ),
+    ] {
+        let src = program(row, "", &clauses);
+        assert_eq!(said(&found(&src)), [("PW5006", refused)], "{src}");
+        // The control: what is no one's may be logged so.
+        let right = src
+            .replace("secrets.payments()", "\"a\"")
+            .replace(", secret<Payments>", "");
+        assert_eq!(said(&found(&right)), [], "{right}");
+    }
+    // Its type, or its success where it can fail.
+    for (answer, acquire, held) in [
+        ("", "Handle { id: 1 }", "m.Handle"),
+        (" -> Result<Handle, String>", "tried()", "m.Handle"),
+        ("", "\"a\"", "String"),
+    ] {
+        let clauses =
+            format!(" {{\n    acquire {{ {acquire} }}\n    release(h) {{ sized(h) }}\n}}");
+        let src = program("", answer, &clauses);
+        let told = found(&src);
+        let codes: Vec<&str> = told.iter().map(|f| f.0.as_str()).collect();
+        assert_eq!(codes, ["PW0605"], "{src}\n{told:?}");
+        assert!(told[0].1.contains(&format!("`{held}`")), "{told:?}");
+        assert_eq!(told[0].2, "h", "{told:?}");
+    }
+    let right = " {\n    acquire { 1 }\n    release(h) { sized(h) }\n}";
+    assert_eq!(said(&found(&program("", "", right))), []);
+}

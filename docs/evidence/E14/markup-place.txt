@@ -1,23 +1,23 @@
 ADR-0472 - markup is a line of its view
 
 produced by: just e14-markup-place
-commit: 87f83b7968e0573e93d2c56c160cd446ab4b8080
+commit: 99e4dd9da0c3fae150d11d83d1c05103c21697b5
 rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
 
 == where markup may stand, and what is told of it elsewhere (compiler/pw-core/tests/markup_place.rs)
 
 test a_line_that_is_warned_of_is_told_too ... ok
 test a_row_of_a_list_is_told_once ... ok
-test another_mistake_on_the_line_is_told_and_not_this ... ok
 test the_blocks_it_names_are_right ... ok
-test a_clause_after_a_line_is_read_or_is_told ... ok
+test another_mistake_on_the_line_is_told_and_not_this ... ok
 test a_view_told_of_a_line_is_not_told_where_it_is_shown ... ok
+test a_clause_after_a_line_is_read_or_is_told ... ok
 test a_signal_read_there_is_told_once ... ok
 test what_is_right_is_told_nothing ... ok
 test markup_held_by_a_value_is_told_where_it_goes ... ok
 test a_choice_of_markup_is_told_its_block ... ok
 test a_line_that_is_no_markup_is_told_where_it_is_shown ... ok
-test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
 
 == mutation controls (scripts/markup_place_mutations.py)
 
@@ -38,11 +38,6 @@ a value in a page's own block is not told: KILLED (1 of 11 tests fail)
 a call's block is lines of the view: KILLED (1 of 11 tests fail)
 two values in braces on one line are one and its block: KILLED (1 of 11 tests fail)
 a page's `view` is a word: KILLED (1 of 11 tests fail)
-a clause is a line: KILLED (1 of 11 tests fail)
-clauses are not in order: KILLED (1 of 11 tests fail)
-a clause a view does not read is told nothing: KILLED (1 of 11 tests fail)
-a clause in a block of its own is the view's: KILLED (1 of 11 tests fail)
-a clause in a page's own block is told nothing: KILLED (1 of 11 tests fail)
 a block on the next line is a call's: KILLED (1 of 11 tests fail)
 a function's lines are a view's: KILLED (1 of 11 tests fail)
 the innermost choice is told, and not the outermost: KILLED (1 of 11 tests fail)
@@ -163,5 +158,5 @@ a `let`'s call takes no block after it: KILLED (1 of 11 tests fail)
 no value holds markup: KILLED (4 of 11 tests fail)
 only the markup itself holds it: KILLED (4 of 11 tests fail)
 a hook is told to go to a component's body: KILLED (1 of 11 tests fail)
-141 of 141 mutants killed
+136 of 136 mutants killed
 memory bound: no process was stopped

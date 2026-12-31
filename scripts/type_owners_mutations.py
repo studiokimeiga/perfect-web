@@ -133,12 +133,6 @@ MUTANTS = [
         "",
     ),
     (
-        "a page's contract leaves out what its layout reads",
-        CONTRACT,
-        "                .map_or_else(Label::public, |layout| privacy.holds(layout));\n",
-        "                .map_or_else(Label::public, |_| Label::public());\n",
-    ),
-    (
         "what nothing calls makes no one's value",
         CHECK,
         "            false => self.reads.answers(def),\n",
