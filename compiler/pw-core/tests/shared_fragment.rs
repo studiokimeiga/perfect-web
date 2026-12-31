@@ -53,6 +53,15 @@ fn visits() -> Int !{ database.read<Carts> }
 fn sum_of(who: User<UserId>) -> Int !{ session.read }
     host \"store:data/carts#sum\"
 
+fn seen(n: Int) -> () !{ session.read }
+    host \"store:data/carts#seen\"
+
+fn token() -> Secret<Payments> !{ session.read }
+    host \"store:data/carts#token\"
+
+fn orders(key: Secret<Payments>) -> Int !{ secret.read }
+    host \"store:data/orders#count\"
+
 view Shown() { <b>{query Cart(1)}</b> }
 
 view Around() { <Shown /> }
@@ -177,6 +186,11 @@ fn a_shared_value_keeps_none_either() {
     assert_eq!(key, [["PW5101", "partition public", &said, help]]);
     let beside = of("let u = who()\n    Kept { key: key() }", "Kept");
     assert_eq!(beside, [["PW5101", "partition public", &said, help]]);
+    // A reader's own key, from the session: it is not kept, and what it fetches is theirs.
+    let help = "leave `token` out of `M` and read it in the page";
+    let said = keeps("`token`", "Session<SessionId>");
+    let fetched = of("orders(token())", "Int");
+    assert_eq!(fetched, [["PW5101", "partition public", &said, help]]);
     // What nothing is read for, and its own type says.
     let help = "have `M` answer what any reader may see";
     let said = keeps("what it answers", "User<UserId>");
@@ -244,17 +258,21 @@ fn what_it_depends_on_is_told_once() {
         "partition public\n    depends_on Cart(1)",
         "view { <p>{query Cart(1)}</p> }",
     );
-    let codes: Vec<_> = found.iter().map(|t| (&t[0][..], &t[1][..])).collect();
-    assert_eq!(codes, [("PW5101", "depends_on Cart(1)")], "{found:?}");
+    let of_markup: Vec<_> = found.iter().map(|t| (&t[1][..], &t[3][..])).collect();
+    let help = "materialize `M` with `partition private`, or drop the dependency on `Cart` and \
+                read it per reader";
+    assert_eq!(of_markup, [("depends_on Cart(1)", help)], "{found:?}");
     // And a query that its value reads, which the resource graph tells.
     let found = of_a_source(&format!(
         "{READ}\nmaterialize M(id: String) -> Int {{\n    placement origin\n    \
          partition public\n    query Cart(1)\n}}\n"
     ));
-    let messages: Vec<_> = found.iter().map(|t| &t[2][..]).collect();
+    let of_a_value: Vec<_> = found.iter().map(|t| (&t[2][..], &t[3][..])).collect();
     let said = "`M` is materialized into a shared entry and depends on `Cart`, which is \
                 declared `session`";
-    assert_eq!(messages, [said]);
+    // No page reads a private one that makes a value (ADR-0277).
+    let help = "drop the dependency on `Cart` and read it per reader";
+    assert_eq!(of_a_value, [(said, help)]);
 }
 
 /// **What the host reads of the session is the session's**, in a shared cache as in a
@@ -275,6 +293,8 @@ fn what_the_host_reads_of_the_session_is_the_sessions() {
     assert_eq!(cached("basket(1)"), says("Session<SessionId>"));
     assert_eq!(cached("sum_of(who())"), says("User<UserId>"));
     assert_eq!(cached("visits()"), Vec::<String>::new());
+    // One that answers nothing keeps nothing.
+    assert_eq!(cached("seen(1)\n    1"), Vec::<String>::new());
     // And no session is there to read where a page is made at build.
     let built = of_a_source(&format!(
         "{READ}\npage P {{\n    route \"/p\"\n    placement build\n    \
@@ -283,4 +303,29 @@ fn what_the_host_reads_of_the_session_is_the_sessions() {
     let built: Vec<_> = built.iter().map(|t| &t[2][..]).collect();
     let said = "`P` cannot run in any world: it holds Session<SessionId>";
     assert_eq!(built, [said]);
+}
+
+/// **Whose it is, the first to read it may say.** The host finds a user by the session, so
+/// what a `user query` makes of that is the user's, and its page's `privacy User` is true.
+#[test]
+fn what_the_host_reads_is_whose_its_reader_says() {
+    let shown = |query: &str| {
+        let found = of_a_source(&format!(
+            "{READ}\n{query}\n\npage P(id: String) {{\n    route \"/p/{{id}}\"\n    \
+             privacy User\n    let n = query N(id)\n    \
+             view {{ <title>a</title><p>{{n}}</p> }}\n}}\n"
+        ));
+        let messages = found.into_iter().map(|[_, _, message, _]| message);
+        messages.collect::<Vec<_>>()
+    };
+    let none = Vec::<String>::new();
+    let by_a_call = "(id: String) -> Int !{ session.read } { basket(1) }";
+    let by_a_user_fn = "user fn theirs() -> Int !{ session.read }\n    \
+                        host \"store:data/carts#theirs\"\n\n\
+                        query N(id: String) -> Int !{ session.read } { theirs() }";
+    assert_eq!(shown(&format!("user query N{by_a_call}")), none);
+    assert_eq!(shown(by_a_user_fn), none);
+    // One that says nothing leaves it the session's, and so to each that reads that.
+    let said = ["`P` says `privacy User`, and holds Session<SessionId> from `N`"];
+    assert_eq!(shown(&format!("query N{by_a_call}")), said);
 }

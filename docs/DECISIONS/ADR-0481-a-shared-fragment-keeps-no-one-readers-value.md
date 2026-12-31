@@ -33,16 +33,22 @@ that is made at build.
    parameters, and what its value carries.
 2. **What the host reads of the session is the session's.** A function that the host answers
    has no body to follow, so its signature is all that says whose its answer is. Where its
-   row says `session.read`, and neither its result nor its parameters name a reader, what
-   it answers is `Session<SessionId>`. This is read by every rule that asks what a
-   declaration reads: the shared cache's (PW5001) and where a page may be made (PW5002),
-   since no session is there to read at build.
+   row says `session.read`, and neither its keyword, its result nor its parameters name a
+   reader or an organization, what it answers is `Session<SessionId>`. A secret names none:
+   `fn token() -> Secret<Payments> !{ session.read }` answers a reader's own key, and what
+   is fetched with it is theirs. A function that answers nothing keeps nothing.
+   The first to read it may say whose it is. The host finds a user by the session, so what a
+   `user query` makes of it is the user's, and its page may say `privacy User`.
+   This is read by every rule that asks what a declaration reads: the shared cache's
+   (PW5001), where a page may be made (PW5002), since no session is there to read at build,
+   and what a page says of itself (PW5057).
 3. **It is told at `partition public`**, with what brings the value, by the name that the
    author wrote, and whose it is: "`M` is materialized into a shared entry and keeps
    `Cart`, which is Session<SessionId>".
 4. **The help is what helps.** For markup, `partition private`, or leave that out and read it
    in the page. For one that makes a value, the second alone: no page reads a private one
-   yet (ADR-0277). For a parameter, one that is no reader's. For a secret, none of these: a
+   yet (ADR-0277), and what is told of its `depends_on`, or of a query that its value reads,
+   says so too. For a parameter, one that is no reader's. For a secret, none of these: a
    private entry would keep it too, so it is to keep what the secret fetched, and a secret
    is told before a reader's value beside it.
 5. **Once.** Where its `depends_on`, or a query that its value reads, is told already, this
@@ -80,6 +86,7 @@ that is made at build.
 - `compiler/pw-core/tests/shared_fragment.rs`: each way in the table, by its message, its
   place and its help; what anybody may see, and `partition private`, which are right; a
   secret that is only used; one that its `depends_on` or its value names, told once; and a
-  shared cache, and a page made at build, of what the host reads of the session.
+  shared cache, a page made at build, and a page's `privacy`, of what the host reads of the
+  session.
 - `scripts/shared_fragment_mutations.py`: each planted bug must fail it.
 - `docs/evidence/E14/shared-fragment.txt`, by `just e14-shared-fragment`.

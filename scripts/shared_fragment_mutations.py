@@ -18,6 +18,7 @@ import cargo_assertion_results
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
+GRAPH = ROOT / "compiler/pw-core/src/graph.rs"
 
 SUITES = [
     ("shared_fragment", ROOT / "compiler/pw-core/tests/shared_fragment.rs"),
@@ -64,14 +65,20 @@ MUTANTS = [
     (
         "what it is named for is all that it keeps",
         CHECK,
-        "kept), |s| (&s.name, &s.label));",
-        "kept), |s| (&s.name, kept));",
+        "    let label = &from.map_or(kept.clone(), |s| {\n",
+        "    let label = &kept.clone();\n    let _ = &from.map_or(kept.clone(), |s| {\n",
+    ),
+    (
+        "what it brings and does not keep is named",
+        CHECK,
+        "brought.filter(|r| kept.restrictions().any(|k| k == *r));",
+        "brought.filter(|r| kept.restrictions().any(|k| k == *r) || true);",
     ),
     (
         "what only its type says is told by nothing",
         CHECK,
-        "        out.push(keeps_a_readers(hir, id, shared, from.as_ref(), &kept));\n",
-        "        if from.is_some() {\n            out.push(keeps_a_readers(hir, id, shared, from.as_ref(), &kept));\n        }\n",
+        "        out.push(keeps_a_readers(hir, id, shared, from.as_ref(), told_of));\n",
+        "        if from.is_some() {\n            out.push(keeps_a_readers(hir, id, shared, from.as_ref(), told_of));\n        }\n",
     ),
     (
         "a parameter is told to be left out",
@@ -94,14 +101,50 @@ MUTANTS = [
     (
         "what the host reads of the session is nobody's",
         CHECK,
-        "match unsaid && the_host_reads_the_session(decl) {",
-        "match unsaid && false && the_host_reads_the_session(decl) {",
+        "if the_host_reads_the_session(decl, sig, given.as_ref()) {",
+        "if false && the_host_reads_the_session(decl, sig, given.as_ref()) {",
     ),
     (
         "what the host answers of whom it is given is the session's",
         CHECK,
-        "let unsaid = sig.label.is_public() && given.is_none();",
-        "let unsaid = sig.label.is_public();",
+        "unsaid && given.is_none()",
+        "unsaid && (given.is_none() || true)",
+    ),
+    (
+        "a secret that the host answers says whose it is",
+        CHECK,
+        "is_public() && without_secrets(&sig.label).is_public();",
+        "is_public() && sig.label.is_public();",
+    ),
+    (
+        "a function's own keyword does not say whose its answer is",
+        CHECK,
+        "let unsaid = label_of(decl).is_public() && without_secrets(",
+        "let unsaid = without_secrets(",
+    ),
+    (
+        "one that answers nothing keeps the session's",
+        CHECK,
+        "by_the_host && answers.is_some() && unsaid",
+        "by_the_host && (answers.is_some() || true) && unsaid",
+    ),
+    (
+        "what a user's query reads of it is the session's",
+        CHECK,
+        "                !says && !unsaid.contains(def)",
+        "                (!says || true) && !unsaid.contains(def)",
+    ),
+    (
+        "it is the session's to the first that reads it, and no further",
+        CHECK,
+        "            unsaid.extend(more);\n",
+        "            unsaid.extend(more);\n            break;\n",
+    ),
+    (
+        "a value that depends on a reader's is told to be kept apart",
+        GRAPH,
+        "    let repair = match decl.ret.is_some() {\n",
+        "    let repair = match false && decl.ret.is_some() {\n",
     ),
     (
         "all that the host answers is the session's",

@@ -104,4 +104,4 @@ a page's button sends does not label the page.
 
 PW5101 asks what a shared materialization's own body makes, and not only what it depends
 on. A function that the host answers, and whose row says `session.read`, reads the
-session's, where neither its result nor its parameters say whose its answer is.
+session's, where neither its keyword, its result nor its parameters say whose its answer is.

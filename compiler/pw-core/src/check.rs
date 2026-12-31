@@ -8844,13 +8844,21 @@ pub(crate) fn label_of(decl: &Decl) -> Label {
     }
 }
 
-/// **Does the host read the session to answer `decl`** (ADR-0481)? Its row is all there is
-/// to say so, where it has no body: `fn basket() -> Int !{ session.read } host ".."`.
-/// What such a function answers is the session's, unless its result or what it is given
-/// says whose it is.
-fn the_host_reads_the_session(decl: &Decl) -> bool {
+/// **Does the host read the session to answer `decl`, and nothing say whose that is**
+/// (ADR-0481)? Its row is all there is to say so, where it has no body: `fn basket() -> Int
+/// !{ session.read } host ".."`. Its keyword may say whose it is, or its result, or what it
+/// is `given`. A secret says it of nobody.
+fn the_host_reads_the_session(
+    decl: &Decl,
+    sig: &crate::signatures::Signature,
+    given: Option<&Given>,
+) -> bool {
     let mut row = decl.declared_effects.iter().flatten();
-    decl.body.is_none() && row.any(|e| e.path == "session.read")
+    let by_the_host = decl.body.is_none() && row.any(|e| e.path == "session.read");
+    let answers = (sig.returns.as_ref()).and_then(crate::resolved::TypeResolution::resolved);
+    let answers = answers.filter(|t| t.as_primitive() != Some(crate::resolved::Primitive::Unit));
+    let unsaid = label_of(decl).is_public() && without_secrets(&sig.label).is_public();
+    by_the_host && answers.is_some() && unsaid && given.is_none()
 }
 
 /// The world a declaration pins: its `placement` clause, before the brace or on
@@ -8871,7 +8879,13 @@ fn keeps_a_readers(
 ) -> Diagnostic {
     let decl = hir.decl(id);
     let name = &decl.name;
-    let (what, label) = from.map_or(("what it answers", kept), |s| (&s.name, &s.label));
+    let what = from.map_or("what it answers", |s| &s.name);
+    // Of what that brings, what is kept: a secret beside it may only be used.
+    let label = &from.map_or(kept.clone(), |s| {
+        let brought = s.label.restrictions();
+        let stays = brought.filter(|r| kept.restrictions().any(|k| k == *r));
+        stays.fold(Label::public(), |l, r| l.join(&Label::of(r.clone())))
+    });
     let instead = match from.map(|s| &s.by) {
         Some(By::Param(_)) => format!("give `{name}` a parameter that is no reader's"),
         Some(_) => format!("leave {what} out of `{name}` and read it in the page"),
@@ -9091,7 +9105,7 @@ fn privacy_and_placement(
             brought.any(|r| told_of.restrictions().any(|k| k == r))
         };
         let from = sources(&|r| reads.answers(r)).into_iter().find(is_kept);
-        out.push(keeps_a_readers(hir, id, shared, from.as_ref(), &kept));
+        out.push(keeps_a_readers(hir, id, shared, from.as_ref(), told_of));
     }
 
     // 1b. What a page says of itself (ADR-0480): what it shows, its layout's
@@ -9524,18 +9538,17 @@ impl Reads {
     ) -> Reads {
         let mut me = Reads::default();
         let mut reading = Vec::new();
+        let mut unsaid = BTreeSet::new();
         for (unit, hir) in hirs.iter().enumerate() {
             for (id, decl) in hir.all_decls() {
                 let def = crate::resolve::DefId { unit, decl: id.0 };
                 me.declared.insert(def, label_of(decl));
                 if let Some(sig) = sigs.by_def(def) {
                     let given = given_label(sigs, sig);
-                    let unsaid = sig.label.is_public() && given.is_none();
-                    let result = match unsaid && the_host_reads_the_session(decl) {
-                        true => Label::session("SessionId"),
-                        false => sig.label.clone(),
-                    };
-                    me.results.insert(def, result);
+                    if the_host_reads_the_session(decl, sig, given.as_ref()) {
+                        unsaid.insert(def);
+                    }
+                    me.results.insert(def, sig.label.clone());
                     if let Some(given) = given {
                         me.returned.insert(def, given.label.clone());
                         me.given.insert(def, given);
@@ -9574,6 +9587,20 @@ impl Reads {
             read.retain(|r| !me.commands.contains(r));
         }
         me.reading = reading.iter().cloned().collect();
+        // **Whose it is, the first to read it may say** (ADR-0481). The host finds a user
+        // by the session, so what a `user query` makes of it is the user's. Until one says
+        // so it is the session's, to whatever reads that.
+        loop {
+            let more = reading.iter().filter(|(def, read)| {
+                let says = !me.declared(*def).is_public();
+                !says && !unsaid.contains(def) && read.iter().any(|r| unsaid.contains(r))
+            });
+            let more: Vec<_> = more.map(|(def, _)| *def).collect();
+            if more.is_empty() {
+                break;
+            }
+            unsaid.extend(more);
+        }
         // Joins only add, so this reaches a fixed point, recursion included.
         loop {
             let mut changed = false;
@@ -9596,6 +9623,10 @@ impl Reads {
             if !changed {
                 break;
             }
+        }
+        for def in unsaid {
+            let held = me.returned.entry(def).or_default();
+            *held = held.join(&Label::session("SessionId"));
         }
         me
     }
