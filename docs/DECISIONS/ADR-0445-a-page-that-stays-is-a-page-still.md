@@ -125,19 +125,21 @@ its reader does something in it.** That a load began says neither.
 - **A place in the page gone back to while another is on its way** gives this one back in
   Chromium, whose load that ends. In WebKit the page on its way comes. In Firefox it comes
   where a script went back, and not where the browser's own Back did; this one is held.
-- **In Chromium, a press in the same task as a script's `history.back()`**, or a timer of
-  0 ms after it, may be a second order: there the signal aborts, and the load goes on
-  (measured by the review of 2026-12-30, 4 of 4 times, and never from 1 ms on or by the
-  browser's own Back). It is so with and without the amendment below.
+- **In Chromium, a load that the page begins in the same task as a script's
+  `history.back()`**, or in a timer of 0 ms after it, goes on though its signal aborts: a
+  press made after that is taken, and may be a second order (12 of 12 times). Not seen from
+  1 ms on, nor with the browser's own Back (12 tries, 2026-12-30). It is so with and
+  without the amendment below.
 - **Back or forward, and then a file before that page came**, leaves this page at the
   other's address.
 - **A page loaded again to recover that ends in no page** is not loaded once more.
 - **A press made while the runtime asks for a link's page is not taken**, as before, a
   file's or not.
-- **As it begins to load a page, WebKit ends a command in flight, and loads no handler's
-  code** until it is done, a file's or not (measured, 2026-12-24). So does Firefox end one
-  of more than 64 KiB, which is not sent with `keepalive`. Such a press says that it did
-  not work.
+- **As it begins to load a page, WebKit tells the page nothing more of a command in
+  flight**, which is given up at its deadline, and loads no handler's code until it is
+  done, a file's or not (measured, 2026-12-24). Firefox and WebKit end at once a command
+  not sent with `keepalive`: one that comes, with the page's others not yet answered, to
+  more than 64 KiB (measured, 2026-12-30). Such a press says that it did not work.
 - A link to a file is asked for twice, once by the runtime and once by the browser, as
   before.
 - **What a browser does with a file it is given is its own.** Playwright's WebKit on Linux
@@ -176,7 +178,7 @@ has it. A place in the page is gone back to while the next page is on its way:
 |---|---|---|---|
 | `navigate`'s signal aborts | yes | yes | no |
 | the load, where a script goes back (`history.back()`) | is dropped | goes on, and its page is shown | goes on, and its page is shown |
-| the load, where the browser's own Back does | is dropped | is dropped | not measured |
+| the load, where the browser's own Back does (Playwright's `goBack()`) | is dropped | is dropped | goes on, and its page is shown |
 
 So the page was taken for one that stays, and took a press: an order was sent twice, by a
 test that had been here since this decision, as soon as it ran in that Firefox. The page
@@ -187,13 +189,16 @@ where the page is served securely. Anywhere else the page is held until the next
 or, where none is, until a link is followed in it.
 
 Of the two mistakes this is the smaller. A reader of Firefox who goes back by its button
-finds that the page takes no press, as with an older Firefox. An order's page lets it take
-one after two minutes. The other mistake was a second order.
+finds that the page takes no press, as with an older Firefox. After an order it takes one
+again in two minutes, or, where the runtime had read the answer and it is a page, once a
+link is followed. The other mistake was a second order. It is the same after Forward, and
+where a script goes back and the load is then stopped.
 
 A load that is stopped is the same in Chromium and Firefox now, and the page takes presses.
 Firefox also answers a command in flight as it begins to load a page, where the command is
-sent with `keepalive`, as each is up to 64 KiB. One more test runs in it for that.
+sent with `keepalive`, as each is while the page's unanswered ones come to no more than
+64 KiB. One more test runs in it for that.
 
-An independent review measured this in 225 runs, 25 ways of going back or on, for a link,
-an order's page and a page read again, in the three. No press was taken in them while a
-load went on.
+An independent review measured this in 225 runs: 25 things done meanwhile, for a link, an
+order's page and a page read again, in the three, with the runtime's own functions in a
+page of the review's. No press was taken in them while a load went on.
