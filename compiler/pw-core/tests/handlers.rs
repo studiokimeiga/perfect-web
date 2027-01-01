@@ -904,6 +904,50 @@ fn a_captured_case_is_read_as_a_page_writes_it() {
     }
 }
 
+/// **`()` in a case** (ADR-0485): what a command that answers only whether it was done says.
+#[test]
+fn a_case_with_nothing_in_it_is_read_and_sent() {
+    let shop = SHOP
+        .replace("stock: Int }", "stock: Int, kept: Result<Unit, String> }")
+        .replace(
+            "command Ship(",
+            "command Keep(r: Result<Unit, String>) -> Int { 0 }\ncommand Ship(",
+        );
+    let kept = "{\n    Keep(item.kept)\n    Keep(Ok(()))\n    \
+                match item.kept { Ok(nothing) => Keep(Ok(nothing)), Err(e) => Rename(item.id, e) }\n}";
+    let Encoding::Encoded(m) = shop_of(&shop, kept) else {
+        panic!("`{kept}` did not compile");
+    };
+    let ok = serde_json::json!({ "$case": "ok" });
+    let err = serde_json::json!({ "$case": "err", "value": "gone" });
+    for (held, last) in [
+        (&ok, serde_json::json!(["shop.ui.Keep", [ok]])),
+        (&err, serde_json::json!(["shop.ui.Rename", ["a", "gone"]])),
+    ] {
+        let captures = serde_json::json!({ "item": { "id": "a", "kept": held } });
+        assert_eq!(
+            sent(&run(&m, &captures.to_string())),
+            &serde_json::json!([["shop.ui.Keep", [held]], ["shop.ui.Keep", [ok]], last])
+        );
+    }
+}
+
+/// `{:Ok(x)}` of a `Result<Unit, E>` names `()`, and a page has no value to give a handler.
+#[test]
+fn a_captured_nothing_is_refused_by_its_name() {
+    let shop = SHOP.replace("name: String,", "name: Unit,").replace(
+        "command Ship(",
+        "command Keep(r: Result<Unit, String>) -> Int { 0 }\ncommand Ship(",
+    );
+    match shop_of(&shop, "Keep(Ok(item.name))") {
+        Encoding::Unsupported { reason, .. } => assert!(
+            reason.contains("`item.name`, which is `()`: write `()` in its place"),
+            "{reason}"
+        ),
+        other => panic!("must be refused, got {other:?}"),
+    }
+}
+
 #[test]
 fn a_command_inside_a_function_is_refused() {
     // Awaited inside a function value, a command would not be awaited by the

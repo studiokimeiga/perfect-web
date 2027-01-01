@@ -279,8 +279,8 @@ beside the tests, which is why the runner takes a directory and not a file.
   `found(x) == None` in a function's own body does not compile yet, and an
   author who moves a comparison out of a test meets that. The run names the
   function and its line, in its own file.
-- **Some values cannot be compared at all yet**: a function; a `()`, alone or
-  held, as in `Ok(())`; a record of no fields; and a record or a case of a type
+- **Some values cannot be compared at all yet**: a function; a `()`, but for
+  one a result holds, as in `Ok(())` (ADR-0485, 2026-12-31); a record of no fields; and a record or a case of a type
   that is given another, `Held<Int>`. An `expect` of one is `NOT RUN`, and says
   which. An opaque type is compared as what it is made of, `Money<USD>` too,
   where that is one value: one made of a list or a set, `opaque type Ids =

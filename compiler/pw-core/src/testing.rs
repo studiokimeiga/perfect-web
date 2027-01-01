@@ -808,9 +808,9 @@ fn given(
 }
 
 /// **Why a run cannot compare two values of `ty`**, if it cannot: a component
-/// hands its host no function, no `()` and no record or case of a type that is
-/// given another, `Held<Int>`. An opaque type, `Money<USD>`, crosses as what it
-/// is made of.
+/// hands its host no function, no `()` but one a result holds, `Ok(())`, and no
+/// record or case of a type that is given another, `Held<Int>`. An opaque type,
+/// `Money<USD>`, crosses as what it is made of.
 fn uncompared(cx: &Context<'_>, ty: &Type) -> Option<String> {
     let written = |t: &Type| crate::backend::lower::written(cx.sigs, t);
     let opaque = |def| {
@@ -819,8 +819,21 @@ fn uncompared(cx: &Context<'_>, ty: &Type) -> Option<String> {
             .is_some_and(|d| d.representation.is_some())
     };
     let mut why = None;
+    // The sides a result crosses with no payload for (ADR-0485), each walked after it.
+    let mut empty_sides = 0;
     ty.walk(&mut |t| {
         let part = match t {
+            Type::Result(ok, err) => {
+                empty_sides += [ok, err]
+                    .iter()
+                    .filter(|t| *t.as_ref() == Type::Unit)
+                    .count();
+                return;
+            }
+            Type::Unit if empty_sides > 0 => {
+                empty_sides -= 1;
+                return;
+            }
             Type::Function(..) => "a function is not a value that can be compared or shown".into(),
             Type::Unit => "a `()` has no form a component can hand its host".into(),
             Type::Nominal(def, args) if !args.is_empty() && !opaque(*def) => format!(

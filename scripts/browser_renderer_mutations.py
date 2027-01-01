@@ -89,7 +89,7 @@ MUTANTS = [
     ("a nested instance may pass what a browser nests", RUNTIME, "  const NESTED_ELEMENTS = 500;\n", "  const NESTED_ELEMENTS = 501;\n"),
     ("an instance counts no elements around it", RUNTIME, "    const root = e.elements + (p.elements ?? 0);\n", "    const root = e.elements;\n"),
     ("an instance reads the page's values", RUNTIME, """    let child = { page: new Map(), names: null, frames: [...e.frames, { scope: p.id, instance: token }], elements: root };""", """    let child = { page: e.page, names: null, frames: [...e.frames, { scope: p.id, instance: token }], elements: root };"""),
-    ("a case with no payload binds nothing", RUNTIME, """      if (!held) throw unrepresented(`${v.$case} has no payload to bind`);\n""", ""),
+    ("a case with no payload is not shown", RUNTIME, "    if (held && arm.binding !== undefined", "    if (!held && arm.binding) throw unrepresented(v.$case);\n    if (held && arm.binding !== undefined"),
     ("a case's fields need not be as many", RUNTIME, """      if (parts.length !== fields.length) throw unrepresented(`${v.$case} has another number of fields`);\n""", ""),
     # --- what a handler captures ---------------------------------------------
     ("an integer past 2^53 is captured", RUNTIME, "? v > 2n ** 53n || v < -(2n ** 53n) : Math.abs(v) > 2 ** 53) {", "? false : Math.abs(v) > 2 ** 53) {"),

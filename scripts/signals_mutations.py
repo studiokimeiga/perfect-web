@@ -26,6 +26,12 @@ JS = ROOT / "compiler/pw-core/src/backend/js_pure.rs"
 # (what is undone, file, anchor, replacement)
 MUTANTS = [
     (
+        "a first value writes nothing as a payload",
+        JS,
+        "                    && !value.is_null()\n",
+        "",
+    ),
+    (
         "a signal may be written anywhere",
         SIGNALS,
         "                    if !matches!(place, Place::Handler(_)) {\n",

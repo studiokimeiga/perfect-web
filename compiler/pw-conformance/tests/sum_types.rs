@@ -606,6 +606,89 @@ fn a_sum_type_that_holds_itself_in_place_is_built() {
     }
 }
 
+/// **A result with nothing in one side** (ADR-0485): `Ok(())` for a `Result<Unit, E>`, and
+/// `Err(())`. WIT writes such a side with no payload, and until 2026-12-31 building one was
+/// refused as a payload its type does not have, though a command that answers only whether it
+/// was done is written no other way.
+const DONE: &str = r#"module done
+
+import List
+
+type Report = Report { first: Result<Unit, String>, rest: List<Result<Unit, String>> }
+
+fn step(n: Int) -> Result<Unit, String> { if n > 0 { Ok(()) } else { Err("step {n}") } }
+
+fn same(r: Result<Unit, String>) -> Result<Unit, String> {
+    match r {
+        Ok(nothing) => Ok(nothing),
+        Err(why) => Err(why),
+    }
+}
+
+public query Step(n: Int) -> Result<Unit, String> { step(n) }
+
+public query Three(n: Int) -> Result<Unit, String> {
+    step(n)?
+    let nothing = step(n - 1)?
+    same(Ok(step(n - 2)?))?
+    Ok(nothing)
+}
+
+public query Counted(n: Int) -> Int {
+    match step(n) {
+        Ok(_) => n,
+        Err(_) => -1,
+    }
+}
+
+public query Halved(n: Int) -> Result<Int, Unit> { if n % 2 == 0 { Ok(n / 2) } else { Err(()) } }
+
+public query Reported(n: Int) -> Report {
+    Report { first: same(step(n)), rest: List.map([n, 0, 1], k => step(k)) }
+}
+"#;
+
+#[test]
+fn a_result_with_nothing_in_it_is_built_and_matched() {
+    let done = |id: &str| Runnable::new(compile(&units(&[("done.pw", DONE)]), id));
+    let (step, three, counted, halved, reported) = (
+        done("done.Step"),
+        done("done.Three"),
+        done("done.Counted"),
+        done("done.Halved"),
+        done("done.Reported"),
+    );
+    let stepped = |n: i64| {
+        Val::Result(match n > 0 {
+            true => Ok(None),
+            false => Err(Some(Box::new(text(&format!("step {n}"))))),
+        })
+    };
+    for n in -2..=5 {
+        let arg = [Val::S64(n)];
+        assert_eq!(call(&step, &arg), stepped(n), "Step({n})");
+        let first_low = [n, n - 1, n - 2].into_iter().find(|k| *k <= 0);
+        assert_eq!(
+            call(&three, &arg),
+            stepped(first_low.unwrap_or(1)),
+            "Three({n})"
+        );
+        let want = Val::S64(if n > 0 { n } else { -1 });
+        assert_eq!(call(&counted, &arg), want, "Counted({n})");
+        let want = Val::Result(match n % 2 {
+            0 => Ok(Some(Box::new(Val::S64(n / 2)))),
+            _ => Err(None),
+        });
+        assert_eq!(call(&halved, &arg), want, "Halved({n})");
+        let rest = [n, 0, 1].map(stepped).to_vec();
+        let want = Val::Record(vec![
+            ("first".into(), stepped(n)),
+            ("rest".into(), Val::List(rest)),
+        ]);
+        assert_eq!(call(&reported, &arg), want, "Reported({n})");
+    }
+}
+
 #[test]
 fn a_generic_sum_type_is_built_and_matched() {
     // Refused by name until ADR-0062 gave a `Type::Nominal` its arguments;

@@ -1963,10 +1963,8 @@ const renderer = (() => {
     if (!arm) throw unrepresented(`no arm renders ${v.$case}`);
     const held = Object.hasOwn(v, "value");
     let scoped = e;
-    if (arm.binding !== undefined && arm.binding !== null) {
-      if (!held) throw unrepresented(`${v.$case} has no payload to bind`);
-      scoped = named(scoped, arm.binding, v.value);
-    }
+    // `Ok(_)` of a `Result<Unit, E>` binds nothing (ADR-0485).
+    if (held && arm.binding !== undefined && arm.binding !== null) scoped = named(scoped, arm.binding, v.value);
     const fields = arm.fields ?? [];
     if (fields.length > 0) {
       const parts = held ? opened(v.value) : null;

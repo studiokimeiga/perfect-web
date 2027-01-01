@@ -6409,6 +6409,8 @@ impl Enc<'_> {
         }));
         match (payload, payload_ty) {
             (None, None) => {}
+            // `Ok(())`: `()` is no value, and its case has no payload (ADR-0485).
+            (Some(p), None) if matches!(self.held.get(&p), Some(Held::Nothing)) => {}
             (Some(p), Some(pt)) => {
                 let Some(h) = self.held.get(&p).cloned() else {
                     blocked!("`{}` wraps {p:?} and nothing defines it", self.export);
@@ -6706,6 +6708,12 @@ impl Enc<'_> {
                     self.export
                 );
             };
+            // `Ok(x)` where the case has no payload binds `x` to `()` (ADR-0485).
+            if places.is_empty() {
+                for b in arm.bindings.iter().flatten() {
+                    self.held.insert(*b, Held::Nothing);
+                }
+            }
             for ((at, field_ty), b) in places.into_iter().zip(&arm.bindings) {
                 if let Some(b) = b {
                     let addr = self.address(ptr, offset + at);

@@ -176,6 +176,18 @@ fn the_plan_holds_each_signals_first_value_and_the_parts_it_decides() {
     );
 }
 
+/// `()` is no value (ADR-0485): `Ok(())` is its name, as the browser writes it.
+#[test]
+fn a_first_value_with_nothing_in_it_is_its_case() {
+    let signal = "    signal sent: Result<Unit, String> = Ok(())";
+    let view = "            <p>{#match sent}{:Ok(_)}yes{:Err(e)}{e}{/match}</p>";
+    let b = build(&page(signal, "", view));
+    let plans = b.pages.iter().filter_map(|p| p.plan.as_ref().ok());
+    let first: Vec<&serde_json::Value> =
+        plans.flat_map(|p| &p.signals).map(|s| &s.initial).collect();
+    assert_eq!(first, [&serde_json::json!({ "$case": "ok" })]);
+}
+
 #[test]
 fn a_handler_reaches_a_signal_through_its_context() {
     let view = "            <button type=\"button\" on:press={resumable() => count = count + 1}>Add</button>\n\

@@ -928,13 +928,9 @@ fn arm_shown<'a>(arms: &'a [Arm], value: &str, env: &Env) -> Result<(&'a Arm, En
             })?;
     let mut scoped = match (&arm.binding, payload) {
         (Some(name), Some(p)) => env.with(name, (**p).clone()),
-        (Some(_), None) => {
-            return Err(Blocked::UnrepresentedConstruct {
-                reason: format!("`{case}` has no payload to bind"),
-                at: value.to_string(),
-            });
-        }
-        (None, _) => env.clone(),
+        // `Ok(_)` of a `Result<Unit, E>` (ADR-0485): there is nothing to bind, and a name
+        // that is read has no value.
+        _ => env.clone(),
     };
     // A case of several fields: its payload is a list of them, one per name
     // (ADR-0061).

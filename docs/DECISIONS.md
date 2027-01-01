@@ -3847,3 +3847,11 @@ body makes now: through a call, a view, a parameter it is found by, or a record 
 - A function that the host answers, and whose row says `session.read`, answers the
   session's, where neither its keyword nor its types say whose. A shared cache is held to that too (PW5001).
 - Amends ADR-0118 and ADR-0128; ends the limit ADR-0474 calls its first follow-up.
+
+**2026-12-31 — a result with nothing in it is built.**
+
+[ADR-0485](DECISIONS/ADR-0485-a-result-with-nothing-in-it.md):
+`Ok(())`, the answer of a command that says only whether it was done, checked and did not
+compile. `()` in a result is no payload now, everywhere a result is: in a component and its
+JavaScript, in a page's `{:Ok(_)}`, in what a handler captures and sends, and in an `expect`.
+- `Option<Unit>` has no component form and still does not compile. Amends ADR-0042 and ADR-0465.

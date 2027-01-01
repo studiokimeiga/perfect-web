@@ -338,8 +338,12 @@ pub(crate) fn constant(
             Instr::Variant { case, payload, .. } => {
                 let mut out = serde_json::Map::new();
                 out.insert("$case".into(), J::String(case_name(*case).into()));
-                if let Some(p) = payload {
-                    out.insert("value".into(), get(&held, p)?);
+                // `()` is the one value JSON writes as nothing.
+                if let Some(p) = payload
+                    && let value = get(&held, p)?
+                    && !value.is_null()
+                {
+                    out.insert("value".into(), value);
                 }
                 J::Object(out)
             }
@@ -1206,6 +1210,10 @@ impl<'p> Emitter<'p> {
             return Err("its body does not return a value".into());
         };
         for ((v, t), path) in f.params.iter().zip(paths) {
+            // `{:Ok(x)}` of a `Result<Unit, E>` (ADR-0485): a page has no value for `x`.
+            if *t == Type::Unit {
+                return Err(format!("`{path}`, which is `()`: write `()` in its place"));
+            }
             let at: String = path.split('.').map(|s| format!("[{}]", json(s))).collect();
             let decoded = self.decode(&format!("context.captures{at}"), t)?;
             self.line(&format!("const {} = {decoded};", val(*v)));
@@ -1659,7 +1667,7 @@ impl<'p> Emitter<'p> {
         for (name, fields) in cases {
             let wire = json(&crate::wit::ident(name));
             let built = match fields.as_slice() {
-                [] => format!("{{ $case: {wire} }}"),
+                [] | [Type::Unit] => format!("{{ $case: {wire} }}"),
                 [one] => format!(
                     "{{ $case: {wire}, value: {} }}",
                     self.wire_in("c.value", one, inside)?
@@ -2213,7 +2221,12 @@ impl<'p> Emitter<'p> {
                 self.line(&format!("const {r} = {}[{key}];", val(*of)));
             }
             Instr::Variant { case, payload, .. } => {
-                let expr = match (case, payload) {
+                // `Ok(())` holds nothing, as its WIT case has no payload (ADR-0485).
+                let held = match payload {
+                    Some(p) if self.types.get(p) == Some(&Type::Unit) => &None,
+                    p => p,
+                };
+                let expr = match (case, held) {
                     (BuiltinCase::None, _) => self.uses("none").to_string(),
                     (BuiltinCase::Some, Some(p)) => format!("{}({})", self.uses("some"), val(*p)),
                     (c, Some(p)) => {

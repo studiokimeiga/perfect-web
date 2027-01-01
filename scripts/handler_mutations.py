@@ -18,6 +18,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 LOWER = ROOT / "compiler/pw-core/src/backend/lower.rs"
 JS_PURE = ROOT / "compiler/pw-core/src/backend/js_pure.rs"
 JS = ROOT / "compiler/pw-core/src/backend/js.rs"
+PURE = ROOT / "compiler/pw-core/src/backend/js_pure.rs"
 COMPUTED = ROOT / "compiler/pw-core/src/backend/computed.rs"
 
 # Where the lowering asks what a declaration is: of a callee, and of a name held as a value.
@@ -138,6 +139,24 @@ MUTANTS = [
         COMPUTED,
         "lower::function(cx, target.unit, decl, span, true)",
         "lower::function(cx, target.unit, decl, span, false)",
+    ),
+    (
+        "a result with nothing in it is not sent",
+        LOWER,
+        "            .all(|t| **t == Type::Unit || sendable_within(cx, t, on_the_way)),",
+        "            .all(|t| sendable_within(cx, t, on_the_way)),",
+    ),
+    (
+        "nothing is sent as a payload",
+        PURE,
+        "                [] | [Type::Unit] => format!(\"{{ $case: {wire} }}\"),",
+        "                [] => format!(\"{{ $case: {wire} }}\"),",
+    ),
+    (
+        "a captured nothing is built",
+        PURE,
+        "            if *t == Type::Unit {\n                return Err(format!(\"`{path}`, which",
+        "            if false {\n                return Err(format!(\"`{path}`, which",
     ),
     (
         "a captured value read in a function value is not named",

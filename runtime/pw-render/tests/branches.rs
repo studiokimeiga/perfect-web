@@ -305,6 +305,39 @@ fn an_interpolated_attribute_refuses_a_missing_value() {
     assert_eq!(err, Blocked::MissingValue { path: "w".into() });
 }
 
+/// **`{:Ok(_)}` of a `Result<Unit, E>` is shown** (ADR-0485): its case has no payload, so there
+/// is nothing to bind. A name that is read there has no value.
+#[test]
+fn a_case_with_no_payload_binds_nothing() {
+    let shown = |read: &str| {
+        let arm = Arm {
+            case: "ok".into(),
+            binding: Some("h".into()),
+            fields: vec![],
+            body: vec![st("<p>"), text(1, read), st("</p>")],
+        };
+        let t = template(vec![Chunk::Dynamic(Part::Match {
+            id: PartId(0),
+            value: "sent".into(),
+            arms: vec![arm],
+        })]);
+        let ok = Value::Variant {
+            case: "ok".into(),
+            payload: None,
+        };
+        let env = Env::new()
+            .set("sent", ok)
+            .set("title", Value::Text("a".into()));
+        render(&t, &env, &[])
+    };
+    let html = shown("title").unwrap();
+    assert!(html.contains("<p>"), "{html}");
+    assert_eq!(
+        shown("h").unwrap_err(),
+        Blocked::MissingValue { path: "h".into() }
+    );
+}
+
 #[test]
 fn a_variant_has_no_text_form() {
     let t = template(vec![text(0, "v")]);

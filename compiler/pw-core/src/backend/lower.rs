@@ -1279,9 +1279,10 @@ fn sendable_within(cx: &Context<'_>, t: &Type, on_the_way: &mut BTreeSet<DefId>)
         // 2026-10-13; W9's finding in NEXT 6b): `Option`'s and `Result`'s, a
         // case as its name and payload, `{ $case, value }`.
         Type::Option(t) => sendable_within(cx, t, on_the_way),
-        Type::Result(t, e) => {
-            sendable_within(cx, t, on_the_way) && sendable_within(cx, e, on_the_way)
-        }
+        // `()` in either, which is sent as no payload (ADR-0485).
+        Type::Result(t, e) => [t, e]
+            .into_iter()
+            .all(|t| **t == Type::Unit || sendable_within(cx, t, on_the_way)),
         Type::Nominal(def, _) => {
             let Some(d) = cx.sigs.type_decl(*def) else {
                 return false;
