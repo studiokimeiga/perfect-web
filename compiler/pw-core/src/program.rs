@@ -511,12 +511,10 @@ mod tests {
     /// What a refusal quotes of a page is its author's, whatever it looks like.
     #[test]
     fn a_quoted_source_is_told_as_it_stands() {
-        let said = Refusal::of_source("t.P~ui", "href=\"{item.name}/v~2/x\"", "reads `item~2`");
-        assert!(
-            said.message
-                .ends_with("t.P~ui: `href=\"{item.name}/v~2/x\"`: reads `item`"),
-            "{}",
-            said.message
-        );
+        for source in ["href=\"{item.name}/v~2/x\"", "{item.name} of v~2"] {
+            let said = Refusal::of_source("t.P~ui", source, "reads `item~2`").message;
+            let told = format!("t.P~ui: `{source}`: reads `item`");
+            assert!(said.ends_with(&told), "{said}");
+        }
     }
 }
