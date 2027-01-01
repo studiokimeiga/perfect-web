@@ -206,7 +206,7 @@ MUTANTS = [
         "server",
         PROGRAM,
         "    let answer = find_for(text, reader)\n",
-        "    let answer = find(text)\n",
+        "    let answer = Searches.find(text)\n",
     ),
     (
         "the home page has no search box",

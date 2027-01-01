@@ -211,7 +211,7 @@ fn host_imports(cx: &Context<'_>, p: &Program) -> Vec<CallableImport> {
     // Every import the lowered code actually calls, inside a match arm or an
     // `if` as much as at the top of a body.
     let mut wanted: BTreeSet<ImportId> = BTreeSet::new();
-    for f in &p.functions {
+    for f in p.functions.iter().flat_map(Function::compiled) {
         for b in &f.blocks {
             for i in all_instrs(&b.instrs) {
                 if let Instr::ImportCall { import, .. } = i {
@@ -1667,7 +1667,7 @@ pub(crate) fn program_by_declaration(checked: &Checked<'_>) -> (Program, Vec<Not
 /// resolve leaves its declaration out rather than guessing.
 fn type_defs(cx: &Context<'_>, p: &Program) -> Vec<TypeDef> {
     let mut wanted: Vec<(DefId, Vec<Type>)> = Vec::new();
-    for f in &p.functions {
+    for f in p.functions.iter().flat_map(Function::compiled) {
         for (_, t) in &f.params {
             wanted.extend(t.nominals());
         }
@@ -2733,51 +2733,12 @@ impl<'a> Lower<'a> {
                 params,
                 body: inner,
             } => self.closure(body, params, *inner, expected, span),
+            // What a block binds ends with it: after `if more { let x = 2 }`, `x` is what it was.
             Expr::Block { stmts } => {
-                let mut last = None;
-                for (i, s) in stmts.iter().enumerate() {
-                    let tail = i + 1 == stmts.len();
-                    // **`return e`** (ADR-0051): the grammar keeps `return` as a
-                    // statement and its value as the next one. Nothing after
-                    // them in the block runs.
-                    if matches!(body.expr(*s), Expr::Name(n) if n == "return") {
-                        return self.early_return(body, stmts.get(i + 1).copied(), expected, span);
-                    }
-                    if let Expr::Let { pat, init, ty } = body.expr(*s) {
-                        // A block ending in a binding is the unit value
-                        // (ADR-0159): `{ let _ = .. }` discards, as ruling
-                        // 0099-a has it (ADR-0250), and a handler may end so.
-                        // Where a value of another type is wanted, it cannot
-                        // be given.
-                        if tail && !matches!(expected, None | Some(Type::Unit)) {
-                            return Lowering::Unsupported {
-                                construct: "a block ending in a binding",
-                                span,
-                                reason: "the block's value would be the unit value".to_string(),
-                            };
-                        }
-                        let annotated = ty.and_then(|t| self.annotation(body, t, &span));
-                        match self.bind(body, *pat, *init, annotated, span.clone()) {
-                            Lowering::Lowered(()) if tail => {
-                                return Lowering::Lowered(self.unit());
-                            }
-                            Lowering::Lowered(()) => continue,
-                            other => return other.map(|_| unreachable!()),
-                        }
-                    }
-                    match self.expr(body, *s, if tail { expected } else { None }) {
-                        Lowering::Lowered(v) => last = Some(v),
-                        other => return other,
-                    }
-                }
-                match last {
-                    Some(v) => Lowering::Lowered(v),
-                    None => Lowering::Unsupported {
-                        construct: "an empty block",
-                        span,
-                        reason: "a function must produce a value".to_string(),
-                    },
-                }
+                let scope = self.locals.clone();
+                let value = self.block(body, stmts, expected, span);
+                self.locals = scope;
+                value
             }
             Expr::Call { callee, args } => match body.expr(*callee) {
                 Expr::Name(n) if self.builtin(n).is_some_and(BuiltinCase::has_payload) => {
@@ -4890,6 +4851,60 @@ impl<'a> Lower<'a> {
             args: lowered,
             ty: ret,
         }))
+    }
+
+    /// A block's statements, in order, and the value its last gives.
+    fn block(
+        &mut self,
+        body: &Body,
+        stmts: &[ExprId],
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Lowering<ValueId> {
+        let mut last = None;
+        for (i, s) in stmts.iter().enumerate() {
+            let tail = i + 1 == stmts.len();
+            // **`return e`** (ADR-0051): the grammar keeps `return` as a
+            // statement and its value as the next one. Nothing after
+            // them in the block runs.
+            if matches!(body.expr(*s), Expr::Name(n) if n == "return") {
+                return self.early_return(body, stmts.get(i + 1).copied(), expected, span);
+            }
+            if let Expr::Let { pat, init, ty } = body.expr(*s) {
+                // A block ending in a binding is the unit value
+                // (ADR-0159): `{ let _ = .. }` discards, as ruling
+                // 0099-a has it (ADR-0250), and a handler may end so.
+                // Where a value of another type is wanted, it cannot
+                // be given.
+                if tail && !matches!(expected, None | Some(Type::Unit)) {
+                    return Lowering::Unsupported {
+                        construct: "a block ending in a binding",
+                        span,
+                        reason: "the block's value would be the unit value".to_string(),
+                    };
+                }
+                let annotated = ty.and_then(|t| self.annotation(body, t, &span));
+                match self.bind(body, *pat, *init, annotated, span.clone()) {
+                    Lowering::Lowered(()) if tail => {
+                        return Lowering::Lowered(self.unit());
+                    }
+                    Lowering::Lowered(()) => continue,
+                    other => return other.map(|_| unreachable!()),
+                }
+            }
+            match self.expr(body, *s, if tail { expected } else { None }) {
+                Lowering::Lowered(v) => last = Some(v),
+                other => return other,
+            }
+        }
+        match last {
+            Some(v) => Lowering::Lowered(v),
+            None => Lowering::Unsupported {
+                construct: "an empty block",
+                span,
+                reason: "a function must produce a value".to_string(),
+            },
+        }
     }
 
     /// **`return e`** (ADR-0051): `e`, of the function's result type, and the

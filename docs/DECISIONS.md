@@ -3684,6 +3684,16 @@ is removed.
 - A record literal is held to the type it names, by a path too, and a program's own
   function may be given a map or a set.
 
+**2026-12-27 — the store on tables of its own.**
+
+[ADR-0457](DECISIONS/ADR-0457-the-store-on-tables-of-its-own.md): `examples/store-tables`
+is the store's data as tables, under the store's own pages, beside the hand-written data
+until that is removed.
+- Its people ask for what they change at an operator's desk. Who may rate a store is the
+  program's to say, and no longer the host's.
+- It holds 200 stores and 1,000 dishes, which is what a search of them all is known to
+  bear. A text in ASCII is put in another case without a search of Unicode's tables.
+
 **2026-12-27 — an operation of the platform's is the platform's to bind.**
 
 [ADR-0458](DECISIONS/ADR-0458-an-operation-of-the-platforms-is-the-platforms-to-bind.md):

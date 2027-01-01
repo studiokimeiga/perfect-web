@@ -1,0 +1,10 @@
+// How far each store is from each place, in metres, rounded up: known when a store is
+// added, and seeded with it (ADR-0455, G11).
+module Distances
+import domain.{ StoreId }
+
+type Distance = Distance { place: String, store: StoreId, metres: Int }
+
+table Distances
+    row Distance
+    key place, store

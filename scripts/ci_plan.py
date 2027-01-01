@@ -216,6 +216,7 @@ NEEDS_DATABASE = {
     "e14-operation-faults",
     # ADR-0456: the feed over its own tables, and first rows, on each layer.
     "e14-feed-tables",
+    "e14-store-tables",
     # ADR-0451: a payer's rows, on each layer.
     "e14-payer-rows",
     # Track `data-path`: its feed-on-PostgreSQL test holds that no row,

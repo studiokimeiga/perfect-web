@@ -1,0 +1,143 @@
+// **A reader's cart**, in their own rows.
+module UserCarts
+import List
+import CartLines
+import CartLines.{ CartRow }
+import Dishes
+import domain.{ CartLine, CartError, MenuItem, MenuItemId, Money, USD, PositiveInt, same_item, total, sum, added, fewer }
+import capability.{ User, UserId, id_of }
+
+type UserCart = UserCart {
+    lines: List<CartLine>,
+}
+
+fn line_count(cart: UserCart) -> Int !{} {
+    List.fold(cart.lines, 0, fn(n, line) n + line.quantity.count)
+}
+
+fn subtotal(cart: UserCart) -> Money<USD> !{} {
+    sum(List.map(cart.lines, total))
+}
+
+fn line_of(row: CartRow) -> CartLine !{} {
+    CartLine { item_id: row.item, name: row.name, quantity: row.quantity, unit_price: row.unit_price }
+}
+
+fn of(row: CartRow, quantity: PositiveInt) -> CartRow !{} {
+    CartRow { owner: row.owner, item: row.item, at: row.at, store: row.store, name: row.name, quantity: quantity, unit_price: row.unit_price }
+}
+
+// Where the next line goes: after the last.
+fn next(rows: List<CartRow>) -> Int !{} {
+    List.fold(rows, 0, (most, row) => if row.at > most { row.at } else { most }) + 1
+}
+
+fn current(reader: User<UserId>) -> Result<UserCart, CartError> !{ database.read<CartLines> } {
+    Ok(UserCart { lines: List.map(CartLines.of_owner(reader), row => line_of(row)) })
+}
+
+// **An item added**: to its line, or on one that records it as it is now (ADR-0172).
+fn add(reader: User<UserId>, item: MenuItemId, quantity: PositiveInt) -> Result<UserCart, CartError> !{ database.read<CartLines>, database.write<CartLines>, database.read<Dishes> } {
+    match CartLines.get(reader, item) {
+        Some(row) => {
+            CartLines.put(reader, of(row, added(row.quantity, quantity)))
+            current(reader)
+        },
+        None => match Dishes.get(item) {
+            None => Err(CartError.ItemUnavailable(item)),
+            Some(dish) => {
+                CartLines.put(reader, CartRow { owner: id_of(reader), item: item, at: next(CartLines.of_owner(reader)), store: dish.store, name: dish.name, quantity: quantity, unit_price: dish.price })
+                current(reader)
+            },
+        },
+    }
+}
+
+// **Rows put in a cart**, each on the line of its item where there is one: a guest's as
+// they sign in, and an order's as it is taken back.
+fn join(reader: User<UserId>, rows: List<CartRow>) -> () !{ database.read<CartLines>, database.write<CartLines> } {
+    let held = CartLines.of_owner(reader)
+    let first = next(held)
+    List.fold(rows, first, (at, row) => match List.find(held, h => same_item(h.item, row.item)) {
+        Some(h) => {
+            CartLines.put(reader, of(h, added(h.quantity, row.quantity)))
+            at
+        },
+        None => {
+            CartLines.put(reader, CartRow { owner: id_of(reader), item: row.item, at: at, store: row.store, name: row.name, quantity: row.quantity, unit_price: row.unit_price })
+            at + 1
+        },
+    })
+    ()
+}
+
+// One fewer: a line of one goes (ADR-0172), and one that is gone already is left so.
+fn decrease(reader: User<UserId>, item: MenuItemId) -> Result<UserCart, CartError> !{ database.read<CartLines>, database.write<CartLines> } {
+    match CartLines.get(reader, item) {
+        Some(row) => match fewer(row.quantity) {
+            Some(left) => CartLines.put(reader, of(row, left)),
+            None => CartLines.delete(reader, item),
+        },
+        None => (),
+    }
+    current(reader)
+}
+
+fn remove(reader: User<UserId>, item: MenuItemId) -> Result<UserCart, CartError> !{ database.read<CartLines>, database.write<CartLines> } {
+    CartLines.delete(reader, item)
+    current(reader)
+}
+
+fn clear(reader: User<UserId>) -> Result<UserCart, CartError> !{ database.read<CartLines>, database.write<CartLines> } {
+    CartLines.delete_of_owner(reader)
+    current(reader)
+}
+
+// --- what a page shows before the host answers ---------------------------------
+
+fn with_line(cart: UserCart, item: MenuItem, quantity: PositiveInt) -> UserCart !{} {
+    let held = List.any(cart.lines, fn(line) same_item(line.item_id, item.id))
+    if held {
+        UserCart { lines: List.map(cart.lines, fn(line) grown(line, item.id, quantity)) }
+    } else {
+        UserCart {
+            lines: List.concat(cart.lines, [CartLine { item_id: item.id, name: item.name, quantity: quantity, unit_price: item.price }]),
+        }
+    }
+}
+
+// **One more of `item`**, on the line that holds it.
+fn with_more(cart: UserCart, item: MenuItemId) -> UserCart !{} {
+    UserCart { lines: List.map(cart.lines, fn(line) grown(line, item, PositiveInt(1))) }
+}
+
+// **One fewer of `item`**: the line that holds one goes, and one that holds
+// more holds one fewer.
+fn with_fewer(cart: UserCart, item: MenuItemId) -> UserCart !{} {
+    let kept = List.filter(cart.lines, fn(line) !(same_item(line.item_id, item) & line.quantity.count == 1))
+    UserCart { lines: List.map(kept, fn(line) shrunk(line, item)) }
+}
+
+// **The line that holds `item`, gone.**
+fn without(cart: UserCart, item: MenuItemId) -> UserCart !{} {
+    UserCart { lines: List.filter(cart.lines, fn(line) !same_item(line.item_id, item)) }
+}
+
+fn grown(line: CartLine, item: MenuItemId, quantity: PositiveInt) -> CartLine !{} {
+    if same_item(line.item_id, item) {
+        CartLine { item_id: line.item_id, name: line.name, quantity: added(line.quantity, quantity), unit_price: line.unit_price }
+    } else {
+        line
+    }
+}
+
+fn shrunk(line: CartLine, item: MenuItemId) -> CartLine !{} {
+    if same_item(line.item_id, item) {
+        match fewer(line.quantity) {
+            Some(quantity) => CartLine { item_id: line.item_id, name: line.name, quantity: quantity, unit_price: line.unit_price },
+            None => line,
+        }
+    } else {
+        line
+    }
+}

@@ -27,23 +27,17 @@ module store.scheduled
 import List
 import clock
 import Addresses
-import Carts
-import Estimates
-import Orders
 import Stores
 import domain.{ OrderStatus, OrderError, ScheduledFor, count }
 import capability.{ User, UserId }
 import clock.{ Instant, Duration, Weekday, minutes, hours }
-import store.hours.{ OpeningHoursOf, spans_of, takes_order, closed_in, time_said, weekday_said, hours_of_stores }
-import store.checkout.{ Priced, Chosen, shown_for, chosen_by }
-
-// **The time the reader chose, none for as soon as possible**, as their
-// other choices are set.
-fn set_time(reader: User<UserId>, when: Option<Instant>) -> Chosen !{ database.write<Carts> }
-    host "store:data/checkout#set-time"
+import Hours.{ OpeningHoursOf, hours_of_stores }
+import Checkouts.{ chosen_by }
+import store.hours.{ spans_of, takes_order, closed_in, time_said, weekday_said }
+import store.checkout.{ Priced, shown_for }
 
 // **The time the reader chose**, none for as soon as possible.
-fn chosen_when(reader: User<UserId>) -> Option<Instant> !{ database.read<Carts> } {
+fn chosen_when(reader: User<UserId>) -> Option<Instant> {
     chosen_by(reader).when
 }
 
@@ -82,7 +76,7 @@ fn in_reach(at: Instant) -> Bool !{ clock.compare } {
 // estimates to the reader at their most (ADR-0180), and five minutes more,
 // DoorDash's lead. An estimate that cannot be made counts for nothing beyond
 // the five minutes.
-fn lead_of(stores: List<OpeningHoursOf>, reader: User<UserId>) -> Duration !{ database.read<Estimates>, database.read<Addresses> } {
+fn lead_of(stores: List<OpeningHoursOf>, reader: User<UserId>) -> Duration {
     let estimates = Addresses.estimates_to(List.map(stores, s => s.store), reader)
     let most = List.fold(estimates, 0, (m, s) => match s.estimate {
         Ok(e) => if count(e.max_minutes) > m { count(e.max_minutes) } else { m },
@@ -93,7 +87,7 @@ fn lead_of(stores: List<OpeningHoursOf>, reader: User<UserId>) -> Duration !{ da
 
 // **The lead of an order for `when`**: none for as soon as possible, which
 // asks no estimate, as the cart's checkout does not.
-fn lead_for(stores: List<OpeningHoursOf>, when: Option<Instant>, reader: User<UserId>) -> Duration !{ database.read<Estimates>, database.read<Addresses> } {
+fn lead_for(stores: List<OpeningHoursOf>, when: Option<Instant>, reader: User<UserId>) -> Duration {
     match when {
         Some(_) => lead_of(stores, reader),
         None => minutes(0),
@@ -242,7 +236,7 @@ fn when_said(stores: List<OpeningHoursOf>, when: Option<Instant>, lead: Duration
 // time chosen worded from the cart's stores' hours. A cart for as soon as
 // possible asks no estimate; one for a time asks it, for the lead the windows
 // are held to.
-fn checkout_shown(reader: User<UserId>) -> Priced !{ database.read<Carts>, database.read<Stores>, database.read<Orders>, database.read<Estimates>, database.read<Addresses>, clock.compare, clock.zone } {
+fn checkout_shown(reader: User<UserId>) -> Priced {
     let p = shown_for(reader)
     let stores = hours_of_stores(List.map(p.charged.parts, part => part.store))
     Priced {
