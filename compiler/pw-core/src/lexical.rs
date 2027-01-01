@@ -256,6 +256,92 @@ pub(crate) fn mark_locals(hir: &mut Hir) {
     }
 }
 
+/// The binding in `home` that `binder` is in the declaration `id` nested there, or `None` where
+/// it is one between the two.
+fn bound_in(hir: &Hir, home: DeclId, id: DeclId, binder: Binder) -> Option<Binder> {
+    let Binder::Outer(i) = binder else {
+        return None;
+    };
+    let (parent, around) = Lexical::build_in(hir, id)?
+        .outer_bindings()
+        .nth(i as usize)?;
+    match parent == home {
+        true => Some(around),
+        false => bound_in(hir, home, parent, around),
+    }
+}
+
+/// **Is `name`, read in the declaration `id`, what `binder` binds in `home`**, around it? What a
+/// declaration between the two binds by that name hides it, and one that is not nested in `home`
+/// sees nothing of it.
+pub(crate) fn sees(hir: &Hir, id: DeclId, name: &str, (home, binder): (DeclId, Binder)) -> bool {
+    let Some(around) = Lexical::build_in(hir, id) else {
+        return false;
+    };
+    let nearest = around.outer_names().collect::<Vec<_>>();
+    let nearest = nearest.iter().rposition(|n| *n == name);
+    nearest.is_some_and(|i| bound_in(hir, home, id, Binder::Outer(i as u32)) == Some(binder))
+}
+
+/// **What the handler `e` of `home` reads there** (ADR-0486): each name, with what binds it, that
+/// its own code reads, or a function that is nested in `home` and that it calls. Where two are
+/// spelled alike, the one its own code reads.
+pub(crate) fn reached(
+    hir: &Hir,
+    home: DeclId,
+    lexical: &Lexical,
+    e: ExprId,
+) -> BTreeMap<String, Binder> {
+    let Some(body) = hir.decl(home).body.map(|b| hir.body(b)) else {
+        return BTreeMap::new();
+    };
+    let own = made_in(body, e);
+    let mut out = BTreeMap::new();
+    let mut called: Vec<String> = Vec::new();
+    for x in body.walk_from(e) {
+        let Expr::Name(n) = body.expr(x) else {
+            continue;
+        };
+        match lexical.binder(x) {
+            None => called.push(n.clone()),
+            Some(b) if !own.contains(&b) => {
+                out.entry(n.clone()).or_insert(b);
+            }
+            Some(_) => {}
+        }
+    }
+    let nested = nested_in(hir, home);
+    let mut seen = BTreeSet::new();
+    while let Some(name) = called.pop() {
+        for d in nested.iter().filter(|d| hir.decl(**d).name == name) {
+            let read = Lexical::build_in(hir, *d).filter(|_| seen.insert(*d));
+            let Some((read, body)) = read.zip(hir.decl(*d).body) else {
+                continue;
+            };
+            for (x, e, _) in hir.body(body).exprs() {
+                let Expr::Name(n) = e else { continue };
+                match read.binder(x) {
+                    None => called.push(n.clone()),
+                    Some(b) => {
+                        if let Some(b) = bound_in(hir, home, *d, b) {
+                            out.entry(n.clone()).or_insert(b);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Every declaration nested in `id`, at any depth.
+fn nested_in(hir: &Hir, id: DeclId) -> Vec<DeclId> {
+    let own = &hir.decl(id).children;
+    own.iter()
+        .flat_map(|c| std::iter::once(*c).chain(nested_in(hir, *c)))
+        .collect()
+}
+
 /// The declaration `id` is nested in, if any.
 pub fn enclosing(hir: &Hir, id: DeclId) -> Option<DeclId> {
     hir.all_decls()

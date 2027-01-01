@@ -1304,12 +1304,13 @@ pub fn lowered(
         in_layout: false,
         provided,
         signals: BTreeSet::new(),
+        held: BTreeMap::new(),
         given: BTreeSet::new(),
     };
     let held = |name: &str, at: Option<ExprId>| {
         Some(at.map_or_else(|| name.to_string(), |at| own.held(at, name)))
     };
-    let reads = ctx.at_each_place(&own, &of_modules, held);
+    let reads = ctx.at_each_place(body, &own, &of_modules, held);
     let at = |root: NodeId| &reads[&own.place(root)];
     // A layout alone, as the build checks one no page names: its markup,
     // its slot empty, its values named as a page names them (ADR-0303).
@@ -1519,10 +1520,11 @@ fn lower_layout(
         in_layout: true,
         provided,
         signals: BTreeSet::new(),
+        held: BTreeMap::new(),
         given: BTreeSet::new(),
     };
     let held = |name: &str, at: Option<ExprId>| at.map(|at| bound(&own.held(at, name)));
-    let reads = ctx.at_each_place(&own, &of_modules, held);
+    let reads = ctx.at_each_place(body, &own, &of_modules, held);
     let page = std::mem::replace(&mut ix.template, path.clone());
     ix.layout = Some((def.unit, id));
     let start = out.len();
@@ -1597,6 +1599,8 @@ struct Lowering<'a> {
     /// provides, and the ones provided around it. A handler's module names
     /// each as the body writes it, and the element says which instance it is.
     signals: BTreeSet<String>,
+    /// The name that this use of the body holds each of its own signals under, by what binds it.
+    held: BTreeMap<Binder, String>,
     /// **The paths a view around here was given through a member function**,
     /// as the template reads them: `cart.total`, which a host computes.
     given: BTreeSet<String>,
@@ -1616,12 +1620,21 @@ impl<'a> Lowering<'a> {
     /// otherwise its module's.
     fn at_each_place(
         &self,
+        body: &Body,
         own: &crate::page_names::Names,
         of_modules: &[(String, String)],
         held: impl Fn(&str, Option<ExprId>) -> Option<String>,
     ) -> BTreeMap<usize, Lowering<'a>> {
+        let binder = |at: ExprId| match body.expr(at) {
+            Expr::Let { pat: Some(p), .. } => Some(Binder::Pattern(*p)),
+            _ => None,
+        };
+        let signals: BTreeMap<Binder, String> = (own.signals())
+            .filter_map(|(name, at)| Some((binder(at)?, held(name, Some(at))?)))
+            .collect();
         let at = |place: usize| {
             let mut here = self.clone();
+            here.held = signals.clone();
             let given = own.read_from(place);
             for (name, held) in of_modules {
                 here.names.insert(name.clone(), held.clone());
@@ -1664,13 +1677,20 @@ impl<'a> Lowering<'a> {
     /// computed, and for a value the source fixes ([`Lowering::fixed`]).
     fn path(&self, body: &Body, e: ExprId) -> Option<String> {
         let root = crate::lexical::path_root(body, e);
-        if root.is_some_and(|root| self.fixed(body, root).is_some()) {
+        if root.is_some_and(|r| self.fixed(body, r).is_some() || self.is_its_modules(body, r)) {
             return None;
         }
         let at = (self.hirs[self.unit], self.unit, self.decl);
         path_where(body, e, &|x| {
             is_opaque((self.sigs, self.ws), at, &self.types, body, x)
         })
+    }
+
+    /// **Is `e` a name that its module declares**, and no value of the page's? The page reads its
+    /// template by name, and would take one of its own that is spelled so (ADR-0486).
+    fn is_its_modules(&self, body: &Body, e: ExprId) -> bool {
+        let of_the_page = |n: &String| self.names.contains_key(n) || self.signals.contains(n);
+        matches!(body.expr(e), Expr::Name(n) if !body.is_local(e) && !of_the_page(n))
     }
 
     /// **The value the source fixes `e` as** (ADR-0482): one written here, or a
@@ -2835,23 +2855,28 @@ fn lower_element(
     // writes it; where this use of a view holds the signal under another
     // name, the element says so, and the browser reads and sets that one.
     // Written here, at compile time, so no handler reaches another instance.
-    let mut instances: BTreeMap<&str, &str> = BTreeMap::new();
+    let mut instances: BTreeMap<String, String> = BTreeMap::new();
     for a in attrs.iter().filter(|a| a.event().is_some()) {
         let AttrValue::Expr(handler) = &a.value else {
             continue;
         };
-        let own = crate::lexical::made_in(body, *handler);
+        // Its body's own, those a function that the body declares reads for it among them.
+        let hir = ctx.hirs[ctx.unit];
+        let own = crate::lexical::reached(hir, ctx.decl, ctx.lexical(), *handler);
+        instances
+            .extend((own.into_iter()).filter_map(|(n, b)| Some((n, ctx.held.get(&b)?.clone()))));
+        // Those of a module.
         for e in body.walk_from(*handler) {
             if let Expr::Name(n) = body.expr(e)
+                && !body.is_local(e)
                 && ctx.signals.contains(n)
                 && let Some(to) = ctx.names.get(n)
-                && to != n
-                && ctx.lexical().binder(e).is_none_or(|b| !own.contains(&b))
             {
-                instances.insert(n, to);
+                instances.insert(n.clone(), to.clone());
             }
         }
     }
+    instances.retain(|n, to| n != to);
     if !instances.is_empty() {
         let json = serde_json::to_string(&instances).expect("names serialize");
         out.push(Chunk::Static(format!(
@@ -3356,12 +3381,13 @@ fn compose(
         in_layout: ctx.in_layout,
         provided,
         signals: BTreeSet::new(),
+        held: BTreeMap::new(),
         given: through_a_member,
     };
     // Under a name of its own each time it is used (ADR-0144), and its markup reads each name as
     // what came before gave it to (ADR-0486).
     let written = crate::page_names::Names::of(decl, view);
-    let reads = inner.at_each_place(&written, &of_modules, |name, at| match at {
+    let reads = inner.at_each_place(view, &written, &of_modules, |name, at| match at {
         Some(at) => held.get(&at).cloned(),
         None => given_as.get(name).cloned(),
     });

@@ -495,6 +495,7 @@ pub fn function(
         captured: BTreeMap::new(),
         handler: false,
         signals: BTreeMap::new(),
+        out_of_reach: BTreeSet::new(),
         reads: decl.kind == DeclKind::Materialize,
     };
 
@@ -738,6 +739,7 @@ pub fn handler(
         captured: BTreeMap::new(),
         handler: true,
         signals: BTreeMap::new(),
+        out_of_reach: BTreeSet::new(),
         reads: false,
     };
     // The page's signals, each by the type its declaration writes
@@ -746,8 +748,8 @@ pub fn handler(
     // the same name is in `locals`, and wins.
     // Of two that the page holds under one name, it is the one that stands
     // before the handler's markup (ADR-0486).
-    let read: BTreeSet<_> = (body.walk_from(lambda).into_iter())
-        .filter_map(|e| types.lexical().binder(e))
+    let read: BTreeSet<_> = crate::lexical::reached(hir, decl_id, types.lexical(), lambda)
+        .into_values()
         .collect();
     for (name, _, declared) in crate::page_values::signals_of(body) {
         let Expr::Let {
@@ -758,7 +760,8 @@ pub fn handler(
         else {
             continue;
         };
-        if !read.contains(&crate::lexical::Binder::Pattern(*pat)) {
+        let bound = crate::lexical::Binder::Pattern(*pat);
+        if !read.contains(&bound) {
             continue;
         }
         let Some(ty) = f.annotation(body, *t, &span) else {
@@ -768,7 +771,7 @@ pub fn handler(
                 reason: format!("`{name}`'s written type"),
             };
         };
-        f.signals.insert(name, ty);
+        f.signals.insert(name, (ty, Some((decl_id, bound))));
     }
     // The module signals it names, provided to its body (ADR-0144), each by
     // the type its declaration writes. The browser says which instance each
@@ -788,7 +791,7 @@ pub fn handler(
                 };
             }
         };
-        f.signals.insert(name, ty);
+        f.signals.insert(name, (ty, None));
     }
     let (mut captured, mut paths) = (Vec::new(), Vec::new());
     for path in crate::resume::capture_paths(body, types.lexical(), lambda) {
@@ -811,10 +814,11 @@ pub fn handler(
         };
         let v = f.fresh();
         f.types.insert(v, ty.clone());
-        f.captured.insert(path.clone(), v);
-        internal
-            .borrow_mut()
-            .captured_roots
+        if let Some(bound) = roots.get(root).and_then(|e| types.lexical().binder(*e)) {
+            let root = (decl_id, bound);
+            f.captured.insert(path.clone(), Capture { value: v, root });
+        }
+        f.out_of_reach
             .insert(path.split('.').next().unwrap_or_default().to_string());
         captured.push((v, ty));
         paths.push(path);
@@ -1196,6 +1200,7 @@ fn lifted<'a>(
         captured: BTreeMap::new(),
         handler: false,
         signals: BTreeMap::new(),
+        out_of_reach: BTreeSet::new(),
         reads: false,
     };
     let mut params = Vec::new();
@@ -1398,9 +1403,6 @@ struct Internal {
     /// does, it does on the server, so none of their bodies is compiled into
     /// it, however one is named (ADR-0058, amended 2026-12-31).
     in_browser: bool,
-    /// The names at the roots of the handler's captured paths: read in a
-    /// function value, one is refused, since its code does not receive them.
-    captured_roots: BTreeSet<String>,
     /// The export is a test's body (ADR-0465): what it expects, in the order
     /// lowered.
     test: Option<Vec<Expected>>,
@@ -1473,6 +1475,7 @@ fn lower_internal(
         captured: BTreeMap::new(),
         handler: false,
         signals: BTreeMap::new(),
+        out_of_reach: BTreeSet::new(),
         reads: false,
     };
     let mut params = Vec::new();
@@ -1548,6 +1551,7 @@ fn lower_closure(
     body: &Body,
     captures: Vec<(String, Type)>,
     params: Vec<(String, Type)>,
+    out_of_reach: BTreeSet<String>,
     inner: ExprId,
     ret: Type,
     subst: BTreeMap<(DefId, u32), Type>,
@@ -1570,6 +1574,7 @@ fn lower_closure(
         captured: BTreeMap::new(),
         handler: false,
         signals: BTreeMap::new(),
+        out_of_reach,
         reads: false,
     };
     let mut values = Vec::new();
@@ -1820,6 +1825,16 @@ fn decl_def(cx: &Context<'_>, unit: usize, decl: &Decl) -> Option<DefId> {
         .map(|(id, _)| DefId { unit, decl: id.0 })
 }
 
+/// A value that a handler captured, and what binds the name it is read by.
+#[derive(Debug, Clone, Copy)]
+struct Capture {
+    value: ValueId,
+    root: Bound,
+}
+
+/// What binds a name of a handler's page: the page, and the binding in it.
+type Bound = (crate::hir::DeclId, crate::lexical::Binder);
+
 struct Lower<'a> {
     cx: &'a Context<'a>,
     unit: usize,
@@ -1848,15 +1863,20 @@ struct Lower<'a> {
     /// What the function being lowered returns: what `return` and `?` give.
     ret: Type,
     /// A resumable handler's captures (ADR-0058): each path it reads, by the
-    /// value the document carries for it. A read of the path is that value.
-    captured: BTreeMap<String, ValueId>,
+    /// value the document carries for it, and what binds its first name where the handler is
+    /// written. A read of the path is that value.
+    captured: BTreeMap<String, Capture>,
     /// A handler's body is being lowered: a command it calls is
     /// `Instr::Command`, which its module awaits.
     handler: bool,
     /// **The page's signals a handler reaches, by name** (ADR-0130), with
     /// their types: a read of one is `Instr::SignalGet`, an assignment to one
-    /// `Instr::SignalSet`. Empty outside a handler.
-    signals: BTreeMap<String, Type>,
+    /// `Instr::SignalSet`. And what binds one that the page declares. Empty outside a handler.
+    signals: BTreeMap<String, (Type, Option<Bound>)>,
+    /// The names of a handler's page that this code is not given: what the handler captured
+    /// and its signals, in a function value written in it. A read of one is refused, and is
+    /// no read of a declaration that has the name.
+    out_of_reach: BTreeSet<String>,
     /// **A materialization's body is being lowered** (ADR-0277): a `query
     /// R(..)` in it is a read the host answers, `pw:host/reads`.
     reads: bool,
@@ -2617,12 +2637,12 @@ impl<'a> Lower<'a> {
         // carries for it, unless a binding in the body shadows its root.
         if !self.captured.is_empty()
             && let Some(path) = crate::resume::field_chain(body, e)
-            && let Some(v) = self.captured.get(&path).copied()
+            && let Some(Capture { value, .. }) = self.captured.get(&path).copied()
             && !self
                 .locals
                 .contains_key(path.split('.').next().unwrap_or_default())
         {
-            return Lowering::Lowered(v);
+            return Lowering::Lowered(value);
         }
         match body.expr(e) {
             Expr::Literal(l) => {
@@ -2707,7 +2727,7 @@ impl<'a> Lower<'a> {
                 // A page's signal, read through the handler's context
                 // (ADR-0130).
                 None if self.signals.contains_key(n) => {
-                    let ty = self.signals[n].clone();
+                    let ty = self.signals[n].0.clone();
                     let result = self.fresh();
                     Lowering::Lowered(self.push(Instr::SignalGet {
                         result,
@@ -2722,20 +2742,18 @@ impl<'a> Lower<'a> {
                     let (def, index) = self.case_written_alone(body, e).expect("checked");
                     self.case_value(def, index, expected, span)
                 }
+                None if self.out_of_reach.contains(n) => Lowering::Unsupported {
+                    construct: "a captured value read inside a function value",
+                    span,
+                    reason: format!(
+                        "`{n}` is what the handler reads of its page; a function value's \
+                             code does not receive it (ADR-0058)"
+                    ),
+                },
                 // A declaration's name where a function is wanted: its code,
                 // as a value (ADR-0052).
                 None if matches!(expected, Some(Type::Function(..))) => {
                     self.declaration_value(body, e, expected.cloned(), span)
-                }
-                None if self.internal.borrow().captured_roots.contains(n) => {
-                    Lowering::Unsupported {
-                        construct: "a captured value read inside a function value",
-                        span,
-                        reason: format!(
-                            "`{n}` is what the handler captured; a function value's code does \
-                             not receive it (ADR-0058)"
-                        ),
-                    }
                 }
                 None => Lowering::Blocked {
                     why: match self.cx.ws.resolve_in(self.unit, Namespace::Term, n) {
@@ -4200,6 +4218,27 @@ impl<'a> Lower<'a> {
         })
     }
 
+    /// What the handler captured, and the page's signals, that a function it calls means by the
+    /// same names: one that is written where the page binds them, and binds none of them itself.
+    #[allow(clippy::type_complexity)]
+    fn of_the_page_around(
+        &self,
+        callee: DefId,
+    ) -> (
+        BTreeMap<String, Capture>,
+        BTreeMap<String, (Type, Option<Bound>)>,
+    ) {
+        let hir = self.cx.hirs[callee.unit];
+        let id = crate::hir::DeclId(callee.decl);
+        let in_the_page = self.inlining.first().is_some_and(|d| d.unit == callee.unit);
+        let means =
+            |name: &str, bound: Bound| in_the_page && crate::lexical::sees(hir, id, name, bound);
+        let (mut captured, mut signals) = (self.captured.clone(), self.signals.clone());
+        captured.retain(|path, c| means(path.split('.').next().unwrap_or_default(), c.root));
+        signals.retain(|name, (_, bound)| bound.is_some_and(|b| means(name, b)));
+        (captured, signals)
+    }
+
     /// **A call to another Pleris declaration, inlined** (ADR-0039 §4): its
     /// body, lowered with its parameters bound to the arguments.
     fn inline(
@@ -4358,20 +4397,27 @@ impl<'a> Lower<'a> {
             bound.insert(p.name.clone(), *a);
         }
         let body = self.cx.hirs[callee.unit].body(body_id);
-        // A page's signals are its own handlers' to read: `m` in a function that one calls is
-        // what the function's own module means by it, and never the page's `signal m`.
+        // `m` in a function that a handler calls is what the function's own module means by it,
+        // and never the page's `signal m`, or what the handler captured as `m`: but in a
+        // function that the page declares, which means the page's (ADR-0486).
+        let (captured, signals) = self.of_the_page_around(callee);
         let caller = (
             std::mem::replace(&mut self.locals, bound),
             self.unit,
             std::mem::replace(&mut self.subst, subst),
-            std::mem::take(&mut self.signals),
+        );
+        let given = (
+            std::mem::replace(&mut self.captured, captured),
+            std::mem::replace(&mut self.signals, signals),
+            std::mem::take(&mut self.out_of_reach),
         );
         self.unit = callee.unit;
         self.inlining.push(callee);
         let internal = self.internal;
         let out = in_the_body_of(internal, callee, || self.expr(body, body.root, Some(&ret)));
         self.inlining.pop();
-        (self.locals, self.unit, self.subst, self.signals) = caller;
+        (self.captured, self.signals, self.out_of_reach) = given;
+        (self.locals, self.unit, self.subst) = caller;
         let v = match out {
             Lowering::Lowered(v) => v,
             other => return other,
@@ -4690,6 +4736,7 @@ impl<'a> Lower<'a> {
             body,
             captures,
             names.into_iter().zip(param_types.iter().cloned()).collect(),
+            &self.out_of_reach | &self.signals.keys().cloned().collect(),
             inner,
             (*ret).clone(),
             self.subst.clone(),
@@ -5046,7 +5093,7 @@ impl<'a> Lower<'a> {
         };
         // A page's signal, changed through the handler's context (ADR-0130).
         if !self.locals.contains_key(n)
-            && let Some(ty) = self.signals.get(n).cloned()
+            && let Some((ty, _)) = self.signals.get(n).cloned()
         {
             if self.in_lambda > 0 {
                 return Lowering::Unsupported {

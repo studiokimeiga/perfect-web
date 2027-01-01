@@ -311,6 +311,9 @@ fn locals(file: &Spelled<'_>) -> Vec<Local> {
         })
         .flatten()
         .collect();
+    let read: BTreeSet<usize> = (all.values().flat_map(|l| &l.at))
+        .map(|r| r.start)
+        .collect();
     let mut out = Vec::new();
     for mut local in all.into_values() {
         if local.name.starts_with('_') || local.at.iter().any(|r| src[r.clone()] != local.name) {
@@ -320,16 +323,13 @@ fn locals(file: &Spelled<'_>) -> Vec<Local> {
         let decl: &Decl = h.decl(id);
         let body = h.body(decl.terms_body().expect("a body"));
         // A clause names a signal by its text, and so does a hole in a stylesheet: neither is a
-        // use that is known to be one.
+        // use that is known to be one, of this or of another local.
         let inside = &src[h.decl_span(id)];
         let in_a_clause = |p: &pw_core::hir::Policy| {
             let mut words = p.value.split(|c: char| !(c.is_alphanumeric() || c == '_'));
             words.any(|w| w == local.name)
         };
-        let in_a_text = |(i, _): (usize, &str)| {
-            let at = h.decl_span(id).start + i + 1;
-            !local.at.iter().any(|r| r.start == at)
-        };
+        let in_a_text = |(i, _): (usize, &str)| !read.contains(&(h.decl_span(id).start + i + 1));
         if decl.policies.iter().any(in_a_clause)
             || inside
                 .match_indices(&format!("{{{}", local.name))

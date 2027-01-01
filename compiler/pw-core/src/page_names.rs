@@ -124,6 +124,13 @@ impl Names {
             .unwrap_or_else(|| written.to_string())
     }
 
+    /// Each signal that the body declares, by its `let`.
+    pub(crate) fn signals(&self) -> impl Iterator<Item = (&str, ExprId)> + '_ {
+        (self.given.iter())
+            .filter(|(.., read)| read.is_a_signal)
+            .filter_map(|(_, name, read)| Some((name.as_str(), read.at?)))
+    }
+
     /// The name the page holds the signal under that `binder` is.
     pub(crate) fn by(&self, binder: Option<Binder>, body: &Body) -> Option<String> {
         let Some(Binder::Pattern(p)) = binder else {
