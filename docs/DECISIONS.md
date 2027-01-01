@@ -3858,6 +3858,30 @@ body makes now: through a call, a view, a parameter it is found by, or a record 
   session's, where neither its keyword nor its types say whose. A shared cache is held to that too (PW5001).
 - Amends ADR-0118 and ADR-0128; ends the limit ADR-0474 calls its first follow-up.
 
+**2026-12-30 — what the language declares is no one's.**
+
+[ADR-0483](DECISIONS/ADR-0483-what-the-language-declares-is-no-ones.md):
+One `user query CartHours(..) -> String` made every text in the program a user's: a page
+with a list of days of its own was refused where a button read one. A reader's scope is
+given to the types a program declares, and to each written in an answer, however deep: a
+`Cart` in a `Result<List<Cart>, E>` had none. A type that a `cache shared` query answers too
+is no one's: a user's favourites are of the same `Store` as everyone's list.
+- What a reader's query, subscription, function or resource answers is that reader's
+  whatever its type, so `log.public(query Note())` is refused (PW5006), and its contract
+  names the reader to preserve.
+- A view that keeps on the device a text it is given is told at the prop (PW6804), and a
+  page's contract names the readers its layout reads for. Amends ADR-0318, ADR-0303 and ADR-0366.
+
+**2026-12-31 — a view may be given a value the source fixes.**
+
+[ADR-0482](DECISIONS/ADR-0482-a-view-may-be-given-a-value-the-source-fixes.md):
+`<Button label="Add" />` was refused, and `<Card wide={true} />` checked clean and asked
+its page for a value named `true`. A text, a whole number, `true` and `false` are written
+into the template when the program is built, where it shows a value, decides by one or gives
+one to a view, and a handler that captures one is given it by the document.
+- A view that computes with such a prop, `{n + 1}`, is refused where it is given one
+  (PW5020), and so is a text with a hole. Amends ADR-0073, ADR-0130 and ADR-0136.
+
 **2026-12-31 — a result with nothing in it is built.**
 
 [ADR-0485](DECISIONS/ADR-0485-a-result-with-nothing-in-it.md):

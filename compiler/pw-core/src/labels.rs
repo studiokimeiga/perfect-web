@@ -150,6 +150,20 @@ impl<'a> Labels<'a> {
         imports: &'a [String],
         summaries: Option<&'a BTreeMap<DefId, Label>>,
     ) -> Labels<'a> {
+        Labels::of_decl_given(sigs, hir, id, body, imports, summaries, None)
+    }
+
+    /// **The same, where the parameter `given` names is given a value of its label**
+    /// (ADR-0483): a view's, whose type says nothing of whose what a page gives it is.
+    pub(crate) fn of_decl_given(
+        sigs: &'a Signatures,
+        hir: &'a crate::hir::Hir,
+        id: crate::hir::DeclId,
+        body: &Body,
+        imports: &'a [String],
+        summaries: Option<&'a BTreeMap<DefId, Label>>,
+        given: Option<(usize, &Label)>,
+    ) -> Labels<'a> {
         let decl = hir.decl(id);
         let module = hir.module_of(id);
         let types = crate::infer::Types::of_decl(sigs, hir, id, body);
@@ -169,6 +183,11 @@ impl<'a> Labels<'a> {
             if let Some(found) = parent.as_ref().and_then(|l| l.bindings.get(&b)) {
                 outer.insert(Binder::Outer(i as u32), found.clone());
             }
+        }
+        if let Some((i, label)) = given
+            && let Some(p) = decl.params.get(i)
+        {
+            outer.insert(Binder::Param(i), (label.clone(), p.span.clone()));
         }
         Labels::with(sigs, decl, body, module, imports, types, outer, summaries)
     }

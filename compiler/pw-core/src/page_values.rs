@@ -2932,6 +2932,10 @@ fn computed_part(
     }
     let [(name, read)] = inputs else {
         return refuse(match inputs {
+            [] if crate::fixed::is_past_whole(body, expr) => {
+                "past 9007199254740992, the last whole number that a browser counts up to exactly"
+                    .to_string()
+            }
             [] => "from nothing it reads: write the value itself".to_string(),
             _ => format!(
                 "from {}, and a host computes one from one value (ruling 0073-a)",
