@@ -172,7 +172,20 @@ fn free(name: &str, of: &str, taken: impl Fn(&str) -> bool) -> String {
 ///
 /// A function value is not told here: no handler captures one (PW5008), and a value that the
 /// markup computes with one is refused for what it reads.
-pub(crate) fn check(hir: &Hir, out: &mut Vec<Diagnostic>) {
+///
+/// **This is the build's to tell**, as what the other backends refuse is (`program.rs`): such a page
+/// means something, and every rule of the language is asked of it first. Only the value's way to the
+/// view is not built.
+pub(crate) fn unheld(hirs: &[&Hir]) -> Vec<(usize, Diagnostic)> {
+    let of = |(at, hir): (usize, &&Hir)| {
+        let mut out = Vec::new();
+        computed_for_a_view(hir, &mut out);
+        out.into_iter().map(move |d| (at, d))
+    };
+    hirs.iter().enumerate().flat_map(of).collect()
+}
+
+fn computed_for_a_view(hir: &Hir, out: &mut Vec<Diagnostic>) {
     for (id, decl) in hir.all_decls() {
         if !matches!(decl.kind, DeclKind::Page | DeclKind::Layout) {
             continue;

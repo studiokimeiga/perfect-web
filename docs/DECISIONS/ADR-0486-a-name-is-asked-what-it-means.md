@@ -65,7 +65,9 @@ Each of these was run with the compiler before this change:
    that decides this.
 8. **A page's view reads no value that the page computes in a `let`** (PW5058), and is told where it
    does. A host runs a page's queries and no code of its body, so nothing held that value. To build it
-   is a decision of its own.
+   is a decision of its own. **The build tells it, and not the language's rules**: the examples of
+   right programs in `examples/generality` have such a page, which means what it says. `pw check`
+   tells both, as it does of everything that is not built.
 9. **A `provide` names its module's signal**, whatever the body calls a value: `provide theme = theme`
    gives that signal the body's own `theme`.
 

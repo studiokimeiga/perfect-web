@@ -298,19 +298,26 @@ fn a_predicate_asked_by_a_layout_or_a_view_keeps_a_page_unmarked() {
     );
 }
 
-/// A template reads a predicate where the page has a signal of its name, and the
-/// rule that asks whose a page is reads the signal. So what the document holds
-/// decides, and not that the program was accepted (ADR-0474's fourth review).
+/// A page's signal that has a predicate's name is the page's signal, in its
+/// template as in the rule that asks whose a page is (ADR-0486): the document
+/// holds its first value and asks nobody. Until 2027-01-01 the template read the
+/// predicate, which is why what the document holds decides, and not that the
+/// program was accepted (ADR-0474's fourth review).
 #[test]
-fn a_page_whose_template_reads_a_predicate_is_not_marked() {
+fn a_signal_of_a_predicates_name_is_the_pages_own() {
     let page = |signal: &str| {
         let predicate = "predicate SignedIn\n    says \"Sign in.\"\n\n";
         let body = format!("    signal {signal}: Bool = true\n");
         let shown = format!("{{#if {signal}}}<p>in</p>{{/if}}");
         program(predicate, "page P()", ROUTE, &body, &shown)
     };
-    assert!(!marked(&page("SignedIn")));
-    assert!(marked(&page("Shown")));
+    for signal in ["SignedIn", "Shown"] {
+        let src = page(signal);
+        assert!(marked(&src), "{src}");
+        let build = built(&src);
+        let plan = build.pages.iter().find(|p| p.page == "t.P~ui").unwrap();
+        assert!(plan.plan.as_ref().unwrap().predicates.is_empty(), "{src}");
+    }
 }
 
 /// **What a host reads**: the plan's JSON says so of a page that is marked,

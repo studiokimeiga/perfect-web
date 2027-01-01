@@ -7478,7 +7478,6 @@ fn check_unit_with(
     crate::resume::check(&unit.hir, sigs, summaries, manifest, captured, at, &mut out);
     // Where UI state is read and written (ADR-0130).
     crate::signals::check(&unit.hir, sigs, at, captured, provision, &mut out);
-    crate::page_names::check(&unit.hir, &mut out);
 
     // E7 generator: the resume manifest and the handler artifact, derived by
     // two different walks and compared. A disagreement within one build is a

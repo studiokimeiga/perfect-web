@@ -427,6 +427,18 @@ fn validate_units(
                 Err("the released schema refuses this program".into()),
             );
         }
+        // What the language has and no host holds yet, each told at its place, before a backend
+        // tells it of a part's number (ADR-0486).
+        let unheld = crate::page_names::unheld(cx.hirs);
+        if !unheld.is_empty() {
+            for (unit, diagnostic) in unheld {
+                diagnostics[unit].1.push(diagnostic);
+            }
+            return Validation::finish(
+                diagnostics,
+                Err("a page's view reads what the page computes in a `let`".into()),
+            );
+        }
         let (plan, refusals) = match crate::build::prepare(&checked, tables, schema, workers) {
             Ok(plan) => {
                 let refusals = plan.support_refusals();

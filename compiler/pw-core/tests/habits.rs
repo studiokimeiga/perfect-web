@@ -1215,7 +1215,8 @@ fn controls() -> Vec<(&'static str, String)> {
 /// program: a `==` line naming it, then each refusal's code, line, column and
 /// message, and its helps. Three are what ADR-0469 made of them: what is
 /// wrong in a `{ }` is told once, where "expected `}`" had followed it. What
-/// a declaration may start with has `test` too, since ADR-0465.
+/// a declaration may start with has `test` too, since ADR-0465. And what
+/// a page computes in a `let` is told where its view reads it (ADR-0486).
 const BEFORE: &str = include_str!("habits_before.txt");
 
 /// **What is no habit is told what it was told before**, help and all.

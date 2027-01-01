@@ -214,9 +214,9 @@ MUTANTS = [
     ),
     (
         "a view reads what its page computes in a `let`",
-        CHECK,
-        "    crate::page_names::check(&unit.hir, &mut out);\n",
-        "",
+        PAGE_NAMES,
+        "    hirs.iter().enumerate().flat_map(of).collect()\n",
+        "    hirs.iter().enumerate().flat_map(of).filter(|_| false).collect()\n",
     ),
     (
         "a layout's view reads what it computes in a `let`",

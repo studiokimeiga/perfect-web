@@ -38,6 +38,15 @@ fn reported(src: &str) -> Vec<String> {
         .collect()
 }
 
+/// What the build tells of a program that the language's own rules say nothing of.
+fn not_built(src: &str) -> Vec<String> {
+    assert_eq!(reported(src), Vec::<String>::new(), "{src}");
+    let mut told = pw_core::program::validate_sources(&sources(src)).diagnostics;
+    let own = told.iter_mut().find(|(n, _)| n == "t.pw").expect("its own");
+    let said = own.1.iter();
+    said.map(|d| format!("{} {}", d.code, d.message)).collect()
+}
+
 fn built(src: &str) -> Build {
     built_with(src, &[])
 }
@@ -425,18 +434,18 @@ fn a_view_reads_no_value_that_its_page_computes_in_a_let() {
                 markup,
             );
             assert_eq!(
-                reported(&src),
+                not_built(&src),
                 ["PW5058 the view of `Home` reads `a`, which the page computes with a `let`"],
                 "{src}"
             );
         }
     }
     let title = page("", false, &["let a = \"computed\""], "").replace("<title>t<", "<title>{a}<");
-    assert_eq!(reported(&title).len(), 1, "{title}");
+    assert_eq!(not_built(&title).len(), 1, "{title}");
     let layout =
         "layout Frame {\n    let a = \"computed\"\n    view { <h1>{a}</h1><slot /> }\n}\n\n";
     assert_eq!(
-        reported(&page(layout, false, &["layout Frame"], "")),
+        not_built(&page(layout, false, &["layout Frame"], "")),
         ["PW5058 the view of `Frame` reads `a`, which the layout computes with a `let`"]
     );
     // One that the view does not read, and one that the markup binds itself.
@@ -452,6 +461,6 @@ fn a_view_reads_no_value_that_its_page_computes_in_a_let() {
         ),
     ] {
         let src = page("", false, &statements, markup);
-        assert_eq!(reported(&src), Vec::<String>::new(), "{src}");
+        assert_eq!(not_built(&src), Vec::<String>::new(), "{src}");
     }
 }

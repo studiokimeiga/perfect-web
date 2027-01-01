@@ -58,7 +58,7 @@ RULE_NAMES = [
     "a_page_that_binds_a_query_is_not_marked",
     "a_page_that_is_someones_is_not_marked",
     "a_page_with_a_stream_is_not_marked",
-    "a_page_whose_template_reads_a_predicate_is_not_marked",
+    "a_signal_of_a_predicates_name_is_the_pages_own",
     "a_page_with_no_address_is_not_marked",
     "a_predicate_asked_by_a_layout_or_a_view_keeps_a_page_unmarked",
     "a_value_the_device_keeps_leaves_a_page_marked",
