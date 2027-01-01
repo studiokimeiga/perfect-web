@@ -598,6 +598,8 @@ struct Indexer {
     /// How many names composition has renamed (ADR-0136), so each new name
     /// is one no other has.
     renamed: u32,
+    /// Each name a block before the node has bound, a loop its row or an arm a payload.
+    bound: BTreeSet<(Binds, String)>,
     /// How many `{#each}` enclose the node being lowered: a part inside one
     /// is an instance's, addressed with a frame (ADR-0142).
     frames: u32,
@@ -820,6 +822,15 @@ impl Indexer {
         self.renamed += 1;
         format!("{name}~{}", self.renamed)
     }
+}
+
+/// What a block binds a name to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Binds {
+    /// A loop, its row, which holds what a host computes for it.
+    Row,
+    /// An arm, a payload, whose computed values the page holds by their paths.
+    Payload,
 }
 
 /// One renderable declaration.
@@ -1601,7 +1612,16 @@ impl<'a> Lowering<'a> {
     /// read the tag where it meant the page's `entry`. Such a name is
     /// renamed, to one no source can write (ADR-0310), as is every one a
     /// layout binds.
-    fn binding(&self, bound: &[String], ix: &mut Indexer) -> (Lowering<'a>, Vec<String>) {
+    ///
+    /// And so is an arm's that a block before it has bound, and a row's that an arm has
+    /// (ADR-0330, amended 2026-12-31). What a host computes from an arm's is held for the page
+    /// by its path, `item.open`, and `{#each shops as item}` after `{:Some(item)}` read it.
+    fn binding(
+        &self,
+        binds: Binds,
+        bound: &[String],
+        ix: &mut Indexer,
+    ) -> (Lowering<'a>, Vec<String>) {
         let mut inner = self.clone();
         for b in bound {
             inner.names.remove(b);
@@ -1614,7 +1634,12 @@ impl<'a> Lowering<'a> {
                 || inner
                     .names
                     .values()
-                    .any(|p| p.split('.').next() == Some(b.as_str()));
+                    .any(|p| p.split('.').next() == Some(b.as_str()))
+                || ix.bound.contains(&(Binds::Payload, b.clone()))
+                || binds == Binds::Payload && ix.bound.contains(&(Binds::Row, b.clone()));
+            if b != "_" {
+                ix.bound.insert((binds, b.clone()));
+            }
             let name = if hides {
                 let fresh = ix.rename(b);
                 inner.names.insert(b.clone(), fresh.clone());
@@ -3242,7 +3267,7 @@ fn lower_stream(
                 _ => None,
             })
             .collect();
-        let (scope, mut written) = ctx.binding(&bound, ix);
+        let (scope, mut written) = ctx.binding(Binds::Payload, &bound, ix);
         let lowered = lower_run(body, children, &scope, ix);
         match tag.as_str() {
             "placeholder" => placeholder = lowered,
@@ -3390,7 +3415,7 @@ fn lower_block_at(
                 collection
             }
         };
-        let (scope, mut written) = ctx.binding(std::slice::from_ref(&binding), ix);
+        let (scope, mut written) = ctx.binding(Binds::Row, std::slice::from_ref(&binding), ix);
         ix.frames += 1;
         ix.loops
             .push(written.last().cloned().unwrap_or_else(|| binding.clone()));
@@ -3444,7 +3469,7 @@ fn lower_block_at(
             // `Some`: one name, the browser's wire's, whoever wrote the
             // value (ADR-0206).
             let case = crate::wit::ident(arm.short());
-            let (scope, written) = ctx.binding(&arm.bindings, ix);
+            let (scope, written) = ctx.binding(Binds::Payload, &arm.bindings, ix);
             let (binding, fields) = match written.as_slice() {
                 [one] => (Some(one.clone()), Vec::new()),
                 many => (None, many.to_vec()),

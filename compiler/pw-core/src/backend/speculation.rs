@@ -1145,14 +1145,18 @@ fn page_module(
     let mut regions: Vec<Region> = Vec::new();
     for read in &lowered.reads {
         let root = read.path.split('.').next().unwrap_or_default();
-        if read.nested || !speculates(root) || regions.iter().any(|r| r.part == read.part.0) {
+        // A handler's part is one for each value it reads that the page speculates on.
+        let held = |r: &Region| {
+            r.part == read.part.0 && (r.kind != RegionKind::Captures || r.binding == root)
+        };
+        if read.nested || !speculates(root) || regions.iter().any(held) {
             continue;
         }
         let kind = match read.kind {
             crate::template_ir::ReadKind::Attribute => RegionKind::Attribute,
             crate::template_ir::ReadKind::Subject => RegionKind::Block,
             crate::template_ir::ReadKind::List => RegionKind::List,
-            // One for each element: its handlers' captures are one attribute.
+            // One for each element and value: its handlers' captures are one attribute.
             crate::template_ir::ReadKind::Captures => {
                 let owner =
                     |part: u32| {
@@ -1165,9 +1169,9 @@ fn page_module(
                     };
                 let mine = owner(read.part.0);
                 if mine.is_none()
-                    || regions
-                        .iter()
-                        .any(|r| r.kind == RegionKind::Captures && owner(r.part) == mine)
+                    || regions.iter().any(|r| {
+                        r.kind == RegionKind::Captures && r.binding == root && owner(r.part) == mine
+                    })
                 {
                     continue;
                 }
@@ -1273,6 +1277,23 @@ fn page_module(
                 // its document gives the browser beside its parameters.
                 || root.ends_with("~holds")
         };
+        // **An attribute is written whole**, with each value beside the speculated one. What a
+        // handler captures is too, and its element holds the others (ADR-0217).
+        let beside = lowered.reads.iter().find(|r| {
+            region.kind == RegionKind::Attribute
+                && r.part.0 == region.part
+                && !held(r.path.split('.').next().unwrap_or_default())
+        });
+        if let Some(r) = beside {
+            return Encoding::Unsupported {
+                construct: "a value a speculated region reads that the browser does not hold",
+                reason: format!(
+                    "part {} of `{page}` reads `{}` beside `{}` in an attribute, which the \
+                     browser writes again with a speculation of it",
+                    r.part.0, r.path, region.binding
+                ),
+            };
+        }
         // And a value the module computes from the region's binding whole
         // (ADR-0235), by its whole path.
         let computes = |path: &str| whole.get(path) == Some(&region.binding);
@@ -1892,7 +1913,10 @@ fn page_module(
                 }
                 v
             }),
-        regions: regions.iter().map(|r| r.part).collect(),
+        // A handler's that reads two speculated values is one part, written by either.
+        regions: (regions.iter().map(|r| r.part).collect::<BTreeSet<_>>())
+            .into_iter()
+            .collect(),
         source,
     })
 }

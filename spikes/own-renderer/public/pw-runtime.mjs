@@ -2056,16 +2056,17 @@ const renderer = (() => {
   }
 
   /** What an element's handlers capture, as the document writes it, or
-   * `null` where nothing is captured. */
-  function captures(parts, e) {
-    return escapedCaptures(capturedText(parts, e));
+   * `null` where nothing is captured. `held` is what the element has: where `e`
+   * holds no value of a name, a query's beside a speculated one, it is kept. */
+  function captures(parts, e, held) {
+    return escapedCaptures(capturedText(parts, e, held));
   }
 
   /** The one place what a handler captures is escaped. */
   const escapedCaptures = (text) => (text === null ? null : escAttribute(text));
 
   /** What `parts` capture, as text before it is escaped; `null` for nothing. */
-  function capturedText(parts, e) {
+  function capturedText(parts, e, held) {
     const paths = new Map();
     for (const p of parts) {
       if (p.part !== "event") continue;
@@ -2086,7 +2087,8 @@ const renderer = (() => {
     const object = new Map();
     for (const path of [...paths.keys()].sort(byPoint)) {
       const at = paths.get(path);
-      const v = read(e, at);
+      const kept = held && read(e, at.split(".")[0]) === NONE;
+      const v = kept ? read(held, path) : read(e, at);
       if (v === NONE) throw missing(at);
       insertAt(object, path, captured(v));
     }
@@ -2778,9 +2780,12 @@ function showRegions(module, binding, steps) {
       // What a handler at the top of the page captures (ADR-0217): its
       // element's captures, as the speculated value makes them, so a press
       // meanwhile sends what the page shows.
-      const written = renderer.captures(template, values);
+      // What it reads of another query's is kept: the element has it.
+      const address = { template: parts.schema, instances: [], part: region.part };
+      const has = JSON.parse(ownerAt(address)?.dataset.pwCaptures ?? "{}");
+      const written = renderer.captures(template, values, renderer.env(Object.entries(has)));
       setAttributeAt(
-        { template: parts.schema, instances: [], part: region.part },
+        address,
         written === null
           ? { op: "remove_attribute", name: "data-pw-captures" }
           : { op: "set_attribute", name: "data-pw-captures", value: written },
@@ -6195,6 +6200,14 @@ function addressKey(address) {
   return `${address.template}/${path.join("/")}|${address.part}`;
 }
 
+/** The element that owns the part at `address`. */
+function ownerAt(address) {
+  const part = (parts.parts ?? []).find((p) => p.id === address.part);
+  if (part?.owner == null) return undefined;
+  const path = (address.instances ?? []).map((f) => `${f.scope}@${f.instance}`);
+  return index.get(`${address.template}/${path.join("/")}|e${part.owner}`)?.element;
+}
+
 /**
  * **An attribute a change reaches** (ADR-0168): the element the part
  * belongs to, by its owner in the parts manifest, in the instance the
@@ -6213,10 +6226,7 @@ function addressKey(address) {
  * and is not set here: no page has needed it yet, and none tests it.)
  */
 function setAttributeAt(address, op) {
-  const part = (parts.parts ?? []).find((p) => p.id === address.part);
-  if (part?.owner == null) return false;
-  const path = (address.instances ?? []).map((f) => `${f.scope}@${f.instance}`);
-  const element = index.get(`${address.template}/${path.join("/")}|e${part.owner}`)?.element;
+  const element = ownerAt(address);
   if (!element) return false;
   if (op.op === "remove_attribute") {
     setAttribute(element, op.name, null);

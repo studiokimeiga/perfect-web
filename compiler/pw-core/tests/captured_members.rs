@@ -391,6 +391,15 @@ fn a_view_that_computes_with_what_a_member_computes_has_it_or_is_refused() {
     let told = told(&both);
     let says = "from `k` and `j`, one of which its view is given through a member function";
     assert!(told.len() == 1 && told[0].contains(says), "{told:#?}");
+    // A query's value is not the browser's to give: a row that needs one says so.
+    let beside = src(
+        &row("sgs").replace("VIEW", "<Both k={it.count} j={town.shop.open} />"),
+        "",
+        "",
+    );
+    let told = self::told(&beside);
+    let says = "the browser computes a row's value from its item and the signals";
+    assert!(told.len() == 1 && told[0].contains(says), "{told:#?}");
 }
 
 /// What holds one field is told from what computes one: a field is in the value the page has.

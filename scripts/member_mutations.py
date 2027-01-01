@@ -274,8 +274,8 @@ MUTANTS = [
     (
         "a row the browser computes is asked for one",
         PAGES,
-        "        if browser_list(&collection) && given {",
-        "        if false && browser_list(&collection) && given {",
+        "            if given {\n                return given_by_the_browser();\n",
+        "            if false {\n                return given_by_the_browser();\n",
     ),
     (
         "a field of one is no part of it",
