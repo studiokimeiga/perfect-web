@@ -436,7 +436,7 @@ fn taken(hirs: &[&Hir], unit: usize, out: &mut Vec<Diagnostic>) {
     for (u, hir) in hirs.iter().enumerate() {
         for (_, decl) in hir.all_decls() {
             if decl.kind == DeclKind::Page
-                && let Some(route) = crate::routes::declared_route(hir, decl)
+                && let Some(route) = crate::routes::declared_route(decl)
             {
                 let span = decl
                     .policy("route")

@@ -74,18 +74,23 @@ test("an answer is said to a screen reader with its line and its reason, and not
   await page.getByRole("button", { name: "Put it back" }).click();
   await expect(heard(page)).toHaveText("The program is as it was. Does not compile.");
 
+  await page.clock.install();
   await page.goto("/learn/something-that-changes");
   await page.getByRole("button", { name: "Make this mistake in the program" }).first().click();
   await expect(heard(page)).toHaveText("Does not compile. Line 14: <input> has no associated label");
   // It is said to them alone: the note beside the line says the rest.
   expect(await heard(page).evaluate((el) => el.getBoundingClientRect().width)).toBeLessThanOrEqual(1);
-  // Typing that changes no answer says nothing again.
+  // Typing that changes no answer says nothing again, where the answer comes
+  // before the page says that it checks. How soon that is depends on the
+  // machine, so the page's clock stands still but for the pause after a key.
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 5000);
   await page.evaluate(() => {
     window.said = [];
     new MutationObserver(() => window.said.push(document.querySelector("[role=status]").textContent)).observe(document.querySelector("[role=status]"), { childList: true, subtree: true, characterData: true });
   });
   await change(page, `${await field(page).inputValue()}\n`);
   await expect(state(page)).toHaveText("Checking");
+  await page.clock.runFor(180);
   await expect(state(page)).toHaveText("Does not compile");
   expect(await page.evaluate(() => window.said)).toEqual([]);
 });
@@ -250,8 +255,10 @@ test("while a check is slow, nothing is said of the program, and its page is sai
   await expect(caption).toHaveText("The page before your change.");
   await expect(state(page)).toHaveText("Checking");
   await expect(note(page)).toHaveText("Checking the program as it is now.");
+  await expect(heard(page)).toHaveText("Checking the program as it is now.");
   answer();
   await expect(note(page)).toHaveText("It compiles.");
+  await expect(heard(page)).toHaveText("It compiles.");
   await expect(caption).toHaveText("The page before your change. The new program compiles, but its page needs notes from a server.");
 });
 

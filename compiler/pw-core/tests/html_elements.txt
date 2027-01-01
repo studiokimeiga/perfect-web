@@ -1,0 +1,114 @@
+*: accesskey autocapitalize autocorrect autofocus class contenteditable customelementregistry dir draggable enterkeyhint headingoffset headingreset hidden id inert inputmode is itemid itemprop itemref itemscope itemtype lang nonce popover slot spellcheck style tabindex title translate writingsuggestions
+a: href target download ping rel hreflang type referrerpolicy
+abbr:
+address:
+area: alt coords shape href target download ping rel referrerpolicy
+article:
+aside:
+audio: src crossorigin preload autoplay loading loop muted controls
+b:
+base: href target
+bdi:
+bdo:
+blockquote: cite
+body:
+br:
+button: command commandfor disabled form formaction formenctype formmethod formnovalidate formtarget name popovertarget popovertargetaction type value
+canvas: width height
+caption:
+cite:
+code:
+col: span
+colgroup: span
+data: value
+datalist:
+dd:
+del: cite datetime
+details: name open
+dfn:
+dialog: open
+div:
+dl:
+dt:
+em:
+embed: src type width height
+fieldset: disabled form name
+figcaption:
+figure:
+footer:
+form: accept-charset action autocomplete enctype method name novalidate rel target
+h1:
+h2:
+h3:
+h4:
+h5:
+h6:
+head:
+header:
+hgroup:
+hr:
+html:
+i:
+iframe: src srcdoc name sandbox allow allowfullscreen width height referrerpolicy loading
+img: alt src srcset sizes crossorigin usemap ismap controls width height referrerpolicy decoding loading fetchpriority
+input: accept alpha alt autocomplete checked colorspace dirname disabled form formaction formenctype formmethod formnovalidate formtarget height list max maxlength min minlength multiple name pattern placeholder popovertarget popovertargetaction readonly required size src step switch type value width
+ins: cite datetime
+kbd:
+label: for
+legend:
+li: value
+link: href crossorigin rel as media hreflang type sizes imagesrcset imagesizes referrerpolicy integrity blocking color disabled fetchpriority
+main:
+map: name
+mark:
+menu:
+meta: name http-equiv content charset media
+meter: value min max low high optimum
+nav:
+noscript:
+object: data type name form width height
+ol: reversed start type
+optgroup: disabled label
+option: disabled label selected value
+output: for form name
+p:
+picture:
+pre:
+progress: value max
+q: cite
+rp:
+rt:
+ruby:
+s:
+samp:
+script: src type nomodule async defer crossorigin integrity referrerpolicy blocking fetchpriority
+search:
+section:
+select: autocomplete disabled form multiple name required size
+selectedcontent:
+slot: name
+small:
+source: type media src srcset sizes width height
+span:
+strong:
+style: media blocking
+sub:
+summary:
+sup:
+table:
+tbody:
+td: colspan rowspan headers
+template: for shadowrootmode shadowrootdelegatesfocus shadowrootserializable shadowrootslotassignment shadowrootclonable shadowrootcustomelementregistry
+textarea: autocomplete cols dirname disabled form maxlength minlength name placeholder readonly required rows wrap
+tfoot:
+th: colspan rowspan headers scope abbr
+thead:
+time: datetime
+title:
+tr:
+track: default kind label src srclang
+u:
+ul:
+var:
+video: src crossorigin poster preload autoplay playsinline loading loop muted controls width height
+wbr:

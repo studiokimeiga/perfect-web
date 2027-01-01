@@ -2604,7 +2604,7 @@ fn plan(
     Ok((
         PageValues {
             page,
-            route: crate::routes::declared_route(hir, decl),
+            route: crate::routes::declared_route(decl),
             params,
             bounded: crate::contract::bounded_params(sigs, DefId { unit, decl: id.0 }),
             bindings,
@@ -2620,7 +2620,7 @@ fn plan(
             derived: derived_values,
             captures,
             title,
-            scope: crate::resume::page_scope(hir, decl).to_string(),
+            scope: crate::resume::page_scope(decl).to_string(),
             layout,
             predicates: asked.into_iter().collect(),
             fragment: crate::address_fragment::declared(decl),
