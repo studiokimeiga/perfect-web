@@ -94,7 +94,7 @@ MUTANTS = [
     # --- what a handler captures ---------------------------------------------
     ("an integer past 2^53 is captured", RUNTIME, "? v > 2n ** 53n || v < -(2n ** 53n) : Math.abs(v) > 2 ** 53) {", "? false : Math.abs(v) > 2 ** 53) {"),
     ("what a host set on a row is captured", RUNTIME, """      return new Map(Object.keys(v).filter((k) => !k.includes(".")).map((k) => [k, captured(v[k])]));\n""", """      return new Map(Object.keys(v).map((k) => [k, captured(v[k])]));\n"""),
-    ("a case is captured", RUNTIME, """    if (isVariant(v)) throw unrepresented(`${v.$case} cannot be captured by a handler`);\n""", ""),
+    ("a case is not captured", RUNTIME, "    if (isObject(v)) {\n      // Its fields, or a case's name and payload.", "    if (isRecord(v)) {\n      // Its fields, or a case's name and payload."),
     ("keys sort as JavaScript's strings do", RUNTIME, """    return `{${[...v.keys()].sort(byPoint).map(""", """    return `{${[...v.keys()].sort().map("""),
     ("captures are not escaped", RUNTIME, "  const escapedCaptures = (text) => (text === null ? null : escAttribute(text));\n", "  const escapedCaptures = (text) => text;\n"),
     ("one name from two places is not refused", RUNTIME, """        if (paths.has(path) && paths.get(path) !== at) {\n          throw unrepresented("two handlers on one element capture one name from two places");\n        }\n""", ""),

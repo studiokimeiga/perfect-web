@@ -104,6 +104,18 @@ MUTANTS = [
         "            if paths.get(path).is_some_and(|seen| *seen != at) {\n",
         "            if paths.get(path).is_some_and(|seen| *seen != at) && false {\n",
     ),
+    (
+        "a captured case loses its payload",
+        RENDER,
+        "                held.insert(\"value\".into(), capture_json(payload, name)?);\n",
+        "                capture_json(payload, name)?;\n",
+    ),
+    (
+        "a captured case is written as its name",
+        RENDER,
+        "            serde_json::Value::Object(held)\n",
+        "            held.remove(\"$case\").expect(\"its name\")\n",
+    ),
 ]
 
 TESTS = [

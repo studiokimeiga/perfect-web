@@ -2022,9 +2022,9 @@ const renderer = (() => {
   function captured(raw) {
     const v = opened(raw);
     if (isList(v)) return v.map(captured);
-    if (isVariant(v)) throw unrepresented(`${v.$case} cannot be captured by a handler`);
     if (isObject(v)) {
-      // Its fields. What a host computed for a row is the page's to show.
+      // Its fields, or a case's name and payload. What a host computed for a
+      // row is the page's to show.
       return new Map(Object.keys(v).filter((k) => !k.includes(".")).map((k) => [k, captured(v[k])]));
     }
     if (typeof v === "boolean") return String(v);

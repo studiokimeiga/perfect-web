@@ -918,17 +918,69 @@ fn a_capture_that_cannot_be_carried_blocks_the_render() {
     ));
 
     // Raw HTML is bytes with an authority attached; neither is a value.
-    let raw = Env::new().set(
-        "h",
-        Value::Raw {
-            html: "<b>x</b>".into(),
-            capability: "html.trusted".into(),
-        },
-    );
-    assert!(matches!(
-        render(&button_capturing(&["h"]), &raw, &[]),
-        Err(Blocked::UnrepresentedConstruct { .. })
-    ));
+    let raw = Value::Raw {
+        html: "<b>x</b>".into(),
+        capability: "html.trusted".into(),
+    };
+    // Nor is either of these in a case.
+    for held in [raw, Value::Int((1 << 53) + 1)] {
+        for env in [
+            Env::new().set("h", held.clone()),
+            Env::new().set("h", case("some", Some(held))),
+        ] {
+            assert!(matches!(
+                render(&button_capturing(&["h"]), &env, &[]),
+                Err(Blocked::UnrepresentedConstruct { .. })
+            ));
+        }
+    }
+}
+
+fn case(name: &str, payload: Option<Value>) -> Value {
+    Value::Variant {
+        case: name.into(),
+        payload: payload.map(Box::new),
+    }
+}
+
+/// **A captured case is written as a compiled handler reads one** (ADR-0485): its name, and its
+/// payload where it has one. Until 2026-12-31 a page whose handler was given a record that held
+/// an `Option` was built, and answered 503.
+#[test]
+fn a_captured_case_is_its_name_and_its_payload() {
+    let some = |v| case("some", Some(v));
+    let pair = Value::List(vec![Value::Int(4), Value::Text("q".into())]);
+    let shop = |note| record(&[("name", Value::Text("a".into())), ("note", note)]);
+    for (held, written) in [
+        (
+            some(Value::Int(3)),
+            serde_json::json!({ "$case": "some", "value": 3 }),
+        ),
+        (case("none", None), serde_json::json!({ "$case": "none" })),
+        (
+            case("both", Some(pair)),
+            serde_json::json!({ "$case": "both", "value": [4, "q"] }),
+        ),
+        (
+            some(case("none", None)),
+            serde_json::json!({ "$case": "some", "value": { "$case": "none" } }),
+        ),
+        (
+            shop(some(Value::Text("x\"<y".into()))),
+            serde_json::json!({ "name": "a", "note": { "$case": "some", "value": "x\"<y" } }),
+        ),
+        (
+            Value::List(vec![shop(case("none", None))]),
+            serde_json::json!([{ "name": "a", "note": { "$case": "none" } }]),
+        ),
+    ] {
+        let html = render(&button_capturing(&["v"]), &Env::new().set("v", held), &[]).unwrap();
+        assert_eq!(
+            captures_of(&html),
+            serde_json::json!({ "v": written }),
+            "{html}"
+        );
+    }
 }
 
 // --- E7-R: identity domains and instance tokens --------------------------

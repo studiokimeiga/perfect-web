@@ -541,7 +541,11 @@ const ITEM: &str = r#"{"item":{"id":"a","name":"nut","stock":5}}"#;
 /// check gate: these programs are about the backend, and what it compiles or
 /// refuses must hold whatever produced the program.
 fn shop(handler: &str) -> Encoding<HandlerModule> {
-    let src = SHOP.replace("HANDLER", handler);
+    shop_of(SHOP, handler)
+}
+
+fn shop_of(shop: &str, handler: &str) -> Encoding<HandlerModule> {
+    let src = shop.replace("HANDLER", handler);
     let hir = lower_file(&src, &parse_tree(&src).green);
     let hirs = vec![&hir];
     let ws = Workspace::build(&hirs);
@@ -869,6 +873,35 @@ fn a_case_and_a_record_holding_one_are_sent_as_the_browser_holds_them() {
         sent(&sends("Stack(Crate { size: Size.Large })")),
         &serde_json::json!([["shop.ui.Stack", [{ "size": { "$case": "large" } }]]])
     );
+}
+
+/// **And a captured one is read as a page writes it** (ADR-0133, amended 2026-12-31): what
+/// pw-render's `a_captured_case_is_its_name_and_its_payload` writes.
+#[test]
+fn a_captured_case_is_read_as_a_page_writes_it() {
+    let held = "stock: Int, note: Option<String>, size: Size }";
+    let shop = SHOP.replace("stock: Int }", held);
+    let noted = "{\n    match item.note { Some(n) => Rename(item.id, n), None => Tag([], []) }\n    \
+                 match item.size { Small => Ship(Pack { n: 1 }), Large => Ship(Pack { n: 2 }) }\n}";
+    let Encoding::Encoded(m) = shop_of(&shop, noted) else {
+        panic!("`{noted}` did not compile");
+    };
+    for (note, size, want) in [
+        (
+            serde_json::json!({ "$case": "some", "value": "ripe" }),
+            "large",
+            serde_json::json!([["shop.ui.Rename", ["a", "ripe"]], ["shop.ui.Ship", [{ "n": 2 }]]]),
+        ),
+        (
+            serde_json::json!({ "$case": "none" }),
+            "small",
+            serde_json::json!([["shop.ui.Tag", [[], []]], ["shop.ui.Ship", [{ "n": 1 }]]]),
+        ),
+    ] {
+        let captures =
+            serde_json::json!({ "item": { "id": "a", "note": note, "size": { "$case": size } } });
+        assert_eq!(sent(&run(&m, &captures.to_string())), &want);
+    }
 }
 
 #[test]

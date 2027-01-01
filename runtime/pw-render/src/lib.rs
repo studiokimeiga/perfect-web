@@ -1611,13 +1611,14 @@ fn capture_json(v: &Value, name: &str) -> Result<serde_json::Value, Blocked> {
                 at: name.to_string(),
             });
         }
-        // A compiled handler takes no Option or Result apart (ADR-0033), so
-        // there is no encoding it would read.
-        Value::Variant { case, .. } => {
-            return Err(Blocked::UnrepresentedConstruct {
-                reason: format!("`{case}` cannot be captured by a handler"),
-                at: name.to_string(),
-            });
+        // As the browser holds one everywhere (ADR-0130), and a compiled handler reads one.
+        Value::Variant { case, payload } => {
+            let mut held = serde_json::Map::new();
+            held.insert("$case".into(), case.as_str().into());
+            if let Some(payload) = payload {
+                held.insert("value".into(), capture_json(payload, name)?);
+            }
+            serde_json::Value::Object(held)
         }
     })
 }

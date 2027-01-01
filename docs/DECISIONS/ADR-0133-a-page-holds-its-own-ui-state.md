@@ -150,3 +150,26 @@ page PanelPage() {
 - **Typed events and `bind:value`** (ADR-0131), and `persist url`.
 - **A block re-renders whenever any signal it reads changes**, even when the
   arm shown does not read it.
+
+## Amended, 2026-12-31: a case is captured
+
+Decision 5 let a handler's module read a case, in a signal and in what it
+captured. Nothing wrote one in what it captured. Both renderers refused it,
+"`some` cannot be captured by a handler", and so a page with
+`on:press={() => add(item)}`, where `item` has one `Option` among its fields,
+checked, built and answered 503.
+
+- **Both renderers write a captured case as the browser holds one everywhere**:
+  `{ "$case": "some", "value": .. }`, its name as its WIT case has it, no
+  `value` where it has no payload, and a list for a payload of several fields.
+- What a handler could not capture inside a record it cannot capture inside a
+  case: raw HTML, and an integer past 2^53.
+- A value of a type that contains itself is refused by the build, as before.
+
+Fourteen programs, each asked of the development server and its handler run on
+the captures of the page it sent, answered 503 before and are right now: an
+`Option`, one inside another, a `Result`, a declared case with no field, one
+and two, each alone, in a list and in a whole record, in the page and in a
+block. The tests are pw-render's `a_captured_case_is_its_name_and_its_payload`,
+the compiler's `a_captured_case_is_read_as_a_page_writes_it`, and the two
+renderers' agreement over generated values.
