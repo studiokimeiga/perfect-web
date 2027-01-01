@@ -1,30 +1,30 @@
 ADR-0483 - what the language declares is no one's
 
 produced by: just e14-type-owners
-commit: 9bfa4adbf626d0e39eb4aa1402988d9a56dfe149
+commit: 5cf701ffaf72ba338d211279ae9a566775654630
 rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
 
 == whose a value is, by its type and by who answers it (compiler/pw-core/tests/boundary_matrix.rs)
 
 test a_handler_that_captures_nothing_is_not_a_boundary_question ... ok
-test a_session_scoped_region_may_resume_a_session_scoped_value ... ok
-test a_public_value_crosses_into_a_region_whose_scope_is_unstated ... ok
-test a_private_region_that_names_no_principal_is_blocked_rather_than_guessed ... ok
 test a_capture_with_no_nameable_type_is_its_own_verdict ... ok
+test a_session_scoped_region_may_resume_a_session_scoped_value ... ok
+test a_private_region_that_names_no_principal_is_blocked_rather_than_guessed ... ok
+test a_public_value_crosses_into_a_region_whose_scope_is_unstated ... ok
 test a_scoped_producer_makes_its_type_private_and_an_unscoped_one_does_not ... ok
-test naming_the_principal_is_the_repair_and_it_works ... ok
 test a_resource_capture_is_refused_and_a_key_capture_is_not ... ok
+test a_text_a_users_query_answers_is_the_users ... ok
 test a_user_querys_record_is_its_users_and_no_public_manifest_holds_it ... ok
 test the_same_value_in_a_public_region_is_still_refused ... ok
-test a_text_a_users_query_answers_is_the_users ... ok
+test naming_the_principal_is_the_repair_and_it_works ... ok
 test a_record_a_sessions_and_a_users_query_both_produce_holds_both_scopes ... ok
 test a_record_deep_in_what_a_users_query_answers_is_the_users ... ok
 test a_type_everyones_query_answers_too_is_no_ones ... ok
 test a_text_any_readers_declaration_answers_is_the_readers ... ok
 test a_text_is_no_ones_whatever_query_answers_one ... ok
-test the_resume_capture_verdicts_the_corpus_carries ... ok
 test a_public_log_takes_no_readers_answer ... ok
-test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.86s
+test the_resume_capture_verdicts_the_corpus_carries ... ok
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.18s
 
 == mutation controls (scripts/type_owners_mutations.py)
 
@@ -33,6 +33,7 @@ a text is the reader's whose query answers one: KILLED (3 of 18 tests fail)
 no type is any reader's: KILLED (8 of 18 tests fail)
 an answer that is a list's own type alone is, and none inside it: KILLED (8 of 18 tests fail)
 an error is the reader's whose query fails with it: KILLED (1 of 18 tests fail)
+an error inside an answer is the reader's: KILLED (1 of 18 tests fail)
 a type everyone's query answers too is a reader's: KILLED (1 of 18 tests fail)
 any query says that what it answers is everyone's: KILLED (2 of 18 tests fail)
 one kept for its reader says so too: KILLED (1 of 18 tests fail)
@@ -50,5 +51,5 @@ a view that keeps what it is given is told nothing: KILLED (1 of 76 tests fail)
 one that a view between gives it to is not asked: KILLED (1 of 76 tests fail)
 a view keeps its first prop, whichever it keeps: KILLED (1 of 76 tests fail)
 what a view keeps of its own is its prop's: KILLED (1 of 76 tests fail)
-21 of 21 mutants killed
+22 of 22 mutants killed
 memory bound: no process was stopped
