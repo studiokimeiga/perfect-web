@@ -332,8 +332,9 @@ pub fn core_module_with(
             let Some(p) = passing(t) else {
                 refuse!(
                     "a parameter with no component type",
-                    "`{}` takes a {t:?}, which has no component type here",
-                    c.export
+                    "`{}` takes a {}, which has no component type here",
+                    c.export,
+                    super::lower::written_in(declared, t),
                 );
             };
             params.push(p);
@@ -344,8 +345,9 @@ pub fn core_module_with(
                 Some(r) => Some(r),
                 None => refuse!(
                     "a result with no component type",
-                    "`{}` returns a {t:?}, which has no component type here",
-                    c.export
+                    "`{}` returns a {}, which has no component type here",
+                    c.export,
+                    super::lower::written_in(declared, t),
                 ),
             },
         };
@@ -412,8 +414,9 @@ pub fn core_module_with(
         {
             refuse!(
                 "a function value with no component type",
-                "`{}` makes or calls a {function_ty:?}, which has no core signature here",
-                function.export
+                "`{}` makes or calls a {}, which has no core signature here",
+                function.export,
+                super::lower::written_in(declared, function_ty),
             );
         }
     }
@@ -426,8 +429,9 @@ pub fn core_module_with(
             let Some(w) = wit.get(t).copied() else {
                 refuse!(
                     "a capture with no component type",
-                    "a function value in `{}` captures a {t:?}",
-                    function.export
+                    "a function value in `{}` captures a {}",
+                    function.export,
+                    super::lower::written_in(declared, t),
                 );
             };
             captures.push(w);
@@ -450,8 +454,9 @@ pub fn core_module_with(
         if sig_of(&signature, &mut ty).is_none() {
             refuse!(
                 "a function value with no component type",
-                "a function value in `{}` is a {signature:?}",
-                function.export
+                "a function value in `{}` is a {}",
+                function.export,
+                super::lower::written_in(declared, &signature),
             );
         }
         closures.insert(
@@ -486,6 +491,7 @@ pub fn core_module_with(
         closures: &closures,
         fn_sigs: &fn_sigs,
         cells: &cells,
+        declared,
     };
     let body = match export_body(shared, function, &export_fn, &export_sig, &mut helpers) {
         Encoding::Encoded(b) => b,
@@ -1763,6 +1769,8 @@ struct Shared<'a> {
     fn_sigs: &'a BTreeMap<Type, FnSig>,
     /// Each box's cell (ADR-0202).
     cells: &'a Cells,
+    /// What the program declares: a refusal names a type by it.
+    declared: &'a [TypeDef],
 }
 
 /// **How a function value of one type is called** (ADR-0052): the core type
@@ -1866,6 +1874,7 @@ fn export_body(
         realloc_index,
         wit: shared.wit,
         cells: shared.cells,
+        declared: shared.declared,
         literals: shared.literals,
         helpers,
         callees: shared.callees,
@@ -2005,6 +2014,7 @@ fn closure_body(
         realloc_index: shared.realloc_index,
         wit: shared.wit,
         cells: shared.cells,
+        declared: shared.declared,
         literals: shared.literals,
         helpers,
         callees: shared.callees,
@@ -2100,6 +2110,7 @@ fn internal_body(
         realloc_index: shared.realloc_index,
         wit: shared.wit,
         cells: shared.cells,
+        declared: shared.declared,
         literals: shared.literals,
         helpers,
         callees: shared.callees,
@@ -2507,6 +2518,8 @@ struct Enc<'a> {
     closures: &'a BTreeMap<u32, ClosureCode>,
     fn_sigs: &'a BTreeMap<Type, FnSig>,
     cells: &'a Cells,
+    /// What the program declares: a refusal names a type by it.
+    declared: &'a [TypeDef],
     exit: Exit,
     export: &'a str,
     ops: Vec<wasm_encoder::Instruction<'static>>,
@@ -3419,8 +3432,9 @@ impl Enc<'_> {
                 let Some(rt) = self.type_of(*result, ty) else {
                     refuse!(
                         "an opaque value whose component type nothing fixes",
-                        "`{}` makes a {ty:?} with no component type here",
-                        self.export
+                        "`{}` makes a {} with no component type here",
+                        self.export,
+                        super::lower::written_in(self.declared, ty),
                     );
                 };
                 let held = match h {
@@ -3491,8 +3505,9 @@ impl Enc<'_> {
             } => {
                 let Some(sig) = self.fn_sigs.get(function_ty) else {
                     blocked!(
-                        "`{}` calls a {function_ty:?} with no signature",
-                        self.export
+                        "`{}` calls a {} with no signature",
+                        self.export,
+                        super::lower::written_in(self.declared, function_ty),
                     );
                 };
                 let (type_index, params, ret) =
@@ -3527,8 +3542,9 @@ impl Enc<'_> {
                 let Some(rt) = self.type_of(*result, ty) else {
                     refuse!(
                         "a variable whose component type nothing fixes",
-                        "`{}` binds a {ty:?} with no component type here",
-                        self.export
+                        "`{}` binds a {} with no component type here",
+                        self.export,
+                        super::lower::written_in(self.declared, ty),
                     );
                 };
                 let holder = self.holder(rt);
@@ -4152,8 +4168,9 @@ impl Enc<'_> {
         let Some(rt) = self.type_of(result, ty) else {
             refuse!(
                 "a record whose component type nothing fixes",
-                "`{}` builds a {ty:?}, which has no component type here",
-                self.export
+                "`{}` builds a {}, which has no component type here",
+                self.export,
+                super::lower::written_in(self.declared, ty),
             );
         };
         // A type that holds itself in place is built in its cell, and the
@@ -4810,8 +4827,9 @@ impl Enc<'_> {
         let Some(lt) = self.type_of(result, ty) else {
             refuse!(
                 "a list whose component type nothing fixes",
-                "`{}` builds a {ty:?}",
-                self.export
+                "`{}` builds a {}",
+                self.export,
+                super::lower::written_in(self.declared, ty),
             );
         };
         let Some(et) = self.element_of(lt) else {
@@ -4910,8 +4928,9 @@ impl Enc<'_> {
         let Some(rt) = self.type_of(result, ty) else {
             refuse!(
                 "a list operation whose component type nothing fixes",
-                "`{}`'s `{kind:?}` produces a {ty:?}",
-                self.export
+                "`{}`'s `{kind:?}` produces a {}",
+                self.export,
+                super::lower::written_in(self.declared, ty),
             );
         };
         let item_of = |this: &mut Self, i: u32| {
@@ -5541,8 +5560,9 @@ impl Enc<'_> {
         let Some(rt) = self.type_of(result, ty) else {
             refuse!(
                 "an intrinsic whose component type nothing fixes",
-                "`{}`'s `{op:?}` produces a {ty:?}",
-                self.export
+                "`{}`'s `{op:?}` produces a {}",
+                self.export,
+                super::lower::written_in(self.declared, ty),
             );
         };
         // A helper's results, into fresh locals of their core types.
@@ -6489,8 +6509,9 @@ impl Enc<'_> {
         let Some(t) = self.type_of(result, ty) else {
             refuse!(
                 "a sum type with no component type",
-                "`{}` builds a {ty:?}, which has no component type here",
-                self.export
+                "`{}` builds a {}, which has no component type here",
+                self.export,
+                super::lower::written_in(self.declared, ty),
             );
         };
         // Built in its cell where the type holds itself in place (ADR-0202).

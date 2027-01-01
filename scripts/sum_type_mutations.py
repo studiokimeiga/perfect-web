@@ -175,6 +175,12 @@ MUTANTS = [
         "            && !variants.is_empty()",
         "            && variants.len() > 1",
     ),
+    (
+        "a refusal writes a type as the compiler holds it",
+        LOWER,
+        "        Type::Function(params, result) => format!(\"fn({}) -> {}\", all(params), one(result)),\n",
+        "        Type::Function(..) => format!(\"{ty:?}\"),\n",
+    ),
 ]
 
 TESTS = [

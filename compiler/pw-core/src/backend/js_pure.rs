@@ -663,8 +663,8 @@ fn held_back(program: &Program, def: DefId, args: &[Type]) -> Result<(), String>
             return Err(format!(
                 "a value of type {}, which holds {} and is held by it: two types that \
                  hold each other are not on the browser's wire yet",
-                super::lower::written_in(program, &Type::Nominal(def, args.to_vec())),
-                super::lower::written_in(program, &Type::Nominal(*d, a.clone()))
+                super::lower::written_in(&program.types, &Type::Nominal(def, args.to_vec())),
+                super::lower::written_in(&program.types, &Type::Nominal(*d, a.clone()))
             ));
         }
     }
@@ -1410,7 +1410,7 @@ impl<'p> Emitter<'p> {
 
     /// A type in a refusal, as the program writes it.
     fn written(&self, ty: &Type) -> String {
-        super::lower::written_in(self.program, ty)
+        super::lower::written_in(&self.program.types, ty)
     }
 
     /// [`Emitter::decode`], inside the graph of the type `inside` names,

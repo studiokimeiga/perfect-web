@@ -987,9 +987,9 @@ pub(crate) fn written<'t>(sigs: &Signatures, ty: impl Into<Option<&'t Type>>) ->
 
 /// [`written`], where a compiled program is what there is to ask: a type it
 /// uses has its declaration's name.
-pub(crate) fn written_in(program: &super::ir::Program, ty: &Type) -> String {
+pub(crate) fn written_in(types: &[super::ir::TypeDef], ty: &Type) -> String {
     let name = |def| {
-        let held = program.types.iter().find(|t| t.def == def);
+        let held = types.iter().find(|t| t.def == def);
         held.map(|t| t.name.as_str())
     };
     format!("`{}`", spelled(&name, ty))
