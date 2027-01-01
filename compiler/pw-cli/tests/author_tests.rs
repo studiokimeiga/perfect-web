@@ -788,14 +788,11 @@ test \"not done\" {
 /// holds it.
 #[test]
 fn what_is_not_run_is_said_in_the_programs_words() {
+    let unit = "a `()` has no form a component can hand its host";
     let cases = [
-        ("a unit", "expect nothing() == ()", "`()`"),
-        ("a list of units", "expect [nothing()] == [()]", "`()`"),
-        (
-            "units beside an empty side",
-            "expect odd() == Ok(())",
-            "`()`",
-        ),
+        ("a unit", "expect nothing() == ()", unit),
+        ("a list of units", "expect [nothing()] == [()]", unit),
+        ("units beside an empty side", "expect odd() == Ok(())", unit),
         (
             "a record of nothing",
             "expect Empty {} == Empty {}",
