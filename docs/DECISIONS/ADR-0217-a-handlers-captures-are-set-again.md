@@ -119,7 +119,9 @@ it until the server answered. So since this decision was made.
 - **An attribute is refused by name** where it reads another query's value
   beside a speculated one, `title="{bag.name}{other.name}"`, as a block is
   (ADR-0172). It is written whole, and the document holds only its text. Two
-  attributes, one of each, are two regions.
+  attributes, one of each, are two regions. One query that a page binds twice
+  is two values here, so an attribute that reads both bindings is refused too:
+  read one of them.
 
 In `top_level_captures.rs`, the runtime's own test
 (`renderer-contract.test.mjs`) and five mutants of
