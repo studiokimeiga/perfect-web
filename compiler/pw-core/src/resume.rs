@@ -652,7 +652,23 @@ pub fn check(
             // `boundary.rs` now; what is left here is which message each
             // verdict earns, which is what makes this a policy rather than a
             // second analysis.
-            for (name, span, expr) in captures_of(body, types.lexical(), lambda) {
+            //
+            // **What it reads of them is asked too**, `shop.open` of `shop` (ADR-0217): a host
+            // computes it, and the element holds what it gives, whose label can be more than
+            // the capture's own.
+            let held = captures_of(body, types.lexical(), lambda);
+            let reads = capture_paths(body, types.lexical(), lambda).into_iter();
+            let reads = reads.filter(|path| !held.iter().any(|(name, ..)| name == path));
+            let reads = reads.filter_map(|path| {
+                let e = capture_read(body, types.lexical(), lambda, &path)?;
+                Some((path, body.expr_span(e), e))
+            });
+            let mut told: Vec<String> = Vec::new();
+            for (name, span, expr) in held.iter().cloned().chain(reads) {
+                if told.iter().any(|t| covers(t, &name)) {
+                    continue;
+                }
+                let before = out.len();
                 let ty = types.of(body, expr);
                 let verdict = can_cross(
                     &facts.profile(ty.as_ref()),
@@ -683,6 +699,9 @@ pub fn check(
                     // Reported above, against the capture's own span, with the
                     // schema-hash explanation this boundary needs.
                     Crossing::Blocked(Blocked::UndeterminedSchema) | Crossing::Proven => {}
+                }
+                if out.len() > before {
+                    told.push(name);
                 }
             }
         }

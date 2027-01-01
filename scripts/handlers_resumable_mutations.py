@@ -70,6 +70,18 @@ MUTANTS = [
         "        bound.is_some_and(|b| true || !own.contains(&b))\n",
     ),
     (
+        "what a handler reads of what it holds is asked nothing",
+        RESUME,
+        "            for (name, span, expr) in held.iter().cloned().chain(reads) {\n",
+        "            for (name, span, expr) in held.iter().cloned().chain(reads.take(0)) {\n",
+    ),
+    (
+        "a handler is told twice of a value and of what it reads of it",
+        RESUME,
+        "                if told.iter().any(|t| covers(t, &name)) {\n",
+        "                if told.iter().any(|t| covers(t, &name) && false) {\n",
+    ),
+    (
         "a listed handler is not told of what it reads before it binds the name",
         CHECK,
         "own.contains(&binder) || !reported",
