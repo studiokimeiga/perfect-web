@@ -751,7 +751,8 @@ pub struct Read {
     pub inputs: Option<Vec<(String, String)>>,
     /// **Its view was given the value through a member function** (ADR-0136):
     /// `{k}` in a view used as `<Price k={cart.total} />`. Where it is written
-    /// says nothing of that, and its path alone does not.
+    /// says nothing of that, and its path alone does not. Or one of the values that it
+    /// is computed from, for a computed one.
     pub given: bool,
 }
 
@@ -1562,6 +1563,10 @@ impl<'a> Lowering<'a> {
     /// Does the template read `path` from what a view was given through a member?
     fn is_given(&self, path: &str) -> bool {
         (self.given.iter()).any(|g| path == g || path.starts_with(&format!("{g}.")))
+    }
+
+    fn gives_one_of<'i>(&self, inputs: impl IntoIterator<Item = &'i (String, String)>) -> bool {
+        inputs.into_iter().any(|(_, read)| self.is_given(read))
     }
 
     /// **The path the template reads `e` by** (ADR-0073), an opaque value's
@@ -2398,8 +2403,8 @@ fn lower_node(body: &Body, id: NodeId, ctx: &Lowering<'_>, ix: &mut Indexer, out
                     origin: (ctx.unit, ctx.decl),
                     nested: ix.depth > 0,
                     framed: ix.frames > 0,
+                    given: ctx.gives_one_of(&inputs),
                     inputs: Some(inputs),
-                    given: false,
                 });
                 Part::Text {
                     id,
@@ -2867,6 +2872,7 @@ fn lower_element(
                 };
                 ix.read(id, &value, ReadKind::Attribute, ReadAt::Expr(*e), ctx);
                 if let Some(read) = ix.reads.last_mut() {
+                    read.given |= ctx.gives_one_of(inputs.iter().flatten());
                     read.inputs = inputs;
                 }
                 if is_boolean(tag, &a.name) {
@@ -3609,6 +3615,7 @@ fn subject_of(body: &Body, id: PartId, e: ExprId, ctx: &Lowering<'_>, ix: &mut I
     let value = ix.computed_path(id, &inputs);
     ix.read(id, &value, ReadKind::Subject, ReadAt::Expr(e), ctx);
     if let Some(read) = ix.reads.last_mut() {
+        read.given = ctx.gives_one_of(&inputs);
         read.inputs = Some(inputs);
     }
     value

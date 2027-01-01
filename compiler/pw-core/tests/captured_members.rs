@@ -338,6 +338,61 @@ fn a_view_given_what_a_member_computes_has_it_wherever_it_is_bound() {
     }
 }
 
+/// **And where the view computes with it.** The host computes from a query's value what a member
+/// gives; the browser holds a signal's value, and nothing of what a member computes from it, so
+/// what a view computes from that is refused, where the page was built and answered 503.
+#[test]
+fn a_view_that_computes_with_what_a_member_computes_has_it_or_is_refused() {
+    let views = "view Sum(k: Int) !{} {\n    <b>{k + 1}</b>\n}\n\
+        view Titled(k: Int) !{} {\n    <b title={k + 1}>a</b>\n}\n\
+        view Asked(k: Int) !{} {\n    <b>{#if k > 1}a{/if}</b>\n}\n\
+        view Inner(k: Int) !{} {\n    <i><Sum k={k} /></i>\n}\n\
+        view Two(k: Int) !{} {\n    <b>{#if k > 1}<i>{k + 2}</i>{/if}</b>\n}\n\
+        view Both(k: Int, j: Int) !{} {\n    <b>{k + j}</b>\n}\n";
+    let src = |place: &str, view: &str, read: &str| {
+        let markup = place.replace("VIEW", &format!("<{view} k={{{read}}} />"));
+        page(&markup).replace(
+            "let town = query main()\n",
+            "let town = query main()\n    \
+                 signal sg: Shop = Shop { name: \"f\", count: 90, note: None }\n    \
+                 signal sgs: List<Shop> = [Shop { name: \"f\", count: 90, note: None }]\n",
+        ) + views
+    };
+    let row = |list: &str| format!("{{#each {list} as it (it.name)}}<p>VIEW</p>{{/each}}");
+    for view in ["Sum", "Titled", "Asked", "Inner", "Two"] {
+        for (place, read) in [
+            ("VIEW".to_string(), "sg.open"),
+            (row("sgs"), "it.open"),
+            ("{#if n == 0}<i>VIEW</i>{/if}".to_string(), "sg.open"),
+        ] {
+            let told = told(&src(&place, view, read));
+            let says = "from `k`, which its view is given through a member function";
+            assert!(
+                told.len() == 1 && told[0].starts_with("PW6601") && told[0].contains(says),
+                "{view} {place} {read}: {told:#?}"
+            );
+        }
+        // Controls: a field of the same signal, and the function called by its name in the view
+        // that is given the value, which the browser computes; and a query's, which a host does.
+        for (place, read) in [
+            ("VIEW".to_string(), "sg.count"),
+            (row("sgs"), "it.count"),
+            ("VIEW".to_string(), "town.shop.open"),
+            (row("town.all"), "it.open"),
+        ] {
+            assert_eq!(
+                told(&src(&place, view, read)),
+                Vec::<String>::new(),
+                "{view} {place} {read}"
+            );
+        }
+    }
+    let both = src("<Both k={sg.count} j={sg.open} />", "", "");
+    let told = told(&both);
+    let says = "from `k` and `j`, one of which its view is given through a member function";
+    assert!(told.len() == 1 && told[0].contains(says), "{told:#?}");
+}
+
 /// What holds one field is told from what computes one: a field is in the value the page has.
 #[test]
 fn a_field_a_handler_reads_is_computed_by_nothing() {

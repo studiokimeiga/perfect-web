@@ -2044,7 +2044,7 @@ fn plan(
                 hole.part.0,
                 &hole.path,
                 (hole.origin, hole.expr),
-                inputs,
+                (inputs, hole.given),
                 hole.nested,
                 &computed_inputs,
                 &mut members,
@@ -2223,7 +2223,7 @@ fn plan(
                 read.part.0,
                 &read.path,
                 (read.origin, expr),
-                inputs,
+                (inputs, read.given),
                 read.nested,
                 &computed_inputs,
                 &mut members,
@@ -2748,7 +2748,7 @@ fn computed_part(
     part: u32,
     path: &str,
     (origin, expr): ((usize, DeclId), ExprId),
-    inputs: &[(String, String)],
+    (inputs, given): (&[(String, String)], bool),
     nested: bool,
     // **The lists the browser computes from the signals**, by their paths
     // (track `device-store`, decision 7): a loop over one is the browser's.
@@ -2828,6 +2828,20 @@ fn computed_part(
         && inputs
             .iter()
             .all(|(_, read)| signals.iter().any(|s| *s == root_of(read)));
+    // What a view was given through a member (ADR-0217) is in no value that the browser holds.
+    // Until 2026-12-31 a page that showed one built, and was not rendered.
+    let given_by_the_browser = || {
+        let names: Vec<_> = inputs.iter().map(|(n, _)| format!("`{n}`")).collect();
+        refuse(format!(
+            "from {}, {}which its view is given through a member function of what the browser \
+             holds: give the view the value itself, and call the function there by its name",
+            names.join(" and "),
+            if names.len() > 1 { "one of " } else { "" }
+        ))
+    };
+    if browsers && given {
+        return given_by_the_browser();
+    }
     if browsers && (inputs.len() > 1 || nested) && !path.contains(".#") {
         let derived = Derived {
             component_id: format!("{page}.derived_{part}"),
@@ -2869,6 +2883,9 @@ fn computed_part(
                  (ADR-0424)"
                     .to_string(),
             );
+        }
+        if browser_list(&collection) && given {
+            return given_by_the_browser();
         }
         if browser_list(&collection) {
             if let Some((name, _)) = inputs

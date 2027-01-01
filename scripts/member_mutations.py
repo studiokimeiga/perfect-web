@@ -248,6 +248,36 @@ MUTANTS = [
         "    let mut through_a_member = BTreeSet::new();",
     ),
     (
+        "what a view's text computes forgets it",
+        TEMPLATE,
+        "                    given: ctx.gives_one_of(&inputs),",
+        "                    given: false,",
+    ),
+    (
+        "what a view's attribute computes forgets it",
+        TEMPLATE,
+        "                    read.given |= ctx.gives_one_of(inputs.iter().flatten());\n",
+        "",
+    ),
+    (
+        "what a view's block decides by forgets it",
+        TEMPLATE,
+        "        read.given = ctx.gives_one_of(&inputs);\n        read.inputs",
+        "        read.inputs",
+    ),
+    (
+        "the browser is asked to compute with one",
+        PAGES,
+        "    if browsers && given {",
+        "    if false && browsers && given {",
+    ),
+    (
+        "a row the browser computes is asked for one",
+        PAGES,
+        "        if browser_list(&collection) && given {",
+        "        if false && browser_list(&collection) && given {",
+    ),
+    (
         "a field of one is no part of it",
         TEMPLATE,
         "        (self.given.iter()).any(|g| path == g || path.starts_with(&format!(\"{g}.\")))",
