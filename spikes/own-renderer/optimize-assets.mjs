@@ -263,10 +263,11 @@ function featuresIn(chunks, templates, out, seen) {
 const onTheDevice = (plan) => plan.prerender === true && (plan.layout === undefined || plan.layout === null);
 
 /** What the values a page has its device keep need of the runtime: one kept
- * past its first version, the taking on of an earlier (ADR-0366). */
+ * past its first version, or at none that is said, the taking on of an
+ * earlier (ADR-0366). */
 function keptFeatures(device, out) {
   if (device.length > 0) out.PW_KEPT = true;
-  if (device.some((held) => held.version > 1)) out.PW_MIGRATES = true;
+  if (device.some((held) => held.version !== 1)) out.PW_MIGRATES = true;
 }
 
 /**

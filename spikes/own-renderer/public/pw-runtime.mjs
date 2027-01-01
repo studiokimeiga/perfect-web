@@ -4488,7 +4488,7 @@ let deviceWrites = 0;
 const DEVICE_SAYS = {
   full: "This device has no room to keep that.",
   stale: "This page is out of date. Reload to keep your changes.",
-  unmigrated: PW_MIGRATES ? "What this device kept did not load. Reload to keep your changes." : "",
+  unmigrated: "What this device kept did not load. Reload to keep your changes.",
 };
 
 /** The key version `v` of `held` is kept under. */
