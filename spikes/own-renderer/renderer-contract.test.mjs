@@ -75,7 +75,7 @@ test("a handler of two queries is given the speculated one, and keeps what its e
     `${source("const renderer = (() => {", "// --- end of the browser's renderer")}
     ${source("function regionValues(", "/** The addresses of a loop's instances")}
     ${source("function showRegions(", "/** What is typed in. */")}
-    ${source("/** The element that owns the part at", "/**\n * **An attribute a change reaches**")}
+    ${source("/** The index key for a \`PartAddress\`", "/**\n * **An attribute a change reaches**")}
     ({ showRegions })`,
     {
       TextEncoder, PW_SERVER: false, PW_LINKS: true, PW_MATCH: true, PW_VIEWS: true, PW_DIALOGS: true,
