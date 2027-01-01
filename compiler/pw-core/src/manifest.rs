@@ -400,6 +400,7 @@ mod tests {
                     roots: Vec::new(),
                     keys: Vec::new(),
                     span: 0..0,
+                    another_way: None,
                 }],
                 imports: vec![],
                 visibility: None,

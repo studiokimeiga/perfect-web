@@ -86,10 +86,10 @@ MUTANTS = [
         "        next(0, joint) && next(1, Kind::Ident) || self.at(joint) && self.nth_is(1, Kind::Ident)\n",
     ),
     (
-        "an attribute's name goes on past a hyphen and a space",
+        "an attribute's name goes on past a space",
         GRAMMAR,
-        "        while self.name_goes_on(Kind::Minus) {\n",
-        "        while self.at(Kind::Minus) && self.nth_is(1, Kind::Ident) {\n",
+        "        let ends = |c: char| !(c.is_ascii_alphanumeric() || marks.contains(&c));\n",
+        "        let ends = |c: char| !(c.is_ascii_alphanumeric() || c == ' ' || marks.contains(&c));\n",
     ),
     (
         "a value in single quotes is read with them",

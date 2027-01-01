@@ -2279,7 +2279,7 @@ impl<'a> Lower<'a> {
         if decl.kind != DeclKind::Page {
             return blocked(format!("`{name}` is no page"));
         }
-        let Some(route) = crate::routes::declared_route(hir, decl) else {
+        let Some(route) = crate::routes::declared_route(decl) else {
             return blocked(format!("`{name}` declares no route"));
         };
         let Some(sig) = self.cx.sigs.by_def(def) else {

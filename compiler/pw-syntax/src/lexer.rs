@@ -157,9 +157,20 @@ impl Token {
 
 /// Lex `source` into a complete, gap-free token stream terminated by `Eof`.
 pub fn lex(source: &str) -> Vec<Token> {
+    lex_from(source, 0, |_| false)
+}
+
+/// The tokens of `source` from `from` to its end, or to the first place that is
+/// `known` to begin one. A token is read from where it begins and nothing
+/// before it, so from there on the tokens are those that were known.
+pub(crate) fn lex_from(
+    source: &str,
+    from: usize,
+    mut known: impl FnMut(usize) -> bool,
+) -> Vec<Token> {
     let b = source.as_bytes();
     let mut out = Vec::new();
-    let mut i = 0usize;
+    let mut i = from;
 
     macro_rules! push {
         ($kind:expr, $len:expr) => {{
@@ -172,6 +183,9 @@ pub fn lex(source: &str) -> Vec<Token> {
     }
 
     while i < b.len() {
+        if known(i) {
+            return out;
+        }
         let c = b[i];
 
         // --- whitespace ---------------------------------------------------

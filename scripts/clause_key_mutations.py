@@ -83,8 +83,8 @@ MUTANTS = [
     (
         "a clause is read from its collapsed value",
         LOWER,
-        "            value.to_string(),\n            p.span.start + head + (rest.len() - value.len()),",
-        "            p.value.clone(),\n            p.span.start + head + (rest.len() - value.len()),",
+        "            rest[meant.clone()].trim().to_string(),\n",
+        "            p.value.clone(),\n",
     ),
 ]
 

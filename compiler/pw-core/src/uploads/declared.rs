@@ -183,6 +183,7 @@ pub fn generate(hir: &mut Hir) {
             roots: vec![],
             keys: vec![],
             span: span.clone(),
+            another_way: None,
         });
         declarations.push((d, GeneratedKind::Function(operation)));
     }
@@ -267,6 +268,7 @@ fn src_body(owner: DeclId, meta: &UploadClauses, span: &Span) -> Body {
         param_types: Default::default(),
         bound: Default::default(),
         provides: Default::default(),
+        blocks: Vec::new(),
     }
 }
 

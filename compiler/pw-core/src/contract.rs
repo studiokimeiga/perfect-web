@@ -1719,7 +1719,7 @@ fn contracts_with_privacy(
                 effects: effects.clone(),
                 label: crate::check::declaration_label(hir, labels, inference, unit, decl)
                     .join(&privacy.holds(def)),
-                declared: crate::check::declared_world(hir, decl),
+                declared: crate::check::declared_world(decl),
             };
             // A `Blocked` effect leaves this EMPTY, and empty is the contract's
             // existing word for "no node may run this". The host refuses it

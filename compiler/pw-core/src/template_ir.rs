@@ -982,34 +982,23 @@ pub const VOID_ELEMENTS: &[&str] = &[
     "track", "wbr",
 ];
 
-/// Attributes whose PRESENCE is their value.
-pub const BOOLEAN_ATTRIBUTES: &[&str] = &[
-    "allowfullscreen",
-    "async",
-    "autofocus",
-    "autoplay",
-    "checked",
-    "controls",
-    "default",
-    "defer",
-    "disabled",
-    "formnovalidate",
-    "hidden",
-    "inert",
-    "ismap",
-    "itemscope",
-    "loop",
-    "multiple",
-    "muted",
-    "nomodule",
-    "novalidate",
-    "open",
-    "playsinline",
-    "readonly",
-    "required",
-    "reversed",
-    "selected",
-];
+/// **Is `name` an attribute whose presence is its value**, whatever its case, as
+/// HTML reads it (ADR-0095)? Until ADR-0471 `readOnly={locked}` was sent as
+/// `readOnly="false"` where `locked` was false, and the field could not be
+/// typed in.
+///
+/// **What HTML gives one or two elements is, on a custom element, its author's**:
+/// `alpha` is an `<input>`'s, and `<color-picker alpha="{n}%">` is a text.
+pub(crate) fn is_boolean(tag: &str, name: &str) -> bool {
+    let is_one = |names: &[&str]| names.iter().any(|b| name.eq_ignore_ascii_case(b));
+    if tag.contains('-') {
+        return is_one(crate::attributes::BOOLEAN_ON_A_CUSTOM_ELEMENT);
+    }
+    is_one(crate::html_attributes::BOOLEAN)
+        || is_one(crate::attributes::BOOLEAN_ELSEWHERE)
+        // `until-found` is a value of it, and a page's is a condition.
+        || is_one(&["hidden"])
+}
 
 /// Handler identities by where the lambda is, from `resume_artifacts::located`.
 ///
@@ -2038,14 +2027,12 @@ fn lower_canonical(
     let Expr::Address { page: name, args } = body.expr(e) else {
         return blocked("a canonical address is a page's (PW5051)");
     };
-    let Some((def, page)) = crate::canonical::page_named(ws, unit, name).and_then(|d| {
-        crate::resolve::declaration(hirs, d)
-            .filter(|p| p.kind == crate::hir::DeclKind::Page)
-            .map(|p| (d, p))
+    let Some(page) = crate::canonical::page_named(ws, unit, name).and_then(|d| {
+        crate::resolve::declaration(hirs, d).filter(|p| p.kind == crate::hir::DeclKind::Page)
     }) else {
         return blocked("a canonical address names a page (PW5051)");
     };
-    let Some(route) = crate::routes::declared_route(hirs[def.unit], page) else {
+    let Some(route) = crate::routes::declared_route(page) else {
         return blocked("a canonical address names a page served at a route (PW5051)");
     };
     if route.contains("{?") {
@@ -2438,6 +2425,31 @@ pub(crate) fn mounts(a: &crate::hir::Attr) -> bool {
     a.name == "resource" && matches!(a.value, AttrValue::Expr(_))
 }
 
+/// What each `resource={..}` in a body's markup says.
+pub(crate) fn mounted(body: &Body) -> Vec<ExprId> {
+    let mut out = Vec::new();
+    for id in body.walk() {
+        let Expr::Template { roots, .. } = body.expr(id) else {
+            continue;
+        };
+        for n in body.walk_markup(roots) {
+            let Node::Element { attrs, .. } = body.node(n) else {
+                continue;
+            };
+            out.extend(
+                attrs
+                    .iter()
+                    .filter(|a| mounts(a))
+                    .filter_map(|a| match a.value {
+                        AttrValue::Expr(e) => Some(e),
+                        _ => None,
+                    }),
+            );
+        }
+    }
+    out
+}
+
 /// The element being lowered, as one value.
 ///
 /// Four of these travelled as separate parameters and clippy was right to
@@ -2812,7 +2824,13 @@ fn lower_element(
                 let owner = owner.expect("an element with a dynamic attribute owns an identity");
                 if let Expr::Interpolated { text, parts } = body.expr(*e) {
                     out.push(Chunk::Dynamic(interpolated_attribute(
-                        body, &a.name, text, parts, owner, ctx, ix,
+                        (body, tag),
+                        &a.name,
+                        text,
+                        parts,
+                        owner,
+                        ctx,
+                        ix,
                     )));
                 }
             }
@@ -2833,7 +2851,7 @@ fn lower_element(
                 if let Some(read) = ix.reads.last_mut() {
                     read.inputs = inputs;
                 }
-                if BOOLEAN_ATTRIBUTES.contains(&a.name.as_str()) {
+                if is_boolean(tag, &a.name) {
                     out.push(Chunk::Dynamic(Part::BooleanAttribute {
                         id,
                         owner,
@@ -3407,7 +3425,7 @@ fn lower_block_at(
 /// `href="/stores/{id}"`: static text and value paths, each value escaped for
 /// the attribute's context when rendered (ADR-0042).
 fn interpolated_attribute(
-    body: &Body,
+    (body, tag): (&Body, &str),
     name: &str,
     text: &str,
     parts: &[ExprId],
@@ -3420,7 +3438,7 @@ fn interpolated_attribute(
         at: format!("{name}={text}"),
     };
     let context = Context::of_attribute(name);
-    if BOOLEAN_ATTRIBUTES.contains(&name) {
+    if is_boolean(tag, name) {
         return blocked("a boolean attribute's value is its presence, not text");
     }
     if context == Context::Style {

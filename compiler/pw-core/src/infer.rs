@@ -317,7 +317,7 @@ impl<'a> Types<'a> {
         // A `release(h) { .. }` clause's `h` is what its resource's
         // `acquire { .. }` produced, its success where it can fail.
         let released: Vec<_> = types.lexical.released().collect();
-        for (clause, acquired) in released {
+        for (binder, _, acquired) in released {
             let last = match body.expr(acquired) {
                 Expr::Block { stmts } => stmts.last().copied(),
                 _ => Some(acquired),
@@ -330,7 +330,7 @@ impl<'a> Types<'a> {
                 _ => Some(t),
             };
             if let Some(v) = value {
-                types.bindings.insert(Binder::Clause(clause, 0), v);
+                types.bindings.insert(binder, v);
             }
         }
         let parts: Vec<_> = types.lexical.stream_parts().collect();

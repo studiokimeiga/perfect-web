@@ -79,8 +79,8 @@ MUTANTS = [
     (
         "a refusal names no label",
         CHECK,
-        '        (false, false) => format!("it holds {}", held.join(", ")),\n',
-        '        (false, false) => format!("it requires {}", written.join(", ")),\n',
+        '        (false, false) => format!("holds {holds}"),\n',
+        '        (false, false) => format!("requires {}", written.join(", ")),\n',
     ),
 ]
 
