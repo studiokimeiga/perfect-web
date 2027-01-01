@@ -50,8 +50,8 @@ MUTANTS = [
     (
         "a declared type is told by no name",
         LOWER,
-        "        let held = program.types.iter().find(|t| t.def == def);\n",
-        "        let held = program.types.iter().find(|t| t.def == def && false);\n",
+        "        let held = types.iter().find(|t| t.def == def);\n",
+        "        let held = types.iter().find(|t| t.def == def && false);\n",
     ),
     (
         "the renderer takes an earlier node",
