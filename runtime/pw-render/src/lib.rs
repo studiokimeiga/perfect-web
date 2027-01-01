@@ -1622,25 +1622,6 @@ fn capture_json(v: &Value, name: &str) -> Result<serde_json::Value, Blocked> {
     })
 }
 
-/// The value at a capture path, `item.id`: the longest prefix the environment
-/// holds directly, then record fields one segment at a time.
-fn value_at<'e>(env: &'e Env, path: &str) -> Option<&'e Value> {
-    let segments: Vec<&str> = path.split('.').collect();
-    for split in (1..=segments.len()).rev() {
-        let Some(mut v) = env.values.get(&segments[..split].join(".")).map(|v| &**v) else {
-            continue;
-        };
-        for field in &segments[split..] {
-            match v {
-                Value::Record(fields) => v = fields.get(*field)?,
-                _ => return None,
-            }
-        }
-        return Some(v);
-    }
-    None
-}
-
 /// `{"item": {"id": ..}}` for the path `item.id`: the nesting the compiled
 /// handler reads, `context.captures["item"]["id"]`.
 fn insert_at(
@@ -1986,7 +1967,9 @@ fn captures_value(parts: &[&Part], env: &Env) -> Result<Option<String>, Blocked>
         return Ok(None);
     }
     for (path, at) in &paths {
-        let v = value_at(env, at).ok_or(Blocked::MissingValue { path: at.clone() })?;
+        let v = env
+            .get(at)
+            .ok_or(Blocked::MissingValue { path: at.clone() })?;
         insert_at(&mut object, path, capture_json(v, path)?)?;
     }
     let json = serde_json::Value::Object(object).to_string();

@@ -194,6 +194,18 @@ MUTANTS = [
         '            .chain(plan["derived"].as_array().into_iter().flatten())\n',
         "",
     ),
+    (
+        "a part that does not compile is said to have no body",
+        COMPONENT,
+        "            (None, Some(_)) if world.derived.is_some() => {\n",
+        "            (None, Some(_)) if world.derived.is_some() && p.worlds.is_empty() => {\n",
+    ),
+    (
+        "a part is refused for what another part cannot do",
+        COMPONENT,
+        "            .filter(|r| r.of == world.declaration && r.derived == world.derived)\n",
+        "            .filter(|r| r.of == world.declaration)\n",
+    ),
 ]
 
 TESTS = [

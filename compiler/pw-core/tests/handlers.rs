@@ -757,7 +757,7 @@ fn a_handler_that_calls_no_command_is_refused() {
     );
     refused(
         "Look(item.id)",
-        "a query called from a handler",
+        "a query answered in the browser",
         "answers on the server",
     );
 }

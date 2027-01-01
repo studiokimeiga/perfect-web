@@ -774,6 +774,9 @@ pub(crate) fn capture_names(
 /// field can change under a patch that does not re-render the element
 /// (KNOWN_LIMITATIONS: captures are not a patched part).
 ///
+/// `item.shown`, where `shown` is a function (ADR-0048), is a path as a field's is: a host
+/// computes it when it renders the page, as it does one that the page shows (ADR-0217).
+///
 /// Conservative where a name could mean something else. A capture whose root
 /// the handler rebinds, through its parameters or any pattern inside it, is
 /// carried whole: a field path taken through the wrong binding could name a
@@ -878,6 +881,16 @@ pub(crate) fn field_chain(body: &crate::hir::Body, e: ExprId) -> Option<String> 
         Expr::Field { base, name } => field_chain(body, *base).map(|b| format!("{b}.{name}")),
         _ => None,
     }
+}
+
+/// Where the handler `within` reads the path `capture` that it carries.
+pub(crate) fn capture_read(
+    body: &crate::hir::Body,
+    within: ExprId,
+    capture: &str,
+) -> Option<ExprId> {
+    let mut read = body.walk_from(within).into_iter();
+    read.find(|e| field_chain(body, *e).as_deref() == Some(capture))
 }
 
 /// Is `path` the value `capture` names, or a field inside it?

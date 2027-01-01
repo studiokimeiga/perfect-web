@@ -303,8 +303,8 @@ MUTANTS = [
     (
         "the browser's renderer writes none",
         RUNTIME,
-        "      for (const [name, v] of Object.entries(p.fixed ?? {})) object.set(name, captured(v));\n",
-        "",
+        "    const fixed = events.flatMap((p) => Object.entries(p.fixed ?? {}));\n",
+        "    const fixed = [];\n",
     ),
     (
         "a planned row whose handler is given nothing else writes none",

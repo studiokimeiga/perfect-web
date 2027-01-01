@@ -277,11 +277,10 @@ fn released_clauses(
 /// What an `acquire` clause acquires: `T` of a call under it whose row
 /// declares `resource.acquire<T>`.
 fn acquires(body: &Body, sigs: &Signatures, types: &Types<'_>, root: ExprId) -> Option<String> {
+    let callees = body.callees();
     body.walk_from(root).into_iter().find_map(|e| {
-        let Expr::Call { callee, .. } = body.expr(e) else {
-            return None;
-        };
-        signature_of(sigs, types, body, *callee)?
+        let callee = run_by(body, types, &callees, e)?;
+        signature_of(sigs, types, body, callee)?
             .effects
             .iter()
             .find_map(|x| type_argument(x, "resource.acquire"))
@@ -338,11 +337,11 @@ fn acquisitions<'a>(
         .flat_map(|p| body.children(*p).into_iter().map(move |c| (c, *p)))
         .collect();
     let (mut owned, mut unheld) = (Vec::<Acquired>::new(), Vec::new());
+    let callees = body.callees();
     for &id in reached {
-        let Expr::Call { callee, .. } = body.expr(id) else {
-            continue;
-        };
-        let Some(sig) = signature_of(sigs, types, body, *callee) else {
+        let Some(sig) = run_by(body, types, &callees, id)
+            .and_then(|callee| signature_of(sigs, types, body, callee))
+        else {
             continue;
         };
         let Some(ty) = sig
@@ -617,10 +616,12 @@ impl Holding<'_, '_> {
                 Expr::For { .. } => {
                     return Holder::Nothing(Dropped::Statement(body.expr_span(at)));
                 }
-                // `Database.begin().commit()`: the receiver of a call.
+                // `Database.begin().commit()`: the receiver of a call; and
+                // `Database.begin().ended`, which runs `ended` of it.
                 Expr::Field { base, .. } if *base == at => {
                     return match self.parents.get(&p).map(|c| (*c, body.expr(*c))) {
                         Some((c, Expr::Call { callee, .. })) if *callee == p => self.taken(c, p),
+                        _ if self.types.runs_a_member(body, p) => self.taken(p, p),
                         _ => Holder::Nothing(Dropped::Contained(body.expr_span(p))),
                     };
                 }
@@ -859,23 +860,25 @@ fn releases_of<'a>(
     reached: &[ExprId],
 ) -> (Vec<Span>, Vec<(Span, String)>) {
     let (mut out, mut given) = (Vec::new(), Vec::new());
+    let callees = body.callees();
     for &id in reached {
-        let Expr::Call { callee, args } = body.expr(id) else {
+        let Some(callee) = run_by(body, types, &callees, id) else {
             continue;
         };
-        // Either `tx.commit()` — the value is the receiver — or
-        // `Database.commit(tx)`, where it is an argument.
-        let receiver = matches!(body.expr(*callee), Expr::Field { base, .. }
+        // Either `tx.commit()` or `tx.commit` — the value is the receiver —
+        // or `Database.commit(tx)`, where it is an argument.
+        let receiver = matches!(body.expr(callee), Expr::Field { base, .. }
             if means(body, types, *base, a));
-        let passed = args.iter().any(|arg| means(body, types, arg.value, a));
+        let passed = matches!(body.expr(id), Expr::Call { args, .. }
+            if args.iter().any(|arg| means(body, types, arg.value, a)));
         if !(receiver || passed) {
             continue;
         }
-        let Some(sig) = signature_of(sigs, types, body, *callee) else {
+        let Some(sig) = signature_of(sigs, types, body, callee) else {
             // A function value a binding holds: `f(tx)`, where `f` is a
             // parameter, a lambda, or a declaration chosen at run time.
-            if function_value(body, types, *callee) {
-                given.push((body.expr_span(id), path_of(body, *callee)));
+            if function_value(body, types, callee) {
+                given.push((body.expr_span(id), path_of(body, callee)));
             }
             continue;
         };
@@ -1596,6 +1599,20 @@ fn type_argument(effect: &str, prefix: &str) -> Option<String> {
     let rest = effect.strip_prefix(prefix)?;
     let inner = rest.strip_prefix('<')?.strip_suffix('>')?;
     (!inner.is_empty()).then(|| inner.to_string())
+}
+
+/// **What names the declaration that `id` runs** (ADR-0048): a call's callee, and a member read
+/// that is no call's, `tx.ended`, itself: it runs `ended(tx)`. None where `id` runs none.
+fn run_by(
+    body: &Body,
+    types: &Types<'_>,
+    callees: &BTreeSet<ExprId>,
+    id: ExprId,
+) -> Option<ExprId> {
+    match body.expr(id) {
+        Expr::Call { callee, .. } => Some(*callee),
+        _ => (!callees.contains(&id) && types.runs_a_member(body, id)).then_some(id),
+    }
 }
 
 /// The signature a call resolves to: a module path, or a member of a receiver
