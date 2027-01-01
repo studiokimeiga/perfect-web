@@ -1,0 +1,30 @@
+// What a cached document is built from, by the key each is asked with: the document's own, what
+// another query answered, and what it computes.
+module spelled.kept
+
+event Changed(k: String)
+
+query Which(a: String) -> String !{}
+    cache shared
+    freshness 5.minutes
+{ "{a}2" }
+
+query Item(k: String) -> String !{}
+    cache shared
+    freshness 5.minutes
+    invalidates_on Changed(k)
+{ "item {k}" }
+
+materialize Shown(id: String) -> String {
+    partition  public
+    regenerate on_invalidation
+    stampede   single_flight
+    fallback   last_known_good
+
+    let which = query Which(id)
+    let of = query Item(which)
+    let own = query Item(id)
+    let computed = "{id}!"
+    let last = query Item(computed)
+    "{of} {own} {last}"
+}

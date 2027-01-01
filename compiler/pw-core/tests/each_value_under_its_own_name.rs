@@ -226,7 +226,11 @@ fn a_stream_is_asked_with_what_its_key_means() {
             (&through, format!("<Shows of={{{name}}} />")),
         ] {
             let told = not_built(&page(declares, true, &[&answer], &markup));
-            let why = format!("'s query is given `{name}`, which is neither a page parameter");
+            let which = match name {
+                "a" => "what the page gives that name before the stream, and not its parameter `a`",
+                _ => "neither a page parameter nor an invocation-context call",
+            };
+            let why = format!("'s query is given `{name}`, which is {which}");
             assert!(
                 matches!(told.as_slice(), [one] if one.starts_with("PW6601") && one.contains(&why)),
                 "{name}: {told:#?}"
@@ -248,6 +252,52 @@ fn a_stream_is_asked_with_what_its_key_means() {
             assert_ne!(plan.bindings[0].binding, "a", "{src}");
         }
     }
+}
+
+/// **The graph says a parameter only where a key is one.** A cached document is built again when
+/// what it was built from changes, and which of the entries that is, is found by the parameters
+/// that the graph's keys name. `let id = query Which(id)` and then `query Item(id)` was there as
+/// `Item` asked with the parameter, until 2027-01-01: a change to the item that `Which` answered
+/// reached no document.
+#[test]
+fn the_graph_asks_with_what_its_key_means() {
+    let asked = |src: &str, from: &str, to: &str| -> Vec<Vec<String>> {
+        let edges = built(src).graph.edges.into_iter();
+        edges
+            .filter(|e| e.from == from && e.to == to)
+            .map(|e| e.key)
+            .collect()
+    };
+    let kept = |statements: &str| {
+        let src = format!(
+            "module t\n\n{QUERIES}materialize Kept(k: String) -> String {{\n    \
+             partition public\n    regenerate on_invalidation\n    stampede single_flight\n    \
+             fallback last_known_good\n\n{statements}\n}}\n"
+        );
+        asked(&src, "t.Kept", "t.Of")
+    };
+    assert_eq!(kept("    let got = query Of(k)\n    got"), [["k"]]);
+    for name in ["k", "other"] {
+        for answer in ["query X()", "\"{k}!\""] {
+            let src = format!("    let {name} = {answer}\n    let got = query Of({name})\n    got");
+            assert_eq!(kept(&src), [["_"]], "{src}");
+        }
+    }
+    // Its own first, which the parameter keys, and then what that answered.
+    let both = kept("    let k = query Of(k)\n    let got = query Of(k)\n    got");
+    assert_eq!(both, [["_"], ["k"]]);
+
+    // A page's signal beside its parameter, and its layout's, which is given neither.
+    let markup = "<p>{got}</p>";
+    let own = ["signal a: String = \"s\"", "let got = query Of(a)"];
+    let keys = asked(&page("", true, &own, markup), "t.Home~ui", "t.Of");
+    assert_eq!(keys, [["_"]]);
+    let param = page("", true, &["let got = query Of(a)"], markup);
+    assert_eq!(asked(&param, "t.Home~ui", "t.Of"), [["a"]]);
+    let layout = "layout Frame {\n    signal a: String = \"s\"\n    let of = query Of(a)\n    \
+                  view { <h1>{of}</h1><slot /> }\n}\n\n";
+    let src = page(layout, true, &["layout Frame"], "<p>{a}</p>");
+    assert_eq!(asked(&src, "t.Home~ui", "t.Of"), [["_"]]);
 }
 
 /// The signal a module declares is another than the page's own of its name.
@@ -635,4 +685,37 @@ fn a_speculation_names_what_the_page_holds() {
         told(layout, &["layout Frame", count]),
         both(&["shop", "shop~own2~Frame"])
     );
+}
+
+/// **The value a clause names is the one shown, whatever the command's parameters are called.**
+/// `command add(n: Int)`, `optimistic Count() as n => n + 1`: pressed with 10 where the page
+/// shows 1, it showed 11, until 2027-01-01, and the same clause written `as m => m + 1` showed 2.
+#[test]
+fn a_speculation_is_made_of_the_value_its_clause_names() {
+    let module = |params: &str, clause: &str| {
+        let declares = format!(
+            "opaque type PressId = String\n\npublic query Count() -> Int\n    freshness 5.minutes\n    \
+             cache shared\n{{ 1 }}\n\ncommand add({params}) -> Result<Int, String>\n    \
+             requires Anyone\n    idempotent_by PressId\n    optimistic Count() {clause}\n    \
+             invalidates Count()\n{{ Ok(1) }}\n\n"
+        );
+        let markup = "<p>{count}</p><button type=\"button\" \
+                      on:press={() => { let _r = add(10, 20) }}>b</button>";
+        let src = page(&declares, false, &["let count = query Count()"], markup);
+        let b = built(&src);
+        match b.speculations.iter().find(|s| s.page == "t.Home~ui") {
+            Some(s) => match &s.module {
+                Encoding::Encoded(m) => m.source.clone(),
+                other => panic!("{other:?}\n{src}"),
+            },
+            None => panic!("no speculation\n{src}"),
+        }
+    };
+    let alone = module("k: Int, j: Int", "as shown => shown + 1");
+    assert_eq!(module("n: Int, j: Int", "as n => n + 1"), alone);
+    assert_eq!(module("k: Int, n: Int", "as n => n + 1"), alone);
+    // The command's parameter of another name is its own.
+    let both = module("k: Int, j: Int", "as shown => shown + j");
+    assert_ne!(both, alone);
+    assert_eq!(module("n: Int, j: Int", "as n => n + j"), both);
 }

@@ -1249,7 +1249,7 @@ fn host_calls(
     // holds its own, as a page's dependency does.
     let decl = hir.decl(id);
     if decl.kind == crate::hir::DeclKind::Materialize && decl.ret.is_some() {
-        for (name, _) in crate::graph::queried(body) {
+        for name in crate::graph::asked(body) {
             let ws = sigs.workspace();
             let found = match name.contains('.') {
                 true => ws.resolve_path(unit, &name),
@@ -1337,11 +1337,7 @@ fn component_calls(
             _ => None,
         })
         .collect();
-    paths.extend(
-        crate::graph::queried(body)
-            .into_iter()
-            .map(|(name, _)| name),
-    );
+    paths.extend(crate::graph::asked(body));
 
     let named = paths
         .iter()

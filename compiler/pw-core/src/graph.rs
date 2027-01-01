@@ -309,7 +309,7 @@ impl Graph {
                     || (decl.kind == DeclKind::Materialize && decl.ret.is_some()))
                     && let Some(body_id) = decl.body
                 {
-                    for (name, key) in queried(hir.body(body_id)) {
+                    for (name, key) in queried(hir.body(body_id), &in_a_key(hir, id)) {
                         g.push_edge(&from, &name, EdgeKind::Reads, key, resolve(&name));
                     }
                 }
@@ -322,7 +322,8 @@ impl Graph {
                     && let Some(body_id) =
                         hirs[layout.unit].decl(crate::hir::DeclId(layout.decl)).body
                 {
-                    for (name, key) in queried(hirs[layout.unit].body(body_id)) {
+                    let (lhir, at) = (hirs[layout.unit], crate::hir::DeclId(layout.decl));
+                    for (name, key) in queried(lhir.body(body_id), &in_a_key(lhir, at)) {
                         let target = resolve_from(ws, &by_def, layout.unit, &name);
                         g.push_edge(&from, &name, EdgeKind::Reads, key, target);
                     }
@@ -717,27 +718,53 @@ fn varies_by(decl: &Decl) -> Vec<Dimension> {
 /// key — indistinguishable from `query Cart()`, which is an edge to every cart
 /// rather than to one session's. The label is a description of the key, so it
 /// renders the shape rather than resolving it.
-fn key_text(body: &crate::hir::Body, id: crate::hir::ExprId) -> String {
+fn key_text(
+    body: &crate::hir::Body,
+    id: crate::hir::ExprId,
+    named: &dyn Fn(crate::hir::ExprId, &str) -> String,
+) -> String {
     use crate::hir::Expr;
     match body.expr(id) {
-        Expr::Name(n) => n.clone(),
-        Expr::Field { base, name } => format!("{}.{name}", key_text(body, *base)),
+        Expr::Name(n) => named(id, n),
+        Expr::Field { base, name } => format!("{}.{name}", key_text(body, *base, named)),
         Expr::Call { callee, args } => {
-            let inner: Vec<String> = args.iter().map(|a| key_text(body, a.value)).collect();
-            format!("{}({})", key_text(body, *callee), inner.join(", "))
+            let inner = args.iter().map(|a| key_text(body, a.value, named));
+            let inner: Vec<String> = inner.collect();
+            let callee = key_text(body, *callee, &|_, n| n.to_string());
+            format!("{callee}({})", inner.join(", "))
         }
         Expr::Literal(l) => format!("{l:?}"),
         _ => "_".to_string(),
     }
 }
 
+/// **What a key says of each name in it** (ADR-0486): a parameter's own name, and `_`, any, for
+/// whatever the body gave the name to itself. Who reads an edge looks for the key among the
+/// parameters of the declaration that the edge is from, by name: which of its entries an event
+/// reaches is found so. Until 2027-01-01 `let id = query Which(id)` and then `query Item(id)` was
+/// there as `Item` asked with the parameter, and a change to the item that `Which` answered left the
+/// document built from it as it was, for good.
+fn in_a_key(hir: &Hir, id: crate::hir::DeclId) -> impl Fn(crate::hir::ExprId, &str) -> String {
+    use crate::lexical::{Binder, Lexical};
+    let lexical = Lexical::build_in(hir, id).unwrap_or_default();
+    move |at, written| match lexical.binder(at) {
+        None | Some(Binder::Param(_)) => written.to_string(),
+        Some(_) => "_".to_string(),
+    }
+}
+
 /// `let menu = query Menu(id)` in a page body -> `("Menu", ["id"])`.
 /// The resources a body READS: `let menu = query Menu(id)`.
 ///
-/// Shared with `contract.rs`, which needs the same list for a page's component
+/// Shared with `contract.rs` ([`asked`]), which needs the same list for a page's component
 /// dependencies. A second finder would agree until one of them learned about a
 /// new form.
-pub(crate) fn queried(body: &crate::hir::Body) -> Vec<(String, Vec<String>)> {
+///
+/// A name in a key is as `named` has it, of the expression that it is written in.
+fn queried(
+    body: &crate::hir::Body,
+    named: &dyn Fn(crate::hir::ExprId, &str) -> String,
+) -> Vec<(String, Vec<String>)> {
     use crate::hir::Expr;
     let mut out = Vec::new();
     for id in body.walk() {
@@ -756,10 +783,16 @@ pub(crate) fn queried(body: &crate::hir::Body) -> Vec<(String, Vec<String>)> {
         let Some(name) = modifiers.first() else {
             continue;
         };
-        let key = args.iter().map(|a| key_text(body, *a)).collect();
+        let key = args.iter().map(|a| key_text(body, *a, named)).collect();
         out.push((name.clone(), key));
     }
     out
+}
+
+/// The resources a body reads, by the name each is asked by.
+pub(crate) fn asked(body: &crate::hir::Body) -> impl Iterator<Item = String> {
+    let all = queried(body, &|_, n| n.to_string());
+    all.into_iter().map(|(name, _)| name)
 }
 
 // --- rules ---------------------------------------------------------------

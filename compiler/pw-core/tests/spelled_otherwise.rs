@@ -23,6 +23,7 @@ use pw_core::lower::lower_file;
 use pw_syntax::parse_tree;
 
 mod told_apart;
+use told_apart::placeless;
 
 /// One declaration of each kind, whose names the locals are given: no program's own.
 const NAMESAKES: &str = "\n\n\
@@ -188,21 +189,6 @@ fn without(text: &str, names: &BTreeSet<String>) -> String {
     }
     flush(&mut word, &mut out);
     out
-}
-
-/// A span is two numbers, which a longer name moves.
-fn placeless(text: &str) -> String {
-    let mut out = String::new();
-    let mut rest = text;
-    while let Some(i) = rest.find("..") {
-        let before = rest[..i].trim_end_matches(|c: char| c.is_ascii_digit());
-        let after = rest[i + 2..].trim_start_matches(|c: char| c.is_ascii_digit());
-        let span = before.len() < i && after.len() < rest.len() - i - 2;
-        out.push_str(if span { before } else { &rest[..i] });
-        out.push_str(if span { "@" } else { ".." });
-        rest = if span { after } else { &rest[i + 2..] };
-    }
-    out + rest
 }
 
 /// One binding of a file, and each place its name is written.
@@ -409,13 +395,13 @@ struct Said {
 }
 
 impl Said {
-    /// The same, without `names`.
+    /// The same, without `names` in what is told: a name there is the author's. In what is built
+    /// each is which value it is.
     fn without(&self, names: &BTreeSet<String>) -> (Vec<String>, Vec<String>) {
         let told = (self.told.iter()).map(|(at, what)| format!("{at} {}", without(what, names)));
         let mut told: Vec<String> = told.collect();
         told.sort();
-        let made = self.made.iter().map(|m| without(&placeless(m), names));
-        (told, made.map(|m| unhashed(&m)).collect())
+        (told, self.made.clone())
     }
 }
 
@@ -456,74 +442,10 @@ fn said(files: &[(String, String)]) -> Said {
             return Said { told, made };
         }
     };
-    let mut made = made;
-    for (name, c) in &built.components {
-        made.push(format!("component {name} {c:?}"));
-    }
-    for m in &built.handlers {
-        made.push(format!("handler {} {:?}", m.declaration, m.module));
-    }
-    let held = told_apart::Held::of(&built.pages);
-    for m in &built.computed {
-        made.push(held.apart(&m.page, &format!("computed {m:?}")));
-    }
-    for m in &built.speculations {
-        made.push(held.apart(&m.page, &format!("speculation {m:?}")));
-    }
-    for p in &built.pages {
-        made.push(held.apart(&p.page, &format!("page {} {:?}", p.page, p.plan)));
-    }
-    for t in &built.templates {
-        made.push(format!("template {}", held.drawn(t, &built.handlers)));
-    }
+    let refused = built.refusals().into_iter();
+    told.extend(refused.map(|why| ("the build".to_string(), why)));
+    let made = told_apart::made(&built, &told_apart::own(&units));
     Said { told, made }
-}
-
-/// `text` with what is between each `open` and the `close` after it as `change` makes it.
-fn between(text: &str, open: &str, close: char, change: &dyn Fn(&str) -> String) -> String {
-    let mut out = String::new();
-    let mut rest = text;
-    while let Some(i) = rest.find(open) {
-        let (before, after) = rest.split_at(i + open.len());
-        let end = after.find(close).unwrap_or(after.len());
-        out.push_str(before);
-        out.push_str(&change(&after[..end]));
-        rest = &after[end..];
-    }
-    out + rest
-}
-
-/// What is compiled, without what may follow a name. A handler's identity is a hash of its
-/// source, 16 digits. A template tells two blocks that bind one name apart by a number after
-/// it, `item~1`, as a page does two values that it holds, and says which it renamed. What a part reads is in the order of the names.
-fn unhashed(text: &str) -> String {
-    let mut out = String::new();
-    let mut from = 0;
-    for (i, _) in text.match_indices('~') {
-        if i < from {
-            continue;
-        }
-        out.push_str(&text[from..=i]);
-        let after = &text[i + 1..];
-        let digit = |c: char| c.is_ascii_digit();
-        // A page's, `item~own2` (ADR-0486).
-        let after = (["own", "kept"].iter())
-            .find_map(|w| after.strip_prefix(w).filter(|a| a.starts_with(digit)))
-            .unwrap_or(after);
-        from = text.len() - after.trim_start_matches(digit).len();
-    }
-    let text = (out + &text[from..]).replace("~~", "~");
-    let text = between(&text, "reads: [", ']', &|all| {
-        let mut all: Vec<&str> = all.split(", ").collect();
-        all.sort();
-        all.join(", ")
-    });
-    let mut out = String::new();
-    for w in text.split_inclusive(|c: char| !c.is_ascii_alphanumeric()) {
-        let hash = w.len() >= 16 && w[..16].chars().all(|c| c.is_ascii_hexdigit());
-        out.push_str(if hash { "#" } else { w });
-    }
-    out
 }
 
 /// The names there are to give: one of each kind of declaration, and what the file spells so.
@@ -828,7 +750,11 @@ fn a_local_may_have_the_name_of_anything() {
             with(src.replace("zq", other), &names),
         );
         let short = path.rsplit('/').next().unwrap_or(path);
-        let made = zq.1.iter().zip(&named.1).find(|(a, b)| a != b);
+        // A field's name is in what is built, in the world that components share as WIT spells it.
+        let a_field = src.contains("{ zq: ");
+        let field = |m: &String| m.replace("zq", other).to_lowercase();
+        let differ = |(a, b): &(&String, &String)| a != b && !(a_field && field(a) == field(b));
+        let made = zq.1.iter().zip(&named.1).find(differ);
         if zq.0 != named.0 || made.is_some() || zq.1.len() != named.1.len() {
             let made = made.map(|(a, _)| a.chars().take(60).collect::<String>());
             let told = (&zq.0, &named.0);

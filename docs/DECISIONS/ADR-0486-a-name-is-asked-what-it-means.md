@@ -35,6 +35,8 @@ Each of these was run with the compiler before this change:
 | a page whose view reads `let worded = "{slug}!"` | built, and answered 404 to every request |
 | `fn outer(k: Int, Placed: Status)`, and a function inside it that matches on `Placed`, where `Status` has a case of that name | built, and read the case: 1, where 5 is right |
 | `let None = 4`, or an `Ok` or an `Err`, and then a `match` whose arm is `None =>` | refused: "`None(..)` is not a case of the scrutinee" |
+| `optimistic Cart() as now => with_one(now)`, on a command with the parameter `now` | built, and showed what it makes of the parameter, until the server answered |
+| `let id = query Which(id)` and then `query Item(id)`, in a cached document with the parameter `id` | built, and was not made again when the item that it shows changed |
 | `{#if s == Placed}`, where `Placed` is a parameter, and `{#if s == r.Placed}`, where it is a field | refused, as a test of the case |
 
 ## Decision
@@ -67,7 +69,7 @@ Each of these was run with the compiler before this change:
    handler in it reads and changes the same one, and a `<stream>` in it is asked with the same one: a
    parameter, or an answer, which is refused (PW6601), since a host asks a stream with neither an
    answer nor a signal yet. What a command shows before the server answers
-   (ADR-0080) is told to the value under the name that the page holds it by. `page_names.rs` is the one
+   (ADR-0122) is told to the value under the name that the page holds it by. `page_names.rs` is the one
    place that decides this.
 8. **A page's view reads no value that the page computes** in a `let` or a `use`, and none that is a
    function value (PW5058), and is told where it does. A host runs a page's queries and no code of its
@@ -78,6 +80,11 @@ Each of these was run with the compiler before this change:
    quotes stands as it is.
 10. **A `provide` names its module's signal**, whatever the body calls a value: `provide theme = theme`
    gives that signal the body's own `theme`.
+11. **The name in `optimistic Cart() as now => ..` is the value shown**, whatever the command's
+   parameters are called.
+12. **The dependency graph names a parameter in a key, and says `_` of anything else that a body names
+   itself**: any, as `invalidates_on` says it. A host finds which entries a change reaches by the
+   parameters in those keys, and takes what it does not know for any of them.
 
 ### Considered
 
@@ -87,17 +94,24 @@ Each of these was run with the compiler before this change:
 ## How it is held
 
 `tests/spelled_otherwise.rs` gives the locals of whole programs other names: each other's, the names
-of the file's own declarations, and the words the language reads somewhere. It then asks the compiler
-for everything it says and builds. Nothing but the name may differ. A place that is written tomorrow is
-asked too, without the test being told of it.
+of the file's own declarations, and the words the language reads somewhere. It then compares what the
+compiler tells, and what it builds: the components, the templates, the handlers, each page's plan, what
+it computes and what it speculates, the modules, the contracts and the graph. In what is told, nothing but
+the name may differ. A place that is written tomorrow is asked too, without the test being told of it.
 
 What is built is compared by which value each name is, and not by the name (`tests/told_apart`): the
 page's first parameter, its second signal, the row of the loop at part 5, the payload of an arm. Each
 handler is written into the element that it is on, with what it captures, reads and sets told so too. Two
 values that swap their names must come to the same page, and a handler that sets the other signal, or a
-part that reads the other loop's row, does not. At first the names were left out of what was compared,
-and the review showed four such faults that the test called the same. Every program written for the test
-must build, or be one of the two that are refused on purpose.
+part that reads the other loop's row, does not. Every program written for the test must build, or be one
+of the two that are refused on purpose.
+
+At first each name was left out of what was compared, wherever it stood. Three reviews found faults
+behind that, which the test called the same. So what is compared is tested too:
+`tests/everything_built_is_compared.rs` changes each value in what is built of those programs, one at a
+time, 17,560 times: a name to each other that stands in such a place, a number, a word of a module, an
+entry left out. Each must be told otherwise. A template's `schema` is the one thing left out. It is a hash
+of the template as it is written, and the template is compared.
 
 `tests/fixtures/spelled_pairs` has a small program for each place that the larger ones do not reach, with
 what it is told.

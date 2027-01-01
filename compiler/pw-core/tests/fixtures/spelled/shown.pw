@@ -1,0 +1,77 @@
+// What a page's rows read, what it shows before the server answers, and what its device keeps: two
+// loops of one list, whose rows may have one name or two, and a layout that shows the list as well.
+module spelled.shown
+
+import List
+
+opaque type ShownId = String
+type Cost = Cost { cents: Int }
+type Line = Line { id: Int, name: String, cost: Cost, note: Option<String> }
+type Basket = Basket { lines: List<Line>, open: Bool }
+
+fn display(c: Cost) -> String !{} { "{c.cents} cents" }
+
+fn with_one(b: Basket, n: Int) -> Basket !{} {
+    let line = Line { id: n, name: "new", cost: Cost { cents: n }, note: None }
+    Basket { lines: List.concat(b.lines, [line]), open: b.open }
+}
+
+public query basket() -> Basket
+    freshness 5.minutes
+    cache     shared
+{ Basket { lines: [], open: true } }
+
+command put(n: Int) -> Result<Int, String>
+    requires      Anyone
+    idempotent_by ShownId
+    optimistic    basket() as now => with_one(now, n)
+    invalidates   basket()
+{ Ok(n) }
+
+signal kept: List<Line> = []
+    storage  device "spelled-kept"
+    privacy  Device
+    conflict last_write_wins
+    version  2
+    migrate  lines_from_1
+
+fn lines_from_1(old: List<String>) -> List<Line> !{} {
+    List.map(old, (name) => Line { id: 0, name: name, cost: Cost { cents: 1 }, note: None })
+}
+
+layout Around {
+    let head = query basket()
+
+    view {
+        <header><p>{List.length(head.lines)}</p></header>
+        <slot />
+    }
+}
+
+view Mine(chosen: Int) {
+    <ul>{#each kept as mine (mine.id)}<li class={if mine.id == chosen { "on" } else { "" }}>{mine.name}</li>{/each}</ul>
+}
+
+page Shown() {
+    route "/shown"
+    layout Around
+
+    let shop = query basket()
+    signal selected: Int = 0
+    signal own: List<Line> = []
+
+    view {
+        <title>Shown</title>
+        <main>
+            {#each shop.lines as line (line.id)}<p title={"{line.name}!"}>{line.name} {line.cost.display}</p>{/each}
+            {#each shop.lines as other (other.id)}
+                <p>{other.cost.display} {"{other.name}?"}</p>
+                {#match other.note}{:Some(said)}<i>{said}</i>{:None}<i>{other.id}</i>{/match}
+            {/each}
+            {#each own as row (row.id)}<b class={if row.id == selected { "on" } else { "" }}>{row.name}</b>{/each}
+            <Mine chosen={selected} />
+            {#if shop.open}<button type="button" on:press={() => { let _put = put(1) }}>Put</button>{/if}
+            <button type="button" on:press={() => selected = 1}>{"{selected}!"}</button>
+        </main>
+    }
+}

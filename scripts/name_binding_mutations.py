@@ -18,7 +18,9 @@ Each mutant undoes one piece:
   declaration of its spelling, `todo` read as the placeholder where a local
   has the name, and the names a `release` is given not known for locals;
 - the name a page holds each value under: two values of one spelling held
-  under one name, or a read given another value than its own.
+  under one name, or a read given another value than its own;
+- a name in an optimistic clause, and in a key that the graph has: what a
+  local hides read in its place.
 
 Each must fail `compiler/pw-core/tests/names_mean_their_binding.rs` or
 `compiler/pw-core/tests/each_value_under_its_own_name.rs`. Run
@@ -46,6 +48,7 @@ HIR = ROOT / "compiler/pw-core/src/hir.rs"
 LOWER = ROOT / "compiler/pw-core/src/backend/lower.rs"
 NESTED = ROOT / "compiler/pw-core/src/nested.rs"
 RESUME = ROOT / "compiler/pw-core/src/resume_artifacts.rs"
+GRAPH = ROOT / "compiler/pw-core/src/graph.rs"
 
 # (what, file, anchor, replacement)
 MUTANTS = [
@@ -307,6 +310,18 @@ MUTANTS = [
         LOWER,
         "if !read.contains(&crate::lexical::Binder::Pattern(*pat)) {",
         "if read.is_empty() && read.len() == 1 {",
+    ),
+    (
+        "what a command shows is made of its parameter, and not of the value shown",
+        LOWER,
+        "        f.locals.entry(name.clone()).or_insert(v);\n",
+        "        f.locals.insert(name.clone(), v);\n",
+    ),
+    (
+        "the graph takes a local for the parameter that it is spelled as",
+        GRAPH,
+        "        Some(_) => \"_\".to_string(),\n",
+        "        Some(_) => written.to_string(),\n",
     ),
 ]
 

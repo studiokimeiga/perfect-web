@@ -1524,9 +1524,18 @@ fn planned_streams(
         for a in args {
             let given = params.contains(a) || (a.ends_with("()") && !a.contains('.'));
             if !given {
+                // By the name that is written, since the page holds the value under another.
+                let written = a.split(['~', '.']).next().unwrap_or(a);
+                let which = match params.iter().any(|p| p == written) {
+                    true => format!(
+                        "what the page gives that name before the stream, and not its parameter \
+                         `{written}`: a stream is asked with a page parameter or an \
+                         invocation-context call"
+                    ),
+                    false => "neither a page parameter nor an invocation-context call".into(),
+                };
                 return Err(format!(
-                    "stream {id}'s query is given `{a}`, which is neither a page parameter nor \
-                     an invocation-context call"
+                    "stream {id}'s query is given `{a}`, which is {which}"
                 ));
             }
         }

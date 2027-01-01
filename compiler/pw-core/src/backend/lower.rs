@@ -1201,7 +1201,9 @@ fn lifted<'a>(
     let mut params = Vec::new();
     for (name, ty) in inputs {
         let v = f.fresh();
-        f.locals.insert(name.clone(), v);
+        // The first of a name is what the name means: a clause's own, before a command's
+        // parameter spelled alike.
+        f.locals.entry(name.clone()).or_insert(v);
         f.types.insert(v, ty.clone());
         params.push((v, ty.clone()));
     }

@@ -3899,6 +3899,7 @@ each analysis asks it.
 - What is declared inside a declaration is named inside it alone (PW0021).
 - A page holds each of its values under a name of its own, and its view reads none that the
   page computes in a `let` (PW5058).
+- The dependency graph names a parameter in a key, and says `_`, any, of what a body names itself.
 - A function that a handler calls reads no signal of the page.
 - A test renames the locals of whole programs and asks that nothing else change, and a script
   makes each place that asks answer wrongly. Completes ADR-0063, ADR-0066 and ADR-0310.
