@@ -950,16 +950,28 @@ view Cover(book: Book) {
     <p>{book.title}</p>
 }
 
+query First() -> Book !{}
+    freshness 5.minutes
+{
+    made(\"c\")
+}
+
+query Names() -> List<String> !{}
+    freshness 5.minutes
+{
+    [\"a\", \"b\"]
+}
+
 page Home() {
     route \"/covers\"
 
-    let first = made(\"c\")
-    let names = [\"a\", \"b\"]
+    let first = query First()
+    let names = query Names()
 
     view {
         <title>Covers</title>
+        <Cover book={first} />
         {#each names as name (name)}
-            <Cover book={first} />
             <p>{name}</p>
         {/each}
     }
@@ -1015,7 +1027,8 @@ fn a_name_goes_to_what_it_means() {
         ("(na|me)}\n", "as |name"),
         ("{|book.title", "Cover(|book"),
         ("<p>{na|me}", "as |name"),
-        ("first = m|ade(", "fn |made"),
+        ("    m|ade(", "fn |made"),
+        ("first = query Fi|rst(", "\nquery |First("),
         ("<Cov|er", "view |Cover"),
         ("{fir|st}", "let |first"),
     ] {
