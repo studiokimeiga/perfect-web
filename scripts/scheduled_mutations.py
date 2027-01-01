@@ -144,8 +144,8 @@ MUTANTS = [
         "the clock invokes nothing",
         COMPILER,
         INVOKED,
-        'pub const INVOKERS: &[&str] = &["Payments", "Clock", "Identity"];\n',
-        'pub const INVOKERS: &[&str] = &["Payments", "Identity"];\n',
+        'pub const INVOKERS: &[&str] = &["Payments", "Clock", "Identity", "Operator"];\n',
+        'pub const INVOKERS: &[&str] = &["Payments", "Identity", "Operator"];\n',
     ),
     (
         "the clock's command is given one `Settled`",
@@ -257,8 +257,8 @@ MUTANTS = [
         "the host grants no scheduling",
         MEMORY,
         SERVER,
-        '                "clock.schedule",\n            ]\n',
-        "            ]\n",
+        '                "clock.schedule",\n                // ADR-0454',
+        "                // ADR-0454",
     ),
     (
         "a payment declined cancels its order's sweep",
@@ -271,7 +271,7 @@ MUTANTS = [
         "a payment paid keeps its order's sweep",
         MEMORY,
         STORE,
-        "    if settled_for_good(settled.status) {\n",
+        "    if settled_for_good(status) {\n",
         "    if false {\n",
     ),
     (

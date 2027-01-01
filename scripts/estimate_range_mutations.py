@@ -29,6 +29,13 @@ STORE_DATA = ROOT / "spikes/own-renderer/server/src/store.rs"
 APP = ROOT / "examples/store/app.pw"
 DOMAIN = ROOT / "examples/domain.pw"
 
+# The checker's own rule, by the mutant that takes it away (mutant_programs.py):
+# the store on tables makes its estimate in Pleris, where a bound that is any
+# `Int` is not the `PositiveInt` it holds (ADR-0457).
+CHECKED = {
+    "a bound is any `Int`, unchecked": {"PW0605"},
+}
+
 # (what, suite, file, anchor, replacement)
 MUTANTS = [
     (

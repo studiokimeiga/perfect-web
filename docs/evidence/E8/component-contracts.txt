@@ -568,9 +568,10 @@ store.page.send_to_store  abi 3e017e0550a4f7ce
   host      store:data/user-orders#send  (database.write<Orders>)
   exports   command send_to_store
 
-store.page.settle_payment  abi 8ac6e1f4e1759bef
+store.page.settle_payment  abi d114cc6c76facfdd
   runs at   origin
   needs     clock.schedule
+  needs     database.read<Orders>
   needs     database.write<Carts>
   needs     database.write<Orders>
   needs     outbox.write
@@ -584,8 +585,19 @@ store.page.settle_payment  abi 8ac6e1f4e1759bef
   host      pw:host/principal#read  (session.read)
   host      pw:host/schedules#store-page-expire-order-cancel  (clock.schedule)
   host      pw:host/schedules#store-page-send-to-store-at  (clock.schedule)
+  host      store:data/user-orders#awaited  (database.read<Orders>)
   host      store:data/user-orders#settle  (database.write<Orders>)
   exports   command settle_payment
+
+store.rate.MayRate  abi 763f207df7a346dc
+  runs at   origin
+  needs     database.read<Orders>
+  needs     database.read<Ratings>
+  needs     database.read<Stores>
+  needs     session.read
+  host      pw:host/principal#read  (session.read)
+  host      store:data/ratings#for-order  (database.read<Ratings>)
+  exports   predicate MayRate
 
 store.rate.RatePage~ui  abi 9d8a90cda0d38664
   runs at   origin
@@ -619,7 +631,7 @@ store.rate.RatePage~ui.derived_8  abi fcad6d72ac44d3a6
   runs at   origin
   exports   derived derived$8
 
-store.rate.rate_order  abi b9227be84328b2f8
+store.rate.rate_order  abi 2d125a2ffe1eaef0
   runs at   origin
   needs     database.read<Orders>
   needs     database.write<Ratings>

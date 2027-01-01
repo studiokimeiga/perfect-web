@@ -29,7 +29,7 @@ use crate::hir::{
     AttrValue, BinOp, Body, Decl, DeclKind, Expr, ExprId, Hir, Node, NodeId, Pattern,
 };
 use crate::lexical::{Binder, Lexical};
-use crate::resolve::{DefId, Resolution};
+use crate::resolve::{DefId, Namespace, Resolution};
 use crate::resolved::Primitive;
 use crate::signatures::Signatures;
 
@@ -87,7 +87,15 @@ fn check_body(
             .any(|n| matches!(body.node(n), Node::Element { tag, .. } if tag == "dialog")),
         _ => false,
     });
-    if body.signals.is_empty() && named.is_empty() && handlers.is_empty() && !dialog {
+    // And a `bind:` that is not `bind:value` is `bindings`' (ADR-0471).
+    let binds = body.walk().into_iter().any(|id| match body.expr(id) {
+        Expr::Template { roots, .. } => body.walk_markup(roots).into_iter().any(|n| {
+            matches!(body.node(n), Node::Element { tag, attrs, .. }
+                if !is_a_view(tag) && attrs.iter().any(|a| a.name.starts_with("bind:")))
+        }),
+        _ => false,
+    });
+    if body.signals.is_empty() && named.is_empty() && handlers.is_empty() && !dialog && !binds {
         return;
     }
     let places = places(body, &handlers);
@@ -258,7 +266,11 @@ fn dialogs(
                 children,
                 ..
             } => {
-                if tag == "dialog" && !attrs.iter().any(|a| a.name == "open") {
+                // `<dialog opne>` is PW5054's.
+                if tag == "dialog"
+                    && !attrs.iter().any(|a| a.name.eq_ignore_ascii_case("open"))
+                    && crate::attributes::meant(body, n, "open").is_none()
+                {
                     let closes = attrs
                         .iter()
                         .any(|a| a.event().is_some_and(|(e, _)| e == "close"));
@@ -383,6 +395,10 @@ fn bindings(
         for a in attrs {
             // A `bind:` the lowering left: not `value`, or not a name.
             if let Some(("bind", what)) = a.namespace() {
+                // `<Card bind:title={name}>` is a prop it has not (PW0619).
+                if is_a_view(tag) {
+                    continue;
+                }
                 out.push(bound_value(
                     a.span.clone(),
                     format!("`bind:{what}` binds `value`, to a signal's name: `bind:value={{s}}`"),
@@ -471,6 +487,11 @@ fn bindings(
             }
         }
     }
+}
+
+/// Is `tag` a view's name, `Card`, whose attributes are its props?
+fn is_a_view(tag: &str) -> bool {
+    tag.starts_with(|c: char| c.is_ascii_uppercase())
 }
 
 fn bound_value(at: crate::hir::Span, message: String) -> Diagnostic {
@@ -618,7 +639,10 @@ fn form_controls(
             related: vec![related],
             explanation: Some(
                 "HTML reads a `<textarea>`'s value from its text and a `<select>`'s from the \
-                 `<option>` it marks `selected`; neither has a `value` attribute. A value                  written as one shows nothing until a script sets it, and nothing with                  scripts off. A textarea's value is written as its text, from a signal the                  browser sets in place as it is typed, or as text."
+                 `<option>` it marks `selected`; neither has a `value` attribute. A value \
+                 written as one shows nothing until a script sets it, and nothing with \
+                 scripts off. A textarea's value is written as its text, from a signal the \
+                 browser sets in place as it is typed, or as text."
                     .to_string(),
             ),
             repairs: vec![Repair {
@@ -1112,8 +1136,7 @@ pub(crate) fn view_named(sigs: &Signatures, unit: usize, tag: &str) -> Option<De
     if !tag.starts_with(|c: char| c.is_ascii_uppercase()) {
         return None;
     }
-    let ui = crate::resolve::Namespace::Ui;
-    match sigs.workspace().resolve_in(unit, ui, tag) {
+    match sigs.workspace().resolve_in(unit, Namespace::Ui, tag) {
         Resolution::Local(d) | Resolution::Imported { def: d, .. }
             if sigs.kind_of(d) == Some(DeclKind::View) =>
         {
@@ -1124,7 +1147,9 @@ pub(crate) fn view_named(sigs: &Signatures, unit: usize, tag: &str) -> Option<De
 }
 
 /// **The views a body's markup uses**: each element naming one, the view,
-/// the tag as written, and whether it is inside a loop's row.
+/// the tag as written, and whether it is inside a loop's row. A tag names a
+/// view, as the template reads it: `<Cart />` is `view Cart`, and not the
+/// `type Cart` or `query Cart` beside it (ADR-0373, ADR-0474).
 pub(crate) fn composed(
     sigs: &Signatures,
     unit: usize,

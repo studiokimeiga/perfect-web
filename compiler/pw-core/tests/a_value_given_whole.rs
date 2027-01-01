@@ -574,6 +574,28 @@ fn what_fills_a_shared_cache_may_be_named_and_not_called() {
     assert_eq!(filled("let r = Mines { mine: 1 }\n [r.mine]"), 0);
 }
 
+/// The host finds a user by the session (ADR-0481), and a function's own types may
+/// say whose it read: by what each is. An order says whose its buyer is, and nothing
+/// of whose session was read, which is the session's then.
+#[test]
+fn who_is_in_what_the_host_is_given_says_nothing_of_whose_it_reads() {
+    let kept = |row: &str| {
+        count(
+            &format!(
+                "import capability.{{ User, UserId }}\n\
+                 type Order = Order {{ buyer: User<UserId>, n: Int }}\n\
+                 fn sum(os: List<Order>) -> Int !{{ {row} }}\n    host \"store:data/orders#sum\"\n\
+                 query Q(n: Int) -> Int !{{ {row} }} {{ cache shared\n sum([]) }}"
+            ),
+            "PW5001",
+        )
+    };
+    assert_eq!(
+        (kept("session.read"), kept("database.read<Orders>")),
+        (1, 0)
+    );
+}
+
 #[test]
 fn a_shared_key_covers_what_it_gives_and_nothing_else() {
     let asked = |params: &str, key: &str, made: &str| {

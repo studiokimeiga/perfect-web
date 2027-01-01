@@ -58,7 +58,8 @@ type. A shared cache could hold what `subscription Mine(n)` read of a session.
    so a `==` with one tells nothing of it.
 6. **A shared cache keeps all of a value**, so PW5001, PW5004, PW5101 and PW5002
    ask what is in it. A secret in a query's parameter is still a key it uses
-   (ADR-0118). **A parameter in the key covers what it gives, and nothing
+   (ADR-0118). Whose session a `host` function reads, a parameter may say by what it
+   is (ADR-0481), and not by who is in it: an order has its buyer. **A parameter in the key covers what it gives, and nothing
    else.** Two readers who give `key t` two tenants have two keys, so what `t:
    Tenant` holds is told apart. Whose value is read beside it is not: with `key
    supplier`, a buyer's own price is served to the next buyer, and the key has to
@@ -71,7 +72,10 @@ type. A shared cache could hold what `subscription Mine(n)` read of a session.
 8. **A read is `query`, `subscription` or `subscribe`**
    (`hir::reads_a_declaration`), for every rule that asks for one; and, for what
    fills a cache, a function named and not called, `List.map(ids, load)`, and one
-   read from a value of the type it takes, `cart.total`.
+   read from a value of the type it takes, `cart.total`. One account says what a body
+   reads (`check::named_reads`): what a declaration is labelled, what its cache keeps,
+   a shared fragment's entry included (ADR-0481), and the cause that a message names.
+   `scope` is read in the block of each, as ADR-0480 has it of `subscribe`.
 
 Two types were wrong, and the rules above read them: `x |> f` had the type of
 `f`, and `r.load()`, where a field holds `load`, the type of the field.
@@ -85,7 +89,7 @@ PW5006 says which type was given whole and where in it the private value is:
 - `compiler/pw-core/tests/a_value_given_whole.rs` and
   `subscribe_reads_what_it_names.rs`: each program that is told something has
   beside it one as near as can be that is told nothing.
-- `scripts/a_value_given_whole_mutations.py`: 85 mutants.
+- `scripts/a_value_given_whole_mutations.py`: 88 mutants.
   `just e14-a-value-given-whole` records both.
 - `pw check` says the same of 527 of the repository's 529 programs. The other
   two are R-028 and its old text, which subscribe to an `OrderTracking` that

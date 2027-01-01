@@ -147,6 +147,9 @@ fn the_store_builds_every_artifact_from_source() {
             "store.page.send_to_store",
             // A payment's outcome, settled (NEXT 6c).
             "store.page.settle_payment",
+            // Whether the reader may rate a store, which the store's own
+            // program answers (ADR-0457).
+            "store.rate.MayRate",
             // The rate page's five stars' pressed state and the words said
             // of the stars chosen, each computed from the signal (track
             // `reviews`), and the rating sent.

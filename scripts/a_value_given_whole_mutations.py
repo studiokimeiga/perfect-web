@@ -23,6 +23,8 @@ CHECK = ROOT / "compiler/pw-core/src/check.rs"
 HIR = ROOT / "compiler/pw-core/src/hir.rs"
 INFER = ROOT / "compiler/pw-core/src/infer.rs"
 LABELS = ROOT / "compiler/pw-core/src/labels.rs"
+NAMES = ROOT / "compiler/pw-core/src/names.rs"
+POLICY = ROOT / "compiler/pw-core/src/policy.rs"
 RESUME = ROOT / "compiler/pw-core/src/resume.rs"
 SIGNATURES = ROOT / "compiler/pw-core/src/signatures.rs"
 VALUES = ROOT / "compiler/pw-core/src/values.rs"
@@ -487,13 +489,13 @@ MUTANTS = [
     (
         "a function named by its module's path and not called is no read",
         CHECK,
-        "                        out.push((name.clone(), def));\n",
+        "                        out.push((id, name.clone(), def));\n",
         "                        let _ = def;\n",
     ),
     (
         "a function read from a value is no read",
         CHECK,
-        "                        out.push((name.clone(), sig.definition));\n",
+        "                        out.push((id, name.clone(), sig.definition));\n",
         "                        let _ = sig;\n",
     ),
     (
@@ -572,8 +574,27 @@ MUTANTS = [
     (
         "`subscription` may be kept longer than what reads it",
         CHECK,
-        '            } if matches!(keyword.as_str(), "observe" | "subscribe" | "subscription") => {\n',
-        '            } if matches!(keyword.as_str(), "observe" | "subscribe") => {\n',
+        '                "observe" | "subscribe" | "subscription" | "resource"\n',
+        '                "observe" | "subscribe" | "resource"\n',
+    ),
+    (
+        "who is in what the host is given says whose the session is",
+        CHECK,
+        "    let given = given.any(|ty| !without_secrets(&sigs.label(ty)).is_public());\n",
+        "    let given = given\n"
+        "        .any(|ty| !without_secrets(&sigs.label(ty).join(&sigs.inside(ty))).is_public());\n",
+    ),
+    (
+        "no clause is read in a `subscription`'s block",
+        POLICY,
+        '        "observe" | "subscribe" | "subscription" => &["scope"],\n',
+        '        "observe" | "subscribe" => &["scope"],\n',
+    ),
+    (
+        "what a block is of is not known where its statement reads a declaration",
+        NAMES,
+        "                    self.opens = Some(keyword);\n                    self.expr(b);\n",
+        "                    let _ = keyword;\n                    self.expr(b);\n",
     ),
 ]
 

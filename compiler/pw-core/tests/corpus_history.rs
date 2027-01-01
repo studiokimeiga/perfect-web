@@ -543,6 +543,13 @@ fn c8_r035_keeps_its_refusal_and_typed_phase_controls(name: &str, src: &str) {
 /// this suite checked what recovery made of it.
 const NO_LONGER_PARSES: &[&str] = &["R-019-invalid-HTML-nesting.pw"];
 
+/// **The C8 text with a clause in a function's body**, which admits none
+/// (ADR-0216): `placement edge` there is told as two names, and is no placement.
+/// Until ADR-0473 a reader of its own found it all the same, and the text was told
+/// of both. With the clause before the brace, where a function's is read, it is
+/// caught for the invariant the fixture has now.
+const A_CLAUSE_IN_A_BODY: &str = "R-026-server-secret-referenced-by-edge-artifact.pw";
+
 #[test]
 fn the_c8_text_of_every_repaired_rejected_fixture_is_still_caught() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/history/C8");
@@ -574,7 +581,7 @@ fn the_c8_text_of_every_repaired_rejected_fixture_is_still_caught() {
     let mut invariant_caught = 0;
     let mut syntax_refused = 0;
     for (name, src) in &old {
-        let declared = src
+        let mut declared = src
             .lines()
             .find_map(|l| l.trim().strip_prefix("// @invariant:"))
             .map(|s| s.trim().to_string())
@@ -599,12 +606,22 @@ fn the_c8_text_of_every_repaired_rejected_fixture_is_still_caught() {
         // whether the fixture's defect survived its obstruction being removed)
         // plus only the accepted modules the fixture imports, since several
         // rejected fixtures reuse an accepted module's name.
-        let files = c8_program(name, src);
-        let symbols: Vec<&'static str> = check_sources(&files)
-            .into_iter()
-            .find(|(n, _)| n == name)
-            .map(|(_, d)| d.iter().map(|d| d.symbol()).collect())
-            .unwrap_or_default();
+        let reported = |src: &str| -> Vec<&'static str> {
+            check_sources(&c8_program(name, src))
+                .into_iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, d)| d.iter().map(|d| d.symbol()).collect())
+                .unwrap_or_default()
+        };
+        let mut symbols = reported(src);
+        if name == A_CLAUSE_IN_A_BODY {
+            assert!(symbols.contains(&"statements_separated"), "{symbols:?}");
+            assert!(!symbols.contains(&declared.as_str()), "{symbols:?}");
+            let (within, before) = (" {\n    placement edge\n", "\n    placement edge\n{\n");
+            assert_eq!(src.matches(within).count(), 1);
+            symbols = reported(&src.replacen(within, before, 1));
+            declared = "declared_placement_cannot_grant".to_string();
+        }
         if NO_LONGER_PARSES.contains(&name.as_str()) {
             assert!(
                 !pw_syntax::parse_tree(src).ok() && symbols.contains(&"unclosed_block"),

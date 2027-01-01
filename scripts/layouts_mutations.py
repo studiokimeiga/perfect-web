@@ -15,8 +15,8 @@ Each mutant undoes one piece:
 - what the page holds: its privacy label without its layout's, its reads in
   the graph without its layout's, a layout's views provided nothing, its
   speculation without its layout's bindings;
-- the clause: `layout` allowed on any declaration, and taken for a clause
-  where no name follows it;
+- the clause: `layout` allowed on any declaration, taken for a clause where a
+  layout is declared, and for a declaration where a page names one;
 - the host: a query a page and its layout both bind read twice for one
   document.
 
@@ -105,12 +105,6 @@ MUTANTS = [
         "        if kind.is_none() && false {\n",
     ),
     (
-        "a page may name two layouts",
-        LAYOUTS,
-        "        if let [_, second, ..] = clauses.as_slice() {\n",
-        "        if let [_, second, _, ..] = clauses.as_slice() {\n",
-    ),
-    (
         "a layout may declare parameters",
         LAYOUTS,
         "        if decl.kind == DeclKind::Layout\n            && let Some(first) = decl.params.first()\n",
@@ -155,8 +149,10 @@ MUTANTS = [
     (
         "a page's privacy label is without its layout's",
         CHECK,
-        "    let shown = layout.map_or_else(Label::public, |(l, _)| reads.observed(l));\n",
-        "    let shown = layout.map_or_else(Label::public, |_| Label::public());\n",
+        # Re-anchored by ADR-0474: the layout is among what its page reads, for
+        # every rule that reads it.
+        "                read.extend(crate::layouts::of(hirs, sigs.workspace(), unit, decl));\n",
+        "",
     ),
     (
         "a page does not read in the graph what its layout reads",
@@ -177,10 +173,16 @@ MUTANTS = [
         '        "layout" => (EVERY, "a page"),\n',
     ),
     (
-        "`layout` is a clause whatever follows it",
+        "a `layout` with its parameters is a clause of what is above it",
         GRAMMAR,
-        "                || (self.nth_is(1, Kind::Ident) && !self.nth_starts_line(1)))\n",
-        "                || true)\n",
+        "always || !(self.nth_is(1, Kind::Ident) && self.nth_is(2, Kind::LParen))",
+        "true",
+    ),
+    (
+        "a page's `layout Shell()` is a layout declared below the page",
+        GRAMMAR,
+        "always || !(self.nth_is(1, Kind::Ident) && self.nth_is(2, Kind::LParen))",
+        "!(self.nth_is(1, Kind::Ident) && self.nth_is(2, Kind::LParen))",
     ),
     (
         "a query a page and its layout both bind is read twice",

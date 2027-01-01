@@ -98,8 +98,8 @@ MUTANTS = [
     (
         "an `acquire` clause holds nothing",
         AFFINE,
-        "                    if matches!(before, Some(Expr::Name(n)) if n == \"acquire\")\n",
-        "                    if false && matches!(before, Some(Expr::Name(n)) if n == \"acquire\")\n",
+        "        if self.resource.contains(&at) {\n            return Some(",
+        "        if false && self.resource.contains(&at) {\n            return Some(",
     ),
     (
         "a branch's value is not its construct's",
@@ -164,8 +164,8 @@ MUTANTS = [
     (
         "a `return`'s value is not the body's",
         AFFINE,
-        "        returned(body, types, body.root, &mut out);\n",
-        "        let _ = returned;\n",
+        "    for (_, value) in body.returns(id) {\n",
+        "    for (_, value) in body.returns(id).into_iter().take(0) {\n",
     ),
     (
         "a body declaring `()` moves a bound value to its caller",

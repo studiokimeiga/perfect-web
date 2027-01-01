@@ -149,3 +149,9 @@ one binding; the analyses after it did not all ask which.
   asks the checker's types, which are by binding.
 - **A member call on a local** is resolved by its member's name among the
   declarations its unit sees, as before.
+
+## Amended by ADR-0474
+
+`check.rs` walked for a declaration's calls three times, each with its own guard for a
+local's name. It has one walk now, and three of the 14 mutants are one, so the script
+plants 12.

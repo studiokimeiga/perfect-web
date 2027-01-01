@@ -108,6 +108,126 @@ pub(crate) fn check_inferred_prepared(
     sigs: &Signatures,
     inference: &crate::effects::Inference<'_>,
 ) -> (crate::program::Diagnostics, PrivacyFacts) {
+    let (found, facts, unread) = check_as_written(units, hirs, workspace, sigs, inference);
+    match unread.iter().all(Vec::is_empty) {
+        true => (found, facts),
+        false => (told_without(units, &unread, found), facts),
+    }
+}
+
+/// **What a clause that nothing reads holds is nothing's** (ADR-0480): the program is
+/// checked again with each of them left blank, and what is told of it then is told here.
+/// `invalidates Cart("a")` in a page's `view` made the page hold a session's cart, by
+/// every rule that reads what a body calls, and each told the page to say so.
+///
+/// Blank, and not gone: every other line stays where it is written. What is told then
+/// and was not before is the blank's doing, and is not told.
+fn told_without(
+    units: &[Unit],
+    unread: &Unread,
+    mut found: crate::program::Diagnostics,
+) -> crate::program::Diagnostics {
+    let without = units.iter().zip(unread).map(|(u, unread)| {
+        let mut src = u.src.clone();
+        for at in unread {
+            let blank = |b: u8| {
+                if b.is_ascii_whitespace() {
+                    b as char
+                } else {
+                    ' '
+                }
+            };
+            let blank: String = u.src[at.clone()].bytes().map(blank).collect();
+            src.replace_range(at.clone(), &blank);
+        }
+        let hir = match unread.is_empty() {
+            true => u.hir.clone(),
+            false => crate::lower::lower_file(&src, &pw_syntax::parse_tree(&src).green),
+        };
+        let path = u.path.clone();
+        Unit { path, src, hir }
+    });
+    let without = check_units(&without.collect::<Vec<_>>());
+    let place = |d: &Diagnostic| (d.code, d.primary_span.start, d.primary_span.end);
+    // Some errors are told once, where they stand first. Where that is in such a clause,
+    // it is told where it stands next.
+    let in_one = |(d, unread): (&Diagnostic, &Vec<hir::Span>)| {
+        (unread.iter().any(|at| at.contains(&d.primary_span.start))).then(|| said(d))
+    };
+    let first: BTreeSet<_> = (found.iter().zip(unread))
+        .flat_map(|((_, told), unread)| told.iter().map(move |d| (d, unread)))
+        .filter_map(in_one)
+        .collect();
+    for (((_, told), (_, rest)), unread) in found.iter_mut().zip(without).zip(unread) {
+        let of_its_place = |d: &Diagnostic| {
+            d.code == crate::codes::CLAUSE_OUT_OF_PLACE.id
+                && unread.iter().any(|at| at.start == d.primary_span.start)
+        };
+        let before: BTreeSet<_> = told.iter().map(place).collect();
+        told.retain(of_its_place);
+        told.extend(
+            rest.into_iter()
+                .filter(|d| before.contains(&place(d)) || first.contains(&said(d))),
+        );
+        told.sort_by_key(|d| d.primary_span.start);
+    }
+    found
+}
+
+/// What an error says, wherever it stands.
+fn said(d: &Diagnostic) -> (&'static str, String) {
+    (d.code, d.message.clone())
+}
+
+/// Where each clause stands that nothing reads, by file.
+type Unread = Vec<Vec<hir::Span>>;
+
+/// Where those of one file stand, each with its block of code.
+fn unread_in(hir: &Hir, src: &str, named: &crate::names::Names) -> Vec<hir::Span> {
+    let miswritten = named.miswritten.iter().filter(|c| !c.right);
+    let in_a_body = (named.clauses.iter().chain(miswritten))
+        .filter(|c| read_by_nothing(hir, c).is_some())
+        .map(|c| (c.decl, &c.head, &c.span));
+    let of_a_head = hir.all_decls().flat_map(|(id, decl)| {
+        let unread =
+            move |p: &&hir::Policy| clause_out_of_place(hir, id, &p.name, p.span.clone()).is_some();
+        let unread = decl.policies.iter().filter(unread);
+        unread.map(move |p| (id, &p.name, &p.span))
+    });
+    // Its own block is the one beside it, and where it has one no other is: the next is
+    // a line of its own, as `view { .. }` below `acquire { 1 }`.
+    let with_its_block = |(id, head, at): (hir::DeclId, &String, &hir::Span)| {
+        let below = crate::policy::domain_of(head) == Some(crate::policy::Domain::Body);
+        let beside = |s: &hir::Span| {
+            let between = src.get(at.end..s.start).unwrap_or_default();
+            let nothing =
+                |t: &pw_syntax::Token| t.kind.is_trivia() || t.kind == pw_syntax::Kind::Eof;
+            (below || !between.contains('\n')) && pw_syntax::lex(between).iter().all(nothing)
+        };
+        let has_one = src[at.clone()].trim_end().ends_with('}');
+        let body = hir.decl(id).body.map(|b| hir.body(b));
+        let block = body.filter(|_| !has_one).and_then(|body| {
+            let blocks = body
+                .exprs()
+                .filter(|(e, x, _)| matches!(x, Expr::Block { .. }) && *e != body.root);
+            let after = blocks.map(|(_, _, s)| s).filter(|s| s.start >= at.end);
+            let next = after.min_by_key(|s| s.start).filter(|s| beside(s));
+            next.map(|s| s.end)
+        });
+        at.start..block.unwrap_or(at.end)
+    };
+    in_a_body.chain(of_a_head).map(with_its_block).collect()
+}
+
+/// Every analysis over the program as it is written, and where each clause stands that
+/// nothing reads, by file.
+fn check_as_written(
+    units: &[Unit],
+    hirs: &[&Hir],
+    workspace: &crate::resolve::Workspace,
+    sigs: &Signatures,
+    inference: &crate::effects::Inference<'_>,
+) -> (crate::program::Diagnostics, PrivacyFacts, Unread) {
     // E7: what the whole program says about a type — is it a resource, and is
     // it produced only by a scoped declaration. Both are needed before any one
     // file can be asked what its handlers may capture.
@@ -143,11 +263,26 @@ pub(crate) fn check_inferred_prepared(
             .or_default()
             .push(resolve_diagnostic(e));
     }
+    // ADR-0243's amendment and ADR-0472: markup is a line of its view. Before
+    // the rest, since a view told so is not told also where it is used.
+    let (mut named, mut placed) = (Vec::new(), Vec::new());
+    for (i, u) in units.iter().enumerate() {
+        // ADR-0047: a name used as a value resolves too, in lexical scope.
+        let names = crate::names::check(workspace, hirs, i, &u.src);
+        placed.push(crate::markup_place::check(&u.hir, &u.src, sigs, &names));
+        named.push(names);
+    }
     for (i, u) in units.iter().enumerate() {
         let per_unit = resolution.entry(i).or_default();
-        per_unit.extend(unresolved_uses(workspace, hirs, i, &u.hir));
+        per_unit.extend(unresolved_uses(
+            workspace,
+            hirs,
+            i,
+            &u.hir,
+            &named[i].clauses,
+        ));
         // ADR-0072: an element named with a capital letter is a view.
-        per_unit.extend(view_elements(workspace, hirs, i, &u.hir));
+        per_unit.extend(view_elements(workspace, hirs, i, &u.hir, &placed));
         // ADR-0204: an element holds the children HTML permits, as it
         // renders them.
         per_unit.extend(nesting(workspace, hirs, i, &u.hir));
@@ -166,6 +301,8 @@ pub(crate) fn check_inferred_prepared(
         // ADR-0263: a session's, a user's or an organization's handle is
         // the platform's to make.
         per_unit.extend(handles_are_the_platforms(workspace, sigs, i, &u.hir));
+        // ADR-0458: and an operation of `pw:` is the platform's to bind.
+        per_unit.extend(platform_operations_bound(u));
         // ADR-0264: and a session's never reaches the browser.
         per_unit.extend(sessions_stay_on_the_server(workspace, sigs, i, &u.hir));
         // ADR-0212: a `query` reads a query or a resource, and a
@@ -192,6 +329,8 @@ pub(crate) fn check_inferred_prepared(
         // ADR-0185: an id names one element, a reference names one shown
         // with it, and ARIA is what WAI-ARIA defines.
         per_unit.extend(ids_and_aria(&u.hir));
+        // ADR-0471: and an attribute is one its element has.
+        per_unit.extend(crate::attributes::check(&u.hir));
         // ADR-0089: a policy's value is one its domain has.
         per_unit.extend(policy_values(workspace, i, &u.hir));
         // ADR-0107: a cache key names each parameter its entry depends on.
@@ -226,12 +365,11 @@ pub(crate) fn check_inferred_prepared(
         // this function; `pw build` checks through here, and compiled what
         // they refuse: R-015's `retry forever` became a component.
         per_unit.extend(crate::rules::check(&u.hir));
-        // ADR-0047: a name used as a value resolves too, in lexical scope.
-        let names = crate::names::check(workspace, hirs, i, &u.src);
-        per_unit.extend(names.diagnostics);
+        per_unit.append(&mut named[i].diagnostics);
         // ADR-0247: and a clause the walk reads in a block is judged as one
         // heading a declaration is.
-        per_unit.extend(clause_values(workspace, i, &u.hir, &names.clauses));
+        per_unit.extend(clause_values(workspace, i, &u.hir, &named[i].clauses));
+        per_unit.extend(a_blocks_clauses_once(&u.hir, &named[i].clauses));
         // Every effect row, against the declarations. Reported beside the
         // resolution failures because that is what it is: a name in a row that
         // resolves to nothing is the same class of mistake as a name in an
@@ -290,6 +428,8 @@ pub(crate) fn check_inferred_prepared(
     // table another declares.
     let reader_writes = crate::tables::written_by_readers(hirs, workspace, inference);
     let paths: Vec<&str> = units.iter().map(|u| u.path.as_str()).collect();
+    let unread = (units.iter().zip(&named)).map(|(u, named)| unread_in(&u.hir, &u.src, named));
+    let unread = unread.collect();
     let diagnostics = units
         .iter()
         .enumerate()
@@ -325,7 +465,7 @@ pub(crate) fn check_inferred_prepared(
             out.extend(crate::tables::who_may_write(hirs, i, &reader_writes));
             // NEXT 6c: a command the platform invokes, which no reader
             // presses (PW64xx).
-            out.extend(crate::invoked::check(hirs, i, workspace, &sent));
+            out.extend(crate::invoked::check(hirs, i, workspace, inference, &sent));
             // The scheduled-commands track: a schedule names a command the
             // clock invokes, in a command, at its time (PW65xx).
             out.extend(crate::scheduled::check(hirs, i, workspace, sigs));
@@ -366,8 +506,7 @@ pub(crate) fn check_inferred_prepared(
             out.extend(crate::device_store::check(hirs, i, sigs, &summaries));
             // ADR-0303: a page is shown in its layout.
             out.extend(crate::layouts::check(hirs, workspace, i));
-            // ADR-0243's amendment: markup is no operand.
-            out.extend(markup_as_an_operand(&u.hir));
+            out.append(&mut placed[i].found);
             out.extend(check_unit_with(
                 &labels,
                 &reads,
@@ -386,10 +525,38 @@ pub(crate) fn check_inferred_prepared(
                 &visible_types[i],
                 u,
             ));
+            // ADR-0473: a clause written as another language writes a setting is told
+            // as that, and nothing in its line as what it would be there.
+            let miswritten = &named[i].miswritten;
+            let as_a_clause: Vec<&hir::Span> = (u.hir.all_decls())
+                .flat_map(|(_, d)| &d.policies)
+                .filter(|p| p.another_way.is_some())
+                .map(|p| &p.span)
+                .collect();
+            out.retain(|d| {
+                let is_in =
+                    |s: &hir::Span| s.start <= d.primary_span.start && d.primary_span.end <= s.end;
+                let within = |c: &crate::names::Clause| {
+                    is_in(&c.span)
+                        || told_for_want_of(&c.head).contains(&d.code)
+                            && is_in(&u.hir.decl_span(c.decl))
+                };
+                let of_its_form = [
+                    crate::codes::POLICY_VALUE.id,
+                    crate::codes::CLAUSE_OUT_OF_PLACE.id,
+                ]
+                .contains(&d.code);
+                !miswritten.iter().any(within)
+                    && (of_its_form || !as_a_clause.iter().any(|s| is_in(s)))
+            });
+            out.extend(miswritten_clauses(workspace, i, &u.hir, miswritten));
             told_by_its_own_rule(&mut out);
+            crate::markup_place::told_once(&mut out, &placed[i]);
             out.sort_by_key(|d| d.primary_span.start);
             // A note found in another file names it (ADR-0321).
             crate::diagnostics::resolve_files(&mut out, i, &paths);
+            // ADR-0463: what a habit from JavaScript is written as here.
+            crate::habits::advise(&mut out, hirs, &u.hir, &u.src);
             (u.path.clone(), out)
         })
         .collect();
@@ -400,6 +567,7 @@ pub(crate) fn check_inferred_prepared(
             reads,
             labels,
         },
+        unread,
     )
 }
 
@@ -407,7 +575,28 @@ pub(crate) fn check_inferred_prepared(
 /// PW0629 says what a page shows and PW0614 what a press calls, each with
 /// what to write there, so PW0027 does not say of the same name that it is no
 /// value.
+///
+/// **And an attribute its element does not have is told once** (ADR-0471).
+/// `onclick` and `<style scoped>` are PW5023's, a value on a `<select>` PW5036's,
+/// one bound where nobody types PW5304's and one given twice PW0028's: each knows
+/// more of it than PW5054. What any other rule says of it goes with it, as that the id
+/// in `<p for="q">` is no element's.
 fn told_by_its_own_rule(found: &mut Vec<Diagnostic>) {
+    let unknown = crate::codes::UNKNOWN_ATTRIBUTE.id;
+    let knows_more = [
+        crate::codes::CODE_IN_MARKUP.id,
+        crate::codes::FORM_CONTROL_VALUE.id,
+        crate::codes::BOUND_VALUE.id,
+        crate::codes::DECLARED_TWICE.id,
+    ];
+    let starts = |found: &[Diagnostic], codes: &[&str]| -> BTreeSet<usize> {
+        let of = found.iter().filter(|d| codes.contains(&d.code));
+        of.map(|d| d.primary_span.start).collect()
+    };
+    let known = starts(found, &knows_more);
+    found.retain(|d| d.code != unknown || !known.contains(&d.primary_span.start));
+    let told = starts(found, &[unknown]);
+    found.retain(|d| d.code == unknown || !told.contains(&d.primary_span.start));
     let told: BTreeSet<_> = found
         .iter()
         .filter(|d| {
@@ -1060,73 +1249,6 @@ fn ok_payloads(body: &Body, p: hir::PatternId) -> Vec<hir::PatternId> {
 /// command's answer nearest it (PW5043). An `Ok` is a commit, so the page is
 /// left only once one is made; an `Err` arm, a speculation, or code before
 /// the answer would leave it on a refusal or before it.
-/// **Markup is no operand** (ADR-0243's amendment of 2026-10-09). A view's
-/// markup is shown where it is written: `<p>a</p> + 1` checked, rendered the
-/// paragraph, and dropped the sum, and `<h1>a</h1><p>b</p>` was read as that
-/// until two roots on one line became one region. An arithmetic, comparison
-/// or logical operator over markup is refused where it is written.
-fn markup_as_an_operand(hir: &Hir) -> Vec<Diagnostic> {
-    use crate::hir::{BinOp, UnOp};
-    let mut out = Vec::new();
-    for (_, decl) in hir.all_decls() {
-        let Some(b) = decl.body else { continue };
-        let body = hir.body(b);
-        for e in body.walk() {
-            let operands: Vec<ExprId> = match body.expr(e) {
-                Expr::Binary {
-                    op:
-                        BinOp::Add
-                        | BinOp::Sub
-                        | BinOp::Mul
-                        | BinOp::Div
-                        | BinOp::Rem
-                        | BinOp::Cmp(_)
-                        | BinOp::And
-                        | BinOp::Or,
-                    lhs,
-                    rhs,
-                } => vec![*lhs, *rhs],
-                Expr::Unary {
-                    op: UnOp::Neg | UnOp::Not,
-                    operand,
-                } => vec![*operand],
-                _ => continue,
-            };
-            if !operands
-                .iter()
-                .any(|o| matches!(body.expr(*o), Expr::Template { .. }))
-            {
-                continue;
-            }
-            let code = crate::codes::MARKUP_AS_AN_OPERAND;
-            out.push(Diagnostic {
-                code: code.id,
-                invariant: code.invariant,
-                reason: "markup_as_an_operand",
-                detector: Detector::DeclarationRule,
-                severity: Severity::Error,
-                message: "markup is an operand here: it is shown where it is written, and \
-                          what it is combined with is dropped"
-                    .to_string(),
-                primary_span: body.expr_span(e),
-                related: Vec::new(),
-                explanation: Some(
-                    "A view's markup is not a value: the renderer shows each region where \
-                     the view writes it, and an operator over one computes nothing anyone \
-                     sees. Two elements on one line are one region (`<h1>a</h1><p>b</p>`); \
-                     a value is shown inside markup, `<p>{a + 1}</p>`."
-                        .to_string(),
-                ),
-                repairs: vec![Repair {
-                    description: "write the value inside the markup, in braces".to_string(),
-                    replacement: None,
-                }],
-            });
-        }
-    }
-    out
-}
-
 fn navigations(
     ws: &crate::resolve::Workspace,
     hir: &Hir,
@@ -1344,6 +1466,7 @@ fn unresolved_uses(
     hirs: &[&Hir],
     unit: usize,
     hir: &Hir,
+    clauses: &[crate::names::Clause],
 ) -> Vec<Diagnostic> {
     use crate::resolve::Resolution;
 
@@ -1394,87 +1517,23 @@ fn unresolved_uses(
         // another execution context — so it is added here by name rather than
         // found by walking. It is the SAME rule below, not a second one.
         let mut reachable = body.walk();
-        for (policy, root) in decl.term_roots() {
-            reachable.extend(body.walk_from(root.root));
-            // A listener's argument names a parameter or `_`, and its own
-            // rule says so (PW5104, ADR-0091).
-            if root.context == crate::hir::ExecutionContext::Listener {
-                continue;
+        // The `release(h)` of `release(h) { .. }` is no call where the name check, which
+        // knows what has the name `release`, took it for a clause.
+        let is_a_clause = |id: ExprId| {
+            let at = body.expr_span(id);
+            (clauses.iter()).any(|c| c.decl == decl_id && c.span == at)
+        };
+        for (_, root) in decl.term_roots() {
+            // A block of the declaration's own work is in the walk above.
+            if !body.blocks.contains(&root.root) {
+                reachable.extend(body.walk_from(root.root));
             }
-
-            // **Every name inside a named root must come from somewhere.**
-            //
-            // Architect ruling, 2026-08-10, locking the semantic requirement:
-            //
-            // > Every identifier visible inside optimistic/rollback code must
-            // > arise from ordinary lexical scope or from an explicit binder in
-            // > the construct itself. No special-name lookup.
-            //
-            // The binders are the ROOT's own, so they scope to it and nothing
-            // else. An optimistic clause's target is a separate root with no
-            // binders — it is evaluated before the binding exists, so
-            // `Cart(cart)` names nothing, which is correct.
-            let mut scope = in_scope.clone();
-            scope.extend(root.binders.iter().map(|(n, _)| n.clone()));
-            scope.extend(crate::resolve::local_bindings_from(body, root.root));
-
-            // An optimistic clause's target may leave a key unnamed, `_`:
-            // the speculation reaches the entry the page shows, whatever its
-            // key there (ADR-0222, ruling 0105-a).
-            let wildcards = target_wildcards(body, root);
-            // An `invalidates` key's argument written `_` is every value at
-            // its position (ADR-0256, ADR-0195's ruling 10). An `emits` key's
-            // is no value: an event is given one at each parameter.
-            if every_value(body, root.root) {
-                match root.context {
-                    crate::hir::ExecutionContext::Invalidated => continue,
-                    crate::hir::ExecutionContext::Emitted => {
-                        out.push(emitted_no_value(
-                            hirs, workspace, unit, hir, decl, body, root.root,
-                        ));
-                        continue;
-                    }
-                    _ => {}
-                }
-            }
-            // A module a path starts with, `Carts` in `Carts.with_line(..)`,
-            // is no term: the path is the qualified call's, below. Until
-            // ADR-0226 an import's name was in scope here, which is what let
-            // it pass, and every member of an imported module with it.
-            let heads: BTreeSet<ExprId> = body
-                .walk_from(root.root)
-                .into_iter()
-                .filter_map(|x| match body.expr(x) {
-                    Expr::Field { base, .. } => match body.expr(*base) {
-                        Expr::Name(h) if workspace.sees_module(unit, h) => Some(*base),
-                        _ => None,
-                    },
-                    _ => None,
-                })
-                .collect();
-            for nid in body.walk_from(root.root) {
-                let Expr::Name(n) = body.expr(nid) else {
-                    continue;
-                };
-                if wildcards.contains(&nid) || heads.contains(&nid) {
-                    continue;
-                }
-                if scope.contains(n)
-                    || crate::resolve::INTRINSIC_CALLS.contains(&n.as_str())
-                    || !matches!(
-                        workspace.resolve(unit, n),
-                        crate::resolve::Resolution::Unresolved
-                    )
-                {
-                    continue;
-                }
-                out.push(unresolved_in_policy_term(
-                    hir,
-                    decl,
-                    body,
-                    nid,
-                    n,
-                    &policy.name,
+            // An `emits` key's argument written `_` is no value: an event is
+            // given one at each parameter (ADR-0256).
+            if root.context == crate::hir::ExecutionContext::Emitted && every_value(body, root.root)
+            {
+                out.push(emitted_no_value(
+                    hirs, workspace, unit, hir, decl, body, root.root,
                 ));
             }
         }
@@ -1541,7 +1600,7 @@ fn unresolved_uses(
                     }
                     _ => bare_call_is_unowned(workspace, unit, &path, &in_scope),
                 };
-                if unowned {
+                if unowned && !is_a_clause(id) {
                     // `Circle(3)`: a case, alone. The types it sees that
                     // declare one: one is the case's type, as for a case
                     // without a payload (ADR-0198, ADR-0195's ruling 5);
@@ -1769,27 +1828,120 @@ fn policy_values(workspace: &crate::resolve::Workspace, unit: usize, hir: &Hir) 
     let mut out = Vec::new();
     for (id, decl) in hir.all_decls() {
         for p in &decl.policies {
-            out.extend(policy_value(
-                workspace,
-                unit,
+            let value = p.value.trim();
+            let as_written = (p.another_way.as_ref()).map_or(value, |w| w.written.as_str());
+            let written = Written {
                 hir,
                 id,
-                &p.name,
-                p.value.trim(),
-                &p.span,
-                "a policy of",
-            ));
+                head: &p.name,
+                value: as_written,
+                span: &p.span,
+                of: "a policy of",
+                another_way: p.another_way.is_some(),
+                comma: p.another_way.as_ref().is_some_and(|w| w.comma),
+            };
+            out.extend(match is_no_block(&written) {
+                Some(why) => Some(policy_fault(&written, why, &a_block_of(&p.name))),
+                None => policy_value(workspace, unit, &written),
+            });
         }
     }
     out
 }
 
-/// **A clause written in a block is judged as one heading a declaration
-/// is** (ADR-0247), by the same table: the words of ruling 0047-a, checked
+/// What to do about a value that a policy does not have.
+const A_VALUE_IT_HAS: &str = "write a value the policy has";
+
+/// `head value`, as the declaration `id` writes it at `span`.
+struct Written<'a> {
+    hir: &'a Hir,
+    id: crate::hir::DeclId,
+    head: &'a str,
+    value: &'a str,
+    span: &'a crate::hir::Span,
+    /// What it is to the declaration, for a message.
+    of: &'a str,
+    /// Is it no clause as it stands, whatever its value (ADR-0473)?
+    another_way: bool,
+    /// Is a `,` after it, which ends no clause?
+    comma: bool,
+}
+
+/// Is it a command's or a query's, which a request asks for?
+fn is_invoked(written: &Written) -> bool {
+    let kind = written.hir.decl(written.id).kind;
+    matches!(kind, DeclKind::Command | DeclKind::Query)
+}
+
+/// `release` alone, where this declaration takes one: a clause that is a block of
+/// code, with none.
+fn is_no_block(written: &Written) -> Option<String> {
+    let kind = written.hir.decl(written.id).kind;
+    let head = written.head;
+    let is_block = matches!(
+        crate::policy::domain_on(head, kind),
+        Some(crate::policy::Domain::Body)
+    );
+    (is_block && written.value.is_empty())
+        .then(|| format!("`{head}` is a block of code, `{head} {{ .. }}`"))
+}
+
+/// What a declaration is told, at its name, where it has no clause `head`. One that
+/// writes it as a call has one (ADR-0473), which the grammar cannot tell from a call.
+fn told_for_want_of(head: &str) -> &'static [&'static str] {
+    use crate::codes as c;
+    match head {
+        "requires" => &[c::WHO_MAY_RUN.id],
+        "says" => &[c::PREDICATE_DECLARED.id],
+        "cache" => &[c::READER_PREDICATE_SHARED.id],
+        _ => &[],
+    }
+}
+
+/// What to write where a clause that is a block of code has none.
+fn a_block_of(head: &str) -> String {
+    let form = crate::policy::block_of(head).unwrap_or(head);
+    format!("write `{form}`, on a line in the braces")
+}
+
+/// **A clause written as another language writes a setting** (ADR-0473):
+/// `route("/x")`, `cache = private`, `route: "/x"`, or its word alone. It was a call,
+/// or a value, of a name that is nothing's, and nobody was told: `requires(Admin(id))`
+/// guarded nothing.
+fn miswritten_clauses(
+    workspace: &crate::resolve::Workspace,
+    unit: usize,
+    hir: &Hir,
+    found: &[crate::names::Clause],
+) -> Vec<Diagnostic> {
+    let told = |c: &crate::names::Clause| {
+        let written = Written {
+            hir,
+            id: c.decl,
+            head: &c.head,
+            value: &c.value,
+            span: &c.span,
+            of: "a clause in",
+            another_way: true,
+            comma: c.comma,
+        };
+        read_by_nothing(hir, c)
+            .or_else(|| {
+                is_no_block(&written).map(|why| policy_fault(&written, why, &a_block_of(&c.head)))
+            })
+            .or_else(|| policy_value(workspace, unit, &written))
+    };
+    found.iter().filter(|c| !c.right).filter_map(told).collect()
+}
+
+/// **A clause in a block of its own is judged as a declaration's is**
+/// (ADR-0247), by the same table: the words of ruling 0047-a, checked
 /// against the closed set. The names check reads such a clause, `scope
 /// component` in a resource's block, and until ADR-0247 nothing judged what
 /// it held: `scope bogus` checked, and the scope graph, which reads it,
 /// found nothing to refuse.
+///
+/// **And one that its block does not read is told so** (ADR-0480), whatever it holds.
 fn clause_values(
     workspace: &crate::resolve::Workspace,
     unit: usize,
@@ -1799,39 +1951,125 @@ fn clause_values(
     clauses
         .iter()
         .filter_map(|c| {
-            policy_value(
-                workspace,
-                unit,
+            if let Some(unread) = read_by_nothing(hir, c) {
+                return Some(unread);
+            }
+            // One of a block of its own may be its head and the block after it.
+            let written = Written {
                 hir,
-                c.decl,
-                &c.head,
-                &c.value,
-                &c.span,
-                "a clause in",
-            )
+                id: c.decl,
+                head: &c.head,
+                value: &c.value,
+                span: &c.span,
+                of: "a clause in",
+                another_way: false,
+                comma: false,
+            };
+            policy_value(workspace, unit, &written)
         })
         .collect()
 }
 
-/// `head value`, written in the declaration `id` at `span`, against
-/// `head`'s domain: PW0335 where the domain has no such value.
-#[allow(clippy::too_many_arguments)]
+/// What is written against its head's domain: PW0335 where the domain has no such
+/// value. One that the domain has once it is written as a clause is, `private` of
+/// `cache = private`, is told to be written so.
 fn policy_value(
     workspace: &crate::resolve::Workspace,
     unit: usize,
-    hir: &Hir,
-    id: crate::hir::DeclId,
-    head: &str,
-    value: &str,
-    span: &crate::hir::Span,
-    of: &str,
+    written: &Written,
 ) -> Option<Diagnostic> {
+    use crate::policy::Domain;
+    let fault = |value: &str| {
+        // A table's clause is told how it is written by `tables::check`, with a wrong
+        // value or with none: `order` names one field of the row, `order added`. That
+        // reads no line that is not a clause, as a word alone in a block is not.
+        let kind = written.hir.decl(written.id).kind;
+        let needs_one = crate::policy::domain_on(written.head, kind).is_some_and(|d| {
+            !matches!(d, Domain::Flag | Domain::Body)
+                && (written.another_way || !d.is_told_by_its_table())
+        });
+        let empty = value.is_empty() && needs_one;
+        match empty {
+            true => Some("it is given no value".to_string()),
+            false => value_fault(workspace, unit, written, value),
+        }
+    };
+    let why = fault(written.value);
+    if why.is_none() && !written.another_way {
+        return None;
+    }
+    let meant = crate::policy::meant(written.value);
+    // One text, and not `"/a" + "/b"`.
+    let unquoted =
+        (meant.and_then(|v| v.strip_prefix('"')?.strip_suffix('"'))).filter(|v| !v.contains('"'));
+    let is_a_block = crate::policy::block_of(written.head);
+    let is_known = |v: &str| {
+        let name = v.split(|c: char| !(c.is_alphanumeric() || c == '_')).next();
+        let name = name.unwrap_or_default();
+        let is_a_label = written.head == "privacy" && name.starts_with(char::is_uppercase);
+        is_a_label || workspace.resolve(unit, name) != crate::resolve::Resolution::Unresolved
+    };
+    // `privacy("Public")` means `privacy Public`: what is in quotes is a clause's
+    // value only where it is a text, as a route is.
+    let right = match crate::policy::text_of(written.head) {
+        Some(begins) => meant.filter(|_| unquoted.is_some_and(|v| v.starts_with(begins))),
+        // Quotes are taken off a value that is judged here, and off a name that is
+        // something's where another rule judges it. `layout "main"` is no layout.
+        None => (unquoted.filter(|v| fault("-").is_some() || is_known(v)))
+            .or(meant.filter(|v| fault("-").is_some() || !v.starts_with('"')))
+            .filter(|v| fault(v).is_none()),
+    };
+    const HOW: &str = "a clause is its word, a space and its value";
+    let and = if written.comma {
+        ", and no `,` after it"
+    } else {
+        ""
+    };
+    Some(match (right, why) {
+        (_, _) if let Some(form) = is_a_block => policy_fault(
+            written,
+            "a clause that is a block of code is its word and its block".to_string(),
+            &format!("write `{form}`{and}"),
+        ),
+        (Some(value), _) => {
+            let clause = format!("{} {value}", written.head);
+            policy_fault(
+                written,
+                HOW.to_string(),
+                &format!("write `{}`{and}", clause.trim()),
+            )
+        }
+        (None, Some(why)) if written.value.is_empty() => {
+            policy_fault(written, why, "write its value after it, on its line")
+        }
+        (None, _) if let Some(begins) = crate::policy::text_of(written.head) => policy_fault(
+            written,
+            HOW.to_string(),
+            &format!("write its text after it, `{} \"{begins}..\"`", written.head),
+        ),
+        (None, Some(why)) if written.head == "requires" && !is_invoked(written) => policy_fault(
+            written,
+            why,
+            "move it to the command or the query it guards",
+        ),
+        (None, why) => policy_fault(written, why.unwrap_or(HOW.to_string()), A_VALUE_IT_HAS),
+    })
+}
+
+/// What is wrong with `value`, of the clause that `written` heads.
+fn value_fault(
+    workspace: &crate::resolve::Workspace,
+    unit: usize,
+    written: &Written,
+    value: &str,
+) -> Option<String> {
     use crate::policy::{Domain, ValueFault};
     use crate::resolve::Resolution;
-    let decl = hir.decl(id);
+    let (head, span) = (written.head, written.span);
+    let decl = written.hir.decl(written.id);
     // A table's `key` names its row's fields, which `tables::check` holds
     // (track `tables`); a query's names its parameters.
-    let fault = match crate::policy::domain_on(head, decl.kind) {
+    match crate::policy::domain_on(head, decl.kind) {
         Some(domain @ (Domain::ParamRef | Domain::ParamList)) => value
             .split(',')
             .map(str::trim)
@@ -1848,10 +2086,7 @@ fn policy_value(
         // A query's too (ADR-0339's ruling 3, built by ADR-0384's H2): who
         // may read it, held where it is read.
         Some(Domain::PredicateRef) => {
-            if !matches!(
-                decl.kind,
-                crate::hir::DeclKind::Command | crate::hir::DeclKind::Query
-            ) {
+            if !is_invoked(written) {
                 Some(
                     "`requires` is an invocation precondition and belongs to a command or a query"
                         .to_string(),
@@ -1885,6 +2120,11 @@ fn policy_value(
         }
         Some(Domain::DeclRef) => (workspace.resolve(unit, value) == Resolution::Unresolved)
             .then(|| format!("`{value}` names no declaration visible here")),
+        Some(Domain::LabelCtor) if decl.kind == DeclKind::Page => {
+            let labels = crate::policy::PAGE_PRIVACY;
+            (!labels.contains(&value))
+                .then(|| format!("`{value}` is not one of {}", listed(labels)))
+        }
         _ => crate::policy::value_fault(head, value).map(|f| match f {
             ValueFault::Word(words) => format!("`{value}` is not one of {}", listed(words)),
             ValueFault::Duration => {
@@ -1906,6 +2146,7 @@ fn policy_value(
                 )
             ),
             ValueFault::Flag => format!("`{head}` takes no value"),
+            ValueFault::Block => format!("`{head}` is a block of code, `{head} {{ .. }}`"),
             ValueFault::Count => format!(
                 "`{value}` is not a count: a whole number greater than zero, as digits, \
                  `5_000_000`"
@@ -1937,23 +2178,28 @@ fn policy_value(
                 format!("`{v}` is none of what `{op}` takes: {}", listed(words))
             }
         }),
+    }
+}
+
+/// PW0335, of what is `written`: `why`, and what to do.
+fn policy_fault(written: &Written, why: String, repair: &str) -> Diagnostic {
+    let decl = written.hir.decl(written.id);
+    let said = match (written.value, written.value.starts_with([':', '('])) {
+        ("", _) => written.head.to_string(),
+        (value, true) => format!("{}{value}", written.head),
+        (value, false) => format!("{} {value}", written.head),
     };
-    let why = fault?;
-    let written = match value {
-        "" => head.to_string(),
-        _ => format!("{head} {value}"),
-    };
-    Some(Diagnostic {
+    Diagnostic {
         code: crate::codes::POLICY_VALUE.id,
         invariant: crate::codes::POLICY_VALUE.invariant,
         reason: "policy_value",
         detector: Detector::DeclarationRule,
         severity: Severity::Error,
-        message: format!("`{written}`: {why}"),
-        primary_span: span.clone(),
+        message: format!("`{said}`: {why}"),
+        primary_span: written.span.clone(),
         related: vec![Related::new(
-            hir.decl_span(id),
-            format!("{of} `{}`", decl.name),
+            written.hir.decl_span(written.id),
+            format!("{} `{}`", written.of, decl.name),
         )],
         // Until 2026-09-26 such a value checked, and each reader of the clause
         // decided alone what it meant.
@@ -1969,10 +2215,10 @@ fn policy_value(
                 .to_string(),
         ),
         repairs: vec![Repair {
-            description: "write a value the policy has".to_string(),
+            description: repair.to_string(),
             replacement: None,
         }],
-    })
+    }
 }
 
 /// **A clause belongs to a declaration that reads it** (ADR-0092, ADR-0216).
@@ -1985,47 +2231,116 @@ fn policy_value(
 /// is not in the graph. Until ADR-0216 every other head did: `freshness` on a
 /// command, `retry` on a function.
 fn clauses_in_place(hir: &Hir) -> Vec<Diagnostic> {
-    let mut out = Vec::new();
-    for (id, decl) in hir.all_decls() {
-        for p in &decl.policies {
-            let Some((kinds, whom)) = crate::policy::declared_by(&p.name) else {
-                continue;
-            };
-            if kinds.contains(&decl.kind) {
-                continue;
-            }
-            out.push(Diagnostic {
-                code: crate::codes::CLAUSE_OUT_OF_PLACE.id,
-                invariant: crate::codes::CLAUSE_OUT_OF_PLACE.invariant,
-                reason: "clause_out_of_place",
-                detector: Detector::ResourceGraph,
-                severity: Severity::Error,
-                message: format!(
-                    "`{}` is {}, and `{}` belongs to {whom}",
-                    decl.name,
-                    described(decl.kind),
-                    p.name
-                ),
-                primary_span: p.span.clone(),
-                related: vec![Related::new(
-                    hir.decl_span(id),
-                    format!("`{}` is declared here", decl.name),
-                )],
-                explanation: Some(
-                    "A clause is read by the declarations it is written for: a command \
-                     emits and invalidates, a cached read is kept for its freshness and \
-                     retried, a materialization depends. On another declaration nothing \
-                     reads it, and the program would not do what it says (ADR-0216)."
-                        .to_string(),
-                ),
-                repairs: vec![Repair {
-                    description: format!("move `{}` to {whom}, or remove it", p.name),
-                    replacement: None,
-                }],
-            });
-        }
+    let written = hir
+        .all_decls()
+        .flat_map(|(id, decl)| decl.policies.iter().map(move |p| (id, p)));
+    written
+        .filter_map(|(id, p)| clause_out_of_place(hir, id, &p.name, p.span.clone()))
+        .collect()
+}
+
+/// The clause `c`, where the block it stands in reads no such one (ADR-0480).
+fn read_by_nothing(hir: &Hir, c: &crate::names::Clause) -> Option<Diagnostic> {
+    let decl = hir.decl(c.decl);
+    let Some(block) = &c.block else {
+        return clause_out_of_place(hir, c.decl, &c.head, c.span.clone());
+    };
+    let read = crate::policy::read_in(block);
+    if read.contains(&&c.head[..]) {
+        return None;
     }
-    out
+    let (kinds, whom) = crate::policy::taken_by(&c.head)?;
+    let (at, inside) = match &block[..] {
+        "" => (
+            format!("a block inside `{}`", decl.name),
+            "block".to_string(),
+        ),
+        word => (format!("`{}`'s `{word}`", decl.name), format!("`{word}`")),
+    };
+    let reads = match read {
+        [] => ", where no clause is read".to_string(),
+        _ => {
+            let read: Vec<String> = read.iter().map(|r| format!("`{r}`")).collect();
+            format!(", which reads {}", read.join(", "))
+        }
+    };
+    let repair = match kinds {
+        // What is undone is what it held (PW0327).
+        _ if whom.is_empty() => "remove it: the platform restores what it held".to_string(),
+        _ if kinds.contains(&decl.kind) => format!(
+            "write it on a line of `{}`'s own, outside the {inside}",
+            decl.name
+        ),
+        _ => format!("move `{}` to {whom}, or remove it", c.head),
+    };
+    Some(out_of_place(
+        hir,
+        c.decl,
+        c.span.clone(),
+        format!("`{}` is written in {at}{reads}", c.head),
+        "A clause is read on a line of its declaration's own. A block inside it holds \
+         markup or code, and reads the clauses that say how that block is run, if any: \
+         a `resource`'s `scope`, `acquire` and `release`. In another block nothing reads \
+         it, and the program would not do what it says (ADR-0480).",
+        repair,
+    ))
+}
+
+/// `head`, written at `at` in the declaration `id`, where that declaration does
+/// not read it.
+pub(crate) fn clause_out_of_place(
+    hir: &Hir,
+    id: hir::DeclId,
+    head: &str,
+    at: hir::Span,
+) -> Option<Diagnostic> {
+    let decl = hir.decl(id);
+    let (kinds, whom) = crate::policy::declared_by(head)?;
+    if kinds.contains(&decl.kind) {
+        return None;
+    }
+    let kind = described(decl.kind);
+    Some(out_of_place(
+        hir,
+        id,
+        at,
+        format!("`{}` is {kind}, and `{head}` belongs to {whom}", decl.name),
+        "A clause is read by the declarations it is written for: a command emits and \
+         invalidates, a cached read is kept for its freshness and retried, a \
+         materialization depends. On another declaration nothing reads it, and the \
+         program would not do what it says (ADR-0216).",
+        format!("move `{head}` to {whom}, or remove it"),
+    ))
+}
+
+/// PW5105, at `at` in the declaration `id`.
+fn out_of_place(
+    hir: &Hir,
+    id: hir::DeclId,
+    at: hir::Span,
+    message: String,
+    explanation: &str,
+    repair: String,
+) -> Diagnostic {
+    let decl = hir.decl(id);
+    Diagnostic {
+        code: crate::codes::CLAUSE_OUT_OF_PLACE.id,
+        invariant: crate::codes::CLAUSE_OUT_OF_PLACE.invariant,
+        reason: "clause_out_of_place",
+        detector: Detector::ResourceGraph,
+        severity: Severity::Error,
+        message,
+        primary_span: at,
+        related: vec![Related::new(
+            hir.decl_span(id),
+            format!("`{}` is declared here", decl.name),
+        )],
+        explanation: Some(explanation.to_string()),
+        repairs: vec![Repair {
+            description: repair,
+            replacement: None,
+        }],
+    }
 }
 
 /// A cached reader of the database, whose entries a write has to reach
@@ -2782,6 +3097,35 @@ fn named_handler_outside_the_browser(
     }
 }
 
+/// A resource that an element mounts performs an effect the browser cannot grant.
+fn mounted_outside_the_browser(decl: &Decl, body: &Body, at: ExprId, effect: &str) -> Diagnostic {
+    Diagnostic {
+        code: crate::codes::DECLARED_PLACEMENT_CANNOT_GRANT.id,
+        invariant: crate::codes::DECLARED_PLACEMENT_CANNOT_GRANT.invariant,
+        reason: "mounted_resource_performs_outside_the_browser",
+        detector: Detector::PatternMatrix,
+        severity: Severity::Error,
+        message: format!(
+            "`{}` mounts `{}`, which performs `{effect}`, and the browser cannot grant it",
+            decl.name,
+            path_of(body, at)
+        ),
+        primary_span: body.expr_span(at),
+        related: Vec::new(),
+        explanation: Some(
+            "An element's resource is acquired where the element is, in the browser, and what \
+             the resource performs, the browser must grant (ADR-0251)."
+                .to_string(),
+        ),
+        repairs: vec![Repair {
+            description: format!(
+                "perform `{effect}` in a query, and give the resource what the query answers"
+            ),
+            replacement: None,
+        }],
+    }
+}
+
 fn handlers_run_in_the_browser(
     inference: &crate::effects::Inference,
     platform: &dyn Placements,
@@ -2796,12 +3140,43 @@ fn handlers_run_in_the_browser(
         let Some(body) = decl.body.map(|b| hir.body(b)) else {
             continue;
         };
-        // Every handler (ADR-0134), written `resumable(..)` or not.
+        // Every handler (ADR-0134), written `resumable(..)` or not, and each resource that
+        // an element mounts (ADR-0251).
         let handlers = crate::resume::handlers_in(body);
-        if handlers.is_empty() {
+        let mounts = crate::template_ir::mounted(body);
+        if handlers.is_empty() && mounts.is_empty() {
             continue;
         }
         let lexical = crate::lexical::Lexical::build(decl, body);
+        for at in mounts {
+            let Some(def) = inference.mounted(unit, &lexical, body, at) else {
+                continue;
+            };
+            let Some(resource) = crate::resolve::declaration(hirs, def) else {
+                continue;
+            };
+            // One that says it is placed in the browser is told there.
+            if declared_world(resource) == Some(World::Browser) {
+                continue;
+            }
+            let refused =
+                |e: &str| World::Browser.grants(e, platform) == crate::placement::Grant::No;
+            // As its row says it, where the row does. One that says a family, `database`,
+            // says nothing that the browser refuses, and what it performs is told.
+            let row: Vec<String> = resource
+                .declared_effects
+                .iter()
+                .flatten()
+                .map(|e| e.written.clone())
+                .filter(|e| refused(e))
+                .collect();
+            for effect in inference.effects_of_def(def).into_iter().flatten() {
+                let said = row.contains(effect) || !crate::effects::row_covers(&row, effect);
+                if said && refused(effect) {
+                    out.push(mounted_outside_the_browser(decl, body, at, effect));
+                }
+            }
+        }
         for lambda in handlers {
             // A declaration named as the handler (ADR-0199): a command is a
             // request, which it performs; any other runs here, and performs
@@ -2921,7 +3296,7 @@ fn handlers_run_in_the_browser(
 fn built_pages_read_no_parameter(hir: &Hir) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     for (id, decl) in hir.all_decls() {
-        if declared_world(hir, decl) != Some(World::Build) || decl.params.is_empty() {
+        if declared_world(decl) != Some(World::Build) || decl.params.is_empty() {
             continue;
         }
         let Some(body) = decl.body.map(|b| hir.body(b)) else {
@@ -3554,6 +3929,75 @@ fn handles_are_the_platforms(
     out
 }
 
+/// **An operation of the platform's is the platform's to bind** (ADR-0458,
+/// PW0373): of any package of `pw:`, which PW5038 takes for the platform's.
+/// A binding written by hand gives the operation a signature and an effect
+/// row of its writer's, so an application's could read the session, or claim
+/// an upload, and declare that it does nothing. What an `upload` declares
+/// the compiler binds, and a table's by hand is PW0362's.
+fn platform_operations_bound(u: &Unit) -> Vec<Diagnostic> {
+    use crate::backend::{OUTBOX_INTERFACE, host_binding, is_platform_source, platform_function};
+    if is_platform_source(&u.src) {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for (id, decl) in u.hir.all_decls() {
+        // An effect's `host` is PW0332's, and what is no operation PW0335's.
+        let (DeclKind::Fn, Some(host), Some(op)) =
+            (decl.kind, decl.policy("host"), host_binding(decl))
+        else {
+            continue;
+        };
+        let Ok([namespace, package, ..]) = crate::policy::host_op(&host.value) else {
+            continue;
+        };
+        if namespace != "pw" || package == "tables" || u.hir.generated_uploads.contains_key(&id) {
+            continue;
+        }
+        let repair = match platform_function(&op) {
+            Some(path) => format!("call `{path}`, which the platform's own package gives for this"),
+            None if op.interface == OUTBOX_INTERFACE => {
+                "declare an `event`, and name it in the `emits` of the command it tells of".into()
+            }
+            None if package == "uploads" => {
+                "declare an `upload`, and call the functions its declaration gives".into()
+            }
+            None => "the platform gives no function for this: bind an operation of your own data \
+                     layer, in a package of your own (`shop:data/carts#add`), or declare the data \
+                     as a table"
+                .into(),
+        };
+        out.push(Diagnostic {
+            code: crate::codes::PLATFORM_OPERATION_BOUND.id,
+            invariant: crate::codes::PLATFORM_OPERATION_BOUND.invariant,
+            reason: "platform_operation_bound",
+            detector: Detector::DeclarationRule,
+            severity: Severity::Error,
+            message: format!(
+                "`{}` binds `{}#{}`, which is the platform's to bind",
+                decl.name, op.interface, op.name
+            ),
+            primary_span: host.span.clone(),
+            related: vec![Related::new(
+                decl.name_span.clone(),
+                format!("`{}` is bound here", decl.name),
+            )],
+            explanation: Some(
+                "Every package of `pw:` is the platform's own. Its modules, and what the \
+                 compiler writes for a declaration, say what each of its operations takes, \
+                 answers and does, and a program is checked by what they say; a binding of a \
+                 program's own could say something else of the same operation."
+                    .to_string(),
+            ),
+            repairs: vec![Repair {
+                description: repair,
+                replacement: None,
+            }],
+        });
+    }
+    out
+}
+
 fn representation_unshadowed(sigs: &Signatures, unit: usize, hir: &Hir) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     for (id, decl) in hir.all_decls() {
@@ -3730,6 +4174,8 @@ fn declared_once(hir: &Hir) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     for (id, decl) in hir.all_decls() {
         let mut twice: Vec<(crate::hir::Span, String)> = Vec::new();
+        // Which of them are clauses, whose names are the language's.
+        let mut clauses: Vec<usize> = Vec::new();
         let mut seen = BTreeSet::new();
         for p in &decl.params {
             if !seen.insert(p.name.as_str()) {
@@ -3769,6 +4215,7 @@ fn declared_once(hir: &Hir) -> Vec<Diagnostic> {
         let mut seen = BTreeSet::new();
         for p in &decl.policies {
             if !crate::policy::repeats(&p.name) && !seen.insert(p.name.as_str()) {
+                clauses.push(twice.len());
                 twice.push((
                     p.span.clone(),
                     format!("`{}` declares `{}` twice", decl.name, p.name),
@@ -3820,32 +4267,70 @@ fn declared_once(hir: &Hir) -> Vec<Diagnostic> {
                 }
             }
         }
-        for (span, message) in twice {
-            out.push(Diagnostic {
-                code: crate::codes::DECLARED_TWICE.id,
-                invariant: crate::codes::DECLARED_TWICE.invariant,
-                reason: "declared_twice",
-                detector: Detector::DeclarationRule,
-                severity: Severity::Error,
+        for (nth, (span, message)) in twice.into_iter().enumerate() {
+            let repair = match clauses.contains(&nth) {
+                true => "write it once",
+                false => "write it once, or give the second its own name",
+            };
+            out.push(written_twice(hir, id, span, message, repair));
+        }
+    }
+    out
+}
+
+/// PW0028, at `span` in the declaration `id`.
+fn written_twice(
+    hir: &Hir,
+    id: hir::DeclId,
+    span: hir::Span,
+    message: String,
+    repair: &str,
+) -> Diagnostic {
+    Diagnostic {
+        code: crate::codes::DECLARED_TWICE.id,
+        invariant: crate::codes::DECLARED_TWICE.invariant,
+        reason: "declared_twice",
+        detector: Detector::DeclarationRule,
+        severity: Severity::Error,
+        message,
+        primary_span: span,
+        related: vec![Related::new(
+            hir.decl_span(id),
+            format!("`{}` is declared here", hir.decl(id).name),
+        )],
+        // Until 2026-09-26 each checked.
+        explanation: Some(
+            "A name written twice where it is declared says two things, and one of them is \
+             dropped: a body sees one of two parameters, a field access one of two fields, \
+             every reader of a policy its first writing, and HTML an attribute's first value."
+                .to_string(),
+        ),
+        repairs: vec![Repair {
+            description: repair.to_string(),
+            replacement: None,
+        }],
+    }
+}
+
+/// **A statement's block says each of its clauses once** (ADR-0480), as a declaration
+/// does (ADR-0098): `scope component` and then `scope page` in one `resource`, whose
+/// first was read.
+fn a_blocks_clauses_once(hir: &Hir, clauses: &[crate::names::Clause]) -> Vec<Diagnostic> {
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for c in clauses {
+        let Some(block) = &c.block else { continue };
+        let read = crate::policy::read_in(block).contains(&&c.head[..]);
+        if read && !seen.insert((c.decl, c.within, &c.head)) {
+            let name = &hir.decl(c.decl).name;
+            let message = format!("`{name}`'s `{block}` declares `{}` twice", c.head);
+            out.push(written_twice(
+                hir,
+                c.decl,
+                c.span.clone(),
                 message,
-                primary_span: span,
-                related: vec![Related::new(
-                    hir.decl_span(id),
-                    format!("`{}` is declared here", decl.name),
-                )],
-                // Until 2026-09-26 each checked.
-                explanation: Some(
-                    "A name written twice where it is declared says two things, and one of \
-                     them is dropped: a body sees one of two parameters, a field access one of \
-                     two fields, every reader of a policy its first writing, and HTML an \
-                     attribute's first value."
-                        .to_string(),
-                ),
-                repairs: vec![Repair {
-                    description: "write it once, or give the second its own name".to_string(),
-                    replacement: None,
-                }],
-            });
+                "write it once",
+            ));
         }
     }
     out
@@ -4279,7 +4764,7 @@ fn references(
 }
 
 /// What an ARIA attribute's value may be (WAI-ARIA 1.2, §6.6 and §6.7).
-enum AriaValue {
+pub(crate) enum AriaValue {
     Text,
     Ids,
     Tokens(&'static [&'static str]),
@@ -4291,7 +4776,7 @@ enum AriaValue {
 /// **WAI-ARIA's states and properties**: 1.2's, and 1.3's
 /// `aria-description`, `aria-braille*` and `*indextext`, with what each
 /// value may be.
-const ARIA_ATTRIBUTES: &[(&str, AriaValue)] = {
+pub(crate) const ARIA_ATTRIBUTES: &[(&str, AriaValue)] = {
     use AriaValue::*;
     const TRUE_FALSE: &[&str] = &["true", "false"];
     const OPTIONAL: &[&str] = &["true", "false", "undefined"];
@@ -4552,7 +5037,8 @@ fn aria_values(
             continue;
         };
         for a in attrs {
-            if a.name == "role" {
+            let name = a.name.to_ascii_lowercase();
+            if name == "role" {
                 let Some(roles) = static_attr(attrs, "role") else {
                     continue;
                 };
@@ -4572,14 +5058,14 @@ fn aria_values(
                 }
                 continue;
             }
-            if !a.name.starts_with("aria-") {
+            if !name.starts_with("aria-") {
                 continue;
             }
-            let Some((_, kind)) = ARIA_ATTRIBUTES.iter().find(|(name, _)| *name == a.name) else {
+            let Some((_, kind)) = ARIA_ATTRIBUTES.iter().find(|(known, _)| *known == name) else {
                 let near = ARIA_ATTRIBUTES
                     .iter()
-                    .map(|(name, _)| *name)
-                    .min_by_key(|name| edit_distance(name, &a.name))
+                    .map(|(known, _)| *known)
+                    .min_by_key(|known| edit_distance(known, &name))
                     .unwrap_or("aria-label");
                 say(
                     a.span.clone(),
@@ -4945,6 +5431,8 @@ fn links(hir: &Hir) -> Vec<Diagnostic> {
                 } else {
                     format!("`{}` states its canonical address twice", decl.name)
                 }),
+                // `<link rell="stylesheet">` is PW5054's.
+                (None, None) if crate::attributes::meant(body, n, "rel").is_some() => None,
                 (None, None) => Some(format!(
                     "`<link>` in `{}` names no relation and no item's property",
                     decl.name
@@ -5159,8 +5647,7 @@ fn canonical_addresses(
         }
         let Some(def) = def else { continue };
         // Its route, read where the page is declared.
-        let route = crate::resolve::declaration(hirs, def)
-            .and_then(|d| crate::routes::declared_route(hirs[def.unit], d));
+        let route = crate::resolve::declaration(hirs, def).and_then(crate::routes::declared_route);
         match route {
             None => refuse(
                 format!(
@@ -5312,10 +5799,10 @@ fn titles(hir: &Hir) -> Vec<Diagnostic> {
                 .all(|c| matches!(body.node(*c), Node::Text(s) if s.trim().is_empty())),
             _ => false,
         });
-        if !page || !(stated.is_none() || blank) {
+        if !page || !(stated.is_none() || blank) || crate::markup_place::returns(body) {
             continue;
         }
-        let Some(route) = crate::routes::declared_route(hir, decl) else {
+        let Some(route) = crate::routes::declared_route(decl) else {
             continue;
         };
         // Where the title goes: the page's view.
@@ -5671,6 +6158,7 @@ fn view_elements(
     hirs: &[&Hir],
     unit: usize,
     hir: &Hir,
+    placed: &[crate::markup_place::Placed],
 ) -> Vec<Diagnostic> {
     use crate::resolve::Resolution;
 
@@ -5713,7 +6201,11 @@ fn view_elements(
             // What this slice composes: a view whose body is its markup alone,
             // that does not contain itself, given a value path for each prop.
             if let Some((def, DeclKind::View)) = resolved {
-                let mut why = composes(workspace, hirs, def);
+                let mut why = composes(workspace, hirs, def).filter(|_| {
+                    !placed[def.unit]
+                        .told
+                        .contains(&crate::hir::DeclId(def.decl))
+                });
                 if why.is_none() {
                     why = attrs.iter().find_map(|a| match &a.value {
                         AttrValue::Expr(e)
@@ -6700,45 +7192,6 @@ fn every_entry_repair(
     }
 }
 
-/// A name inside an `optimistic` or `rollback` term that nothing binds.
-fn unresolved_in_policy_term(
-    hir: &Hir,
-    decl: &Decl,
-    body: &Body,
-    id: ExprId,
-    name: &str,
-    policy: &str,
-) -> Diagnostic {
-    Diagnostic {
-        code: crate::codes::UNRESOLVED_NAME.id,
-        invariant: crate::codes::UNRESOLVED_NAME.invariant,
-        reason: "unresolved_in_policy_term",
-        detector: Detector::DeclarationRule,
-        severity: Severity::Error,
-        message: format!("`{name}` does not resolve"),
-        primary_span: body.expr_span(id),
-        related: vec![Related::new(
-            hir.decl_span(decl_id_of(hir, decl)),
-            format!("written in `{policy}` on `{}`", decl.name),
-        )],
-        // This value was kept as unparsed text until 2026-08-10, so nothing
-        // had ever asked.
-        explanation: Some(format!(
-            "An `{policy}` value is executable code: it runs on the client, and \
-             its names come from lexical scope like any other term's. `{name}` \
-             is not a parameter, not a local, and not a declaration this file \
-             can see.\n\nThe value is checked as any term is: no ambient binding \
-             is supplied because the policy is spelled `{policy}`."
-        )),
-        repairs: vec![Repair {
-            description: format!(
-                "bind `{name}` explicitly, or write a value whose names are in scope"
-            ),
-            replacement: None,
-        }],
-    }
-}
-
 /// Does this bare call name something nothing in the language owns?
 ///
 /// The owners, in the order `tests/semantic_ownership.rs` establishes them:
@@ -6809,14 +7262,14 @@ fn bare_call_is_unowned(
     {
         return false;
     }
-    // A policy head, or an operator under one. `merge_by_field(..)` and
-    // `content_address(..)` lower into the body as ordinary calls today; the
-    // `PolicyExpr` split is what will stop them doing so, and until it lands
-    // reporting them would be reporting a policy value as a missing function.
-    if crate::policy::domain_of(path).is_some()
-        || ["retry", "reconnect", "conflict", "identity"]
-            .iter()
-            .any(|h| crate::policy::operator(h, path).is_some())
+    // An operator under a policy. `merge_by_field(..)` and `content_address(..)`
+    // lower into the body as ordinary calls today; the `PolicyExpr` split is what
+    // will stop them doing so, and until it lands reporting them would be reporting a
+    // policy value as a missing function. A clause's word called is a call of
+    // nothing: until ADR-0473 `route("/x")` was told nothing anywhere.
+    if ["retry", "reconnect", "conflict", "identity"]
+        .iter()
+        .any(|h| crate::policy::operator(h, path).is_some())
     {
         return false;
     }
@@ -7008,7 +7461,7 @@ fn check_unit_with(
     // different declarations.
     let mut inherited: BTreeMap<u32, World> = BTreeMap::new();
     for (id, decl) in unit.hir.all_decls() {
-        if let Some(w) = declared_world(&unit.hir, decl) {
+        if let Some(w) = declared_world(decl) {
             for child in &decl.children {
                 inherited.insert(child.0, w);
             }
@@ -7067,7 +7520,7 @@ fn check_unit_with(
         // The layout a page is shown in (ADR-0303), whose values its
         // document holds.
         let layout = (decl.kind == DeclKind::Page)
-            .then(|| crate::layouts::written(&unit.hir, decl))
+            .then(|| crate::layouts::written(decl))
             .flatten()
             .and_then(|(name, _)| {
                 crate::layouts::named(ws, at, &name)
@@ -7077,6 +7530,7 @@ fn check_unit_with(
         privacy_and_placement(
             &unit.hir,
             &unit.src,
+            sigs,
             labels,
             reads,
             inference,
@@ -8232,7 +8686,7 @@ fn named_scope(name: &str) -> Option<ScopeKind> {
     Some(match name {
         "application" => ScopeKind::Application,
         "session" => ScopeKind::Session,
-        "route" => ScopeKind::Route,
+        "page" => ScopeKind::Route,
         "request" => ScopeKind::Request,
         "component" => ScopeKind::Component,
         _ => return None,
@@ -8268,7 +8722,20 @@ fn scopes(decl: &Decl, body: &Body, out: &mut Vec<Diagnostic>) {
         ScopeKind::Component | ScopeKind::Block => component,
     };
 
-    let mut declared: Vec<(usize, usize, crate::hir::Span, String)> = Vec::new();
+    // What creates a handle, as its author calls it, where that is a part of a page.
+    let owner = match decl.kind {
+        DeclKind::View => Some("view"),
+        DeclKind::Component => Some("component"),
+        DeclKind::Page => Some("page"),
+        DeclKind::Layout => Some("layout"),
+        _ => None,
+    };
+    let inside = match decl.kind {
+        DeclKind::Test => "test",
+        _ => owner.unwrap_or("component"),
+    };
+
+    let mut declared: Vec<(usize, usize, crate::hir::Span, HandleKind, String)> = Vec::new();
 
     for id in body.walk() {
         match body.expr(id) {
@@ -8298,26 +8765,46 @@ fn scopes(decl: &Decl, body: &Body, out: &mut Vec<Diagnostic>) {
 
             // `observe intersection(self) -> Bool { scope application }` — a
             // subscription declaring a scope that outlives the one it is
-            // created in.
+            // created in. So does a component's `resource`, whose `scope page`
+            // was read by nothing until ADR-0480.
             Expr::Keyword {
                 keyword,
                 modifiers,
                 block,
                 ..
-            } if matches!(keyword.as_str(), "observe" | "subscribe" | "subscription") => {
+            } if matches!(
+                keyword.as_str(),
+                "observe" | "subscribe" | "subscription" | "resource"
+            ) =>
+            {
                 let Some(block) = block else { continue };
                 let Some((scope_name, at)) = block_scope(body, *block) else {
                     continue;
                 };
+                // A test's page is its own to end, and a function creates nothing.
+                if owner.is_none() && (keyword == "resource" || scope_name == "page") {
+                    continue;
+                }
                 let Some(kind) = named_scope(&scope_name) else {
                     continue;
                 };
                 let label = match modifiers.first() {
+                    Some(m) if keyword == "resource" => m.clone(),
                     Some(m) => format!("{keyword}.{m}"),
                     None => keyword.clone(),
                 };
-                let h = g.spawn(&label, HandleKind::Subscription, here, body.expr_span(id));
-                declared.push((h, by_kind(kind), at.clone(), format!("scope {scope_name}")));
+                let holds = match keyword.as_str() {
+                    "resource" => HandleKind::Resource,
+                    _ => HandleKind::Subscription,
+                };
+                let h = g.spawn(&label, holds, here, body.expr_span(id));
+                declared.push((
+                    h,
+                    by_kind(kind),
+                    at.clone(),
+                    holds,
+                    format!("scope {scope_name}"),
+                ));
             }
 
             _ => {}
@@ -8325,27 +8812,39 @@ fn scopes(decl: &Decl, body: &Body, out: &mut Vec<Diagnostic>) {
     }
 
     let mut found = g.check();
-    let mut clauses: Vec<Option<String>> = vec![None; found.len()];
-    for (h, scope, span, clause) in declared {
-        if let Some(v) = g.check_declared_scope(h, scope, span) {
+    let mut clauses: Vec<Option<(HandleKind, String)>> = vec![None; found.len()];
+    for (h, scope, span, holds, clause) in declared {
+        if let Some(v) = g.check_declared_scope(h, scope, inside, span) {
             found.push(v);
             // The clause as written, so the diagnostic can quote `scope
             // application` rather than paraphrasing it.
-            clauses.push(Some(clause));
+            clauses.push(Some((holds, clause)));
         }
     }
     out.extend(
         found
             .into_iter()
             .zip(clauses)
-            .map(|(v, c)| to_diagnostic(v, c)),
+            .map(|(v, c)| to_diagnostic(v, c, inside)),
     );
 }
 
-/// `scope application` inside a block: the scope's name, and the span covering
-/// the pair so a diagnostic can underline the clause rather than the statement.
+/// `scope application` in a statement's block, two names on it: the scope's name,
+/// and the span covering the pair so a diagnostic can underline the clause rather
+/// than the statement.
 fn block_scope(body: &Body, block: ExprId) -> Option<(String, crate::hir::Span)> {
-    name_pair(body, block, "scope")
+    let Expr::Block { stmts } = body.expr(block) else {
+        return None;
+    };
+    stmts
+        .windows(2)
+        .find_map(|two| match (body.expr(two[0]), body.expr(two[1])) {
+            (Expr::Name(head), Expr::Name(scope)) if head == "scope" => {
+                let span = body.expr_span(two[0]).start..body.expr_span(two[1]).end;
+                Some((scope.clone(), span))
+            }
+            _ => None,
+        })
 }
 
 /// A callee's dotted path as written: `task.spawn`, `Analytics.record_view`.
@@ -8357,7 +8856,12 @@ fn path_of(body: &Body, id: ExprId) -> String {
     }
 }
 
-fn to_diagnostic(v: ScopeViolation, clause: Option<String>) -> Diagnostic {
+/// `inside` is what creates the handle, as its author calls it: a component, a page.
+fn to_diagnostic(
+    v: ScopeViolation,
+    clause: Option<(HandleKind, String)>,
+    inside: &str,
+) -> Diagnostic {
     Diagnostic {
         code: match v.code {
             "PW2001" => "PW2001",
@@ -8369,7 +8873,7 @@ fn to_diagnostic(v: ScopeViolation, clause: Option<String>) -> Diagnostic {
             "PW2001" => "a handle cannot outlive the scope that owns it",
             "PW2002" => "an ordinary task cannot be detached from its scope",
             "PW2003" => "a handle cannot be used after its owning scope has exited",
-            _ => "a subscription cannot declare a scope that outlives its owner",
+            _ => "a subscription or a resource cannot declare a scope that outlives its owner",
         },
         reason: match v.code {
             "PW2001" => "handle_escape",
@@ -8398,12 +8902,24 @@ fn to_diagnostic(v: ScopeViolation, clause: Option<String>) -> Diagnostic {
             "PW2003" => "A result arriving after its owning scope has exited must not be \
                          committed — there is nothing left to commit it to."
                 .to_string(),
-            _ => format!(
-                "A subscription keeps pushing updates for as long as its declared \
-                 scope lives. `{}` outlives the component that created it, so the \
-                 subscription would push into something that no longer exists.",
-                clause.as_deref().unwrap_or("the declared scope")
-            ),
+            _ => {
+                let (holds, scope) = match &clause {
+                    Some((holds, clause)) => (*holds, format!("`{clause}`")),
+                    None => (HandleKind::Subscription, "The declared scope".to_string()),
+                };
+                match holds {
+                    HandleKind::Resource => format!(
+                        "A resource is held until its declared scope ends. {scope} outlives \
+                         the {inside} that created it, so nothing would release it when that \
+                         {inside} goes."
+                    ),
+                    _ => format!(
+                        "A subscription keeps pushing updates for as long as its declared \
+                         scope lives. {scope} outlives the {inside} that created it, so the \
+                         subscription would push into something that no longer exists."
+                    ),
+                }
+            }
         }),
         repairs: vec![Repair {
             description: v.help,
@@ -8433,42 +8949,126 @@ pub(crate) fn label_of(decl: &Decl) -> Label {
     }
 }
 
-/// The world a declaration pins, from either place it can be written.
-///
-/// A `query` puts `placement origin` in its policy block, before the brace. A
-/// `component` writes `placement browser` inside its body. Reading only the
-/// policy block missed every component — which is the charter's opening
-/// example, a database read inside a browser-placed component.
-pub(crate) fn declared_world(hir: &Hir, decl: &Decl) -> Option<World> {
-    if let Some(p) = decl.policy("placement") {
-        let v = p.value.trim();
-        if let Some(w) = ALL_WORLDS.iter().copied().find(|w| w.name() == v) {
-            return Some(w);
-        }
-    }
-    let body = hir.body(decl.body?);
-    let (name, _) = name_pair(body, body.root, "placement")?;
-    ALL_WORLDS.iter().copied().find(|w| w.name() == name)
+/// **Does the host read the session to answer `decl`, and nothing say whose that is**
+/// (ADR-0481)? Its row is all there is to say so, where it has no body: `fn basket() -> Int
+/// !{ session.read } host ".."`. Its keyword may say whose it is, or its result, or what it
+/// is `given`. A secret says it of nobody.
+fn the_host_reads_the_session(
+    decl: &Decl,
+    sig: &crate::signatures::Signature,
+    sigs: &Signatures,
+) -> bool {
+    let mut row = decl.declared_effects.iter().flatten();
+    let by_the_host = decl.body.is_none() && row.any(|e| e.path == "session.read");
+    let answers = (sig.returns.as_ref()).and_then(crate::resolved::TypeResolution::resolved);
+    let answers = answers.filter(|t| t.as_primitive() != Some(crate::resolved::Primitive::Unit));
+    let unsaid = label_of(decl).is_public() && without_secrets(&sig.label).is_public();
+    // By what each is: an order with its buyer in it says whose the buyer is.
+    let given = sig.params.iter().flatten();
+    let mut given = given.filter_map(crate::resolved::TypeResolution::resolved);
+    let given = given.any(|ty| !without_secrets(&sigs.label(ty)).is_public());
+    by_the_host && answers.is_some() && unsaid && !given
 }
 
-/// `<keyword> <value>` as two adjacent name statements in a block, with the
-/// span covering the pair.
-fn name_pair(body: &Body, block: ExprId, keyword: &str) -> Option<(String, crate::hir::Span)> {
-    let Expr::Block { stmts } = body.expr(block) else {
-        return None;
+/// The world a declaration pins: its `placement` clause, before the brace or on
+/// any line of its block (ADR-0473).
+pub(crate) fn declared_world(decl: &Decl) -> Option<World> {
+    let v = decl.policy("placement")?.value.trim();
+    ALL_WORLDS.iter().copied().find(|w| w.name() == v)
+}
+
+/// PW5101: the materialization `id` is `shared`, and what its body makes is `kept`, by
+/// what it holds `from` (ADR-0481).
+fn keeps_a_readers(
+    hir: &Hir,
+    id: crate::hir::DeclId,
+    shared: &crate::hir::Policy,
+    from: Option<&HeldFrom>,
+    kept: &Label,
+) -> Diagnostic {
+    let decl = hir.decl(id);
+    let name = &decl.name;
+    let what = from.map_or("what it answers", |s| &s.name);
+    // Of what that brings, what is kept: a secret beside it may only be used.
+    let label = &from.map_or(kept.clone(), |s| {
+        let brought = s.label.restrictions();
+        let stays = brought.filter(|r| kept.restrictions().any(|k| k == *r));
+        stays.fold(Label::public(), |l, r| l.join(&Label::of(r.clone())))
+    });
+    let instead = match from.map(|s| &s.by) {
+        Some(By::Param(_)) => format!("give `{name}` a parameter that is no reader's"),
+        Some(_) => format!("leave {what} out of `{name}` and read it in the page"),
+        None => format!("have `{name}` answer what any reader may see"),
     };
-    let mut it = stmts.iter().peekable();
-    while let Some(s) = it.next() {
-        if !matches!(body.expr(*s), Expr::Name(n) if n == keyword) {
-            continue;
-        }
-        let Some(next) = it.peek() else { continue };
-        if let Expr::Name(v) = body.expr(**next) {
-            let span = body.expr_span(*s).start..body.expr_span(**next).end;
-            return Some((v.clone(), span));
-        }
+    let repair = match label.holds_a_secret() {
+        true => format!("keep in `{name}` what the secret fetched, and not the secret"),
+        // No page reads a private one that makes a value yet (ADR-0277).
+        false if decl.ret.is_some() => instead,
+        false => format!("materialize `{name}` with `partition private`, or {instead}"),
+    };
+    Diagnostic {
+        code: crate::codes::PRIVATE_IN_SHARED_MATERIALIZATION.id,
+        invariant: crate::codes::PRIVATE_IN_SHARED_MATERIALIZATION.invariant,
+        reason: "restricted_value_in_shared_fragment",
+        detector: Detector::DeclarationRule,
+        severity: Severity::Error,
+        message: format!(
+            "`{name}` is materialized into a shared entry and keeps {what}, which is {label}"
+        ),
+        primary_span: shared.span.clone(),
+        related: vec![Related::new(
+            hir.decl_span(id),
+            format!("`{name}` is declared here"),
+        )],
+        explanation: Some(
+            "A shared materialization is made for whoever asks first, and served to everyone \
+             after. So the first reader's value would be kept where the rest read it. What it \
+             depends on is asked the same (ADR-0481)."
+                .to_string(),
+        ),
+        repairs: vec![Repair {
+            description: repair,
+            replacement: None,
+        }],
     }
-    None
+}
+
+/// PW5057: the page `id` shows what is `more` than it `says`, from `from`
+/// (ADR-0480).
+fn says_too_little(
+    hir: &Hir,
+    id: crate::hir::DeclId,
+    says: &crate::hir::Policy,
+    more: &crate::privacy::Restriction,
+    from: &str,
+    repair: String,
+) -> Diagnostic {
+    let name = &hir.decl(id).name;
+    let said = says.value.trim();
+    Diagnostic {
+        code: crate::codes::HOLDS_MORE_THAN_IT_SAYS.id,
+        invariant: crate::codes::HOLDS_MORE_THAN_IT_SAYS.invariant,
+        reason: "holds_more_than_it_says",
+        detector: Detector::DeclarationRule,
+        severity: Severity::Error,
+        message: format!("`{name}` says `privacy {said}`, and holds {more} from {from}"),
+        primary_span: says.span.clone(),
+        related: vec![Related::new(
+            hir.decl_span(id),
+            format!("`{name}` is declared here"),
+        )],
+        explanation: Some(
+            "`privacy` is a promise about all that a page shows, its layout's markup \
+             included. The compiler works out whose that is from what the page reads. A \
+             page that states less than it holds would be taken for one that anybody may \
+             be shown (ADR-0480)."
+                .to_string(),
+        ),
+        repairs: vec![Repair {
+            description: repair,
+            replacement: None,
+        }],
+    }
 }
 
 /// E5's checks over one declaration.
@@ -8481,6 +9081,7 @@ fn name_pair(body: &Body, block: ExprId, keyword: &str) -> Option<(String, crate
 fn privacy_and_placement(
     hir: &Hir,
     src: &str,
+    sigs: &Signatures,
     labels: &BTreeMap<crate::resolve::DefId, Label>,
     reads: &Reads,
     inference: &crate::effects::Inference<'_>,
@@ -8497,13 +9098,7 @@ fn privacy_and_placement(
     // A `page` that is itself unlabelled but renders a `session query` is a
     // session materialization — which is the corpus's canonical case, and is
     // invisible to a rule that only reads the header.
-    let (read, read_from) = reads_label_with_source(hir, labels, inference, at, decl);
-    // **And everything its layout observes** (ADR-0303): the layout's markup
-    // is rendered into the page's document, so an unlabelled layout that
-    // reads a session's cart makes the page a session's, as a read of its
-    // own would.
-    let shown = layout.map_or_else(Label::public, |(l, _)| reads.observed(l));
-    let label = label_of(decl).join(&read).join(&shown);
+    let label = declaration_label(hir, labels, inference, at, decl);
 
     // 1. A reader's value in a shared cache. Charter §7.8's canonical case.
     //
@@ -8516,36 +9111,30 @@ fn privacy_and_placement(
         unit: at,
         decl: id.0,
     };
-    let held = label.join(&reads.observed(def));
+    let held = label.join(&reads.cached(def));
+    // What brings a label, each with what `brings` says of it: a cache keeps what a
+    // read adds to it, and what is placed holds what the read answers.
+    let sources = |brings: &dyn Fn(crate::resolve::DefId) -> Label| {
+        held_from(
+            hir, sigs, labels, reads, inference, at, def, decl, layout, brings,
+        )
+    };
     if let Some((cache_value, cache_span)) =
-        declared_cache(hir, decl).filter(|(v, _)| v == "shared" && !held.safe_in_shared_cache())
+        declared_cache(decl).filter(|(v, _)| v == "shared" && !held.safe_in_shared_cache())
     {
         let label = &held;
-        // The parameter, where one is the source, and the label it states:
-        // the related span is where it is declared, not the whole
-        // declaration, and what is said of it is its own label, not all the
-        // declaration holds.
-        let param = read_from
-            .is_none()
-            .then(|| reads.given_by(def))
-            .flatten()
-            .and_then(|(name, own)| {
-                decl.params
-                    .iter()
-                    .find(|p| p.name == name)
-                    .map(|p| (p, own))
-            });
-        // The label of what the cause chain names as the source.
-        let source = param.map_or(label, |(_, own)| own);
-        let read_from = read_from
-            .map(|v| format!("`{v}`"))
-            .or_else(|| param.map(|(p, _)| format!("its parameter `{}`", p.name)))
-            .or_else(|| {
-                layout
-                    .filter(|_| !shown.is_public())
-                    .map(|(_, name)| format!("what its layout `{name}` shows"))
-            })
-            .or_else(|| observed_from(hir, reads, inference, at, decl).map(|v| format!("`{v}`")));
+        // What the cause chain names, and the label that it brings: not all
+        // that the declaration holds.
+        let from = sources(&|r| reads.cached_from(def, r))
+            .into_iter()
+            .find(|s| !s.label.safe_in_shared_cache());
+        let source = from.as_ref().map_or(label, |s| &s.label);
+        // The parameter, where one is the source: the related span is where
+        // it is declared, not the whole declaration.
+        let param = from.as_ref().and_then(|s| match s.by {
+            By::Param(p) => Some((p, source)),
+            By::Read | By::Layout => None,
+        });
         {
             let cache = crate::hir::Policy {
                 name: "cache".to_string(),
@@ -8553,6 +9142,7 @@ fn privacy_and_placement(
                 roots: Vec::new(),
                 keys: Vec::new(),
                 span: cache_span,
+                another_way: None,
             };
             out.push(Diagnostic {
                 code: "PW5001",
@@ -8584,7 +9174,7 @@ fn privacy_and_placement(
                      reader can hit gains nothing from a shared cache, and puts \
                      their value where every reader's is held (ADR-0128).",
                     decl.name,
-                    read_from.as_deref().unwrap_or("a non-public value"),
+                    from.as_ref().map_or("a non-public value", |s| &s.name),
                 )),
                 repairs: if label.holds_a_secret() {
                     vec![Repair {
@@ -8600,6 +9190,76 @@ fn privacy_and_placement(
                     }]
                 },
             });
+        }
+    }
+
+    // 1a. And in a shared fragment's entry (ADR-0481). What it depends on, and what
+    // its value reads, the resource graph tells first (PW5101).
+    let shared = (decl.policy("partition"))
+        .filter(|p| decl.kind == DeclKind::Materialize && p.value.trim() == "public");
+    let whole = hir.decl_span(id);
+    let told = |d: &Diagnostic| {
+        d.code == crate::codes::PRIVATE_IN_SHARED_MATERIALIZATION.id
+            && whole.contains(&d.primary_span.start)
+    };
+    let kept = reads.answers(def);
+    let kept_shared = shared.filter(|_| !kept.is_public() && !out.iter().any(told));
+    if let Some(shared) = kept_shared {
+        // A secret first, where one is kept: its help is another's, and a private entry
+        // would keep it.
+        let secret = only_secrets(&kept);
+        let told_of = if secret.is_public() { &kept } else { &secret };
+        let is_kept = |s: &HeldFrom| {
+            let mut brought = s.label.restrictions();
+            brought.any(|r| told_of.restrictions().any(|k| k == r))
+        };
+        let from = sources(&|r| reads.answers(r)).into_iter().find(is_kept);
+        out.push(keeps_a_readers(hir, id, shared, from.as_ref(), told_of));
+    }
+
+    // 1b. What a page says of itself (ADR-0480): what it shows, its layout's
+    // markup included, is no more private than its `privacy`.
+    let says = decl
+        .policy("privacy")
+        .filter(|_| decl.kind == DeclKind::Page);
+    // One that is no label's name is told of its value (PW0335).
+    let says = says.filter(|p| crate::policy::PAGE_PRIVACY.contains(&p.value.trim()));
+    if let Some(says) = says {
+        let said = says.value.trim();
+        // A secret is no page's to show, whatever it says (PW5003).
+        let labels = crate::policy::PAGE_PRIVACY;
+        let kinds: BTreeSet<_> = held.restrictions().map(|r| r.kind()).collect();
+        let kinds: Vec<_> = kinds.into_iter().filter(|k| labels.contains(k)).collect();
+        let mut beyond = held.restrictions().filter(|r| labels.contains(&r.kind()));
+        if let Some(more) = beyond.find(|r| r.kind() != said) {
+            let brings = |of: &Label| of.restrictions().any(|r| r == more);
+            // One label is one word, and a page may hold what two are.
+            let repair = match kinds[..] {
+                [one] => format!("write `privacy {one}`"),
+                _ => "leave `privacy` out, since no one word says all it holds".to_string(),
+            };
+            // What to be without is said of whose it is, since more than one thing may
+            // bring it, and one that is left out leaves the others.
+            let whose = kinds.iter().filter(|k| **k != said).map(|k| match *k {
+                "Session" => "a session's",
+                "User" => "a user's",
+                _ => "an organization's",
+            });
+            let whose = whose.collect::<Vec<_>>().join(" or ");
+            let repair = format!("{repair}, or hold nothing of {whose}");
+            // Its own keyword brings it whatever the page reads: `session page`.
+            let keyword = decl.visibility.as_deref().unwrap_or_default();
+            let from = match brings(&label_of(decl)) {
+                true => format!("its keyword `{keyword}`"),
+                false => (sources(&|r| reads.cached_from(def, r)).into_iter())
+                    .find(|s| brings(&s.label))
+                    .map_or("what it reads".to_string(), |s| match (s.by, layout) {
+                        // A layout's keyword is its page's, whatever it shows.
+                        (By::Layout, Some((_, name))) => format!("its layout `{name}`"),
+                        _ => s.name,
+                    }),
+            };
+            out.push(says_too_little(hir, id, says, more, &from, repair));
         }
     }
 
@@ -8630,7 +9290,7 @@ fn privacy_and_placement(
         return;
     }
 
-    let world = declared_world(hir, decl).or(inherited);
+    let world = declared_world(decl).or(inherited);
 
     // An effect the row does NOT cover, at a world the author declared, is
     // `DECLARED_PLACEMENT_CANNOT_GRANT`'s to report — against the call that
@@ -8767,26 +9427,46 @@ fn privacy_and_placement(
         })
         .collect();
     let held: Vec<String> = held.into_iter().collect();
-    let because = match (refused_an_effect && !written.is_empty(), held.is_empty()) {
-        (true, false) => format!(
-            "it requires {}, and holds {}",
-            written.join(", "),
-            held.join(", ")
-        ),
-        (false, false) => format!("it holds {}", held.join(", ")),
-        (_, true) => format!("it requires {}", written.join(", ")),
+    let because = |holds: &str| match (refused_an_effect && !written.is_empty(), held.is_empty()) {
+        (true, false) => format!("requires {}, and holds {holds}", written.join(", ")),
+        (false, false) => format!("holds {holds}"),
+        (_, true) => format!("requires {}", written.join(", ")),
     };
+    // And what brings each label that rules one out (ADR-0474): a view or a layout
+    // is where an author does not look. One that brings two is named once.
+    let bring = sources(&|r| reads.answers(r));
+    let mut from: Vec<(Option<&str>, Vec<&str>)> = Vec::new();
+    for label in &held {
+        let brings = |s: &&HeldFrom| {
+            (s.label.restrictions()).any(|r| Label::of(r.clone()).to_string() == *label)
+        };
+        let name = bring.iter().find(brings).map(|s| s.name.as_str());
+        match from.iter_mut().find(|(n, _)| *n == name) {
+            Some((_, labels)) => labels.push(label),
+            None => from.push((name, vec![label])),
+        }
+    }
+    let from: Vec<String> = (from.iter())
+        .map(|(name, labels)| match name {
+            Some(name) => format!("{}, from {name}", labels.join(", ")),
+            None => labels.join(", "),
+        })
+        .collect();
     out.push(Diagnostic {
         code: "PW5002",
         invariant: "every declaration must have somewhere it can run",
         reason: "no_feasible_placement",
         detector: Detector::CapabilityAudit,
         severity: Severity::Error,
-        message: format!("`{}` cannot run in any world: {because}", decl.name),
+        message: format!(
+            "`{}` cannot run in any world: it {}",
+            decl.name,
+            because(&held.join(", "))
+        ),
         primary_span: span,
         related: vec![Related::new(
             hir.decl_span(decl_id_of(hir, decl)),
-            because.trim_start_matches("it ").to_string(),
+            because(&from.join(", and ")),
         )],
         explanation: Some(format!(
             "Placement is derived from what a body does, not chosen. Each world \
@@ -8844,100 +9524,72 @@ pub(crate) fn declaration_label(
     at: usize,
     decl: &Decl,
 ) -> Label {
-    let (read, _) = reads_label_with_source(hir, labels, inference, at, decl);
-    label_of(decl).join(&read)
+    let read = labelled_reads(hir, labels, inference, at, decl);
+    read.into_iter()
+        .fold(label_of(decl), |held, (_, _, l)| held.join(&l))
 }
 
-fn reads_label_with_source(
+/// Each declaration `decl` calls that is declared a reader's: the binding that holds
+/// what it gives, or its own name; which it is; and the label.
+fn labelled_reads(
     hir: &Hir,
     labels: &BTreeMap<crate::resolve::DefId, Label>,
     inference: &crate::effects::Inference<'_>,
     at: usize,
     decl: &Decl,
-) -> (Label, Option<String>) {
+) -> Vec<(String, crate::resolve::DefId, Label)> {
     let Some(body_id) = decl.body else {
-        return (Label::public(), None);
+        return Vec::new();
     };
     let body = hir.body(body_id);
-    let mut label = Label::public();
-    let mut source: Option<String> = None;
 
     // Bindings, so a labelled call can be attributed to the name it was bound
     // to rather than to the call itself.
-    let mut bound_at: BTreeMap<usize, String> = BTreeMap::new();
+    let mut bindings: Vec<(crate::hir::Span, String)> = Vec::new();
     for id in body.walk() {
         let Expr::Let { pat, .. } = body.expr(id) else {
             continue;
         };
         if let Some(HPat::Bind { name, .. }) = pat.map(|p| body.pat(p)) {
-            bound_at.insert(body.expr_span(id).start, name.clone());
+            bindings.push((body.expr_span(id), name.clone()));
         }
     }
 
-    for id in body.walk() {
-        // `query Cart(session)` parses as a keyword statement; `Cart(session)`
-        // as a call. Both name a declaration.
-        let called = match body.expr(id) {
-            // A call through a local is the local's, never a declaration
-            // of its spelling's (ADR-0063).
-            Expr::Call { callee, .. }
-                if matches!(body.expr(*callee), Expr::Name(_))
-                    && inference.local(at, body, *callee) =>
-            {
-                continue;
-            }
-            Expr::Call { callee, .. } => path_of(body, *callee),
-            Expr::Keyword {
-                keyword, modifiers, ..
-            } if crate::hir::reads_a_declaration(keyword) => {
-                modifiers.first().cloned().unwrap_or_default()
-            }
-            _ => continue,
-        };
-        if called.is_empty() {
-            continue;
-        }
-        // RESOLVED. `Cart` in one module and `Cart` in another are two
-        // declarations with two labels, and taking the join of both made a
-        // page's privacy depend on what an unrelated module happened to call
-        // its own query.
-        //
-        // A name that resolves to nothing contributes nothing — which is the
-        // honest answer, and narrower than the join it replaces. A page reading
-        // a query it never imported is a resolution error, reported as one.
-        let Some(def) = inference.called_from(at, &called) else {
+    let mut out = Vec::new();
+    for (id, called, def) in named_reads(hir, decl_id_of(hir, decl), inference, at) {
+        let Some(found) = labels.get(&def).filter(|l| !l.is_public()) else {
             continue;
         };
-        let Some(found) = labels.get(&def).cloned() else {
-            continue;
-        };
-        if found.is_public() {
-            continue;
-        }
+        // The nearest binding that holds the call. The nearest before it is another
+        // value's where the call stands in the markup.
+        let at = body.expr_span(id);
+        let binding = (bindings.iter())
+            .filter(|(b, _)| b.start <= at.start && at.end <= b.end)
+            .max_by_key(|(b, _)| b.start)
+            .map(|(_, name)| name.clone());
         let short = called.rsplit('.').next().unwrap_or(&called);
-        label = label.join(&found);
-        if source.is_none() {
-            // The nearest enclosing binding, by start offset.
-            let at = body.expr_span(id).start;
-            source = bound_at
-                .range(..=at)
-                .next_back()
-                .map(|(_, n)| n.clone())
-                .or_else(|| Some(short.to_string()));
-        }
+        out.push((
+            binding.unwrap_or_else(|| short.to_string()),
+            def,
+            found.clone(),
+        ));
     }
-    (label, source)
+    out
 }
 
 /// **What a declaration reads, it reads through what it calls** (ADR-0118).
 ///
-/// A declaration reads the calls in its body and the queries it names,
-/// resolved as its own unit resolves them. Two labels are joined over those
+/// A declaration reads the calls in its body, the queries it names and the
+/// views its markup uses, resolved as its own unit resolves them. Two labels are joined over those
 /// reads to a fixed point:
 /// - `declared`: each declaration's own visibility (`label_of`), joined with
-///   what it reads. PW5001 and the contract's placement read a value by it;
+///   what it reads;
 /// - `returned`: the labels the results of what it reads carry, by their
-///   declared types. PW5004 reads a value by it.
+///   declared types.
+///
+/// Every rule reads a value by the two joined: what a cache keeps is
+/// [`Reads::cached`], which PW5001 and PW5004 ask, and what is held where it runs
+/// [`Reads::holds`], which PW5002 and the contract's placement do (ADR-0474).
 ///
 /// Each read one call deep until 2026-09-26. A query reading the session
 /// through a helper, or through another query, was public to both and to
@@ -8959,12 +9611,18 @@ pub(crate) struct Reads {
     /// parameters, and that query passed `cache shared` (T12).
     given: BTreeMap<crate::resolve::DefId, Given>,
     /// **What each declaration reads** (ADR-0282): the declarations its body
-    /// calls and the queries it names, and a materialization's `depends_on`.
+    /// calls, the queries it names, the views its markup uses (ADR-0474), and
+    /// a materialization's `depends_on`.
     reading: BTreeMap<crate::resolve::DefId, Vec<crate::resolve::DefId>>,
     /// **The secrets each declaration answers** (ADR-0282): its result
     /// type's, and those its body's value carries (ADR-0129's summary). A
     /// secret it only uses, as a key to fetch something public, is not one.
     answered: BTreeMap<crate::resolve::DefId, Label>,
+    /// Each command. A call of one is a request, and what it reads is its own
+    /// (ADR-0113, ADR-0118).
+    commands: BTreeSet<crate::resolve::DefId>,
+    /// Each page, view, component and layout, whose value is its markup.
+    markup: BTreeSet<crate::resolve::DefId>,
 }
 
 impl Reads {
@@ -8975,11 +9633,15 @@ impl Reads {
     ) -> Reads {
         let mut me = Reads::default();
         let mut reading = Vec::new();
+        let mut unsaid = BTreeSet::new();
         for (unit, hir) in hirs.iter().enumerate() {
             for (id, decl) in hir.all_decls() {
                 let def = crate::resolve::DefId { unit, decl: id.0 };
                 me.declared.insert(def, label_of(decl));
                 if let Some(sig) = sigs.by_def(def) {
+                    if the_host_reads_the_session(decl, sig, sigs) {
+                        unsaid.insert(def);
+                    }
                     // All of it is what is kept, sent or read, so what is in
                     // it too: until 2026-12-30 a query answering a record
                     // that states a user's value in a field was public here.
@@ -9000,11 +9662,19 @@ impl Reads {
                         me.given.insert(def, given);
                     }
                 }
+                if crate::holds::shows_markup(decl.kind) {
+                    me.markup.insert(def);
+                }
                 if decl.kind == DeclKind::Command {
+                    me.commands.insert(def);
                     continue;
                 }
-                let named = named_reads(hir, id, inference, unit).into_iter();
-                let mut read: Vec<_> = named.map(|(_, def)| def).collect();
+                let mut read = reads_of(hir, id, sigs, inference, unit);
+                // **A page shows what its layout shows** (ADR-0303): the
+                // layout's markup is in the page's document. The cache and
+                // placement rules joined it each for themselves, and the
+                // contract and PW5004 did not, until ADR-0474.
+                read.extend(crate::layouts::of(hirs, sigs.workspace(), unit, decl));
                 // **A materialization reads what it depends on** (ADR-0282):
                 // its value is made from them. Until 2026-10-08 its
                 // `depends_on` fed the graph alone, so a fragment of a
@@ -9014,10 +9684,27 @@ impl Reads {
                     read.extend(depends_on(decl, inference, unit));
                 }
                 if decl.body.is_some() || !read.is_empty() {
-                    me.reading.insert(def, read.clone());
                     reading.push((def, read));
                 }
             }
+        }
+        for (_, read) in &mut reading {
+            read.retain(|r| !me.commands.contains(r));
+        }
+        me.reading = reading.iter().cloned().collect();
+        // **Whose it is, the first to read it may say** (ADR-0481). The host finds a user
+        // by the session, so what a `user query` makes of it is the user's. Until one says
+        // so it is the session's, to whatever reads that.
+        loop {
+            let more = reading.iter().filter(|(def, read)| {
+                let says = !me.declared(*def).is_public();
+                !says && !unsaid.contains(def) && read.iter().any(|r| unsaid.contains(r))
+            });
+            let more: Vec<_> = more.map(|(def, _)| *def).collect();
+            if more.is_empty() {
+                break;
+            }
+            unsaid.extend(more);
         }
         // Joins only add, so this reaches a fixed point, recursion included.
         loop {
@@ -9041,6 +9728,10 @@ impl Reads {
             if !changed {
                 break;
             }
+        }
+        for def in unsaid {
+            let held = me.returned.entry(def).or_default();
+            *held = held.join(&Label::session("SessionId"));
         }
         me
     }
@@ -9076,12 +9767,20 @@ impl Reads {
 
     /// **What `def` holds where it runs** (ADR-0282): what its value holds,
     /// and each secret what it reads answers it. Placement reads it, in the
-    /// checker and in the contract, as the cache rules read `observed`.
+    /// checker and in the contract, and the cache rules of what markup shows
+    /// (`cached`). What a view or a layout reads is read where its markup stands
+    /// (ADR-0474).
     pub(crate) fn holds(&self, def: crate::resolve::DefId) -> Label {
         let mut held = self.answers(def);
-        for r in self.reading.get(&def).into_iter().flatten() {
-            if let Some(a) = self.answered.get(r) {
-                held = held.join(a);
+        let (mut next, mut seen) = (vec![def], BTreeSet::from([def]));
+        while let Some(d) = next.pop() {
+            for r in self.reading.get(&d).into_iter().flatten() {
+                if let Some(a) = self.answered.get(r) {
+                    held = held.join(a);
+                }
+                if self.markup.contains(r) && seen.insert(*r) {
+                    next.push(*r);
+                }
             }
         }
         held
@@ -9114,6 +9813,26 @@ impl Reads {
         read.fold(self.declared(def), |l, r| l.join(&self.through(*r)))
     }
 
+    /// **What a cache of `def` keeps** (ADR-0474): all that a query or a function
+    /// observes, and of what is shown, its markup. That holds a secret where what
+    /// it shows answers one, and not where a query uses one to fetch what anybody
+    /// may see (ADR-0282). PW5001 and PW5004 both read this, and between them tell
+    /// every label but a public one.
+    fn cached(&self, def: crate::resolve::DefId) -> Label {
+        match self.markup.contains(&def) {
+            true => self.holds(def),
+            false => self.observed(def),
+        }
+    }
+
+    /// What reading `read` adds to [`Reads::cached`] of `def`.
+    fn cached_from(&self, def: crate::resolve::DefId, read: crate::resolve::DefId) -> Label {
+        match self.markup.contains(&def) {
+            true => self.answers(read),
+            false => self.observed(read),
+        }
+    }
+
     /// The parameter that makes `def` hold a reader's value, if one does,
     /// and the label it states itself: one of what `def` is given, where
     /// `def` is given more than one.
@@ -9124,11 +9843,13 @@ impl Reads {
     }
 
     /// Each declaration's `declared` label, where it is not public: what
-    /// `reads_label_with_source` reads a callee's label from.
+    /// `labelled_reads` reads a callee's label from. A command is
+    /// asked and not read, so it has none here: a button that sends a `session
+    /// command` made its page the session's until ADR-0474.
     pub(crate) fn labels(&self) -> BTreeMap<crate::resolve::DefId, Label> {
         self.declared
             .iter()
-            .filter(|(_, l)| !l.is_public())
+            .filter(|(d, l)| !l.is_public() && !self.commands.contains(d))
             .map(|(d, l)| (*d, l.clone()))
             .collect()
     }
@@ -9188,17 +9909,18 @@ fn depends_on(
         .collect()
 }
 
-/// The declarations a body reads, and what it names each by: what it calls,
-/// the queries it names, each function it reads from a value of its type,
-/// `cart.total`, and each it names as a value, which whatever it is given to
-/// may call. Until 2027-01-01 the last two were no read, and `List.map(ids,
-/// load)` filled a shared cache with what `load` reads.
+/// Each declaration that a body reads, where it does and as written: what it
+/// calls, the queries it names, each function it reads from a value of its
+/// type, `cart.total`, and each it names as a value, which whatever it is given
+/// to may call. One account, for what a declaration is labelled, what it reads
+/// and the cause a message names (ADR-0474). Until 2027-01-01 the last two were
+/// no read, and `List.map(ids, load)` filled a shared cache with what `load` reads.
 fn named_reads(
     hir: &Hir,
     decl: hir::DeclId,
     inference: &crate::effects::Inference<'_>,
     at: usize,
-) -> Vec<(String, crate::resolve::DefId)> {
+) -> Vec<(ExprId, String, crate::resolve::DefId)> {
     use crate::infer::MemberRead;
     use crate::resolve::Resolution;
     let Some(body) = hir.decl(decl).body.map(|b| hir.body(b)) else {
@@ -9226,7 +9948,7 @@ fn named_reads(
             Expr::Field { name, .. } => match types().member_read(body, id) {
                 Some(MemberRead::Member(Some(sig))) => {
                     if !sig.is_field() {
-                        out.push((name.clone(), sig.definition));
+                        out.push((id, name.clone(), sig.definition));
                     }
                     continue;
                 }
@@ -9234,7 +9956,7 @@ fn named_reads(
                 Some(MemberRead::Path) => {
                     let found = sigs.workspace().resolve_path(at, &path());
                     if let Resolution::Local(def) | Resolution::Imported { def, .. } = found {
-                        out.push((name.clone(), def));
+                        out.push((id, name.clone(), def));
                     }
                     continue;
                 }
@@ -9251,27 +9973,101 @@ fn named_reads(
             continue;
         }
         if let Some(def) = inference.called_from(at, &read) {
-            let name = read.rsplit('.').next().unwrap_or(&read);
-            out.push((name.to_string(), def));
+            out.push((id, read, def));
         }
     }
     out
 }
 
-/// What a declaration reads that makes its value a reader's, by name: the
-/// first declaration it reads whose result, through what that reads, is not
-/// public (ADR-0128). For a cause chain that names a source.
-fn observed_from(
+/// The declarations a body reads: each it names, and **the views its markup
+/// uses** (ADR-0474), each as the template composes it. A view's markup is in its
+/// page's document, so what the view reads is too. Until 2026-12-28 a tag was no read, and a page showing a user's query
+/// inside `<Panel />` passed `cache shared`, which it did not with the same
+/// markup written in it.
+fn reads_of(
     hir: &Hir,
+    decl: hir::DeclId,
+    sigs: &Signatures,
+    inference: &crate::effects::Inference<'_>,
+    at: usize,
+) -> Vec<crate::resolve::DefId> {
+    let Some(body) = hir.decl(decl).body.map(|b| hir.body(b)) else {
+        return Vec::new();
+    };
+    let named = named_reads(hir, decl, inference, at).into_iter();
+    let called = named.map(|(_, _, def)| def);
+    let shown = crate::signals::composed(sigs, at, body).into_iter();
+    called.chain(shown.map(|(_, view, _, _)| view)).collect()
+}
+
+/// **One thing that a declaration reads, shows or is given**, as a cause chain
+/// names it, and the label that it brings (ADR-0474).
+struct HeldFrom<'a> {
+    name: String,
+    label: Label,
+    by: By<'a>,
+}
+
+/// What a [`HeldFrom`] is, where a message says more of it than its name.
+enum By<'a> {
+    Param(&'a hir::Param),
+    Layout,
+    /// A call, a query or a view.
+    Read,
+}
+
+/// **What makes a declaration hold what it holds**, in the order a message looks
+/// for one to name: what it reads that is declared a reader's, by the binding that
+/// holds it; a parameter; its layout; a call whose answer is a reader's; and a view
+/// its markup uses. A message names the first that brings the label it is about.
+#[allow(clippy::too_many_arguments)]
+fn held_from<'a>(
+    hir: &Hir,
+    sigs: &Signatures,
+    labels: &BTreeMap<crate::resolve::DefId, Label>,
     reads: &Reads,
     inference: &crate::effects::Inference<'_>,
     at: usize,
-    decl: &Decl,
-) -> Option<String> {
-    named_reads(hir, decl_id_of(hir, decl), inference, at)
+    def: crate::resolve::DefId,
+    decl: &'a Decl,
+    layout: Option<(crate::resolve::DefId, &str)>,
+    brings: &dyn Fn(crate::resolve::DefId) -> Label,
+) -> Vec<HeldFrom<'a>> {
+    let source = |name: String, label: Label| HeldFrom {
+        name,
+        label,
+        by: By::Read,
+    };
+    let mut out: Vec<HeldFrom> = labelled_reads(hir, labels, inference, at, decl)
         .into_iter()
-        .find(|(_, def)| !reads.through(*def).is_public())
-        .map(|(read, _)| read)
+        .map(|(name, read, _)| source(format!("`{name}`"), brings(read)))
+        .collect();
+    out.extend(reads.given_by(def).and_then(|(name, own)| {
+        let param = decl.params.iter().find(|p| p.name == name)?;
+        Some(HeldFrom {
+            name: format!("its parameter `{name}`"),
+            label: own.clone(),
+            by: By::Param(param),
+        })
+    }));
+    out.extend(layout.map(|(l, name)| HeldFrom {
+        name: format!("what its layout `{name}` shows"),
+        label: reads.holds(l),
+        by: By::Layout,
+    }));
+    let Some(body) = decl.body.map(|b| hir.body(b)) else {
+        return out;
+    };
+    // A command that a button sends is a request, and brings nothing (ADR-0113).
+    let named = named_reads(hir, decl_id_of(hir, decl), inference, at).into_iter();
+    for (_, called, read) in named.filter(|(_, _, r)| !reads.commands.contains(r)) {
+        let name = called.rsplit('.').next().unwrap_or(&called);
+        out.push(source(format!("`{name}`"), brings(read)));
+    }
+    for (_, view, tag, _) in crate::signals::composed(sigs, at, body) {
+        out.push(source(format!("what `<{tag}>` shows"), reads.holds(view)));
+    }
+    out
 }
 
 /// **What calling each declaration makes, from its body** (ADR-0129).
@@ -9285,7 +10081,9 @@ fn observed_from(
 /// Until 2026-10-02 a call's value was labelled by its callee's signature
 /// alone, so a helper returning a secret it read, in a `String`, returned a
 /// public value. ADR-0118 followed reads for the coarse label the cache rules
-/// read; this follows them for the value a sink reads.
+/// read; this follows them for the value a sink reads. A materialization's body
+/// was left out until ADR-0474, so a record holding a key that it made was public
+/// to a page that read it.
 ///
 /// And what each body gives a function it was given, to the same fixed point,
 /// and which declarations may write to a public log: each whose row, or whose
@@ -9311,6 +10109,7 @@ pub(crate) fn summaries(
                     | DeclKind::Command
                     | DeclKind::Subscription
                     | DeclKind::Resource
+                    | DeclKind::Materialize
             );
             if callable && decl.body.is_some() {
                 bodies.push((unit, id));
@@ -9342,22 +10141,30 @@ pub(crate) fn summaries(
         let mut next = out.clone();
         for &(unit, id) in &bodies {
             let hir = hirs[unit];
-            let Some(b) = hir.decl(id).body else {
+            let decl = hir.decl(id);
+            let Some(b) = decl.body else {
                 continue;
             };
             let body = hir.body(b);
             let labels =
                 crate::labels::Labels::of_decl_as_used(sigs, hir, id, body, &imports[unit], &out);
             let def = crate::resolve::DefId { unit, decl: id.0 };
-            let made = labels.value_of_body(body);
+            // What its lines answer, and what a resource's `acquire` makes (ADR-0251).
+            let answers = || std::iter::once(body.root).chain(decl.acquired());
+            let made = answers()
+                .map(|at| labels.value_of_body(body, at))
+                .fold(Label::public(), |a, b| a.join(&b));
             if !made.is_public() {
                 let held = next.made.entry(def).or_default();
                 *held = held.join(&made);
             }
-            for (found, into) in [
-                (labels.does(body, body.root), &mut next.calls),
-                (labels.answers(body, body.root), &mut next.answers),
-            ] {
+            let any = |found: &mut dyn Iterator<Item = crate::labels::Function>| {
+                found.fold(crate::labels::Function::default(), |a, b| a.join(&b))
+            };
+            // And what its clauses do is its own work, as its lines are.
+            let does = any(&mut body.work().map(|at| labels.does(body, at)));
+            let answered = any(&mut answers().map(|at| labels.answers(body, at)));
+            for (found, into) in [(does, &mut next.calls), (answered, &mut next.answers)] {
                 if found != crate::labels::Function::default() {
                     let held = into.entry(def).or_default();
                     *held = held.join(&found);
@@ -9777,21 +10584,12 @@ fn given_label(sigs: &Signatures, sig: &crate::signatures::Signature) -> Option<
     })
 }
 
-/// E5 rules that need the body's label, not only the declaration header.
-/// The cache partition a declaration asks for, from either place it can be
-/// written: a `query`'s policy block, or a `page`'s body.
-/// The cache policy a declaration names, from either place it can be written.
-///
-/// A `query` puts `cache private` in its policy block, before the brace; a
-/// `page` writes it inside its body. `pub(crate)` because `resume.rs` needs the
-/// same answer to know what scope a manifest lands in, and reading it a second
+/// The cache policy a declaration names. `pub(crate)` because `resume.rs` needs
+/// the same answer to know what scope a manifest lands in, and reading it a second
 /// way there is how the two would come to disagree about what a private page is.
-pub(crate) fn declared_cache(hir: &Hir, decl: &Decl) -> Option<(String, crate::hir::Span)> {
-    if let Some(p) = decl.policy("cache") {
-        return Some((p.value.trim().to_string(), p.span.clone()));
-    }
-    let body = hir.body(decl.body?);
-    name_pair(body, body.root, "cache")
+pub(crate) fn declared_cache(decl: &Decl) -> Option<(String, crate::hir::Span)> {
+    let p = decl.policy("cache")?;
+    Some((p.value.trim().to_string(), p.span.clone()))
 }
 
 /// Charter §7.8: a sink accepts only what its declared privacy level admits.
@@ -10214,22 +11012,19 @@ fn privacy_flow(
 
     // 2. A shared cache keyed without every partition the value needs
     //    (charter §14 M5 task 4, corpus R-005).
-    let shared = decl
-        .policy("cache")
-        .is_some_and(|c| c.value.trim() == "shared");
-    // What the body reads through each call it makes, its result's label
-    // among it, is `Reads::observed`'s (ADR-0118, ADR-0128). Until
-    // 2026-10-07 a second derivation of it from the body's calls was joined
-    // here too, and changed nothing.
-    if !shared || reads.observed(def).is_public() {
+    // Asked where PW5001 asks it: a page's `cache shared` may stand after a line of
+    // its body (ADR-0474).
+    let Some((_, cache_span)) = declared_cache(decl).filter(|(v, _)| v == "shared") else {
         return;
-    }
+    };
     // One defect, one diagnostic (ADR-0112). A value PW5001 already refuses
     // a shared cache is not asked again which partitions its key lacks. What
     // is left is a tenant's value: the one partition a shared cache can carry
-    // by its key (ADR-0128).
-    let (read, _) = reads_label_with_source(hir, declared_labels, inference, at, decl);
-    let label = label_of(decl).join(&read).join(&reads.observed(def));
+    // by its key (ADR-0128). It is asked of the label PW5001 reads (ADR-0474):
+    // while the two read different ones, a tenant's value beside a query that
+    // signs with a key was left by each to the other, and told by neither.
+    let label =
+        declaration_label(hir, declared_labels, inference, at, decl).join(&reads.cached(def));
     if !label.safe_in_shared_cache() {
         return;
     }
@@ -10246,7 +11041,8 @@ fn privacy_flow(
     // gives. A `t: Tenant` in the key is told apart there by all that is in
     // it, and says nothing of whose value is read beside it: a buyer's price,
     // `key supplier`, is served to the next buyer.
-    let mut elsewhere = label_of(decl).join(&read).join(&reads.elsewhere(def));
+    let mut elsewhere =
+        declaration_label(hir, declared_labels, inference, at, decl).join(&reads.elsewhere(def));
     let mut keyed = Label::public();
     if let Some(sig) = sigs.by_def(def) {
         for (i, name) in sig.names.iter().enumerate() {
@@ -10276,10 +11072,7 @@ fn privacy_flow(
         return;
     }
 
-    let span = key_policy
-        .map(|k| k.span.clone())
-        .or_else(|| decl.policy("cache").map(|c| c.span.clone()))
-        .unwrap_or_else(|| hir.decl_span(decl_id_of(hir, decl)));
+    let span = key_policy.map_or(cache_span, |k| k.span.clone());
 
     out.push(Diagnostic {
         code: "PW5004",
@@ -10466,9 +11259,8 @@ fn view_tops(
     out: &mut Vec<String>,
 ) {
     use crate::resolve::Resolution;
-    let ui = crate::resolve::Namespace::Ui;
     let (Resolution::Local(def) | Resolution::Imported { def, .. }) =
-        workspace.resolve_in(unit, ui, tag)
+        workspace.resolve_in(unit, crate::resolve::Namespace::Ui, tag)
     else {
         return;
     };
@@ -11308,9 +12100,14 @@ fn markup_rules(hir: &Hir, decl: &Decl, out: &mut Vec<Diagnostic>) {
                         | "details"
                         | "dialog"
                 );
-                let has_role = attrs.iter().any(|a| a.name == "role");
-                let has_tabindex = attrs.iter().any(|a| a.name == "tabindex");
-                if let Some(h) = handler.filter(|_| !interactive && !(has_role && has_tabindex)) {
+                // Each whatever its case, and a slip of either is PW5054's.
+                let has = |name: &str| {
+                    attrs.iter().any(|a| a.name.eq_ignore_ascii_case(name))
+                        || crate::attributes::meant(body, id, name).is_some()
+                };
+                if let Some(h) =
+                    handler.filter(|_| !interactive && !(has("role") && has("tabindex")))
+                {
                     {
                         out.push(Diagnostic {
                             code: "PW5013",
@@ -11352,8 +12149,10 @@ fn markup_rules(hir: &Hir, decl: &Decl, out: &mut Vec<Diagnostic>) {
                     }
                 }
 
+                // A slip of a name is PW5054's, and told there alone.
+                let has_a_slip = |name: &str| crate::attributes::meant(body, id, name).is_some();
                 // An image with nothing to stand for it (PW5053).
-                if tag.eq_ignore_ascii_case("img") && !has_alt(attrs) {
+                if tag.eq_ignore_ascii_case("img") && !has_alt(attrs) && !has_a_slip("alt") {
                     out.push(image_without_alt(hir, decl, body, id));
                 }
 
@@ -11363,6 +12162,7 @@ fn markup_rules(hir: &Hir, decl: &Decl, out: &mut Vec<Diagnostic>) {
                 if tag.eq_ignore_ascii_case("input")
                     && input_type(attrs).as_deref() == Some("image")
                     && names_with(attrs, "alt") != Some(true)
+                    && !has_a_slip("alt")
                 {
                     out.push(image_button_without_alt(hir, decl, body, id, attrs));
                 }
@@ -11390,6 +12190,14 @@ fn markup_rules(hir: &Hir, decl: &Decl, out: &mut Vec<Diagnostic>) {
                     // have: the reference is the defect, PW5032's, and the
                     // control is not reported twice (ADR-0185).
                     if labelled_by_nothing(body, &order, attrs) {
+                        continue;
+                    }
+                    // And so is a slip of either's name, PW5054's (ADR-0471).
+                    // `<input tpye="hidden">` may be no control at all.
+                    if ["aria-label", "aria-labelledby", "type"]
+                        .into_iter()
+                        .any(has_a_slip)
+                    {
                         continue;
                     }
                     // Its `id` is two elements', or every row's, so a
@@ -11775,6 +12583,9 @@ fn labelable(tag: &str, attrs: &[hir::Attr]) -> Option<bool> {
 /// is the first element whose `id` that is, when that one is labelable.
 /// Without, it is the first labelable descendant. `None` when it names
 /// nothing, or when what it names is not known here.
+///
+/// React's `htmlFor`, and a slip of `for`, name the control too: the name is
+/// the defect, PW5054's, and the control is not reported twice (ADR-0471).
 fn labeled_control(
     body: &Body,
     label: hir::NodeId,
@@ -11786,8 +12597,10 @@ fn labeled_control(
     else {
         return None;
     };
-    if attrs.iter().any(|a| a.name.eq_ignore_ascii_case("for")) {
-        let target = *by_id.get(static_attr(attrs, "for")?)?;
+    let names = |a: &&hir::Attr| a.name.eq_ignore_ascii_case("for");
+    let meant = || crate::attributes::meant(body, label, "for");
+    if let Some(a) = attrs.iter().find(names).or_else(meant) {
+        let target = *by_id.get(a.value.text()?)?;
         let Node::Element { tag, attrs, .. } = body.node(target) else {
             return None;
         };
@@ -12087,18 +12900,10 @@ fn effect_rows(
         });
     }
 
-    // **Plus the named roots that ARE this declaration's work.**
-    //
-    // A painter's `draw` block and a resource's `acquire`/`release` blocks
-    // became named roots on 2026-08-11 so their headers could bind. They are
-    // not reachable from `body.root`, and every rule below reads `found` — so
-    // without this, `R-041`'s `dom.mutate` inside a painter stopped being seen
-    // by the rule whose whole subject it is.
-    //
-    // An optimistic clause is excluded by `contributes_to_declaration`: it runs
-    // on the client at a different time.
+    // **Plus the named roots that add to it**: an event's key, an invalidated entry's. An
+    // optimistic clause's do not: it runs on the client at a different time.
     for (_, root) in decl.term_roots() {
-        if !root.context.contributes_to_declaration() {
+        if !root.context.adds_to_declaration() {
             continue;
         }
         found
@@ -12110,7 +12915,10 @@ fn effect_rows(
     // ONE model (`contexts.rs`) rather than a list of syntax exceptions: a
     // query dependency, a named declaration, a streamed region, a handler and
     // a later frame phase are the same fact seen six ways.
-    let regions = crate::contexts::elsewhere(body);
+    let regions = crate::contexts::elsewhere(body, |e| {
+        let mounted = |l| inference.mounted(at, l, body, e);
+        inference.lexical(at, id).and_then(mounted).is_some()
+    });
     // A value the template computes performs nothing, wherever it is
     // rendered (below).
     let every = found.sources.clone();
@@ -12175,16 +12983,11 @@ fn effect_rows(
     // Charter §7.9, §9.4: is this declaration's output computed once and
     // reused, or recomputed for its reader? A wall-clock read is only a defect
     // in the first case.
-    let reuse = reuse_of(hir, decl);
+    let reuse = reuse_of(decl);
 
     for source in &found.sources {
-        let Some(why) = forbidden_in(
-            decl,
-            reuse,
-            declared_world(hir, decl),
-            ontology,
-            &source.effect,
-        ) else {
+        let Some(why) = forbidden_in(decl, reuse, declared_world(decl), ontology, &source.effect)
+        else {
             continue;
         };
         if !at_render_time(&source.span) {
@@ -12361,7 +13164,7 @@ fn effect_rows(
     // and declares no row at all, so there was nothing to compare and a
     // registered rule sat silent. The effects are inferred; the placement is
     // declared; the check is the intersection.
-    if let Some(world) = declared_world(hir, decl) {
+    if let Some(world) = declared_world(decl) {
         let row = declared.as_deref().unwrap_or(&[]);
         let mut said: BTreeSet<String> = BTreeSet::new();
         for source in &found.sources {
@@ -12506,28 +13309,16 @@ fn has_audit_record(body: &Body) -> bool {
 /// entry serves every reader. Charter §7.9 and §9.4 give them separate words
 /// because they are separate mechanisms — but the same thing goes wrong in
 /// both, so the check asks one question.
-fn reuse_of(hir: &Hir, decl: &Decl) -> crate::effects::Reuse {
+fn reuse_of(decl: &Decl) -> crate::effects::Reuse {
     use crate::effects::Reuse;
-    if declared_world(hir, decl) == Some(World::Build) {
+    if declared_world(decl) == Some(World::Build) {
         return Reuse::Build;
     }
-    // The policy first, the body scan second — the same order as
-    // `declared_world` and `declared_cache`. A `materialize` block's clauses
-    // are policies; a `page` writes `cache private` among its statements and
-    // the scan is what reads those.
     if decl
         .policy("partition")
         .is_some_and(|p| p.value.trim() == "public")
     {
         return Reuse::SharedPartition;
-    }
-    if let Some(body_id) = decl.body {
-        let body = hir.body(body_id);
-        if let Some((v, _)) = name_pair(body, body.root, "partition")
-            && v == "public"
-        {
-            return Reuse::SharedPartition;
-        }
     }
     Reuse::PerReader
 }

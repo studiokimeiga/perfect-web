@@ -1399,6 +1399,52 @@ Generality at open:        84/84 invariants generality-tested
 |---|---|---|
 | `case_name_capitalized` | a GENERAL witness, a record type named in lowercase | new witness |
 
+## C36: an operation of the platform's is the platform's to bind, 2026-12-27
+
+Opened because the specification changed: a module that is not the platform's
+binds no operation of `pw:` (PW0373, `platform_operation_bound`).
+[ADR-0458](DECISIONS/ADR-0458-an-operation-of-the-platforms-is-the-platforms-to-bind.md)
+is the decision. No fixture changes, and no invariant is retired. C35 is L7's G1's,
+with R-125 and A-063, on a branch of its own; the figures here are without it. They count C37, C38 and C40, which `master` had first.
+
+```text
+Corpus version:            C36
+Accepted programs:         54
+Rejected programs:         115
+Charter categories:        53/53 accepted, 115/115 rejected
+Generality at open:        85/85 invariants generality-tested
+```
+
+| Fixture | Change | Kind |
+|---|---|---|
+| R-126 | the reader's session bound by an application, which says that it reads nothing (PW0373); its control is A-005, which calls `context.current_session()` | new category |
+| `platform_operation_bound` | a GENERAL witness, an operation that no function of the platform's binds, and a NEIGHBOUR one, the same operation in the application's own package | new invariant |
+
+## C39: five accepted programs that build, 2026-12-27
+
+Opened because five accepted programs (A-014, A-025, A-026, A-027, A-034)
+checked and did not build: each read a query, or named a command, whose body
+was `todo`. No specification changes. Each now names one with a body, A-005's
+for A-014, and leaves `examples/accepted/build-refusals.json`, which holds
+four. C35 is still not
+here, as C36 says.
+
+```text
+Corpus version:            C39
+Accepted programs:         55
+Rejected programs:         115
+Charter categories:        54/54 accepted, 115/115 rejected
+Generality at open:        85/85 invariants generality-tested
+```
+
+| Fixture | Change | Kind |
+|---|---|---|
+| A-005 | `add_to_cart` asks `Menus.is_available`, the deployment's, for `Menu.is_available`, a placeholder: it requires `database.read<Menus>` too, and A-014, whose handler runs it, builds | missing context |
+| A-025, A-027 | read A-003's `Store` for the library's, a placeholder | missing context |
+| A-026 | reads A-004's `Cart` for the library's, a placeholder | missing context |
+| A-034 | reads A-066's `SavedFor` for the library's, a placeholder; R-065 still reads the library's | missing context |
+| A-066 | added: a `user` query of the rows its reader owns, which a page imports | new category |
+
 ## C41: a subscription that is subscribed to is declared, 2026-12-30
 
 Opened because a fixture was wrong about the language. R-028 subscribed to an
@@ -1409,10 +1455,10 @@ is refused for the same defect at the same place.
 
 ```text
 Corpus version:            C41
-Accepted programs:         54
-Rejected programs:         114
-Charter categories:        53/53 accepted, 114/114 rejected
-Generality at open:        84/84 invariants generality-tested
+Accepted programs:         55
+Rejected programs:         115
+Charter categories:        54/54 accepted, 115/115 rejected
+Generality at open:        85/85 invariants generality-tested
 ```
 
 | Fixture | Change | Why | Before | After |

@@ -977,9 +977,13 @@ impl Default for Estimator {
 // TRACK SEAM (uploads, ADR-0253): a deployment's blob storage.
 mod blob;
 mod connections;
+// ADR-0454: what an operator asks of the host, on its own machine.
 mod data;
+mod faults;
 mod feed;
 mod feed_pg;
+mod first_rows;
+mod operator;
 // The parallel tracks' modules (ADR-0253, docs/PARALLEL.md): each reached
 // from this file only at the seams marked `TRACK SEAM`.
 mod identity;
@@ -1454,6 +1458,9 @@ struct Server {
     /// command's connection is dropped, and when its subscriptions are cut
     /// off. A test sets them through `/bench/drop` and `/bench/reconnect`.
     connection_faults: Mutex<BTreeMap<String, ConnectionFaults>>,
+    /// **What a test makes each session's operations meet** (ADR-0455), set
+    /// through `/bench/fault`.
+    faults: Arc<faults::Faults>,
     /// **The sessions whose next regeneration fails** (charter §15.5's
     /// materializer failure, ADR-0176), once each. A test sets one through
     /// `/bench/materializer`.
@@ -2023,6 +2030,9 @@ fn topology_for(layer: &[&'static str]) -> Topology {
                 // cancelled, with a command's writes, which this host runs
                 // when the clock passes its time.
                 "clock.schedule",
+                // ADR-0454: a reader named by an operator's command, which
+                // the engine admits for no other.
+                "operator.act",
             ]
             .iter()
             .chain(layer)
@@ -2595,6 +2605,7 @@ impl Server {
             #[cfg(test)]
             table_maps: Mutex::new(Vec::new()),
             connection_faults: Mutex::new(BTreeMap::new()),
+            faults: Arc::default(),
             materializer_faults: Mutex::new(std::collections::BTreeSet::new()),
             keyed: Mutex::new(BTreeMap::new()),
             menu_rendered_from: Mutex::new(BTreeMap::new()),
@@ -2701,7 +2712,35 @@ impl Server {
     /// host keeps nothing. The command is held to it in its own transaction
     /// ([`Server::still_payers`]); given to another in between, it is run
     /// again as theirs.
+    ///
+    /// **One that is paid and settles nothing is named in the log** (ADR-0457), for whoever
+    /// runs the deployment to look at: by its id alone, and with what the host knows. It
+    /// does not know that the payment is to be given back. The one that placed an order is
+    /// answered as one that no order awaits, where its word is sent again after what the
+    /// host kept of the first was let go.
     fn settle_payment(&self, settled: &payments::Settled) -> Result<String, String> {
+        let answered = self.settled_by_the_program(settled);
+        let of_it = match &answered {
+            Ok((true, _)) => None,
+            _ if settled.status != "succeeded" => None,
+            Ok((false, _)) => {
+                Some("no order awaits it now: it is to give back, unless it placed one before")
+            }
+            Err(_) => Some("nothing is known to be kept of it: its provider is to say so again"),
+        };
+        if let Some(of_it) = of_it {
+            let payment = &settled.intent;
+            production::say(&format!("the payment {payment} is paid, and {of_it}"));
+        }
+        answered.map(|(_, said)| said)
+    }
+
+    /// What the program did with a payment: whether it committed, and what is answered to
+    /// the provider.
+    fn settled_by_the_program(
+        &self,
+        settled: &payments::Settled,
+    ) -> Result<(bool, String), String> {
         let component_id = self
             .contracts
             .iter()
@@ -2744,15 +2783,15 @@ impl Server {
                 _ => break answered,
             }
         };
+        let (payment, status) = (&settled.intent, &settled.status);
         match (answered.committed, answered.why) {
-            (true, _) => Ok(format!("{} is {}: settled", settled.intent, settled.status)),
+            (true, _) => Ok((true, format!("{payment} is {status}: settled"))),
             (false, Some(why)) => Err(why),
-            (false, None) => Ok(format!(
-                "{} is {}: the program answered {}",
-                settled.intent,
-                settled.status,
-                answered.result.unwrap_or_default()
-            )),
+            (false, None) => {
+                let answer = answered.result.unwrap_or_default();
+                let said = format!("{payment} is {status}: the program answered {answer}");
+                Ok((false, said))
+            }
         }
     }
 
@@ -3387,6 +3426,11 @@ impl Server {
                     current: self.identity.principals().user_of(session),
                 },
             )
+            // An operator's (ADR-0454), in the session it is asked in alone.
+            .or_else(|| {
+                (self.is_operators(component_id) && identity::operating(session))
+                    .then_some(pw_host::tables::Caller::Operator)
+            })
             .unwrap_or_else(|| self.invocation_caller(session));
         let command = contract.exports[0].kind == "command";
         let evaluate = |predicate: &str, bound: &[&Val]| {
@@ -3406,6 +3450,14 @@ impl Server {
                 error
             }
         };
+        // What a test makes this session's calls meet (ADR-0455).
+        let met;
+        let host = if self.faults.any(session) {
+            met = self.faults.met(session, host.clone());
+            &met
+        } else {
+            host
+        };
         let results = match self.data.tables() {
             // TRACK SEAM (tables): **a program's tables link through the gate
             // alone** (track `data-path`), each component's host map holding
@@ -3424,10 +3476,13 @@ impl Server {
                 ));
                 let call = TableCall {
                     manifest,
-                    body: linked
-                        .into_iter()
-                        .filter(|(name, _)| pw_host::tables::is_table_import(name))
-                        .collect(),
+                    body: self.faults.met(
+                        session,
+                        linked
+                            .into_iter()
+                            .filter(|(name, _)| pw_host::tables::is_table_import(name))
+                            .collect(),
+                    ),
                     source: tables,
                 };
                 prepared
@@ -3777,6 +3832,11 @@ impl Server {
                 "pw:host/principal#previous".into(),
                 identity::previous_operation(principals.transition_previous(session, component_id)),
             );
+            // And the reader an operator's command names (ADR-0454): nothing
+            // else is given it, so nothing else that imports it links.
+            if self.is_operators(component_id) && identity::operating(session) {
+                host.insert(operator::USER.to_string(), operator::user_operation());
+            }
             // The platform's clock (ADR-0304), for the command's moment.
             host.extend(clock::operations(self.now(), &self.zones));
             // NEXT 6c: the deployment's payments, keyed by this interaction,
@@ -4884,8 +4944,9 @@ impl Server {
         // scheduled run does: what the host shares of an interaction's
         // outcome in memory (ADR-0121) is a browser's press's. A settlement
         // that kept nothing was answered from there for as long as the host
-        // ran. Its record, which its commit writes, is what makes it once.
-        if identity::settling(session).is_some() {
+        // ran. Its record, which its commit writes, is what makes it once. So
+        // does an operator's asking under the same name (ADR-0454).
+        if identity::settling(session).is_some() || identity::operating(session) {
             return answered(self.command_recorded_for(
                 component_id,
                 session,
@@ -8273,7 +8334,13 @@ impl Server {
     /// Does `page` speculate on the session's cart? Read from its manifest:
     /// a binding of `store.page.Cart` keyed by `current_session()`, the one
     /// key this server computes, as it computes an event's (ADR-0104).
+    /// None where the layer keeps no such entry (ADR-0457): a cart that the
+    /// program keeps in tables of its own is sent as any other value is, and
+    /// not as this one, whose version no commit's answer then named.
     fn speculates_on_cart(&self, page: &str) -> Option<String> {
+        if !self.session_entry() {
+            return None;
+        }
         self.speculations.get(page)?["bindings"]
             .as_array()?
             .iter()
@@ -11212,6 +11279,8 @@ fn main() {
         std::process::exit(1);
     });
     let connections = connections::at_most(production::environment("PW_CONNECTIONS"));
+    // Where an operator asks (ADR-0454).
+    let operators_socket = production::environment(operator::SETTING).map(std::path::PathBuf::from);
     if !deployment.development {
         production::hide_panics();
         let places = (std::path::Path::new(&dist), std::path::Path::new(&build));
@@ -11225,6 +11294,11 @@ fn main() {
             Ok(at_most) => connections::allow_files_for(*at_most).err(),
             Err(why) => Some(why.clone()),
         });
+        refused.extend(
+            operators_socket
+                .as_deref()
+                .and_then(|at| operator::may_listen(at).err()),
+        );
         production::refuse(&refused);
     }
     // How many it takes at once (ADR-0446): a development server has as many,
@@ -11330,18 +11404,19 @@ fn main() {
     // The layer over it, where the program declares tables (data-path's
     // seam takes the layer); a program that declares none is served as
     // before, the database unused.
-    let tables_layer = match &tables {
-        Some(database) => {
-            match tables_pg::TablesPg::for_build(std::path::Path::new(&build), database) {
-                Ok(layer) => layer.map(|layer| Arc::new(layer) as Arc<dyn data::DataLayer>),
-                Err(e) => {
-                    eprintln!("pw dev server: {e}");
-                    std::process::exit(1);
-                }
-            }
-        }
-        None => None,
-    };
+    // What the deployment's tables hold first (ADR-0456), in either.
+    let tables_layer = first_rows::FirstRows::from_env()
+        .and_then(|first| {
+            first_rows::layer(
+                std::path::Path::new(&build),
+                tables.as_ref(),
+                first.as_ref(),
+            )
+        })
+        .unwrap_or_else(|e| {
+            eprintln!("pw dev server: {e}");
+            std::process::exit(1);
+        });
     let server =
         match Server::from_build_served(dist.into(), build.into(), feed, store, tables_layer) {
             Ok(mut s) => {
@@ -11438,6 +11513,12 @@ fn main() {
         eprintln!("pw dev server: {e}");
         std::process::exit(1);
     }
+    let operators = operators_socket.map(|at| {
+        operator::listen(&at).unwrap_or_else(|e| {
+            eprintln!("pw dev server: {e}");
+            std::process::exit(1);
+        })
+    });
     let listener = TcpListener::bind(("127.0.0.1", port)).expect("bind");
     println!("pw dev server on {port}");
     server.identity.ask_the_provider();
@@ -11500,6 +11581,11 @@ fn main() {
             eprintln!("pw dev server: it cannot be told to stop: {e}");
             std::process::exit(1);
         });
+    }
+
+    if let Some(operators) = operators {
+        let server = server.clone();
+        std::thread::spawn(move || operator::answer_each(&server, &operators));
     }
 
     let mut failures = 0u32;
@@ -12604,7 +12690,7 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
             };
             match ahead.and_then(|ms| u64::try_from(ms).ok()) {
                 Some(ms) => {
-                    server.query_clock.0.advance(ms);
+                    server.query_clock.0.leap(ms);
                     server.timers.changed.notify_all();
                     let now = serde_json::json!({ "now": server.now() });
                     respond_json(&mut stream, 200, &session, fresh, &now.to_string());
@@ -12617,6 +12703,17 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
                     "{\"error\":\"`at` (an instant not passed) or `advance` (milliseconds not below 0)\"}",
                 ),
             }
+        }
+        // **Whose the session is** (ADR-0457): the id an operator's command names a
+        // reader by, which a test of one has no other way to know.
+        ("GET", "/bench/reader") => {
+            let reader = server.identity.principals().with_reader(
+                &session,
+                request_reader.as_ref().expect("browser admission"),
+                || server.owner(&session),
+            );
+            let said = serde_json::json!({ "reader": reader }).to_string();
+            respond_json(&mut stream, 200, &session, fresh, &said)
         }
         ("POST", "/bench/order") => {
             let status = query
@@ -13092,6 +13189,14 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
                 .evict_where(|k| private_entry_belongs_to(&k.key, &session));
             respond_json(&mut stream, 200, &session, fresh, "{}");
         }
+        // **One operation, failing, slow or held** (ADR-0455): this session's.
+        ("POST", "/bench/fault") => match faults::bench(server, &session, query) {
+            Ok(()) => respond_json(&mut stream, 200, &session, fresh, "{}"),
+            Err(why) => {
+                let said = serde_json::json!({ "error": why }).to_string();
+                respond_json(&mut stream, 400, &session, fresh, &said);
+            }
+        },
         // **A one-shot network error** (charter §15.5, ADR-0175): this
         // session's next command connection is closed with no answer,
         // before the command runs (`at=before`) or after it has committed
@@ -13614,8 +13719,9 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
         }
         ("GET", "/stream") => stream_frames(server, &mut stream, &session, fresh, query),
         // Store 47's page, for E7's measurements. The root is the page that
-        // declares it, the store list (ADR-0192).
-        ("GET", "/StorePage.html") => {
+        // declares it, the store list (ADR-0192). Where the data layer names no such
+        // page, as a program's own tables name none (ADR-0457), it is no address.
+        ("GET", "/StorePage.html") if !server.store_page().is_empty() => {
             // The large-menu case, for E7 gate item 10. A query parameter
             // rather than a second route: the same page, the same renderer,
             // the same runtime — only more items, which is what makes the
@@ -20579,6 +20685,15 @@ public query Store(",
     mod prerender;
     // ADR-0396: what a production deployment refuses, and what it serves.
     mod production_host;
+    // ADR-0454: an operator's commands, asked for at the host's socket.
+    mod operators;
+    // ADR-0456: what a deployment's tables hold before anyone has written.
+    mod feed_tables;
+    // ADR-0457: the store over its own tables.
+    mod first_rows;
+    mod store_tables;
+    // ADR-0455: what a test makes one operation meet.
+    mod operation_faults;
     // ADR-0389, amended 2026-11-02: overlapping admissions of one session.
     mod session_overlap;
     // The longer-holds ADR: a subscription held until something happens.

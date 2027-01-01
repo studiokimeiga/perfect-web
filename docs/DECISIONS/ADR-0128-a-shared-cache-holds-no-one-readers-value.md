@@ -181,3 +181,8 @@ among them. Only a label keeps a session off build, and placement read the
 declared label alone, so a page placed at build that read the session
 through a query of its own was allowed there until ADR-0282, in the checker
 and in the contract.
+
+## Amended by ADR-0481 (2026-12-30)
+
+A shared cache is also told of a value that a host's function reads of the session, where
+that function's types name no reader and its row says `session.read`.

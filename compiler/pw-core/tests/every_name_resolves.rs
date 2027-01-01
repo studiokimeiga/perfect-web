@@ -210,9 +210,10 @@ fn a_clause_word_alone_is_a_name() {
     assert_eq!(unresolved(src), ["scope"]);
     // In a body that admits clauses too. A function's admits none since
     // ADR-0216, so the case above no longer asked this rule anything, and its
-    // mutant survived until ADR-0241's run of these controls.
-    let src =
-        "module m\n\ncomponent C() {\n    let x = 1\n    scope\n    x\n\n    view { <p /> }\n}\n";
+    // mutant survived until ADR-0241's run of these controls. In a block inside
+    // the body: a word alone on a line of a declaration's own is told as the
+    // clause it was meant for (ADR-0473, `every_clause.rs`).
+    let src = "module m\n\ncomponent C() {\n    let x = 1\n    if x > 0 {\n        scope\n        x\n    }\n\n    view { <p /> }\n}\n";
     assert_eq!(unresolved(src), ["scope"]);
 }
 

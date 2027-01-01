@@ -1,0 +1,23 @@
+// The stores, in the order the home page lists them. How far each is from a place is
+// `Distances`', and `radius` is how far it delivers, in metres.
+module Shops
+import domain.{ StoreId }
+
+type Shop = Shop {
+    id: StoreId,
+    at: Int,
+    name: String,
+    description: String,
+    cuisine: String,
+    opens_minute: Int,
+    closes_minute: Int,
+    zone: String,
+    last_order_minutes: Int,
+    radius: Int,
+}
+
+table Shops
+    row     Shop
+    key     id
+    order   at
+    bounded 200

@@ -24,11 +24,14 @@
 //!
 //! # Clauses the grammar keeps as names
 //!
-//! Inside a body, a clause is written as statements: `scope component` is two
-//! names, `acquire { .. }` a name and a block, `release(h) { .. }` a call and
-//! a block, and a page's `view { .. }` a name and a block. The analyses that
-//! give them meaning read them in that shape (`check::name_pair`), and the
-//! policy table says what each clause's value is (`policy::domain_of`). So:
+//! A declaration's own clauses are its policies, on whatever line of its block
+//! they are (ADR-0473). In a block of its own, a `resource` statement's or a
+//! page's `view { .. }`, a clause is written as statements: `scope component` is
+//! two names, `acquire { .. }` a name and a block, `release(h) { .. }` a call and
+//! a block. So is a page's `view { .. }` itself, a name and a block, and an
+//! `unsafe` statement's hook, `on_mount { .. }`. The analyses that give them
+//! meaning read them in that shape (`check::block_scope`), and the policy table
+//! says what each clause's value is (`policy::domain_of`). So:
 //! - a statement naming a clause, followed by its value on the same line or
 //!   by a block, is syntax and not a use;
 //! - its value is a word of the clause's domain (`component`, from `scope`'s
@@ -76,6 +79,15 @@ pub struct Clause {
     /// block follows it instead.
     pub value: String,
     pub span: Span,
+    /// The block it stands in, where that is not the declaration's own: `view`, a
+    /// statement's `resource`, or empty, for one that no word opens (ADR-0480).
+    pub block: Option<String>,
+    /// And which block that is: two `resource`s have a `scope` each.
+    pub within: Option<ExprId>,
+    /// Is it written as a clause is, on a line that is hidden by one above it
+    /// that is not (ADR-0473)? Or is a `,` after it?
+    pub right: bool,
+    pub comma: bool,
 }
 
 /// What the walk finds: each name that resolves to nothing, and each clause
@@ -83,6 +95,9 @@ pub struct Clause {
 pub struct Names {
     pub diagnostics: Vec<Diagnostic>,
     pub clauses: Vec<Clause>,
+    /// Each line of a declaration's own block that begins with a clause's word,
+    /// names nothing, and is no clause: `route("/x")` (ADR-0473).
+    pub miswritten: Vec<Clause>,
 }
 
 /// Every use of a name that resolves to nothing, in `unit`, and every clause
@@ -143,9 +158,12 @@ pub fn check(workspace: &Workspace, hirs: &[&Hir], unit: UnitId, src: &str) -> N
         }
     }
     let mut out = Vec::new();
-    let mut clauses = Vec::new();
+    let (mut clauses, mut miswritten) = (Vec::new(), Vec::new());
     for (id, decl) in hir.all_decls() {
-        let Some(body_id) = decl.body else { continue };
+        // An interface's terms too, in their own arena (ADR-0240).
+        let Some(body_id) = decl.terms_body() else {
+            continue;
+        };
         let body = hir.body(body_id);
         let mut outer = declared.clone();
         let mut at = id;
@@ -174,10 +192,37 @@ pub fn check(workspace: &Workspace, hirs: &[&Hir], unit: UnitId, src: &str) -> N
             no_value: Vec::new(),
             unseparated: Vec::new(),
             clauses: Vec::new(),
+            miswritten: Vec::new(),
+            of_a_statement: None,
+            wildcards: Vec::new(),
+            opens: None,
+            block: None,
         };
         walk.expr(body.root);
-        for (span, name) in walk.found {
-            out.push(diagnostic(hir, id, decl, span, &name));
+        // And the code of its clauses, which no statement reaches, by the same
+        // rules. Each sees what the declaration takes and what its own header
+        // binds, and nothing the body does, as `lexical` scopes it.
+        let mut in_a_block = Vec::new();
+        for (policy, root) in decl.term_roots() {
+            let from = walk.found.len();
+            walk.term(&policy.name, root);
+            if matches!(body.expr(root.root), Expr::Block { .. }) {
+                in_a_block.push(from..walk.found.len());
+            }
+        }
+        let let_by_the_body = crate::resolve::local_bindings_from(body, body.root);
+        for (i, (span, name)) in walk.found.into_iter().enumerate() {
+            let mut told = diagnostic(hir, id, decl, span, &name);
+            if in_a_block.iter().any(|b| b.contains(&i)) && let_by_the_body.contains(&name) {
+                told.explanation = Some(format!(
+                    "`{0}`'s body binds `{name}`, and a clause's code is no part of the \
+                     body: it sees what `{0}` takes, what the clause's own header binds, \
+                     and nothing that the body does.",
+                    decl.name
+                ));
+                told.repairs[0].description = format!("bind `{name}` inside the clause");
+            }
+            out.push(told);
         }
         for (span, name, def) in walk.no_value {
             out.push(no_value(hirs, hir, id, decl, span, &name, def));
@@ -185,11 +230,23 @@ pub fn check(workspace: &Workspace, hirs: &[&Hir], unit: UnitId, src: &str) -> N
         for (head, second) in walk.unseparated {
             out.push(unseparated(head, second, src));
         }
-        clauses.extend(walk.clauses.into_iter().map(|(head, value, span)| Clause {
+        let clause = |(head, value, span): Line, of: Option<Opened>| Clause {
             decl: id,
             head,
             value,
+            comma: (src.get(span.end..)).is_some_and(|t| t.trim_start().starts_with(',')),
             span,
+            within: of.as_ref().map(|(_, block)| *block),
+            block: of.map(|(word, _)| word),
+            right: false,
+        };
+        clauses.extend(walk.clauses.into_iter().map(|(c, of)| clause(c, of)));
+        miswritten.extend(walk.miswritten.into_iter().map(|(written, how)| Clause {
+            right: how == Read::Right,
+            ..match how {
+                Read::Nested(word, block) => clause(written, Some((word, block))),
+                _ => clause(written, None),
+            }
         }));
         for (span, name) in walk.immutable {
             // What `bind:value` wrote is PW5304's to refuse (ADR-0142), and
@@ -207,6 +264,7 @@ pub fn check(workspace: &Workspace, hirs: &[&Hir], unit: UnitId, src: &str) -> N
     Names {
         diagnostics: out,
         clauses,
+        miswritten,
     }
 }
 
@@ -270,11 +328,63 @@ struct Walk<'a> {
     /// A clause's head that is no clause where it is written, and the
     /// statement after it on its line (ADR-0243).
     unseparated: Vec<(Span, Span)>,
-    /// Each clause read: its head, its value, and where (ADR-0247).
-    clauses: Vec<(String, String, Span)>,
+    /// Each clause read: its head, its value, and where (ADR-0247), and the block
+    /// it stands in (ADR-0480).
+    clauses: Vec<(Line, Option<Opened>)>,
+    /// And each line that is one written another way: its head, what follows it,
+    /// and where (ADR-0473). Or that is right, and below such a line of a query,
+    /// which reads its clauses to its first other line.
+    miswritten: Vec<(Line, Read)>,
+    /// The block of the statement walked last, `resource map { .. }`'s, where a
+    /// clause of its own is read.
+    of_a_statement: Option<ExprId>,
+    /// The `_`s of an optimistic clause's target, each the key the page shows
+    /// (ADR-0222).
+    wildcards: Vec<ExprId>,
+    /// The word that opens the block walked next, and the block walked now, as
+    /// `Clause::block` and `Clause::within` say it.
+    opens: Option<String>,
+    block: Option<Opened>,
+}
+
+/// A clause as it is written: its head, its value, and where.
+type Line = (String, String, Span);
+
+/// A block, by the word that opens it, which may be none, and which block it is.
+type Opened = (String, ExprId);
+
+/// How a line that the walk takes for a clause is written (ADR-0473).
+#[derive(Clone, PartialEq)]
+enum Read {
+    /// Another way than a clause is.
+    AnotherWay,
+    /// Another way, in a statement's own block: `resource`, and which.
+    Nested(String, ExprId),
+    /// As a clause is, below one that is not.
+    Right,
 }
 
 impl Walk<'_> {
+    /// A clause's code: a block, an optimistic clause's two terms, or a key.
+    fn term(&mut self, word: &str, root: &crate::hir::TermRoot) {
+        use crate::hir::ExecutionContext as Cx;
+        // A listener's argument names a parameter or `_`, and its own rule says
+        // so (PW5104, ADR-0091). An `invalidates` key's `_` is every value at
+        // its position, and an `emits` key's is told where it is judged
+        // (ADR-0256).
+        if root.context == Cx::Listener
+            || matches!(root.context, Cx::Invalidated | Cx::Emitted)
+                && crate::check::every_value(self.body, root.root)
+        {
+            return;
+        }
+        self.wildcards = crate::check::target_wildcards(self.body, root);
+        let is_a_block = matches!(self.body.expr(root.root), Expr::Block { .. });
+        self.opens = is_a_block.then(|| word.to_string());
+        let binders = root.binders.iter().map(|(n, _)| n.clone()).collect();
+        self.scoped(binders, |w| w.expr(root.root));
+    }
+
     fn bound(&self, name: &str) -> bool {
         self.scopes.iter().any(|s| s.contains(name))
     }
@@ -396,6 +506,7 @@ impl Walk<'_> {
     fn expr(&mut self, id: ExprId) {
         self.visited.insert(id);
         match self.body.expr(id) {
+            Expr::Name(_) if self.wildcards.contains(&id) => {}
             Expr::Name(n) => self.name(n, self.body.expr_span(id)),
             Expr::Field { .. } => self.path(id),
             Expr::Call { callee, args } => {
@@ -420,7 +531,14 @@ impl Walk<'_> {
             }
             Expr::Block { stmts } => {
                 let stmts = stmts.clone();
-                self.scoped(BTreeSet::new(), |w| w.statements(&stmts));
+                let own = id == self.body.root;
+                let opened = self.opens.take().unwrap_or_default();
+                let outer = std::mem::replace(&mut self.block, (!own).then_some((opened, id)));
+                let of_a_statement = self.of_a_statement == Some(id);
+                self.scoped(BTreeSet::new(), |w| {
+                    w.statements(&stmts, own, of_a_statement);
+                });
+                self.block = outer;
             }
             Expr::Let { pat, init, .. } => {
                 if let Some(init) = *init {
@@ -516,7 +634,7 @@ impl Walk<'_> {
                 ..
             } if crate::hir::reads_a_declaration(keyword) => {
                 let (resource, args) = (modifiers.first().cloned(), args.clone());
-                let block = *block;
+                let (keyword, block) = (keyword.clone(), *block);
                 if let Some(r) = resource {
                     self.name(&r, self.body.expr_span(id));
                 }
@@ -525,6 +643,8 @@ impl Walk<'_> {
                 }
                 // `subscribe X(..) { scope component }`.
                 if let Some(b) = block {
+                    self.of_a_statement = Some(b);
+                    self.opens = Some(keyword);
                     self.expr(b);
                 }
             }
@@ -532,16 +652,21 @@ impl Walk<'_> {
             // and for its own block. `observe resize` binds nothing, and a
             // modifier bound needlessly can only make this walk quieter.
             Expr::Keyword {
+                keyword,
                 modifiers,
                 args,
                 block,
                 ..
             } => {
                 let first: BTreeSet<String> = modifiers.first().cloned().into_iter().collect();
+                let keyword = keyword.clone();
                 for a in args.clone() {
                     self.expr(a);
                 }
                 if let Some(b) = *block {
+                    // An animation's labels are what it animates.
+                    self.of_a_statement = (keyword != "animate").then_some(b);
+                    self.opens = Some(keyword);
                     self.scoped(first.clone(), |w| w.expr(b));
                 }
                 self.bind(first);
@@ -567,13 +692,32 @@ impl Walk<'_> {
     }
 
     /// A block's statements, in order, with the clauses the grammar keeps as
-    /// names read as clauses (see the module header).
-    fn statements(&mut self, stmts: &[ExprId]) {
+    /// names read as clauses (see the module header). `own` is the declaration's, and
+    /// `of_a_statement`, one's as `resource map { .. }`.
+    fn statements(&mut self, stmts: &[ExprId], own: bool, of_a_statement: bool) {
         let mut i = 0;
+        let mut right = None;
+        // Does a clause stand here? A query's and a command's stand before the
+        // first other line, and one written another way is no other line.
+        let mut heads = own;
         while let Some(&s) = stmts.get(i) {
             let next = stmts.get(i + 1).copied();
+            if of_a_statement {
+                right = self.clause_of_a_statement(stmts, i, right);
+            }
+            let at = self.body.expr_span(s).start;
+            let told = (self.miswritten.last()).is_some_and(|((_, _, span), _)| at < span.end);
+            if heads && !told {
+                let clause = self.written_another_way(stmts, i);
+                let clause = clause.map(|c| (c, Read::AnotherWay)).or_else(|| {
+                    let below = self.is_code() && i > 0;
+                    (below.then(|| self.a_right_line(stmts, i))?).map(|c| (c, Read::Right))
+                });
+                heads = clause.is_some() || !self.is_code();
+                self.miswritten.extend(clause);
+            }
             match self.body.expr(s) {
-                Expr::Name(head) if self.is_clause(head, s, next) => {
+                Expr::Name(head) if self.is_clause(head, s, next, own) => {
                     let head = head.clone();
                     self.visited.insert(s);
                     i += 1;
@@ -594,6 +738,11 @@ impl Walk<'_> {
                         value = Some(value.map_or(at.clone(), |w| w.start..at.end));
                         i += 1;
                     }
+                    let section = matches!(
+                        stmts.get(i).map(|n| self.body.expr(*n)),
+                        Some(Expr::Block { .. })
+                    );
+                    self.opens = section.then(|| head.clone());
                     // A policy's head, for its value to be judged; a UI
                     // section has none.
                     if crate::policy::domain_of(&head).is_some() {
@@ -602,20 +751,27 @@ impl Walk<'_> {
                         let written = value
                             .map(|v| pw_syntax::collapse_policy_whitespace(&self.src[v]))
                             .unwrap_or_default();
-                        self.clauses.push((head, written, start.start..end));
+                        let clause = (head, written, start.start..end);
+                        self.clauses.push((clause, self.block.clone()));
                     }
                     continue;
                 }
                 // `release(h) { .. }`: the parameters bind in the block.
                 Expr::Call { callee, args }
                     if matches!(self.body.expr(*callee), Expr::Name(h)
-                        if matches!(crate::policy::domain_of(h), Some(crate::policy::Domain::Body)))
+                        if matches!(crate::policy::domain_of(h), Some(crate::policy::Domain::Body))
+                            && self.heads_its_block(h))
                         && next
                             .is_some_and(|n| matches!(self.body.expr(n), Expr::Block { .. })) =>
                 {
                     let (callee, args) = (*callee, args.clone());
                     self.visited.insert(s);
                     self.visited.insert(callee);
+                    let at = self.body.expr_span(s);
+                    let head = self.src[self.body.expr_span(callee)].to_string();
+                    self.opens = Some(head.clone());
+                    let clause = (head, String::new(), at);
+                    self.clauses.push((clause, self.block.clone()));
                     let mut names = BTreeSet::new();
                     for a in args {
                         match self.body.expr(a.value) {
@@ -637,9 +793,13 @@ impl Walk<'_> {
             // some scope binds, or a word in a code body (ADR-0216). The
             // grammar takes what follows such a word on its line for its
             // clause's value, as it must where a clause can be; read as
-            // statements, they are two on one line.
-            if let Expr::Name(head) = self.body.expr(s)
-                && pw_syntax::heads_a_clause(head)
+            // statements, they are two on one line. So are they after one given
+            // a value, `order = 2 b` where `order` is a signal (ADR-0473).
+            let heads = match self.body.expr(s) {
+                Expr::Name(head) => pw_syntax::heads_a_clause(head),
+                _ => own && self.gives_a_word_a_value(s),
+            };
+            if heads
                 && let Some(n) = next
                 && self.same_line(s, n)
                 && !matches!(self.body.expr(n), Expr::Block { .. })
@@ -653,13 +813,247 @@ impl Walk<'_> {
         }
     }
 
+    /// **A clause of a statement's own block that is written another way** (ADR-0473):
+    /// `subtree independent { intrinsic_height: 24.px }`, read by nothing. Each line is
+    /// read as the walk comes to it, when the names above it are bound: `let key = 1`
+    /// and then `key` is a value.
+    ///
+    /// `right` is the last line's word where it is a right one, and so is what is told.
+    fn clause_of_a_statement(
+        &mut self,
+        stmts: &[ExprId],
+        i: usize,
+        right: Option<ExprId>,
+    ) -> Option<ExprId> {
+        let next = stmts.get(i + 1).copied();
+        // The value of one that is right, `private` of `cache private`, is no clause.
+        let goes_on = |at: &ExprId| {
+            let ends = self.separators(stmts[i - 1], stmts[i]);
+            self.same_line(*at, stmts[i]) && !ends.contains(&pw_syntax::Kind::Semi)
+        };
+        if right.as_ref().is_some_and(goes_on) {
+            return right;
+        }
+        // Nor is a word beside a name: `cache private` in a `resource cache`.
+        let is_a_name =
+            |head| self.bound(head) && next.is_some_and(|next| self.beside(stmts[i], next));
+        if let Expr::Name(head) = self.body.expr(stmts[i])
+            && (self.is_clause(head, stmts[i], next, false) || is_a_name(head))
+        {
+            return Some(stmts[i]);
+        }
+        // The statement takes them, and not the declaration that it is in.
+        let head = self.sets_a_clause(stmts[i], next, |head| self.names_nothing(head));
+        let clause = head.and_then(|head| self.the_line(head, stmts, i));
+        if let Some((clause, (word, block))) = clause.zip(self.block.clone()) {
+            self.miswritten.push((clause, Read::Nested(word, block)));
+        }
+        None
+    }
+
+    /// **Is the line that `stmts[i]` begins a clause written as another language
+    /// writes a setting** (ADR-0473)? `route("/x")`, `cache = private`,
+    /// `route: "/x"`, `key => id`, `freshness -1.seconds`, or a head alone. Its
+    /// head, what follows it on the line, and where the line is.
+    ///
+    /// The grammar cannot ask what a head names, so it reads such a line as
+    /// statements, and the page it was meant for had no route and was told nothing.
+    fn written_another_way(&self, stmts: &[ExprId], i: usize) -> Option<(String, String, Span)> {
+        let next = stmts.get(i + 1).copied();
+        let head = self.sets_a_clause(stmts[i], next, |head| self.is_no_name(head))?;
+        self.the_line(head, stmts, i)
+    }
+
+    /// Are the lines of its block code, a query's and a command's?
+    fn is_code(&self) -> bool {
+        matches!(self.kind, DeclKind::Query | DeclKind::Command)
+    }
+
+    /// **Is the line that `stmts[i]` begins a clause**, `key id`, and one that is
+    /// read as names only because the line above it is one written another way?
+    fn a_right_line(&self, stmts: &[ExprId], i: usize) -> Option<(String, String, Span)> {
+        let Expr::Name(head) = self.body.expr(stmts[i]) else {
+            return None;
+        };
+        let next = *stmts.get(i + 1)?;
+        let is_one = pw_syntax::POLICY_KEYWORDS.contains(&head.as_str())
+            && self.same_line(stmts[i], next)
+            && self.separators(stmts[i], next).is_empty()
+            && self.is_no_name(head);
+        is_one.then(|| self.the_line(head, stmts, i))?
+    }
+
+    /// Has nothing the name `head`, a clause that this declaration takes?
+    fn is_no_name(&self, head: &str) -> bool {
+        self.names_nothing(head)
+            && crate::policy::declared_by(head).is_none_or(|(kinds, _)| kinds.contains(&self.kind))
+    }
+
+    /// Is `head`, before `(h) { .. }`, a clause and no call? Where the block that is
+    /// walked reads it, or nothing has the name (ADR-0480): `release(b); { b }` is a
+    /// call of the author's own `release`.
+    fn heads_its_block(&self, head: &str) -> bool {
+        self.is_read_here(head) || self.names_nothing(head)
+    }
+
+    /// Does the block that is walked read the clause `head`, as a statement's does?
+    fn is_read_here(&self, head: &str) -> bool {
+        let of = self.block.as_ref().map_or("", |(word, _)| word);
+        crate::policy::read_in(of).contains(&head)
+    }
+
+    /// Does `b` stand beside `a`, on its line and with nothing between?
+    fn beside(&self, a: ExprId, b: ExprId) -> bool {
+        self.same_line(a, b) && self.separators(a, b).is_empty()
+    }
+
+    fn names_nothing(&self, head: &str) -> bool {
+        !self.bound(head) && matches!(self.named(head), Named::Nothing)
+    }
+
+    /// The clause that `stmts[i]` begins: its head, what follows it on the line,
+    /// and where the line is.
+    fn the_line(&self, head: &str, stmts: &[ExprId], i: usize) -> Option<(String, String, Span)> {
+        let start = self.body.expr_span(stmts[i]).start;
+        let is_right = matches!(self.body.expr(stmts[i]), Expr::Name(_))
+            && (stmts.get(i + 1)).is_some_and(|&n| {
+                self.same_line(stmts[i], n) && self.separators(stmts[i], n).is_empty()
+            });
+        // The value is what is on its line, `edge, browser` of `placement: edge,
+        // browser`: to a `;`, a block, a `let`, or another clause written so. A
+        // word after a `,` is one of its list, `order` of `private: at, order`. And
+        // the block is the value of `release: (h) { .. }`.
+        let after = |n: usize| stmts.get(n + 1).copied();
+        let nothing = |head: &str| self.is_no_name(head);
+        let is_a_block = crate::policy::block_of(head).is_some();
+        let mut last = stmts[i];
+        if is_right || !matches!(self.body.expr(last), Expr::Name(_)) {
+            for (n, &s) in stmts.iter().enumerate().skip(i + 1) {
+                let of_a_list = matches!(self.body.expr(s), Expr::Name(_))
+                    && self.separators(last, s).contains(&pw_syntax::Kind::Comma);
+                if !self.same_line(last, s)
+                    || self.separators(last, s).contains(&pw_syntax::Kind::Semi)
+                    || matches!(self.body.expr(s), Expr::Block { .. }) && !is_a_block
+                    || matches!(self.body.expr(s), Expr::Let { .. })
+                    || !of_a_list && self.sets_a_clause(s, after(n), nothing).is_some()
+                {
+                    break;
+                }
+                last = s;
+            }
+        }
+        let mut end = self.body.expr_span(last).end;
+        // A value in parentheses ends before its `)`.
+        let opened = |end: usize| {
+            let on = self.src.get(start..end).unwrap_or_default();
+            on.matches('(').count() > on.matches(')').count()
+        };
+        while opened(end) && self.src.get(end..).is_some_and(|t| t.starts_with(')')) {
+            end += 1;
+        }
+        let value = self.src.get(start + head.len()..end)?;
+        Some((
+            head.to_string(),
+            pw_syntax::collapse_policy_whitespace(value.trim()),
+            start..end,
+        ))
+    }
+
+    /// The clause's word that the statement `s` gives a value as another language
+    /// gives a setting one, or writes alone; `next` is the statement after it.
+    ///
+    /// A label's word, `route: "/x"`, names nothing, whoever takes the clause. In
+    /// every other form the word is a name, so it is a clause's only where nothing
+    /// has that name and this declaration takes the clause. `load(id)` in a
+    /// subscription is a call of a function that is missing.
+    fn sets_a_clause(
+        &self,
+        s: ExprId,
+        next: Option<ExprId>,
+        is_no_name: impl Fn(&str) -> bool,
+    ) -> Option<&str> {
+        use crate::hir::BinOp;
+        let written = self.src.get(self.body.expr_span(s))?;
+        let ends = written.find(|c: char| !(c.is_alphanumeric() || c == '_'));
+        let (head, rest) = written.split_at(ends.unwrap_or(written.len()));
+        if !pw_syntax::POLICY_KEYWORDS.contains(&head)
+            || matches!(self.kind, DeclKind::Fn | DeclKind::Task | DeclKind::Test)
+        {
+            return None;
+        }
+        let value = rest.trim();
+        let names = |e: ExprId| matches!(self.body.expr(e), Expr::Name(n) if n == head);
+        let is_a_name = is_no_name(head);
+        // Is it given a value by `=`? `release = (h) => h` is a function, and
+        // `optimistic = Cart(id) as c => c` a cast, whose `=` is inside it.
+        let is_set = value.starts_with('=') && !value.starts_with("==") && !value.starts_with("=>");
+        let is_one = match self.body.expr(s) {
+            Expr::Record { name: None, .. } => {
+                // `total: {n}` in a view is a text there, and told as one.
+                self.kind != DeclKind::View && value.starts_with(':')
+            }
+            // `key => key + 1` is a function, whose parameter it uses.
+            Expr::Lambda { .. } if value.starts_with("=>") => {
+                !self.body.walk_from(s).into_iter().any(names)
+            }
+            _ if !is_a_name => false,
+            // The last line of a query is its value, whatever it calls.
+            _ if self.is_code() && next.is_none() => false,
+            // Alone: `private fn f()` and `route { 1 }` go on.
+            Expr::Name(_) => {
+                let after = self.src.get(self.body.expr_span(s).end..);
+                let line = after.and_then(|t| t.lines().next()).unwrap_or_default();
+                let line = line.trim_start();
+                let ends = |end: &str| line.starts_with(end);
+                let is_alone = line.is_empty() || [";", ",", "}", "//"].into_iter().any(ends);
+                self.kind != DeclKind::View && is_alone
+            }
+            _ if is_set => true,
+            // `release(held) { .. }` in a statement's own block is as it should be.
+            Expr::Call { callee, .. } => {
+                let is_right = crate::policy::block_of(head).is_some()
+                    && next.is_some_and(|n| {
+                        self.same_line(s, n) && matches!(self.body.expr(n), Expr::Block { .. })
+                    });
+                names(*callee) && !is_right
+            }
+            // `freshness -1.seconds`, and not `total - 1`.
+            Expr::Binary {
+                op: BinOp::Sub,
+                lhs,
+                ..
+            } => {
+                let glued = value.strip_prefix('-');
+                names(*lhs) && rest.starts_with(' ') && glued.is_some_and(|v| !v.starts_with(' '))
+            }
+            _ => false,
+        };
+        is_one.then_some(head)
+    }
+
+    /// Is `s` a clause's word given a value with a `=`, a `:` or a `=>`? The
+    /// grammar takes the rest of such a line for its value.
+    fn gives_a_word_a_value(&self, s: ExprId) -> bool {
+        let written = self.src.get(self.body.expr_span(s)).unwrap_or_default();
+        let ends = written.find(|c: char| !(c.is_alphanumeric() || c == '_'));
+        let (head, rest) = written.split_at(ends.unwrap_or(written.len()));
+        pw_syntax::POLICY_KEYWORDS.contains(&head)
+            && rest.trim_start().starts_with([':', '='])
+            && !rest.trim_start().starts_with("==")
+    }
+
     /// Is the statement `s`, the bare name `head`, a clause: a policy head
     /// with a value on its line or a block after it, or a UI section such as
     /// a page's `view { .. }`? A name some scope binds is a use, whatever its
-    /// spelling.
-    fn is_clause(&self, head: &str, s: ExprId, next: Option<ExprId>) -> bool {
+    /// spelling, but where the statement whose block this is reads that clause:
+    /// `scope component` in a `resource scope { .. }`. In a `frame`, `order 2` is
+    /// two statements, and an `order = 2` that lost its `=`.
+    fn is_clause(&self, head: &str, s: ExprId, next: Option<ExprId>, own: bool) -> bool {
         let Some(next) = next else { return false };
-        if self.bound(head) {
+        let block_follows = matches!(self.body.expr(next), Expr::Block { .. });
+        let is_whole = block_follows || crate::policy::block_of(head).is_none();
+        let is_here = self.is_read_here(head) && self.beside(s, next) && is_whole;
+        if self.bound(head) && !is_here {
             return false;
         }
         // **A code body admits no clause** (ADR-0216, the owner's ruling
@@ -677,9 +1071,17 @@ impl Walk<'_> {
         ) {
             return false;
         }
-        let block_follows = matches!(self.body.expr(next), Expr::Block { .. });
-        if pw_syntax::UI_NOUNS.contains(&head) {
+        // `layout { .. }` is a section, and `layout Shell` a page's clause (ADR-0480).
+        if pw_syntax::UI_NOUNS.contains(&head)
+            && (block_follows || crate::policy::domain_of(head).is_none())
+        {
             return block_follows;
+        }
+        // **The grammar has read every clause of the declaration's own block**
+        // (ADR-0473). A head left there names nothing: `route; "/x"` was a clause
+        // with no value here, which nothing judged.
+        if own && pw_syntax::POLICY_KEYWORDS.contains(&head) {
+            return false;
         }
         crate::policy::domain_of(head).is_some() && (block_follows || self.same_line(s, next))
     }

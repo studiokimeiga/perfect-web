@@ -324,6 +324,156 @@ fn a_payment_for_an_order_the_reader_has_not_placed_changes_nothing() {
     });
 }
 
+/// **The data's own `settle` places the order that is named, and no other**:
+/// the program asks first which payment the order awaits (ADR-0457), and the
+/// data does not take its word for it. The control: the order's own reference
+/// places it. Nothing here is committed.
+#[test]
+fn the_data_settles_no_order_by_anothers_reference() {
+    paying(|s, _| {
+        placed_awaiting(s);
+        let owner = s.owner("a");
+        let own = awaited_reference(s, &owner);
+        let staged = s.data.begin("a");
+        let settle = staged.ops()["store:data/user-orders#settle"].clone();
+        let answered = |reference: &str| {
+            let args = [
+                Val::String(owner.clone()),
+                Val::String(reference.to_string()),
+                Val::Variant("succeeded".into(), None),
+            ];
+            format!("{:?}", settle(&args).expect("answered"))
+        };
+        let of_another = answered("o-another");
+        assert!(of_another.contains("awaiting-payment"), "{of_another}");
+        let of_its_own = answered(&own);
+        assert!(of_its_own.contains("placed"), "{of_its_own}");
+    });
+}
+
+/// **A payment given up that the order does not await leaves it awaiting**, though it was
+/// begun for that order: for a press whose answer was lost (ADR-0457). The order is still
+/// swept where nobody pays. The control: the one that it awaits places it.
+#[test]
+fn another_payment_given_up_for_an_order_leaves_it_awaiting() {
+    paying(|s, _| {
+        let page = placed_awaiting(s);
+        let runs = || s.runs().all_runs().expect("the runs");
+        let sweep = runs();
+        assert_eq!(sweep.len(), 1);
+        let owner = s.owner("a");
+        let order = awaited_reference(s, &owner);
+        let stray = payments::Settled {
+            intent: "pi_dev_stray".into(),
+            order,
+            owner,
+            amount: 1,
+            status: "canceled".into(),
+        };
+        s.settle_payment(&stray).expect("answered");
+        assert_eq!(
+            status_of(s, "a"),
+            Some(("awaiting-payment".to_string(), Some(page.clone())))
+        );
+        assert_eq!(runs().len(), 1, "it is still swept");
+        let paid = pay(&page, "4242424242424242");
+        assert!(paid.contains("Paid."), "{paid}");
+        assert_eq!(status_of(s, "a"), Some(("placed".to_string(), None)));
+        assert!(runs().is_empty());
+    });
+}
+
+/// **A payment that is paid and that the order does not await places nothing**, though it
+/// was begun for that order's reference, and of another total (ADR-0457): the host's log
+/// names it, as this store keeps nothing of it. The control: the one that it awaits places
+/// it.
+#[test]
+fn another_payment_paid_for_an_order_leaves_it_awaiting_and_is_logged() {
+    paying(|s, _| {
+        let page = placed_awaiting(s);
+        let runs = || s.runs().all_runs().expect("the runs").len();
+        assert_eq!(runs(), 1);
+        let owner = s.owner("a");
+        let stray = payments::Settled {
+            intent: "pi_dev_paid_stray".into(),
+            order: awaited_reference(s, &owner),
+            owner,
+            amount: 1,
+            status: "succeeded".into(),
+        };
+        s.settle_payment(&stray).expect("answered");
+        assert_eq!(
+            status_of(s, "a"),
+            Some(("awaiting-payment".to_string(), Some(page.clone())))
+        );
+        assert_eq!(runs(), 1, "it is still swept");
+        let said = not_awaited("pi_dev_paid_stray");
+        assert!(production::logged().contains(&said));
+        let paid = pay(&page, "4242424242424242");
+        assert!(paid.contains("Paid."), "{paid}");
+        assert_eq!(status_of(s, "a"), Some(("placed".to_string(), None)));
+    });
+}
+
+/// What the log says of a payment that is paid and that no order awaits.
+fn not_awaited(payment: &str) -> String {
+    format!(
+        "the payment {payment} is paid, and no order awaits it now: \
+         it is to give back, unless it placed one before"
+    )
+}
+
+/// **The payment that placed an order is not said to be one that was refused** (ADR-0457),
+/// where its word comes again after what was kept of the first was let go: this store does
+/// not know which payment placed an order, so the log says that it may have. Nothing is
+/// changed. The control: the first word of it logs nothing.
+#[test]
+fn the_payment_that_placed_an_order_heard_again_is_not_called_refused() {
+    paying(|s, origin| {
+        let page = placed_awaiting(s);
+        let owner = s.owner("a");
+        let order = awaited_reference(s, &owner);
+        assert!(pay(&page, "4242424242424242").contains("Paid."));
+        let its = origin.last_intent().expect("its payment");
+        let logged = || {
+            let lines = production::logged();
+            // Each test's provider names its payments alike.
+            lines
+                .iter()
+                .filter(|line| **line == not_awaited(&its))
+                .count()
+        };
+        assert_eq!(logged(), 0);
+        let again = payments::Settled {
+            intent: its.clone(),
+            order,
+            owner,
+            amount: 1,
+            status: "succeeded".into(),
+        };
+        // The same day, it is answered from what was kept of it.
+        s.settle_payment(&again).expect("answered");
+        assert_eq!(logged(), 0);
+        let days_later = s.now() + 2 * 24 * 60 * 60 * 1000;
+        *s.frozen_now.lock().expect("a test's instant") = Some(days_later);
+        s.settle_payment(&again).expect("answered");
+        assert_eq!(logged(), 1);
+        assert_eq!(status_of(s, "a"), Some(("placed".to_string(), None)));
+    });
+}
+
+/// The reference of the order that `owner` is paying.
+fn awaited_reference(s: &Server, owner: &str) -> String {
+    let answered = s.layer_read("a", "store:data/user-orders#awaited", owner);
+    if let Val::Option(Some(awaited)) = &answered
+        && let Val::Record(fields) = awaited.as_ref()
+        && let Some((_, Val::String(order))) = fields.iter().find(|(name, _)| name == "order")
+    {
+        return order.clone();
+    }
+    panic!("user-orders#awaited answered {answered:?}")
+}
+
 /// **A provider that cannot be reached places nothing**: `place_order`
 /// answers `PaymentUnavailable`, and nothing it wrote is committed: no
 /// order, and the cart as it was. The control: a provider that answers

@@ -55,7 +55,7 @@ pub fn table(hirs: &[&Hir]) -> Table {
             if decl.kind == crate::hir::DeclKind::Upload {
                 continue;
             }
-            pages.extend(declared_route(hir, decl));
+            pages.extend(declared_route(decl));
         }
     }
     let mut answered: BTreeSet<(&'static str, String)> =
@@ -73,36 +73,11 @@ pub fn table(hirs: &[&Hir]) -> Table {
 /// the link check matches against, and where a host serves the page
 /// (ADR-0160), so the two cannot read a route two ways.
 ///
-/// **The policy first, the body scan second** — the same order
-/// `declared_world` and `declared_cache` use, and for the same reason.
-/// `route "/stores/{id}"` was a bare `Name` pair in a page's executable body
-/// until 2026-08-11, when UI declarations began parsing their policies inside
-/// their braces (architect ruling, policy values leave the executable body
-/// tree). This reader was the one that still looked only in the body, and
-/// `R-023` lost its catch: with no route table, every link is checked
-/// against nothing.
-pub(crate) fn declared_route(hir: &Hir, decl: &crate::hir::Decl) -> Option<String> {
-    if let Some(p) = decl.policy("route") {
-        let v = p.value.trim();
-        if !v.is_empty() {
-            return Some(v.trim_matches('"').to_string());
-        }
-    }
-    let body = hir.body(decl.body?);
-    let Expr::Block { stmts } = body.expr(body.root) else {
-        return None;
-    };
-    let mut it = stmts.iter().peekable();
-    while let Some(s) = it.next() {
-        if !matches!(body.expr(*s), Expr::Name(n) if n == "route") {
-            continue;
-        }
-        let Some(next) = it.peek() else { continue };
-        if let Some(path) = body.string_text(**next) {
-            return Some(path.trim_matches('"').to_string());
-        }
-    }
-    None
+/// Its `route` clause, wherever among the declaration's lines it is written
+/// (ADR-0473).
+pub(crate) fn declared_route(decl: &crate::hir::Decl) -> Option<String> {
+    let v = decl.policy("route")?.value.trim();
+    (!v.is_empty()).then(|| v.trim_matches('"').to_string())
 }
 
 pub fn check(hir: &Hir, table: &Table, out: &mut Vec<Diagnostic>) {
@@ -134,6 +109,11 @@ pub fn check(hir: &Hir, table: &Table, out: &mut Vec<Diagnostic>) {
             else {
                 continue;
             };
+            // Which method answers `<form methd="post">` is asked once it has one
+            // (PW5054).
+            if tag == "form" && crate::attributes::meant(body, n, "method").is_some() {
+                continue;
+            }
             if tag == "form" {
                 form(body, decl, at.clone(), attrs, children, table, out);
                 continue;
@@ -400,7 +380,7 @@ pub fn parameters_agree(
         if decl.kind != crate::hir::DeclKind::Page {
             continue;
         }
-        let Some(route) = declared_route(hir, decl) else {
+        let Some(route) = declared_route(decl) else {
             continue;
         };
         let at = hir.decl_span(id);
@@ -461,6 +441,12 @@ pub fn parameters_agree(
                 _ if word(s) => {}
                 _ => malformed = true,
             }
+        }
+        // `route = "/a" + "/b"` is told that it is a text to write (ADR-0473).
+        let is_told = (decl.policy("route")).is_some_and(|p| p.another_way.is_some())
+            && (!route.starts_with('/') || route.contains('"'));
+        if malformed && is_told {
+            continue;
         }
         if malformed {
             refuse(
@@ -648,7 +634,7 @@ pub fn declared_twice(hirs: &[&Hir], unit: usize) -> Vec<Diagnostic> {
             if decl.kind != crate::hir::DeclKind::Page {
                 continue;
             }
-            let Some(route) = declared_route(hir, decl) else {
+            let Some(route) = declared_route(decl) else {
                 continue;
             };
             let module = hir.module_of(id).map(str::to_string);

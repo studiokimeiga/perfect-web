@@ -84,8 +84,8 @@ MUTANTS = [
     (
         "a release clause's name is not what its resource acquires",
         VALUES,
-        "            added |= self.bind(Binder::Clause(clause, 0), t);",
-        "            let _ = (clause, t);",
+        "            added |= self.bind(binder, t);",
+        "            let _ = (binder, t);",
     ),
     (
         "one parenthesised parameter is a descriptor",

@@ -558,7 +558,7 @@
               "args": [
                 {
                   "declared": {
-                    "path": "store.hours.OpeningHoursOf"
+                    "path": "Hours.OpeningHoursOf"
                   }
                 }
               ]
@@ -737,7 +737,7 @@
               "args": [
                 {
                   "declared": {
-                    "path": "store.hours.OpeningHours"
+                    "path": "Hours.OpeningHours"
                   }
                 },
                 {
@@ -919,7 +919,7 @@
               "args": [
                 {
                   "declared": {
-                    "path": "store.hours.OpeningHoursOf"
+                    "path": "Hours.OpeningHoursOf"
                   }
                 }
               ]
@@ -1587,7 +1587,7 @@
           ],
           "result": {
             "declared": {
-              "path": "store.checkout.Chosen"
+              "path": "Checkouts.Chosen"
             }
           }
         },
@@ -1631,7 +1631,7 @@
               "args": [
                 {
                   "declared": {
-                    "path": "store.checkout.CartPart"
+                    "path": "Checkouts.CartPart"
                   }
                 }
               ]
@@ -1687,7 +1687,7 @@
               "args": [
                 {
                   "declared": {
-                    "path": "store.checkout.FeesOf"
+                    "path": "Checkouts.FeesOf"
                   }
                 }
               ]
@@ -1753,7 +1753,7 @@
               "args": [
                 {
                   "declared": {
-                    "path": "store.hours.OpeningHoursOf"
+                    "path": "Hours.OpeningHoursOf"
                   }
                 }
               ]
@@ -1803,7 +1803,7 @@
               "args": [
                 {
                   "declared": {
-                    "path": "store.checkout.PromoFound"
+                    "path": "Checkouts.PromoFound"
                   }
                 }
               ]
@@ -3740,7 +3740,7 @@
           ],
           "result": {
             "declared": {
-              "path": "store.checkout.Chosen"
+              "path": "Checkouts.Chosen"
             }
           }
         },
@@ -3784,7 +3784,7 @@
               "args": [
                 {
                   "declared": {
-                    "path": "store.hours.OpeningHoursOf"
+                    "path": "Hours.OpeningHoursOf"
                   }
                 }
               ]
@@ -4630,7 +4630,7 @@
               "args": [
                 {
                   "declared": {
-                    "path": "store.checkout.CartPart"
+                    "path": "Checkouts.CartPart"
                   }
                 }
               ]
@@ -4692,7 +4692,7 @@
           ],
           "result": {
             "declared": {
-              "path": "store.checkout.Chosen"
+              "path": "Checkouts.Chosen"
             }
           }
         },
@@ -4739,7 +4739,7 @@
               "args": [
                 {
                   "declared": {
-                    "path": "store.checkout.PromoFound"
+                    "path": "Checkouts.PromoFound"
                   }
                 }
               ]
@@ -5764,7 +5764,7 @@
           ],
           "result": {
             "declared": {
-              "path": "store.checkout.Chosen"
+              "path": "Checkouts.Chosen"
             }
           }
         },
@@ -5808,7 +5808,7 @@
               "args": [
                 {
                   "declared": {
-                    "path": "store.hours.OpeningHoursOf"
+                    "path": "Hours.OpeningHoursOf"
                   }
                 }
               ]
@@ -6072,7 +6072,7 @@
           ],
           "result": {
             "declared": {
-              "path": "store.checkout.Chosen"
+              "path": "Checkouts.Chosen"
             }
           }
         },
@@ -7814,7 +7814,7 @@
           ],
           "result": {
             "declared": {
-              "path": "store.checkout.Chosen"
+              "path": "Checkouts.Chosen"
             }
           }
         },
@@ -7858,7 +7858,7 @@
               "args": [
                 {
                   "declared": {
-                    "path": "store.checkout.CartPart"
+                    "path": "Checkouts.CartPart"
                   }
                 }
               ]
@@ -7914,7 +7914,7 @@
               "args": [
                 {
                   "declared": {
-                    "path": "store.checkout.FeesOf"
+                    "path": "Checkouts.FeesOf"
                   }
                 }
               ]
@@ -7985,7 +7985,7 @@
               "args": [
                 {
                   "declared": {
-                    "path": "store.hours.OpeningHoursOf"
+                    "path": "Hours.OpeningHoursOf"
                   }
                 }
               ]
@@ -8035,7 +8035,7 @@
               "args": [
                 {
                   "declared": {
-                    "path": "store.checkout.PromoFound"
+                    "path": "Checkouts.PromoFound"
                   }
                 }
               ]
@@ -9044,7 +9044,7 @@
           ],
           "result": {
             "declared": {
-              "path": "store.checkout.Chosen"
+              "path": "Checkouts.Chosen"
             }
           }
         },
@@ -9526,11 +9526,16 @@
   {
     "component_id": "store.page.settle_payment",
     "capability_mapping": 1,
-    "abi_schema": "8ac6e1f4e1759bef",
+    "abi_schema": "d114cc6c76facfdd",
     "required_capabilities": [
       {
         "family": "clock",
         "operation": "schedule"
+      },
+      {
+        "family": "database",
+        "operation": "read",
+        "argument": "Orders"
       },
       {
         "family": "database",
@@ -9840,6 +9845,48 @@
       },
       {
         "interface": "store:data/user-orders",
+        "name": "awaited",
+        "capability": "database.read<Orders>",
+        "capabilities": [
+          {
+            "family": "database",
+            "operation": "read",
+            "argument": "Orders"
+          }
+        ],
+        "signature": {
+          "params": [
+            {
+              "declared": {
+                "path": "capability.User",
+                "args": [
+                  {
+                    "declared": {
+                      "path": "capability.UserId"
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "result": {
+            "builtin": {
+              "ctor": "Option",
+              "args": [
+                {
+                  "declared": {
+                    "path": "domain.AwaitedPayment"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "owner": "external",
+        "kind": "host_capability"
+      },
+      {
+        "interface": "store:data/user-orders",
         "name": "settle",
         "capability": "database.write<Orders>",
         "capabilities": [
@@ -9946,7 +9993,15 @@
         "binding": {
           "local": "direct",
           "remote": {
-            "kind": "transferable"
+            "kind": "conditional",
+            "obligations": [
+              {
+                "kind": "preserve_principal",
+                "principal": "User<UserId>",
+                "position": "result",
+                "ty": "Option<OrderStatus>"
+              }
+            ]
           }
         },
         "component": {
@@ -9954,6 +10009,126 @@
           "function": "settle-payment",
           "idempotent_by": "InteractionId",
           "invoked_by": "Payments"
+        }
+      }
+    ]
+  },
+  {
+    "component_id": "store.rate.MayRate",
+    "capability_mapping": 1,
+    "abi_schema": "763f207df7a346dc",
+    "required_capabilities": [
+      {
+        "family": "database",
+        "operation": "read",
+        "argument": "Orders"
+      },
+      {
+        "family": "database",
+        "operation": "read",
+        "argument": "Ratings"
+      },
+      {
+        "family": "database",
+        "operation": "read",
+        "argument": "Stores"
+      },
+      {
+        "family": "session",
+        "operation": "read"
+      }
+    ],
+    "allowed_placements": [
+      "origin"
+    ],
+    "imports": [
+      {
+        "interface": "pw:host/principal",
+        "name": "read",
+        "capability": "session.read",
+        "capabilities": [
+          {
+            "family": "session",
+            "operation": "read"
+          }
+        ],
+        "signature": {
+          "params": [],
+          "result": {
+            "declared": {
+              "path": "capability.User",
+              "args": [
+                {
+                  "declared": {
+                    "path": "capability.UserId"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "owner": "platform",
+        "kind": "host_capability"
+      },
+      {
+        "interface": "store:data/ratings",
+        "name": "for-order",
+        "capability": "database.read<Ratings>",
+        "capabilities": [
+          {
+            "family": "database",
+            "operation": "read",
+            "argument": "Ratings"
+          },
+          {
+            "family": "database",
+            "operation": "read",
+            "argument": "Orders"
+          },
+          {
+            "family": "database",
+            "operation": "read",
+            "argument": "Stores"
+          }
+        ],
+        "signature": {
+          "params": [
+            {
+              "declared": {
+                "path": "capability.User",
+                "args": [
+                  {
+                    "declared": {
+                      "path": "capability.UserId"
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "result": {
+            "declared": {
+              "path": "Ratings.OrderToRate"
+            }
+          }
+        },
+        "owner": "external",
+        "kind": "host_capability"
+      }
+    ],
+    "exports": [
+      {
+        "name": "MayRate",
+        "kind": "predicate",
+        "binding": {
+          "local": "direct",
+          "remote": {
+            "kind": "transferable"
+          }
+        },
+        "component": {
+          "interface": "pw:app/store-rate-may-rate-api@0.1.0",
+          "function": "may-rate"
         }
       }
     ]
@@ -10197,7 +10372,7 @@
   {
     "component_id": "store.rate.rate_order",
     "capability_mapping": 1,
-    "abi_schema": "b9227be84328b2f8",
+    "abi_schema": "2d125a2ffe1eaef0",
     "required_capabilities": [
       {
         "family": "database",
@@ -10467,7 +10642,8 @@
               "predicate": "MayRate",
               "arguments": [
                 0
-              ]
+              ],
+              "component": "store.rate.MayRate"
             }
           ],
           "idempotent_by": "InteractionId",
@@ -10964,7 +11140,7 @@
               "args": [
                 {
                   "declared": {
-                    "path": "store.hours.OpeningHoursOf"
+                    "path": "Hours.OpeningHoursOf"
                   }
                 }
               ]
@@ -11061,12 +11237,12 @@
               "args": [
                 {
                   "declared": {
-                    "path": "store.search.SearchFound"
+                    "path": "Searches.SearchFound"
                   }
                 },
                 {
                   "declared": {
-                    "path": "store.search.SearchError"
+                    "path": "Searches.SearchError"
                   }
                 }
               ]
