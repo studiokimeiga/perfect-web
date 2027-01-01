@@ -65,6 +65,13 @@ fn paying(reader: User<UserId>, order: String, payment: Payment) -> Result<Order
 fn settle(reader: User<UserId>, order: String, status: PaymentStatus) -> Result<OrderStatus, OrderError> !{ database.write<Orders>, database.write<Carts> }
     host "store:data/user-orders#settle"
 
+// **A payment that is paid and that no order awaits** (ADR-0457): whether the
+// store's data keeps word of it. This one's does not, so the command that heard
+// of it is refused, and the host's log names the payment.
+fn paid_unawaited(reader: User<UserId>, order: String, payment: String) -> Bool !{} {
+    false
+}
+
 // **The payment the reader's order awaits** (step eight): its order's
 // reference and the payment's id, where an order of theirs awaits one the
 // provider has begun.

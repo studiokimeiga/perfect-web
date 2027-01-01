@@ -65,6 +65,10 @@ def programs():
         # The feed over tables it declares (ADR-0456), which `feed-tables.sh`
         # builds from the platform's packages.
         ('feed-tables', std + paths('examples/feed-tables/*.pw')),
+        # The store's own pages over tables it declares (ADR-0457), which
+        # `store-tables.sh` builds.
+        ('store-tables', std + paths('examples/domain.pw') + paths('examples/lib/Events.pw')
+            + paths('examples/store/*.pw') + paths('examples/store-tables/*.pw')),
         # An app with tests beside its code (ADR-0465): a build has none of them.
         ('tested', std + paths('examples/tested/*.pw')),
         # A page in a font its build ships (ADR-0466), which `lettering.sh`

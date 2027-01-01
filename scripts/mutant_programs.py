@@ -26,8 +26,11 @@ argument-invariants checked in its own script.
   root's sources, and every source they import, transitively: an import is
   the source that declares its module nearest the importing source, by the
   steps between their directories (the same directory, `examples/domain.pw`
-  above it, `examples/lib/` beside it); a tie, or none, fails. A fixture
-  root's own directory is no source of its imports.
+  above it, `examples/lib/` beside it). A tie is the library's, a directory
+  `lib`: another app beside it that declares the module, as
+  `examples/store-tables` does the store's, is a program of its own. Any other
+  tie, or none, fails. A fixture root's own directory is no source of its
+  imports.
 - A mutant is checked in **every program that holds its source**: a
   library's in each program that imports it, a standard package's in all.
 
@@ -179,6 +182,9 @@ class Programs:
         here = parent(importer)
         best = min(steps(here, parent(c)) for c in candidates)
         nearest = sorted(c for c in candidates if steps(here, parent(c)) == best)
+        library = [c for c in nearest if pathlib.PurePosixPath(parent(c)).name == "lib"]
+        if len(library) == 1:
+            nearest = library
         if len(nearest) > 1:
             return None, f"{len(nearest)} sources as near declare it: {', '.join(nearest[:4])}"
         return nearest[0], ""

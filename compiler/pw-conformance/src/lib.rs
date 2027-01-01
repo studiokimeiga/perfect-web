@@ -160,6 +160,25 @@ impl Runnable {
         )
     }
 
+    /// **What a call with `args` costs**, in instructions as the engine counts them
+    /// (ADR-0046): of a component that asks its host nothing.
+    pub fn cost(&self, args: &[Val]) -> Result<u64, String> {
+        let export = self.contract.exports[0]
+            .component
+            .clone()
+            .expect("the contract locates its export");
+        let limits = Limits {
+            fuel: Some(5_000_000_000),
+            memory_bytes: Some(64 * 1024 * 1024),
+            table_elements: Some(1_000),
+        };
+        let export = [&*export.interface, &*export.function];
+        let (contract, granted) = (&self.contract, &self.granted);
+        (self.prepared)
+            .call_measured(contract, granted, &limits, &BTreeMap::new(), &export, args)
+            .map(|(_, usage)| usage.fuel)
+    }
+
     /// [`Runnable::call`], its results as the program holds them: each value
     /// of a type that contains itself made from its nodes (ADR-0194).
     pub fn call_untangled(

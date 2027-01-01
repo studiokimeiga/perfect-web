@@ -74,3 +74,20 @@ fn a_table_is_ranges_then_code_points_that_map_to_more_than_one() {
         assert_eq!(t.bytes().len(), 16 * (t.ranges.len() + t.multi.len()));
     }
 }
+
+#[test]
+fn a_tables_first_range_is_all_that_it_says_of_ascii() {
+    // The component maps an ASCII byte by the first range alone, and searches the
+    // tables for no letter of a text that is all ASCII (ADR-0457).
+    for (case, letters, delta) in [
+        (Case::Lower, ['A', 'Z'], 32),
+        (Case::Upper, ['a', 'z'], -32),
+    ] {
+        let t = table(case);
+        let first = &t.ranges[0];
+        assert_eq!([first.lo, first.hi], letters.map(u32::from), "{case:?}");
+        assert_eq!((first.delta, first.stride), (delta, 1), "{case:?}");
+        assert!(t.ranges[1..].iter().all(|r| r.lo >= 0x80), "{case:?}");
+        assert!(t.multi.iter().all(|m| m.from >= 0x80), "{case:?}");
+    }
+}

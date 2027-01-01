@@ -1,0 +1,20 @@
+// What each reader chose at checkout: a tip, a code and a time.
+module Choices
+import capability.{ UserId }
+import domain.{ Money, USD }
+import clock.{ Instant }
+
+type TipKind = | Nothing | Fifteen | Eighteen | Twenty | Amount
+
+type Choice = Choice {
+    owner: UserId,
+    tip: TipKind,
+    tip_amount: Money<USD>,
+    promo: Option<String>,
+    when: Option<Instant>,
+}
+
+table Choices
+    row   Choice
+    key   owner
+    owned by owner

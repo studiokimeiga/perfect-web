@@ -1,0 +1,10 @@
+// What each store's ratings come to, kept as each is given: a mean reads one row.
+module RatingTotals
+import domain.{ StoreId }
+
+type RatingTotal = RatingTotal { store: StoreId, count: Int, stars: Int }
+
+table RatingTotals
+    row     RatingTotal
+    key     store
+    written by anyone

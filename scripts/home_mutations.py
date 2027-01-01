@@ -27,8 +27,8 @@ MUTANTS = [
     (
         "the root is store 47's page again",
         SERVER,
-        "        (\"GET\", \"/StorePage.html\") => {\n",
-        "        (\"GET\", \"/StorePage.html\") | (\"GET\", \"/\") => {\n",
+        "        (\"GET\", \"/StorePage.html\") if !server.store_page().is_empty() => {\n",
+        "        (\"GET\", \"/StorePage.html\") | (\"GET\", \"/\") if !server.store_page().is_empty() => {\n",
     ),
     (
         "the host lists one store",

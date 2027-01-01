@@ -24,6 +24,10 @@
       "dist": "dist-feed-tables",
       "prerequisite": "feed-tables.sh"
     },
+    "store-tables": {
+      "dist": "dist-store-tables",
+      "prerequisite": "store-tables.sh"
+    },
     "kiokun": {
       "dist": "dist-kiokun",
       "prerequisite": "kiokun-site.sh"
