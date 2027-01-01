@@ -616,6 +616,68 @@ fn each_path_read_is_read_where_the_document_carries_it() {
     );
 }
 
+/// **A handler may bind again a name that it captures.** What it reads of the one around it is
+/// captured, and its own is its own. Until 2027-01-01 the name was the handler's wherever it
+/// was written, and the build said "`item` is not bound here".
+#[test]
+fn a_handler_binds_again_a_name_it_captures() {
+    for (written, carried, sent_) in [
+        (
+            "{ let item = item.stock\n let _a = Buy(Sku(\"b\"), Qty(item)) }",
+            r#"["item"]["stock"]"#,
+            serde_json::json!(["shop.ui.Buy", ["b", 5]]),
+        ),
+        (
+            "{ let n = item.stock\n let item = n + 1\n let _a = Buy(Sku(\"b\"), Qty(item)) }",
+            r#"["item"]["stock"]"#,
+            serde_json::json!(["shop.ui.Buy", ["b", 6]]),
+        ),
+        (
+            "{ let n = match Some(3) { Some(item) => item, None => item.stock }\n \
+             let _a = Buy(item.id, Qty(n)) }",
+            r#"["item"]["id"]"#,
+            serde_json::json!(["shop.ui.Buy", ["a", 3]]),
+        ),
+        (
+            "{ let next: fn(Int) -> Int = (item: Int) => item + 1\n \
+             let _a = Buy(item.id, Qty(next(item.stock))) }",
+            r#"["item"]["stock"]"#,
+            serde_json::json!(["shop.ui.Buy", ["a", 6]]),
+        ),
+        (
+            "{ if item.stock > 9 { let item = 1\n let _a = Buy(Sku(\"b\"), Qty(item)) } \
+             else { let _a = Buy(item.id, Qty(item.stock)) } }",
+            r#"["item"]["id"]"#,
+            serde_json::json!(["shop.ui.Buy", ["a", 5]]),
+        ),
+    ] {
+        for captures in ["resumable(captures = { item }) =>", "() =>"] {
+            let shop = SHOP.replace("resumable(captures = { item }) =>", captures);
+            let m = match shop_of(&shop, written) {
+                Encoding::Encoded(m) => m,
+                other => panic!("`{captures} {written}`: {other}"),
+            };
+            let carried = format!("context.captures{carried}");
+            assert!(m.source.contains(&carried), "{carried}: {}", m.source);
+            assert_eq!(
+                sent(&run(&m, ITEM)),
+                &serde_json::json!([sent_]),
+                "{written}"
+            );
+        }
+    }
+    // The handler's own alone: nothing is captured.
+    let own = "{ let item = 2\n let _a = Buy(Sku(\"b\"), Qty(item)) }";
+    let m = match shop_of(
+        &SHOP.replace("resumable(captures = { item }) =>", "() =>"),
+        own,
+    ) {
+        Encoding::Encoded(m) => m,
+        other => panic!("{other}"),
+    };
+    assert!(!m.source.contains("context.captures"), "{}", m.source);
+}
+
 #[test]
 fn a_string_with_escapes_sends_its_value() {
     // The decoded value (ADR-0049): the quotes are the value's, a line feed

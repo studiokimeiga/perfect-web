@@ -292,8 +292,8 @@ MUTANTS = [
     (
         "a capture is read where its handler begins",
         TEMPLATE,
-        "crate::resume::capture_read(body, *e, c).unwrap_or(*e);",
-        "crate::resume::capture_read(body, *e, c).map_or(*e, |_| *e);",
+        "crate::resume::capture_read(body, ctx.types.lexical(), *e, c).unwrap_or(*e);",
+        "crate::resume::capture_read(body, ctx.types.lexical(), *e, c).map_or(*e, |_| *e);",
     ),
     (
         "the browser gives a row's view nothing computed",

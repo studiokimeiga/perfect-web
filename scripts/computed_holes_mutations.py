@@ -54,8 +54,8 @@ MUTANTS = [
     (
         "a name a lambda binds is read from outside",
         TEMPLATE,
-        "            Some(crate::lexical::Binder::Pattern(p)) => !inner.contains(&p),\n",
-        "            Some(crate::lexical::Binder::Pattern(_)) => true,\n",
+        "            Some(b) => !own.contains(&b),\n",
+        "            Some(_) => true,\n",
     ),
     (
         "a view that contains itself computes",

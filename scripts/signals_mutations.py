@@ -52,8 +52,8 @@ MUTANTS = [
     (
         "a signal must be captured",
         CHECK,
-        "                let bound = b.is_some() && !signal(b);\n",
-        "                let bound = b.is_some();\n",
+        "                let Some(binder) = b.filter(|_| !signal(b)) else {\n",
+        "                let Some(binder) = b else {\n",
     ),
     (
         "a handler cannot read a signal",
