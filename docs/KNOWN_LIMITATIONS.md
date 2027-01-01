@@ -867,10 +867,9 @@ awaited in order. What remains:
   `observe .. { scope application }` or a `handler_policy { .. }`. **Some
   clauses are read by nothing**, judged and then unread: no analysis,
   generator or runtime names `respects`, `intrinsic_height` or a
-  `handler_policy` (RISK_REGISTER's R5 for the last). Where a block's
-  clause may be written is not judged either: `respects` in a resource's
-  block is judged by its domain and not refused for its place (0047-a's
-  full split). A `requires` predicate is checked as deployment
+  `handler_policy` (RISK_REGISTER's R5 for the last). One in a block that
+  is not its own is refused for its place (PW5105, ADR-0480). A `requires`
+  predicate is checked as deployment
   vocabulary over command parameters (ADR-0115); a `privacy` label
   constructor's name, a length, or
   a `conflict` strategy's field.
@@ -1141,9 +1140,6 @@ awaited in order. What remains:
   materializer keeps it and never reads it, so a fragment runs where the
   host runs it, at the origin; the checker holds what a program declares
   to what it holds, and no work moves to the edge.
-- **A secret laundered through a materialization's body** (ADR-0282):
-  ADR-0129's summaries follow functions, queries, commands, subscriptions
-  and resources, and not a materialization's body.
 - **A call through a local is charged its namesake's effects** (ADR-0283):
   the effect inference's call walk resolves a callee's name without its
   scope, so a local `found` that shadows `fn found` is charged `fn found`'s

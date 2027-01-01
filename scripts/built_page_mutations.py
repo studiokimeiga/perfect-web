@@ -31,7 +31,7 @@ MUTANTS = [
     (
         "every declaration is built",
         CHECK,
-        "        if declared_world(hir, decl) != Some(World::Build) || decl.params.is_empty() {",
+        "        if declared_world(decl) != Some(World::Build) || decl.params.is_empty() {",
         "        if decl.params.is_empty() {",
     ),
     (

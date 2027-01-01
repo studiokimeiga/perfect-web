@@ -139,8 +139,8 @@ integrator, 2026-10-15**, question 3: confirmed).
   as an argument, its call and position) is shared by the walk and these
   rules; `enclosing_callbacks` gives every callback around a call;
   `Inference::performed_of` and `Inference::lexical` give what `run` found.
-- `set` and `sets` are clause heads (`POLICY_KEYWORDS`), and like `layout`
-  head a clause only where a name follows on their line (`NAMED_HEADS`):
+- `set` and `sets` are clause heads (`POLICY_KEYWORDS`), and in a block each
+  heads a clause only where its value follows on its line (ADR-0473):
   `set.size()` in a block whose clauses come first is a statement.
 - The codes, in the Effects block beside PW0400 to PW0402: PW0405
   `read_per_element`, PW0406 `set_read_per_key` and PW0407

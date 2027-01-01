@@ -15,17 +15,17 @@ import domain.{ OrderState, OrderConfirmation, OrderProgress, DeliveryReceipt,
 
 view OrderStatus(state: OrderState) !{} {
     <section aria-label="Order status">
-        {match state {
-            Draft              => <p>Building your order</p>,
-            Pricing            => <p>Calculating total</p>,
-            AuthorizingPayment => <p>Authorizing payment</p>,
-            Submitting         => <p>Sending to the store</p>,
-            SearchingForDasher => <p>Finding a courier</p>,
-            Confirmed(c)       => <p>Confirmed: {c.reference}</p>,
-            InProgress(p)      => <p>On the way: {p.stage_label}</p>,
-            Delivered(r)       => <p>Delivered at {r.delivered_at_local}</p>,
-            Cancelled(reason)  => <p>Cancelled: {reason.label}</p>,
-            Failed(failure)    => <p>Failed: {failure.label}</p>,
-        }}
+        <p>{match state {
+            Draft              => "Building your order",
+            Pricing            => "Calculating total",
+            AuthorizingPayment => "Authorizing payment",
+            Submitting         => "Sending to the store",
+            SearchingForDasher => "Finding a courier",
+            Confirmed(c)       => "Confirmed: {c.reference}",
+            InProgress(p)      => "On the way: {p.stage_label}",
+            Delivered(r)       => "Delivered at {r.delivered_at_local}",
+            Cancelled(reason)  => "Cancelled: {reason.label}",
+            Failed(failure)    => "Failed: {failure.label}",
+        }}</p>
     </section>
 }

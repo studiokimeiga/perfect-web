@@ -23,7 +23,7 @@
 //! page's, under names no source can write: [`bound`].
 
 use crate::diagnostics::{Detector, Diagnostic, Related, Repair, Severity};
-use crate::hir::{Decl, DeclKind, Expr, Hir, Node, Span};
+use crate::hir::{Decl, DeclKind, Hir, Node, Span};
 use crate::resolve::{DefId, Namespace, Resolution, Workspace};
 
 /// The markers around the page's markup in its layout's: what a navigation
@@ -34,32 +34,10 @@ pub const SLOT_START: &str = "<!--pw-slot-->";
 pub const SLOT_END: &str = "<!--/pw-slot-->";
 
 /// **The layout a page's `layout` clause names, as written**, and where.
-/// Read where a clause is (the page's policies), and where a body writes it
-/// as two names on a line, as a route is (`routes::declared_route`): a
-/// clause written after a statement is not lost.
-pub fn written(hir: &Hir, decl: &Decl) -> Option<(String, Span)> {
-    if let Some(p) = decl.policy("layout") {
-        let v = p.value.trim();
-        if !v.is_empty() {
-            return Some((v.to_string(), p.span.clone()));
-        }
-    }
-    let body = hir.body(decl.body?);
-    let Expr::Block { stmts } = body.expr(body.root) else {
-        return None;
-    };
-    let mut it = stmts.iter().peekable();
-    while let Some(s) = it.next() {
-        if !matches!(body.expr(*s), Expr::Name(n) if n == "layout") {
-            continue;
-        }
-        if let Some(next) = it.peek()
-            && let Expr::Name(n) = body.expr(**next)
-        {
-            return Some((n.clone(), body.expr_span(**next)));
-        }
-    }
-    None
+pub fn written(decl: &Decl) -> Option<(String, Span)> {
+    let p = decl.policy("layout")?;
+    let v = p.value.trim();
+    (!v.is_empty()).then(|| (v.to_string(), p.span.clone()))
 }
 
 /// What a page's `layout` clause names, resolved in the page's file as a
@@ -77,7 +55,7 @@ pub fn of(hirs: &[&Hir], ws: &Workspace, unit: usize, decl: &Decl) -> Option<Def
     if decl.kind != DeclKind::Page {
         return None;
     }
-    let (name, _) = written(hirs.get(unit)?, decl)?;
+    let (name, _) = written(decl)?;
     let def = named(ws, unit, &name)?;
     crate::resolve::declaration(hirs, def)
         .is_some_and(|d| d.kind == DeclKind::Layout)
@@ -94,7 +72,8 @@ pub fn bound(layout: &str, name: &str) -> String {
 
 /// **What a layout and the pages that name it are held to** (ADR-0303):
 ///
-/// - a page's `layout` names a layout, once (PW0352);
+/// - a page's `layout` names a layout (PW0352), and one written twice is told as
+///   any clause is (PW0028);
 /// - a layout is given nothing: no parameters (PW0353);
 /// - its view holds one `<slot />`, at its top, empty (PW5044, PW5045), and
 ///   nothing else holds one (PW5044);
@@ -136,23 +115,7 @@ pub fn check(hirs: &[&Hir], ws: &Workspace, unit: usize) -> Vec<Diagnostic> {
         if decl.kind != DeclKind::Page {
             continue;
         }
-        let clauses: Vec<&crate::hir::Policy> = decl
-            .policies
-            .iter()
-            .filter(|p| p.name == "layout")
-            .collect();
-        if let [_, second, ..] = clauses.as_slice() {
-            out.push(diagnostic(
-                crate::codes::LAYOUT_NAMES_A_LAYOUT,
-                "layout_names_a_layout",
-                format!("the page `{}` names two layouts", decl.name),
-                second.span.clone(),
-                "A page is shown in one layout: its markup is placed in that layout's \
-                 `<slot />`.",
-                "remove one `layout` clause",
-            ));
-        }
-        let Some((name, span)) = written(hir, decl) else {
+        let Some((name, span)) = written(decl) else {
             continue;
         };
         let named = named(ws, unit, &name);
@@ -182,8 +145,8 @@ pub fn check(hirs: &[&Hir], ws: &Workspace, unit: usize) -> Vec<Diagnostic> {
         // The page's audience against its layout's: what its resume manifest
         // may hold (ADR-0172), which the layout's handlers' captures are
         // checked against where they are written.
-        let theirs = crate::resume::manifest_scope(hirs[def.unit], layout);
-        let ours = crate::resume::manifest_scope(hir, decl);
+        let theirs = crate::resume::manifest_scope(layout);
+        let ours = crate::resume::manifest_scope(decl);
         let short = match (&theirs, &ours) {
             (Some(l), Some(p)) => !l.flows_into(p),
             (Some(l), None) => !l.is_public(),

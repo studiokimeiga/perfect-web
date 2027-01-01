@@ -156,41 +156,32 @@ fn a_clause_in_a_resources_block_is_judged() {
             "scope component   page"
         )
     );
-    // A list is judged whole: each world of a placement.
-    assert_eq!(
-        found(
-            "A-019",
-            edit("scope component\n        placement browser, edge")
-        ),
-        vec![]
-    );
-    assert_eq!(
-        found(
-            "A-019",
-            edit("scope component\n        placement browser, nowhere")
-        )
-        .into_iter()
-        .map(|f| (f.0, f.2))
-        .collect::<Vec<_>>(),
-        vec![(
-            "PW0335".to_string(),
-            "placement browser, nowhere".to_string()
-        )]
-    );
+    // One that the block does not read is told as that, whatever its value
+    // (ADR-0480).
+    for worlds in ["browser, edge", "browser, nowhere"] {
+        let line = format!("placement {worlds}");
+        let edited = |s: &str| {
+            let with = format!("scope component\n        {line}");
+            s.replace("scope component", &with)
+        };
+        let says = "`placement` is written in `LazyMap`'s `resource`, which reads `scope`, \
+                    `acquire`, `release`";
+        assert_eq!(found("A-019", edited), one("PW5105", says, &line));
+    }
 }
 
 #[test]
 fn a_handler_policys_clauses_are_judged() {
-    // A-014's `handler_policy { .. }`.
+    // A-014's `handler_policy { .. }`, its values in one column (ADR-0473).
     assert_eq!(found("A-014", |s| s.to_string()), vec![]);
     for (from, to, why) in [
         (
-            "captures serializable_only",
+            "captures            serializable_only",
             "captures bogus",
             "`bogus` is not one of `serializable_only`",
         ),
         (
-            "load on_first_interaction",
+            "load                on_first_interaction",
             "load bogus",
             "`bogus` is not one of `on_first_interaction` or `eager`",
         ),
@@ -209,7 +200,7 @@ fn a_handler_policys_clauses_are_judged() {
     // An operator's arguments, as a header's are.
     let f = found("A-014", |s| {
         s.replace(
-            "identity content_address(code, captures)",
+            "identity            content_address(code, captures)",
             "identity content_address(bogus)",
         )
     });

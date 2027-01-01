@@ -119,6 +119,16 @@ fn every_head_the_grammar_knows_has_a_place() {
     assert_eq!(unplaced, Vec::<&str>::new());
 }
 
+/// A table's clause with no value is told how it is written, by its word.
+#[test]
+fn a_tables_clause_with_no_value_is_told_its_form() {
+    let row = "type R =\n    R {\n        id: Int,\n    }";
+    let table = "table T\n    row R\n    key id\n    order\n{\n}";
+    let found = reported(&format!("module T\n\n{row}\n\n{table}\n"));
+    let form = "PW0361 `order` names one field of the row: `order added`";
+    assert!(found.iter().any(|d| d == form), "{found:#?}");
+}
+
 /// **A code body admits no clause** (ADR-0216, the owner's ruling 0047-a,
 /// its interim). `cache nothing_y` in a function's body was a clause nothing
 /// read, and `nothing_y` was never resolved.
@@ -132,4 +142,14 @@ fn a_clause_word_in_a_functions_body_is_a_name() {
             .any(|d| d.starts_with("PW0021") && d.contains("nothing_y")),
         "{found:#?}"
     );
+    // Nor does a block of its own, where the grammar reads no clause (ADR-0473), and
+    // only the names' walk says so.
+    for head in ["fn f(a: Bool) -> Int !{}", "query F(a: Bool) -> Int !{}"] {
+        let block = "if a {\n        cache nothing_y\n        1\n    } else {\n        2\n    }";
+        let found = reported(&format!("{DECLS}{head} {{\n    {block}\n}}\n"));
+        let names = ["`cache` does not resolve", "`nothing_y` does not resolve"];
+        for name in names {
+            assert!(found.iter().any(|d| d.contains(name)), "{head}\n{found:#?}");
+        }
+    }
 }

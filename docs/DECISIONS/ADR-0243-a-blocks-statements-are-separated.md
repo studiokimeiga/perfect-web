@@ -193,8 +193,11 @@ the paragraph rendered, and the sum was dropped.
 - **Markup is no operand** (PW5047): an arithmetic, comparison or logical
   operator over markup is refused where it is written. A value is shown
   inside markup, `<p>{a + 1}</p>`.
+  So is markup before a `=`, a `->`, a `=>`, a `?` or an `as`, since 2026-12-27:
+  `<p>a</p> = 3` and `<b>Really</b>?` were sent without the rest of
+  their line. ADR-0472 refuses markup in any other value.
 
 The grammar's unit test holds each form and its controls, the checker's
 (`tests/statements_separated.rs`) that each checks and that an operator over
-markup is PW5047, and `scripts/statements_separated_mutations.py` has three
-more mutants, 32 in all.
+markup is PW5047, and `scripts/statements_separated_mutations.py` has four
+more mutants, 33 in all.

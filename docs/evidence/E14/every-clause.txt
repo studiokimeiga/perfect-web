@@ -1,0 +1,192 @@
+ADR-0473 - every clause of a declaration is read
+
+produced by: just e14-every-clause
+commit: b72ef3a97d719d504d9f5be04f198fbddc3138ac
+rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
+
+== a clause in each place, of each kind of declaration (compiler/pw-core/tests/every_clause.rs)
+
+test a_clause_written_twice_has_no_other_name_to_take ... ok
+test a_clause_with_no_value_ends_at_a_separator ... ok
+test a_clause_in_a_block_of_its_own_is_that_blocks ... ok
+test a_clause_in_the_braces_is_read_beside_one_before_them ... ok
+test a_clause_that_was_read_after_a_line_still_is ... ok
+test a_clauses_code_sees_no_let_of_the_body ... ok
+test a_clause_written_twice_is_told ... ok
+test a_brace_after_a_word_of_a_view_is_a_value ... ok
+test a_block_with_no_braces_around_it_is_read_as_code ... ok
+test a_fragment_after_its_signal_binds_it ... ok
+test a_clauses_word_needs_no_space_after_it ... ok
+test a_clauses_code_names_what_any_code_may ... ok
+test a_clause_written_another_way_is_read_as_the_one_it_means ... ok
+test a_clause_that_holds_code_is_read_in_every_place ... ok
+test a_clause_of_another_kind_is_judged_after_a_line ... ok
+test a_name_in_a_function_called_where_it_is_written_is_told ... ok
+test a_help_says_what_the_clause_takes ... ok
+test a_page_with_clauses_after_lines_is_formatted_once ... ok
+test a_layout_and_a_private_function_follow_a_declaration_with_no_brace ... ok
+test a_right_clause_below_a_wrong_one_is_not_told ... ok
+test a_statement_beside_a_clause_is_told_to_be_separated ... ok
+test a_label_names_nothing_and_a_call_does ... ok
+test a_value_first_in_a_query_is_no_unknown_policy ... ok
+test a_setting_in_parentheses_above_the_body_takes_no_body ... ok
+test what_is_said_of_a_line_written_another_way ... ok
+test private_before_a_declaration_is_no_clause ... ok
+test a_private_field_may_be_named_as_a_declaration_is ... ok
+test a_clauses_word_that_heads_none_is_told ... ok
+test each_kind_reads_its_clauses_after_a_line ... ok
+test a_clauses_code_is_told_what_any_code_is ... ok
+test what_needs_a_clause_written_another_way_is_not_told ... ok
+test a_pages_clause_after_a_line_is_read ... ok
+test a_clause_written_another_way_is_told_how_one_is_written ... ok
+test a_line_written_another_way_is_told_once_at_the_whole_of_it ... ok
+test a_statements_own_block_tells_a_clause_written_another_way ... ok
+test a_clauses_word_that_names_a_value_is_a_value ... ok
+test before_the_brace_a_clauses_word_is_enough ... ok
+test result: ok. 37 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+
+== mutation controls (scripts/every_clause_mutations.py)
+
+baseline: 37 passed, 0 failed
+a clause after a line is not one: KILLED (22 of 37 tests fail)
+a clause beside a statement, with nothing between, is one: KILLED (1 of 37 tests fail)
+a query's lines are clauses: KILLED (2 of 37 tests fail)
+a command's lines are clauses: KILLED (1 of 37 tests fail)
+a function's lines are clauses: KILLED (4 of 37 tests fail)
+a handler policy's clauses are names: KILLED (2 of 37 tests fail)
+a word the parser does not know is a clause after a line: KILLED (1 of 37 tests fail)
+`affine` is a clause of every block: KILLED (1 of 37 tests fail)
+`affine` after a line is a name: KILLED (3 of 37 tests fail)
+any word alone is a clause with no value: KILLED (4 of 37 tests fail)
+a clause with no value does not end at a `;`: KILLED (1 of 37 tests fail)
+nor at the block's end: KILLED (1 of 37 tests fail)
+a word before a `{` is a clause: KILLED (1 of 37 tests fail)
+a block on the next line is not its clause's: KILLED (11 of 37 tests fail)
+`release(h) { .. }` after a line is a call: KILLED (3 of 37 tests fail)
+a call of a clause's word is a clause: KILLED (3 of 37 tests fail)
+a call of a clause's word is one where a block is below it: KILLED (1 of 37 tests fail)
+an operator does not say that a word is a value: KILLED (5 of 37 tests fail)
+a cast does not say that a word is a value: KILLED (1 of 37 tests fail)
+a text's hole is a clause's value, first in a view: KILLED (1 of 37 tests fail)
+`private` with no field after it is a declaration's, before the brace: KILLED (1 of 37 tests fail)
+`private` on the line above its function is a clause: KILLED (1 of 37 tests fail)
+`private` on the line above a clause is a declaration's: KILLED (1 of 37 tests fail)
+`layout` on the line above its name is a clause: KILLED (1 of 37 tests fail)
+a table's `row` with a wrong value is told as missing too: KILLED (1 of 37 tests fail)
+a table's `key` with a wrong value is told as missing too: KILLED (1 of 37 tests fail)
+a table's clause with no value is told twice: KILLED (1 of 37 tests fail)
+a word alone in a table's block is told to have a space and its value: KILLED (1 of 37 tests fail)
+a function's `set` with no value names a function too: KILLED (1 of 37 tests fail)
+a `[` after a word says that it is a value: KILLED (2 of 37 tests fail)
+a word that heads no clause is one with no value: KILLED (2 of 37 tests fail)
+a block clause with no block is told nothing: KILLED (1 of 37 tests fail)
+nor is its block one: KILLED (14 of 37 tests fail)
+a clause's value goes over a `;`: KILLED (6 of 37 tests fail)
+what follows a clause and a `;` is not another's line: KILLED (3 of 37 tests fail)
+the clauses in the braces are not read: KILLED (30 of 37 tests fail)
+the clauses in the braces are read before the others: KILLED (2 of 37 tests fail)
+a clause's code is another's: KILLED (1 of 37 tests fail)
+a clause's code is not read where there is no body: KILLED (2 of 37 tests fail)
+a clause's code is not read for its names: KILLED (6 of 37 tests fail)
+what a clause's header binds is nothing: KILLED (4 of 37 tests fail)
+a clause's code sees what the body binds: KILLED (1 of 37 tests fail)
+a name that the body binds is told as any other: KILLED (1 of 37 tests fail)
+a name read in the body is told as a clause's: KILLED (1 of 37 tests fail)
+a clause's block is no part of its declaration's code: KILLED (2 of 37 tests fail)
+the walk leaves out a clause's block: KILLED (4 of 37 tests fail)
+a call in a clause's block is told twice: KILLED (4 of 37 tests fail)
+a clause written another way is told as its names: KILLED (9 of 37 tests fail)
+`route("/x")` is a call: KILLED (7 of 37 tests fail)
+`cache = private` is an assignment: KILLED (2 of 37 tests fail)
+`freshness -1.seconds` is a sum: KILLED (1 of 37 tests fail)
+`cache - 1` is a clause: KILLED (1 of 37 tests fail)
+`cache => private` is a function: KILLED (3 of 37 tests fail)
+`key => key + 1` is a clause: KILLED (1 of 37 tests fail)
+`route: "/x"` is a labelled line: KILLED (4 of 37 tests fail)
+a text of a view is a clause: KILLED (1 of 37 tests fail)
+a label is a use of the name: KILLED (1 of 37 tests fail)
+a clause's word alone is a name: KILLED (5 of 37 tests fail)
+a clause's word alone on a line of a view is a clause: KILLED (1 of 37 tests fail)
+a query's last line is a clause: KILLED (1 of 37 tests fail)
+a query's first line alone is a name: KILLED (4 of 37 tests fail)
+`private` before a declaration is a clause with no value: KILLED (3 of 37 tests fail)
+a name that is bound is a clause: KILLED (3 of 37 tests fail)
+a function that is imported is a clause: KILLED (1 of 37 tests fail)
+a missing name is a clause of another declaration's: KILLED (2 of 37 tests fail)
+a clause is told to a query after its first line: KILLED (3 of 37 tests fail)
+a clause is told to a function: KILLED (1 of 37 tests fail)
+a value ends at its first comma or space: KILLED (4 of 37 tests fail)
+a value goes on over the next line: KILLED (7 of 37 tests fail)
+and over a `;`: KILLED (1 of 37 tests fail)
+and over another clause: KILLED (1 of 37 tests fail)
+a value in parentheses is told without its last: KILLED (1 of 37 tests fail)
+a value over lines is told over lines: KILLED (1 of 37 tests fail)
+two statements after a value given to a name are told nothing: KILLED (1 of 37 tests fail)
+a value of more than one word is two statements: KILLED (1 of 37 tests fail)
+what is in the line of a clause written another way is told too: KILLED (9 of 37 tests fail)
+a call of a clause's word is no call of nothing: KILLED (2 of 37 tests fail)
+the head of a block in a block of its own is a call: KILLED (3 of 37 tests fail)
+`cache: private` above the brace is a clause `cache:`: KILLED (9 of 37 tests fail)
+what is no route is told twice: KILLED (1 of 37 tests fail)
+a block's clause with no block is told nothing: KILLED (2 of 37 tests fail)
+a clause with no value is told nothing: KILLED (4 of 37 tests fail)
+what a value in quotes is meant to be is not said: KILLED (3 of 37 tests fail)
+`privacy = Public` above the brace is told nothing: KILLED (5 of 37 tests fail)
+a route in no quotes is told to be written so: KILLED (2 of 37 tests fail)
+one with no `/` is told to be written so: KILLED (2 of 37 tests fail)
+`(edge), (browser)` is one thing in parentheses: KILLED (1 of 37 tests fail)
+`private page` declares a page: KILLED (1 of 37 tests fail)
+`private page` does, at the end of its line: KILLED (1 of 37 tests fail)
+`private page, at` does: KILLED (1 of 37 tests fail)
+`(private)` is no other way to write one: KILLED (9 of 37 tests fail)
+`requires` on a page is told to have another value: KILLED (2 of 37 tests fail)
+`private fn` in a block is a clause: KILLED (1 of 37 tests fail)
+`n as Int` is an unknown policy: KILLED (1 of 37 tests fail)
+`n; n` is an unknown policy: KILLED (1 of 37 tests fail)
+a clause written twice may take another name: KILLED (1 of 37 tests fail)
+a clause takes what follows it on its line: KILLED (1 of 37 tests fail)
+a clause with an error is told of its separator too: KILLED (1 of 37 tests fail)
+a painter with no braces has no body: KILLED (1 of 37 tests fail)
+`route"/x"` is a clause whose word is all of it: KILLED (1 of 37 tests fail)
+a right clause below a wrong one is names: KILLED (2 of 37 tests fail)
+a right clause below a wrong one is told: KILLED (2 of 37 tests fail)
+what needs a clause is told beside one written as a call: KILLED (1 of 37 tests fail)
+a clause's own line is told what its value is told: KILLED (2 of 37 tests fail)
+the block of `release: (h) { h }` is no part of it: KILLED (1 of 37 tests fail)
+a `let` beside a clause written as a call is its value: KILLED (1 of 37 tests fail)
+a `let` after a clause's `,` is its value: KILLED (1 of 37 tests fail)
+a `,` at a line's end is a clause's own: KILLED (1 of 37 tests fail)
+an answer is one of a list: KILLED (1 of 37 tests fail)
+an answer is one of a list on its line: KILLED (1 of 37 tests fail)
+a statement named as a clause hides that clause in its block: KILLED (1 of 37 tests fail)
+a name in any statement's block is a clause: KILLED (1 of 37 tests fail)
+a clause that is a block needs none, where a name is its word: KILLED (1 of 37 tests fail)
+a statement's block goes on after its `}`: KILLED (2 of 37 tests fail)
+a word beside a name is a clause: KILLED (1 of 37 tests fail)
+a list ends where its line does: KILLED (1 of 37 tests fail)
+another setting after a `,` is the first one's value: KILLED (1 of 37 tests fail)
+a `,` that ends a clause is a statement: KILLED (2 of 37 tests fail)
+a `,` that ends a clause is told to nobody: KILLED (3 of 37 tests fail)
+a label after a line names an address to nobody: KILLED (1 of 37 tests fail)
+`route = "/x"` names an address to nobody: KILLED (2 of 37 tests fail)
+a signal given a value is a clause: KILLED (3 of 37 tests fail)
+a `let mut` binds no name: KILLED (2 of 37 tests fail)
+a value in braces is a clause's: KILLED (1 of 37 tests fail)
+a function given to a block's word is its value: KILLED (1 of 37 tests fail)
+a view's line is a clause's: KILLED (2 of 37 tests fail)
+a table's line in parentheses is a call: KILLED (1 of 37 tests fail)
+`timeout(3.seconds)` over the body heads it: KILLED (2 of 37 tests fail)
+a statement's own block tells no clause: KILLED (1 of 37 tests fail)
+a statement's lines are read before the names above them are bound: KILLED (1 of 37 tests fail)
+the value of a statement's right clause is one: KILLED (1 of 37 tests fail)
+a statement's right clause goes on after a `;`: KILLED (1 of 37 tests fail)
+an animation's label is a clause: KILLED (1 of 37 tests fail)
+a statement's clause is judged as the declaration's: KILLED (1 of 37 tests fail)
+a statement's clause is one that the declaration takes: KILLED (1 of 37 tests fail)
+`release(held) { .. }` in a statement's block is a call: KILLED (2 of 37 tests fail)
+a block of code is told of a value: KILLED (2 of 37 tests fail)
+a name in quotes is read with them: KILLED (1 of 37 tests fail)
+a text in quotes is said to be a name: KILLED (1 of 37 tests fail)
+two texts are one: KILLED (1 of 37 tests fail)
+140 of 140 mutants killed
+memory bound: no process was stopped
