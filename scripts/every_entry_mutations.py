@@ -24,6 +24,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
+NAMES = ROOT / "compiler/pw-core/src/names.rs"
 BACKEND = ROOT / "compiler/pw-core/src/backend/mod.rs"
 LOWER = ROOT / "compiler/pw-core/src/backend/lower.rs"
 CONTRACT = ROOT / "compiler/pw-core/src/contract.rs"
@@ -34,20 +35,21 @@ RESOURCE = ROOT / "runtime/pw-resource/src/lib.rs"
 MUTANTS = [
     (
         "an `invalidates` key's `_` is a name",
-        CHECK,
-        "                    crate::hir::ExecutionContext::Invalidated => continue,\n",
-        "                    crate::hir::ExecutionContext::Invalidated => {}\n",
+        NAMES,
+        "matches!(root.context, Cx::Invalidated | Cx::Emitted)\n",
+        "matches!(root.context, Cx::Emitted)\n",
     ),
     (
         "an `emits` key's `_` is refused as a name",
+        NAMES,
+        "matches!(root.context, Cx::Invalidated | Cx::Emitted)\n",
+        "matches!(root.context, Cx::Invalidated)\n",
+    ),
+    (
+        "an `emits` key's `_` is not told",
         CHECK,
-        "                        out.push(emitted_no_value(\n"
-        "                            hirs, workspace, unit, hir, decl, body, root.root,\n"
-        "                        ));\n"
-        "                        continue;\n",
-        "                        let _ = emitted_no_value(\n"
-        "                            hirs, workspace, unit, hir, decl, body, root.root,\n"
-        "                        );\n",
+        "ExecutionContext::Emitted && every_value(body, root.root)\n",
+        "ExecutionContext::Emitted && false\n",
     ),
     (
         "a bare key is not told how every entry is written",

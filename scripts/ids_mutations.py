@@ -94,8 +94,8 @@ MUTANTS = [
     (
         "an unknown ARIA attribute is let through",
         CHECK,
-        "            let Some((_, kind)) = ARIA_ATTRIBUTES.iter().find(|(name, _)| *name == a.name) else {\n",
-        "            let Some((_, kind)) = ARIA_ATTRIBUTES.iter().find(|(name, _)| *name == a.name).or(ARIA_ATTRIBUTES.first()) else {\n",
+        "            let Some((_, kind)) = ARIA_ATTRIBUTES.iter().find(|(known, _)| *known == name) else {\n",
+        "            let Some((_, kind)) = ARIA_ATTRIBUTES.iter().find(|(known, _)| *known == name).or(ARIA_ATTRIBUTES.first()) else {\n",
     ),
     (
         "a value its attribute does not take is let through",

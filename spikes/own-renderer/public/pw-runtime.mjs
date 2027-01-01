@@ -4746,20 +4746,31 @@ function readWhole(store, held, key) {
  * removal finds nothing; the write is heard afterwards, its text with it
  * (ADR-0366). Put back under its key, then taken on where this page's own is
  * still as it wrote it: what it is then, or nothing. */
-function crossed(store, held, { key, newValue }) {
-  const mine = rekeyed.get(held.signal);
-  if (!mine || newValue === null) return;
-  for (let v = 1; v < held.version; v++) {
-    if (key !== deviceKey(held, v)) continue;
-    try {
-      if (store.getItem(key) === null) store.setItem(key, newValue);
-      if (newerKept(store, held) || store.getItem(deviceKey(held, held.version)) !== mine.text) return;
-      const got = takenOn(store, held, v, store.getItem(key), mine.page);
-      return "value" in got ? got : undefined;
-    } catch (error) {
-      REPORT: log.push(`device: ${held.name} not put back: ${error.name}`);
-    }
+function crossed(store, held, e) {
+  const v = savedAgain(held, e);
+  if (v === 0) return;
+  try {
+    if (store.getItem(e.key) === null) store.setItem(e.key, e.newValue);
+    return takenAgain(store, held, v);
+  } catch (error) {
+    REPORT: log.push(`device: ${held.name} not put back: ${error.name}`);
   }
+}
+
+/** The earlier version of `held` that `e` saved, or 0: none, or this page
+ * took none on, and so removed none. */
+function savedAgain(held, { key, newValue }) {
+  if (newValue === null || !rekeyed.has(held.signal)) return 0;
+  return held.schemas.slice(0, -1).findIndex((_, i) => key === deviceKey(held, i + 1)) + 1;
+}
+
+/** What is kept at version `v`, taken on, or nothing where this page's own
+ * value is no longer as it wrote it. */
+function takenAgain(store, held, v) {
+  const mine = rekeyed.get(held.signal);
+  if (newerKept(store, held) || store.getItem(deviceKey(held, held.version)) !== mine.text) return;
+  const got = takenOn(store, held, v, store.getItem(deviceKey(held, v)), mine.page);
+  return "value" in got ? got : undefined;
 }
 
 /** **Another tab's write**: shown here, and written nowhere but where this

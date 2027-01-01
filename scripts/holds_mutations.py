@@ -111,8 +111,8 @@ MUTANTS = [
         "a page served to everyone asks its reader",
         "core",
         HOLDS,
-        '            && crate::resume::page_scope(hir, decl) == "public"\n',
-        "            && false\n",
+        "                true => asked_where(hirs, ws, sigs, DefId { unit, decl: id.0 }),\n",
+        "                true => asked_where(hirs, ws, sigs, DefId { unit, decl: id.0 }).filter(|_| false),\n",
     ),
     (
         "a predicate's answer is no `Bool`",

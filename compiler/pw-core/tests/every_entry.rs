@@ -99,7 +99,7 @@ fn a_wildcard_is_a_whole_argument() {
         reported(&following(
             "    invalidates   Counted(current_session(), _ + 1)\n"
         )),
-        vec!["PW0021 `_` does not resolve".to_string()]
+        vec!["PW0021 `_` binds nothing, and is no value".to_string()]
     );
 }
 

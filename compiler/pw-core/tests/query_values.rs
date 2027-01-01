@@ -110,10 +110,16 @@ fn loops_and_arms_preserve_the_enclosing_generic_parameter() {
     // has a concrete schema. Solved concrete-type fallback cannot replace
     // the declared loop/arm propagation that carries this binding.
     let right = "module t\n\ntype Row<T> = Row { id: String, result: Result<Int, String> }\n\nfn consume(value: String) -> () !{} { () }\n\nfn outer<T>(rows: Option<List<Row<T>>>) -> () !{} {\n    <main>\n        {#match rows}\n        {:Some(items)}\n            {#each items as item (item.id)}\n                {#match item.result}{:Ok(value)}<button type=\"button\" on:press={resumable(captures = { item }) => consume(item.id)}>ok</button>{:Err(error)}<p>{error}</p>{/match}\n            {/each}\n        {:None}<p>none</p>\n        {/match}\n    </main>\n()\n}\n";
-    assert_eq!(reported(right), Vec::<String>::new());
+    // No view binds a type, and a function holds no markup (ADR-0472): that is
+    // all this one is told.
+    let no_view = "PW5055 `outer` is no view, and markup is a view's";
+    assert_eq!(reported(right), [no_view]);
     assert_eq!(
         reported(&right.replace("{:Err(error)}<p>{error}</p>", "")),
-        ["PW0305 `{#match item.result}` does not cover `Err`"]
+        [
+            no_view,
+            "PW0305 `{#match item.result}` does not cover `Err`"
+        ]
     );
 }
 
