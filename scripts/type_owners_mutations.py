@@ -82,6 +82,12 @@ MUTANTS = [
         ".is_some()",
     ),
     (
+        "an error that is kept for everyone is a reader's",
+        BOUNDARY,
+        "                        Self::walk(result, &mut |t| {\n",
+        "                        Self::walk_answer(result, &mut |t| {\n",
+    ),
+    (
         "a type in a record's field is not the record's",
         BOUNDARY,
         "        let fields = decl.record.iter().flatten().map(|(_, t)| t);\n",

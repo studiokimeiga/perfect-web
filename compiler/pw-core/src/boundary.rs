@@ -119,9 +119,10 @@ impl TypeFacts {
                     // **What is answered with `cache shared` is no one's by its type**
                     // (ADR-0483), nor is what that is made of: a user's favourites
                     // are of the same `Store` as the list of them all. That it may
-                    // be kept so is asked where it is answered (PW5001).
+                    // be kept so is asked where it is answered (PW5001). What it fails
+                    // with is kept too, and read by everyone.
                     if crate::check::declared_cache(d).is_some_and(|(v, _)| v == "shared") {
-                        Self::walk_answer(result, &mut |t| {
+                        Self::walk(result, &mut |t| {
                             Self::made_of(sigs, t, &mut everyones);
                         });
                     }

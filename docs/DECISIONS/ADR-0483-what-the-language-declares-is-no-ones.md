@@ -46,7 +46,7 @@ Two more things were wrong beside it:
    no `Store` a user's, nor what a `Store` is made of: its fields' types, its cases', and
    theirs. So `cache shared` is what to write where one list of favourites has made each view
    of a `Store` a user's. That what is kept so holds no one reader's value is itself asked
-   (PW5001).
+   (PW5001). Its errors are everyone's too, since everyone is given them.
 4. **What a `session` or `user` declaration answers is labelled as that reader's** where it
    is read, whatever its type and whatever it is: a query, a subscription, a function or a
    resource, with a body or a host's (`check::summaries`). So a text it answers is refused in

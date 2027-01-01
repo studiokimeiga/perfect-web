@@ -569,6 +569,25 @@ fn a_type_everyones_query_answers_too_is_no_ones() {
             assert_eq!(told.len(), 1, "{all}, {mine}: {told:?}");
         }
     }
+    // So is the error that it may hold, and what that is made of: everyone may read both.
+    for mine in [
+        "CartError",
+        "List<CartError>",
+        "Result<CartError, StoreError>",
+    ] {
+        for all in [
+            "Result<Shop, CartError>",
+            "List<Result<Shop, CartError>>",
+            "Result<Shop, Result<Shop, CartError>>",
+        ] {
+            let why = "\nview Why(why: CartError) !{} {\n    signal last: String = \"\"\n    \
+                       <button type=\"button\" on:press={() => last = why.why}>go</button>\n}\n";
+            let told = of_the_manifest(&shops(&format!("{all}\n    cache shared"), mine, why));
+            assert_eq!(told, Vec::<String>::new(), "{all}, {mine}");
+            let told = of_the_manifest(&shops(all, mine, why));
+            assert_eq!(told.len(), 1, "{all}, {mine}: {told:?}");
+        }
+    }
     // And what the user's query answers is still the user's, where it is read.
     let page = "\npage Shell() {\n    let one = query Mine()\n    \
                 view { <Pick shop={one} /> }\n}\n";
