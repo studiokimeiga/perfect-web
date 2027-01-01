@@ -1,7 +1,7 @@
 ADR-0051 - an early return, ?, and for loops compile
 
 produced by: just e10-control-flow
-commit: ff33486ed205679c869af579b7511d540ef311e3
+commit: 0e8af77410b70f21a63acf4ea8b4cc4b92454709
 rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
 node: v22.21.1
 
@@ -9,50 +9,52 @@ node: v22.21.1
 
 test a_read_is_a_copy_a_later_assignment_does_not_change ... ok
 test a_return_leaves_a_loop_and_the_body ... ok
+test a_block_that_says_nothing_does_nothing ... ok
 test a_callee_that_returns_early_returns_from_itself ... ok
 test a_branch_that_returns_takes_the_other_branchs_type ... ok
-test a_question_mark_returns_the_failure ... ok
 test a_return_leaves_the_body_early ... ok
+test a_question_mark_returns_the_failure ... ok
 test a_loop_updates_a_mutable_binding ... ok
 test a_name_a_block_binds_ends_with_the_block ... ok
 test generated_functions_bind_names_as_an_interpreter_does ... ok
-test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 35.63s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.55s
 
 == what may be assigned (compiler/pw-core/tests/assignments.rs)
 
-test a_binding_without_mut_is_not ... ok
-test a_module_level_let_mut_is_assigned_and_a_let_is_not ... ok
-test a_parameter_and_a_loop_variable_are_not ... ok
 test a_let_mut_binding_is_assigned ... ok
+test a_binding_without_mut_is_not ... ok
 test the_innermost_binding_decides ... ok
+test a_module_level_let_mut_is_assigned_and_a_let_is_not ... ok
 test an_assignment_keeps_the_bindings_type ... ok
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test a_parameter_and_a_loop_variable_are_not ... ok
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
 == the component and the JavaScript module, on the same arguments
 
 javascript: 3 queries over cases written alone, 600 calls, component and module agree (57 trapped in both)
 javascript: 5 queries over trees, 1000 calls, component and module agree (155 trapped in both)
 javascript: 5 queries over values held in place, 1000 calls, component and module agree (132 trapped in both)
-javascript: 103 queries, 20600 calls, component and module agree (1424 trapped in both)
+javascript: 107 queries, 21400 calls, component and module agree (1440 trapped in both)
 
 == mutation controls (scripts/control_flow_mutations.py)
 
-baseline: 36 passed, 0 failed
-a name a block binds is still bound after it: KILLED (2 of 36 tests fail)
-a `return` does not leave the component's function: KILLED (7 of 36 tests fail)
-a `return` leaves without its value: KILLED (7 of 36 tests fail)
-a module's `return` is dropped: KILLED (1 of 36 tests fail)
-`?` returns its failure without the failure's payload: KILLED (2 of 36 tests fail)
-a callee that returns early is inlined: KILLED (1 of 36 tests fail)
-a read of a variable is the variable itself: KILLED (1 of 36 tests fail)
-the component's read is not a copy: KILLED (1 of 36 tests fail)
-a `for` body runs once: KILLED (5 of 36 tests fail)
-a module's `for` runs over the first element only: KILLED (1 of 36 tests fail)
-a branch that returns keeps its placeholder's type: KILLED (1 of 36 tests fail)
-an assignment to a binding that is not `mut` is not refused: KILLED (4 of 36 tests fail)
-a module-level `let mut` is not assignable: KILLED (1 of 36 tests fail)
-an assignment's value is not related to the binding: KILLED (1 of 36 tests fail)
-14 of 14 mutants killed
+baseline: 37 passed, 0 failed
+a name a block binds is still bound after it: KILLED (2 of 37 tests fail)
+a block that says nothing is refused: KILLED (1 of 37 tests fail)
+a `return` does not leave the component's function: KILLED (7 of 37 tests fail)
+a `return` leaves without its value: KILLED (7 of 37 tests fail)
+a module's `return` is dropped: KILLED (1 of 37 tests fail)
+`?` returns its failure without the failure's payload: KILLED (2 of 37 tests fail)
+a callee that returns early is inlined: KILLED (1 of 37 tests fail)
+a read of a variable is the variable itself: KILLED (1 of 37 tests fail)
+the component's read is not a copy: KILLED (1 of 37 tests fail)
+a `for` body runs once: KILLED (5 of 37 tests fail)
+a module's `for` runs over the first element only: KILLED (1 of 37 tests fail)
+a branch that returns keeps its placeholder's type: KILLED (1 of 37 tests fail)
+an assignment to a binding that is not `mut` is not refused: KILLED (4 of 37 tests fail)
+a module-level `let mut` is not assignable: KILLED (1 of 37 tests fail)
+an assignment's value is not related to the binding: KILLED (1 of 37 tests fail)
+15 of 15 mutants killed
 memory bound: no process was stopped
 
 NOT CLAIMED: a return or assignment inside a lambda a list operation
