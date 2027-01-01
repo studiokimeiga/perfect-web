@@ -14,7 +14,8 @@ module store.cart_page
 
 import capability.{ Session, SessionId }
 import context.{ current_session }
-import Resources.{ Cart }
+// A-004's query, which has a body: the library's `Resources.Cart` has none.
+import cart.queries.{ Cart }
 
 page CartPage() {
     route "/cart"

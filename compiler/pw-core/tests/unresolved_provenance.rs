@@ -116,7 +116,7 @@ fn caps(c: &ComponentContract) -> BTreeSet<String> {
 /// **A-005 — `current_consumer()` in a command body. REPAIRED.**
 ///
 /// ```text
-/// add_to_cart   {database.write<Carts>}   ->   {+ session.read}
+/// add_to_cart   {database.write<Carts>}   ->   {+ session.read, database.read<Menus>}
 /// placements    origin                          unchanged
 /// ```
 ///
@@ -147,13 +147,15 @@ fn a005_idempotent_command_after_repair() {
     assert_eq!(
         caps(c),
         BTreeSet::from([
+            // Whether what is added can be had, which it asks where it writes.
+            "database.read<Menus>".to_string(),
             "database.write<Carts>".to_string(),
             // Its events, written with its writes (ADR-0208).
             "outbox.write".to_string(),
             "session.read".to_string()
         ]),
-        "the write it always had, plus the session read it was doing without \
-         saying"
+        "the write it always had, the read of what is added, and the session \
+         read it was doing without saying"
     );
     assert_eq!(c.allowed_placements, ["origin"]);
 }
@@ -177,7 +179,8 @@ fn a005_idempotent_command_after_repair() {
 /// ```text
 /// store.add_button.AddToCartButton   caps {}
 ///                                    imports pw:app/cart.commands.add_to_cart
-/// cart.commands.add_to_cart          caps {database.write<Carts>, session.read}
+/// cart.commands.add_to_cart          caps {database.read<Menus>, database.write<Carts>,
+///                                          outbox.write, session.read}
 /// ```
 ///
 /// The view does **not** inherit the command's authority. It declares a
@@ -215,6 +218,8 @@ fn a014_content_addressed_handler_after_repair() {
     assert_eq!(
         caps(of(&cs, "cart.commands.add_to_cart")),
         BTreeSet::from([
+            // Whether what is added can be had, which it asks where it writes.
+            "database.read<Menus>".to_string(),
             "database.write<Carts>".to_string(),
             // Its events, written with its writes (ADR-0208).
             "outbox.write".to_string(),

@@ -11,7 +11,9 @@
 
 module saved.page
 
-import Saved.{ SavedFor }
+// A-066's query, which reads the reader's own rows: the library's
+// `Saved.SavedFor`, which R-065 reads, has no body.
+import Saves.{ SavedFor }
 import context.{ current_user }
 
 user page SavedPage() {

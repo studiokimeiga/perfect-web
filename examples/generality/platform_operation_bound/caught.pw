@@ -1,0 +1,21 @@
+// @status: GENERAL
+// @invariant: platform_operation_bound
+// @dimension: indirect invalid — an operation no platform function binds, under a module named as one of the platform's might be, called by a query
+//
+// Structurally different from R-126: the platform gives no carts, the
+// binding declares its effect, and it answers nothing of the reader's.
+module generality.platform.carts
+
+type Cart = Cart { items: Int }
+
+fn kept(id: Int) -> Cart !{ database.read<Cart> }
+    host "pw:host/carts#get"
+
+public query Kept(id: Int) -> Cart
+    freshness   0.seconds
+    consistency strong
+    cache       shared
+    key         id
+{
+    kept(id)
+}

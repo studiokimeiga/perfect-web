@@ -6,6 +6,13 @@ identifier, checked where it is written (PW0335).
 Each mutant undoes one piece: the domain itself, the interface the uploads
 track's binding left out, the namespace, and three of a WIT identifier's
 rules (one case a word, a letter first, nothing but letters and digits).
+
+And for ADR-0458, that an operation of `pw:` is bound by the platform's own
+modules and the compiler alone (PW0373): the rule not asked, a module taken
+for the platform's by its path, `pw:host` alone held, a namespace taken by how
+it begins, a table's binding told twice, an `upload`'s own refused, a source
+compared with its line endings, and the wrong function named to call.
+
 The tests of `compiler/pw-core/tests/host_bindings.rs` must then fail.
 
 Run from the repository root; `just e14-host-bindings` records the output.
@@ -19,6 +26,8 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 POLICY = ROOT / "compiler/pw-core/src/policy.rs"
+CHECK = ROOT / "compiler/pw-core/src/check.rs"
+BACKEND = ROOT / "compiler/pw-core/src/backend/mod.rs"
 
 # (what is undone, file, anchor, replacement)
 MUTANTS = [
@@ -57,6 +66,54 @@ MUTANTS = [
         POLICY,
         "        if let Some(c) = word.chars().find(|c| !c.is_ascii_alphanumeric()) {\n",
         "        if let Some(c) = word.chars().find(|c| !c.is_ascii_alphanumeric() && *c != '_') {\n",
+    ),
+    (
+        "any module binds an operation of the platform's",
+        CHECK,
+        "        per_unit.extend(platform_operations_bound(u));\n",
+        "",
+    ),
+    (
+        "a module is the platform's by its path",
+        CHECK,
+        "    if is_platform_source(&u.src) {\n",
+        "    if u.path.contains(\"packages/pw-platform-web/\") || is_platform_source(&u.src) {\n",
+    ),
+    (
+        "`pw:host` alone is the platform's",
+        CHECK,
+        "        if namespace != \"pw\" || package == \"tables\"",
+        "        if namespace != \"pw\" || package != \"host\"",
+    ),
+    (
+        "a namespace is the platform's by how it begins",
+        CHECK,
+        "        if namespace != \"pw\" || package == \"tables\"",
+        "        if !namespace.starts_with(\"pw\") || package == \"tables\"",
+    ),
+    (
+        "a table's operation bound by hand is told twice",
+        CHECK,
+        "        if namespace != \"pw\" || package == \"tables\"",
+        "        if namespace != \"pw\"",
+    ),
+    (
+        "what an `upload` gives is the program's own binding",
+        CHECK,
+        " || u.hir.generated_uploads.contains_key(&id) {\n",
+        " {\n",
+    ),
+    (
+        "a source of the platform's is compared with its line endings",
+        BACKEND,
+        "        .any(|theirs| theirs.lines().eq(src.lines()))\n",
+        "        .any(|theirs| *theirs == src)\n",
+    ),
+    (
+        "any function of the platform's is the one to call",
+        BACKEND,
+        "            .find(|(_, d)| host_binding(d).as_ref() == Some(op))?;\n",
+        "            .find(|(_, d)| host_binding(d).is_some())?;\n",
     ),
 ]
 
