@@ -4277,8 +4277,8 @@ e10-members:
        echo "produced by: just e10-members"; \
        echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' || echo ' + uncommitted changes')"; \
        echo "rust: $(rustc --version)"; echo; \
-       echo "== the member tests (compiler/pw-core/tests/members.rs, a_member_is_called.rs)"; echo; \
-       cargo test --locked -p pw-core --test members --test a_member_is_called 2>&1 | grep -E '^test result|^---- |panicked at'; \
+       echo "== the member tests (compiler/pw-core/tests/members.rs, a_member_is_called.rs, captured_members.rs, speculated_rows.rs)"; echo; \
+       cargo test --locked -p pw-core --test members --test a_member_is_called --test captured_members --test speculated_rows 2>&1 | grep -E '^test result|^---- |panicked at'; \
        echo; echo "== what must stay clean: errors reported"; echo; \
        python3 scripts/accepted_corpus.py; \
        printf 'store: %s\n' "$(./target/debug/pw check packages/pw-std/*.pw packages/pw-platform-web/*.pw examples/domain.pw examples/lib/*.pw examples/store/*.pw 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -cE '^error' || true)"; \

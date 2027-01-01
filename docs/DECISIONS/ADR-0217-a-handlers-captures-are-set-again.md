@@ -55,3 +55,47 @@ Recorded by `just e14-top-captures` in `docs/evidence/E14/top-captures.txt`:
 - **`scripts/top_captures_mutations.py`**: 5 mutants.
   `row_reads_mutations.py` and `query_attributes_mutations.py` are
   re-anchored.
+
+## Amended, 2026-12-31: what a handler or a view is given through a member is computed
+
+`{shop.open}` in a page, where `open` is a function, is computed by the host
+each time it renders the page (ADR-0323). The same words in a handler named a
+path that nothing gave:
+
+- `on:press={() => n = shop.open}` checked and built, and the page failed to
+  render: "no value for `shop.open`". It rendered only where the page's text
+  showed `{shop.open}` too.
+- So did a view given one, `<Price k={shop.open} />`, in many places: in a
+  match's arm, in a nested list, of a signal. The view's own template reads `k`,
+  which is no member, and only its page knows how `k` was given.
+
+### Decision
+
+- **What a handler captures through a member is the page's to compute**, as what
+  it shows is: of a query's value, of a row's item, or of what an arm binds. It
+  is computed once, whatever reads it, and the handler is given the result. Its
+  element's captures hold that and not the value it was computed from.
+- **It performs nothing.** A member that reads a database would be read as the
+  page is rendered, and the checker reads what a handler performs as the
+  handler's. It is refused (PW6601), and told to bind a query of it.
+- **A view's prop remembers that it was given through a member**
+  (`Read::given`, `Hole::given`), through each view around it and for each field
+  of it. Every place that asked whether a read runs a member where it is written
+  asks this too: the page's plan, and the module that speculates.
+- **Where no host computes it, the page is refused**, and named: of a signal, of
+  a page's parameter, in a list that an arm binds. A handler of one is told to
+  call the function there by its name, since it has the value.
+- **A speculation computes it in the browser**, as it does what the page shows.
+
+### Considered
+
+- **The handler is given the value, and runs the function.** That was this
+  change's first design, and its review found that it refused pages that had
+  rendered: a value holding an `Option` cannot be written on an element, and a
+  field or a computed number of it can. It also sends the whole of a value to
+  the browser where one number of it was asked for.
+- **Writing every value on an element**, an `Option` and a declared case too.
+  It is worth doing for its own sake, and would still send the whole.
+
+Recorded with the members' own evidence, `just e10-members`: the tests are
+`compiler/pw-core/tests/captured_members.rs` and `speculated_rows.rs`.

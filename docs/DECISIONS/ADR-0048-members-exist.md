@@ -109,14 +109,18 @@ none. So each held for `f(v)` and not for `v.f`:
   whoever asked for the page. It is PW6926.
 - `mutate { self.shrink }` under `observe resize(self)` was no feedback cycle.
   It is PW0403.
+- `let tx = s.opened`, where `opened` acquires a transaction, was ended by
+  nobody and told nothing; so was `tx.ended` and then `tx.commit()`, which ends
+  it twice. And `tx.ended` alone, which ends it once, was refused. PW2005 counts
+  each now as it counts the call, in a body and in a resource's clauses.
 - A component's contract imported no component that it calls as a member.
 
 And two places took a member for a field of the value, which a document holds:
 
 - `on:press={() => n = shop.open}` built a button that looks for a field `open`
-  of `shop`. Nothing gives one, so the page did not render. The handler now
-  captures `shop`, the data, and runs `open` itself, as `open(shop)` does. A
-  command read so is refused there, as any other that a handler names.
+  of `shop`. Nothing gave one unless the page showed `{shop.open}` as well, so
+  the page did not render. The host computes it now, as it does for what the
+  page shows, and the handler is given the result (ADR-0217, amended).
 - `{#each xs as x (x.open)}` keyed each row on a field that no row has. Its
   effects are the view's (ADR-0345), and no host computes it: the build refuses
   it (PW6601), and says to key on a field.
@@ -129,7 +133,8 @@ comparing what the compiler tells of the two.
 
 Each rule is asked all three ways in
 `compiler/pw-core/tests/a_member_is_called.rs`, with a field of the same name,
-which is told nothing.
+which is told nothing. The rule for a resource is asked so in
+`affine_bindings.rs` and `resource_clauses.rs`.
 
 **Not done.** `v.f()` of a function that a program declares does not compile
 (PW6601); `v.f` and `f(v)` do. What a command answers, bound to a name nobody
