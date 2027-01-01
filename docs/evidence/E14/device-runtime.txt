@@ -1,19 +1,19 @@
 a page that talks to no server starts a runtime with no server's code in it
 
 produced by: just e14-device-runtime
-commit: 4ea6ea88dfec03dfaa35376ab7ea44d5be98d483
+commit: ed857f8b1b58aeb45a978f2a97ba43a8033c97c1
 rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
 node: v22.21.1
 playwright: Version 1.58.0
 
 == the page's decision, asked as pw-resume is asked (decision-agreement.test.mjs)
 
-✔ every change to one field of a manifest is answered as the module answers (24.669417ms)
-✔ every change to two fields is answered as the module answers (285.717458ms)
-✔ a walk over all nine fields is answered as the module answers (196.783625ms)
-✔ the manifests reach each answer this decision has (13.996083ms)
-✔ each recovery a refusal can name is one the module names (2.723542ms)
-✔ a handler's identity is not read as anything but the table's own lines (0.132125ms)
+✔ every change to one field of a manifest is answered as the module answers (23.81575ms)
+✔ every change to two fields is answered as the module answers (287.96375ms)
+✔ a walk over all nine fields is answered as the module answers (198.233083ms)
+✔ the manifests reach each answer this decision has (13.66275ms)
+✔ each recovery a refusal can name is one the module names (2.69475ms)
+✔ a handler's identity is not read as anything but the table's own lines (0.1065ms)
 ℹ tests 6
 ℹ suites 0
 ℹ pass 6
@@ -21,62 +21,62 @@ playwright: Version 1.58.0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 569.102584
+ℹ duration_ms 570.249
 
 == what the packaging writes (optimize-assets.test.mjs)
 
-✔ the production build minifies and compresses only public client assets (33.418125ms)
-✔ a production build compresses its compiled modules beside themselves, unchanged (9.634709ms)
-✔ a production build says its pages warm what their presses need (3.3295ms)
-✔ a production build puts each page's code in one module, and leaves each module as it was (21.046709ms)
-✔ a production build's packaging writes each page's module (9.038834ms)
-✔ what a page's handlers write alike is in its module once (7.721625ms)
-✔ a helper is shared only with each name of a prelude it reads (0.313209ms)
-✔ a paragraph fewer than two handlers import is each one's (0.159959ms)
-✔ a paragraph that declares two names is shared whole (0.288375ms)
-✔ what is not one helper written alike stays each handler's (0.347667ms)
-✔ a page whose handler has no module is a build that did not finish (1.939958ms)
-✔ a build with no pages bundles nothing (0.385708ms)
-✔ a production build writes a runtime for a page that talks to no server (3.914792ms)
-✔ a build with no runtime says nothing of one (1.730334ms)
-✔ the runtime of a page that talks to no server holds none of a server's code (337.39575ms)
-✔ the runtime of a page with a server holds none of what only a page with no server runs (158.018875ms)
-✔ a production build holds none of what the page reports about itself (160.94825ms)
-✔ a build for a suite that reads the page's reports keeps them (176.668084ms)
-✔ each report is a statement labeled REPORT, and does nothing but report (12.034209ms)
-✔ a production build minifies its stylesheets, and keeps what they draw (3.922334ms)
-✔ a graph any file of the build writes counts, and none its packaging wrote (446.8875ms)
-✔ only a build that keeps a value past its first version takes an earlier one on (295.331625ms)
-✔ the device's runtime holds what its pages use, and none of what they do not (1439.536459ms)
-✔ a list whose rows change shape has no plan (283.229542ms)
-✔ an autofocus a value decides counts (145.552584ms)
-✔ what a block or a conditional's arm holds counts (428.653417ms)
-✔ a page a reader decides, or one with a layout, keeps out of what is read (427.362959ms)
-✔ a view a page uses is read for what it uses (142.944875ms)
-✔ a build whose pages cannot be read keeps everything (155.895625ms)
-✔ a page alone in its build has its code and the device's runtime in one module (360.24375ms)
-✔ a build of two pages has no module alone: its pages share one runtime (153.91525ms)
-✔ a page a reader decides has no module alone: it is no page of the device's (146.586667ms)
-✔ a page with no code of its own has no module alone (143.510417ms)
-✔ a page's own lists are those its blocks keep whose rows a plan makes (1.5955ms)
-✔ what a list's own code cannot read as the general code does is refused, by what it is (0.312375ms)
-✔ a list's own code says each name of the page its rows read, and none where a handler captures the page (0.491792ms)
-✔ the build reads a row's markup as it is written, element inside element (0.110292ms)
-✔ the walk written to a row's holes reaches the node at each path (0.234792ms)
-✔ the runtime holds one place for a page's own lists, and once what the packaging writes otherwise there (2.112375ms)
-✔ a build of the large list keeps its rows by its own code, and holds none of the general code that would (176.980042ms)
+✔ the production build minifies and compresses only public client assets (35.126ms)
+✔ a production build compresses its compiled modules beside themselves, unchanged (12.43725ms)
+✔ a production build says its pages warm what their presses need (3.486625ms)
+✔ a production build puts each page's code in one module, and leaves each module as it was (22.697458ms)
+✔ a production build's packaging writes each page's module (10.214458ms)
+✔ what a page's handlers write alike is in its module once (8.595417ms)
+✔ a helper is shared only with each name of a prelude it reads (0.305209ms)
+✔ a paragraph fewer than two handlers import is each one's (0.156917ms)
+✔ a paragraph that declares two names is shared whole (0.319583ms)
+✔ what is not one helper written alike stays each handler's (0.426708ms)
+✔ a page whose handler has no module is a build that did not finish (2.217125ms)
+✔ a build with no pages bundles nothing (0.431333ms)
+✔ a production build writes a runtime for a page that talks to no server (3.804292ms)
+✔ a build with no runtime says nothing of one (1.706958ms)
+✔ the runtime of a page that talks to no server holds none of a server's code (447.298959ms)
+✔ the runtime of a page with a server holds none of what only a page with no server runs (285.896333ms)
+✔ a production build holds none of what the page reports about itself (178.568583ms)
+✔ a build for a suite that reads the page's reports keeps them (173.593875ms)
+✔ each report is a statement labeled REPORT, and does nothing but report (13.004167ms)
+✔ a production build minifies its stylesheets, and keeps what they draw (4.491583ms)
+✔ a graph any file of the build writes counts, and none its packaging wrote (457.551541ms)
+✔ only a build that keeps a value past its first version takes an earlier one on (309.850792ms)
+✔ the device's runtime holds what its pages use, and none of what they do not (1937.273958ms)
+✔ a list whose rows change shape has no plan (478.485166ms)
+✔ an autofocus a value decides counts (213.079792ms)
+✔ what a block or a conditional's arm holds counts (571.236666ms)
+✔ a page a reader decides, or one with a layout, keeps out of what is read (647.892375ms)
+✔ a view a page uses is read for what it uses (182.1375ms)
+✔ a build whose pages cannot be read keeps everything (191.75575ms)
+✔ a page alone in its build has its code and the device's runtime in one module (731.379041ms)
+✔ a build of two pages has no module alone: its pages share one runtime (386.793667ms)
+✔ a page a reader decides has no module alone: it is no page of the device's (334.472209ms)
+✔ a page with no code of its own has no module alone (267.780292ms)
+✔ a page's own lists are those its blocks keep whose rows a plan makes (12.304625ms)
+✔ what a list's own code cannot read as the general code does is refused, by what it is (0.382542ms)
+✔ a list's own code says each name of the page its rows read, and none where a handler captures the page (0.502291ms)
+✔ the build reads a row's markup as it is written, element inside element (0.122834ms)
+✔ the walk written to a row's holes reaches the node at each path (0.252209ms)
+✔ the runtime holds one place for a page's own lists, and once what the packaging writes otherwise there (8.354ms)
+✔ a build of the large list keeps its rows by its own code, and holds none of the general code that would (326.567791ms)
 pw packaging: list 31 of p keeps its rows' comments: it holds text beside its element
 pw packaging: list 31 of p is kept by the general code: it is inside a block that binds n
-✔ a build every list of which is its page's own places each by what its own code found, and holds no general placing (520.850458ms)
-✔ a build none of whose lists is its own code's holds none of that code (308.829791ms)
-✔ a runtime that keeps no list by a page's own code holds none of the lines it has for one (157.608167ms)
-✔ a build none of whose lists is its own code's is packed from the runtime as it was before there was any (492.799125ms)
-✔ a list the packaging does not write is said, by its page and part (150.105375ms)
-✔ a planned row is its own anchor where it is one element a parser keeps whole, and is refused by name where not (0.356958ms)
-✔ the packaging says a planned row of one element is its own anchor in its build's IR, and each other is said (190.74625ms)
-✔ a build whose presses are not heard at its documents says no row is its own anchor, and holds none of the lines for one (558.23375ms)
-✔ a page its server renders, in a build whose other page says its row its own anchor, says none (199.25175ms)
-✔ the runtime marks each line only a row its own anchor needs (2.614791ms)
+✔ a build every list of which is its page's own places each by what its own code found, and holds no general placing (813.301958ms)
+✔ a build none of whose lists is its own code's holds none of that code (519.43375ms)
+✔ a runtime that keeps no list by a page's own code holds none of the lines it has for one (224.880333ms)
+✔ a build none of whose lists is its own code's is packed from the runtime as it was before there was any (846.772375ms)
+✔ a list the packaging does not write is said, by its page and part (202.311958ms)
+✔ a planned row is its own anchor where it is one element a parser keeps whole, and is refused by name where not (0.7725ms)
+✔ the packaging says a planned row of one element is its own anchor in its build's IR, and each other is said (335.31825ms)
+✔ a build whose presses are not heard at its documents says no row is its own anchor, and holds none of the lines for one (695.438292ms)
+✔ a page its server renders, in a build whose other page says its row its own anchor, says none (242.956416ms)
+✔ the runtime marks each line only a row its own anchor needs (4.205125ms)
 ℹ tests 50
 ℹ suites 0
 ℹ pass 50
@@ -84,27 +84,27 @@ pw packaging: list 31 of p is kept by the general code: it is inside a block tha
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 8337.483
+ℹ duration_ms 12229.03175
 
 == what the host starts (tests::page_bundle::)
 
 test tests::page_bundle::a_delivery_that_says_so_with_no_file_has_no_device_runtime ... ok
+test tests::page_bundle::a_page_that_talks_to_no_server_fetches_its_code_beside_its_runtime ... ok
 test tests::page_bundle::a_page_that_talks_to_no_server_starts_the_devices_runtime ... ok
 test tests::page_bundle::a_build_with_no_device_runtime_leaves_a_document_as_it_was ... ok
 test tests::page_bundle::a_file_its_delivery_does_not_name_is_no_device_runtime ... ok
-test tests::page_bundle::a_page_that_talks_to_no_server_fetches_its_code_beside_its_runtime ... ok
 test tests::page_bundle::only_a_page_no_reader_decides_and_with_no_layout_runs_on_the_device ... ok
-test tests::page_bundle::the_policy_allows_each_runtime_a_build_starts ... ok
 test tests::page_bundle::a_bundle_is_one_of_what_a_delivery_digests ... ok
+test tests::page_bundle::the_policy_allows_each_runtime_a_build_starts ... ok
 test tests::page_bundle::a_page_with_a_layout_starts_the_whole_runtime ... ok
-test tests::page_bundle::a_production_build_of_the_page_fetches_its_code_beside_its_runtime ... ok
-test tests::page_bundle::a_production_build_of_a_page_with_no_module_names_none ... ok
 test tests::page_bundle::a_production_build_of_the_page_starts_the_devices_runtime ... ok
+test tests::page_bundle::a_production_build_of_a_page_with_no_module_names_none ... ok
+test tests::page_bundle::a_production_build_of_the_page_fetches_its_code_beside_its_runtime ... ok
 test tests::page_bundle::a_bundled_build_names_its_pages_module_on_its_table ... ok
-test tests::page_bundle::a_bundled_module_is_kept_a_year_at_its_delivery_and_revalidated_at_another ... ok
 test tests::page_bundle::a_build_that_does_not_say_so_names_no_module_and_serves_none ... ok
+test tests::page_bundle::a_bundled_module_is_kept_a_year_at_its_delivery_and_revalidated_at_another ... ok
 test tests::page_bundle::only_a_module_its_packaging_wrote_is_served ... ok
-test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 1433 filtered out; finished in 1.14s
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 1489 filtered out; finished in 2.13s
 
 == a page alone in its build (tests::alone_page::)
 
@@ -112,21 +112,21 @@ test tests::alone_page::a_delivery_names_the_page_its_packaging_wrote_alone ... 
 test tests::alone_page::a_build_whose_contracts_name_no_component_is_served_with_none ... ok
 test tests::alone_page::a_page_of_a_build_of_several_fetches_its_runtime_whatever_its_packaging_wrote ... ok
 test tests::alone_page::a_build_that_computes_on_a_host_and_has_no_components_is_refused ... ok
-test tests::alone_page::a_build_whose_packaging_wrote_no_such_module_fetches_its_runtime_and_code ... ok
 test tests::alone_page::a_page_alone_in_its_build_holds_its_code_and_asks_for_nothing_as_it_boots ... ok
 test tests::alone_page::its_policy_allows_its_one_script_by_its_hash ... ok
 test tests::alone_page::a_module_that_writes_comments_is_held_in_its_document ... ok
+test tests::alone_page::a_build_whose_packaging_wrote_no_such_module_fetches_its_runtime_and_code ... ok
 test tests::alone_page::its_table_is_the_one_its_host_answers_for_its_build ... ok
 test tests::alone_page::a_module_the_parser_would_not_read_as_one_script_is_fetched_as_before ... ok
-test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 1439 filtered out; finished in 1.18s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 1495 filtered out; finished in 2.40s
 
 == a production build as it is served, in three engines (e2e/todomvc.spec.mjs, e2e/device-runtime.spec.mjs, e2e/nested-blocks.spec.mjs, e2e/rows.spec.mjs less its @report tests)
 
-  294 passed (51.0s)
+  294 passed (1.1m)
 
 == the large list built to report, in three engines (e2e/rows.spec.mjs, its @report tests)
 
-  60 passed (24.7s)
+  60 passed (30.2s)
 
 == mutation controls (scripts/device_runtime_mutations.py), part 1 of 3: the decision's
 
