@@ -81,6 +81,20 @@ public query Joined(words: List<String>) -> String {
     out
 }
 
+public query Held(o: Option<Int>) -> Int {
+    let mut held = 1
+    match o {
+        Some(n) => { held = n }
+        None => {}
+    }
+    if held > 9 {} else { held = held + 1 }
+    for _x in [1, 2] {}
+    nothing(held)
+    held
+}
+
+fn nothing(n: Int) -> () {}
+
 fn half(n: Int) -> Result<Int, String> {
     if n % 2 == 0 { Ok(n / 2) } else { Err("odd: {n}") }
 }
@@ -219,6 +233,16 @@ fn a_read_is_a_copy_a_later_assignment_does_not_change() {
     // itself, `y = t` would give `y` the value `x` was just assigned.
     assert_eq!(call("c.Swapped", &[int(1), int(2)]), Ok(int(21)));
     assert_eq!(call("c.Swapped", &[int(7), int(-3)]), Ok(int(-23)));
+}
+
+/// `None => {}`. Until 2027-01-01 it checked, and the build said "the backend does not lower an
+/// empty block yet".
+#[test]
+fn a_block_that_says_nothing_does_nothing() {
+    for (o, want) in [(None, 2), (Some(4), 5), (Some(12), 12)] {
+        let o = Val::Option(o.map(|n| Box::new(int(n))));
+        assert_eq!(call("c.Held", &[o.clone()]), Ok(int(want)), "{o:?}");
+    }
 }
 
 #[test]

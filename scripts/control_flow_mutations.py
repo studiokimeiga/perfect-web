@@ -34,6 +34,12 @@ MUTANTS = [
 """,
     ),
     (
+        "a block that says nothing is refused",
+        LOWER,
+        "            None if matches!(expected, None | Some(Type::Unit)) => Lowering::Lowered(self.unit()),\n",
+        "",
+    ),
+    (
         "a `return` does not leave the component's function",
         WASM,
         """                self.ops.push(I::Return);

@@ -650,6 +650,19 @@ fn a_handler_binds_again_a_name_it_captures() {
             r#"["item"]["id"]"#,
             serde_json::json!(["shop.ui.Buy", ["a", 5]]),
         ),
+        // After a block that binds it, and after an arm's, it is the captured one again.
+        (
+            "{ if item.stock > 1 { let item = item.stock\n let _b = item }\n \
+             let _a = Buy(item.id, Qty(item.stock)) }",
+            r#"["item"]["id"]"#,
+            serde_json::json!(["shop.ui.Buy", ["a", 5]]),
+        ),
+        (
+            "{ match Some(3) { Some(x) => { let item = x\n let _b = item }, None => {} }\n \
+             let _a = Buy(item.id, Qty(item.stock)) }",
+            r#"["item"]["id"]"#,
+            serde_json::json!(["shop.ui.Buy", ["a", 5]]),
+        ),
     ] {
         for captures in ["resumable(captures = { item }) =>", "() =>"] {
             let shop = SHOP.replace("resumable(captures = { item }) =>", captures);
@@ -1082,5 +1095,16 @@ fn a_handler_that_discards_its_answer_by_name_sends_it() {
         "Buy(item.id, Qty(helper({ let y = 1 })))",
         "a block ending in a binding",
         "the unit value",
+    );
+    // And an empty one has none either. Where none is wanted it does nothing, `None => {}`.
+    refused(
+        "Buy(item.id, Qty(helper({})))",
+        "an empty block",
+        "the unit value",
+    );
+    let m = compiled("match Some(2) { Some(n) => { let _a = Buy(item.id, Qty(n)) }, None => {} }");
+    assert_eq!(
+        sent(&run(&m, ITEM)),
+        &serde_json::json!([["shop.ui.Buy", ["a", 2]]])
     );
 }

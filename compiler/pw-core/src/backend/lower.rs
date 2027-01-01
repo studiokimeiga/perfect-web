@@ -4899,10 +4899,12 @@ impl<'a> Lower<'a> {
         }
         match last {
             Some(v) => Lowering::Lowered(v),
+            // `None => {}`: a block that says nothing is the unit value too.
+            None if matches!(expected, None | Some(Type::Unit)) => Lowering::Lowered(self.unit()),
             None => Lowering::Unsupported {
                 construct: "an empty block",
                 span,
-                reason: "a function must produce a value".to_string(),
+                reason: "the block's value would be the unit value".to_string(),
             },
         }
     }
