@@ -549,6 +549,17 @@ impl Tail {
         }
     }
 
+    /// The read under way ends well, if one is, and another has begun before
+    /// anyone who waits can look.
+    #[cfg(test)]
+    pub(crate) fn another_read_at_once(&self) {
+        let mut asked = self.asked.lock().unwrap_or_else(|p| p.into_inner());
+        asked.succeeded = asked.begun;
+        asked.begun += 1;
+        asked.reading = true;
+        self.read.notify_all();
+    }
+
     /// How many reads were begun for answers that could not wait.
     #[cfg(test)]
     pub(crate) fn asks(&self) -> u64 {

@@ -2102,46 +2102,26 @@ fn one_cut_short(tail: &crate::hosts::Tail) -> [Result<(), String>; 3] {
 }
 
 /// **Whoever's shared read has ended is answered then**, though another has
-/// begun by the time it looks: here the reader asks again as soon as it is
-/// answered, before the one who shared its read has woken.
+/// begun by the time it looks. That other one never ends here, so who waits
+/// for it runs out of time.
 #[test]
 fn an_answer_whose_shared_read_has_ended_waits_for_no_later_one() {
-    let Some(url) = database() else { return };
-    let (_dir, out) = guestbook();
-    let schema = Schema::new(&url, "ended");
-    let (_a, b) = pair(&out, &schema);
-    let tail = generic_tail(&b);
-    let (first, release_first) = next_read_held(tail);
-    std::thread::scope(|scope| {
-        let alone = scope.spawn(|| tail.heard_now(|_| ()));
-        first.recv_timeout(REACHED).asserted("the first read");
-        let (second, release_second) = next_read_held(tail);
-        // One of the two reads next, and the other shares it.
-        let two = [(); 2].map(|()| {
-            scope.spawn(|| {
-                let read = tail.heard_now(|_| ());
-                let at = Instant::now();
-                (read, at, tail.heard_now(|_| ()))
-            })
-        });
-        std::thread::sleep(Duration::from_millis(200));
-        let _ = release_first.send(());
-        second.recv_timeout(REACHED).asserted("the second read");
-        let (third, release_third) = next_read_held(tail);
-        let _ = release_second.send(());
-        third.recv_timeout(REACHED).asserted("the third read");
-        std::thread::sleep(Duration::from_millis(500));
-        let released = Instant::now();
-        let _ = release_third.send(());
-        let two = two.map(|t| t.join().asserted("an asker"));
-        for (read, at, _) in &two {
-            assert!(
-                read.is_ok() && *at < released,
-                "answered after the third read: {two:?}, let go on at {released:?}"
-            );
-        }
-        assert!(alone.join().asserted("an asker").is_ok());
+    // One that had not asked yet when the reads went by shares none of them,
+    // and it is tried again.
+    let answered = (0..5).any(|_| {
+        let outbox = hosts::Outbox::of("pw");
+        let tail = hosts::Tail::at("postgres://pw@127.0.0.1:1/pw", outbox, "h-ended", 0);
+        tail.another_read_at_once();
+        std::thread::scope(|scope| {
+            let shares = scope.spawn(|| tail.heard_now(|_| ()));
+            std::thread::sleep(Duration::from_millis(200));
+            // The one it shares, then the one after it.
+            tail.another_read_at_once();
+            tail.another_read_at_once();
+            shares.join().asserted("an asker").is_ok()
+        })
     });
+    assert!(answered, "it waited for the read after its own");
 }
 
 /// **A server that accepts and says nothing holds no answer up**: the read is
