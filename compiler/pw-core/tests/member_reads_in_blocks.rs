@@ -137,6 +137,8 @@ fn through_a_member(part: &pw_core::page_values::Part, member: &str) -> bool {
 const CART: &str = "store.page.CartPage~ui";
 const HAS_LINES: &str =
     "fn has_lines(cart: UserCart) -> Bool !{} {\n    List.length(cart.lines) > 0\n}\n";
+const IN_FULL: &str =
+    "fn in_full(price: Money<USD>) -> String !{} {\n    \"{price.display} in full\"\n}\n";
 const LINES_AGAIN: &str =
     "fn lines_again(cart: UserCart) -> List<CartLine> !{} {\n    cart.lines\n}\n";
 
@@ -240,31 +242,26 @@ fn a_member_read_outside_text_is_computed_by_a_host() {
         all_planned(&b, CART, subject);
     }
     // The title, and the metadata, of a value no press speculates on: a title
-    // that reads one is refused (`titles.rs`). The page's body reads it too.
-    let total = "checkout.charges.total.display";
-    let before = computed_at(plan(&built(&|s| s.to_string()), CART), total).len();
+    // that reads one is refused (`titles.rs`). Nothing else on the page reads
+    // it, since a value is computed once however many read it (ADR-0217).
+    let total = "checkout.charges.total.in_full";
     for (from, to) in [
         (
             "        <title>Your cart</title>\n",
-            "        <title>Your cart, {checkout.charges.total.display}</title>\n",
+            "        <title>Your cart, {checkout.charges.total.in_full}</title>\n",
         ),
         (
             "        <title>Your cart</title>\n",
-            "        <title>Your cart</title>\n        <meta name=\"description\" content=\"{checkout.charges.total.display}\" />\n",
+            "        <title>Your cart</title>\n        <meta name=\"description\" content=\"{checkout.charges.total.in_full}\" />\n",
         ),
     ] {
         let app = |s: &str| {
             assert_eq!(s.matches(from).count(), 1, "the cart's title");
-            s.replacen(from, to, 1)
+            cart_page("", IN_FULL)(s).replacen(from, to, 1)
         };
         let b = built(&app);
         let p = plan(&b, CART);
-        assert_eq!(
-            computed_at(p, total).len(),
-            before + 1,
-            "{to}: {:?}",
-            p.derived
-        );
+        assert_eq!(computed_at(p, total).len(), 1, "{to}: {:?}", p.derived);
     }
 }
 

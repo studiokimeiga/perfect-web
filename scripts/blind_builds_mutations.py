@@ -60,6 +60,7 @@ MUTANTS = [
 
 # Each asserts that a program of its own is refused.
 REFUSED = {
+    "arm_member_reads::a_renamed_block_is_told_by_its_own_name",
     "check_is_build::a_bad_signal_initial_value_is_not_hidden_by_a_page_refusal",
     "check_is_build::a_partial_inspection_plan_cannot_be_written",
     "check_is_build::editing_a_report_cannot_turn_a_refused_plan_into_a_validated_one",
@@ -72,6 +73,9 @@ REFUSED = {
     "optimistic_keys::a_key_left_unnamed_is_a_targets_alone",
     "page_blocks::what_a_row_reads_of_another_query_is_refused",
     "qualified_device::qualified_browser_only_read_still_refuses_unsupported_backend_lowering",
+    "server_code_stays_on_the_server::a_handler_answers_no_query",
+    "server_code_stays_on_the_server::a_materialization_is_run_by_nothing_that_names_it",
+    "server_code_stays_on_the_server::a_resource_is_not_held_by_a_handler",
     "stream_plan::a_stream_inside_a_block_is_not_built_yet",
     "streams_and_resources::a_mounted_resource_does_not_build",
     "titles::a_title_reads_no_signal",
