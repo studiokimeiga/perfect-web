@@ -4230,9 +4230,9 @@ impl<'a> Lower<'a> {
     ) {
         let hir = self.cx.hirs[callee.unit];
         let id = crate::hir::DeclId(callee.decl);
-        let in_the_page = self.inlining.first().is_some_and(|d| d.unit == callee.unit);
-        let means =
-            |name: &str, bound: Bound| in_the_page && crate::lexical::sees(hir, id, name, bound);
+        // A function of another file is reached through one at the top of that file, which sees
+        // nothing of the page, and what it calls is given no more than it was.
+        let means = |name: &str, bound: Bound| crate::lexical::sees(hir, id, name, bound);
         let (mut captured, mut signals) = (self.captured.clone(), self.signals.clone());
         captured.retain(|path, c| means(path.split('.').next().unwrap_or_default(), c.root));
         signals.retain(|name, (_, bound)| bound.is_some_and(|b| means(name, b)));

@@ -314,14 +314,8 @@ MUTANTS = [
     (
         "a function of the page reads each value of the page that has the name",
         LOWER,
-        "in_the_page && crate::lexical::sees(hir, id, name, bound)",
-        "in_the_page",
-    ),
-    (
-        "a declaration of another file is taken for the page",
-        LOWER,
-        "        let in_the_page = self.inlining.first().is_some_and(|d| d.unit == callee.unit);\n",
-        "        let in_the_page = true;\n",
+        "|name: &str, bound: Bound| crate::lexical::sees(hir, id, name, bound);\n",
+        "|name: &str, bound: Bound| true || crate::lexical::sees(hir, id, name, bound);\n",
     ),
     (
         "a function two deep sees nothing of the page",
@@ -415,9 +409,11 @@ MUTANTS = [
     ),
 ]
 
+CARGO = ["cargo", "test", "--quiet", "--locked", "--no-fail-fast", "-p", "pw-core", "--test"]
 TESTS = [
-    "cargo", "test", "--quiet", "--locked", "--no-fail-fast", "-p", "pw-core",
-    "--test", "names_mean_their_binding", "--test", "each_value_under_its_own_name",
+    [*CARGO, "names_mean_their_binding", "--test", "each_value_under_its_own_name"],
+    # Each program of `fixtures/spelled_pairs`, where a name is one thing and then another.
+    [*CARGO, "spelled_otherwise", "a_local_may_have_the_name_of_anything"],
 ]
 
 # How long one command may run. Past the bound it is killed with everything
@@ -440,13 +436,17 @@ def bounded(cmd, **kw):
 
 def tests():
     """(built, passed, failed) over the tests."""
-    out, code = bounded(TESTS, cwd=ROOT)
-    if code is None:
-        return True, 0, 1
-    found = re.findall(r"test result: \w+\. (\d+) passed; (\d+) failed", out)
-    if not found:
-        return False, 0, 0
-    return True, sum(int(p) for p, _ in found), sum(int(f) for _, f in found)
+    passed = failed = 0
+    for command in TESTS:
+        out, code = bounded(command, cwd=ROOT)
+        if code is None:
+            return True, passed, failed + 1
+        found = re.findall(r"test result: \w+\. (\d+) passed; (\d+) failed", out)
+        if not found:
+            return False, 0, 0
+        passed += sum(int(p) for p, _ in found)
+        failed += sum(int(f) for _, f in found)
+    return True, passed, failed
 
 
 def main():
