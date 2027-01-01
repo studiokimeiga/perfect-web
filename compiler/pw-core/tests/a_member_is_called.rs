@@ -178,8 +178,12 @@ fn a_handler_and_a_key_are_given_fields_alone() {
             .replace("count: 2 } } }", "count: 2 }, all: [] } }");
         let told = told(&src);
         assert_eq!(told.is_empty(), right, "{key}: {told:#?}");
-        let of_it = "PW5021 a loop's key is `s` or a field read from it, and this is `s.open`";
-        assert!(told.iter().all(|t| t.starts_with(of_it)), "{told:#?}");
+        let of_it = "`s.open` runs a function: key it on a field";
+        assert!(
+            told.iter()
+                .all(|t| t.starts_with("PW6601") && t.contains(of_it)),
+            "{told:#?}"
+        );
     }
 }
 

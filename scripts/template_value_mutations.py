@@ -93,7 +93,7 @@ MUTANTS = [
     (
         "a key's head is not read",
         CHECK,
-        "        if from_row && !types.runs_a_member_in(body, read) {\n",
+        "        if from_row {\n",
         "        if true || from_row {\n",
     ),
     (

@@ -7503,7 +7503,7 @@ fn check_unit_with(
         );
         crate::capability::capability_arguments(&unit.hir, decl, types, &mut out);
         markup_rules(&unit.hir, decl, &mut out);
-        loop_keys(&unit.hir, sigs, id, decl, &mut out);
+        loop_keys(&unit.hir, id, decl, &mut out);
         template_blocks(&unit.hir, sigs, id, decl, &mut out);
         let Some(body_id) = decl.body else { continue };
         let body = unit.hir.body(body_id);
@@ -10673,18 +10673,10 @@ fn view_tops(
 /// `{#each rs as x (x.id)}` keys each instance on its element's `id`. Until
 /// 2026-09-26 the key's head was not read: the template IR kept the key's last
 /// segment and keyed on that field of the element. So `(item.id)` in a loop
-/// over `x` keyed on `x.id`, and `(k.r.id)` on `k.id`, silently. Until 2026-12-31 a function
-/// read as a field, `(x.shown)`, was taken for one, and the page did not render.
-fn loop_keys(
-    hir: &Hir,
-    sigs: &Signatures,
-    id: crate::hir::DeclId,
-    decl: &Decl,
-    out: &mut Vec<Diagnostic>,
-) {
+/// over `x` keyed on `x.id`, and `(k.r.id)` on `k.id`, silently.
+fn loop_keys(hir: &Hir, id: crate::hir::DeclId, decl: &Decl, out: &mut Vec<Diagnostic>) {
     let Some(body_id) = decl.body else { return };
     let body = hir.body(body_id);
-    let types = std::cell::LazyCell::new(|| crate::infer::Types::of_decl(sigs, hir, id, body));
     let mut roots = Vec::new();
     for e in body.walk() {
         if let Expr::Template { roots: r, .. } = body.expr(e) {
@@ -10705,7 +10697,7 @@ fn loop_keys(
         // innermost binding of it (ADR-0345).
         let from_row = crate::lexical::path_root(body, read)
             .is_some_and(|root| matches!(body.expr(root), Expr::Name(n) if n == binding));
-        if from_row && !types.runs_a_member_in(body, read) {
+        if from_row {
             continue;
         }
         let key = each.written.key.clone().unwrap_or_default();

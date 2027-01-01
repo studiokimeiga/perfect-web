@@ -3317,6 +3317,14 @@ fn lower_block_at(
                     )));
                     return;
                 }
+                // `(x.open)`, where `open` is a function, is no field of the element's.
+                if ctx.types.runs_a_member_in(body, k) {
+                    out.push(blocked(format!(
+                        "a loop's key is read from its element, and `{path}` runs a function: \
+                         key it on a field"
+                    )));
+                    return;
+                }
                 Some(segments.collect::<Vec<_>>().join("."))
             }
         };

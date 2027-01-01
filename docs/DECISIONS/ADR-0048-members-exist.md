@@ -117,8 +117,9 @@ And two places took a member for a field of the value, which a document holds:
   of `shop`. Nothing gives one, so the page did not render. The handler now
   captures `shop`, the data, and runs `open` itself, as `open(shop)` does. A
   command read so is refused there, as any other that a handler names.
-- `{#each xs as x (x.open)}` keyed each row on a field that no row has. A loop's
-  key is its element or a field read from it (ADR-0073), so it is PW5021.
+- `{#each xs as x (x.open)}` keyed each row on a field that no row has. Its
+  effects are the view's (ADR-0345), and no host computes it: the build refuses
+  it (PW6601), and says to key on a field.
 
 One function answers the question, `Inference::members_run`: each member that a
 body reads or calls, and the declaration that it runs, or none where it reads a

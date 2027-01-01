@@ -22,6 +22,7 @@ EFFECTS = ROOT / "compiler/pw-core/src/effects.rs"
 PREDICATES = ROOT / "compiler/pw-core/src/predicates.rs"
 LAYOUT = ROOT / "compiler/pw-core/src/layout.rs"
 PAGES = ROOT / "compiler/pw-core/src/page_values.rs"
+TEMPLATE = ROOT / "compiler/pw-core/src/template_ir.rs"
 RESUME = ROOT / "compiler/pw-core/src/resume.rs"
 LOWER = ROOT / "compiler/pw-core/src/backend/lower.rs"
 CONTRACT = ROOT / "compiler/pw-core/src/contract.rs"
@@ -168,9 +169,9 @@ MUTANTS = [
     ),
     (
         "a loop is keyed on a function of its row",
-        CHECK,
-        "        if from_row && !types.runs_a_member_in(body, read) {\n",
-        "        if from_row {\n",
+        TEMPLATE,
+        "                if ctx.types.runs_a_member_in(body, k) {\n",
+        "                if false && ctx.types.runs_a_member_in(body, k) {\n",
     ),
     (
         "a contract imports no member",

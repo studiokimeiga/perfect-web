@@ -88,5 +88,5 @@ check's scope walk is the next item in NEXT.
 ## Amended, 2026-12-31: a function of the row is no field
 
 `(x.open)`, where `open` is a function that takes the row, was taken for a
-field that no row has, and the page did not render. It is PW5021 (ADR-0048,
-amended).
+field that no row has, and the page did not render. The build refuses it
+(PW6601; ADR-0048, amended).
