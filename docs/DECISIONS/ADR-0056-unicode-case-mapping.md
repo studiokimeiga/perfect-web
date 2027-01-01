@@ -48,7 +48,9 @@ exactly.
 
 The component carries a table in its data segment, after the string
 literals, only when a body maps that way. A helper decodes each code point
-and binary-searches the table. The output is allocated at three times the
+and binary-searches the table. Since 2026-12-27 it first asks what it found
+last and what it remembers (ADR-0457, decision 9), and the answer is the
+same for every code point. The output is allocated at three times the
 input's bytes, the most any mapping grows. The module carries the same
 numbers as constants, and a function reads them the same way. Neither calls
 a platform's mapping.
@@ -66,6 +68,8 @@ that changes it changes the language only through a failing test.
   - every code point either direction changes, as Rust maps it;
   - mixed text;
   - the growing and special cases, and the final sigma;
+  - every code point there is, in order and shuffled, so that none hangs on
+    the one before it, and those at the edges of the ranges (ADR-0457);
   - two growing results allocated one after the other.
 - `compiler/pw-conformance/tests/javascript.rs`:
   - the module maps every such code point as Rust does;

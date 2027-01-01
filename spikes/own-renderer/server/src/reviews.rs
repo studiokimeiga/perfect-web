@@ -314,47 +314,6 @@ pub(crate) fn writes(with: With, written: Arc<Mutex<Written>>) -> Ops {
     ops
 }
 
-/// **Whether `MayRate(store)` holds for a session's principal** (ADR-0341,
-/// decision 3): their latest order is delivered, holds `store`, and has no
-/// rating of it, read through the command's own operations, so within its
-/// transaction, as `OwnsPost(post)` reads a post's author. Only the order's
-/// owner: the order is read by the principal's own user.
-pub(crate) fn may_rate(
-    principal: Option<crate::identity::Principal>,
-    bound: &[&Val],
-    host: &BTreeMap<String, HostFn>,
-) -> Result<bool, String> {
-    let Some(principal) = principal else {
-        return Ok(false);
-    };
-    let [Val::String(store)] = bound else {
-        return Err(format!(
-            "MayRate takes one store id, and was given {bound:?}"
-        ));
-    };
-    let read = host
-        .get(FOR_ORDER)
-        .ok_or("MayRate reads the reader's order through store:data/ratings#for-order")?;
-    match read(&[Val::String(principal.user)])?.as_slice() {
-        [order] => Ok(rateable(order, store)),
-        other => Err(format!("ratings#for-order answered {other:?}")),
-    }
-}
-
-/// Whether an order, as `#for-order` answers it, is delivered and holds
-/// `store` with no rating given.
-fn rateable(order: &Val, store: &str) -> bool {
-    let delivered = matches!(val_at(order, &["delivered"]), Some(Val::Bool(true)));
-    let Some(Val::List(stores)) = val_at(order, &["stores"]) else {
-        return false;
-    };
-    delivered
-        && stores.iter().any(|of| {
-            matches!(val_at(of, &["store"]), Some(Val::String(id)) if id == store)
-                && matches!(val_at(of, &["given"]), Some(Val::Option(None)))
-        })
-}
-
 // --- PostgreSQL --------------------------------------------------------------
 
 fn pg(e: postgres::Error) -> String {

@@ -671,8 +671,7 @@ fn the_structured_concurrency_rules_run_on_real_bodies() {
     // `g` is declared: since 2026-08-10 a bare call to a name nothing declares
     // is `PW0021`, and a control that tripped it would be measuring the wrong
     // rule.
-    let plain =
-        "module m\nfn g() -> () !{} { todo }\nview V() !{} {\n    task.spawn(work) { g() }\n}\n";
+    let plain = "module m\nfn g() -> () !{} { todo }\nfn f() -> () !{} {\n    task.spawn(work) { g() }\n    ()\n}\n";
     assert!(
         check_sources(&[("p.pw".into(), plain.into())])[0]
             .1

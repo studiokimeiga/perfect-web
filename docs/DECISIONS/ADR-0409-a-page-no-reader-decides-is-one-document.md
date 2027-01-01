@@ -198,3 +198,8 @@ gap is WebAssembly, and it is the next work.
 - **The controls**: `scripts/prerender_mutations.py` (the mark and the host,
   strict, every kill at an assertion) and one in
   `scripts/device_store_mutations.py` (a page brought back reads nothing).
+
+## Amended by ADR-0474 (2026-12-28)
+
+PW5049 reads a page's layout and views now, and not only its own body. The rule
+here is unchanged: it reads the plan, which names every predicate the page asks.

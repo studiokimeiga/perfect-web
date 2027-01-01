@@ -155,8 +155,9 @@ fn a_directive_other_than_on_does_not_build() {
             "{e}"
         ),
     }
-    // An XML namespace is part of an attribute's name.
-    let src = view("<p xml:lang={s}>x</p>");
+    // An XML namespace is part of an attribute's name, in a drawing: HTML has no
+    // `xml:lang` (ADR-0471).
+    let src = view("<svg xml:lang={s}><path d=\"M0 0\" /></svg>");
     assert!(reported(&src).is_empty());
     if let Err(e) = pw_core::program::build(&units(&src)) {
         panic!("{e}");

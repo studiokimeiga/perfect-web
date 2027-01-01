@@ -78,3 +78,9 @@ fn account_of(user: User<UserId>) -> Option<Account> !{ session.read }
 // invocation; browser arguments never manufacture this handle.
 fn previous_user() -> Option<User<UserId>> !{ session.read }
     host "pw:host/principal#previous"
+
+// **The reader of an id, for a command `invoked_by Operator`** (ADR-0454):
+// no reader asks for one, so it names whom it acts for. Nothing else may
+// reach it (PW6407), and the host answers it to nothing else.
+fn user_named(id: UserId) -> User<UserId> !{ operator.act }
+    host "pw:host/operator#user"

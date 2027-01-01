@@ -7,6 +7,7 @@
 // it is §15.5's forced stale item, which the first test is.
 import { expect, test } from "@playwright/test";
 import { MUTABLE_PORTS } from "../host-metadata.mjs";
+import { ON_TABLES, STORE_PAGE, stock as stocked } from "./store-desk.mjs";
 
 test.use({
   baseURL: async ({}, use, testInfo) => {
@@ -18,21 +19,20 @@ test.use({
 test.describe.configure({ mode: "serial" });
 
 async function ready(page) {
-  await page.goto("/StorePage.html");
+  await page.goto(STORE_PAGE);
   await page.waitForFunction(() => document.documentElement.dataset.pwReady);
 }
 
 // Untold unless `tell`: then `InventoryChanged(47, item)` (ADR-0178).
 async function stock(request, item, available, tell = false) {
-  const told = tell ? "&tell=true" : "";
-  const r = await request.post(`/bench/stock?item=${item}&available=${available}${told}`);
-  expect(r.ok()).toBe(true);
+  expect(await stocked(request, item, available, tell)).toBe(true);
 }
 
 test("an item sold out since the page was rendered is refused by name (test 10)", async ({
   page,
   request,
 }) => {
+  test.skip(ON_TABLES, "its operator's command tells every page, so none has the Add to press");
   await ready(page);
   await stock(request, "cortado", false);
   try {

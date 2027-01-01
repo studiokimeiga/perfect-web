@@ -36,6 +36,8 @@ for f, text in texts.items():
         print("error: [PW5001] `Unread` declares a shared cache"); errors += 1
     if "uses helper" in text and not any("fn helper" in t for t in texts.values()):
         print("error: [PW0100] unknown name `helper`"); errors += 1
+    if "ANOTHERS" in text:
+        print("error: [PW0373] `at` binds `pw:host/clock#at`, which is the platform's to bind"); errors += 1
 print(f"pw check: {len(texts)} file(s), {errors} error(s), 0 warning(s)")
 """
 
@@ -139,6 +141,17 @@ class MutantPrograms(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("the helper is gone: names ['PW0100'], and the program it leaves checks", out)
 
+    def test_the_platforms_own_source_may_differ_from_the_one_pw_holds(self):
+        # PW0373 says only that they differ, and only of that source.
+        files = {
+            "packages/pw-platform-web/clock.pw": "module clock\nx\n",
+            "examples/store/app.pw": "module store.app\nimport clock\nx\n",
+        }
+        for changed, code in (("packages/pw-platform-web/clock.pw", 0), ("examples/store/app.pw", 1)):
+            with self.subTest(changed=changed):
+                got, out = run(tree(files, one(changed, "x\n", "ANOTHERS\n")))
+                self.assertEqual(got, code, out)
+
     def test_the_control_a_mutant_that_leaves_a_program_passes(self):
         code, out = self.run_on("place(b, a, c)")
         self.assertEqual(code, 0, out)
@@ -199,6 +212,22 @@ class MutantPrograms(unittest.TestCase):
         self.assertIn("in 1 programs (examples/rejected/R-1.pw)", out)
         program, problems = load().Programs(root).program("examples/rejected/R-1.pw")
         self.assertEqual(program, ["examples/accepted/A-1.pw", "examples/rejected/R-1.pw", "packages/pw-std/List.pw"])
+        self.assertEqual(problems, [])
+
+    def test_a_tie_is_the_librarys_and_not_another_apps(self):
+        # `examples/store-tables` declares what `examples/lib` does for the
+        # store beside them both (ADR-0457): each is its own program's.
+        files = {
+            "examples/store/app.pw": "module store.app\nimport Carts\nx\n",
+            "examples/lib/Carts.pw": "module Carts\n",
+            "examples/store-tables/Carts.pw": "module Carts\n// BROKEN\n",
+        }
+        root = tree(files, one("examples/store/app.pw", "x\n", "y\n"))
+        code, out = run(root)
+        self.assertEqual(code, 0, out)
+        program, problems = load().Programs(root).program("examples/store")
+        self.assertIn("examples/lib/Carts.pw", program)
+        self.assertNotIn("examples/store-tables/Carts.pw", program)
         self.assertEqual(problems, [])
 
     def test_an_import_it_cannot_resolve_fails(self):

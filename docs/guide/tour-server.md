@@ -33,7 +33,9 @@ fn rename(item: String, name: String) -> Result<Item, String> !{ database.write<
   and the compiler places that code where it can run: at the origin, never
   in the browser (ADR-0026).
 - The platform's own operations are bound the same way: `current_session()`
-  is `host "pw:host/session#read"` in the platform package.
+  is `host "pw:host/session#read"` in the platform package. Those are the
+  platform's alone to bind: a program that binds one is refused (PW0373), and
+  calls the platform's function instead (ADR-0458).
 
 **These operations are written in Rust**, in the development server's
 data layers for the reference apps: the feed's, the store's and kiokun's.
@@ -288,7 +290,9 @@ fn pending(feed: List<Item>, text: PostText) -> List<Item> !{} {
   since the server runs it for any request that names it, a page or none
   (PW0367): `requires` and its predicates, or `requires Anyone`, alone, for
   a command anyone may run. A command the platform runs says `invoked_by`
-  instead.
+  instead: a payment's outcome (`Payments`), the clock (`Clock`), a sign-in
+  (`Identity`), or whoever runs the site (`Operator`), who asks for one on
+  the server's own machine and never from a page (ADR-0454).
 - `idempotent_by InteractionId`: each press carries an interaction, and a
   second delivery of it is answered from the first, not run again
   (ADR-0121). Required for a command a page sends (PW0338).

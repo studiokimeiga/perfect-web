@@ -1,17 +1,16 @@
 ADR-0047 - every name resolves, in lexical scope
 
 produced by: just e10-names
-commit: 83ad1ab1f92c0bc4377dfc72df28643828771bb5
-ci: https://github.com/studiokimeiga/perfect-web/actions/runs/43929087203 (Ubuntu 24.04.5 LTS on GitHub Actions, x86_64)
+commit: 87f83b7968e0573e93d2c56c160cd446ab4b8080
 rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
 
 == the name tests (compiler/pw-core/tests/every_name_resolves.rs)
 
-test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
 
 == what must stay clean: errors reported
 
-accepted corpus: 50 programs, 41 with no error, 9 refused exactly as listed (examples/accepted/build-refusals.json: 9 entries)
+accepted corpus: 54 programs, 45 with no error, 9 refused exactly as listed (examples/accepted/build-refusals.json: 9 entries)
 store: 0
 kiokun: 0
 
@@ -24,7 +23,7 @@ a block's bindings outlive it: KILLED (1 of 21 tests fail)
 a lambda's parameters outlive its body: KILLED (1 of 21 tests fail)
 a match arm's bindings reach the arms after it: KILLED (1 of 21 tests fail)
 a loop's pattern outlives the loop: KILLED (1 of 21 tests fail)
-a record shorthand is not read: KILLED (1 of 21 tests fail)
+a field given alone is not read: KILLED (1 of 21 tests fail)
 a nested template part is walked again in the outer scope: KILLED (6 of 21 tests fail)
 an `{#each}` source is not read: KILLED (1 of 21 tests fail)
 an `{#each}` item outlives its block: KILLED (2 of 21 tests fail)

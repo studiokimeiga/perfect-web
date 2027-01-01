@@ -268,8 +268,8 @@ fn a_layout_with_a_stream_keeps_a_page_unmarked() {
 }
 
 /// What a layout or a view asks of its reader is in the page's document,
-/// though the page itself names no predicate and so says nothing of whose
-/// it is (the independent review's first finding).
+/// though the page itself names no predicate (the independent review's first
+/// finding). Such a page says whose it is, or is refused (PW5049, ADR-0474).
 #[test]
 fn a_predicate_asked_by_a_layout_or_a_view_keeps_a_page_unmarked() {
     // Last before the page: a predicate's clauses run on to its next word.
@@ -278,12 +278,14 @@ fn a_predicate_asked_by_a_layout_or_a_view_keeps_a_page_unmarked() {
         "layout Shell {{\n    view {{\n        {{#if SignedIn}}<p>in</p>{{/if}}\n        \
          <main><slot /></main>\n    }}\n}}\n\n{predicate}"
     );
-    let clauses = "    route  \"/p\"\n    layout Shell\n";
-    let src = program(&layout, "page P()", clauses, "", LOCAL);
+    let whose = "    cache private\n";
+    let clauses = format!("    route  \"/p\"\n    layout Shell\n{whose}");
+    let src = program(&layout, "page P()", &clauses, "", LOCAL);
     assert!(!marked(&src), "{src}");
     let view =
         format!("view Asks() !{{}} {{\n    {{#if SignedIn}}<p>in</p>{{/if}}\n}}\n\n{predicate}");
-    let src = program(&view, "page P()", ROUTE, "", "<Asks />");
+    let clauses = format!("{ROUTE}{whose}");
+    let src = program(&view, "page P()", &clauses, "", "<Asks />");
     assert!(!marked(&src), "{src}");
     // And the plan says what it asks, so a host can answer it.
     let build = built(&src);
@@ -294,6 +296,21 @@ fn a_predicate_asked_by_a_layout_or_a_view_keeps_a_page_unmarked() {
         Some(vec!["SignedIn".to_string()]),
         "{src}"
     );
+}
+
+/// A template reads a predicate where the page has a signal of its name, and the
+/// rule that asks whose a page is reads the signal. So what the document holds
+/// decides, and not that the program was accepted (ADR-0474's fourth review).
+#[test]
+fn a_page_whose_template_reads_a_predicate_is_not_marked() {
+    let page = |signal: &str| {
+        let predicate = "predicate SignedIn\n    says \"Sign in.\"\n\n";
+        let body = format!("    signal {signal}: Bool = true\n");
+        let shown = format!("{{#if {signal}}}<p>in</p>{{/if}}");
+        program(predicate, "page P()", ROUTE, &body, &shown)
+    };
+    assert!(!marked(&page("SignedIn")));
+    assert!(marked(&page("Shown")));
 }
 
 /// **What a host reads**: the plan's JSON says so of a page that is marked,

@@ -3648,12 +3648,92 @@ signs them in, with their rows.
 - A settlement that failed runs again when the provider says it again. Its failure had
   been the answer until the host was started again.
 
+**2026-12-26 — an operator's command is asked for on the machine, never by a page.**
+
+[ADR-0454](DECISIONS/ADR-0454-an-operators-command-is-asked-on-the-machine.md):
+`invoked_by Operator` is a fourth invoker, asked for with `pleris-operate` at a socket
+that only the host's own user, and root, can come to. No port, no route, no password.
+- It runs as any command does, once under the asking's name, and does nothing that is a
+  reader's: no session, payment or scheduled run (PW6406).
+- It writes a reader's own rows for the reader an argument names,
+  `context.user_named(id)`, which nothing else may reach (PW6407). The engine holds it
+  again by itself.
+- Staff who sign in, with what each may do, may come later beside it.
+
+**2026-12-26 — what the ports leave to the host, to a row and to the program.**
+
+[ADR-0455](DECISIONS/ADR-0455-what-the-ports-leave-to-the-host-to-a-row-and-to-the-program.md):
+- What a test makes an operation meet (a failure, a delay, a hold) is the host's, by the
+  operation's key and for the session that asked, on a development server alone. No
+  adapter has a fault of its own.
+- How far a store is from a place is a seeded row. The language gets no square root.
+- A search is the program's own, over a table it reads whole. It is refused somewhere
+  above 2,400 rows, by the instructions one call is given.
+
+**2026-12-26 — the feed on tables of its own.**
+
+[ADR-0456](DECISIONS/ADR-0456-the-feed-on-tables-of-its-own.md): `examples/feed-tables`
+is the feed page for page over tables it declares, beside the hand-written one until that
+is removed.
+- One sequence orders everything, so one mark says what is unread. A person likes a post
+  once. Notifications are read from what they tell of.
+- A deployment's first rows are a file it names (`PW_TABLES_FIRST_ROWS`), put in once in
+  a database's life.
+- Deleting a post hides what answers it, which stays stored until G3.
+- A thread takes 500 posts, and 60 above one, so that its page can always be shown.
+- A record literal is held to the type it names, by a path too, and a program's own
+  function may be given a map or a set.
+
+**2026-12-27 — the store on tables of its own.**
+
+[ADR-0457](DECISIONS/ADR-0457-the-store-on-tables-of-its-own.md): `examples/store-tables`
+is the store's data as tables, under the store's own pages, beside the hand-written data
+until that is removed.
+- Its people ask for what they change at an operator's desk. Who may rate a store is the
+  program's to say, and no longer the host's.
+- It holds 200 stores and 1,000 dishes, which is what a search of them all is known to
+  bear. A text in ASCII is put in another case without a search of Unicode's tables.
+
+**2026-12-27 — an operation of the platform's is the platform's to bind.**
+
+[ADR-0458](DECISIONS/ADR-0458-an-operation-of-the-platforms-is-the-platforms-to-bind.md):
+a program that binds an operation of `pw:`, the platform's namespace, is refused (PW0373),
+and is told what to call or declare instead.
+- A module is the platform's by its text, which the compiler was built with. A path and a
+  module's name are an application's to take.
+- No program in the repository bound one.
+
+**2026-12-27 — a project file and a language server.**
+
+[ADR-0459](DECISIONS/ADR-0459-a-project-file-and-a-language-server.md):
+- `pleris.json` names an app's sources, and the schema lock it is held to. A key it does not
+  have is refused.
+- `pw check DIR` checks a whole app with the standard packages, as `pw build --dist` builds it.
+- The language server is `pw lsp`, and makes the full check that `pw check` makes. Beside a
+  file that does not parse, the rest is checked with the last of its texts that did.
+- It also gives an outline, formatting, the fixes that are edits, and what a name is and
+  where it is declared, read from the program as it was checked. `docs/EDITORS.md` sets up
+  Neovim and Helix.
+- `pw new NAME` writes the guide's notes app into an empty directory, and writes over nothing.
+- An edit is checked in 13 ms in the notes app and 298 ms in the store, optimized; in 77 ms
+  and 2 s as `cargo build` makes `pw`.
+
 **2026-12-27 — a table that names a user says who may read it.**
 
 [ADR-0462](DECISIONS/ADR-0462-a-table-that-names-a-user-says-who-may-read-it.md):
 A table any reader writes, whose rows name a user, says `public table` or `owned by`
 (PW6927, amends ADR-0395). A forgotten owner, answered with `written by anyone`, had
 shown every reader everyone's notes, and nothing said so.
+
+**2026-12-27 — a habit from JavaScript is told what Pleris writes.**
+
+[ADR-0463](DECISIONS/ADR-0463-a-habit-is-told-what-it-is-written-as.md):
+`const x = 1`, `fetch(..)`, `onClick={..}` or `{open && <p>}` is refused as it was,
+and the refusal's help now says what to write instead.
+- One table holds them, and changes a refusal's help alone: no code, message or
+  place, and no program is taken that was not.
+- A name the program declares is never answered as a habit.
+- A row is there only where a test compiles what it says to write.
 
 **2026-12-27 — a page's own stylesheet.**
 
@@ -3693,3 +3773,87 @@ What stands before `{ }` is read, whatever it is: `foo(nosuch) { }` had checked.
 is `Dog { age, name }`, its type named with a capital, and in the head of an `if`, a
 `for` or a `match` it is in parentheses (PW0032; builds ruling 1 of ADR-0195).
 - A type written where a value is, `h(Dog)`, is refused (PW0027).
+
+**2026-12-27 — nothing in a tag is skipped.**
+
+[ADR-0469](DECISIONS/ADR-0469-nothing-in-a-tag-is-skipped.md):
+`<button @click="go()">` and `<img {src}>` checked clean, and were sent as a button
+that does nothing and an image with no address. What stands in a tag and is no
+attribute is refused now (PW0001), and told how it is written here.
+- A closing tag closes the element it names, and one left open is told where it
+  begins (PW0006): `<b><i>x</b></i>` had closed each with the other's.
+- `<a href=/p/1/>` is refused, since HTML gives the `/` to the value, and so is a
+  value in no quotes that holds one, `title=it's`. Amends ADR-0167.
+- A quote in a paragraph is a quote, and `a < b` is text. A quote had begun a
+  string, up to the next one.
+- What is wrong in a tag or in a `{ }` is told once.
+
+**2026-12-27 — an attribute is one its element has.**
+
+[ADR-0471](DECISIONS/ADR-0471-an-attribute-is-one-its-element-has.md):
+`<p className="big">`, `<img scr="/a.png">` and `<button href="/x">` checked clean,
+were sent, and did nothing. An attribute the HTML standard does not give its element
+is refused now (PW5054), and told what to write: `class`, `src`, or which elements
+have it. A name of one's own begins with `data-`.
+- `readOnly={false}` is sent as no attribute. It had been sent as `readOnly="false"`,
+  which HTML reads as true.
+- An icon copied from a React program is told SVG's names: `strokeWidth` is
+  `stroke-width`, and was drawn without it.
+- `bind:title` in a view with no signal is told what to write (PW5304). Amends
+  ADR-0142.
+
+**2026-12-27 — markup is a line of its view.**
+
+[ADR-0472](DECISIONS/ADR-0472-markup-is-a-line-of-its-view.md):
+`{if open { <p>a</p> } else { <p>b</p> }}` checked clean in a view, and sent both
+paragraphs, after the rest of it. Markup in an `if`, a `match`, a `for`, a list, a
+`let` or a call is refused now (PW5055), and told its block: `{#if open}`.
+- A line of a view that is no markup, `"Hello"` or `{name}`, was sent nowhere. It is
+  refused (PW5056), and told how a value of its type is shown.
+- `return <p>Hi</p>` is told at the `return`.
+- A clause a view does not read, `cache private`, is told so after a line of it too.
+
+**2026-12-27 — every clause of a declaration is read.**
+
+[ADR-0473](DECISIONS/ADR-0473-every-clause-of-a-declaration-is-read.md): a page's
+`not_found_on` after a `signal` was read by nothing, and the page answered 200 where it
+means 404. So was a clause in the braces where another stands before the brace: two
+pages could both be served at `route "/d"`. A clause is read before the brace, first in
+it, and after any line of it now, and by one set of rules.
+- One written twice is told at the second, wherever the two stand (PW0028).
+- A query's and a command's lines are code, and still admit none (ADR-0216).
+- A value may be named `key` or `load` and be used on a block's first line. Amends
+  ADR-0472, whose two limits this ends.
+
+**2026-12-28 — a page holds what the views it uses show.**
+
+[ADR-0474](DECISIONS/ADR-0474-a-page-holds-what-the-views-it-uses-show.md):
+A page that showed a user's query inside `<Panel />` passed `cache shared` and
+`placement build`, and was refused both with the same markup written in it. A tag is
+a read now, as a call is, and a page reads its layout (PW5001, PW5002, PW5004, the
+contract). A tag names a view beside a type of its name, a page is asked what its
+views ask (PW5049), and a button's command is no read. What a materialization's body
+makes is labelled. Amends ADR-0118, ADR-0129, ADR-0282, ADR-0303, ADR-0307 and
+ADR-0409.
+
+**2026-12-28 — a clause that nothing reads is told.**
+
+[ADR-0480](DECISIONS/ADR-0480-a-clause-that-nothing-reads-is-told.md):
+`route "/x"` in a page's `view { .. }`, `cache private` in an `if` and `privacy
+Nonsense` on a page each checked clean and did nothing. A clause is told where its block
+reads none (PW5105), and `policy::read_in` says which statement's block reads which.
+- A page that says `privacy Public` and shows a session's cart is refused (PW5057), and
+  told what it holds and what brings it. Leaving `privacy` out is right for most pages.
+- `scope page` in a component outlives it, as `scope session` does (PW2004), and a
+  component's `resource` is held to that too. Amends ADR-0216; ends two limits of
+  ADR-0473.
+
+**2026-12-30 — a shared fragment keeps no one reader's value.**
+
+[ADR-0481](DECISIONS/ADR-0481-a-shared-fragment-keeps-no-one-readers-value.md):
+A materialization that is `partition public` and shows `{query Cart(1)}` checked clean, and
+its one entry is served to everyone. PW5101 read what it `depends_on`. It reads what the
+body makes now: through a call, a view, a parameter it is found by, or a record made there.
+- A function that the host answers, and whose row says `session.read`, answers the
+  session's, where neither its keyword nor its types say whose. A shared cache is held to that too (PW5001).
+- Amends ADR-0118 and ADR-0128; ends the limit ADR-0474 calls its first follow-up.

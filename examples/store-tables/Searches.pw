@@ -1,0 +1,177 @@
+// **A search of the stores and their dishes** (ADR-0308), over the tables read whole
+// (ADR-0455): each term in lower case, part of a field of each. A store is found where it
+// matches or one of its dishes does.
+module Searches
+import List
+import Map
+import String
+import Shops
+import Dishes
+import Distances
+import SavedAddresses
+import ChosenAddresses
+import Addresses.{ reach_of }
+import domain.{ StoreId, MenuItemId, Money, USD, same_store }
+import capability.{ User, UserId }
+
+// **A dish that matched**, as the search shows it: its store's page is
+// where it is ordered.
+type DishHit = DishHit {
+    id: MenuItemId,
+    name: String,
+    description: String,
+    category: String,
+    price: Money<USD>,
+}
+
+// **A store that matched**, or whose dishes did, and the dishes of it that
+// matched, the first five, with how many more.
+type StoreHit = StoreHit {
+    id: StoreId,
+    name: String,
+    description: String,
+    cuisine: String,
+    dishes: List<DishHit>,
+    more_dishes: Int,
+}
+
+// **What a search found**: the stores, the first twenty, with how many more;
+// and for a reader (`find_for`), whether they chose an address, its label,
+// and how many stores matched that do not reach it, left out.
+type SearchFound = SearchFound {
+    stores: List<StoreHit>,
+    more_stores: Int,
+    chosen: Bool,
+    to: String,
+    beyond: Int,
+}
+
+// **What the data layer refuses to search**: text with no term in it, and
+// text longer than 100 characters.
+type SearchError =
+    | Blank
+    | TooLong
+
+// A store that a search found, and how well it matches; and a dish.
+type Found = Found { shop: Shops.Shop, rank: Int }
+
+type FoundDish = FoundDish { dish: Dishes.Dish, rank: Int }
+
+fn find_for(text: String, reader: User<UserId>) -> Result<SearchFound, SearchError> !{ database.read<Shops>, database.read<Dishes>, database.read<Distances>, database.read<SavedAddresses>, database.read<ChosenAddresses> } {
+    // Before it is read: a word of any length would be more than one call may hold.
+    if String.length(text) > 100 {
+        return Err(SearchError.TooLong)
+    }
+    let terms = List.take(words_apart(terms_of(text)), 6)
+    if List.length(terms) == 0 {
+        Err(SearchError.Blank)
+    } else {
+        let dishes = dishes_found(terms, Dishes.all())
+        let found = stores_found(terms, Shops.all(), dishes)
+        let near = reach_of(List.map(found, f => f.shop.id), reader)
+        let kept = List.sort_by(List.filter(found, f => List.any(near.each, r => r.delivers & same_store(r.store, f.shop.id))), (a, b) => in_order(a.rank, a.shop.name, a.shop.at, b.rank, b.shop.name, b.shop.at))
+        Ok(SearchFound {
+            stores: List.map(List.take(kept, 20), f => hit(f.shop, List.filter(dishes, d => same_store(d.dish.store, f.shop.id)))),
+            more_stores: past(List.length(kept), 20),
+            chosen: near.chosen,
+            to: near.to,
+            beyond: List.length(found) - List.length(kept),
+        })
+    }
+}
+
+fn past(n: Int, shown: Int) -> Int !{} {
+    if n > shown { n - shown } else { 0 }
+}
+
+// A store as a search shows it, and `its` dishes that match, the first five.
+fn hit(shop: Shops.Shop, its: List<FoundDish>) -> StoreHit !{} {
+    StoreHit {
+        id: shop.id,
+        name: shop.name,
+        description: shop.description,
+        cuisine: shop.cuisine,
+        dishes: List.map(List.take(its, 5), d => DishHit { id: d.dish.id, name: d.dish.name, description: d.dish.description, category: d.dish.category_name, price: d.dish.price }),
+        more_dishes: past(List.length(its), 5),
+    }
+}
+
+// By rank, then by name, then as they are listed.
+fn in_order(rank_a: Int, name_a: String, at_a: Int, rank_b: Int, name_b: String, at_b: Int) -> Int !{} {
+    if rank_a != rank_b {
+        rank_a - rank_b
+    } else if name_a < name_b {
+        0 - 1
+    } else if name_b < name_a {
+        1
+    } else {
+        at_a - at_b
+    }
+}
+
+// The dishes that match, the best first.
+fn dishes_found(terms: List<String>, dishes: List<Dishes.Dish>) -> List<FoundDish> !{} {
+    let ranked = List.map(dishes, dish => FoundDish { dish: dish, rank: rank(terms, dish.name, dish.category_name, dish.said) })
+    List.sort_by(List.filter(ranked, d => d.rank < 3), (a, b) => in_order(a.rank, a.dish.name, a.dish.at, b.rank, b.dish.name, b.dish.at))
+}
+
+// The stores that match, or that have a dish that does: as well as its best one, which
+// is the first of `dishes` that is theirs.
+fn stores_found(terms: List<String>, shops: List<Shops.Shop>, dishes: List<FoundDish>) -> List<Found> !{} {
+    let nothing: Map<StoreId, Int> = Map.empty()
+    let best = List.fold(dishes, nothing, (all, d) => if Map.contains(all, d.dish.store) { all } else { Map.insert(all, d.dish.store, d.rank) })
+    let found = List.map(shops, shop => {
+        let own = rank(terms, shop.name, shop.cuisine, String.to_lower(shop.description))
+        let its = match Map.get(best, shop.id) { Some(r) => r, None => 3 }
+        Found { shop: shop, rank: if own < 3 { own } else { 3 + its } }
+    })
+    List.filter(found, f => f.rank < 6)
+}
+
+// **How well the terms match**: 0 where each is in the name, 1 where each is in the name
+// or the second field, 2 where each is in any, and 3 where one is in none. So as well as
+// the worst of them does. The third is in lower case already.
+fn rank(terms: List<String>, name: String, second: String, c: String) -> Int !{} {
+    let a = String.to_lower(name)
+    let b = String.to_lower(second)
+    List.fold(terms, 0, (worst, t) => if worst == 3 | String.contains(a, t) {
+        worst
+    } else if String.contains(b, t) {
+        if worst > 1 { worst } else { 1 }
+    } else if String.contains(c, t) {
+        2
+    } else {
+        3
+    })
+}
+
+// **The words that say something more**: not one that is part of another, since what has
+// the other has it. The first six are searched for. Each is looked for in all that is
+// said of every dish, and one call is given so many instructions.
+fn words_apart(words: List<String>) -> List<String> !{} {
+    let none: List<String> = []
+    List.fold(words, none, (kept, word) => if List.any(kept, k => String.contains(k, word)) {
+        kept
+    } else {
+        List.concat(List.filter(kept, k => !String.contains(word, k)), [word])
+    })
+}
+
+// The words of a text, in lower case: what stands between Unicode's white space.
+fn terms_of(text: String) -> List<String> !{} {
+    let none: List<String> = []
+    let no_points: List<Int> = []
+    let read = List.fold(String.codepoints(text), Words { words: none, word: no_points }, (w, c) => if is_space(c) { ended(w) } else { Words { words: w.words, word: List.concat(w.word, [c]) } })
+    ended(read).words
+}
+
+type Words = Words { words: List<String>, word: List<Int> }
+
+fn ended(w: Words) -> Words !{} {
+    let no_points: List<Int> = []
+    if List.length(w.word) == 0 { w } else { Words { words: List.concat(w.words, [String.to_lower(String.from_codepoints(w.word))]), word: no_points } }
+}
+
+fn is_space(c: Int) -> Bool !{} {
+    c == 32 | (c >= 9 & c <= 13) | c == 133 | c == 160 | c == 5760 | (c >= 8192 & c <= 8202) | c == 8232 | c == 8233 | c == 8239 | c == 8287 | c == 12288
+}

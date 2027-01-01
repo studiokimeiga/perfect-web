@@ -1,0 +1,25 @@
+// What each store sells, in the order its menu lists it. A search reads them all, which is
+// what bounds them (ADR-0455). `said` is the description in lower case, kept so that a
+// search does not put every one of them in it again (ADR-0457).
+module Dishes
+import domain.{ StoreId, MenuItemId, Money, USD }
+
+type Dish = Dish {
+    id: MenuItemId,
+    store: StoreId,
+    at: Int,
+    name: String,
+    description: String,
+    said: String,
+    price: Money<USD>,
+    available: Bool,
+    category: String,
+    category_name: String,
+}
+
+table Dishes
+    row     Dish
+    key     id
+    order   at
+    index   by_store on store
+    bounded 250

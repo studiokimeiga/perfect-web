@@ -42,6 +42,13 @@ an attribute alone did not say so in its plan. `just e14-site` records it in
 three engines with twenty-six mutants. Deployed 2026-12-26, on the owner's
 word, from `aace3917` and then `cefb8984`.
 
+**An operation of the platform's is the platform's to bind, 2026-12-27**
+(ADR-0458). A program that binds an operation
+of `pw:` is refused (PW0373), where any module could bind one with a
+signature and an effect row of its own. Corpus C36 holds it: R-126 and two
+generality witnesses (55 accepted programs with C39, 115 rejected; generality 85 / 85).
+Held by eight mutants.
+
 **L7's G4, 2026-11-17: an asset on an owned public table**
 (`wip/l7-owned-assets`, on G10 and G5). The feed's post keeps its image in
 its own row, a `public table` owned by its author, written by them alone
@@ -998,9 +1005,10 @@ evidence. No failed result is promoted by this summary.
   budget decisions. Framework-wide performance superiority and broad
   application correctness are not established.
 - The landed tree's [backend refusal inventory](../examples/accepted/build-refusals.json)
-  records nine exact refusals: resource mounting (A-007), body-level secret
-  binding (A-010), build-time page values (A-013), style directives (A-018),
-  and placeholder dependencies (A-014/A-025/A-026/A-027/A-034). Repairing
+  records four exact refusals: resource mounting (A-007), body-level secret
+  binding (A-010), build-time page values (A-013) and style directives
+  (A-018). It recorded nine until corpus C39 gave the five that depended on
+  placeholders (A-014/A-025/A-026/A-027/A-034) real bodies. Repairing
   A-008's WIT collision exposed six existing gaps; the historical compiler
   reproduces the same nine when only A-008 is omitted. The
   [causal probe](evidence/tooling/corpus-after-wit.txt) preserves both runs.

@@ -98,7 +98,20 @@ import 'just/production-host.just'
 import 'just/author-tests.just'
 import 'just/sign-in-oidc.just'
 import 'just/payer-rows.just'
+import 'just/habits.just'
+import 'just/attribute-names.just'
+import 'just/markup-place.just'
 import 'just/guests-work.just'
+import 'just/every-clause.just'
+import 'just/clauses-read-by-nothing.just'
+import 'just/shared-fragment.just'
+import 'just/operator.just'
+import 'just/operation-faults.just'
+import 'just/feed-tables.just'
+import 'just/store-tables.just'
+import 'just/project-file.just'
+import 'just/language-server.just'
+import 'just/new-app.just'
 
 default:
     @just --list
@@ -133,7 +146,7 @@ fmt-check:
 
 # Local pre-publication contract. Slower than CI's rustfmt-only first gate,
 # but catches Clippy and mutation-anchor problems before any PR is opened.
-preflight: fmt-check lint case-check mutation-anchors corpus-categories corpus-counts program-census
+preflight: fmt-check lint python-lint case-check mutation-anchors corpus-categories corpus-counts program-census
     @python3 -m compileall -q scripts research/failures/tools
 
 # Each corpus fixture names a category `corpus-check` lists. Two PRs added a
@@ -156,6 +169,14 @@ corpus-counts:
 # of its own was in none (ADR-0443), which its recipe said two hours later.
 program-census:
     python3 scripts/check_build_programs.py --covered
+
+# What `Python Ruff (new-only)` refuses in CI. A generator's `f = lambda ..` passed
+# this preflight and stopped a pull request (ADR-0471): the check was in CI alone.
+# It needs `ruff`, which nothing here installs, and says so where there is none.
+python-lint:
+    @if command -v ruff >/dev/null; then \
+        python3 scripts/quality_delta.py --base "$(git merge-base origin/master HEAD)"; \
+    else echo "python-lint: NOT RUN, there is no ruff here; CI runs it"; fi
 
 lint:
     cargo clippy --workspace --all-targets -- -D warnings
@@ -239,7 +260,7 @@ test-unit:
 test-compile:
     # ADR-0276: the reference apps, the demo and the generality cases too;
     # `examples/history` keeps the sources as they were.
-    cargo run --quiet -p pw-cli -- fmt --check examples/*.pw examples/lib/*.pw examples/accepted/*.pw examples/rejected/*.pw examples/rules/*/*.pw examples/kiokun/*.pw examples/kiokun-site/*.pw packages/*/*.pw examples/feed/*.pw examples/store/*.pw examples/demo/*.pw examples/generality/*/*.pw examples/tables/*.pw examples/owned/*.pw examples/todomvc/*.pw
+    cargo run --quiet -p pw-cli -- fmt --check examples/*.pw examples/lib/*.pw examples/accepted/*.pw examples/rejected/*.pw examples/rules/*/*.pw examples/kiokun/*.pw examples/kiokun-site/*.pw packages/*/*.pw examples/feed/*.pw examples/feed-tables/*.pw examples/store/*.pw examples/store-tables/*.pw examples/demo/*.pw examples/generality/*/*.pw examples/tables/*.pw examples/owned/*.pw examples/todomvc/*.pw
     cargo run --quiet -p corpus-check -- examples
     # The accepted corpus as the ONE program it is: the shared library plus
     # every accepted file. Feeding it the rejected files too would ask the

@@ -77,8 +77,8 @@ MUTANTS = [
     (
         "a `user` that opens a declaration is the last one's policy",
         GRAMMAR,
-        "        if self.at_visibility() {\n            return false;\n        }\n        // A value must follow, on this line.",
-        "        // A value must follow, on this line.",
+        "        if self.at_visibility() {\n            return false;\n        }\n        // A value must follow, on this line,",
+        "        // A value must follow, on this line,",
     ),
     (
         "a `user` that opens a declaration is the last clause's value",

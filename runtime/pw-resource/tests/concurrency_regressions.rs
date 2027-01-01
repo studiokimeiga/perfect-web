@@ -746,3 +746,31 @@ fn every_entry_named_is_dropped_and_no_other() {
         "a named entry is read again"
     );
 }
+
+/// A test sets the clock an hour on as a read is under way (2026-12-27): what is
+/// kept is an hour older, and the read has taken no longer than it did.
+#[test]
+fn a_leap_of_the_clock_ages_what_is_kept_and_ends_no_read() {
+    let clock = Clock::new();
+    let rt = Resources::<String>::caching(clock.clone());
+    let mut m = Manifest::new("cart").freshness(30_000);
+    m.timeout = 2_000;
+    let key = Key::new("cart", "a");
+    let read = |said: &'static str, meanwhile: &dyn Fn()| {
+        rt.fetch(&m, &key, |_| {
+            meanwhile();
+            Ok(said.to_string())
+        })
+    };
+    let leaps = read("first", &|| clock.leap(3_600_000));
+    assert!(matches!(leaps, Fetched::Fresh(ref v) if v == "first"));
+    let kept = read("never read", &|| ());
+    assert!(matches!(kept, Fetched::FromCache(_)));
+    clock.leap(30_000);
+    let again = read("second", &|| ());
+    assert!(matches!(again, Fetched::Fresh(ref v) if v == "second"));
+    // Time that passes is still what a read is held to, an hour on.
+    clock.leap(30_000);
+    let slow = read("late", &|| clock.advance(2_000));
+    assert!(matches!(slow, Fetched::TimedOut));
+}
