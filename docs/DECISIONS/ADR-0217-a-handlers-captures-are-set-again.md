@@ -80,8 +80,9 @@ path that nothing gave:
   handler's. It is refused (PW6601), and told to bind a query of it.
 - **A view's prop remembers that it was given through a member**
   (`Read::given`, `Hole::given`), through each view around it and for each field
-  of it. Every place that asked whether a read runs a member where it is written
-  asks this too: the page's plan, and the module that speculates.
+  of it, and so does what the view computes from it, `{k + 1}`. Every place that
+  asked whether a read runs a member where it is written asks this too: the
+  page's plan, and the module that speculates.
 - **Where no host computes it, the page is refused**, and named: of a signal, of
   a page's parameter, in a list that an arm binds. A handler of one is told to
   call the function there by its name, since it has the value.
