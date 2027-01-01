@@ -788,6 +788,8 @@ fn a_captured_float_is_a_number() {
         (1e-6, "0.000001"),
         (-1.5e-6, "-0.0000015"),
         (1e-7, "1e-7"),
+        // 2^-24, whose nearest digits, `..062e-8`, are those of the number under it.
+        (1.0 / 16777216.0, "5.960464477539063e-8"),
         (123456.789, "123456.789"),
         // JSON has no number for these, and compiled code reads their text.
         (f64::NAN, "&quot;NaN&quot;"),

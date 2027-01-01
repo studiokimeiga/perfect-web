@@ -1600,7 +1600,8 @@ pub fn float_text(f: f64) -> String {
     // The fewest digits that read back as `f`, and the power of ten of the first: the
     // specification's `k` and `n - 1`. Of two that are as few, the nearest to `f`, and of two as
     // near, the even one, which is what Rust writes where it is told how many: where it is not,
-    // `1000000000000000.25` is `.3`, and JavaScript's is `.2`.
+    // `1000000000000000.25` is `.3`, and JavaScript's is `.2`. Under a power of two the numbers
+    // lie closer than over it, and there the nearest may read back as the one before.
     let count = |written: &str| {
         written
             .bytes()
@@ -1608,9 +1609,13 @@ pub fn float_text(f: f64) -> String {
             .filter(u8::is_ascii_digit)
             .count()
     };
-    let fewest = count(&format!("{f:e}"));
-    let nearest = format!("{:.*e}", fewest - 1, f.abs());
-    let (mantissa, exponent) = nearest.split_once('e').unwrap_or((&nearest, "0"));
+    let shortest = format!("{:e}", f.abs());
+    let nearest = format!("{:.*e}", count(&shortest) - 1, f.abs());
+    let written = match nearest.parse() == Ok(f.abs()) {
+        true => nearest,
+        false => shortest,
+    };
+    let (mantissa, exponent) = written.split_once('e').unwrap_or((&written, "0"));
     let digits = mantissa.replace('.', "");
     let first: i32 = exponent.parse().unwrap_or_default();
     let sign = if f < 0.0 { "-" } else { "" };

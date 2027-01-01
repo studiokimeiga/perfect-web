@@ -183,6 +183,8 @@ and nothing was told: a handler that added 1.0 to one set a signal to
 - A whole one past 2^53 is not captured in a block the browser renders again:
   it cannot be told there from an `Int` that lost digits. The server writes it.
 - No page shows a `Float` still (PW0609).
+- A signal that the device keeps still loses one that is not finite, and the value
+  it is in, when the page is opened again: its first value is shown.
 
 Fourteen programs, each asked of the development server and its handler run on
 the captures of the page it sent, answered 503 before and are right now: an

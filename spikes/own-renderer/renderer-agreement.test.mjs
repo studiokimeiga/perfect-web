@@ -1527,13 +1527,15 @@ test("a decimal is written as JavaScript writes it, shown and captured (ADR-0195
     const x = Number(`1e${e}`);
     for (const near of [x, x * (1 + Number.EPSILON), x * (1 - Number.EPSILON / 2), x * 1.25, x * 123]) decimals.push(near, -near);
   }
+  // Each power of two, where the numbers under it lie closer than those over it.
+  for (let e = -1074; e <= 1023; e++) decimals.push(2 ** e, -(2 ** e));
   for (let i = 0; i < 20_000; i++) decimals.push(any(), r.int(10 ** 9) / 10 ** r.int(12));
   const [text, , , , , , , , event] = PARTS;
   const requests = decimals.flatMap((v) => [text, event].map((part) => ["render_part", { part, values: { v } }]));
   const { refused } = agree(requests);
   // A whole one from 2^53 to 2^63 is refused, captured: an `Int` there is another number.
   const whole = decimals.filter((v) => Number.isInteger(v) && Math.abs(v) > 2 ** 53 && Math.abs(v) < 2 ** 63);
-  assert.ok(whole.length > 20);
+  assert.ok(whole.length > 40);
   assert.equal(refused, whole.length);
 });
 
