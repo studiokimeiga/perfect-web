@@ -81,15 +81,11 @@ impl Names {
             let Pattern::Bind { name, .. } = body.pat(*pat) else {
                 continue;
             };
-            // What a query is asked with is found among the page's parameters first, so its
-            // answer may share the name of the one it takes the place of.
+            // Under no parameter's name either: a host looks for what it asks a query and a stream
+            // with among the page's parameters, and `<stream query={Orders(who)}>` after
+            // `let who = query Me(..)` is asked with the answer.
             let is_a_signal = body.signals.contains(&id);
-            if is_a_query(body, *init) {
-                // Under a parameter's name too, which nothing after it reads: `let shop = query
-                // ShopOf(shop)`. Markup before it reads the parameter.
-                let read_before = place(id).is_some_and(|q| names.stands.values().any(|m| *m < q));
-                names.hold(id, name, |n| read_before && params.contains(n));
-            } else if is_a_signal {
+            if is_a_signal || is_a_query(body, *init) {
                 names.hold(id, name, |n| params.contains(n));
             }
             // What is computed nothing holds, and a page's markup reads none of it yet (PW5058).

@@ -31,6 +31,7 @@ Each of these was run with the compiler before this change:
 | a page with a `signal a`, then `let a = query X()` | built, and showed the signal |
 | a page's parameter `theme`, beside a view that reads a `signal theme` the device keeps | built, and showed the signal in both places |
 | a view that is given `a`, and provides a module's `signal a` to the views in it | built, and showed what it provides in both places |
+| `let who = query Me(..)` in a page with the parameter `who`, and `<stream query={Orders(who)}>` | built, and asked for the orders of the `who` in the address |
 | a page whose view reads `let worded = "{slug}!"` | built, and answered 404 to every request |
 | `fn outer(k: Int, Placed: Status)`, and a function inside it that matches on `Placed`, where `Status` has a case of that name | built, and read the case: 1, where 5 is right |
 | `let None = 4`, or an `Ok` or an `Err`, and then a `match` whose arm is `None =>` | refused: "`None(..)` is not a case of the scrutinee" |
@@ -60,10 +61,12 @@ Each of these was run with the compiler before this change:
 7. **A page holds each of its values under a name of its own.** Its plan, its templates, its handlers'
    captures and the browser all find a value by name: what a query answers, a signal, one that it
    provides, one that the device keeps. The name is the one written. Where another value of the page is
-   held under that one already, it is one that no source can write, `shop~own2`, as a view's signal has
-   (ADR-0144) and a layout's query has (ADR-0303). What markup means by a name is the last that the body
+   held under that one already, or its parameter has it, it is one that no source can write,
+   `shop~own2`, as a view's signal has (ADR-0144) and a layout's query has (ADR-0303). What markup means by a name is the last that the body
    around it gave the name to **before the markup**, and what its module declares where there is none. A
-   handler in it reads and changes the same one. What a command shows before the server answers
+   handler in it reads and changes the same one, and a `<stream>` in it is asked with the same one: a
+   parameter, or an answer, which is refused (PW6601), since a host asks a stream with neither an
+   answer nor a signal yet. What a command shows before the server answers
    (ADR-0080) is told to the value under the name that the page holds it by. `page_names.rs` is the one
    place that decides this.
 8. **A page's view reads no value that the page computes** in a `let` or a `use`, and none that is a
@@ -86,9 +89,18 @@ Each of these was run with the compiler before this change:
 `tests/spelled_otherwise.rs` gives the locals of whole programs other names: each other's, the names
 of the file's own declarations, and the words the language reads somewhere. It then asks the compiler
 for everything it says and builds. Nothing but the name may differ. A place that is written tomorrow is
-asked too, without the test being told of it. A page's values are compared by which value a name is,
-not by the name: two that swap their names must come to the same page. `tests/fixtures/spelled_pairs` has a small program for each
-place that the larger ones do not reach, with what it is told.
+asked too, without the test being told of it.
+
+What is built is compared by which value each name is, and not by the name (`tests/told_apart`): the
+page's first parameter, its second signal, the row of the loop at part 5, the payload of an arm. Each
+handler is written into the element that it is on, with what it captures, reads and sets told so too. Two
+values that swap their names must come to the same page, and a handler that sets the other signal, or a
+part that reads the other loop's row, does not. At first the names were left out of what was compared,
+and the review showed four such faults that the test called the same. Every program written for the test
+must build, or be one of the two that are refused on purpose.
+
+`tests/fixtures/spelled_pairs` has a small program for each place that the larger ones do not reach, with
+what it is told.
 
 `scripts/name_places_mutations.py` makes each call of the three questions answer, in turn, as if no local
 had the name, and a test must fail. It reads the calls from the source. The first time that it was asked,
@@ -100,7 +112,8 @@ and renders it as a host does.
 ## Not claimed
 
 - **A file that imports `g` and declares its own `g` at its top is told nothing**: its own is meant.
-- **A name in a clause or in a stylesheet's text** is not tried by that test.
+- **A name in a clause or in a stylesheet's text** is not tried by that test, and neither is a page's or a
+  view's parameter: an address, or each use of the view, names it too. Locals are given the names of those.
 - **A query keyed by a computed `let` does not compile.** It is refused now, by name (PW6601), where
   it was keyed by another value.
 - **A module's constant in a function that a handler calls does not compile yet** (PW6601, "`m` is a

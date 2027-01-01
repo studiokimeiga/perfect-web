@@ -138,14 +138,26 @@ MUTANTS = [
     (
         "a page's signal is held under its parameter's name",
         PAGE_NAMES,
-        "                names.hold(id, name, |n| params.contains(n));\n",
-        "                names.hold(id, name, |_| false);\n",
+        "            if is_a_signal || is_a_query(body, *init) {\n                names.hold(id, name, |n| params.contains(n));\n",
+        "            if is_a_signal || is_a_query(body, *init) {\n                names.hold(id, name, |n| !is_a_signal && params.contains(n));\n",
     ),
     (
-        "a query's answer is held under the parameter that the markup before it reads",
+        "a query's answer is held under its page's parameter's name",
         PAGE_NAMES,
-        "                names.hold(id, name, |n| read_before && params.contains(n));\n",
-        "                let _ = read_before;\n                names.hold(id, name, |_| false);\n",
+        "            if is_a_signal || is_a_query(body, *init) {\n                names.hold(id, name, |n| params.contains(n));\n",
+        "            if is_a_signal || is_a_query(body, *init) {\n                names.hold(id, name, |n| is_a_signal && params.contains(n));\n",
+    ),
+    (
+        "a handler sets the signal that is held under its own name for one",
+        TEMPLATE,
+        "                instances.insert(n, to);\n",
+        "                let _ = to;\n",
+    ),
+    (
+        "a handler captures the value that is held under its own name for one",
+        TEMPLATE,
+        "                    (to != root).then(|| (root.to_string(), to.clone()))\n",
+        "                    (to != root && false).then(|| (root.to_string(), to.clone()))\n",
     ),
     (
         "a signal a page provides is held under the page's own value's name",

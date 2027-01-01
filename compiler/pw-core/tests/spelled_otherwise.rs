@@ -22,6 +22,8 @@ use pw_core::lexical::{Binder, Lexical};
 use pw_core::lower::lower_file;
 use pw_syntax::parse_tree;
 
+mod told_apart;
+
 /// One declaration of each kind, whose names the locals are given: no program's own.
 const NAMESAKES: &str = "\n\n\
     opaque type NmKey = String\n\
@@ -461,78 +463,20 @@ fn said(files: &[(String, String)]) -> Said {
     for m in &built.handlers {
         made.push(format!("handler {} {:?}", m.declaration, m.module));
     }
-    let held = Held::of(&built.pages);
+    let held = told_apart::Held::of(&built.pages);
     for m in &built.computed {
-        made.push(held.apart(&m.page, format!("computed {m:?}")));
+        made.push(held.apart(&m.page, &format!("computed {m:?}")));
     }
     for m in &built.speculations {
-        made.push(held.apart(&m.page, format!("speculation {m:?}")));
+        made.push(held.apart(&m.page, &format!("speculation {m:?}")));
     }
     for p in &built.pages {
-        made.push(held.apart(&p.page, format!("page {} {:?}", p.page, p.plan)));
+        made.push(held.apart(&p.page, &format!("page {} {:?}", p.page, p.plan)));
     }
     for t in &built.templates {
-        made.push(held.apart(&t.path, format!("template {t:?}")));
+        made.push(format!("template {}", held.drawn(t, &built.handlers)));
     }
     Said { told, made }
-}
-
-/// **What each page holds, and the name it holds it under**: its parameters, what its queries
-/// answer, and its signals. A name may go from one of a page's values to another where they are
-/// spelled otherwise, and what a part reads, a speculation shows or a query is asked with is the
-/// same value as it was.
-struct Held(BTreeMap<String, BTreeMap<String, String>>);
-
-impl Held {
-    fn of(pages: &[pw_core::page_values::Planned]) -> Held {
-        let held = |plan: &pw_core::page_values::PageValues| {
-            let mut all = BTreeMap::new();
-            for (i, p) in plan.params.iter().enumerate() {
-                all.insert(p.clone(), format!("param{i}"));
-            }
-            for (i, b) in plan.bindings.iter().enumerate() {
-                all.insert(b.binding.clone(), format!("answer{i}"));
-            }
-            for (i, s) in plan.signals.iter().enumerate() {
-                all.insert(s.name.clone(), format!("signal{i}"));
-            }
-            all
-        };
-        let of =
-            |p: &pw_core::page_values::Planned| Some((p.page.clone(), held(p.plan.as_ref().ok()?)));
-        Held(pages.iter().filter_map(of).collect())
-    }
-
-    /// `text`, of `page`, with each text in it that is one of those names, or begins as a path
-    /// of one does, told as which of them it is.
-    fn apart(&self, page: &str, text: String) -> String {
-        let Some(held) = self.0.get(page) else {
-            return text;
-        };
-        // What a handler captures is told as its source spells it.
-        let mut text = text;
-        for (open, close) in [("captures: [", ']'), ("renames: {", '}'), ("fixed: {", '}')] {
-            text = between(&text, open, close, &|all| all.replace('"', "'"));
-        }
-        let word = |c: char| c.is_alphanumeric() || c == '_' || c == '~';
-        let mut out = String::new();
-        let mut rest = text.as_str();
-        while let Some((before, after)) = rest.split_once('"') {
-            out.push_str(before);
-            out.push('"');
-            let name = &after[..after.len() - after.trim_start_matches(word).len()];
-            let ends = after[name.len()..].starts_with(['"', '.', '\\']);
-            // A name as its source spells it, a declaration's path, a part's kind, a text, and
-            // compiled source are none.
-            let declared = ["page: ", "resource: ", "Template { path: "];
-            let others = ["name: ", "kind: ", "Text(", "\\"].iter().chain(&declared);
-            let spelled = others.cloned().any(|w| before.ends_with(w));
-            let which = held.get(name).filter(|_| ends && !spelled);
-            out.push_str(which.map_or(name, |w| w));
-            rest = &after[name.len()..];
-        }
-        out + rest
-    }
 }
 
 /// `text` with what is between each `open` and the `close` after it as `change` makes it.
@@ -574,13 +518,6 @@ fn unhashed(text: &str) -> String {
         all.sort();
         all.join(", ")
     });
-    let text = between(&text, "renames: {", '}', &|all| {
-        let kept = |one: &&str| one.split_once(": ").is_none_or(|(a, b)| a != b);
-        all.split(", ").filter(kept).collect::<Vec<_>>().join(", ")
-    });
-    // And which value a handler's signal is, where that is held under another name.
-    let signals = "data-pw-signals=\\\"";
-    let text = between(&text, signals, ' ', &|_| String::new()).replace(&format!("{signals} "), "");
     let mut out = String::new();
     for w in text.split_inclusive(|c: char| !c.is_ascii_alphanumeric()) {
         let hash = w.len() >= 16 && w[..16].chars().all(|c| c.is_ascii_hexdigit());
@@ -636,6 +573,12 @@ fn ask(
         .filter(|t| line(t) > Some(added))
         .collect();
     assert!(of_added.is_empty(), "{path}: {of_added:?}");
+    // Each file written for this compiles, or is told what it was written to be told: until
+    // 2027-01-01 one of them did neither, and its spellings were compared by one refusal.
+    if path.contains("fixtures/spelled/") {
+        let is_told = ["told.pw", "keyed.pw"].iter().any(|t| path.ends_with(t));
+        assert_eq!(base.made.is_empty(), is_told, "{path}: {:?}", base.told);
+    }
     let (mut asked, mut found) = (0, Vec::new());
     if round < names.len() {
         // Each local is given another name that it could have, and each of them in turn: all of

@@ -69,23 +69,26 @@ page Fixes(slug: String) {
 }
 
 // Markup that stands before what may have its names.
-view Turns(at: String) {
-    <i>{at}</i>
-    signal seen: String = at
-    <b>{seen} {at}</b>
+view Turns(at: String, from: String) {
+    <i>{at} {from}</i>
+    signal seen: String = from
+    <button type="button" on:press={() => seen = at}>{seen}</button>
+    signal then: String = "then"
+    <button type="button" on:press={() => { let was = seen; seen = then; then = was }}>{then} {at}</button>
 }
 
 page Early(slug: String) {
     route "/early/{slug}"
 
     signal first: String = "first"
+    signal second: String = "second"
 
     view {
         <title>t</title>
         <main>
             <p>{slug} {first}</p>
-            <Turns at={slug} />
-            <button type="button" on:press={() => first = slug}>{kept}</button>
+            <Turns at={slug} from="early" />
+            <button type="button" on:press={() => { first = slug; second = first }}>{kept}</button>
         </main>
     }
 

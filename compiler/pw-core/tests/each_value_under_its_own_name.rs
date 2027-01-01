@@ -201,6 +201,55 @@ fn a_query_is_asked_with_what_its_key_means() {
     }
 }
 
+/// **And so is a stream**, whose query a host asks with the page's parameters. Until 2027-01-01
+/// `/p/victim` showed the victim's orders where `let who = query Me(..)` stood before
+/// `<stream query={Orders(who)}>`, and the same page with that `let` called `me` was refused.
+#[test]
+fn a_stream_is_asked_with_what_its_key_means() {
+    let declares = "query Later(k: String) -> String !{}\n    freshness 0.seconds\n    \
+                    delivery  streamed\n    timeout   3.seconds\n{ \"later-{k}\" }\n\n";
+    let stream = |key: &str| {
+        format!(
+            "<stream query={{Later({key})}}><placeholder><i>..</i></placeholder>\
+             <ready as={{r}}><b>{{r}}</b></ready><failed><u>no</u></failed></stream>"
+        )
+    };
+    let through = format!(
+        "{declares}view Shows(of: String) {{ {} }}\n\n",
+        stream("of")
+    );
+    for name in ["a", "b"] {
+        let answer = format!("let {name} = query X()");
+        // The stream itself, and one in a view that is given the answer.
+        for (declares, markup) in [
+            (declares, stream(name)),
+            (&through, format!("<Shows of={{{name}}} />")),
+        ] {
+            let told = not_built(&page(declares, true, &[&answer], &markup));
+            let why = format!("'s query is given `{name}`, which is neither a page parameter");
+            assert!(
+                matches!(told.as_slice(), [one] if one.starts_with("PW6601") && one.contains(&why)),
+                "{name}: {told:#?}"
+            );
+        }
+        // The page's parameter, which its address gives: beside the answer, and before it.
+        let before = format!(
+            "module t\n\n{QUERIES}{declares}page Home(a: String) {{\n    route \"/p/{{a}}\"\n    \
+             view {{ <title>t</title><main>{}</main> }}\n    {answer}\n}}\n",
+            stream("a")
+        );
+        let beside = page(declares, true, &[&answer], &stream("a"));
+        for src in [Some(before), (name != "a").then_some(beside)] {
+            let Some(src) = src else { continue };
+            let plans = built(&src).pages;
+            let plan = plans[0].plan.as_ref().expect("a plan");
+            assert_eq!(plan.params, ["a"]);
+            assert_eq!(plan.streams[0].args, ["a"], "{src}");
+            assert_ne!(plan.bindings[0].binding, "a", "{src}");
+        }
+    }
+}
+
 /// The signal a module declares is another than the page's own of its name.
 #[test]
 fn a_modules_signal_is_held_beside_the_pages_own() {
