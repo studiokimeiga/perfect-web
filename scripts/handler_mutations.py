@@ -74,6 +74,24 @@ MUTANTS = [
         "            DeclKind::Materialize if false => (\n                \"a materialization run",
     ),
     (
+        "a resource that acquires is called for its own lines",
+        LOWER,
+        "            DeclKind::Resource if decl.policies.iter().any(is_held) => (",
+        "            DeclKind::Resource if false && decl.policies.iter().any(is_held) => (",
+    ),
+    (
+        "a resource that only releases is called for its own lines",
+        LOWER,
+        "matches!(&*p.name, \"acquire\" | \"release\");",
+        "matches!(&*p.name, \"acquire\");",
+    ),
+    (
+        "a resource with no clause is called by nothing",
+        LOWER,
+        "            DeclKind::Resource if decl.policies.iter().any(is_held) => (",
+        "            DeclKind::Resource => (",
+    ),
+    (
         "a callee and a name given to a list operation are not asked what they are",
         LOWER,
         INLINED,

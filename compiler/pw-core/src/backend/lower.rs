@@ -4150,6 +4150,7 @@ impl<'a> Lower<'a> {
     /// Asked of every callee, of a name held as a value, and of one given to a list operation.
     fn not_compiled_here(&self, decl: &Decl, span: &Span) -> Option<Lowering<ValueId>> {
         let name = &decl.name;
+        let is_held = |p: &crate::hir::Policy| matches!(&*p.name, "acquire" | "release");
         let (construct, reason) = match decl.kind {
             DeclKind::Command => (
                 "a command's body run where it is named",
@@ -4164,6 +4165,14 @@ impl<'a> Lower<'a> {
                 format!("the materializer decides when `{name}` runs, and nothing else runs it"),
             ),
             DeclKind::Fn => return None,
+            // Its clauses are no lines of its body. Until 2026-12-31 its lines alone were compiled.
+            DeclKind::Resource if decl.policies.iter().any(is_held) => (
+                "a resource that acquires, called as a function",
+                format!(
+                    "nothing acquires and releases `{name}` where it is called; call the \
+                     function that makes its value, and the one that ends it"
+                ),
+            ),
             _ if !self.internal.borrow().in_browser => return None,
             DeclKind::Query => (
                 "a query answered in the browser",

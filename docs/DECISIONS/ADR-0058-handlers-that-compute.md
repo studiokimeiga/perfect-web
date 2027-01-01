@@ -135,6 +135,8 @@ neither was asked:
   Each is the browser's, and a query they called was answered in it.
 - On the server, a query that held a command as a value ran its body with
   nothing its declaration says. ADR-0157 refuses the call (PW0339).
+- On the server, a resource that was called ran its own lines alone. What its
+  `acquire` and `release` clauses say was left out, and nothing said so.
 
 The question is now asked in the one place that compiles a named declaration's
 body, whichever way it is named:
@@ -145,6 +147,10 @@ body, whichever way it is named:
 3. **In the browser, a `fn`'s body is compiled, and no other declaration's.**
    What the browser runs is a handler, a part a signal decides, an optimistic
    value and a step between kept versions.
+4. **A resource that acquires is not called for its lines.** No host holds one
+   for what calls it yet, so it is refused where it is called, held or mapped,
+   and told to call the function that makes its value and the one that ends it.
+   One with neither clause is its lines, as before.
 
 A query is still a function on the server, where another query may call it or
 give it to `List.map`. A part that only the server computes, `{shop.count +

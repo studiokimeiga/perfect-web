@@ -228,6 +228,41 @@ fn a_resource_is_not_held_by_a_handler() {
     refuses(&pressed("n = ap(Held, 1)"), &["`Held`"]);
 }
 
+/// **Nor is what one acquires left out.** A resource's `acquire` and `release` are clauses, and its
+/// own lines are all that were compiled where the server called it: the page showed `k + 6`, and
+/// nothing was acquired.
+#[test]
+fn a_resource_that_acquires_is_not_called_for_its_own_lines() {
+    let says = "nothing acquires and releases `Held` where it is called";
+    let calls = |resource: &str, body: &str| {
+        let held = "resource Held(k: Int) -> Int { k + 6 }";
+        let src =
+            format!("{DECLARED}query Z() -> Int !{{}}\n    freshness 5.minutes\n{{ {body} }}\n");
+        src.replace(held, resource)
+    };
+    for resource in [
+        "resource Held(k: Int) -> Int {\n    acquire { twice(k) }\n    k + 6\n}",
+        "resource Held(k: Int) -> Int {\n    acquire { twice(k) }\n    release(h) { twice(h) }\n    k + 6\n}",
+        "resource Held(k: Int) -> Int {\n    release(h) { twice(h) }\n    k + 6\n}",
+        "resource Held(k: Int) -> Int {\n    acquire { twice(k) }\n}",
+    ] {
+        refuses(&calls(resource, "Held(1)"), &[says]);
+        refuses(&calls(resource, "ap(Held, 1)"), &[says]);
+        refuses(
+            &calls(resource, "List.length(List.map([1], Held))"),
+            &[says],
+        );
+    }
+    // Control: one that has neither is its lines.
+    for body in ["Held(1)", "ap(Held, 1)", "List.length(List.map([1], Held))"] {
+        builds(&calls("resource Held(k: Int) -> Int { k + 6 }", body));
+        builds(&calls(
+            "resource Held(k: Int) -> Int {\n    let z = k\n    z + 6\n}",
+            body,
+        ));
+    }
+}
+
 /// And a materialization runs when the materializer says, as PW0027 says of a call.
 #[test]
 fn a_materialization_is_run_by_nothing_that_names_it() {
