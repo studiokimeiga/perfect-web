@@ -158,6 +158,25 @@ impl Stage {
         }
     }
 }
+
+/// **`told`, each name as its author wrote it**: `item` for the `item~3` that a template reads a
+/// block's own by (ADR-0136). A part's, `t.Page~ui~3`, is no name of theirs, and is left.
+fn as_written(told: &str) -> String {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let (mut out, mut rest) = (String::new(), told);
+    while let Some((before, after)) = rest.split_once('~') {
+        out.push_str(before);
+        let number = after.len() - after.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        let around = out.trim_end_matches(word);
+        let renamed = number > 0 && around.len() < out.len() && !around.ends_with('~');
+        if !renamed {
+            out.push('~');
+        }
+        rest = if renamed { &after[number..] } else { after };
+    }
+    out + rest
+}
+
 #[derive(Debug)]
 pub(crate) struct Refusal {
     pub stage: Stage,
@@ -170,7 +189,7 @@ impl Refusal {
         Self {
             stage,
             owner: owner.into(),
-            message,
+            message: as_written(&message),
             at: None,
         }
     }
@@ -412,4 +431,30 @@ fn validate_units(
         }
         Validation::finish(diagnostics, plan)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::as_written;
+
+    /// A name that composition made is told as its author wrote it, and nothing else is changed.
+    #[test]
+    fn a_renamed_name_is_told_as_it_was_written() {
+        for (told, as_it_reads) in [
+            (
+                "reads `item~3.open` in a row of `all~12`",
+                "reads `item.open` in a row of `all`",
+            ),
+            ("`two_words~1`", "`two_words`"),
+            ("part 3 reads `#t.P~ui~7`", "part 3 reads `#t.P~ui~7`"),
+            (
+                "`SignedIn~holds` and `cart~Shell`",
+                "`SignedIn~holds` and `cart~Shell`",
+            ),
+            ("a ~1 b~ ~", "a ~1 b~ ~"),
+            ("nothing of either", "nothing of either"),
+        ] {
+            assert_eq!(as_written(told), as_it_reads);
+        }
+    }
 }

@@ -100,3 +100,27 @@ path that nothing gave:
 
 Recorded with the members' own evidence, `just e10-members`: the tests are
 `compiler/pw-core/tests/captured_members.rs` and `speculated_rows.rs`.
+
+## Amended, 2026-12-31: an element that reads two queries
+
+A speculation writes an element's captures, and an attribute, again from the
+speculated value. The document holds no other query's value, and one that read
+two was written from one. `{bag.count}` beside
+`on:press={() => n = bag.count + other.count}` checked and built, and a press
+that speculated on `bag` stopped at `other.count`: the page showed nothing of
+it until the server answered. So since this decision was made.
+
+- **What a handler captures of another query is what its element has.** The
+  element's own captures hold it, as the server last wrote it, so only the
+  speculated value's are made again. Where the page speculates on both, by two
+  commands, the element is written again for each and keeps the other's.
+- **A field that the speculated value itself has not is still missing**, and
+  not what it was.
+- **An attribute is refused by name** where it reads another query's value
+  beside a speculated one, `title="{bag.name}{other.name}"`, as a block is
+  (ADR-0172). It is written whole, and the document holds only its text. Two
+  attributes, one of each, are two regions.
+
+In `top_level_captures.rs`, the runtime's own test
+(`renderer-contract.test.mjs`) and five mutants of
+`scripts/top_captures_mutations.py`.

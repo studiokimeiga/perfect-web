@@ -1143,10 +1143,11 @@ fn arm_read(
 }
 
 /// **An arm's read, planned once for its path**: the renderer reads a block's
-/// values by their path whole, so two arms that bind one name and read one
-/// path through it from different values would set one value for both.
-/// Refused, naming both; the same read twice is planned once, as what an
-/// attribute and a handler each read of a query's value is.
+/// values by their path whole, so one path read from two values would set one
+/// value for both. No template has one: each arm's name is its own there
+/// (ADR-0330, amended 2026-12-31). Held here, naming both; the same read twice
+/// is planned once, as what an attribute and a handler each read of a query's
+/// value is.
 fn arm_part(planned: &mut Vec<Part>, read: Part) -> Result<(), String> {
     match planned.iter().find(|p| p.path == read.path) {
         None => {
@@ -1155,9 +1156,8 @@ fn arm_part(planned: &mut Vec<Part>, read: Part) -> Result<(), String> {
         }
         Some(p) if p.binding == read.binding && p.steps == read.steps => Ok(()),
         Some(p) => Err(format!(
-            "parts {} and {} each read `{}`, through the payloads of two arms that bind \
-             one name from different values: a host sets a block's value by its path, \
-             so the arms' names are named apart",
+            "parts {} and {} each read `{}` from a value of its own, and a host sets a \
+             block's value by its path: a fault of the compiler's, which names them apart",
             p.part, read.part, read.path
         )),
     }
@@ -2884,9 +2884,6 @@ fn computed_part(
                     .to_string(),
             );
         }
-        if browser_list(&collection) && given {
-            return given_by_the_browser();
-        }
         if browser_list(&collection) {
             if let Some((name, _)) = inputs
                 .iter()
@@ -2896,6 +2893,9 @@ fn computed_part(
                     "from `{name}` in a row of `{collection}`, and the browser computes a row's \
                      value from its item and the signals (ADR-0424)"
                 ));
+            }
+            if given {
+                return given_by_the_browser();
             }
             let typed = typed_inputs()?;
             // What a row computes is held in its item, as a member of it: an
@@ -3114,4 +3114,29 @@ pub fn members(hirs: &[&Hir], ws: &Workspace, sigs: &Signatures) -> BTreeSet<Def
 /// The computed parts some page's plan lifts into functions (ADR-0226).
 pub fn derived(hirs: &[&Hir], ws: &Workspace, sigs: &Signatures) -> Vec<Derived> {
     analyze(hirs, ws, sigs).derived
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Part, Step, arm_part};
+
+    /// One path has one value (ADR-0330): the same read twice is one, and another value's is told
+    /// and not set over it. No template has the second, whose arms' names are each their own.
+    #[test]
+    fn a_path_is_planned_from_one_value() {
+        let read = |binding: &str, field: &str| Part {
+            part: 1,
+            path: "x.open".to_string(),
+            binding: binding.to_string(),
+            steps: vec![Step::Field(field.to_string())],
+        };
+        let mut planned = Vec::new();
+        for _ in 0..2 {
+            assert_eq!(arm_part(&mut planned, read("bag", "a")), Ok(()));
+        }
+        for other in [read("other", "a"), read("bag", "b")] {
+            assert!(arm_part(&mut planned, other).is_err());
+        }
+        assert_eq!(planned, [read("bag", "a")]);
+    }
 }
