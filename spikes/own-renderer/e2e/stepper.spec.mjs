@@ -23,7 +23,8 @@ const step = async (page, id, shows) => {
 
 test("each value is in the document, where the view shows it", async ({ request }) => {
   const html = await (await request.get(STEPPERS)).text();
-  const markup = html.split('<script type="application/json"')[0].replace(/<!--[^]*?-->/g, "");
+  // The document's text and tags, without the comments that mark its parts.
+  const markup = html.split('<script type="application/json"')[0].split(/<!--[^]*?-->/).join("");
   expect(markup).toContain('aria-label="Tea"');
   expect(markup).toContain("<b>Add 5 of Tea</b>");
   expect(markup).toContain('aria-label="Rice &amp; &lt;beans>"');
