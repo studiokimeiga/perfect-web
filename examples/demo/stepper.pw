@@ -1,0 +1,66 @@
+// @corpus: fixture
+// @id: DEMO-stepper
+// @category: composition — a view given values the page writes out
+// @charter: §8.1, §8.5
+// @milestone: E14
+//
+// ADR-0482: `<Stepper label="Tea" from={2} by={5} wide />` gives a view a text, two
+// numbers and a truth that stand in the source. Each is written into the page where the
+// view shows it, its signal begins at one, and its handler is given one when it is
+// pressed: in the page, inside a block the browser renders, and in a list's rows.
+
+module demo.stepper
+
+// The meal and the day last chosen, as the page provides them.
+signal meal: String
+signal day: String
+
+view Stepper(label: String, from: Int, by: Int, wide: Bool) !{} {
+    signal count: Int = from
+
+    <p class="stepper">
+        <button type="button" aria-label={label} on:press={() => count = count + by}>
+            {#if wide}
+                <b>Add {by} of {label}</b>
+            {:else}
+                Add {by}
+            {/if}
+        </button>
+        <output>{count}</output>
+    </p>
+}
+
+page StepperPage() {
+    cache private
+
+    signal more: Bool = false
+    signal days: List<String> = ["Monday", "Tuesday"]
+    provide meal = "No meal"
+    provide day = "yet"
+
+    view {
+        <title>Steppers</title>
+        <main>
+            <section id="tea"><Stepper label="Tea" from={2} by={5} wide /></section>
+            <section id="rice"><Stepper label="Rice & <beans>" from={-1} by={1} wide={false} /></section>
+            <button id="more" type="button" on:press={() => more = !more}>More</button>
+            {#if more}
+                <section id="salt"><Stepper label="Salt" from={0} by={3} wide /></section>
+            {/if}
+            <ul>
+                {#each days as d (d)}
+                    <li><Meal of={d} called="Lunch" /><Meal of={d} called="Dinner" /></li>
+                {/each}
+            </ul>
+            <p id="picked">{meal} {day}</p>
+        </main>
+    }
+}
+
+// A handler that is given one value the source fixes and one of its row.
+view Meal(of: String, called: String) !{} {
+    <button type="button" on:press={() => {
+        meal = called
+        day = of
+    }}>{called} on {of}</button>
+}

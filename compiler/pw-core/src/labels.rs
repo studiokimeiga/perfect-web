@@ -316,6 +316,34 @@ impl<'a> Labels<'a> {
         summaries: Option<&'a Summaries>,
         track: Option<crate::hir::DeclId>,
     ) -> Labels<'a> {
+        Labels::read(sigs, hir, id, body, imports, summaries, track, None)
+    }
+
+    /// **The same, where the parameter `given` names is given a value of its label**
+    /// (ADR-0483): a view's, whose type says nothing of whose what a page gives it is.
+    pub(crate) fn of_decl_given(
+        sigs: &'a Signatures,
+        hir: &'a crate::hir::Hir,
+        id: crate::hir::DeclId,
+        body: &Body,
+        imports: &'a [String],
+        summaries: Option<&'a Summaries>,
+        given: Option<(usize, &Label)>,
+    ) -> Labels<'a> {
+        Labels::read(sigs, hir, id, body, imports, summaries, None, given)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn read(
+        sigs: &'a Signatures,
+        hir: &'a crate::hir::Hir,
+        id: crate::hir::DeclId,
+        body: &Body,
+        imports: &'a [String],
+        summaries: Option<&'a Summaries>,
+        track: Option<crate::hir::DeclId>,
+        given: Option<(usize, &Label)>,
+    ) -> Labels<'a> {
         let decl = hir.decl(id);
         let module = hir.module_of(id);
         let types = crate::infer::Types::of_decl(sigs, hir, id, body);
@@ -348,6 +376,12 @@ impl<'a> Labels<'a> {
                     ..held.unwrap_or_default()
                 },
             );
+        }
+        if let Some((i, label)) = given
+            && let Some(p) = decl.params.get(i)
+        {
+            let of_the_prop = (label.clone(), p.span.clone());
+            around.bindings.insert(Binder::Param(i), of_the_prop);
         }
         Labels::with(
             sigs,

@@ -8,6 +8,7 @@ stands in for them, and a fresh runner has none.
 """
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import unittest
@@ -38,6 +39,21 @@ class RendererAgreement(unittest.TestCase):
         self.assertRegex(result.stdout, r"(?m)^ℹ fail 0$")
         for label, count in (("cancelled", 0), ("skipped", 0), ("todo", 0)):
             self.assertRegex(result.stdout, rf"(?m)^ℹ {label} {count}$")
+
+    def test_each_recipe_that_runs_it_builds_what_it_reads(self) -> None:
+        # `e14-fixed-props` ran it over the builds that other recipes had left in the tree
+        # where it was written, and failed on a runner that had none (2027-01-01).
+        test = "spikes/own-renderer/renderer-agreement.test.mjs"
+        runs = []
+        for path in [ROOT / "justfile", *sorted((ROOT / "just").glob("*.just"))]:
+            for recipe in re.split(r"(?m)^(?=[a-z][a-z0-9-]*:)", path.read_text()):
+                if not recipe.startswith("e1") or test not in recipe:
+                    continue
+                runs.append(name := recipe.split(":")[0])
+                for script in ("rows.sh", "row-events.sh"):
+                    made = recipe.find(f"bash spikes/own-renderer/{script}")
+                    self.assertTrue(0 <= made < recipe.index(test), f"{name}: {script}")
+        self.assertIn("e14-browser-renderer", runs)
 
 
 if __name__ == "__main__":
