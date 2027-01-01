@@ -1,0 +1,26 @@
+// The stores, as a page shows them.
+module Stores
+import List
+import Shops
+import domain.{ StoreId, Store, StoreHours, StoreError }
+
+fn get(id: StoreId) -> Result<Store, StoreError> !{ database.read<Shops> } {
+    match Shops.get(id) {
+        Some(shop) => Ok(shown(shop)),
+        None => Err(StoreError.NotFound),
+    }
+}
+
+fn list() -> List<Store> !{ database.read<Shops> } {
+    List.map(Shops.all(), shop => shown(shop))
+}
+
+fn shown(shop: Shops.Shop) -> Store !{} {
+    Store {
+        id: shop.id,
+        name: shop.name,
+        description: shop.description,
+        cuisine: shop.cuisine,
+        hours: StoreHours { opens_minute: shop.opens_minute, closes_minute: shop.closes_minute },
+    }
+}

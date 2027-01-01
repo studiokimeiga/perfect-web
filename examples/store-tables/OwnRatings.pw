@@ -1,0 +1,12 @@
+// What each reader gave the stores of their orders: once an order and store. Whose a rating
+// is stays here, and `Reviews` says it to no one (ADR-0341).
+module OwnRatings
+import capability.{ UserId }
+import domain.{ StoreId }
+
+type OwnRating = OwnRating { owner: UserId, order: Int, store: StoreId, stars: Int, comment: String }
+
+table OwnRatings
+    row   OwnRating
+    key   owner, order, store
+    owned by owner

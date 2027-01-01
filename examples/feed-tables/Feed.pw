@@ -1,0 +1,292 @@
+// What the feed reads and writes, in the language, over the tables it declares.
+module Feed
+import List
+import Map
+import String
+import capability.{ User, UserId, id_of, text_of }
+import context
+import context.{ account_of, current_user }
+import PostImage
+import People
+import Posts
+import Likes
+import Follows
+import Messages
+import Talks
+import Marks
+
+// No one: whom a reader's own like, or a post that answers none, tells.
+fn no_one() -> UserId !{} { UserId("") }
+
+// A post's number, from the id a page shows: `p12`, or `p-9` for one the feed
+// began with. None for any other text, `p012` among it: a post has one address.
+fn number(id: String) -> Option<Int> !{} {
+    let below = String.starts_with(id, "p-")
+    let digits = List.drop(String.codepoints(id), if below { 2 } else { 1 })
+    if String.starts_with(id, "p") & List.length(digits) > 0 & List.length(digits) < 16 & List.all(List.take(digits, 1), (d) => d > 48) & List.all(digits, (d) => d >= 48 & d <= 57) {
+        let n = List.fold(digits, 0, (all, d) => all * 10 + d - 48)
+        Some(if below { 0 - n } else { n })
+    } else {
+        None
+    }
+}
+
+fn post_numbered(id: String) -> Option<Posts.Post> !{ database.read<Posts> } {
+    match number(id) {
+        Some(n) => Posts.by_id(n),
+        None => None,
+    }
+}
+
+// **Whether a post is there to see**: it is, and so is every post it answers.
+fn stands(row: Posts.Post) -> Bool !{ database.read<Posts> } {
+    row.first | stands_in(Posts.by_root(row.root), row)
+}
+
+fn stands_in(thread: List<Posts.Post>, row: Posts.Post) -> Bool !{} {
+    match depth_in(thread, row) { Some(_) => true, None => false }
+}
+
+// How many posts are above one, to the first of its thread; none where one is gone.
+fn depth_in(thread: List<Posts.Post>, row: Posts.Post) -> Option<Int> !{} {
+    if row.first {
+        Some(0)
+    } else {
+        climb(Map.from_lists(List.map(thread, r => r.id), List.map(thread, r => r.answers)), row.answers, 1)
+    }
+}
+
+// The first post of a thread answers none, which is 0.
+fn climb(above: Map<Int, Int>, post: Int, by: Int) -> Option<Int> !{} {
+    match Map.get(above, post) {
+        Some(next) => if next == 0 { Some(by) } else { climb(above, next, by + 1) },
+        None => None,
+    }
+}
+
+// **Where a post may be answered**: `Gone` where it is not there to see, and `Full`
+// where its thread holds 500 posts, or 60 are above it. A page shows a thread whole:
+// past some 700, or 125 deep, one could not be shown at all (ADR-0456).
+type Room = | Open | Full | Gone
+
+fn room(row: Posts.Post) -> Room !{ database.read<Posts> } {
+    let thread = Posts.by_root(row.root)
+    match depth_in(thread, row) {
+        Some(depth) => if List.length(thread) >= 500 | depth >= 60 { Full } else { Open },
+        None => Gone,
+    }
+}
+
+// The next number of everything the feed orders: posts, likes, follows, messages.
+fn next() -> Int !{ session.read, database.allocate<Posts> } {
+    Posts.allocate_id(current_user())
+}
+
+// Whoever writes is shown by the names their account has now.
+fn introduced() -> () !{ session.read, database.write<People> } {
+    match account_of(current_user()) {
+        Some(account) => People.put(current_user(), People.Person { id: account.id, handle: account.handle, name: account.name }),
+        None => (),
+    }
+}
+
+// How a reader no account names is shown: the first ten digits of their id.
+fn unnamed(id: UserId) -> People.Person !{} {
+    let shown = String.slice(text_of(id), 2, 12)
+    let name = if String.starts_with(text_of(id), "a-") { shown } else { "Guest {shown}" }
+    People.Person { id: id, handle: "@{shown}", name: name }
+}
+
+// Of each of `ids`, the names they have now, each read once for a whole page.
+fn people_of(ids: List<UserId>) -> Map<String, People.Person> !{ database.read<People> } {
+    let found = People.get_many(ids)
+    Map.from_lists(List.map(found, p => text_of(p.id)), found)
+}
+
+fn person_in(people: Map<String, People.Person>, id: UserId) -> People.Person !{} {
+    match Map.get(people, text_of(id)) {
+        Some(person) => person,
+        None => unnamed(id),
+    }
+}
+
+// Whether the feed knows someone: by their names, or by what they did.
+fn known(id: UserId) -> Bool !{ database.read<People>, database.read<Posts>, database.read<Likes>, database.read<Follows> } {
+    match People.get(id) {
+        Some(_) => true,
+        None => List.length(Posts.last_by_author(id, 1)) > 0 | Likes.count_by_liker(id) > 0 | Follows.count_by_follower(id) > 0 | Follows.count_by_followee(id) > 0,
+    }
+}
+
+// A post, and with it the image it keeps, in words too.
+fn written(text: String, answered: Option<Posts.Post>, image: Option<PostImage.Ref>, alt: String) -> Posts.Post !{ session.read, database.allocate<Posts>, database.write<Posts>, database.write<People> } {
+    introduced()
+    let id = next()
+    let me = id_of(current_user())
+    let row = match answered {
+        Some(to) => Posts.Post { author: me, id: id, text: text, first: false, opener: no_one(), root: to.root, answers: to.id, tells: if to.author == me { 0 } else { to.id }, image: image, alt: alt },
+        None => Posts.Post { author: me, id: id, text: text, first: true, opener: me, root: id, answers: 0, tells: 0, image: image, alt: alt },
+    }
+    let _ = Posts.put(current_user(), row)
+    row
+}
+
+// Once each: liking again changes nothing.
+fn liked(post: Posts.Post) -> () !{ session.read, database.read<Likes>, database.allocate<Posts>, database.write<Likes>, database.write<People> } {
+    let me = id_of(current_user())
+    match Likes.get(me, post.id) {
+        Some(_) => (),
+        None => {
+            introduced()
+            Likes.put(current_user(), Likes.Like { liker: me, post: post.id, tells: if post.author == me { 0 } else { post.id }, at: next() })
+        },
+    }
+}
+
+fn followed(user: UserId) -> () !{ session.read, database.read<Follows>, database.allocate<Posts>, database.write<Follows>, database.write<People> } {
+    let me = id_of(current_user())
+    match Follows.get(me, user) {
+        Some(_) => (),
+        None => {
+            introduced()
+            Follows.put(current_user(), Follows.Follow { follower: me, followee: user, at: next() })
+        },
+    }
+}
+
+// What a reader has read of `with`, by the feed's numbers.
+fn read_to(reader: User<UserId>, with: UserId) -> Int !{ database.read<Marks> } {
+    match Marks.get(reader, with) { Some(mark) => mark.at, None => 0 }
+}
+
+// **What others did that names a reader**: a like of a post of theirs, a reply to
+// one, a follow; and whether what it tells of is still there to see.
+type Kind = | Liked | Replied | Followed
+type Notice = Notice { at: Int, actor: UserId, kind: Kind, post: Option<Int>, stands: Bool }
+
+// The newest first, of the newest 300 of each kind: of posts that are there, by the
+// tables' own windows. One is gone too where the first post of its thread is, and so
+// the list is made of the 300 that are counted, never of the few a page shows.
+fn notices(me: UserId) -> List<Notice> !{ database.read<Posts>, database.read<Likes>, database.read<Follows> } {
+    let likes = Posts.last_likes_by_author(me, 300)
+    let answers = Posts.last_answers_by_author(me, 300)
+    let follows = Follows.last_by_followee(me, 300)
+    let liked = Posts.by_id_many(List.map(likes, l => l.post))
+    let roots = Posts.by_id_many(List.concat(List.map(answers, r => r.root), List.map(liked, p => p.root)))
+    let there = Map.from_lists(List.map(roots, p => p.id), List.map(roots, p => p.id))
+    let whole = Map.from_lists(List.map(liked, p => p.id), List.map(liked, p => Map.contains(there, p.root)))
+    let of_likes = List.map(likes, l => Notice { at: l.at, actor: l.liker, kind: Liked, post: Some(l.post), stands: match Map.get(whole, l.post) { Some(is) => is, None => false } })
+    let of_answers = List.map(answers, r => Notice { at: r.id, actor: r.author, kind: Replied, post: Some(r.id), stands: Map.contains(there, r.root) })
+    let of_follows = List.map(follows, w => Notice { at: w.at, actor: w.follower, kind: Followed, post: None, stands: true })
+    let all = List.concat(of_likes, List.concat(of_answers, of_follows))
+    List.sort_by(List.filter(all, n => n.stands), (a, b) => b.at - a.at)
+}
+
+// What a reader has yet to read of, counted no further than 300 of each kind.
+fn untold(reader: User<UserId>) -> Int !{ database.read<Marks>, database.read<Likes>, database.read<Posts>, database.read<Follows> } {
+    let to = read_to(reader, no_one())
+    List.length(List.filter(notices(id_of(reader)), n => n.at > to))
+}
+
+// A reader's messages from `with` that they have yet to read.
+fn unread_from(reader: User<UserId>, with: UserId) -> Int !{ database.read<Marks>, database.read<Messages> } {
+    Messages.count_after_by_receiver_sender(reader, with, read_to(reader, with))
+}
+
+// The newest `limit` messages between a reader and `with`, oldest first.
+fn between(reader: User<UserId>, with: UserId, limit: Int) -> List<Messages.Message> !{ database.read<Messages> } {
+    let mine = Messages.last_by_sender_receiver(reader, with, limit)
+    let theirs = Messages.last_by_receiver_sender(reader, with, limit)
+    let newest = List.sort_by(List.concat(mine, theirs), (a, b) => b.id - a.id)
+    List.reverse(List.take(newest, limit))
+}
+
+// A reader may message whoever follows them, or has messaged them; never themselves.
+fn may_message(reader: User<UserId>, to: UserId) -> Bool !{ database.read<Follows>, database.read<Messages> } {
+    let me = id_of(reader)
+    if to == me {
+        false
+    } else {
+        match Follows.get(to, me) {
+            Some(_) => true,
+            None => Messages.count_by_receiver_sender(reader, to) > 0,
+        }
+    }
+}
+
+// **Read, up to what the reader could see**: the newest there is now, not a number
+// that comes after one another host has given out and not yet written.
+fn read_up_to(with: UserId, seen: Int) -> () !{ session.read, database.read<Marks>, database.write<Marks> } {
+    if seen > read_to(current_user(), with) {
+        Marks.put(current_user(), Marks.Mark { reader: id_of(current_user()), with: with, at: seen })
+    } else {
+        ()
+    }
+}
+
+// Everything that `with` has sent the reader, read.
+fn read_from(with: UserId) -> () !{ session.read, database.read<Messages>, database.read<Marks>, database.write<Marks> } {
+    match List.get(Messages.last_by_receiver_sender(current_user(), with, 1), 0) {
+        Some(m) => read_up_to(with, m.id),
+        None => (),
+    }
+}
+
+// Every notification of the reader's, read.
+fn read_notices() -> () !{ session.read, database.read<Marks>, database.write<Marks>, database.read<Likes>, database.read<Posts>, database.read<Follows> } {
+    match List.get(notices(id_of(current_user())), 0) {
+        Some(newest) => read_up_to(no_one(), newest.at),
+        None => (),
+    }
+}
+
+// A message, what the other sent read with it, and the two's newest kept at it.
+fn sent(to: UserId, text: String) -> Int !{ session.read, database.read<Messages>, database.allocate<Posts>, database.write<Messages>, database.write<Talks>, database.read<Marks>, database.write<Marks>, database.write<People> } {
+    introduced()
+    let id = next()
+    let me = id_of(current_user())
+    Messages.put(current_user(), Messages.Message { sender: me, id: id, receiver: to, text: text })
+    Talks.put(current_user(), Talks.Talk { sender: me, receiver: to, last: id, said: brief(text) })
+    read_from(to)
+    id
+}
+
+// A message as a list of conversations shows it: its first 200 characters.
+fn brief(text: String) -> String !{} {
+    if String.length(text) > 200 { "{String.slice(text, 0, 200)}…" } else { text }
+}
+
+// Whom a reader has written to or heard from: the newest message either way.
+type Heard = Heard { other: UserId, at: Int, said: String }
+
+// Newest first, each once: the 200 a reader last wrote to, and the 200 last heard from.
+fn heard(reader: User<UserId>) -> List<Heard> !{ database.read<Talks> } {
+    let to = List.map(Talks.last_by_sender(reader, 200), t => Heard { other: t.receiver, at: t.last, said: t.said })
+    let from = List.map(Talks.last_by_receiver(reader, 200), t => Heard { other: t.sender, at: t.last, said: t.said })
+    let wrote = last_of(to)
+    let had = last_of(from)
+    let mine = List.filter(to, a => last_in(had, a.other) < a.at)
+    let theirs = List.filter(from, b => last_in(wrote, b.other) < b.at)
+    List.sort_by(List.concat(mine, theirs), (a, b) => b.at - a.at)
+}
+
+fn last_of(all: List<Heard>) -> Map<String, Int> !{} {
+    Map.from_lists(List.map(all, h => text_of(h.other)), List.map(all, h => h.at))
+}
+
+fn last_in(all: Map<String, Int>, other: UserId) -> Int !{} {
+    match Map.get(all, text_of(other)) { Some(at) => at, None => 0 }
+}
+
+// How many messages a reader has yet to read from each of `others`, read once.
+fn unread_of(reader: User<UserId>, others: List<UserId>) -> List<Messages.MessagesReceiverSenderAfterCount> !{ database.read<Marks>, database.read<Messages> } {
+    let marks = Marks.get_many(reader, others)
+    let read = Map.from_lists(List.map(marks, m => text_of(m.with)), List.map(marks, m => m.at))
+    Messages.count_after_by_receiver_sender_many(reader, List.map(others, o => Messages.MessagesSenderAfter { sender: o, after: last_in(read, o) }))
+}
+
+// How many in all, from the 300 people last heard from.
+fn unread_messages(reader: User<UserId>) -> Int !{ database.read<Talks>, database.read<Marks>, database.read<Messages> } {
+    let from = List.map(Talks.last_by_receiver(reader, 300), t => t.sender)
+    List.fold(unread_of(reader, from), 0, (n, u) => n + u.count)
+}

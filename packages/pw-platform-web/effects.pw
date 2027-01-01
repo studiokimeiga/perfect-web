@@ -164,6 +164,14 @@ effect session.read {
     capability session.read
 }
 
+// **Acting for a reader that is named** (ADR-0454), which only a command
+// `invoked_by Operator` does: it reads and writes that reader's own rows. The
+// program's origin alone may, where the host holds an asking to be one.
+effect operator.act {
+    placement  origin
+    capability operator.act
+}
+
 // --- the outbox -------------------------------------------------------------
 
 // **A command's events, written with its writes** (ADR-0208): the

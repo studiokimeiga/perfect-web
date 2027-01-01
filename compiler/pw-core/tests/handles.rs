@@ -105,11 +105,15 @@ fn a_data_layer_answers_ids_never_handles() {
         .is_empty()
     );
     assert!(
-        codes(
-            "fn reader() -> User<UserId> !{ session.read }\n    host \"pw:host/principal#read\"\n"
-        )
-        .is_empty()
+        codes("fn reader() -> User<UserId> !{ session.read } {\n    current_user()\n}\n")
+            .is_empty()
     );
+    // Which is the platform's to bind, and no program's (ADR-0458): until
+    // 2026-12-27 this was the control above.
+    let got = codes(
+        "fn reader() -> User<UserId> !{ session.read }\n    host \"pw:host/principal#read\"\n",
+    );
+    assert_eq!(got, ["PW0373"]);
 }
 
 #[test]

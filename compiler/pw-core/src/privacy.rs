@@ -51,6 +51,20 @@ pub enum Restriction {
     Argument(usize),
 }
 
+impl Restriction {
+    /// Whose it is, as a page's `privacy` says it (ADR-0480).
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Restriction::Session(_) => "Session",
+            Restriction::User(_) => "User",
+            Restriction::Organization(_) => "Organization",
+            Restriction::Device => "Device",
+            Restriction::Secret(_) => "Secret",
+            Restriction::Argument(_) => "argument",
+        }
+    }
+}
+
 impl fmt::Display for Restriction {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

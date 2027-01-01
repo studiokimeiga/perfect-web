@@ -252,16 +252,16 @@ fn an_aria_label_a_title_or_a_label_is_not_an_image_button_s_alt() {
 }
 
 /// `type` is an `<input>`'s attribute: on another element it makes no image
-/// button, and no `alt` is asked of it.
+/// button, and no `alt` is asked of it. It is refused itself (ADR-0471).
 #[test]
 fn only_an_input_is_an_image_button() {
     assert_eq!(
         in_form(r#"<textarea type="image" name="n" aria-label="Note"></textarea>"#),
-        Vec::<String>::new()
+        ["PW5054 `<textarea>` has no attribute `type` | `V` renders this"]
     );
     assert_eq!(
         in_form(r#"<select type="image" name="s" aria-label="Size"><option>S</option></select>"#),
-        Vec::<String>::new()
+        ["PW5054 `<select>` has no attribute `type` | `V` renders this"]
     );
 }
 

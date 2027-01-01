@@ -1,0 +1,1289 @@
+ADR-0456 - the feed over tables it declares
+
+produced by: just e14-feed-tables
+commit: 858a51bc22b30d90588987565c5acceccadbe971
+rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
+node: v22.21.1
+playwright: Version 1.58.0
+postgres: 18.6 (Homebrew)
+
+run on macOS, without one spec: identity.spec.mjs 'signed out in another tab is refused'. WebKit fails it there,
+with the hand-written feed too. It passes in Chromium and Firefox on this program at eb6e2767, and CI runs it on Linux.
+
+== the host, on memory and on PostgreSQL (tests/first_rows.rs, tests/feed_tables.rs)
+
+test tests::feed_tables::a_post_has_one_address ... ok
+test tests::feed_tables::an_unfollow_takes_its_notification_back ... ok
+test tests::first_rows::a_file_that_says_nothing_or_too_much_is_refused ... ok
+test tests::feed_tables::a_person_likes_a_post_once ... ok
+test tests::feed_tables::a_message_is_between_two ... ok
+test tests::feed_tables::posts_are_listed_newest_first ... ok
+test tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more ... ok
+test tests::feed_tables::an_attached_image_wants_words ... ok
+test tests::first_rows::a_program_with_no_tables_refuses_them ... ok
+test tests::feed_tables::a_mark_takes_no_number ... ok
+test tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight ... ok
+test tests::first_rows::a_store_starts_with_them ... ok
+test tests::first_rows::a_host_that_starts_again_puts_none_back ... ok
+test tests::first_rows::one_that_is_refused_refuses_them_all ... ok
+test tests::feed_tables::a_deleted_posts_likes_take_no_ones_place ... ok
+test tests::feed_tables::who_writes_much_hides_no_one ... ok
+test tests::feed_tables::a_thread_that_is_full_is_still_read ... ok
+test tests::feed_tables::the_most_a_page_holds_is_shown ... ok
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 1385 filtered out; finished in 23.93s
+
+== a record literal is held to its type (compiler/pw-core/tests/qualified_records.rs)
+
+test a_clause_whose_block_is_empty_names_no_type ... ok
+test its_value_has_its_type ... ok
+test a_name_no_type_has_is_refused ... ok
+test its_fields_are_held_to_its_type ... ok
+test it_is_compiled ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+== the feed's specs in three engines on PostgreSQL (playwright.tables.config.mjs)
+
+  126 passed (1.4m)
+  6 passed (43.7s)
+
+== and in memory
+
+  126 passed (1.4m)
+  6 passed (43.4s)
+
+== mutation controls (scripts/feed_tables_mutations.py)
+
+
+running 17 tests
+test tests::feed_tables::a_mark_takes_no_number ... ok
+test tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more ... ok
+test tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight ... ok
+test tests::feed_tables::a_deleted_posts_likes_take_no_ones_place ... ok
+test tests::feed_tables::a_post_has_one_address ... ok
+test tests::feed_tables::a_person_likes_a_post_once ... ok
+test tests::feed_tables::a_message_is_between_two ... ok
+test tests::feed_tables::an_unfollow_takes_its_notification_back ... ok
+test tests::feed_tables::posts_are_listed_newest_first ... ok
+test tests::first_rows::a_file_that_says_nothing_or_too_much_is_refused ... ok
+test tests::feed_tables::an_attached_image_wants_words ... ok
+test tests::first_rows::a_program_with_no_tables_refuses_them ... ok
+test tests::first_rows::a_host_that_starts_again_puts_none_back ... ok
+test tests::first_rows::a_store_starts_with_them ... ok
+test tests::first_rows::one_that_is_refused_refuses_them_all ... ok
+test tests::feed_tables::who_writes_much_hides_no_one ... ok
+test tests::feed_tables::a_thread_that_is_full_is_still_read ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 1386 filtered out; finished in 19.85s
+
+
+
+running 5 tests
+test a_clause_whose_block_is_empty_names_no_type ... ok
+test its_value_has_its_type ... ok
+test its_fields_are_held_to_its_type ... ok
+test a_name_no_type_has_is_refused ... ok
+test it_is_compiled ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+
+
+running 1 test
+test a_helper_is_given_a_map_or_a_set ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.54s
+
+
+
+running 17 tests
+test tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more ... FAILED
+test tests::feed_tables::a_deleted_posts_likes_take_no_ones_place ... FAILED
+test tests::feed_tables::a_mark_takes_no_number ... FAILED
+test tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight ... FAILED
+test tests::feed_tables::a_person_likes_a_post_once ... FAILED
+test tests::feed_tables::a_thread_that_is_full_is_still_read ... FAILED
+test tests::feed_tables::a_post_has_one_address ... FAILED
+test tests::feed_tables::a_message_is_between_two ... FAILED
+test tests::feed_tables::an_attached_image_wants_words ... FAILED
+test tests::first_rows::a_file_that_says_nothing_or_too_much_is_refused ... ok
+test tests::feed_tables::an_unfollow_takes_its_notification_back ... FAILED
+test tests::feed_tables::who_writes_much_hides_no_one ... FAILED
+test tests::feed_tables::posts_are_listed_newest_first ... FAILED
+test tests::first_rows::a_program_with_no_tables_refuses_them ... ok
+test tests::first_rows::a_store_starts_with_them ... FAILED
+test tests::first_rows::one_that_is_refused_refuses_them_all ... FAILED
+test tests::first_rows::a_host_that_starts_again_puts_none_back ... FAILED
+
+failures:
+
+---- tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more stdout ----
+
+thread 'tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more' (5345207) panicked at spikes/own-renderer/server/src/tests/tables.rs:21:9:
+a layer: Some("PW_TABLES_FIRST_ROWS: Input(\"initial rows require at least one insert\")")
+
+---- tests::feed_tables::a_deleted_posts_likes_take_no_ones_place stdout ----
+
+thread 'tests::feed_tables::a_deleted_posts_likes_take_no_ones_place' (5345206) panicked at spikes/own-renderer/server/src/tests/tables.rs:21:9:
+a layer: Some("PW_TABLES_FIRST_ROWS: Input(\"initial rows require at least one insert\")")
+
+---- tests::feed_tables::a_mark_takes_no_number stdout ----
+
+thread 'tests::feed_tables::a_mark_takes_no_number' (5345208) panicked at spikes/own-renderer/server/src/tests/tables.rs:21:9:
+a layer: Some("PW_TABLES_FIRST_ROWS: Input(\"initial rows require at least one insert\")")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight stdout ----
+
+thread 'tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight' (5345205) panicked at spikes/own-renderer/server/src/tests/tables.rs:21:9:
+a layer: Some("PW_TABLES_FIRST_ROWS: Input(\"initial rows require at least one insert\")")
+
+---- tests::feed_tables::a_person_likes_a_post_once stdout ----
+
+thread 'tests::feed_tables::a_person_likes_a_post_once' (5345250) panicked at spikes/own-renderer/server/src/tests/tables.rs:21:9:
+a layer: Some("PW_TABLES_FIRST_ROWS: Input(\"initial rows require at least one insert\")")
+
+---- tests::feed_tables::a_thread_that_is_full_is_still_read stdout ----
+
+thread 'tests::feed_tables::a_thread_that_is_full_is_still_read' (5345252) panicked at spikes/own-renderer/server/src/tests/tables.rs:21:9:
+a layer: Some("PW_TABLES_FIRST_ROWS: Input(\"initial rows require at least one insert\")")
+
+---- tests::feed_tables::a_post_has_one_address stdout ----
+
+thread 'tests::feed_tables::a_post_has_one_address' (5345251) panicked at spikes/own-renderer/server/src/tests/tables.rs:21:9:
+a layer: Some("PW_TABLES_FIRST_ROWS: Input(\"initial rows require at least one insert\")")
+
+---- tests::feed_tables::a_message_is_between_two stdout ----
+
+thread 'tests::feed_tables::a_message_is_between_two' (5345249) panicked at spikes/own-renderer/server/src/tests/tables.rs:21:9:
+a layer: Some("PW_TABLES_FIRST_ROWS: Input(\"initial rows require at least one insert\")")
+
+---- tests::feed_tables::an_attached_image_wants_words stdout ----
+
+thread 'tests::feed_tables::an_attached_image_wants_words' (5345358) panicked at spikes/own-renderer/server/src/tests/tables.rs:21:9:
+a layer: Some("PW_TABLES_FIRST_ROWS: Input(\"initial rows require at least one insert\")")
+
+---- tests::feed_tables::an_unfollow_takes_its_notification_back stdout ----
+
+thread 'tests::feed_tables::an_unfollow_takes_its_notification_back' (5345359) panicked at spikes/own-renderer/server/src/tests/tables.rs:21:9:
+a layer: Some("PW_TABLES_FIRST_ROWS: Input(\"initial rows require at least one insert\")")
+
+---- tests::feed_tables::who_writes_much_hides_no_one stdout ----
+
+thread 'tests::feed_tables::who_writes_much_hides_no_one' (5345361) panicked at spikes/own-renderer/server/src/tests/tables.rs:21:9:
+a layer: Some("PW_TABLES_FIRST_ROWS: Input(\"initial rows require at least one insert\")")
+
+---- tests::feed_tables::posts_are_listed_newest_first stdout ----
+
+thread 'tests::feed_tables::posts_are_listed_newest_first' (5345360) panicked at spikes/own-renderer/server/src/tests/tables.rs:21:9:
+a layer: Some("PW_TABLES_FIRST_ROWS: Input(\"initial rows require at least one insert\")")
+
+---- tests::first_rows::a_store_starts_with_them stdout ----
+
+thread 'tests::first_rows::a_store_starts_with_them' (5345445) panicked at spikes/own-renderer/server/src/tests/tables.rs:21:9:
+started: Some("PW_TABLES_FIRST_ROWS: Input(\"initial rows require at least one insert\")")
+
+---- tests::first_rows::one_that_is_refused_refuses_them_all stdout ----
+
+thread 'tests::first_rows::one_that_is_refused_refuses_them_all' (5345446) panicked at spikes/own-renderer/server/src/tests/first_rows.rs:139:13:
+PW_TABLES_FIRST_ROWS: Input("initial rows require at least one insert")
+
+---- tests::first_rows::a_host_that_starts_again_puts_none_back stdout ----
+pw tests: 24 at once hold the test database, 12 connections each
+
+thread 'tests::first_rows::a_host_that_starts_again_puts_none_back' (5345443) panicked at spikes/own-renderer/server/src/tests/tables.rs:21:9:
+started: Some("PW_TABLES_FIRST_ROWS: Input(\"initial rows require at least one insert\")")
+
+
+failures:
+    tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight
+    tests::feed_tables::a_deleted_posts_likes_take_no_ones_place
+    tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more
+    tests::feed_tables::a_mark_takes_no_number
+    tests::feed_tables::a_message_is_between_two
+    tests::feed_tables::a_person_likes_a_post_once
+    tests::feed_tables::a_post_has_one_address
+    tests::feed_tables::a_thread_that_is_full_is_still_read
+    tests::feed_tables::an_attached_image_wants_words
+    tests::feed_tables::an_unfollow_takes_its_notification_back
+    tests::feed_tables::posts_are_listed_newest_first
+    tests::feed_tables::who_writes_much_hides_no_one
+    tests::first_rows::a_host_that_starts_again_puts_none_back
+    tests::first_rows::a_store_starts_with_them
+    tests::first_rows::one_that_is_refused_refuses_them_all
+
+test result: FAILED. 2 passed; 15 failed; 0 ignored; 0 measured; 1386 filtered out; finished in 4.18s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+the first rows are not put in: KILLED (15 of 17 tests fail)
+
+running 17 tests
+test tests::feed_tables::a_mark_takes_no_number ... ok
+test tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more ... ok
+test tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight ... ok
+test tests::feed_tables::a_deleted_posts_likes_take_no_ones_place ... ok
+test tests::feed_tables::a_post_has_one_address ... ok
+test tests::feed_tables::a_message_is_between_two ... ok
+test tests::feed_tables::a_person_likes_a_post_once ... ok
+test tests::feed_tables::an_unfollow_takes_its_notification_back ... ok
+test tests::feed_tables::posts_are_listed_newest_first ... ok
+test tests::first_rows::a_file_that_says_nothing_or_too_much_is_refused ... FAILED
+test tests::feed_tables::an_attached_image_wants_words ... ok
+test tests::first_rows::a_program_with_no_tables_refuses_them ... ok
+test tests::first_rows::a_host_that_starts_again_puts_none_back ... ok
+test tests::first_rows::a_store_starts_with_them ... ok
+test tests::first_rows::one_that_is_refused_refuses_them_all ... ok
+test tests::feed_tables::who_writes_much_hides_no_one ... ok
+test tests::feed_tables::a_thread_that_is_full_is_still_read ... ok
+
+failures:
+
+---- tests::first_rows::a_file_that_says_nothing_or_too_much_is_refused stdout ----
+
+thread 'tests::first_rows::a_file_that_says_nothing_or_too_much_is_refused' (5346723) panicked at spikes/own-renderer/server/src/tests/first_rows.rs:156:9:
+[]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::first_rows::a_file_that_says_nothing_or_too_much_is_refused
+
+test result: FAILED. 16 passed; 1 failed; 0 ignored; 0 measured; 1386 filtered out; finished in 17.34s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a file that holds no row is taken: KILLED (1 of 17 tests fail)
+
+running 17 tests
+test tests::feed_tables::a_mark_takes_no_number ... ok
+test tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more ... ok
+test tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight ... ok
+test tests::feed_tables::a_deleted_posts_likes_take_no_ones_place ... ok
+test tests::feed_tables::a_post_has_one_address ... ok
+test tests::feed_tables::a_person_likes_a_post_once ... ok
+test tests::feed_tables::a_message_is_between_two ... ok
+test tests::feed_tables::an_unfollow_takes_its_notification_back ... ok
+test tests::feed_tables::posts_are_listed_newest_first ... ok
+test tests::first_rows::a_file_that_says_nothing_or_too_much_is_refused ... FAILED
+test tests::feed_tables::an_attached_image_wants_words ... ok
+test tests::first_rows::a_program_with_no_tables_refuses_them ... ok
+test tests::first_rows::a_host_that_starts_again_puts_none_back ... ok
+test tests::first_rows::a_store_starts_with_them ... ok
+test tests::first_rows::one_that_is_refused_refuses_them_all ... ok
+test tests::feed_tables::who_writes_much_hides_no_one ... ok
+test tests::feed_tables::a_thread_that_is_full_is_still_read ... ok
+
+failures:
+
+---- tests::first_rows::a_file_that_says_nothing_or_too_much_is_refused stdout ----
+
+thread 'tests::first_rows::a_file_that_says_nothing_or_too_much_is_refused' (5348045) panicked at spikes/own-renderer/server/src/tests/first_rows.rs:156:9:
+[{"into": "Stock", "row": {}, "when": 1}]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::first_rows::a_file_that_says_nothing_or_too_much_is_refused
+
+test result: FAILED. 16 passed; 1 failed; 0 ignored; 0 measured; 1386 filtered out; finished in 17.05s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+what a first row does not mean is passed over: KILLED (1 of 17 tests fail)
+
+running 17 tests
+test tests::feed_tables::a_mark_takes_no_number ... ok
+test tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more ... ok
+test tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight ... ok
+test tests::feed_tables::a_deleted_posts_likes_take_no_ones_place ... ok
+test tests::feed_tables::a_post_has_one_address ... ok
+test tests::feed_tables::a_message_is_between_two ... ok
+test tests::feed_tables::a_person_likes_a_post_once ... ok
+test tests::feed_tables::an_unfollow_takes_its_notification_back ... ok
+test tests::feed_tables::posts_are_listed_newest_first ... ok
+test tests::first_rows::a_file_that_says_nothing_or_too_much_is_refused ... ok
+test tests::feed_tables::an_attached_image_wants_words ... ok
+test tests::first_rows::a_program_with_no_tables_refuses_them ... FAILED
+test tests::first_rows::a_host_that_starts_again_puts_none_back ... ok
+test tests::first_rows::a_store_starts_with_them ... ok
+test tests::first_rows::one_that_is_refused_refuses_them_all ... ok
+test tests::feed_tables::who_writes_much_hides_no_one ... ok
+test tests::feed_tables::a_thread_that_is_full_is_still_read ... ok
+
+failures:
+
+---- tests::first_rows::a_program_with_no_tables_refuses_them stdout ----
+
+thread 'tests::first_rows::a_program_with_no_tables_refuses_them' (5349454) panicked at spikes/own-renderer/server/src/tests/first_rows.rs:169:5:
+assertion failed: said.is_err_and(|why| why.contains("declares no tables"))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::first_rows::a_program_with_no_tables_refuses_them
+
+test result: FAILED. 16 passed; 1 failed; 0 ignored; 0 measured; 1386 filtered out; finished in 16.93s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a program with no tables is passed over: KILLED (1 of 17 tests fail)
+
+running 5 tests
+test a_clause_whose_block_is_empty_names_no_type ... ok
+test a_name_no_type_has_is_refused ... FAILED
+test its_value_has_its_type ... FAILED
+test its_fields_are_held_to_its_type ... FAILED
+test it_is_compiled ... FAILED
+
+failures:
+
+---- a_name_no_type_has_is_refused stdout ----
+
+thread 'a_name_no_type_has_is_refused' (5350620) panicked at compiler/pw-core/tests/qualified_records.rs:59:5:
+assertion `left == right` failed: []
+  left: 0
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- its_value_has_its_type stdout ----
+
+thread 'its_value_has_its_type' (5350623) panicked at compiler/pw-core/tests/qualified_records.rs:52:5:
+assertion `left == right` failed: []
+  left: 0
+ right: 1
+
+---- its_fields_are_held_to_its_type stdout ----
+
+thread 'its_fields_are_held_to_its_type' (5350622) panicked at compiler/pw-core/tests/qualified_records.rs:44:9:
+assertion `left == right` failed: id: "1", text: "a": []
+  left: 0
+ right: 1
+
+---- it_is_compiled stdout ----
+
+thread 'it_is_compiled' (5350621) panicked at compiler/pw-core/tests/qualified_records.rs:84:5:
+[
+    Diagnostic {
+        code: "PW6601",
+        invariant: "a semantically valid program is supported by the compiler's executable backends",
+        reason: "backend_component",
+        detector: Backend,
+        severity: Error,
+        message: "`app.Made`: did not lower: the backend does not lower a record with no type name yet: the backend lowers calls, names, literals, blocks, bindings, field reads, matches over `Option` and `Result`, arithmetic, comparisons, `if`, interpolated strings and records",
+        primary_span: 25..100,
+        related: [],
+        explanation: Some(
+            "The executable backend refused this program. Accepting it during check would promise an artifact the compiler cannot execute. Check and build use the same lowering, encoding, audit and page plans.",
+        ),
+        repairs: [
+            Repair {
+                description: "use a supported construct described by the refusal, or supply the body the program depends on",
+                replacement: None,
+            },
+        ],
+    },
+]
+
+
+failures:
+    a_name_no_type_has_is_refused
+    it_is_compiled
+    its_fields_are_held_to_its_type
+    its_value_has_its_type
+
+test result: FAILED. 1 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p pw-core --test qualified_records`
+
+a path to a type is dropped: KILLED (4 of 5 tests fail)
+
+running 5 tests
+test a_clause_whose_block_is_empty_names_no_type ... ok
+test a_name_no_type_has_is_refused ... FAILED
+test its_value_has_its_type ... ok
+test its_fields_are_held_to_its_type ... ok
+test it_is_compiled ... ok
+
+failures:
+
+---- a_name_no_type_has_is_refused stdout ----
+
+thread 'a_name_no_type_has_is_refused' (5352305) panicked at compiler/pw-core/tests/qualified_records.rs:59:5:
+assertion `left == right` failed: []
+  left: 0
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_name_no_type_has_is_refused
+
+test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p pw-core --test qualified_records`
+
+a record of a type nothing declares passes: KILLED (1 of 5 tests fail)
+
+running 5 tests
+test a_clause_whose_block_is_empty_names_no_type ... FAILED
+test its_value_has_its_type ... ok
+test its_fields_are_held_to_its_type ... ok
+test a_name_no_type_has_is_refused ... ok
+test it_is_compiled ... ok
+
+failures:
+
+---- a_clause_whose_block_is_empty_names_no_type stdout ----
+
+thread 'a_clause_whose_block_is_empty_names_no_type' (5353222) panicked at compiler/pw-core/tests/qualified_records.rs:74:5:
+[
+    "PW0021 `cleanup` does not resolve",
+]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_clause_whose_block_is_empty_names_no_type
+
+test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `-p pw-core --test qualified_records`
+
+a clause whose block is empty names a type: KILLED (1 of 5 tests fail)
+
+running 17 tests
+test tests::feed_tables::a_mark_takes_no_number ... ok
+test tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more ... ok
+test tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight ... ok
+test tests::feed_tables::a_deleted_posts_likes_take_no_ones_place ... ok
+test tests::feed_tables::a_post_has_one_address ... ok
+test tests::feed_tables::a_message_is_between_two ... ok
+test tests::feed_tables::a_person_likes_a_post_once ... ok
+test tests::feed_tables::an_unfollow_takes_its_notification_back ... ok
+test tests::feed_tables::posts_are_listed_newest_first ... ok
+test tests::first_rows::a_file_that_says_nothing_or_too_much_is_refused ... ok
+test tests::feed_tables::an_attached_image_wants_words ... ok
+test tests::first_rows::a_program_with_no_tables_refuses_them ... ok
+test tests::first_rows::a_host_that_starts_again_puts_none_back ... ok
+test tests::first_rows::a_store_starts_with_them ... ok
+test tests::first_rows::one_that_is_refused_refuses_them_all ... FAILED
+test tests::feed_tables::who_writes_much_hides_no_one ... ok
+test tests::feed_tables::a_thread_that_is_full_is_still_read ... ok
+
+failures:
+
+---- tests::first_rows::one_that_is_refused_refuses_them_all stdout ----
+
+thread 'tests::first_rows::one_that_is_refused_refuses_them_all' (5355186) panicked at spikes/own-renderer/server/src/tests/first_rows.rs:140:13:
+it holds no row: PW_TABLES_FIRST_ROWS: a row by one's key already: {"item":"tea","left":3}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::first_rows::one_that_is_refused_refuses_them_all
+
+test result: FAILED. 16 passed; 1 failed; 0 ignored; 0 measured; 1386 filtered out; finished in 16.52s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a refused first row says whose it met: KILLED (1 of 17 tests fail)
+
+running 17 tests
+test tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more ... FAILED
+test tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight ... FAILED
+test tests::feed_tables::a_mark_takes_no_number ... FAILED
+test tests::feed_tables::a_deleted_posts_likes_take_no_ones_place ... FAILED
+test tests::feed_tables::a_person_likes_a_post_once ... FAILED
+test tests::feed_tables::a_post_has_one_address ... ok
+test tests::feed_tables::a_message_is_between_two ... ok
+test tests::feed_tables::posts_are_listed_newest_first ... FAILED
+test tests::feed_tables::an_attached_image_wants_words ... ok
+test tests::first_rows::a_file_that_says_nothing_or_too_much_is_refused ... ok
+test tests::feed_tables::an_unfollow_takes_its_notification_back ... ok
+test tests::first_rows::a_program_with_no_tables_refuses_them ... ok
+test tests::first_rows::a_host_that_starts_again_puts_none_back ... ok
+test tests::first_rows::a_store_starts_with_them ... ok
+test tests::first_rows::one_that_is_refused_refuses_them_all ... ok
+test tests::feed_tables::who_writes_much_hides_no_one ... ok
+test tests::feed_tables::a_thread_that_is_full_is_still_read ... FAILED
+
+failures:
+
+---- tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more stdout ----
+
+thread 'tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more' (5356454) panicked at spikes/own-renderer/server/src/tests/feed_tables.rs:163:9:
+assertion failed: shown(s, "a", "/notifications").contains("2 unread")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight stdout ----
+
+thread 'tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight' (5356452) panicked at spikes/own-renderer/server/src/tests/feed_tables.rs:112:9:
+assertion failed: shown(s, "a", "/notifications").contains("2 unread")
+
+---- tests::feed_tables::a_mark_takes_no_number stdout ----
+
+thread 'tests::feed_tables::a_mark_takes_no_number' (5356455) panicked at spikes/own-renderer/server/src/tests/feed_tables.rs:346:9:
+assertion `left == right` failed
+  left: -9
+ right: -6
+
+---- tests::feed_tables::a_deleted_posts_likes_take_no_ones_place stdout ----
+
+thread 'tests::feed_tables::a_deleted_posts_likes_take_no_ones_place' (5356453) panicked at spikes/own-renderer/server/src/tests/feed_tables.rs:261:9:
+assertion failed: shown(s, "a", "/notifications").contains("26 unread")
+
+---- tests::feed_tables::a_person_likes_a_post_once stdout ----
+
+thread 'tests::feed_tables::a_person_likes_a_post_once' (5356562) panicked at spikes/own-renderer/server/src/tests/feed_tables.rs:86:13:
+0 replies · 1 like : HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+content-length: 9136
+x-content-type-options: nosniff
+cache-control: private, no-store
+pw-build: bd1281493235441ba
+content-security-policy: default-src 'none'; script-src 'self' 'sha256-v8jCs+poUKnEHV7piaB+l4LlDvig0qQ2jqYEal4D2VY='; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'
+connection: keep-alive
+keep-alive: timeout=75
+
+
+
+
+
+
+Post
+
+
+
+
+  Ada  Hello, feed.    Grace  Hello, Ada.    Ada  And a reply to the reply.           1 reply · 3 likes Like   Your reply  Reply
+
+---- tests::feed_tables::posts_are_listed_newest_first stdout ----
+
+thread 'tests::feed_tables::posts_are_listed_newest_first' (5356692) panicked at spikes/own-renderer/server/src/tests/feed_tables.rs:216:13:
+/: HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+content-length: 16031
+x-content-type-options: nosniff
+cache-control: private, no-store
+pw-build: bd1281493235441ba
+content-security-policy: default-src 'none'; script-src 'self' 'sha256-v8jCs+poUKnEHV7piaB+l4LlDvig0qQ2jqYEal4D2VY='; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'
+connection: keep-alive
+keep-alive: timeout=75
+
+
+
+
+
+
+Home
+
+
+
+
+ Home Everyone Following  Signed in as Guest e3e2b4a1fe Notifications: 0 unread Messages: 0 unread      An image to attach  Attach     What's happening?  The image, in words, for whoever cannot see it  280 left  Post      Ada @ada  Hello, feed.  Like 2 likes      Guest c50ef84856 @c50ef84856  One  Like 0 likes      Guest e3e2b4a1fe @e3e2b4a1fe  Two  Like 0 likes Delete     Guest c50ef84856 @c50ef84856  Three  Like 0 likes      Guest 2d56def73a @2d56def73a  Four  Like 0 likes     Load more
+
+---- tests::feed_tables::a_thread_that_is_full_is_still_read stdout ----
+
+thread 'tests::feed_tables::a_thread_that_is_full_is_still_read' (5356568) panicked at spikes/own-renderer/server/src/tests/feed_tables.rs:381:13:
+answer 498
+
+
+failures:
+    tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight
+    tests::feed_tables::a_deleted_posts_likes_take_no_ones_place
+    tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more
+    tests::feed_tables::a_mark_takes_no_number
+    tests::feed_tables::a_person_likes_a_post_once
+    tests::feed_tables::a_thread_that_is_full_is_still_read
+    tests::feed_tables::posts_are_listed_newest_first
+
+test result: FAILED. 10 passed; 7 failed; 0 ignored; 0 measured; 1386 filtered out; finished in 8.32s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+the oldest comes first: KILLED (7 of 17 tests fail)
+
+running 17 tests
+test tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight ... FAILED
+test tests::feed_tables::a_mark_takes_no_number ... ok
+test tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more ... ok
+test tests::feed_tables::a_deleted_posts_likes_take_no_ones_place ... ok
+test tests::feed_tables::a_message_is_between_two ... ok
+test tests::feed_tables::a_post_has_one_address ... ok
+test tests::feed_tables::a_person_likes_a_post_once ... ok
+test tests::feed_tables::an_attached_image_wants_words ... ok
+test tests::feed_tables::an_unfollow_takes_its_notification_back ... ok
+test tests::first_rows::a_file_that_says_nothing_or_too_much_is_refused ... ok
+test tests::feed_tables::posts_are_listed_newest_first ... ok
+test tests::first_rows::a_program_with_no_tables_refuses_them ... ok
+test tests::first_rows::a_host_that_starts_again_puts_none_back ... ok
+test tests::first_rows::a_store_starts_with_them ... ok
+test tests::first_rows::one_that_is_refused_refuses_them_all ... ok
+test tests::feed_tables::who_writes_much_hides_no_one ... ok
+test tests::feed_tables::a_thread_that_is_full_is_still_read ... ok
+
+failures:
+
+---- tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight stdout ----
+
+thread 'tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight' (5356904) panicked at spikes/own-renderer/server/src/tests/feed_tables.rs:116:9:
+another's: Answered { committed: true, result: Some(Object {"$case": String("ok")}), why: None, refused: None }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight
+
+test result: FAILED. 16 passed; 1 failed; 0 ignored; 0 measured; 1386 filtered out; finished in 17.06s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a post is anyone's to delete: KILLED (1 of 17 tests fail)
+
+running 1 test
+test a_helper_is_given_a_map_or_a_set ... FAILED
+
+failures:
+
+---- a_helper_is_given_a_map_or_a_set stdout ----
+
+thread 'a_helper_is_given_a_map_or_a_set' (5359551) panicked at compiler/pw-conformance/tests/maps.rs:582:9:
+m.Climbed: Some("`m.Climbed` did not lower: blocked upstream: `climb` receives a Map(Int, Int) as `above`, declared `Map<Int, Int>`")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_helper_is_given_a_map_or_a_set
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.10s
+
+error: test failed, to rerun pass `-p pw-conformance --test maps`
+
+a helper is given no map: KILLED (1 of 1 tests fail)
+
+running 1 test
+test a_helper_is_given_a_map_or_a_set ... FAILED
+
+failures:
+
+---- a_helper_is_given_a_map_or_a_set stdout ----
+
+thread 'a_helper_is_given_a_map_or_a_set' (5360377) panicked at compiler/pw-conformance/tests/maps.rs:582:9:
+m.Held: Some("`m.Held` did not lower: blocked upstream: `held` receives a Set(Int) as `found`, declared `Set<Int>`")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_helper_is_given_a_map_or_a_set
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.23s
+
+error: test failed, to rerun pass `-p pw-conformance --test maps`
+
+a helper is given no set: KILLED (1 of 1 tests fail)
+
+running 17 tests
+test tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight ... FAILED
+test tests::feed_tables::a_mark_takes_no_number ... ok
+test tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more ... ok
+test tests::feed_tables::a_deleted_posts_likes_take_no_ones_place ... ok
+test tests::feed_tables::a_message_is_between_two ... ok
+test tests::feed_tables::a_post_has_one_address ... ok
+test tests::feed_tables::a_person_likes_a_post_once ... ok
+test tests::feed_tables::an_attached_image_wants_words ... ok
+test tests::feed_tables::an_unfollow_takes_its_notification_back ... ok
+test tests::first_rows::a_file_that_says_nothing_or_too_much_is_refused ... ok
+test tests::feed_tables::posts_are_listed_newest_first ... ok
+test tests::first_rows::a_program_with_no_tables_refuses_them ... ok
+test tests::first_rows::a_host_that_starts_again_puts_none_back ... ok
+test tests::first_rows::a_store_starts_with_them ... ok
+test tests::first_rows::one_that_is_refused_refuses_them_all ... ok
+test tests::feed_tables::who_writes_much_hides_no_one ... ok
+test tests::feed_tables::a_thread_that_is_full_is_still_read ... ok
+
+failures:
+
+---- tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight stdout ----
+pw dev server: an open page cannot be kept current
+
+thread 'tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight' (5377933) panicked at spikes/own-renderer/server/src/tests/feed_tables.rs:122:13:
+/post/p3: HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+content-length: 8751
+x-content-type-options: nosniff
+cache-control: private, no-store
+pw-build: b830c5d4a51f3dc2d
+content-security-policy: default-src 'none'; script-src 'self' 'sha256-v8jCs+poUKnEHV7piaB+l4LlDvig0qQ2jqYEal4D2VY='; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'
+connection: keep-alive
+keep-alive: timeout=75
+
+
+
+
+
+
+Post
+
+
+
+
+  Guest e3e2b4a1fe  An answer    Guest c50ef84856  And back        1 reply · 0 likes Like   Your reply  Reply
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight
+
+test result: FAILED. 16 passed; 1 failed; 0 ignored; 0 measured; 1386 filtered out; finished in 16.56s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+what answers a deleted post is shown: KILLED (1 of 17 tests fail)
+
+running 17 tests
+test tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight ... FAILED
+test tests::feed_tables::a_mark_takes_no_number ... ok
+test tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more ... ok
+test tests::feed_tables::a_deleted_posts_likes_take_no_ones_place ... ok
+test tests::feed_tables::a_message_is_between_two ... ok
+test tests::feed_tables::a_post_has_one_address ... ok
+test tests::feed_tables::a_person_likes_a_post_once ... ok
+test tests::feed_tables::an_attached_image_wants_words ... ok
+test tests::feed_tables::an_unfollow_takes_its_notification_back ... ok
+test tests::first_rows::a_file_that_says_nothing_or_too_much_is_refused ... ok
+test tests::feed_tables::posts_are_listed_newest_first ... ok
+test tests::first_rows::a_program_with_no_tables_refuses_them ... ok
+test tests::first_rows::a_host_that_starts_again_puts_none_back ... ok
+test tests::first_rows::a_store_starts_with_them ... ok
+test tests::first_rows::one_that_is_refused_refuses_them_all ... ok
+test tests::feed_tables::who_writes_much_hides_no_one ... ok
+test tests::feed_tables::a_thread_that_is_full_is_still_read ... ok
+
+failures:
+
+---- tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight stdout ----
+pw dev server: an open page cannot be kept current
+
+thread 'tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight' (5379090) panicked at spikes/own-renderer/server/src/tests/feed_tables.rs:129:13:
+Answered { committed: true, result: Some(Object {"$case": String("ok")}), why: None, refused: None }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight
+
+test result: FAILED. 16 passed; 1 failed; 0 ignored; 0 measured; 1386 filtered out; finished in 17.06s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+what answers a deleted post is liked: KILLED (1 of 17 tests fail)
+
+running 17 tests
+test tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight ... FAILED
+test tests::feed_tables::a_mark_takes_no_number ... ok
+test tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more ... ok
+test tests::feed_tables::a_deleted_posts_likes_take_no_ones_place ... ok
+test tests::feed_tables::a_message_is_between_two ... ok
+test tests::feed_tables::a_post_has_one_address ... ok
+test tests::feed_tables::a_person_likes_a_post_once ... ok
+test tests::feed_tables::an_attached_image_wants_words ... ok
+test tests::feed_tables::an_unfollow_takes_its_notification_back ... ok
+test tests::first_rows::a_file_that_says_nothing_or_too_much_is_refused ... ok
+test tests::feed_tables::posts_are_listed_newest_first ... ok
+test tests::first_rows::a_program_with_no_tables_refuses_them ... ok
+test tests::first_rows::a_host_that_starts_again_puts_none_back ... ok
+test tests::first_rows::a_store_starts_with_them ... ok
+test tests::first_rows::one_that_is_refused_refuses_them_all ... ok
+test tests::feed_tables::who_writes_much_hides_no_one ... ok
+test tests::feed_tables::a_thread_that_is_full_is_still_read ... ok
+
+failures:
+
+---- tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight stdout ----
+pw dev server: an open page cannot be kept current
+
+thread 'tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight' (5379945) panicked at spikes/own-renderer/server/src/tests/feed_tables.rs:129:13:
+Answered { committed: true, result: Some(Object {"$case": String("ok")}), why: None, refused: None }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight
+
+test result: FAILED. 16 passed; 1 failed; 0 ignored; 0 measured; 1386 filtered out; finished in 17.48s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+what answers a deleted post is answered: KILLED (1 of 17 tests fail)
+
+running 17 tests
+test tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight ... FAILED
+test tests::feed_tables::a_deleted_posts_likes_take_no_ones_place ... FAILED
+test tests::feed_tables::a_mark_takes_no_number ... ok
+test tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more ... ok
+test tests::feed_tables::a_message_is_between_two ... ok
+test tests::feed_tables::a_person_likes_a_post_once ... ok
+test tests::feed_tables::a_post_has_one_address ... ok
+test tests::feed_tables::an_attached_image_wants_words ... ok
+test tests::feed_tables::an_unfollow_takes_its_notification_back ... ok
+test tests::first_rows::a_file_that_says_nothing_or_too_much_is_refused ... ok
+test tests::feed_tables::posts_are_listed_newest_first ... ok
+test tests::first_rows::a_program_with_no_tables_refuses_them ... ok
+test tests::first_rows::a_host_that_starts_again_puts_none_back ... ok
+test tests::first_rows::a_store_starts_with_them ... ok
+test tests::first_rows::one_that_is_refused_refuses_them_all ... ok
+test tests::feed_tables::who_writes_much_hides_no_one ... ok
+test tests::feed_tables::a_thread_that_is_full_is_still_read ... ok
+
+failures:
+
+---- tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight stdout ----
+pw dev server: an open page cannot be kept current
+
+thread 'tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight' (5381260) panicked at spikes/own-renderer/server/src/tests/feed_tables.rs:136:13:
+b: HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+content-length: 4643
+x-content-type-options: nosniff
+cache-control: private, no-store
+pw-build: bfc6bc4ff3fbc6527
+content-security-policy: default-src 'none'; script-src 'self' 'sha256-v8jCs+poUKnEHV7piaB+l4LlDvig0qQ2jqYEal4D2VY='; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'
+connection: keep-alive
+keep-alive: timeout=75
+
+
+
+
+
+
+Notifications
+
+
+
+
+ Notifications Everyone Following 1 unread Mark all read     Guest c50ef84856 replied to your post See it New    Load more
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::feed_tables::a_deleted_posts_likes_take_no_ones_place stdout ----
+pw dev server: an open page cannot be kept current
+
+thread 'tests::feed_tables::a_deleted_posts_likes_take_no_ones_place' (5381261) panicked at spikes/own-renderer/server/src/tests/feed_tables.rs:277:9:
+HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+content-length: 13609
+x-content-type-options: nosniff
+cache-control: private, no-store
+pw-build: bfc6bc4ff3fbc6527
+content-security-policy: default-src 'none'; script-src 'self' 'sha256-v8jCs+poUKnEHV7piaB+l4LlDvig0qQ2jqYEal4D2VY='; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'
+connection: keep-alive
+keep-alive: timeout=75
+
+
+
+
+
+
+Notifications
+
+
+
+
+ Notifications Everyone Following 26 unread Mark all read     Guest 8e974ee069 liked your post See it New    Guest 6a67a4ecdb liked your post See it New    Guest 149d2aba8c liked your post See it New    Guest 68f1369218 liked your post See it New    Guest 9ea3f7e1b2 liked your post See it New    Guest 227935da5a liked your post See it New    Guest 8800300637 liked your post See it New    Guest d7f1514672 liked your post See it New    Guest e25c5ad27c liked your post See it New    Guest 54d6caaedd liked your post See it New    Guest fe40b3b626 liked your post See it New    Guest e80faf6ac1 liked your post See it New    Guest dc9d7765a7 liked your post See it New    Guest 09be556154 liked your post See it New    Guest 7a303031a7 liked your post See it New    Guest c7163cb517 liked your post See it New    Guest f4adcf93ce liked your post See it New    Guest fcb3219e80 liked your post See it New    Guest 6a6b43412b liked your post See it New    Guest 0cc91ecab9 liked your post See it New    Load more
+
+
+failures:
+    tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight
+    tests::feed_tables::a_deleted_posts_likes_take_no_ones_place
+
+test result: FAILED. 15 passed; 2 failed; 0 ignored; 0 measured; 1386 filtered out; finished in 17.95s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+what is in a thread that is gone is told of: KILLED (2 of 17 tests fail)
+
+running 17 tests
+test tests::feed_tables::a_mark_takes_no_number ... ok
+test tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more ... ok
+test tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight ... ok
+test tests::feed_tables::a_deleted_posts_likes_take_no_ones_place ... ok
+test tests::feed_tables::a_post_has_one_address ... ok
+test tests::feed_tables::a_message_is_between_two ... ok
+test tests::feed_tables::a_person_likes_a_post_once ... ok
+test tests::feed_tables::an_unfollow_takes_its_notification_back ... ok
+test tests::feed_tables::posts_are_listed_newest_first ... ok
+test tests::first_rows::a_file_that_says_nothing_or_too_much_is_refused ... ok
+test tests::feed_tables::an_attached_image_wants_words ... ok
+test tests::first_rows::a_program_with_no_tables_refuses_them ... ok
+test tests::first_rows::a_host_that_starts_again_puts_none_back ... ok
+test tests::first_rows::a_store_starts_with_them ... ok
+test tests::first_rows::one_that_is_refused_refuses_them_all ... ok
+test tests::feed_tables::who_writes_much_hides_no_one ... ok
+test tests::feed_tables::a_thread_that_is_full_is_still_read ... FAILED
+
+failures:
+
+---- tests::feed_tables::a_thread_that_is_full_is_still_read stdout ----
+
+thread 'tests::feed_tables::a_thread_that_is_full_is_still_read' (5382975) panicked at spikes/own-renderer/server/src/tests/feed_tables.rs:384:9:
+Answered { committed: true, result: Some(Object {"$case": String("ok")}), why: None, refused: None }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::feed_tables::a_thread_that_is_full_is_still_read
+
+test result: FAILED. 16 passed; 1 failed; 0 ignored; 0 measured; 1386 filtered out; finished in 8.97s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a thread takes any number: KILLED (1 of 17 tests fail)
+
+running 17 tests
+test tests::feed_tables::a_mark_takes_no_number ... ok
+test tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more ... ok
+test tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight ... ok
+test tests::feed_tables::a_deleted_posts_likes_take_no_ones_place ... ok
+test tests::feed_tables::a_post_has_one_address ... ok
+test tests::feed_tables::a_message_is_between_two ... ok
+test tests::feed_tables::a_person_likes_a_post_once ... ok
+test tests::feed_tables::an_unfollow_takes_its_notification_back ... ok
+test tests::feed_tables::posts_are_listed_newest_first ... ok
+test tests::first_rows::a_file_that_says_nothing_or_too_much_is_refused ... ok
+test tests::feed_tables::an_attached_image_wants_words ... ok
+test tests::first_rows::a_program_with_no_tables_refuses_them ... ok
+test tests::first_rows::a_host_that_starts_again_puts_none_back ... ok
+test tests::first_rows::a_store_starts_with_them ... ok
+test tests::first_rows::one_that_is_refused_refuses_them_all ... ok
+test tests::feed_tables::who_writes_much_hides_no_one ... ok
+test tests::feed_tables::a_thread_that_is_full_is_still_read ... FAILED
+
+failures:
+
+---- tests::feed_tables::a_thread_that_is_full_is_still_read stdout ----
+
+thread 'tests::feed_tables::a_thread_that_is_full_is_still_read' (5385209) panicked at spikes/own-renderer/server/src/tests/feed_tables.rs:396:9:
+Answered { committed: true, result: Some(Object {"$case": String("ok")}), why: None, refused: None }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::feed_tables::a_thread_that_is_full_is_still_read
+
+test result: FAILED. 16 passed; 1 failed; 0 ignored; 0 measured; 1386 filtered out; finished in 9.53s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a thread takes any depth: KILLED (1 of 17 tests fail)
+
+running 17 tests
+test tests::feed_tables::a_mark_takes_no_number ... ok
+test tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more ... ok
+test tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight ... ok
+test tests::feed_tables::a_deleted_posts_likes_take_no_ones_place ... ok
+test tests::feed_tables::a_post_has_one_address ... FAILED
+test tests::feed_tables::a_person_likes_a_post_once ... ok
+test tests::feed_tables::a_message_is_between_two ... ok
+test tests::feed_tables::an_attached_image_wants_words ... ok
+test tests::feed_tables::an_unfollow_takes_its_notification_back ... ok
+test tests::first_rows::a_file_that_says_nothing_or_too_much_is_refused ... ok
+test tests::feed_tables::posts_are_listed_newest_first ... ok
+test tests::first_rows::a_program_with_no_tables_refuses_them ... ok
+test tests::first_rows::a_host_that_starts_again_puts_none_back ... ok
+test tests::first_rows::a_store_starts_with_them ... ok
+test tests::first_rows::one_that_is_refused_refuses_them_all ... ok
+test tests::feed_tables::who_writes_much_hides_no_one ... ok
+test tests::feed_tables::a_thread_that_is_full_is_still_read ... ok
+
+failures:
+
+---- tests::feed_tables::a_post_has_one_address stdout ----
+
+thread 'tests::feed_tables::a_post_has_one_address' (5385698) panicked at spikes/own-renderer/server/src/tests/feed_tables.rs:363:13:
+p01: HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+content-length: 8269
+x-content-type-options: nosniff
+cache-control: private, no-store
+pw-build: b4eb83f8c8507de14
+content-security-policy: default-src 'none'; script-src 'self' 'sha256-v8jCs+poUKnEHV7piaB+l4LlDvig0qQ2jqYEal4D2VY='; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'
+connection: keep-alive
+keep-alive: timeout=75
+
+
+
+
+
+
+Post
+
+
+
+
+  Guest c50ef84856  Here     0 replies · 0 likes Like No replies yet.  Your reply  Reply
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::feed_tables::a_post_has_one_address
+
+test result: FAILED. 16 passed; 1 failed; 0 ignored; 0 measured; 1386 filtered out; finished in 17.32s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a post has more addresses than one: KILLED (1 of 17 tests fail)
+
+running 17 tests
+test tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more ... FAILED
+test tests::feed_tables::a_mark_takes_no_number ... FAILED
+test tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight ... ok
+test tests::feed_tables::a_deleted_posts_likes_take_no_ones_place ... ok
+test tests::feed_tables::a_message_is_between_two ... ok
+test tests::feed_tables::a_person_likes_a_post_once ... ok
+test tests::feed_tables::a_post_has_one_address ... ok
+test tests::feed_tables::an_unfollow_takes_its_notification_back ... ok
+test tests::feed_tables::an_attached_image_wants_words ... ok
+test tests::first_rows::a_file_that_says_nothing_or_too_much_is_refused ... ok
+test tests::first_rows::a_host_that_starts_again_puts_none_back ... ok
+test tests::feed_tables::posts_are_listed_newest_first ... ok
+test tests::first_rows::a_program_with_no_tables_refuses_them ... ok
+test tests::first_rows::a_store_starts_with_them ... ok
+test tests::first_rows::one_that_is_refused_refuses_them_all ... ok
+test tests::feed_tables::who_writes_much_hides_no_one ... ok
+test tests::feed_tables::a_thread_that_is_full_is_still_read ... ok
+
+failures:
+
+---- tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more stdout ----
+
+thread 'tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more' (5386614) panicked at spikes/own-renderer/server/src/tests/feed_tables.rs:165:9:
+assertion failed: shown(s, "a", "/notifications").contains("0 unread")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::feed_tables::a_mark_takes_no_number stdout ----
+
+thread 'tests::feed_tables::a_mark_takes_no_number' (5386615) panicked at spikes/own-renderer/server/src/tests/feed_tables.rs:342:9:
+assertion failed: shown(s, "a", "/notifications").contains("0 unread")
+
+
+failures:
+    tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more
+    tests::feed_tables::a_mark_takes_no_number
+
+test result: FAILED. 15 passed; 2 failed; 0 ignored; 0 measured; 1386 filtered out; finished in 16.27s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+reading marks nothing: KILLED (2 of 17 tests fail)
+
+running 17 tests
+test tests::feed_tables::a_mark_takes_no_number ... ok
+test tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more ... ok
+test tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight ... ok
+test tests::feed_tables::a_deleted_posts_likes_take_no_ones_place ... ok
+test tests::feed_tables::a_message_is_between_two ... FAILED
+test tests::feed_tables::a_post_has_one_address ... ok
+test tests::feed_tables::a_person_likes_a_post_once ... ok
+test tests::feed_tables::an_attached_image_wants_words ... ok
+test tests::feed_tables::an_unfollow_takes_its_notification_back ... ok
+test tests::first_rows::a_file_that_says_nothing_or_too_much_is_refused ... ok
+test tests::feed_tables::posts_are_listed_newest_first ... ok
+test tests::first_rows::a_program_with_no_tables_refuses_them ... ok
+test tests::first_rows::a_host_that_starts_again_puts_none_back ... ok
+test tests::first_rows::a_store_starts_with_them ... ok
+test tests::first_rows::one_that_is_refused_refuses_them_all ... ok
+test tests::feed_tables::who_writes_much_hides_no_one ... FAILED
+test tests::feed_tables::a_thread_that_is_full_is_still_read ... ok
+
+failures:
+
+---- tests::feed_tables::a_message_is_between_two stdout ----
+
+thread 'tests::feed_tables::a_message_is_between_two' (5387757) panicked at spikes/own-renderer/server/src/tests/feed_tables.rs:187:9:
+assertion failed: shown(s, "b", "/messages").contains("Between us")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::feed_tables::who_writes_much_hides_no_one stdout ----
+
+thread 'tests::feed_tables::who_writes_much_hides_no_one' (5387937) panicked at spikes/own-renderer/server/src/tests/feed_tables.rs:241:9:
+HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+content-length: 3367
+x-content-type-options: nosniff
+cache-control: private, no-store
+pw-build: b92bba67d8262f7b2
+content-security-policy: default-src 'none'; script-src 'self' 'sha256-v8jCs+poUKnEHV7piaB+l4LlDvig0qQ2jqYEal4D2VY='; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'
+connection: keep-alive
+keep-alive: timeout=75
+
+
+
+
+
+
+Messages
+
+
+
+
+ Messages Everyone Following 211 unread messages No messages yet: open someone's page, and Message them.
+
+
+failures:
+    tests::feed_tables::a_message_is_between_two
+    tests::feed_tables::who_writes_much_hides_no_one
+
+test result: FAILED. 15 passed; 2 failed; 0 ignored; 0 measured; 1386 filtered out; finished in 16.78s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+whom a reader only heard from is not listed: KILLED (2 of 17 tests fail)
+
+running 17 tests
+test tests::feed_tables::a_deleted_posts_likes_take_no_ones_place ... FAILED
+test tests::feed_tables::a_mark_takes_no_number ... ok
+test tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more ... ok
+test tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight ... ok
+test tests::feed_tables::a_message_is_between_two ... ok
+test tests::feed_tables::a_post_has_one_address ... ok
+test tests::feed_tables::a_person_likes_a_post_once ... ok
+test tests::feed_tables::an_attached_image_wants_words ... ok
+test tests::feed_tables::an_unfollow_takes_its_notification_back ... ok
+test tests::first_rows::a_file_that_says_nothing_or_too_much_is_refused ... ok
+test tests::feed_tables::posts_are_listed_newest_first ... ok
+test tests::first_rows::a_host_that_starts_again_puts_none_back ... ok
+test tests::first_rows::a_program_with_no_tables_refuses_them ... ok
+test tests::first_rows::a_store_starts_with_them ... ok
+test tests::first_rows::one_that_is_refused_refuses_them_all ... ok
+test tests::feed_tables::who_writes_much_hides_no_one ... ok
+test tests::feed_tables::a_thread_that_is_full_is_still_read ... ok
+
+failures:
+
+---- tests::feed_tables::a_deleted_posts_likes_take_no_ones_place stdout ----
+
+thread 'tests::feed_tables::a_deleted_posts_likes_take_no_ones_place' (5389164) panicked at spikes/own-renderer/server/src/tests/feed_tables.rs:261:9:
+assertion failed: shown(s, "a", "/notifications").contains("26 unread")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::feed_tables::a_deleted_posts_likes_take_no_ones_place
+
+test result: FAILED. 16 passed; 1 failed; 0 ignored; 0 measured; 1386 filtered out; finished in 16.86s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+what is gone hides what is there: KILLED (1 of 17 tests fail)
+
+running 17 tests
+test tests::feed_tables::a_mark_takes_no_number ... ok
+test tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more ... ok
+test tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight ... ok
+test tests::feed_tables::a_deleted_posts_likes_take_no_ones_place ... ok
+test tests::feed_tables::a_post_has_one_address ... ok
+test tests::feed_tables::a_message_is_between_two ... ok
+test tests::feed_tables::a_person_likes_a_post_once ... ok
+test tests::feed_tables::an_attached_image_wants_words ... FAILED
+test tests::feed_tables::an_unfollow_takes_its_notification_back ... ok
+test tests::first_rows::a_file_that_says_nothing_or_too_much_is_refused ... ok
+test tests::feed_tables::posts_are_listed_newest_first ... ok
+test tests::first_rows::a_program_with_no_tables_refuses_them ... ok
+test tests::first_rows::a_host_that_starts_again_puts_none_back ... ok
+test tests::first_rows::a_store_starts_with_them ... ok
+test tests::first_rows::one_that_is_refused_refuses_them_all ... ok
+test tests::feed_tables::who_writes_much_hides_no_one ... ok
+test tests::feed_tables::a_thread_that_is_full_is_still_read ... ok
+
+failures:
+
+---- tests::feed_tables::an_attached_image_wants_words stdout ----
+
+thread 'tests::feed_tables::an_attached_image_wants_words' (5390658) panicked at spikes/own-renderer/server/src/tests/feed_tables.rs:413:9:
+Answered { committed: true, result: Some(Object {"$case": String("ok")}), why: None, refused: None }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::feed_tables::an_attached_image_wants_words
+
+test result: FAILED. 16 passed; 1 failed; 0 ignored; 0 measured; 1386 filtered out; finished in 17.28s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+an attached image is left behind: KILLED (1 of 17 tests fail)
+
+running 17 tests
+test tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more ... FAILED
+test tests::feed_tables::a_mark_takes_no_number ... ok
+test tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight ... ok
+test tests::feed_tables::a_deleted_posts_likes_take_no_ones_place ... ok
+test tests::feed_tables::a_message_is_between_two ... ok
+test tests::feed_tables::a_post_has_one_address ... ok
+test tests::feed_tables::a_person_likes_a_post_once ... ok
+test tests::feed_tables::an_attached_image_wants_words ... ok
+test tests::feed_tables::an_unfollow_takes_its_notification_back ... ok
+test tests::first_rows::a_file_that_says_nothing_or_too_much_is_refused ... ok
+test tests::feed_tables::posts_are_listed_newest_first ... ok
+test tests::first_rows::a_program_with_no_tables_refuses_them ... ok
+test tests::first_rows::a_host_that_starts_again_puts_none_back ... ok
+test tests::first_rows::a_store_starts_with_them ... ok
+test tests::first_rows::one_that_is_refused_refuses_them_all ... ok
+test tests::feed_tables::who_writes_much_hides_no_one ... ok
+test tests::feed_tables::a_thread_that_is_full_is_still_read ... ok
+
+failures:
+
+---- tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more stdout ----
+
+thread 'tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more' (5391372) panicked at spikes/own-renderer/server/src/tests/feed_tables.rs:168:9:
+assertion failed: shown(s, "a", "/notifications").contains("0 unread")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more
+
+test result: FAILED. 16 passed; 1 failed; 0 ignored; 0 measured; 1386 filtered out; finished in 17.19s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a like is told of again: KILLED (1 of 17 tests fail)
+
+running 17 tests
+test tests::feed_tables::a_mark_takes_no_number ... ok
+test tests::feed_tables::a_mark_reads_what_came_before_it_and_no_more ... ok
+test tests::feed_tables::a_deleted_post_takes_its_answers_out_of_sight ... ok
+test tests::feed_tables::a_deleted_posts_likes_take_no_ones_place ... ok
+test tests::feed_tables::a_message_is_between_two ... FAILED
+test tests::feed_tables::a_post_has_one_address ... ok
+test tests::feed_tables::a_person_likes_a_post_once ... ok
+test tests::feed_tables::an_attached_image_wants_words ... ok
+test tests::feed_tables::an_unfollow_takes_its_notification_back ... ok
+test tests::first_rows::a_file_that_says_nothing_or_too_much_is_refused ... ok
+test tests::feed_tables::posts_are_listed_newest_first ... ok
+test tests::first_rows::a_program_with_no_tables_refuses_them ... ok
+test tests::first_rows::a_host_that_starts_again_puts_none_back ... ok
+test tests::first_rows::a_store_starts_with_them ... ok
+test tests::first_rows::one_that_is_refused_refuses_them_all ... ok
+test tests::feed_tables::who_writes_much_hides_no_one ... ok
+test tests::feed_tables::a_thread_that_is_full_is_still_read ... ok
+
+failures:
+
+---- tests::feed_tables::a_message_is_between_two stdout ----
+
+thread 'tests::feed_tables::a_message_is_between_two' (5392606) panicked at spikes/own-renderer/server/src/tests/feed_tables.rs:183:9:
+b follows no one
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::feed_tables::a_message_is_between_two
+
+test result: FAILED. 16 passed; 1 failed; 0 ignored; 0 measured; 1386 filtered out; finished in 17.31s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a message goes to whom it may not: KILLED (1 of 17 tests fail)
+25 of 25 mutants killed; valid=True, restored=True
+memory bound: no process was stopped

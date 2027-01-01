@@ -671,3 +671,62 @@ fn measure_store_session_edits() {
         median_ms(warm)
     ));
 }
+
+/// **What one edit costs the language server** (ADR-0459): a session's check
+/// of a whole app after an edit of its first file, for the smallest app the
+/// guide builds and for the store; and beside it a first check, and the
+/// semantic half alone. Each edit changes the program's text and not what it
+/// means, so each check runs to its end.
+#[test]
+#[ignore = "timings, run optimized with --ignored --nocapture"]
+fn measure_an_editors_checks() {
+    use pw_core::program::{CheckSession, validate_sources};
+
+    let _alone = MEASURING.lock().unwrap_or_else(|held| held.into_inner());
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let store = program();
+    let mut notes: Vec<_> = store[..22].to_vec();
+    assert!(notes.last().is_some_and(|(name, _)| name == "style.pw"));
+    notes.push((
+        "Notes.pw".to_string(),
+        std::fs::read_to_string(root.join("examples/notes/Notes.pw")).expect("Notes.pw"),
+    ));
+    for (name, app) in [("notes", notes), ("store", store)] {
+        let mut files = app;
+        let mut session = CheckSession::default();
+        let start = Instant::now();
+        session.validate(&files, None).into_build().unwrap();
+        let first = start.elapsed();
+        let (mut whole, mut semantic) = (Vec::new(), Vec::new());
+        for _ in 0..15 {
+            files.last_mut().unwrap().1.push_str("// an edit\n");
+            let start = Instant::now();
+            session.validate(&files, None).into_build().unwrap();
+            whole.push(start.elapsed());
+            let units: Vec<_> = files
+                .iter()
+                .map(|(path, src)| pw_core::check::Unit {
+                    path: path.clone(),
+                    src: src.clone(),
+                    hir: pw_core::lower::lower_file(src, &pw_syntax::parse_tree(src).green),
+                })
+                .collect();
+            let start = Instant::now();
+            pw_core::check::check_units(&units);
+            semantic.push(start.elapsed());
+        }
+        assert!(validate_sources(&files).into_build().is_ok());
+        let longest = whole.iter().max().copied().unwrap();
+        report(format_args!(
+            "check-latency editor  {name}: {} files, {} lines; first {:.0} ms, after an edit {:.0} ms \
+             (longest {:.0}), its semantic half {:.0} ms; load {}",
+            files.len(),
+            lines_of(&files),
+            ms(first),
+            ms(median(whole)),
+            ms(longest),
+            ms(median(semantic)),
+            load_average()
+        ));
+    }
+}

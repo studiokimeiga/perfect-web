@@ -404,6 +404,11 @@ pub enum Caller {
         previous_guest: String,
         current: String,
     },
+    /// **An operator on the host's own machine** (ADR-0454): no reader, and
+    /// each owned table's function serves the reader it is given the handle
+    /// of, which the host makes of the id that the asking names. The engine
+    /// admits this caller only for a command export `invoked_by Operator`.
+    Operator,
     /// No reader: every owned table's function refuses.
     Nobody,
 }
@@ -1006,6 +1011,18 @@ impl Manifest {
     }
     pub fn uploads(&self) -> Option<&crate::assets::Manifest> {
         self.uploads.as_ref()
+    }
+
+    /// **The import that inserts a row into `table`**, where the program
+    /// declares it: what a deployment's first rows go in by (ADR-0456).
+    pub fn insert_of(&self, table: &str) -> Option<&str> {
+        self.tables
+            .iter()
+            .find(|declared| declared.name == table)?
+            .functions
+            .iter()
+            .find(|f| f.primitive == Primitive::Insert)
+            .map(|f| f.import.as_str())
     }
 
     /// Check the trusted startup fixture before taking a writer turn (L7 G2).

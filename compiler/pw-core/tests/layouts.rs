@@ -334,17 +334,13 @@ fn a_page_names_one_layout_and_a_layout_is_given_nothing() {
             .any(|d| d.starts_with("PW0352") && d.contains("names a view")),
         "{said:?}"
     );
-    // Two layouts.
+    // Two layouts, told as any clause written twice is, and once (ADR-0473).
     let twice = PAGES.replacen(
         "    layout Shell\n",
         "    layout Shell\n    layout Shell\n",
         1,
     );
-    assert!(
-        codes(LAYOUT, &twice).contains(&"PW0352".to_string()),
-        "{:?}",
-        codes(LAYOUT, &twice)
-    );
+    assert_eq!(codes(LAYOUT, &twice), ["PW0028"]);
     // A layout with parameters.
     let given = LAYOUT.replace("layout Shell {", "layout Shell(id: StoreId) {");
     assert!(
@@ -550,6 +546,44 @@ fn layout_is_a_declaration_and_a_clause_only_where_a_name_follows() {
         "{:?}",
         kinds(call)
     );
+}
+
+/// **A layout may stand below a declaration that has no brace**, where `layout` heads
+/// a page's clause too (ADR-0473): one with its parameters is a declaration.
+#[test]
+fn a_layout_below_a_declaration_with_no_brace_is_a_layout() {
+    let shell = "layout Shell() {\n    view {\n        <main><slot /></main>\n    }\n}\n";
+    let bare = [
+        "event E(a: Int)",
+        "signal s: Bool",
+        "predicate P(a: Int)\n    says \"No.\"",
+    ];
+    for above in bare {
+        let src = format!("module t\n\n{above}\n\n{shell}");
+        assert_eq!(reported(&[("t.pw", &src)]), Vec::<String>::new(), "{src}");
+    }
+}
+
+/// **A page's `layout Shell()` is its clause, and told once**: a page has a block, so the
+/// layout is not one declared above it. Read as one, it took the page's block, and what
+/// was told was a layout with no slot.
+#[test]
+fn a_pages_layout_with_parentheses_is_told_at_the_clause() {
+    let shell = "layout Shell() {\n    view {\n        <main><slot /></main>\n    }\n}\n";
+    let block = "{\n    view {\n        <title>a</title><p>a</p>\n    }\n}\n";
+    for declared in [shell, ""] {
+        for clauses in [
+            "route \"/p\"\n    layout Shell()",
+            "layout Shell()\n    route \"/p\"",
+        ] {
+            let src = format!("module t\n\n{declared}\npage P()\n    {clauses}\n{block}");
+            let found = reported(&[("t.pw", &src)]);
+            assert!(
+                matches!(found.as_slice(), [one] if one.starts_with("PW0352 `layout Shell()`")),
+                "{src}{found:?}"
+            );
+        }
+    }
 }
 
 #[test]

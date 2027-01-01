@@ -25,7 +25,7 @@ MUTANTS = [
     (
         "the plan carries no route",
         PLAN,
-        "            route: crate::routes::declared_route(hir, decl),\n",
+        "            route: crate::routes::declared_route(decl),\n",
         "            route: None,\n",
     ),
     (

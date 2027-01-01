@@ -30,6 +30,7 @@ WIT = ROOT / "compiler/pw-core/src/wit.rs"
 LOWER = ROOT / "compiler/pw-core/src/backend/lower.rs"
 SPECULATION = ROOT / "compiler/pw-core/src/backend/speculation.rs"
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
+NAMES = ROOT / "compiler/pw-core/src/names.rs"
 TYPES = ROOT / "compiler/pw-core/src/values.rs"
 SERVER = ROOT / "spikes/own-renderer/server/src/main.rs"
 GRAMMAR = ROOT / "compiler/pw-syntax/src/grammar.rs"
@@ -165,9 +166,9 @@ MUTANTS = [
     ),
     (
         "a module a path starts with is a term",
-        CHECK,
-        "                if wildcards.contains(&nid) || heads.contains(&nid) {\n",
-        "                if wildcards.contains(&nid) {\n",
+        NAMES,
+        "                if !module_shaped {\n",
+        "                if true || !module_shaped {\n",
     ),
     (
         "an inferred `Int` has no type",

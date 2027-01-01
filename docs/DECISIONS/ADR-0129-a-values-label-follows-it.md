@@ -149,3 +149,8 @@ of these checks clean:
   under its driving arguments. One bound to a name and called elsewhere
   carries what it computes (ADR-0079), not where it is called.
 - **Timing.** How long a branch takes is not a label.
+
+## Amended by ADR-0474 (2026-12-28)
+
+A materialization's body is summarized as a query's is: what reading it gives has the
+label of what its body makes.

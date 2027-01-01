@@ -29,6 +29,7 @@
 
 pub mod fmt;
 pub mod grammar;
+pub mod habits;
 pub mod kind;
 pub mod lexer;
 pub mod strings;

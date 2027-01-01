@@ -36,8 +36,9 @@ pub(crate) fn mark(pages: &mut [Planned], templates: &[Template], handlers: &[Co
 /// **Whether the plan's document is the same for every reader**: it has an
 /// address of its own that gives it no value, no query or stream fills it, it
 /// asks its reader nothing, and it is no one's. `predicates` is read here and
-/// not left to PW5049, which reads what the page's own body asks: a layout or
-/// a view it shows asks in the same document.
+/// not left to PW5049, though that refuses a page that asks, itself or in what
+/// it shows, and is served to everyone (ADR-0474): it reads names as the page
+/// binds them, and the document holds what the template asks.
 fn no_reader_decides(plan: &PageValues) -> bool {
     plan.route.is_some()
         && plan.params.is_empty()

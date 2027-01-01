@@ -91,8 +91,8 @@ MUTANTS = [
      '    let tables = match std::env::var("PW_TABLES_DATABASE_URL") {\n',
      '    let tables = match std::env::var("PW_TABLES_DATABASE_URL_NOT_NAMED") {\n'),
     ("a database named for the tables is not used", MAIN,
-     "    let tables_layer = match &tables {\n",
-     "    let tables_layer = match &None::<tables_pg::Database> {\n"),
+     "                tables.as_ref(),\n                first.as_ref(),\n",
+     "                None::<&tables_pg::Database>,\n                first.as_ref(),\n"),
     # 2. one transaction
     ("an interaction's record is left to the host's materializer", LAYER,
      "    fn keeps_interactions(&self) -> bool {\n        true\n    }\n",

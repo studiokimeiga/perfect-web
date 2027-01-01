@@ -1,0 +1,115 @@
+// **What readers gave the stores of their orders** (ADR-0341): theirs alone, and each
+// store's count, sum and words, for anyone, that name no one.
+module Ratings
+import List
+import String
+import Shops
+import PlacedOrders
+import PlacedOrders.{ Stands }
+import OrderParts
+import OwnRatings
+import RatingTotals
+import Reviews
+import UserOrders.{ latest }
+import domain.{ StoreId, same_store }
+import capability.{ User, UserId, id_of }
+
+opaque type Stars = Int where value >= 1 & value <= 5
+
+// **A comment, as given**: trimmed, and at most 500 characters (code
+// points, as PostgreSQL's `char_length` counts them); empty where none.
+opaque type Comment = String where String.length(value) <= 500
+
+// **A store's ratings, as the layer counts them**: how many, and their stars
+// summed. A store no one rated is not listed.
+type RatingsOf = RatingsOf { store: StoreId, count: Int, stars: Int }
+
+// **A review**: a rating's stars and comment, by its own id. Who gave it is
+// not among them (ADR-0341, decision 5).
+type Review = Review { id: Int, stars: Int, comment: String }
+
+// **What a reader gave a store of their order.**
+type Given = Given { stars: Int, comment: String }
+
+// **A store of the reader's latest order**: its name, and what the reader
+// gave it, none before they rate it.
+type StoreOfOrder = StoreOfOrder { store: StoreId, name: String, given: Option<Given> }
+
+// **The reader's latest order, as rating reads it**: whether it is
+// delivered, and each of its stores, in the order it was charged them.
+type OrderToRate = OrderToRate { delivered: Bool, stores: List<StoreOfOrder> }
+
+// **Why a rating was refused**: the reader's latest order is not delivered
+// (or there is none), is not from the store, or has its rating already.
+type RatingError =
+    | NotDelivered
+    | NotInOrder
+    | AlreadyRated
+
+// Each of `stores` that has a rating.
+fn for_stores(stores: List<StoreId>) -> List<RatingsOf> !{ database.read<RatingTotals> } {
+    List.map(RatingTotals.get_many(stores), t => RatingsOf { store: t.store, count: t.count, stars: t.stars })
+}
+
+// The newest five that said something.
+fn reviews(store: StoreId) -> List<Review> !{ database.read<Reviews> } {
+    List.map(Reviews.last_by_store(store, 5), r => Review { id: r.id, stars: r.stars, comment: r.comment })
+}
+
+// **The stores of the reader's latest order**, and what they gave each.
+fn for_order(reader: User<UserId>) -> OrderToRate !{ database.read<PlacedOrders>, database.read<OrderParts>, database.read<OwnRatings>, database.read<Shops> } {
+    let none: List<StoreOfOrder> = []
+    match latest(reader) {
+        None => OrderToRate { delivered: false, stores: none },
+        Some(order) => {
+            let stores = List.map(OrderParts.of_owner_order(reader, order.number), p => p.store)
+            let shops = Shops.get_many(stores)
+            let given = OwnRatings.of_owner_order(reader, order.number)
+            OrderToRate {
+                delivered: is_delivered(order.stands),
+                stores: List.map(stores, store => StoreOfOrder {
+                    store: store,
+                    name: match List.find(shops, s => same_store(s.id, store)) { Some(s) => s.name, None => "" },
+                    given: match List.find(given, g => same_store(g.store, store)) { Some(g) => Some(Given { stars: g.stars, comment: g.comment }), None => None },
+                }),
+            }
+        },
+    }
+}
+
+fn is_delivered(stands: Stands) -> Bool !{} {
+    match stands { Delivered => true, _ => false }
+}
+
+// **A store of the reader's latest order rated**, once, when it is delivered.
+fn give(reader: User<UserId>, store: StoreId, stars: Stars, comment: Comment) -> Result<Int, RatingError> !{ database.read<PlacedOrders>, database.read<OrderParts>, database.read<OwnRatings>, database.write<OwnRatings>, database.read<RatingTotals>, database.write<RatingTotals>, database.write<Reviews> } {
+    match latest(reader) {
+        None => Err(RatingError.NotDelivered),
+        Some(order) => if !is_delivered(order.stands) {
+            Err(RatingError.NotDelivered)
+        } else {
+            match OrderParts.get(reader, order.number, store) {
+                None => Err(RatingError.NotInOrder),
+                Some(_) => match OwnRatings.get(reader, order.number, store) {
+                    Some(_) => Err(RatingError.AlreadyRated),
+                    None => {
+                        OwnRatings.put(reader, OwnRatings.OwnRating { owner: id_of(reader), order: order.number, store: store, stars: stars.value, comment: comment.value })
+                        count_in(store, stars.value, comment.value)
+                        Ok(stars.value)
+                    },
+                },
+            }
+        },
+    }
+}
+
+fn count_in(store: StoreId, stars: Int, comment: String) -> () !{ database.read<RatingTotals>, database.write<RatingTotals>, database.write<Reviews> } {
+    let now = match RatingTotals.get(store) {
+        Some(t) => RatingTotals.RatingTotal { store: store, count: t.count + 1, stars: t.stars + stars },
+        None => RatingTotals.RatingTotal { store: store, count: 1, stars: stars },
+    }
+    RatingTotals.put(now)
+    if comment != "" {
+        Reviews.put(Reviews.Said { store: store, id: now.count, stars: stars, comment: comment })
+    }
+}

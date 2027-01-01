@@ -98,12 +98,12 @@ in order:
    - ~~**G6**, `Account`'s handle, and a Payments-invoked command writing its
      payer's owned rows~~, done 2026-12-26 (ADR-0451); ~~**G7**, guest session ids the host alone issues,
      and the provider's issuer kept beside `sub`~~, done 2026-12-24
-     (ADR-0258, amended twice); **G8**, an operator's
-     invoker for the store's operator writes (an ADR first); **G9**, the
+     (ADR-0258, amended twice); ~~**G8**, an operator's
+     invoker for the store's operator writes~~, done 2026-12-26 (ADR-0454); ~~**G9**, the
      generic adapters' fault hooks, or a ruling; **G11**, no square root or
      trigonometry for the store's reach (seed reach rows instead);
      **G12**, search over the bounded catalogue (a ruling against
-     ADR-0440's bounded reads); ~~**G13**, a payment a guest began, and a command
+     ADR-0440's bounded reads)~~, ruled 2026-12-26 (ADR-0455); ~~**G13**, a payment a guest began, and a command
      they scheduled, follow them to their account~~, done 2026-12-26 (ADR-0453).
 
    Then an L7 modeling ADR (its rulings: how much of the hand-written store
@@ -282,8 +282,9 @@ lifecycle and owned Clock actions. What stays open, in order:
    retained outbox's protocol: since platform 0004 an older generic-table worker
    beside a newer one is safe, only slower to be heard (it sends no
    NOTIFY), and a deploy still replaces every worker at once.
-8. **L7, the benchmark store on tables**, and the feed: the apps' port,
-   ADR-0440's application modeling.
+8. **L7, the canonical feed and store on tables**: both are ported (2026-12-27; ADR-0456,
+   ADR-0457), beside the hand-written ones. Left: the hand-written layers' removal, with the
+   test controls that go with them, which specs of other things use.
 9. **`PgTables::forget_outbox` has no caller**: done (2026-11-16, ADR-0440
    amended): it is gone with its statement; its test keeps the trimming,
    with the limit's batches; the durable tables' mutant that put L1's

@@ -511,18 +511,6 @@ impl<'a> Labels<'a> {
                 }
             }
 
-            // A `release(h) { .. }` clause's `h` carries what its resource
-            // acquired.
-            let released: Vec<_> = me.types.lexical().released().collect();
-            for (clause, acquired) in released {
-                me.bind(
-                    body,
-                    Binder::Clause(clause, 0),
-                    acquired,
-                    body.expr_span(clause),
-                );
-            }
-
             // A stream's parts carry its query's label (ADR-0066).
             let parts: Vec<_> = me.types.lexical().stream_parts().collect();
             for (n, query, _) in parts {
@@ -548,12 +536,23 @@ impl<'a> Labels<'a> {
                 }
             }
 
+            me.conditions = me.conditions_of(body);
+
+            // A `release(h) { .. }` clause's `h` carries what its resource acquired, as
+            // what calls the resource does: which value that is, its conditions decide.
+            let released: Vec<_> = me.types.lexical().released().collect();
+            for (binder, at, acquired) in released {
+                let l = me.value_of_body(body, acquired).join(&me.typed(binder));
+                me.carry(binder, l, at);
+                let function = me.answers(body, acquired);
+                me.hold(binder, function);
+            }
+
             // **An assigned binding carries what it is assigned** (ADR-0129),
             // and the conditions the assignment runs under: `if secret { x =
             // "a" }` makes `x` depend on `secret`. Until 2026-10-02 a binding
             // was labelled by its `let` alone, and `shown = "{token}"` left
             // `shown` public.
-            me.conditions = me.conditions_of(body);
             for &id in &walk {
                 let Expr::Binary {
                     op: BinOp::Assign,
@@ -705,17 +704,14 @@ impl<'a> Labels<'a> {
     /// back is decided there. What calling its declaration carries. Until
     /// ADR-0252 a `return` inside a branch or a loop was left out, and a
     /// helper returning a secret early was public to its callers.
-    pub fn value_of_body(&self, body: &Body) -> Label {
-        self.made_by(body, body.root)
-    }
-
-    /// What the body `root`, a declaration's or a function value's, makes:
-    /// its value and each it may leave with early. Until 2026-12-29 a function
-    /// value was its last statement's alone.
-    fn made_by(&self, body: &Body, root: ExprId) -> Label {
-        ways_out(body, root)
+    ///
+    /// `made` is where the value is: a body's lines, a resource's `acquire`, or
+    /// a function value's body, which until 2026-12-29 was its last statement's
+    /// alone.
+    pub fn value_of_body(&self, body: &Body, made: ExprId) -> Label {
+        ways_out(body, made)
             .into_iter()
-            .fold(self.label(body, root), |acc, (at, value)| {
+            .fold(self.label(body, made), |acc, (at, value)| {
                 let l = acc.join(&self.label(body, value));
                 match self.condition(at) {
                     Some((c, _)) => l.join(c),
@@ -738,10 +734,12 @@ impl<'a> Labels<'a> {
             .unwrap_or_default()
     }
 
-    /// Each expression's conditions, from the root down.
+    /// Each expression's conditions, from where the body's work begins down.
     fn conditions_of(&self, body: &Body) -> BTreeMap<ExprId, Under> {
         let mut out = BTreeMap::new();
-        self.under(body, body.root, &(Label::public(), body.root), &mut out);
+        for at in body.work() {
+            self.under(body, at, &(Label::public(), at), &mut out);
+        }
         out
     }
 
@@ -822,6 +820,33 @@ impl<'a> Labels<'a> {
                 also(&mut left, &self.under(body, *value, pc, out));
                 also(&mut left, pc);
                 left = deeper(&left, &self.label(body, *value), *value);
+            }
+            // A `return` in a clause of a held resource gives back that clause's
+            // value and decides nothing after it (ADR-0251): only a `?` does.
+            Expr::Keyword {
+                keyword,
+                block: Some(block),
+                ..
+            } if keyword == "resource" => {
+                for c in body.children(id).into_iter().filter(|c| c != block) {
+                    let cur = deeper(pc, &left.0, left.1);
+                    also(&mut left, &self.under(body, c, &cur, out));
+                }
+                out.insert(*block, deeper(pc, &left.0, left.1));
+                let clauses = match body.expr(*block) {
+                    Expr::Block { stmts } => stmts.clone(),
+                    _ => vec![*block],
+                };
+                for s in clauses {
+                    let cur = deeper(pc, &left.0, left.1);
+                    self.under(body, s, &cur, out);
+                    for (at, value) in tries(body, s) {
+                        if let Some(when) = out.get(&at) {
+                            also(&mut left, when);
+                        }
+                        left = deeper(&left, &self.label(body, value), value);
+                    }
+                }
             }
             // What leaves a function value leaves it alone.
             Expr::Lambda { .. } => {
@@ -1561,7 +1586,7 @@ impl<'a> Labels<'a> {
             // A function is labelled by what it computes: `t => "{t}"`,
             // mapped over secrets, makes secrets (ADR-0064). What it returns
             // early, and what decided that it did, among it.
-            Expr::Lambda { body: inner, .. } => self.made_by(body, *inner),
+            Expr::Lambda { body: inner, .. } => self.value_of_body(body, *inner),
             // The success value carries what the whole value carried.
             Expr::Try { value } => self.label(body, *value),
 
@@ -1712,22 +1737,22 @@ fn is_return(body: &Body, id: ExprId) -> bool {
     matches!(body.expr(id), Expr::Name(n) if n == "return")
 }
 
-/// Each way out of the body `root` before its end: a `return` with what it
-/// gives back, and a `?` with what it tried. A function value's own leave it
-/// and not the body (ADR-0252).
+/// Each way out of the body `root` before its end: each `return` that gives
+/// back what it makes (`Body::returns`), and each `?`, with what it tried.
 fn ways_out(body: &Body, root: ExprId) -> Vec<(ExprId, ExprId)> {
+    let mut out = body.returns(root);
+    out.extend(tries(body, root));
+    out
+}
+
+/// Each `?` under `root` with what it tried. A function value's own leave it
+/// and not the body (ADR-0252).
+fn tries(body: &Body, root: ExprId) -> Vec<(ExprId, ExprId)> {
     let mut out = Vec::new();
     let mut stack = vec![root];
     while let Some(id) = stack.pop() {
         match body.expr(id) {
-            Expr::Lambda { .. } if id != root => continue,
-            Expr::Block { stmts } => {
-                for w in stmts.windows(2) {
-                    if is_return(body, w[0]) {
-                        out.push((w[0], w[1]));
-                    }
-                }
-            }
+            Expr::Lambda { .. } => continue,
             Expr::Try { value } => out.push((id, *value)),
             _ => {}
         }

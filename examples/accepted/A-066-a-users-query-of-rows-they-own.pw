@@ -1,0 +1,38 @@
+// @corpus: accepted
+// @id: A-066
+// @category: a user's query over a table they own, imported by a page
+// @charter: §7.8, §15.6
+// @milestone: 14
+//
+// What A-034's page reads: a `user` query, declared beside the table its rows
+// are in, each row its saver's own. The query answers a record of its own,
+// made from the reader's rows alone, by their handle.
+
+module Saves
+
+import List
+import capability.{ User, UserId }
+import domain.{ MenuItemId }
+
+type Save = Save { saver: UserId, item: MenuItemId, added: Int }
+
+table Saves
+    row   Save
+    key   saver, item
+    order added
+    owned by saver
+
+// The items a reader saved, in the order they saved them, and how many.
+type SavedItems = SavedItems {
+    items: List<MenuItemId>,
+    count: Int,
+}
+
+user query SavedFor(reader: User<UserId>) -> SavedItems
+    freshness 0.seconds
+    cache     private
+    key       reader
+{
+    let saves = Saves.of_saver(reader)
+    SavedItems { items: List.map(saves, fn(save) save.item), count: List.length(saves) }
+}

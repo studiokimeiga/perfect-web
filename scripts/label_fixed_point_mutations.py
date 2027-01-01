@@ -160,7 +160,7 @@ MUTANTS = [
     (
         "a function value's early answer is not in what it makes",
         LABELS,
-        "            Expr::Lambda { body: inner, .. } => self.made_by(body, *inner),\n",
+        "            Expr::Lambda { body: inner, .. } => self.value_of_body(body, *inner),\n",
         "            Expr::Lambda { body: inner, .. } => self.label(body, *inner),\n",
     ),
     (
@@ -240,8 +240,8 @@ MUTANTS = [
     (
         "what a declaration answers is not read",
         CHECK,
-        "                (labels.answers(body, body.root), &mut next.answers),\n",
-        "",
+        "            let answered = any(&mut answers().map(|at| labels.answers(body, at)));\n",
+        "            let answered = crate::labels::Function::default();\n",
     ),
     (
         "a function answered early is not read",
@@ -483,6 +483,37 @@ MUTANTS = [
         CHECK,
         "        let Some((decided, cause)) = labels.condition(id) else {\n",
         "        let Some((decided, cause)) = labels.condition(id).filter(|_| false) else {\n",
+    ),
+    (
+        "what a declaration's clauses do is not its work",
+        CHECK,
+        "            let does = any(&mut body.work().map(|at| labels.does(body, at)));\n",
+        "            let does = any(&mut answers().take(1).map(|at| labels.does(body, at)));\n",
+    ),
+    (
+        "the function an `acquire` makes is not read",
+        CHECK,
+        "            let answered = any(&mut answers().map(|at| labels.answers(body, at)));\n",
+        "            let answered = any(&mut answers().take(1).map(|at| labels.answers(body, at)));\n",
+    ),
+    (
+        "a `release` is given no function",
+        LABELS,
+        "                let function = me.answers(body, acquired);\n"
+        "                me.hold(binder, function);\n",
+        "",
+    ),
+    (
+        "a `return` in a held resource leaves what holds it",
+        LABELS,
+        "            } if keyword == \"resource\" => {\n",
+        "            } if false && keyword == \"resource\" => {\n",
+    ),
+    (
+        "a failure in a held resource tells nothing after it",
+        LABELS,
+        "                    for (at, value) in tries(body, s) {\n",
+        "                    for (at, value) in tries(body, s).into_iter().take(0) {\n",
     ),
 ]
 

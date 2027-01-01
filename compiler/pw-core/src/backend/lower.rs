@@ -211,7 +211,7 @@ fn host_imports(cx: &Context<'_>, p: &Program) -> Vec<CallableImport> {
     // Every import the lowered code actually calls, inside a match arm or an
     // `if` as much as at the top of a body.
     let mut wanted: BTreeSet<ImportId> = BTreeSet::new();
-    for f in &p.functions {
+    for f in p.functions.iter().flat_map(Function::compiled) {
         for b in &f.blocks {
             for i in all_instrs(&b.instrs) {
                 if let Instr::ImportCall { import, .. } = i {
@@ -1614,7 +1614,7 @@ pub fn program_by_declaration(
 /// resolve leaves its declaration out rather than guessing.
 fn type_defs(cx: &Context<'_>, p: &Program) -> Vec<TypeDef> {
     let mut wanted: Vec<(DefId, Vec<Type>)> = Vec::new();
-    for f in &p.functions {
+    for f in p.functions.iter().flat_map(Function::compiled) {
         for (_, t) in &f.params {
             wanted.extend(t.nominals());
         }
@@ -1817,6 +1817,16 @@ fn instantiate(
                 args.len() == 2
                     && instantiate(sigs, &args[0], o, subst)
                     && instantiate(sigs, &args[1], e, subst)
+            }
+            // Until 2026-12-26 a helper given a map or a set was refused as
+            // given another type than its own (ADR-0456).
+            (Builtin::Map, Type::Map(k, v)) => {
+                args.len() == 2
+                    && instantiate(sigs, &args[0], k, subst)
+                    && instantiate(sigs, &args[1], v, subst)
+            }
+            (Builtin::Set, Type::Set(t)) => {
+                args.first().is_some_and(|a| instantiate(sigs, a, t, subst))
             }
             (Builtin::Function, Type::Function(ps, r)) => match args.split_last() {
                 Some((dr, dps)) => {
@@ -2269,7 +2279,7 @@ impl<'a> Lower<'a> {
         if decl.kind != DeclKind::Page {
             return blocked(format!("`{name}` is no page"));
         }
-        let Some(route) = crate::routes::declared_route(hir, decl) else {
+        let Some(route) = crate::routes::declared_route(decl) else {
             return blocked(format!("`{name}` declares no route"));
         };
         let Some(sig) = self.cx.sigs.by_def(def) else {
