@@ -659,6 +659,22 @@ test("a graph any file of the build writes counts, and none its packaging wrote"
   for (const word of GRAPH_WORDS) assert.ok(!runtime.includes(word), `the packaging's: ${word}`);
 });
 
+/** What a device's runtime holds only where its build keeps a value past its
+ * first version (ADR-0366): taking an earlier one on, waiting for what does,
+ * and saying that it did not load. */
+const MIGRATION_WORDS = ["did not migrate", "the migrations", "What this device kept did not load"];
+
+test("only a build that keeps a value past its first version takes an earlier one on", async () => {
+  const keeping = (...versions) => deviceRuntimeOf([], { prerender: true, device: versions.map((version, i) => ({ signal: `s${i}`, version })) });
+  const first = await keeping(1, 1);
+  assert.ok(first.includes(WORDS.PW_KEPT), "a first version is kept");
+  const later = await keeping(1, 2);
+  for (const word of MIGRATION_WORDS) {
+    assert.ok(!first.includes(word), `a first version's: ${word}`);
+    assert.ok(later.includes(word), `a later one's: ${word}`);
+  }
+});
+
 test("the device's runtime holds what its pages use, and none of what they do not", async () => {
   const none = await deviceRuntimeOf([{ chunk: "static", value: "<p>a</p>" }]);
   for (const [flag, word] of Object.entries(WORDS)) assert.ok(!none.includes(word), `${flag} is gone: ${word}`);

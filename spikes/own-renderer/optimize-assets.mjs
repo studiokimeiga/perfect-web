@@ -262,6 +262,13 @@ function featuresIn(chunks, templates, out, seen) {
  * no reader decides, with no layout. */
 const onTheDevice = (plan) => plan.prerender === true && (plan.layout === undefined || plan.layout === null);
 
+/** What the values a page has its device keep need of the runtime: one kept
+ * past its first version, the taking on of an earlier (ADR-0366). */
+function keptFeatures(device, out) {
+  if (device.length > 0) out.PW_KEPT = true;
+  if (device.some((held) => held.version > 1)) out.PW_MIGRATES = true;
+}
+
 /**
  * **What this build's pages that talk to no server use** (ADR-0413):
  * the host starts the device's runtime for a page no reader decides and
@@ -269,17 +276,17 @@ const onTheDevice = (plan) => plan.prerender === true && (plan.layout === undefi
  * that cannot be read keeps everything.
  */
 async function deviceFeatures(directory) {
-  const everything = { PW_LINKS: true, PW_MATCH: true, PW_VIEWS: true, PW_DIALOGS: true, PW_KEPT: true, PW_FRAGMENT: true, PW_AUTOFOCUS: true, PW_PLANS: true, PW_GRAPHS: true };
+  const everything = { PW_LINKS: true, PW_MATCH: true, PW_VIEWS: true, PW_DIALOGS: true, PW_KEPT: true, PW_MIGRATES: true, PW_FRAGMENT: true, PW_AUTOFOCUS: true, PW_PLANS: true, PW_GRAPHS: true };
   const base = path.join(directory, "build");
   const text = await readIfThere(path.join(base, "templates.json"));
   if (text === null) return everything;
   const templates = JSON.parse(text);
-  const out = { PW_LINKS: false, PW_MATCH: false, PW_VIEWS: false, PW_DIALOGS: false, PW_KEPT: false, PW_FRAGMENT: false, PW_AUTOFOCUS: false, PW_PLANS: false, PW_GRAPHS: false };
+  const out = { PW_LINKS: false, PW_MATCH: false, PW_VIEWS: false, PW_DIALOGS: false, PW_KEPT: false, PW_MIGRATES: false, PW_FRAGMENT: false, PW_AUTOFOCUS: false, PW_PLANS: false, PW_GRAPHS: false };
   for (const name of await readdir(path.join(base, "pages")).catch(() => [])) {
     if (!name.endsWith(".json")) continue;
     const plan = JSON.parse(await readFile(path.join(base, "pages", name), "utf8"));
     if (!onTheDevice(plan)) continue;
-    if ((plan.device ?? []).length > 0) out.PW_KEPT = true;
+    keptFeatures(plan.device ?? [], out);
     if (plan.fragment) out.PW_FRAGMENT = true;
     const template = templates.find((t) => t.path === name.slice(0, -".json".length));
     if (!template) return everything;

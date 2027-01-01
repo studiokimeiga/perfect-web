@@ -38,6 +38,9 @@ const PW_MATCH = true;
 const PW_VIEWS = true;
 const PW_DIALOGS = true;
 const PW_KEPT = true;
+/** Whether one is kept at a later version than its first, so that a device may
+ * hold an earlier one to take on (ADR-0366). */
+const PW_MIGRATES = true;
 const PW_FRAGMENT = true;
 const PW_AUTOFOCUS = true;
 const PW_PLANS = true;
@@ -4485,7 +4488,7 @@ let deviceWrites = 0;
 const DEVICE_SAYS = {
   full: "This device has no room to keep that.",
   stale: "This page is out of date. Reload to keep your changes.",
-  unmigrated: "What this device kept did not load. Reload to keep your changes.",
+  unmigrated: PW_MIGRATES ? "What this device kept did not load. Reload to keep your changes." : "",
 };
 
 /** The key version `v` of `held` is kept under. */
@@ -4602,7 +4605,7 @@ function newerKept(store, held) {
 async function readKept(store, values) {
   const read = (page) => values.map((held) => [held, keptNow(store, held, page)]);
   const first = read();
-  if (!first.some(([, got]) => got.state === "older")) return first;
+  if (!PW_MIGRATES || !first.some(([, got]) => got.state === "older")) return first;
   // Never answered, it is as one that failed: the page starts without it.
   return read(await within(computedValues(), "the migrations").catch(() => null));
 }
@@ -4627,11 +4630,11 @@ function olderKept(store, held) {
 }
 
 /** That version, taken on. */
-function earlierNow(store, held, page) {
+const earlierNow = !PW_MIGRATES ? () => ({ state: "default" }) : function earlierNow(store, held, page) {
   const old = olderKept(store, held);
   if (!old) return { state: "default" };
   return page === undefined ? { state: "older" } : takenOn(store, held, old.v, old.text, page);
-}
+};
 
 /** The earlier version's text each signal was last read from. It may still be
  * the only one stored: one unreadable, or taken on with no room to keep it. */
@@ -4698,7 +4701,7 @@ function keep(held, value, source) {
   let why = "unmigrated";
   try {
     const own = store.getItem(key);
-    const older = own === null && olderKept(store, held);
+    const older = PW_MIGRATES && own === null && olderKept(store, held);
     if (older && older.text !== olderSeen.get(held.signal)) deviceState[held.signal] = "unmigrated";
     if (newerKept(store, held)) deviceState[held.signal] = "stale";
     const standing = deviceState[held.signal];
@@ -4730,12 +4733,14 @@ function heardValue(held, text) {
   return got.error ? { state: "unreadable", why: got.error } : { state: "read", value: got.value };
 }
 
+/** The earlier version of `held` that `key` is kept under, or 0: none. */
+const earlierOf = !PW_MIGRATES ? () => 0 : (held, key) => held.schemas.slice(0, -1).findIndex((_, i) => key === deviceKey(held, i + 1)) + 1;
+
 /** Whether `key`'s change has `held` read again whole: a `clear()`, whose
  * event has no key, or a change of an earlier version where nothing is kept
  * at this page's (an earlier build's tab saved it, or it is gone). */
 function readWhole(store, held, key) {
-  const earlier = () => Array.from({ length: held.version - 1 }, (_, i) => deviceKey(held, i + 1));
-  return key === null || (earlier().includes(key) && store.getItem(deviceKey(held, held.version)) === null);
+  return key === null || (earlierOf(held, key) > 0 && store.getItem(deviceKey(held, held.version)) === null);
 }
 
 /** **An earlier build's save that this page removed unseen.** No engine shows
@@ -4758,7 +4763,7 @@ function crossed(store, held, e) {
  * took none on, and so removed none. */
 function savedAgain(held, { key, newValue }) {
   if (newValue === null || !rekeyed.has(held.signal)) return 0;
-  return held.schemas.slice(0, -1).findIndex((_, i) => key === deviceKey(held, i + 1)) + 1;
+  return earlierOf(held, key);
 }
 
 /** What is kept at version `v`, taken on, or nothing where this page's own
@@ -4777,7 +4782,7 @@ async function heardKept(e) {
   if (!store || e.storageArea !== store) return;
   for (const held of deviceHeld.values()) {
     const again = readWhole(store, held, e.key);
-    const back = !again && crossed(store, held, e);
+    const back = PW_MIGRATES && !again && crossed(store, held, e);
     if (again || back || e.key === deviceKey(held, held.version)) {
       // What the device holds now, which may be later than what the event
       // said: it waited for this tab to be idle.
