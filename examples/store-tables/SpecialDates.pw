@@ -1,0 +1,9 @@
+// The dates a store keeps other hours, or none: `Hours.SpecialDate`, one row each.
+module SpecialDates
+import domain.{ StoreId }
+
+type SpecialHours = SpecialHours { store: StoreId, date: Int, closed: Bool, opens: Int, closes: Int }
+
+table SpecialDates
+    row SpecialHours
+    key store, date

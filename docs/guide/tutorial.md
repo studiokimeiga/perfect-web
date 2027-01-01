@@ -35,8 +35,9 @@ cargo build -p pw-cli -p pw-dev-server -p pw-test
 The first build compiles everything Pleris is made of, which takes minutes
 and a few gigabytes of disk. The compiler is then `target/debug/pw`, and the
 server that runs an app is `target/debug/pw-dev-server`; `pw-test` runs the tests
-that you write (`pw test`). There is no project file yet:
-you name the standard packages on the command line each time.
+that you write (`pw test`). This tutorial names each file on the command line,
+so that you see what is read. An app of your own has a project file:
+`pw new NAME` writes one to start from, and `pw check NAME` checks all of it.
 
 **Where the data lives.** A program declares its data as tables: what a
 row holds, the fields that find it, and how it is read. The compiler
@@ -570,10 +571,19 @@ Read it from the top:
 ## 7. Check it
 
 ```sh
-target/debug/pw check packages/pw-std/*.pw packages/pw-platform-web/*.pw examples/guestbook/*.pw
+target/debug/pw check examples/guestbook
 ```
 
-It ends with `no diagnostics`.
+It ends with `no diagnostics`. Given a directory, `pw check` checks a whole
+app: every `.pw` file under it, with the standard packages. An app whose
+files are not all in one directory names them in a project file,
+`pleris.json`, each path from the directory it is in:
+
+```json
+{ "sources": [".", "../shared/kinds.pw"] }
+```
+
+`pw check` and `pw build --dist` both read it.
 
 Make a mistake to see what the compiler says. Take the `{#if SignedIn}`
 from around the Remove button, and `pw check` refuses the page, with

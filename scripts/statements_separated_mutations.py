@@ -23,7 +23,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 GRAMMAR = ROOT / "compiler/pw-syntax/src/grammar.rs"
-CHECK = ROOT / "compiler/pw-core/src/check.rs"
+CHECK = ROOT / "compiler/pw-core/src/markup_place.rs"
 NAMES = ROOT / "compiler/pw-core/src/names.rs"
 
 # (what is undone, file, anchor, replacement)
@@ -39,8 +39,14 @@ MUTANTS = [
     (
         "markup is an operand again",
         CHECK,
-        "                .any(|o| matches!(body.expr(*o), Expr::Template { .. }))\n",
-        "                .any(|_| false)\n",
+        "            if !(self.operands_of(e).iter()).any(|o| self.is_markup(*o)) {\n",
+        "            if !(self.operands_of(e).iter()).any(|_| false) {\n",
+    ),
+    (
+        "markup may be assigned to again",
+        CHECK,
+        "            } => vec![*lhs],\n",
+        "            } => vec![*lhs][1..].to_vec(),\n",
     ),
     (
         "the space between two roots on one line is dropped",
@@ -103,8 +109,8 @@ MUTANTS = [
     (
         "a statement after one read with an error is refused as a second",
         GRAMMAR,
-        "            read = self.errors.len() == errors;\n",
-        "            read = self.errors.len() == errors || true;\n",
+        "            read = self.errors.len() == errors;\n            let comma",
+        "            read = self.errors.len() == errors || true;\n            let comma",
     ),
     (
         "a token no expression begins with is refused as a statement",
@@ -181,8 +187,8 @@ MUTANTS = [
     (
         "a clause's head that is no clause is not refused",
         NAMES,
-        "                && pw_syntax::heads_a_clause(head)\n",
-        "                && pw_syntax::heads_a_clause(head)\n                && false\n",
+        "                Expr::Name(head) => pw_syntax::heads_a_clause(head),\n",
+        "                Expr::Name(_) => false,\n",
     ),
     (
         "a statement on the next line is taken for the head's",

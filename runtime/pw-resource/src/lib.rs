@@ -37,21 +37,44 @@ pub type Millis = u64;
 /// keeps every timing rule in one place instead of scattered across `Instant`
 /// calls that cannot be controlled.
 #[derive(Clone, Default)]
-pub struct Clock(Arc<AtomicU64>);
+pub struct Clock(Arc<Ticks>);
+
+#[derive(Default)]
+struct Ticks {
+    now: AtomicU64,
+    /// The time that passed, less what was leapt over.
+    passed: AtomicU64,
+}
+
+fn add(to: &AtomicU64, ms: Millis) {
+    let _ = to.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |was| {
+        Some(was.saturating_add(ms))
+    });
+}
 
 impl Clock {
     pub fn new() -> Self {
         Self::default()
     }
     pub fn now(&self) -> Millis {
-        self.0.load(Ordering::SeqCst)
+        self.0.now.load(Ordering::SeqCst)
     }
     pub fn advance(&self, ms: Millis) {
-        let _ = self
-            .0
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |now| {
-                Some(now.saturating_add(ms))
-            });
+        add(&self.0.passed, ms);
+        add(&self.0.now, ms);
+    }
+    /// **It is `ms` later, and no one waited**: what is kept is older by it,
+    /// and what is being read has taken no longer.
+    ///
+    /// The host's test control does this. Until 2026-12-27 it advanced, so
+    /// that a test an hour ahead ended every read then under way as too slow.
+    pub fn leap(&self, ms: Millis) {
+        add(&self.0.now, ms);
+    }
+    /// The time that passed, less what was leapt over: what a read's time
+    /// limit is counted by.
+    fn passed(&self) -> Millis {
+        self.0.passed.load(Ordering::SeqCst)
     }
 }
 
@@ -322,13 +345,14 @@ impl<T: Clone> Completion<T> {
 
 struct Flight<V> {
     manifest: Manifest,
+    /// By [`Clock::passed`], as what it is held to is.
     started: Millis,
     completion: Completion<QueryResult<V>>,
 }
 
 impl<V> Flight<V> {
-    fn expired(&self, now: Millis) -> bool {
-        now >= self.started.saturating_add(self.manifest.timeout)
+    fn expired(&self, passed: Millis) -> bool {
+        passed >= self.started.saturating_add(self.manifest.timeout)
     }
 }
 
@@ -354,7 +378,7 @@ impl<V: Clone> Cancellation<V> {
         match self.flight.completion.get() {
             Some(Err(QueryError::Stopped(reason))) => Some(reason),
             Some(_) => None,
-            None if self.flight.expired(self.clock.now()) => Some(StopReason::TimedOut),
+            None if self.flight.expired(self.clock.passed()) => Some(StopReason::TimedOut),
             None => None,
         }
     }
@@ -651,7 +675,7 @@ impl<V: Clone> Resources<V> {
             }
             flight = Arc::new(Flight {
                 manifest: manifest.clone(),
-                started: now,
+                started: self.clock.passed(),
                 completion: Completion::new(),
             });
             // A request alone is not the key's: the one running stays it.
@@ -667,7 +691,7 @@ impl<V: Clone> Resources<V> {
         for attempt in 1..=attempts {
             {
                 let mut st = self.state.lock().expect("state");
-                if let Some(outcome) = Self::stopped(&mut st, key, &flight, self.clock.now()) {
+                if let Some(outcome) = Self::stopped(&mut st, key, &flight, self.clock.passed()) {
                     return Self::fetched(outcome, false);
                 }
                 st.trace.push(Trace::RequestStarted {
@@ -688,7 +712,7 @@ impl<V: Clone> Resources<V> {
                 }
             };
             let mut st = self.state.lock().expect("state");
-            if let Some(outcome) = Self::stopped(&mut st, key, &flight, self.clock.now()) {
+            if let Some(outcome) = Self::stopped(&mut st, key, &flight, self.clock.passed()) {
                 return Self::fetched(outcome, false);
             }
             match result {
@@ -737,7 +761,7 @@ impl<V: Clone> Resources<V> {
                     // not mistake advancing logical time for sleeping real I/O.
                     let remaining = manifest
                         .timeout
-                        .saturating_sub(self.clock.now().saturating_sub(flight.started));
+                        .saturating_sub(self.clock.passed().saturating_sub(flight.started));
                     self.clock.advance(delay.min(remaining));
                 }
             }
@@ -763,7 +787,7 @@ impl<V: Clone> Resources<V> {
             if let Some(value) = &*result {
                 return value.clone();
             }
-            if flight.expired(self.clock.now()) {
+            if flight.expired(self.clock.passed()) {
                 drop(result);
                 return self.finish_query(
                     key,
@@ -784,12 +808,12 @@ impl<V: Clone> Resources<V> {
         st: &mut State<V>,
         key: &Key,
         flight: &Arc<Flight<V>>,
-        now: Millis,
+        passed: Millis,
     ) -> Option<QueryResult<V>> {
         if let Some(outcome) = flight.completion.get() {
             return Some(outcome);
         }
-        if flight.expired(now) {
+        if flight.expired(passed) {
             return Some(Self::finish_locked(
                 st,
                 key,

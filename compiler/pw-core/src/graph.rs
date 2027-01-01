@@ -1098,6 +1098,15 @@ pub fn check(
 
 /// **A shared materialization depends on `dep`, which `why`** (PW5101).
 fn shared_reads_restricted(decl: &Decl, dep: &str, why: &str, at: &Span) -> Diagnostic {
+    let apart = format!("drop the dependency on `{dep}` and read it per reader");
+    let repair = match decl.ret.is_some() {
+        // No page reads a private one that makes a value yet (ADR-0277, ADR-0481).
+        true => apart,
+        false => {
+            let name = &decl.name;
+            format!("materialize `{name}` with `partition private`, or {apart}")
+        }
+    };
     Diagnostic {
         code: codes::PRIVATE_IN_SHARED_MATERIALIZATION.id,
         invariant: codes::PRIVATE_IN_SHARED_MATERIALIZATION.invariant,
@@ -1124,10 +1133,7 @@ fn shared_reads_restricted(decl: &Decl, dep: &str, why: &str, at: &Span) -> Diag
              dependency is written."
         )),
         repairs: vec![Repair {
-            description: format!(
-                "materialize `{}` with `partition private`, or drop the dependency on `{dep}` and read it per reader",
-                decl.name
-            ),
+            description: repair,
             replacement: None,
         }],
     }

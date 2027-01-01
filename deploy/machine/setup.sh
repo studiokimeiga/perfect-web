@@ -133,6 +133,8 @@ systemctl restart nginx || {
 echo "== its service"
 install -m 0644 "$HERE/pleris.service" /etc/systemd/system/pleris.service
 install -m 0755 "$HERE/switch.sh" /usr/local/sbin/pleris-switch
+# The one of the release that runs (ADR-0454).
+ln -sfn /opt/pleris/current/pleris-operate /usr/local/sbin/pleris-operate
 # What it was set up from: `pleris-switch` says when a release's is another. It
 # is run from there too, to move the program to another name.
 if ! [ "$HERE" -ef /opt/pleris/machine ]; then

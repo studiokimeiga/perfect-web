@@ -70,6 +70,7 @@ struct BodyBuilder {
     bound: std::collections::BTreeSet<ExprId>,
     provides: std::collections::BTreeSet<ExprId>,
     names: std::collections::BTreeMap<ExprId, Vec<Option<String>>>,
+    blocks: Vec<ExprId>,
 }
 
 impl BodyBuilder {
@@ -104,6 +105,24 @@ fn names_a_path(n: &SyntaxNode) -> bool {
         K::FieldExpr => n.children().next().is_some_and(|base| names_a_path(&base)),
         _ => false,
     }
+}
+
+/// **The nodes of a declaration's clauses**, in the order they are written: those
+/// before its brace, then those on the lines of its block (ADR-0473).
+///
+/// Until then this was the first list found, so a clause in the braces was read by
+/// nothing where another stood before them. A clause in a block of its own, a
+/// `resource`'s in a component, is that block's, and is not here.
+fn policy_nodes(declared: &SyntaxNode) -> Vec<SyntaxNode> {
+    let block = (declared.children().find(|c| c.kind() == K::Body))
+        .and_then(|body| body.children().find(|c| c.kind() == K::BlockExpr));
+    std::iter::once(declared.clone())
+        .chain(block)
+        .flat_map(|holds| holds.children())
+        .filter(|c| c.kind() == K::PolicyList)
+        .flat_map(|list| list.children())
+        .filter(|c| c.kind() == K::Policy)
+        .collect()
 }
 
 /// The first `Name` node's text, which is how the grammar records identifiers.
@@ -214,11 +233,13 @@ impl Lowerer<'_> {
         &mut self,
         owner: DeclId,
         policies: &mut [Policy],
-        span: Span,
+        declared: &SyntaxNode,
     ) -> Option<BodyId> {
+        let span = span_of(declared);
         let has_terms = policies.iter().any(|p| {
             crate::policy::keyed(&p.name).is_some()
                 || crate::policy::domain_of(&p.name) == Some(crate::policy::Domain::Transition)
+                || crate::policy::execution_context(&p.name).is_some()
         });
         if !has_terms {
             return None;
@@ -226,6 +247,7 @@ impl Lowerer<'_> {
         let mut b = BodyBuilder::default();
         let root = b.expr(Expr::Block { stmts: Vec::new() }, span.clone());
         self.policy_terms(&mut b, policies);
+        self.policy_blocks(&mut b, declared, policies);
         let body = Body {
             owner,
             exprs: b.exprs,
@@ -238,6 +260,7 @@ impl Lowerer<'_> {
             bound: b.bound,
             provides: b.provides,
             names: b.names,
+            blocks: b.blocks,
         };
         Some(BodyId(self.hir.bodies.alloc(body, span)))
     }
@@ -275,6 +298,7 @@ impl Lowerer<'_> {
             bound: b.bound,
             provides: b.provides,
             names: b.names,
+            blocks: b.blocks,
         };
         Some(BodyId(self.hir.bodies.alloc(body, span_of(&value))))
     }
@@ -542,16 +566,29 @@ impl Lowerer<'_> {
                 .policies,
         );
         let (body, children) = match node.children().find(|c| c.kind() == K::Body) {
-            Some(b) => self.body(id, &b, &mut policies),
+            Some(b) => self.body(id, node, &b, &mut policies),
             None => (
                 self.signal_default(id, kind, node, &mut policies),
                 Vec::new(),
             ),
         };
-        // An interface's clause terms, in an arena of their own (ADR-0240).
-        let terms = match body {
-            Some(_) => None,
-            None => self.interface_terms(id, &mut policies, span_of(node)),
+        // An interface's clause terms, in an arena of their own (ADR-0240). One whose
+        // clause is a block of code, `draw(ctx) { .. }` with no braces around it, is
+        // implemented by that block, so what it is in is its body (ADR-0473).
+        let (body, terms) = match body {
+            Some(_) => (body, None),
+            None => {
+                let terms = self.interface_terms(id, &mut policies, node);
+                let is_code = policies
+                    .iter()
+                    .flat_map(|p| &p.roots)
+                    .any(|r| r.context.is_the_declarations_own());
+                if is_code {
+                    (terms, None)
+                } else {
+                    (None, terms)
+                }
+            }
         };
         // Internal invariant, not a claim about the program: `id` was
         // returned by `alloc` four lines up and arenas do not shrink. No `.pw`
@@ -612,62 +649,46 @@ impl Lowerer<'_> {
         )
     }
 
-    /// A declaration's policy block, values kept as written.
-    /// A declaration's policy clauses.
-    ///
-    /// Two positions, because the language has two. Most declarations write
-    /// their policies between the signature and the body, where the list is a
-    /// direct child. A `materialize` block writes them INSIDE its braces —
-    /// corpus A-009 and R-017 are the specification — so the list is a
-    /// grandchild through `Body > BlockExpr`. Looking only at direct children
-    /// found none of a fragment's policies, and an empty policy list reads as
-    /// "declared nothing" rather than "not found".
+    /// **A declaration's clauses, values kept as written**, in the order they
+    /// are written ([`policy_nodes`]).
     fn policies(&self, node: &SyntaxNode) -> Vec<Policy> {
-        node.children()
-            .find(|c| c.kind() == K::PolicyList)
-            .or_else(|| {
-                node.children()
-                    .find(|c| c.kind() == K::Body)?
-                    .children()
-                    .find(|c| c.kind() == K::BlockExpr)?
-                    .children()
-                    .find(|c| c.kind() == K::PolicyList)
+        policy_nodes(node)
+            .iter()
+            .map(|p| {
+                let whole = text(self.src, p);
+                let trimmed = whole.trim_end();
+                // The grammar keeps a policy keyword as a bare token, so the
+                // name is the first word and the value is the rest — with the
+                // run of alignment spaces collapsed, because
+                // `freshness      30.seconds` and `freshness 30.seconds`
+                // declare the same policy. The head ends where its word does.
+                // A block policy is written `draw(ctx) { .. }` with no space,
+                // and splitting on whitespace alone made the head `draw(ctx)`,
+                // a name `crate::policy` does not know, so the clause had no
+                // domain and no execution context. `cache: private` was one
+                // `cache:`, and `route"/x"` one `route"/x"`: nothing read them.
+                let head_end = trimmed
+                    .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+                    .unwrap_or(trimmed.len());
+                let (name, rest) = trimmed.split_at(head_end);
+                let written = pw_syntax::collapse_policy_whitespace(rest.trim_start());
+                let meant = crate::policy::meant_of(name, rest);
+                let meant = meant.map(|v| pw_syntax::collapse_policy_whitespace(rest[v].trim()));
+                let span = span_of(p).start..span_of(p).start + trimmed.len();
+                let after = self.src[span.end..].trim_start();
+                Policy {
+                    name: name.to_string(),
+                    another_way: meant.is_some().then(|| crate::hir::AnotherWay {
+                        written: written.clone(),
+                        comma: after.starts_with(','),
+                    }),
+                    value: meant.unwrap_or(written),
+                    roots: Vec::new(),
+                    keys: Vec::new(),
+                    span: span_of(p),
+                }
             })
-            .map(|list| {
-                list.children()
-                    .filter(|c| c.kind() == K::Policy)
-                    .map(|p| {
-                        let whole = text(self.src, &p);
-                        let trimmed = whole.trim_end();
-                        // The grammar keeps a policy keyword as a bare token,
-                        // so the name is the first word and the value is the
-                        // rest — with the run of alignment spaces collapsed,
-                        // because `freshness      30.seconds` and
-                        // `freshness 30.seconds` declare the same policy.
-                        // The head ends at whitespace OR at `(`. A block policy
-                        // is written `draw(ctx) { .. }` with no space, and
-                        // splitting on whitespace alone made the head
-                        // `draw(ctx)` — a name `crate::policy` does not know,
-                        // so the clause had no domain and no execution context.
-                        let head_end = trimmed
-                            .find(|c: char| c.is_whitespace() || c == '(')
-                            .unwrap_or(trimmed.len());
-                        let (name, rest) = trimmed.split_at(head_end);
-                        let (name, value) = (
-                            name.to_string(),
-                            pw_syntax::collapse_policy_whitespace(rest.trim_start()),
-                        );
-                        Policy {
-                            name,
-                            value,
-                            roots: Vec::new(),
-                            keys: Vec::new(),
-                            span: span_of(&p),
-                        }
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
+            .collect()
     }
 
     fn variants(&self, node: &SyntaxNode) -> Option<Vec<VariantDef>> {
@@ -755,10 +776,11 @@ impl Lowerer<'_> {
     ///
     /// `policies` are lowered into the SAME arena, so a policy whose domain is
     /// executable code gets a real expression with real spans — see
-    /// [`Self::policy_terms`].
+    /// [`Self::policy_terms`]. `declared` is the declaration they are written in.
     fn body(
         &mut self,
         owner: DeclId,
+        declared: &SyntaxNode,
         node: &SyntaxNode,
         policies: &mut [Policy],
     ) -> (Option<BodyId>, Vec<DeclId>) {
@@ -778,7 +800,7 @@ impl Lowerer<'_> {
         let mut b = BodyBuilder::default();
         let root = self.block(&mut b, &block);
         self.policy_terms(&mut b, policies);
-        self.policy_blocks(&mut b, &block, policies);
+        self.policy_blocks(&mut b, declared, policies);
         let body = Body {
             owner,
             exprs: b.exprs,
@@ -791,6 +813,7 @@ impl Lowerer<'_> {
             bound: b.bound,
             provides: b.provides,
             names: b.names,
+            blocks: b.blocks,
         };
         (
             Some(BodyId(self.hir.bodies.alloc(body, span_of(node)))),
@@ -807,12 +830,18 @@ impl Lowerer<'_> {
     /// The block lives in the declaration's own syntax tree, so its spans are
     /// already file-relative — unlike a transition, which is parsed from the
     /// policy's value text and has to be shifted back.
-    fn policy_blocks(&mut self, b: &mut BodyBuilder, block: &SyntaxNode, policies: &mut [Policy]) {
-        let Some(list) = block.children().find(|c| c.kind() == K::PolicyList) else {
-            return;
-        };
-        let nodes: Vec<SyntaxNode> = list.children().filter(|c| c.kind() == K::Policy).collect();
-        for (p, node) in policies.iter_mut().zip(nodes) {
+    ///
+    /// `declared` is the declaration the clauses are of. Its blocks are found as
+    /// its clauses are, one node to each ([`policy_nodes`]): until ADR-0473 the
+    /// two were looked for apart, and a `release` in the braces beside a clause
+    /// before them was read by nothing.
+    fn policy_blocks(
+        &mut self,
+        b: &mut BodyBuilder,
+        declared: &SyntaxNode,
+        policies: &mut [Policy],
+    ) {
+        for (p, node) in policies.iter_mut().zip(policy_nodes(declared)) {
             let Some(context) = crate::policy::execution_context(&p.name) else {
                 continue;
             };
@@ -835,6 +864,7 @@ impl Lowerer<'_> {
                 })
                 .unwrap_or_default();
             let root = self.expr(b, &body_node);
+            b.blocks.push(root);
             p.roots.push(crate::hir::TermRoot {
                 context,
                 binders,
@@ -960,12 +990,13 @@ impl Lowerer<'_> {
     /// the wrong columns (ADR-0088).
     fn written_value(&self, p: &Policy) -> (String, usize) {
         let whole = self.src[p.span.clone()].trim_end();
-        let head = whole.find(char::is_whitespace).unwrap_or(whole.len());
-        let rest = &whole[head..];
-        let value = rest.trim_start();
+        let rest = &whole[p.name.len()..];
+        let all = 0..rest.len();
+        let meant = crate::policy::meant_of(&p.name, rest).unwrap_or(all);
+        let before = rest[meant.clone()].len() - rest[meant.clone()].trim_start().len();
         (
-            value.to_string(),
-            p.span.start + head + (rest.len() - value.len()),
+            rest[meant.clone()].trim().to_string(),
+            p.span.start + p.name.len() + meant.start + before,
         )
     }
 

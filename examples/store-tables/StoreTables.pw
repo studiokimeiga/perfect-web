@@ -1,0 +1,27 @@
+module StoreTables
+import Shops
+import Dishes
+import OpenPeriods
+import SpecialDates
+import FeeRates
+import PromoCodes
+import PromoUses
+import Places
+import Distances
+import CartLines
+import SavedAddresses
+import ChosenAddresses
+import Choices
+import PlacedOrders
+import OrderItems
+import OrderParts
+import StrayPayments
+import OwnRatings
+import RatingTotals
+import Reviews
+source StoreTables
+    holds        Shops, Dishes, OpenPeriods, SpecialDates, FeeRates, PromoCodes, PromoUses, Places, Distances, CartLines, SavedAddresses, ChosenAddresses, Choices, PlacedOrders, OrderItems, OrderParts, StrayPayments, OwnRatings, RatingTotals, Reviews
+    transactions serializable
+    reads        strong
+    changes      none
+    sets         one_call

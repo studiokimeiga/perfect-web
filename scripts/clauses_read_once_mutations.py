@@ -50,8 +50,8 @@ MUTANTS = [
     (
         "an interface's terms are not lowered",
         LOWER,
-        "            None => self.interface_terms(id, &mut policies, span_of(node)),\n",
-        "            None => None,\n",
+        "                let terms = self.interface_terms(id, &mut policies, node);\n",
+        "                let terms = None;\n",
     ),
     (
         "an interface's term names are not resolved",

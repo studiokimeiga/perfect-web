@@ -89,7 +89,12 @@ fn results_are_handled(
         true => Fate::Dropped,
         false => Fate::Used,
     };
-    unused(body, body.root, fate, false, &handlers, &mut dropped);
+    for at in body.work() {
+        // A clause's block gives its value to the platform, as one written in a statement's
+        // block does.
+        let fate = if at == body.root { fate } else { Fate::Used };
+        unused(body, at, fate, false, &handlers, &mut dropped);
+    }
     let mut found: Vec<(crate::hir::ExprId, Fate, crate::resolved::ResolvedType)> = dropped
         .into_iter()
         .filter_map(|(e, fate)| Some((e, fate, types.of(body, e)?)))

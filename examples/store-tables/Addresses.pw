@@ -1,0 +1,240 @@
+// **Where a reader's orders go**: the addresses they saved, the one they chose, and
+// whether a store reaches it.
+module Addresses
+import List
+import String
+import domain.{ StoreId, DeliveryEstimate, EstimateError, PositiveInt, same_store }
+import capability.{ User, UserId, id_of }
+import clock
+import clock.{ Instant }
+import Shops
+import Places
+import Distances
+import SavedAddresses
+import SavedAddresses.{ SavedAddress }
+import ChosenAddresses
+import ChosenAddresses.{ ChosenAddress }
+
+opaque type AddressId = String
+
+// A place's id, from the fixed table.
+opaque type PlaceId = String
+
+// **What a reader calls an address**: one to forty code points.
+opaque type AddressLabel = String where String.length(value) >= 1 & String.length(value) <= 40
+
+// **A label from what was typed, or none** (ADR-0225): the program's own
+// checked constructor, as ADR-0179 asks.
+fn address_label(text: String) -> Option<AddressLabel> !{} {
+    if String.length(text) >= 1 & String.length(text) <= 40 {
+        Some(AddressLabel(text))
+    } else {
+        None
+    }
+}
+
+// **A saved address**: its id, its label, the place it names, by its name,
+// and whether it is the one deliveries go to.
+type Address = Address {
+    id: AddressId,
+    label: String,
+    place: String,
+    chosen: Bool,
+}
+
+// **A place an address may name.**
+type Place = Place {
+    id: PlaceId,
+    name: String,
+}
+
+// **Whether a store reaches the reader's chosen address**: whether one is
+// chosen, whether the store delivers there, its label, and the courier's
+// minutes to it.
+type Coverage = Coverage {
+    chosen: Bool,
+    delivers: Bool,
+    to: String,
+    travel_minutes: Int,
+}
+
+// **Why an address was not saved or changed.**
+type AddressError =
+    | UnknownPlace
+    | TooMany
+    | NoSuchAddress
+
+// **The most addresses one reader keeps.**
+fn most_addresses() -> Int !{} { 10 }
+
+fn mine(reader: User<UserId>) -> List<Address> !{ database.read<SavedAddresses>, database.read<Places>, database.read<ChosenAddresses> } {
+    let saved = SavedAddresses.of_owner(reader)
+    let places = Places.get_many(List.map(saved, a => a.place))
+    let chosen = choice_of(reader).address
+    List.map(saved, a => Address {
+        id: AddressId(a.id),
+        label: a.label,
+        place: match List.find(places, p => p.id == a.place) { Some(p) => p.name, None => "" },
+        chosen: is_chosen(chosen, a.id),
+    })
+}
+
+fn is_chosen(chosen: Option<String>, id: String) -> Bool !{} {
+    match chosen { Some(c) => c == id, None => false }
+}
+
+// Which address the reader chose, and how many they ever added.
+fn choice_of(reader: User<UserId>) -> ChosenAddress !{ database.read<ChosenAddresses> } {
+    match ChosenAddresses.get(reader) {
+        Some(choice) => choice,
+        None => ChosenAddress { owner: id_of(reader), address: None, added: 0 },
+    }
+}
+
+// **An address saved, and chosen.** Its id is one no address of theirs had.
+fn add(reader: User<UserId>, label: AddressLabel, place: PlaceId) -> Result<List<Address>, AddressError> !{ database.read<SavedAddresses>, database.write<SavedAddresses>, database.read<Places>, database.read<ChosenAddresses>, database.write<ChosenAddresses> } {
+    match Places.get(place.value) {
+        None => Err(AddressError.UnknownPlace),
+        Some(_) => if SavedAddresses.count_by_owner(reader) >= most_addresses() {
+            Err(AddressError.TooMany)
+        } else {
+            let choice = choice_of(reader)
+            let n = choice.added + 1
+            let id = "a{n}"
+            SavedAddresses.put(reader, SavedAddress { owner: id_of(reader), id: id, at: n, label: label.value, place: place.value })
+            ChosenAddresses.put(reader, ChosenAddress { owner: choice.owner, address: Some(id), added: n })
+            Ok(mine(reader))
+        },
+    }
+}
+
+fn rename(reader: User<UserId>, id: AddressId, label: AddressLabel) -> Result<List<Address>, AddressError> !{ database.read<SavedAddresses>, database.write<SavedAddresses>, database.read<Places>, database.read<ChosenAddresses> } {
+    match SavedAddresses.get(reader, id.value) {
+        None => Err(AddressError.NoSuchAddress),
+        Some(a) => {
+            SavedAddresses.put(reader, SavedAddress { owner: a.owner, id: a.id, at: a.at, label: label.value, place: a.place })
+            Ok(mine(reader))
+        },
+    }
+}
+
+// **An address gone.** Where it was the one chosen, none is.
+fn remove(reader: User<UserId>, id: AddressId) -> Result<List<Address>, AddressError> !{ database.read<SavedAddresses>, database.write<SavedAddresses>, database.read<Places>, database.read<ChosenAddresses>, database.write<ChosenAddresses> } {
+    match SavedAddresses.get(reader, id.value) {
+        None => Err(AddressError.NoSuchAddress),
+        Some(_) => {
+            SavedAddresses.delete(reader, id.value)
+            let choice = choice_of(reader)
+            if is_chosen(choice.address, id.value) {
+                ChosenAddresses.put(reader, ChosenAddress { owner: choice.owner, address: None, added: choice.added })
+            }
+            Ok(mine(reader))
+        },
+    }
+}
+
+fn choose(reader: User<UserId>, id: AddressId) -> Result<List<Address>, AddressError> !{ database.read<SavedAddresses>, database.read<Places>, database.read<ChosenAddresses>, database.write<ChosenAddresses> } {
+    match SavedAddresses.get(reader, id.value) {
+        None => Err(AddressError.NoSuchAddress),
+        Some(_) => {
+            let choice = choice_of(reader)
+            ChosenAddresses.put(reader, ChosenAddress { owner: choice.owner, address: Some(id.value), added: choice.added })
+            Ok(mine(reader))
+        },
+    }
+}
+
+fn places() -> List<Place> !{ database.read<Places> } {
+    List.map(Places.all(), p => Place { id: PlaceId(p.id), name: p.name })
+}
+
+fn chosen_address(reader: User<UserId>) -> Option<SavedAddress> !{ database.read<SavedAddresses>, database.read<ChosenAddresses> } {
+    match choice_of(reader).address {
+        Some(id) => SavedAddresses.get(reader, id),
+        None => None,
+    }
+}
+
+// **Whether each of `stores` delivers to the reader's chosen address**, and a
+// courier's minutes there: four a kilometre, rounded up, one at least. With none
+// chosen, each does, in no time that is known. The one rule for it: a page, a search
+// and an order all ask here (ADR-0319).
+type Reach = Reach { store: StoreId, delivers: Bool, minutes: Int }
+
+type Reaches = Reaches { chosen: Bool, to: String, each: List<Reach> }
+
+fn reach_of(stores: List<StoreId>, reader: User<UserId>) -> Reaches !{ database.read<Shops>, database.read<Distances>, database.read<SavedAddresses>, database.read<ChosenAddresses> } {
+    match chosen_address(reader) {
+        None => Reaches { chosen: false, to: "", each: List.map(stores, s => Reach { store: s, delivers: true, minutes: 0 }) },
+        Some(address) => {
+            let shops = Shops.get_many(stores)
+            let away = Distances.of_place(address.place)
+            Reaches { chosen: true, to: address.label, each: List.map(stores, s => reach_in(s, shops, away)) }
+        },
+    }
+}
+
+fn reach_in(store: StoreId, shops: List<Shops.Shop>, away: List<Distances.Distance>) -> Reach !{} {
+    let beyond = Reach { store: store, delivers: false, minutes: 0 }
+    match List.find(shops, s => same_store(s.id, store)) {
+        None => beyond,
+        Some(shop) => match List.find(away, d => same_store(d.store, store)) {
+            None => beyond,
+            Some(d) => {
+                let minutes = (d.metres * 4 + 999) / 1000
+                Reach { store: store, delivers: d.metres <= shop.radius, minutes: if minutes < 1 { 1 } else { minutes } }
+            },
+        },
+    }
+}
+
+fn coverage(store: StoreId, reader: User<UserId>) -> Coverage !{ database.read<Shops>, database.read<Distances>, database.read<SavedAddresses>, database.read<ChosenAddresses> } {
+    let all = reach_of([store], reader)
+    match List.get(all.each, 0) {
+        Some(r) => Coverage { chosen: all.chosen, delivers: r.delivers, to: all.to, travel_minutes: r.minutes },
+        None => Coverage { chosen: all.chosen, delivers: false, to: all.to, travel_minutes: 0 },
+    }
+}
+
+fn reaches(store: StoreId, reader: User<UserId>) -> Bool !{ database.read<Shops>, database.read<Distances>, database.read<SavedAddresses>, database.read<ChosenAddresses> } {
+    all_reach([store], reader)
+}
+
+fn all_reach(stores: List<StoreId>, reader: User<UserId>) -> Bool !{ database.read<Shops>, database.read<Distances>, database.read<SavedAddresses>, database.read<ChosenAddresses> } {
+    List.all(reach_of(stores, reader).each, r => r.delivers)
+}
+
+type EstimateFor = EstimateFor {
+    store: StoreId,
+    estimate: Result<DeliveryEstimate, EstimateError>,
+}
+
+fn estimate_to(store: StoreId, reader: User<UserId>) -> Result<DeliveryEstimate, EstimateError> !{ database.read<Shops>, database.read<Distances>, database.read<SavedAddresses>, database.read<ChosenAddresses>, clock.compare, clock.zone } {
+    match List.get(estimates_to([store], reader), 0) {
+        Some(found) => found.estimate,
+        None => Err(EstimateError.NoCoverage),
+    }
+}
+
+// **How long each store takes**: 25 to 35 minutes, and the courier's.
+fn estimates_to(stores: List<StoreId>, reader: User<UserId>) -> List<EstimateFor> !{ database.read<Shops>, database.read<Distances>, database.read<SavedAddresses>, database.read<ChosenAddresses>, clock.compare, clock.zone } {
+    let made = made_today()
+    List.map(reach_of(stores, reader).each, r => EstimateFor {
+        store: r.store,
+        estimate: if r.delivers {
+            Ok(DeliveryEstimate { min_minutes: at_least_one(25 + r.minutes), max_minutes: at_least_one(35 + r.minutes), generated_at: made })
+        } else {
+            Err(EstimateError.NoCoverage)
+        },
+    })
+}
+
+fn at_least_one(n: Int) -> PositiveInt !{} {
+    if n >= 1 { PositiveInt(n) } else { PositiveInt(1) }
+}
+
+// A program compares the clock and cannot read it, so an estimate is dated by its day.
+fn made_today() -> Instant !{ clock.compare, clock.zone } {
+    let zone = clock.zone("Etc/UTC")
+    clock.at(clock.today_in(zone), clock.midnight(), zone)
+}

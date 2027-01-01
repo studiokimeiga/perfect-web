@@ -1,0 +1,14 @@
+// Who likes what: once each. `tells` is the post again where its author is to be told,
+// and 0, which no post is, where the like is their own.
+module Likes
+import capability.{ UserId }
+
+type Like = Like { liker: UserId, post: Int, tells: Int, at: Int }
+
+public table Likes
+    row   Like
+    key   liker, post
+    order at
+    owned by liker
+    index by_post on post
+    index by_tells on tells

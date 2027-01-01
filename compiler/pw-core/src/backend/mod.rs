@@ -291,6 +291,38 @@ pub fn intrinsic_binding(decl: &crate::hir::Decl) -> Option<Result<ir::Operation
 /// it rather than guessing from a function's name.
 pub const PLATFORM_PACKAGE: &str = "pw:host";
 
+/// **The platform's sources that bind an operation** (ADR-0458), as this
+/// compiler was built with them. A new one that binds one is listed here;
+/// `tests/host_bindings.rs` fails until it is.
+const PLATFORM_SOURCES: [&str; 3] = [
+    include_str!("../../../../packages/pw-platform-web/clock.pw"),
+    include_str!("../../../../packages/pw-platform-web/context.pw"),
+    include_str!("../../../../packages/pw-platform-web/payments.pw"),
+];
+
+/// **Is `src` a source of the platform's that may bind its operations?** By
+/// its text, whole, line by line, so that a checkout that ends its lines in
+/// `\r\n` holds the same: a path and a module's name are an application's to
+/// take.
+pub fn is_platform_source(src: &str) -> bool {
+    PLATFORM_SOURCES
+        .iter()
+        .any(|theirs| theirs.lines().eq(src.lines()))
+}
+
+/// **The platform's function that binds `op`**, by its module, whether or
+/// not the program was given that module.
+pub fn platform_function(op: &ir::ImportId) -> Option<String> {
+    PLATFORM_SOURCES.iter().find_map(|src| {
+        let hir = crate::lower::lower_file(src, &pw_syntax::parse_tree(src).green);
+        let (_, d) = hir
+            .all_decls()
+            .find(|(_, d)| host_binding(d).as_ref() == Some(op))?;
+        let (_, module, _) = hir.modules.iter().next()?;
+        Some(format!("{}.{}", module.name, d.name))
+    })
+}
+
 /// **The platform's table primitives** (track `tables`, ADR-0338, 1.3):
 /// `pw:tables/todos#get`, a primitive one adapter per database implements
 /// for every table, imported per table. The narrower platform data

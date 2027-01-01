@@ -50,7 +50,7 @@ MUTANTS = [
 
 TESTS = [
     [
-        "cargo", "test", "--quiet", "--locked", "-p", "pw-dev-server", "--",
+        "cargo", "test", "--quiet", "--locked", "-p", "pw-dev-server", "--bin", "pw-dev-server", "--",
         "--exact", "tests::a_query_posted_as_a_command_is_not_found",
     ],
 ]

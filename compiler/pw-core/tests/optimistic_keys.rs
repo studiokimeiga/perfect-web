@@ -104,7 +104,9 @@ fn a_key_left_unnamed_is_a_targets_alone() {
     let in_transition = |s: &str| s.replace("pending(feed, text)", "pending(_, text)");
     let found = reported(&in_transition);
     assert!(
-        found.iter().any(|d| d == "PW0021 `_` does not resolve"),
+        found
+            .iter()
+            .any(|d| d == "PW0021 `_` binds nothing, and is no value"),
         "{found:#?}"
     );
     // Inside a key, as a call's argument, likewise. The post's target alone:
@@ -121,7 +123,9 @@ fn a_key_left_unnamed_is_a_targets_alone() {
     let nested = |s: &str| target(s, "Timeline(author(_), _)");
     let found = reported(&nested);
     assert!(
-        found.iter().any(|d| d == "PW0021 `_` does not resolve"),
+        found
+            .iter()
+            .any(|d| d == "PW0021 `_` binds nothing, and is no value"),
         "{found:#?}"
     );
     // A key the page does not show the entry by is still no match: the

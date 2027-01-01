@@ -1,0 +1,12 @@
+// The ratings that said something, for anyone to read, and by whom none. `id` counts the
+// store's ratings.
+module Reviews
+import domain.{ StoreId }
+
+type Said = Said { store: StoreId, id: Int, stars: Int, comment: String }
+
+table Reviews
+    row     Said
+    key     store, id
+    order   id
+    written by anyone

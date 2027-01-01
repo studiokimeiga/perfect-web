@@ -257,6 +257,49 @@ class Plan(unittest.TestCase):
         ):
             self.assertIn(name, scripts)
 
+    def test_a_recipe_that_reads_the_tables_url_takes_the_one_a_shard_names(self) -> None:
+        # A shard beside a database names it to a recipe as
+        # PW_STORE_DATABASE_URL and PW_FEED_DATABASE_URL. `e14-operator`'s
+        # script read PW_TABLES_DATABASE_URL alone and refused in its first
+        # run there (2026-12-28), dealt rightly and passing on every machine
+        # that names all three. A recipe, or a script of its, that reads the
+        # one takes the others where it is not named.
+        import evidence_counts
+
+        def alone(text: str) -> bool:
+            return "PW_TABLES_DATABASE_URL" in text and "PW_STORE_DATABASE_URL" not in text
+
+        found = []
+        for name, body in plan.bodies().items():
+            if not plan.EVIDENCE_RECIPE.match(name) or name in plan.LOCAL_ONLY:
+                continue
+            scripts = [
+                text
+                for s in evidence_counts.executed_scripts(body)
+                if reads_a_database_url(text := (plan.ROOT / "scripts" / s).read_text())
+            ]
+            if alone(body) or ("PW_STORE_DATABASE_URL" not in body and any(map(alone, scripts))):
+                found.append(name)
+        self.assertEqual(sorted(found), [])
+
+    def test_a_script_that_counts_one_result_names_the_binary_it_is_of(self) -> None:
+        # `cargo test -p pw-dev-server` tells a result for each of its
+        # binaries. With `pleris-operate` (ADR-0454) the first is of a binary
+        # without a test, and four scripts that read the first alone counted
+        # none: `e14-stream-ack` and `e14-kiokun-word` were refused by their
+        # own baselines (2026-12-30). Such a script names its binary.
+        import re
+
+        found = []
+        for script in sorted((plan.ROOT / "scripts").glob("*_mutations.py")):
+            text = script.read_text()
+            if not re.search(r"re\.search\([^\n]*test result", text):
+                continue
+            for command in re.findall(r'\[[^\[\]]*"pw-dev-server"[^\[\]]*\]', text):
+                if '"test"' in command and '"--bin"' not in command and '"--test"' not in command:
+                    found.append(script.name)
+        self.assertEqual(found, [])
+
     def test_a_script_that_reads_a_database_url_is_told_from_one_that_names_it(self) -> None:
         # The reading's own witness: each way a script reads a URL, and the
         # two ways a script names one without reading it.

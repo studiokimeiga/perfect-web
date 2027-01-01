@@ -48,7 +48,8 @@ Elsewhere:
      (PW0006).
 3. **An unquoted attribute value is read as HTML reads it**, up to a space,
    `>` or `/>`, a value that begins with `//` included. Whitespace may stand
-   around `=`.
+   around `=`. *(Amended by ADR-0469: one with `/>` after it, `href=/p/1/>`, is
+   refused and written in quotes, since HTML gives the `/` to the value.)*
 4. **PW5028: a line of markup text that begins with `//` or `/*` is
    refused.** It reads as a comment, and the page would show it. The repair
    is `<!-- -->`, or the text written as a string, `{"// …"}`. A `<style>`'s

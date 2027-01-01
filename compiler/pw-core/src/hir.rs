@@ -367,6 +367,18 @@ pub struct Policy {
     /// also roots, in the `Key` context: they are terms, and the name is not.
     pub keys: Vec<ClauseKey>,
     pub span: Span,
+    /// **How it is written, where that is no clause's form** (ADR-0473):
+    /// `cache: private`. `value` is what is meant, `private`, so that every other
+    /// rule reads the clause, and one alone says how it is written.
+    pub another_way: Option<AnotherWay>,
+}
+
+/// What follows the word of a clause written another way, and whether a `,` follows
+/// that.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnotherWay {
+    pub written: String,
+    pub comma: bool,
 }
 
 /// **A declaration a clause names, and its key** (ADR-0088):
@@ -482,6 +494,13 @@ pub enum ExecutionContext {
 }
 
 impl ExecutionContext {
+    /// Is it a block of the declaration's own work, `draw(ctx) { .. }`? The others are
+    /// a clause's terms.
+    pub fn is_the_declarations_own(self) -> bool {
+        use ExecutionContext as X;
+        matches!(self, X::Draw | X::Acquire | X::Release)
+    }
+
     /// The world this context runs in, where it has one.
     pub fn placement(self) -> Option<&'static str> {
         match self {
@@ -505,26 +524,20 @@ impl ExecutionContext {
         !matches!(self, ExecutionContext::OptimisticTransition)
     }
 
-    /// **Do this root's effects belong to the declaration that owns it?**
+    /// **Do this root's effects belong to the declaration that owns it, beside what its
+    /// body performs?**
     ///
-    /// `true` for a painter's `draw`, a resource's `acquire` and `release`:
-    /// those blocks ARE the declaration's work, and they were statements in its
-    /// body until they became roots. Preserving that is the migration being
-    /// faithful — architect ruling, 2026-08-11: *for `Draw`, `Acquire`, and
-    /// `Release`, don't invent new legality rules now; encode only the
-    /// semantics/rules they already have.*
+    /// `true` for an event's key and an invalidated entry's. A painter's `draw`, a
+    /// resource's `acquire` and `release` ARE the declaration's work (architect ruling,
+    /// 2026-08-11), and what its body performs has theirs ([`Body::work`], ADR-0251).
     ///
     /// `false` for an optimistic clause. It runs on the client at a different
     /// time, and a command whose row absorbed it would be indistinguishable
     /// from one that performed the transition itself.
-    pub fn contributes_to_declaration(self) -> bool {
+    pub fn adds_to_declaration(self) -> bool {
         matches!(
             self,
-            ExecutionContext::Draw
-                | ExecutionContext::Acquire
-                | ExecutionContext::Release
-                | ExecutionContext::Emitted
-                | ExecutionContext::Invalidated
+            ExecutionContext::Emitted | ExecutionContext::Invalidated
         )
     }
 
@@ -656,6 +669,16 @@ impl Decl {
             .flat_map(|p| p.roots.iter().map(move |r| (p, r)))
     }
 
+    /// The block of a resource's `acquire` clause: what the resource answers, and what its
+    /// `release` is given.
+    pub fn acquired(&self) -> Option<ExprId> {
+        let acquire = |r: &&TermRoot| r.context == ExecutionContext::Acquire;
+        self.term_roots()
+            .map(|(_, r)| r)
+            .find(acquire)
+            .map(|r| r.root)
+    }
+
     /// The roots of one context.
     pub fn roots_in(
         &self,
@@ -752,6 +775,11 @@ pub struct Body {
     /// argument in its list, and an entry only where one is named. An
     /// [`Expr::Keyword`] holds the values alone.
     pub names: std::collections::BTreeMap<ExprId, Vec<Option<String>>>,
+    /// **The blocks of its clauses that are its work** (ADR-0473): a painter's
+    /// `draw`, a resource's `acquire` and `release`, which no statement reaches.
+    /// [`Body::walk`] goes through them after the statements, so a rule about a
+    /// body's code is a rule about theirs.
+    pub blocks: Vec<ExprId>,
 }
 
 /// The name a `bind:value` handler gives its event (ADR-0142): one no source
@@ -775,6 +803,7 @@ impl Body {
             bound: Default::default(),
             provides: Default::default(),
             names: Default::default(),
+            blocks: Vec::new(),
         }
     }
 
@@ -900,9 +929,38 @@ impl Body {
         }
     }
 
-    /// Every expression reachable from `root`, parents before children.
+    /// Every expression reachable from `root`, parents before children, and
+    /// then from each of its clauses' blocks ([`Body::blocks`]).
     pub fn walk(&self) -> Vec<ExprId> {
-        self.walk_from(self.root)
+        self.work().flat_map(|r| self.walk_from(r)).collect()
+    }
+
+    /// Where the declaration's own work begins: its statements, and each of its clauses'
+    /// blocks. A rule that goes down through a body's code begins at each.
+    pub fn work(&self) -> impl Iterator<Item = ExprId> + '_ {
+        std::iter::once(self.root).chain(self.blocks.iter().copied())
+    }
+
+    /// **Each `return e` that gives back what `at` makes**, the `return` and `e` (ADR-0252):
+    /// not one in a function value, and not one in a clause of a `resource` held in it, whose
+    /// own value it is (ADR-0251). `return e` lowers as two statements.
+    pub fn returns(&self, at: ExprId) -> Vec<(ExprId, ExprId)> {
+        let mut out = Vec::new();
+        let mut stack = vec![at];
+        while let Some(id) = stack.pop() {
+            match self.expr(id) {
+                Expr::Lambda { .. } => continue,
+                Expr::Keyword { keyword, .. } if keyword == "resource" => continue,
+                Expr::Block { stmts } => {
+                    let given =
+                        |w: &&[ExprId]| matches!(self.expr(w[0]), Expr::Name(n) if n == "return");
+                    out.extend(stmts.windows(2).filter(given).map(|w| (w[0], w[1])));
+                }
+                _ => {}
+            }
+            stack.extend(self.children(id));
+        }
+        out
     }
 
     /// The same walk, rooted at an arbitrary expression. Used where a check is
@@ -1579,6 +1637,7 @@ mod tests {
             bound: Default::default(),
             provides: Default::default(),
             names: Default::default(),
+            blocks: Vec::new(),
         }
     }
 

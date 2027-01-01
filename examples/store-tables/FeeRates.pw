@@ -1,0 +1,20 @@
+// What each store charges beyond its food: `Checkouts.FeeSchedule`, one row each.
+module FeeRates
+import domain.{ StoreId, Money, USD, Rate }
+
+type FeeRate = FeeRate {
+    store: StoreId,
+    delivery_fee: Money<USD>,
+    service_rate: Rate,
+    service_min: Money<USD>,
+    service_max: Money<USD>,
+    small_order_under: Money<USD>,
+    small_order_fee: Money<USD>,
+    tax_rate: Rate,
+    tax_delivery: Bool,
+    tax_service: Bool,
+}
+
+table FeeRates
+    row FeeRate
+    key store

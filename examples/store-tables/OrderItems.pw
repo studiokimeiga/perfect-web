@@ -1,0 +1,21 @@
+// What each order is of: the cart's lines as it was placed.
+module OrderItems
+import capability.{ UserId }
+import domain.{ StoreId, MenuItemId, Money, USD, PositiveInt }
+
+type OrderItem = OrderItem {
+    owner: UserId,
+    order: Int,
+    item: MenuItemId,
+    at: Int,
+    store: StoreId,
+    name: String,
+    quantity: PositiveInt,
+    unit_price: Money<USD>,
+}
+
+table OrderItems
+    row   OrderItem
+    key   owner, order, item
+    order at
+    owned by owner

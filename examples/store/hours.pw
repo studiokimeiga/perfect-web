@@ -19,7 +19,7 @@ module store.hours
 import List
 import clock
 import Stores
-import Carts
+import Hours.{ WeeklyPeriod, SpecialDate, OpeningHours, OpeningHoursOf, hours_of, hours_of_stores, hours_of_cart }
 import domain.{ StoreId, StoreError, Store, same_store, Closing, Opening, OpeningDay }
 import Events.{ UserCartChanged, StoreChanged }
 import capability.{ User, UserId }
@@ -28,42 +28,6 @@ import clock.{ Instant, LocalDate, LocalTime, Weekday }
 import Ratings
 import Ratings.{ RatingsOf }
 import store.reviews.{ StoreRated, said_of }
-
-// **One weekly period**: its ISO weekday (1, Monday, to 7, Sunday), its
-// opening and closing minutes from midnight. A closing not after the opening
-// is the next day's; the same minute, the whole day round.
-type WeeklyPeriod = WeeklyPeriod { weekday: Int, opens: Int, closes: Int }
-
-// **A special date** (days since 1970-01-01 in the store's zone): closed, or
-// open from `opens` to `closes` in place of its weekday's periods.
-type SpecialDate = SpecialDate { date: Int, closed: Bool, opens: Int, closes: Int }
-
-// **A store's hours**: its zone, its cut-off in minutes before a closing,
-// its weekly periods and its special dates. As read, one value with its
-// order: the weekly periods by weekday and opening, the special dates by
-// date, whatever order a set listed them in. Every layer hands them so, and
-// this program relies on it (the integrator's ruling of 2026-10-12).
-type OpeningHours = OpeningHours {
-    zone: String,
-    last_order_minutes: Int,
-    weekly: List<WeeklyPeriod>,
-    special: List<SpecialDate>,
-}
-
-// **A store's hours, with the store** (and its name, where the cart's).
-type OpeningHoursOf = OpeningHoursOf { store: StoreId, name: String, hours: OpeningHours }
-
-fn hours_of(store: StoreId) -> Result<OpeningHours, StoreError> !{ database.read<Stores> }
-    host "store:data/hours#for-store"
-    set  hours_of_stores
-
-fn hours_of_stores(stores: List<StoreId>) -> List<OpeningHoursOf> !{ database.read<Stores> }
-    host "store:data/hours#for-stores"
-
-// The hours of each store whose item is in the reader's cart, in the order
-// the cart first lists one.
-fn hours_of_cart(reader: User<UserId>) -> List<OpeningHoursOf> !{ database.read<Stores>, database.read<Carts> }
-    host "store:data/hours#for-cart"
 
 // **When a store is open, or next opens** (track `store-hours`).
 type OpenUntil = OpenUntil { until: Instant, last_order: Instant }

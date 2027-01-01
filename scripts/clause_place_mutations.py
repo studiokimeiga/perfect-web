@@ -30,8 +30,8 @@ MUTANTS = [
     (
         "a clause is in place on any declaration",
         CHECK,
-        "            if kinds.contains(&decl.kind) {",
-        "            if true || kinds.contains(&decl.kind) {",
+        "    if kinds.contains(&decl.kind) {",
+        "    if true || kinds.contains(&decl.kind) {",
     ),
     (
         "a query or a function may emit",

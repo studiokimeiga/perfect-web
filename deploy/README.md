@@ -25,7 +25,9 @@ owner's: nothing in this repository reaches a machine by itself.
    ```
 
    A program that keeps something is given its database here:
-   `--database PW_TABLES_DATABASE_URL`.
+   `--database PW_TABLES_DATABASE_URL`. Rows that it begins with are a JSON file named
+   by `PW_TABLES_FIRST_ROWS` in `settings.env`: they go in at the first start that names
+   one, and the setting is then taken out (ADR-0456).
 5. **The certificates**, in `/etc/pleris/tls`: the origin certificate as
    `site.pem` and its key as `site.key`, and Cloudflare's "Authenticated Origin
    Pull" certificate as `front.pem`. Then `nginx -t && systemctl restart nginx`.
@@ -75,6 +77,19 @@ again. A release that needs this may not serve before.
 
 `/opt/pleris/machine/setup.sh` with another domain moves the program to that name:
 put its certificate in place first. Where it stops midway, run it again.
+
+## What only its operator does
+
+A program says what that is, in its commands `invoked_by Operator` (ADR-0454). One
+is asked for on the machine, as root, each argument in JSON:
+
+```sh
+pleris-operate store.app.restock '"espresso"' 12
+```
+
+It prints what the command answered, and ends with 0 where it committed. Where it
+says that it may have committed, ask again as it says, with `--name`: it commits
+once. A command that the program does not have is answered with those it has.
 
 ## When something is wrong
 

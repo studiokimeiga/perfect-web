@@ -29,6 +29,12 @@ TimeoutStopSec=20
 # dictionary's search index).
 StateDirectory=pleris
 CacheDirectory=pleris
+# Where an operator asks (ADR-0454), through `pleris-operate`: whoever may enter
+# may ask for anything that the program leaves to its operator. This user, and
+# root.
+RuntimeDirectory=pleris
+RuntimeDirectoryMode=0700
+Environment=PW_OPERATOR_SOCKET=/run/pleris/operator.sock
 UMask=0077
 
 # What it may hold. A connection is a thread and three files at most, and it
