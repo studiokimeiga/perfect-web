@@ -2883,9 +2883,8 @@ fn lower_element(
             if instances.get(&n).is_some_and(|other| *other != to) {
                 out.push(Chunk::Dynamic(Part::Blocked {
                     reason: format!(
-                        "two handlers of one element read a signal `{n}`, in their own code or in a \
-                         function of the page that they call, and not the same one: give one of the \
-                         signals another name"
+                        "what this element's handlers read as the signal `{n}`, in their own code or in \
+                         a function that they call, is two signals: give one of them another name"
                     ),
                     at: format!("<{tag}>"),
                 }));

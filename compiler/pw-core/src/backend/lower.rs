@@ -2726,8 +2726,7 @@ impl<'a> Lower<'a> {
                 Some(v) => Lowering::Lowered(v),
                 // A page's signal, read through the handler's context
                 // (ADR-0130).
-                None if self.signals.contains_key(n) => {
-                    let ty = self.signals[n].0.clone();
+                None if let Some(ty) = self.signal(body, e, n) => {
                     let result = self.fresh();
                     Lowering::Lowered(self.push(Instr::SignalGet {
                         result,
@@ -4218,6 +4217,14 @@ impl<'a> Lower<'a> {
         })
     }
 
+    /// The type of the signal that `n` is at `e`: the page's where a binding gives it the name,
+    /// and a module's where none does. A handler may hold the page's `m` for a function that it
+    /// calls, and mean its module's by its own.
+    fn signal(&self, body: &Body, e: ExprId, n: &str) -> Option<Type> {
+        let (ty, bound) = self.signals.get(n)?;
+        (bound.is_some() == body.is_local(e)).then(|| ty.clone())
+    }
+
     /// What the handler captured, and the page's signals, that a function it calls means by the
     /// same names: one that is written where the page binds them, and binds none of them itself.
     #[allow(clippy::type_complexity)]
@@ -5093,7 +5100,7 @@ impl<'a> Lower<'a> {
         };
         // A page's signal, changed through the handler's context (ADR-0130).
         if !self.locals.contains_key(n)
-            && let Some((ty, _)) = self.signals.get(n).cloned()
+            && let Some(ty) = self.signal(body, lhs, n)
         {
             if self.in_lambda > 0 {
                 return Lowering::Unsupported {

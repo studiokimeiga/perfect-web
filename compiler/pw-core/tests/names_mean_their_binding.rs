@@ -790,6 +790,42 @@ fn a_function_of_another_file_is_not_written_in_the_page() {
     assert!(told.contains("`m` is not bound here"), "{told}");
 }
 
+/// A page's signal is no name of the markup that stands before it, and is one of every function
+/// that the page declares. So a handler can mean its module's `m`, and call what means the page's.
+#[test]
+fn a_handler_may_mean_its_modules_by_what_a_function_it_calls_means_the_pages() {
+    let told = |declared: &str, provides: &str, does: &str| {
+        let src = format!(
+            "module t\n\n{declared}\n\npage Home() {{\n    route \"/p\"\n    {provides}\n    \
+             signal sent: Int = 0\n    view {{\n        <title>x</title>\n        <main>\n            \
+             <button type=\"button\" on:press={{() => {{ {does} }}}}>x</button>\n        \
+             </main>\n    }}\n    signal m: Int = 3\n    \
+             fn g(a: Int) -> Int !{{}} {{ a + m }}\n}}\n"
+        );
+        match store_build(|app| app.to_string(), &[("t.pw", &src)]) {
+            Ok(built) => built.refusals().join("\n"),
+            Err(told) => told,
+        }
+    };
+    let constant = "`m` is a constant that its module declares, and compiled code reads none yet";
+    for does in [
+        "sent = m",
+        "sent = m + g(1)",
+        "sent = g(1) + m",
+        "if m == 7 { sent = g(1) } else { sent = 9 }",
+    ] {
+        let told = told("let m: Int = 7", "", does);
+        assert!(told.contains(constant), "{does}: {told}");
+    }
+    assert_eq!(told("let m: Int = 7", "", "sent = g(1)"), "");
+    // And where the module's is a signal, one handler reads two by one name.
+    let two = told("signal m: Int", "provide m = 7", "sent = m + g(1)");
+    assert!(
+        two.contains("read as the signal `m`") && two.contains("is two signals"),
+        "{two}"
+    );
+}
+
 /// An element says once which signal each of its handlers means by a name, so two that mean two by
 /// one are refused.
 #[test]

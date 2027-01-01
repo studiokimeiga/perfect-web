@@ -37,7 +37,9 @@ Each of these was run with the compiler before this change:
 | `let None = 4`, or an `Ok` or an `Err`, and then a `match` whose arm is `None =>` | refused: "`None(..)` is not a case of the scrutinee" |
 | `optimistic Cart() as now => with_one(now)`, on a command with the parameter `now` | built, and showed what it makes of the parameter, until the server answered |
 | `let id = query Which(id)` and then `query Item(id)`, in a cached document with the parameter `id` | built, and was not made again when the item that it shows changed |
-| a view that shows its module's `let docs`, or hands it to a query, a loop or another view, in a page with the parameter `docs` | built, and showed the parameter |
+| a view that shows its module's `let docs`, or hands it to a query or another view, in a page with the parameter `docs` | built, and showed the parameter |
+| a view that loops over its module's `let docs: List<String>`, in such a page | built, and answered 404 to every request |
+| a button that reads its module's `let m` and calls a `fn g(a) { a + m }` of the page, whose `signal m` stands after the markup | built, and read the signal for both |
 | `fn on(a) { a + step }`, which reads its module's `let step = 7`, and a handler calls it that reads a page's `step` | built, and added the page's |
 | a view with a `signal n`, and a `fn g(a) { a + n }` in it that its button calls | built, and a press read nothing |
 | `{#if s == Placed}`, where `Placed` is a parameter, and `{#if s == r.Placed}`, where it is a field | refused, as a test of the case |
@@ -60,8 +62,11 @@ Each of these was run with the compiler before this change:
    that the one around it binds anywhere.
 5. **A function that a handler calls reads nothing of the page because it is spelled so.** What it
    names, its own module means. One that is written in the page, or in a function there, means what
-   the page's own code means where it stands, and the button carries that, whether or not the handler
-   reads it itself. What a function around it binds is not handed to it yet: that is refused.
+   the page's own code means where it stands. A signal that it means is carried by the button, whether
+   or not the handler reads it itself. An answer or a parameter is where the handler reads it too, and
+   is refused as "not bound here" where it does not. What a function around it binds is not handed to
+   it yet: that is refused. A handler's own code means what stands before its markup, so it can mean its
+   module's `m` and call a function that means the page's: each is read as its own, or is refused.
 6. **A later binding does not keep an earlier one's `mut`**: `let mut x`, then `use x = 5`, then
    `x = 4` is PW0611.
 
