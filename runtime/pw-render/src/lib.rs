@@ -145,8 +145,8 @@ pub enum Value {
     Text(String),
     Bool(bool),
     Int(i64),
-    /// A `Float`. No page shows one, since it has no text form (ADR-0074); a handler reads one
-    /// of what it captured (ADR-0481).
+    /// A `Float`. No program shows one yet (PW0609, ADR-0074); a handler reads one of what it
+    /// captured (ADR-0133).
     Float(f64),
     List(Vec<Value>),
     Record(BTreeMap<String, Value>),
@@ -321,7 +321,8 @@ impl Value {
             Value::Text(s) => s.clone(),
             Value::Int(i) => i.to_string(),
             Value::Bool(b) => b.to_string(),
-            // A `Float`, a list or a record has no text form. `None` becomes
+            Value::Float(f) => float_text(*f),
+            // A list or a record has no text form. `None` becomes
             // `MissingValue` rather than `"[object Object]"`.
             _ => return None,
         })
@@ -1582,15 +1583,71 @@ fn key_of(item: &Value, path: &str) -> String {
 /// reach it as a different number.
 const EXACT_INTEGER: u64 = 1 << 53;
 
-/// **A `Float` as JSON carries it**, or `None` for one that is not finite, which JSON has no
-/// form for. A whole one is written `2` and not `2.0`, as JavaScript writes it, so that what a
-/// host writes of a page and what the browser writes of the same page are the same bytes.
-pub fn float_json(f: f64) -> Option<serde_json::Value> {
-    // As far as `i64` reads back: 2^63 itself does not.
-    const WHOLE: f64 = 9_223_372_036_854_775_808.0;
-    match f.fract() == 0.0 && f.abs() < WHOLE {
-        true => Some(serde_json::Value::from(f as i64)),
-        false => serde_json::Number::from_f64(f).map(serde_json::Value::Number),
+/// **A `Float`'s text, as JavaScript writes it** (ADR-0195 §6; ECMA-262 §6.1.6.1.20,
+/// `Number::toString`): `2` and not `2.0`, `1e+21`, `0.000001`, `1e-7`, `NaN`. What a host writes
+/// of a page and what the browser writes of the same page are then the same bytes.
+pub fn float_text(f: f64) -> String {
+    if f.is_nan() {
+        return "NaN".into();
+    }
+    if f.is_infinite() {
+        return if f > 0.0 { "Infinity" } else { "-Infinity" }.into();
+    }
+    // `-0` is written `0`.
+    if f == 0.0 {
+        return "0".into();
+    }
+    // The fewest digits that read back as `f`, and the power of ten of the first: the
+    // specification's `k` and `n - 1`. Of two that are as few, the nearest to `f`, and of two as
+    // near, the even one, which is what Rust writes where it is told how many: where it is not,
+    // `1000000000000000.25` is `.3`, and JavaScript's is `.2`.
+    let count = |written: &str| {
+        written
+            .bytes()
+            .take_while(|b| *b != b'e')
+            .filter(u8::is_ascii_digit)
+            .count()
+    };
+    let fewest = count(&format!("{f:e}"));
+    let nearest = format!("{:.*e}", fewest - 1, f.abs());
+    let (mantissa, exponent) = nearest.split_once('e').unwrap_or((&nearest, "0"));
+    let digits = mantissa.replace('.', "");
+    let first: i32 = exponent.parse().unwrap_or_default();
+    let sign = if f < 0.0 { "-" } else { "" };
+    let count = digits.len() as i32;
+    let text = match first {
+        0..=20 if count <= first + 1 => {
+            format!("{digits}{}", "0".repeat((first + 1 - count) as usize))
+        }
+        0..=20 => {
+            let (whole, rest) = digits.split_at(first as usize + 1);
+            format!("{whole}.{rest}")
+        }
+        -6..=-1 => format!("0.{}{digits}", "0".repeat((-first - 1) as usize)),
+        _ => format!(
+            "{mantissa}e{}{}",
+            if first < 0 { '-' } else { '+' },
+            first.abs()
+        ),
+    };
+    format!("{sign}{text}")
+}
+
+/// **A `Float` as JSON carries it**: its number, and the text of one that is not finite, which
+/// JSON has no number for. Compiled code reads either (ADR-0133).
+pub fn float_json(f: f64) -> serde_json::Value {
+    match serde_json::Number::from_f64(f) {
+        Some(n) => serde_json::Value::Number(n),
+        None => serde_json::Value::String(float_text(f)),
+    }
+}
+
+/// JSON with each `Float` as JavaScript writes it ([`float_text`]).
+struct AsTheBrowserWrites;
+
+impl serde_json::ser::Formatter for AsTheBrowserWrites {
+    fn write_f64<W: ?Sized + std::io::Write>(&mut self, w: &mut W, f: f64) -> std::io::Result<()> {
+        w.write_all(float_text(f).as_bytes())
     }
 }
 
@@ -1610,10 +1667,7 @@ fn capture_json(v: &Value, name: &str) -> Result<serde_json::Value, Blocked> {
                 at: name.to_string(),
             });
         }
-        Value::Float(f) => float_json(*f).ok_or_else(|| Blocked::UnrepresentedConstruct {
-            reason: format!("{f} is a number that JSON has no form for"),
-            at: name.to_string(),
-        })?,
+        Value::Float(f) => float_json(*f),
         Value::List(items) => serde_json::Value::Array(
             items
                 .iter()
@@ -1993,7 +2047,14 @@ fn captures_value(parts: &[&Part], env: &Env) -> Result<Option<String>, Blocked>
             .ok_or(Blocked::MissingValue { path: at.clone() })?;
         insert_at(&mut object, path, capture_json(v, path)?)?;
     }
-    let json = serde_json::Value::Object(object).to_string();
+    let mut json = Vec::new();
+    let mut to = serde_json::Serializer::with_formatter(&mut json, AsTheBrowserWrites);
+    let unwritten = |e: String| Blocked::UnrepresentedConstruct {
+        reason: format!("what its handlers capture is not written: {e}"),
+        at: paths.keys().next().cloned().unwrap_or_default(),
+    };
+    serde::Serialize::serialize(&object, &mut to).map_err(|e| unwritten(e.to_string()))?;
+    let json = String::from_utf8(json).map_err(|e| unwritten(e.to_string()))?;
     Ok(Some(escape::attribute(&json)))
 }
 

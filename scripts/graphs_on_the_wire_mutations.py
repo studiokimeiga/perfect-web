@@ -136,8 +136,8 @@ MUTANTS = [
     (
         "a signal is read as written nested",
         JS,
-        "                self.graphs = true;\n",
-        "                self.graphs = false;\n",
+        "                (self.graphs, self.own) = (true, true);\n",
+        "                (self.graphs, self.own) = (false, true);\n",
     ),
     (
         "a captured value is read as its nodes",

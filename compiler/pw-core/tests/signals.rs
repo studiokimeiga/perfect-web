@@ -188,6 +188,21 @@ fn a_first_value_with_nothing_in_it_is_its_case() {
     assert_eq!(first, [&serde_json::json!({ "$case": "ok" })]);
 }
 
+/// A `Float` in a signal is the number a handler wrote, and is read as it is: only what a host
+/// writes may be the text of one (ADR-0133).
+#[test]
+fn a_signals_float_is_read_as_it_is() {
+    let signal = "    signal weight: Float = 1.5";
+    let view = "            <button type=\"button\" on:press={resumable() => weight = weight + 1.0}>Add</button>";
+    let b = build(&page(signal, "", view));
+    let source = match &b.handlers[0].module {
+        pw_core::backend::wasm::Encoding::Encoded(m) => m.source.clone(),
+        other => panic!("a handler was not compiled: {other}"),
+    };
+    assert!(source.contains("context.get(\"weight\")"), "{source}");
+    assert!(!source.contains("Number("), "{source}");
+}
+
 #[test]
 fn a_handler_reaches_a_signal_through_its_context() {
     let view = "            <button type=\"button\" on:press={resumable() => count = count + 1}>Add</button>\n\

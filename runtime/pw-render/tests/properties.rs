@@ -784,19 +784,34 @@ fn a_captured_float_is_a_number() {
         (9007199254740992.0, "9007199254740992"),
         (1e300, "1e+300"),
         (5e-324, "5e-324"),
+        // Where JavaScript begins to write an exponent, and Rust had begun before.
+        (1e-6, "0.000001"),
+        (-1.5e-6, "-0.0000015"),
+        (1e-7, "1e-7"),
+        (123456.789, "123456.789"),
+        // JSON has no number for these, and compiled code reads their text.
+        (f64::NAN, "&quot;NaN&quot;"),
+        (f64::INFINITY, "&quot;Infinity&quot;"),
+        (f64::NEG_INFINITY, "&quot;-Infinity&quot;"),
     ] {
         let html = capture(Value::Float(float)).expect("renders");
         let attribute = format!("data-pw-captures=\"{{&quot;item&quot;:{written}}}\"");
         assert!(html.contains(&attribute), "{attribute}\n{html}");
         // And what the browser renders, given that text.
-        let read = serde_json::from_str(written).expect("JSON");
+        let read = serde_json::from_str(&written.replace("&quot;", "\"")).expect("JSON");
         let again = capture(Value::from_wire(&read).expect("a value")).expect("renders");
         assert_eq!(html, again);
     }
     // A whole one past 2^53 is read back as an integer, which the browser's own copy refuses
     // rather than writes as another number.
-    let html = capture(Value::Float(1e18)).expect("renders");
-    assert!(html.contains(":1000000000000000000}"), "{html}");
+    for (float, written) in [
+        (1e18, "1000000000000000000"),
+        (1e20, "100000000000000000000"),
+        (1e21, "1e+21"),
+    ] {
+        let html = capture(Value::Float(float)).expect("renders");
+        assert!(html.contains(&format!(":{written}}}")), "{html}");
+    }
     let read = Value::from_wire(&serde_json::json!(1_000_000_000_000_000_000_i64));
     assert!(capture(read.expect("a value")).is_err());
     let some = Value::Variant {
@@ -807,21 +822,17 @@ fn a_captured_float_is_a_number() {
         captures_of(&capture(some).expect("renders")),
         serde_json::json!({ "item": { "$case": "some", "value": 2.5 } })
     );
-    // JSON has no form for one that is not finite: refused, and never sent as another value.
-    for none in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        assert!(matches!(
-            capture(Value::Float(none)),
-            Err(Blocked::UnrepresentedConstruct { .. })
-        ));
-    }
-    // And it is shown nowhere, as the compiler holds (PW0609).
+    // Its text is the same one (ADR-0195), where a page shows one: none does yet (PW0609).
     let text = t(vec![Chunk::Dynamic(Part::Text {
         id: PartId(0),
         value: "item".into(),
         context: Context::Text,
     })]);
-    let env = Env::new().set("item", Value::Float(2.5));
-    assert!(render(&text, &env, &[]).is_err());
+    for (float, shown) in [(2.5, "2.5"), (2.0, "2"), (1e-6, "0.000001")] {
+        let env = Env::new().set("item", Value::Float(float));
+        let html = render(&text, &env, &[]).expect("renders");
+        assert!(html.contains(shown), "{html}");
+    }
 }
 
 #[test]

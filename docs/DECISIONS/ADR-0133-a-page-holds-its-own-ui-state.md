@@ -169,9 +169,20 @@ checked, built and answered 503.
 **A `Float` is captured as the number it is** (2027-01-01). The server wrote
 its representation, the text `Float64(2.5)`, alone, in a record and in a case,
 and nothing was told: a handler that added 1.0 to one set a signal to
-`Float64(2.5)1`. Whole ones are written as JavaScript writes them, `2` and not
-`2.0`, so that both renderers write the same bytes. One that is not finite has
-no form in JSON and is refused. No page shows a `Float` still (PW0609).
+`Float64(2.5)1`.
+
+- **Its text is JavaScript's own**, `Number::toString`, as the owner ruled
+  (ADR-0195 §6): `2` and not `2.0`, `0.000001`, `1e+21`. Both renderers write
+  the same bytes, over forty thousand random ones and each power of ten.
+- **One that is not finite is written as that text**, `"NaN"`, `"Infinity"` or
+  `"-Infinity"`, because JSON has no number for it. What is compiled for the
+  browser reads either as the number. An average over no rows is not a number,
+  and a page with one was answered 503 while it was refused.
+- A command is still sent finite numbers alone. A host refuses any other, so a
+  client cannot pass one through a comparison that expects a number.
+- A whole one past 2^53 is not captured in a block the browser renders again:
+  it cannot be told there from an `Int` that lost digits. The server writes it.
+- No page shows a `Float` still (PW0609).
 
 Fourteen programs, each asked of the development server and its handler run on
 the captures of the page it sent, answered 503 before and are right now: an

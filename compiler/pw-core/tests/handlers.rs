@@ -979,6 +979,34 @@ fn a_captured_case_is_read_as_a_page_writes_it() {
     }
 }
 
+/// **A captured `Float` is a number** (ADR-0133, amended 2027-01-01): JSON has none for one that
+/// is not finite, and its text is written in its place (pw-render's `float_json`).
+#[test]
+fn a_captured_float_is_read_as_a_number() {
+    let shop = SHOP.replace(
+        "stock: Int }",
+        "stock: Int, held: List<Weight> }\ntype Weight = Weight { of: Float }",
+    );
+    let heavy = "{\n    for h in item.held { if h.of + 1.0 > 2.0 { Ship(Pack { n: 1 }) } else { Ship(Pack { n: 2 }) } }\n}";
+    let Encoding::Encoded(m) = shop_of(&shop, heavy) else {
+        panic!("`{heavy}` did not compile");
+    };
+    for (of, n) in [
+        (serde_json::json!(2.5), 1),
+        (serde_json::json!(0.5), 2),
+        (serde_json::json!("Infinity"), 1),
+        (serde_json::json!("-Infinity"), 2),
+        (serde_json::json!("NaN"), 2),
+    ] {
+        let captures = serde_json::json!({ "item": { "id": "a", "held": [{ "of": of }] } });
+        assert_eq!(
+            sent(&run(&m, &captures.to_string())),
+            &serde_json::json!([["shop.ui.Ship", [{ "n": n }]]]),
+            "{of}"
+        );
+    }
+}
+
 /// **`()` in a case** (ADR-0485): what a command that answers only whether it was done says.
 #[test]
 fn a_case_with_nothing_in_it_is_read_and_sent() {

@@ -119,17 +119,14 @@ MUTANTS = [
     (
         "a captured whole Float is written with a point",
         RENDER,
-        "    match f.fract() == 0.0 && f.abs() < WHOLE {\n",
-        "    match f.fract() == 0.0 && f.abs() < WHOLE && false {\n",
+        "        w.write_all(float_text(f).as_bytes())\n",
+        "        write!(w, \"{f:?}\")\n",
     ),
     (
         "a captured Float that is not finite is null",
         RENDER,
-        "        Value::Float(f) => float_json(*f).ok_or_else(|| Blocked::UnrepresentedConstruct {\n"
-        "            reason: format!(\"{f} is a number that JSON has no form for\"),\n"
-        "            at: name.to_string(),\n"
-        "        })?,\n",
-        "        Value::Float(f) => float_json(*f).unwrap_or_default(),\n",
+        "        None => serde_json::Value::String(float_text(f)),\n",
+        "        None => serde_json::Value::Null,\n",
     ),
     (
         "a Float that JSON gives is text",

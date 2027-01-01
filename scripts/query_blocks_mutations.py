@@ -97,7 +97,7 @@ MUTANTS = [
         "a Float is written to a browser as text",
         "server",
         SERVER,
-        "        Val::Float64(f) => pw_render::float_json(*f).unwrap_or_default(),\n",
+        "        Val::Float64(f) => pw_render::float_json(*f),\n",
         "        Val::Float64(f) => serde_json::json!(format!(\"{f:?}\")),\n",
     ),
     (

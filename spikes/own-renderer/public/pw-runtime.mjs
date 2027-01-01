@@ -1304,7 +1304,7 @@ const renderer = (() => {
       case "bigint":
         return v.toString();
       case "number":
-        return Number.isFinite(v) ? String(v) : "";
+        return String(v);
       default:
         return v === null || v === undefined ? "" : null;
     }
@@ -1320,7 +1320,7 @@ const renderer = (() => {
       case "bigint":
         return v !== 0n;
       case "number":
-        return Number.isFinite(v) && v !== 0;
+        return v !== 0;
       case "string":
         return v !== "";
       default:
@@ -2032,6 +2032,8 @@ const renderer = (() => {
       }
       return v.toString();
     }
+    // A `Float` is its number, and the text of one that JSON has no number for (ADR-0133).
+    if (Number.isFinite(v)) return String(v);
     return JSON.stringify(shown(v));
   }
 

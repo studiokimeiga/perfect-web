@@ -11100,8 +11100,8 @@ fn val_to_json(v: &Val) -> serde_json::Value {
         Val::Variant(name, payload) => case_json(name, payload.as_deref()),
         Val::Enum(name) => case_json(name, None),
         Val::Tuple(items) => serde_json::Value::Array(items.iter().map(val_to_json).collect()),
-        Val::Float64(f) => pw_render::float_json(*f).unwrap_or_default(),
-        Val::Float32(f) => pw_render::float_json(f64::from(*f)).unwrap_or_default(),
+        Val::Float64(f) => pw_render::float_json(*f),
+        Val::Float32(f) => pw_render::float_json(f64::from(*f)),
         other => serde_json::json!(format!("{other:?}")),
     }
 }
@@ -18349,7 +18349,12 @@ public query Store(",
         // the text `Float64(2.5)` (ADR-0133, amended 2027-01-01).
         for (v, value, json) in [
             (Val::Float64(2.5), 2.5, serde_json::json!(2.5)),
-            (Val::Float64(2.0), 2.0, serde_json::json!(2)),
+            (Val::Float64(2.0), 2.0, serde_json::json!(2.0)),
+            (
+                Val::Float64(f64::INFINITY),
+                f64::INFINITY,
+                serde_json::json!("Infinity"),
+            ),
             (Val::Float32(0.5), 0.5, serde_json::json!(0.5)),
         ] {
             assert_eq!(val_to_value(&v), Value::Float(value));
