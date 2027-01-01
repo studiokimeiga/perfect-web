@@ -10,7 +10,7 @@ Each mutant undoes one rule:
   rated; a list's store said another's; an order not delivered linked to
   rate, and its rate page opened; the reader's own open pages not told;
   `MayRate` not required;
-- the predicate (`spikes/own-renderer/server/src/reviews.rs`'s `rateable`):
+- the predicate (`rate.pw`'s `MayRate`):
   holding before delivery, for a store not of the order, and for one rated;
 - the layer's `#rate`: an order not delivered rated, a store not of the
   order rated, stars past 5 and a comment past 500 characters taken;
@@ -125,23 +125,23 @@ MUTANTS = [
     (
         "MayRate holds before the order is delivered",
         "server",
-        REVIEWS_RS,
-        "    delivered\n        && stores.iter().any(|of| {\n",
-        "    (delivered || true)\n        && stores.iter().any(|of| {\n",
+        RATE_PW,
+        "    order.delivered & List.any(",
+        "    (order.delivered | true) & List.any(",
     ),
     (
         "MayRate holds for a store not of the order",
         "server",
-        REVIEWS_RS,
-        "            matches!(val_at(of, &[\"store\"]), Some(Val::String(id)) if id == store)\n",
-        "            matches!(val_at(of, &[\"store\"]), Some(Val::String(id)) if !id.is_empty() || id == store)\n",
+        RATE_PW,
+        "of => same_store(of.store, store) & unrated(of.given))",
+        "of => (same_store(of.store, store) | true) & unrated(of.given))",
     ),
     (
         "MayRate holds for a store rated already",
         "server",
-        REVIEWS_RS,
-        "                && matches!(val_at(of, &[\"given\"]), Some(Val::Option(None)))\n",
-        "                && matches!(val_at(of, &[\"given\"]), Some(Val::Option(_)))\n",
+        RATE_PW,
+        "    match given { Some(_) => false, None => true }",
+        "    match given { Some(_) => true, None => true }",
     ),
     (
         "the layer rates an order not delivered",

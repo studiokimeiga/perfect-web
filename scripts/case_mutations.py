@@ -36,8 +36,8 @@ MUTANTS = [
     (
         "the multi entries are read where the ranges are",
         WASM,
-        "            let multi = ranges + 16 * t.ranges.len() as u32;",
-        "            let multi = ranges;",
+        "                I::I32Add,\n                I::LocalSet(22),",
+        "                I::Drop,\n                I::LocalSet(22),",
     ),
     (
         "only the first of a multi mapping is written",
@@ -48,15 +48,14 @@ MUTANTS = [
     (
         "a code point past a range's end is in it",
         WASM,
-        "                word(4),\n                I::I32LeU,",
-        "                word(4),\n                I::Drop,\n                I::Drop,\n"
-        "                I::I32Const(1),",
+        "                word(4),\n                I::LocalGet(10),\n                I::I32GeU,",
+        "                word(4),\n                I::Drop,\n                I::I32Const(1),",
     ),
     (
         "a range's stride is not kept",
         WASM,
-        "                I::I32RemU,\n                I::I32Eqz,",
-        "                I::Drop,\n                I::Drop,\n                I::I32Const(1),",
+        "                word(12),\n                I::I32RemU,\n                I::I32Eqz,",
+        "                I::Drop,\n                I::I32Const(1),",
     ),
     (
         "a mapping's room is the input's",

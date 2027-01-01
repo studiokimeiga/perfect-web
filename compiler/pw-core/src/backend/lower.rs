@@ -211,7 +211,7 @@ fn host_imports(cx: &Context<'_>, p: &Program) -> Vec<CallableImport> {
     // Every import the lowered code actually calls, inside a match arm or an
     // `if` as much as at the top of a body.
     let mut wanted: BTreeSet<ImportId> = BTreeSet::new();
-    for f in &p.functions {
+    for f in p.functions.iter().flat_map(Function::compiled) {
         for b in &f.blocks {
             for i in all_instrs(&b.instrs) {
                 if let Instr::ImportCall { import, .. } = i {
@@ -1638,7 +1638,7 @@ pub fn program_by_declaration(
 /// resolve leaves its declaration out rather than guessing.
 fn type_defs(cx: &Context<'_>, p: &Program) -> Vec<TypeDef> {
     let mut wanted: Vec<(DefId, Vec<Type>)> = Vec::new();
-    for f in &p.functions {
+    for f in p.functions.iter().flat_map(Function::compiled) {
         for (_, t) in &f.params {
             wanted.extend(t.nominals());
         }

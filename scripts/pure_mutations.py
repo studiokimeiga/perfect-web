@@ -86,7 +86,7 @@ MUTANTS = [
     (
         "the region starts on the literals",
         WASM,
-        "        let end = DATA_BASE as u32 + self.bytes.len() as u32;",
+        "        let end = DATA_BASE as u32 + self.bytes.len() as u32 + self.remembered;",
         "        let end = DATA_BASE as u32;",
     ),
     (

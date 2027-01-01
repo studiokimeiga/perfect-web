@@ -1,0 +1,18 @@
+// The promo codes. One takes off a rate or an amount, whichever it has.
+module PromoCodes
+import domain.{ StoreId, Money, USD, Rate, FundedBy }
+import clock.{ Instant }
+
+type PromoCode = PromoCode {
+    code: String,
+    store: StoreId,
+    rate: Option<Rate>,
+    amount: Money<USD>,
+    min_subtotal: Money<USD>,
+    expires: Instant,
+    funded_by: FundedBy,
+}
+
+table PromoCodes
+    row PromoCode
+    key code

@@ -7,6 +7,7 @@
 // the audit's rules.
 import { expect, test } from "@playwright/test";
 import { STORE_SEARCH_PORTS } from "../host-metadata.mjs";
+import { hours, listed, unlisted } from "./store-desk.mjs";
 import { violations } from "./accessibility-rules.mjs";
 import { nextDocument } from "./next-document.mjs";
 
@@ -85,14 +86,13 @@ test("a dish added while the page is open reaches it", async ({ page, request })
     document.querySelector("#search-said").__pwIdentity = "said";
   });
   const kept = () => page.evaluate(() => document.querySelector("#search-said")?.__pwIdentity);
-  const added = await request.post("/command/menu?op=insert_after&id=flat-white&name=Flat%20White");
-  expect(added.status()).toBe(202);
+  expect(await listed(request, "flat-white", "Flat White")).toBe(true);
   try {
     await expect(said(page)).toHaveText("1 store matches “flat white”.");
     await expect(dishes(page, "Blue Bottle")).toHaveText(["Flat White"]);
     expect(await kept(), "the status region is the one it was").toBe("said");
   } finally {
-    expect((await request.post("/command/menu?op=remove&id=flat-white")).status()).toBe(202);
+    expect(await unlisted(request, "flat-white")).toBe(true);
   }
   await expect(said(page)).toHaveText("No stores or dishes match “flat white”.");
   expect(await kept(), "and again").toBe("said");
@@ -196,8 +196,7 @@ test("a reader's search lists the stores that reach their chosen address", async
 // host's clock at 18:59:30 PST on 2027-03-01; then the clock moved past 19:00
 // while the page is open. Its hours are put back, open the day round, after.
 test("a store's page is told when the store closes", async ({ page, request }) => {
-  const set = await request.post("/bench/hours?store=48&opens=420&closes=1140");
-  expect(set.status()).toBe(200);
+  expect(await hours(request, "48", 420, 1140)).toBe(true);
   try {
     const at = Date.parse("2027-03-02T02:59:30Z");
     const moved = await request.post(`/bench/clock?at=${at}`);
@@ -225,7 +224,7 @@ test("a store's page is told when the store closes", async ({ page, request }) =
       "A store in your cart is closed: it opens tomorrow at 7:00 am.",
     );
   } finally {
-    expect((await request.post("/bench/hours?store=48&opens=0&closes=0")).status()).toBe(200);
+    expect(await hours(request, "48", 0, 0)).toBe(true);
   }
   await ready(page, "/");
   await expect(page.locator("#stores .open")).toHaveText(["Open 24 hours", "Open 24 hours"]);

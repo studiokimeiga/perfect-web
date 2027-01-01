@@ -1,0 +1,21 @@
+// The lines of each reader's cart, in the order they were added. A line records its item
+// as it was then (ADR-0172), and its store.
+module CartLines
+import capability.{ UserId }
+import domain.{ StoreId, MenuItemId, Money, USD, PositiveInt }
+
+type CartRow = CartRow {
+    owner: UserId,
+    item: MenuItemId,
+    at: Int,
+    store: StoreId,
+    name: String,
+    quantity: PositiveInt,
+    unit_price: Money<USD>,
+}
+
+table CartLines
+    row   CartRow
+    key   owner, item
+    order at
+    owned by owner

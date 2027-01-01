@@ -11,6 +11,8 @@
 # (spikes/own-renderer/e2e/stepper.spec.mjs); and the mutation controls.
 e14-fixed-props:
     @BUILD_ONLY=1 bash spikes/own-renderer/run.sh > /dev/null
+    @bash spikes/own-renderer/rows.sh > /dev/null
+    @bash spikes/own-renderer/row-events.sh > /dev/null
     @cargo build --quiet --locked -p pw-dev-server -p pw-render-oracle
     @mkdir -p docs/evidence/E14
     @{ echo "ADR-0482 - a view may be given a value the source fixes"; echo; \

@@ -1,0 +1,44 @@
+// What each store sells.
+module Menus
+import List
+import Shops
+import Dishes
+import domain.{ StoreId, StoreError, MenuItem, MenuItemId, MenuCategory, MenuSection, CategoryId }
+
+// **A store's menu, by category**: each where its first dish is listed.
+fn sections(store: StoreId) -> Result<List<MenuSection>, StoreError> !{ database.read<Shops>, database.read<Dishes> } {
+    match Shops.get(store) {
+        None => Err(StoreError.NotFound),
+        Some(_) => {
+            let none: List<MenuSection> = []
+            let groups = List.group_by(Dishes.by_store(store), dish => dish.category)
+            Ok(List.fold(groups, none, (out, dishes) => match List.get(dishes, 0) {
+                Some(first) => List.concat(out, [MenuSection { category: category_of(first), items: List.map(dishes, dish => item(dish)) }]),
+                None => out,
+            }))
+        },
+    }
+}
+
+fn is_available(item: MenuItemId) -> Bool !{ database.read<Dishes> } {
+    match Dishes.get(item) {
+        Some(dish) => dish.available,
+        None => false,
+    }
+}
+
+fn category_of(dish: Dishes.Dish) -> MenuCategory !{} {
+    MenuCategory { id: CategoryId(dish.category), name: dish.category_name }
+}
+
+fn item(dish: Dishes.Dish) -> MenuItem !{} {
+    MenuItem {
+        id: dish.id,
+        store_id: dish.store,
+        name: dish.name,
+        description: dish.description,
+        price: dish.price,
+        available: dish.available,
+        category: category_of(dish),
+    }
+}

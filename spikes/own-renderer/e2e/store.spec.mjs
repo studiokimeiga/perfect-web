@@ -12,6 +12,7 @@
 // browser what actually resulted is the only thing that found it.
 
 import { test, expect } from "@playwright/test";
+import { STORE_PAGE } from "./store-desk.mjs";
 
 // Each test gets its own browser context, so each gets its own session cookie
 // and its own cart. The server keys carts by session — which is what
@@ -19,7 +20,7 @@ import { test, expect } from "@playwright/test";
 // each other's clicks.
 
 async function ready(page) {
-  await page.goto("/StorePage.html");
+  await page.goto(STORE_PAGE);
   await page.waitForFunction(() => document.documentElement.dataset.pwReady);
   return page.evaluate(() => window.__pw);
 }
@@ -97,7 +98,7 @@ test.describe("the document the server produced", () => {
     // rest of this file about ATTACHING rather than about rendering.
     const context = await browser.newContext({ javaScriptEnabled: false });
     const page = await context.newPage();
-    await page.goto("/StorePage.html");
+    await page.goto(STORE_PAGE);
     await expect(page.locator("#store-name")).toHaveText("Blue Bottle");
     await expect(page.locator("#menu li")).toHaveCount(3);
     // Each with its price (ADR-0169).
@@ -132,12 +133,12 @@ test.describe("decide() governs attachment", () => {
     // reload's commit: an edit the reload discards, and a navigation still
     // loading as the next began, whose load WebKit once never reached
     // (master's verify 38036676661).
-    await page.route("**/StorePage.html", async (route) => {
+    await page.route(`**${STORE_PAGE}`, async (route) => {
       const response = await route.fetch();
       const body = (await response.text()).replace('"scheme":"2"', '"scheme":"1"');
       await route.fulfill({ response, body });
     });
-    await page.goto("/StorePage.html");
+    await page.goto(STORE_PAGE);
     await page.waitForFunction(() => document.documentElement.dataset.pwReady);
 
     const pw = await page.evaluate(() => window.__pw);
@@ -357,8 +358,8 @@ test.describe("instance identity — the three Add buttons", () => {
   test("the same document renders the same tokens twice", async ({ page, request }) => {
     // Determinism, at the identity layer. Two fetches of one document must
     // agree, or an address means nothing across a reload.
-    const a = await (await request.get("/StorePage.html")).text();
-    const b = await (await request.get("/StorePage.html")).text();
+    const a = await (await request.get(STORE_PAGE)).text();
+    const b = await (await request.get(STORE_PAGE)).text();
     // The menu's instances: a stream's region is its document's (ADR-0165),
     // and a part's number moves when the page above it changes (ADR-0166).
     const tokens = (html) => {

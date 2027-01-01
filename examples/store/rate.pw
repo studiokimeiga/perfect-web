@@ -10,22 +10,31 @@
 
 module store.rate
 
-import domain.{ StoreId, InteractionId }
+import List
+import domain.{ StoreId, InteractionId, same_store }
 import capability.{ User, UserId }
 import context.{ current_user }
 import store.page.{ StoreLayout }
 import Ratings
-import Ratings.{ Stars, Comment, RatingError }
+import Ratings.{ Stars, Comment, RatingError, Given }
 import Events.{ UserCartChanged }
 import store.reviews.{ OrderRatings, StoreToRate, StoreRated, stars_of, comment_of, chosen_said }
 
-// **Who may rate a store** (ADR-0341, decision 3): the deployment's
-// predicate, evaluated over the reader before the command runs, in its
-// transaction: the reader's latest order is delivered, is from `store`, and
-// has no rating of it yet. Only the order's owner: it is read by the
-// reader's own handle.
+// **Who may rate a store** (ADR-0341, decision 3), asked of the reader before
+// the command runs, in its transaction: their latest order is delivered, is
+// from `store`, and has no rating of it yet. Only the order's owner: it is
+// read by the reader's own handle. The store says it itself (ADR-0457); until
+// 2026-12-27 its deployment did.
 predicate MayRate(store: StoreId)
     says "You can rate each store of your latest order once, after it's delivered."
+{
+    let order = Ratings.for_order(current_user())
+    order.delivered & List.any(order.stores, of => same_store(of.store, store) & unrated(of.given))
+}
+
+fn unrated(given: Option<Given>) -> Bool !{} {
+    match given { Some(_) => false, None => true }
+}
 
 // **A store of the reader's latest order rated**, once (ADR-0341, decisions
 // 1 to 3): signed in, and `MayRate(store)`; the order read again and the

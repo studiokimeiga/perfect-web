@@ -1,0 +1,164 @@
+// **What a checkout reads and writes**: each store's fees, the promo codes, the reader's
+// cart by store, and what they chose. The total is `store.checkout`'s.
+module Checkouts
+import List
+import String
+import FeeRates
+import PromoCodes
+import PromoUses
+import CartLines
+import Choices
+import Choices.{ Choice, TipKind }
+import UserCarts.{ line_of }
+import domain.{ StoreId, CartLine, Money, USD, Rate, Tip, FundedBy, cents, same_store }
+import capability.{ User, UserId, id_of }
+import clock.{ Instant }
+
+// **A store's fee schedule** (DoorDash's delivery, service and small-order
+// fees; the store's sales tax).
+type FeeSchedule = FeeSchedule {
+    delivery_fee: Money<USD>,
+    service_rate: Rate,
+    service_min: Money<USD>,
+    service_max: Money<USD>,
+    small_order_under: Money<USD>,
+    small_order_fee: Money<USD>,
+    tax_rate: Rate,
+    tax_delivery: Bool,
+    tax_service: Bool,
+}
+
+type FeesOf = FeesOf { store: StoreId, fees: FeeSchedule }
+
+// **What a promo code takes off**: a percent of its store's subtotal,
+// rounded toward zero, or an amount.
+type PromoOff =
+    | PercentOff(Rate)
+    | AmountOff(Money<USD>)
+
+// **A promo code**: one store's, at least a subtotal, until an instant, once
+// per user.
+type Promo = Promo {
+    code: String,
+    store: StoreId,
+    off: PromoOff,
+    min_subtotal: Money<USD>,
+    expires: Instant,
+    funded_by: FundedBy,
+}
+
+// A code, and whether the reader has used it.
+type PromoFound = PromoFound { promo: Promo, used: Bool }
+
+// **A store's lines in a cart.**
+type CartPart = CartPart { store: StoreId, lines: List<CartLine> }
+
+// **What the reader chose at checkout**: a tip, and the code applied; and
+// (track `scheduled-orders`) the time the order is for, none for as soon as
+// possible.
+type Chosen = Chosen { tip: Tip, promo: Option<String>, when: Option<Instant> }
+
+fn fees_of_stores(stores: List<StoreId>) -> List<FeesOf> !{ database.read<FeeRates> } {
+    List.map(FeeRates.get_many(stores), f => FeesOf {
+        store: f.store,
+        fees: FeeSchedule {
+            delivery_fee: f.delivery_fee,
+            service_rate: f.service_rate,
+            service_min: f.service_min,
+            service_max: f.service_max,
+            small_order_under: f.small_order_under,
+            small_order_fee: f.small_order_fee,
+            tax_rate: f.tax_rate,
+            tax_delivery: f.tax_delivery,
+            tax_service: f.tax_service,
+        },
+    })
+}
+
+// The reader's cart, each store's lines, in the order the cart lists them.
+fn parts_of_cart(reader: User<UserId>) -> List<CartPart> !{ database.read<CartLines> } {
+    let none: List<CartPart> = []
+    List.fold(CartLines.of_owner(reader), none, (parts, row) => if List.any(parts, p => same_store(p.store, row.store)) {
+        List.map(parts, p => if same_store(p.store, row.store) { CartPart { store: p.store, lines: List.concat(p.lines, [line_of(row)]) } } else { p })
+    } else {
+        List.concat(parts, [CartPart { store: row.store, lines: [line_of(row)] }])
+    })
+}
+
+fn choice_of(reader: User<UserId>) -> Choice !{ database.read<Choices> } {
+    match Choices.get(reader) {
+        Some(choice) => choice,
+        None => nothing_chosen(reader),
+    }
+}
+
+fn nothing_chosen(reader: User<UserId>) -> Choice !{} {
+    Choice { owner: id_of(reader), tip: TipKind.Nothing, tip_amount: cents(0), promo: None, when: None }
+}
+
+fn chosen_by(reader: User<UserId>) -> Chosen !{ database.read<Choices> } {
+    chosen_of(choice_of(reader))
+}
+
+fn chosen_of(choice: Choice) -> Chosen !{} {
+    let tip = match choice.tip {
+        Nothing => Tip.NoTip,
+        Fifteen => Tip.Fifteen,
+        Eighteen => Tip.Eighteen,
+        Twenty => Tip.Twenty,
+        Amount => Tip.TipAmount(choice.tip_amount),
+    }
+    Chosen { tip: tip, promo: choice.promo, when: choice.when }
+}
+
+fn promo_named(reader: User<UserId>, code: String) -> Option<PromoFound> !{ database.read<PromoCodes>, database.read<PromoUses> } {
+    let named = String.trim(code)
+    match PromoCodes.get(named) {
+        None => None,
+        Some(p) => Some(PromoFound {
+            promo: Promo {
+                code: p.code,
+                store: p.store,
+                off: match p.rate { Some(rate) => PromoOff.PercentOff(rate), None => PromoOff.AmountOff(p.amount) },
+                min_subtotal: p.min_subtotal,
+                expires: p.expires,
+                funded_by: p.funded_by,
+            },
+            used: match PromoUses.get(reader, named) { Some(_) => true, None => false },
+        }),
+    }
+}
+
+fn keep(reader: User<UserId>, choice: Choice) -> Chosen !{ database.write<Choices> } {
+    Choices.put(reader, choice)
+    chosen_of(choice)
+}
+
+fn set_tip(reader: User<UserId>, tip: Tip) -> Chosen !{ database.read<Choices>, database.write<Choices> } {
+    let c = choice_of(reader)
+    let kind = match tip {
+        NoTip => TipKind.Nothing,
+        Fifteen => TipKind.Fifteen,
+        Eighteen => TipKind.Eighteen,
+        Twenty => TipKind.Twenty,
+        TipAmount(_) => TipKind.Amount,
+    }
+    let amount = match tip { TipAmount(a) => a, _ => cents(0) }
+    keep(reader, Choice { owner: c.owner, tip: kind, tip_amount: amount, promo: c.promo, when: c.when })
+}
+
+fn set_promo(reader: User<UserId>, code: Option<String>) -> Chosen !{ database.read<Choices>, database.write<Choices> } {
+    let c = choice_of(reader)
+    let promo = match code { Some(text) => Some(String.trim(text)), None => None }
+    keep(reader, Choice { owner: c.owner, tip: c.tip, tip_amount: c.tip_amount, promo: promo, when: c.when })
+}
+
+fn set_time(reader: User<UserId>, when: Option<Instant>) -> Chosen !{ database.read<Choices>, database.write<Choices> } {
+    let c = choice_of(reader)
+    keep(reader, Choice { owner: c.owner, tip: c.tip, tip_amount: c.tip_amount, promo: c.promo, when: when })
+}
+
+// What an order takes with it: its tip, its code and its time.
+fn forget(reader: User<UserId>) -> () !{ database.write<Choices> } {
+    Choices.put(reader, nothing_chosen(reader))
+}

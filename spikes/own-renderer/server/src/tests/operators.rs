@@ -146,12 +146,12 @@ fn built() -> (tempfile::TempDir, std::path::PathBuf) {
 
 /// The socket of `server`, in a directory of its own. A socket's path may be no
 /// longer than a hundred bytes, so not where a test's other files are.
-struct Asked {
+pub(super) struct Asked {
     dir: tempfile::TempDir,
 }
 
 impl Asked {
-    fn of(server: &Arc<Server>) -> Asked {
+    pub(super) fn of(server: &Arc<Server>) -> Asked {
         let asked = Asked { dir: a_directory() };
         let listener = operator::listen(&asked.at()).asserted("its socket");
         let server = server.clone();
@@ -172,13 +172,23 @@ impl Asked {
         serde_json::from_str(&said).asserted("one line of JSON")
     }
 
-    fn ask(&self, command: &str, arguments: serde_json::Value, name: &str) -> serde_json::Value {
+    pub(super) fn ask(
+        &self,
+        command: &str,
+        arguments: serde_json::Value,
+        name: &str,
+    ) -> serde_json::Value {
         let asked = serde_json::json!({ "command": command, "arguments": arguments, "name": name });
         self.line(&format!("{asked}\n"))
     }
 
     /// Whether it committed, and why not where it says so.
-    fn came_to(&self, command: &str, of: serde_json::Value, name: &str) -> (bool, String) {
+    pub(super) fn came_to(
+        &self,
+        command: &str,
+        of: serde_json::Value,
+        name: &str,
+    ) -> (bool, String) {
         let said = self.ask(command, of, name);
         let why = said["why"].as_str().unwrap_or_default().to_string();
         (said["committed"] == true, why)
