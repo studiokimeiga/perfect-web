@@ -14,7 +14,7 @@ code the compiler can emit, from its registry, `compiler/pw-core/src/codes.rs`.
 - **What the program must hold to**: the registry's own sentence.
 - **ADR**: the decisions its registry entry cites, where it cites one.
 
-245 codes are registered; 117 of them cite an ADR in the registry.
+246 codes are registered; 118 of them cite an ADR in the registry.
 A code whose entry cites none is marked `—`: search `docs/DECISIONS/` for its
 number or its symbol.
 
@@ -101,6 +101,7 @@ number or its symbol.
 | PW0371 | `table_asset_malformed` | a table keeps an upload only as an asset of a table every reader reads, one no one owns or a `public` one: one top-level field of its row, holding the exact generated reference of a public upload its source holds, associated once, and never a claim | [0440](../DECISIONS/ADR-0440-protected-feed-store.md), [0395](../DECISIONS/ADR-0395-owned-tables.md) |
 | PW0368 | `owned_read_by_its_reader` | an owned table's key leads with its owner, and one that is not `public` is read by its reader alone: each index leads with its owner or a field it shares with, a unique index holds its owner, no bound counts its rows across owners, it is never read whole, and no relation window reads it | [0395](../DECISIONS/ADR-0395-owned-tables.md), [0440](../DECISIONS/ADR-0440-protected-feed-store.md) |
 | PW0369 | `private_field_unseen` | a private field is read by its owner alone: a field of an owned table's row that is not `public`, never its owner, a field it shares with, in its key, its order where it shares, or an index another reads by; and its seen row is the table's own name | — |
+| PW0373 | `platform_operation_bound` | an operation of the platform's, in any package of `pw:`, is bound by the platform's own modules and by the compiler alone: a program calls the function the platform gives, and binds its own operations in a package of its own | [0458](../DECISIONS/ADR-0458-an-operation-of-the-platforms-is-the-platforms-to-bind.md) |
 | PW0327 | `written_rollback` | an optimistic transition's reversal is derived, not written | [0025](../DECISIONS/ADR-0025-an-optimistic-clause-targets-a-resource-entry.md) |
 | PW0330 | `optimistic_not_pure` | an optimistic transition must be a pure function of the resource's value | — |
 | PW0334 | `derived_not_pure` | a `derived` value, and a value a template computes, is computed from other values, and performs no effect | [0082](../DECISIONS/ADR-0082-a-derived-value-performs-no-effect.md), [0226](../DECISIONS/ADR-0226-a-value-the-template-computes-compiles.md) |
