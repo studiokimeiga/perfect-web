@@ -301,6 +301,8 @@ fn check_as_written(
         // ADR-0263: a session's, a user's or an organization's handle is
         // the platform's to make.
         per_unit.extend(handles_are_the_platforms(workspace, sigs, i, &u.hir));
+        // ADR-0458: and an operation of `pw:` is the platform's to bind.
+        per_unit.extend(platform_operations_bound(u));
         // ADR-0264: and a session's never reaches the browser.
         per_unit.extend(sessions_stay_on_the_server(workspace, sigs, i, &u.hir));
         // ADR-0212: a `query` reads a query or a resource, and a
@@ -3941,6 +3943,75 @@ fn handles_are_the_platforms(
                  write: a handle there would read the data of whomever it named.",
             ));
         }
+    }
+    out
+}
+
+/// **An operation of the platform's is the platform's to bind** (ADR-0458,
+/// PW0373): of any package of `pw:`, which PW5038 takes for the platform's.
+/// A binding written by hand gives the operation a signature and an effect
+/// row of its writer's, so an application's could read the session, or claim
+/// an upload, and declare that it does nothing. What an `upload` declares
+/// the compiler binds, and a table's by hand is PW0362's.
+fn platform_operations_bound(u: &Unit) -> Vec<Diagnostic> {
+    use crate::backend::{OUTBOX_INTERFACE, host_binding, is_platform_source, platform_function};
+    if is_platform_source(&u.src) {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for (id, decl) in u.hir.all_decls() {
+        // An effect's `host` is PW0332's, and what is no operation PW0335's.
+        let (DeclKind::Fn, Some(host), Some(op)) =
+            (decl.kind, decl.policy("host"), host_binding(decl))
+        else {
+            continue;
+        };
+        let Ok([namespace, package, ..]) = crate::policy::host_op(&host.value) else {
+            continue;
+        };
+        if namespace != "pw" || package == "tables" || u.hir.generated_uploads.contains_key(&id) {
+            continue;
+        }
+        let repair = match platform_function(&op) {
+            Some(path) => format!("call `{path}`, which the platform's own package gives for this"),
+            None if op.interface == OUTBOX_INTERFACE => {
+                "declare an `event`, and name it in the `emits` of the command it tells of".into()
+            }
+            None if package == "uploads" => {
+                "declare an `upload`, and call the functions its declaration gives".into()
+            }
+            None => "the platform gives no function for this: bind an operation of your own data \
+                     layer, in a package of your own (`shop:data/carts#add`), or declare the data \
+                     as a table"
+                .into(),
+        };
+        out.push(Diagnostic {
+            code: crate::codes::PLATFORM_OPERATION_BOUND.id,
+            invariant: crate::codes::PLATFORM_OPERATION_BOUND.invariant,
+            reason: "platform_operation_bound",
+            detector: Detector::DeclarationRule,
+            severity: Severity::Error,
+            message: format!(
+                "`{}` binds `{}#{}`, which is the platform's to bind",
+                decl.name, op.interface, op.name
+            ),
+            primary_span: host.span.clone(),
+            related: vec![Related::new(
+                decl.name_span.clone(),
+                format!("`{}` is bound here", decl.name),
+            )],
+            explanation: Some(
+                "Every package of `pw:` is the platform's own. Its modules, and what the \
+                 compiler writes for a declaration, say what each of its operations takes, \
+                 answers and does, and a program is checked by what they say; a binding of a \
+                 program's own could say something else of the same operation."
+                    .to_string(),
+            ),
+            repairs: vec![Repair {
+                description: repair,
+                replacement: None,
+            }],
+        });
     }
     out
 }

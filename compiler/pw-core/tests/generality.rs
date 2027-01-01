@@ -600,10 +600,11 @@ fn generality_is_reported_separately_from_conformance() {
     // 84 / 84 on 2026-12-27: ADR-0464's fixtures of `code_in_markup`, a
     // template that writes no code, a value into a stylesheet among it
     // (corpus C38).
+    // 85 / 85 on 2026-12-31: ADR-0458's `platform_operation_bound` (corpus C36).
     // Measured below; update STATUS and NEXT with the integrated result.
     assert_eq!(
         (general.len(), narrow.len(), untested.len()),
-        (84, 0, 0),
+        (85, 0, 0),
         "the published figure moved. If that is intended, update
          docs/STATUS.md and docs/NEXT.md in the same commit — a number in a
          status report that no test holds is a number that drifts."

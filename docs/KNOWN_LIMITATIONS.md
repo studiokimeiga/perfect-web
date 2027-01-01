@@ -1,5 +1,34 @@
 # Known limitations
 
+## The language server, 2026-12-27 (ADR-0459)
+
+- **It has no completion, no rename and no list of a name's uses.** A fix is offered for the one
+  finding whose repair is an edit (PW5001); the others say theirs in words.
+- **An app that `pw new` writes needs the checkout `pw` was built in**, for the standard
+  packages, the runtime and the server.
+- **The settings for Neovim and Helix (`docs/EDITORS.md`) have not been run in either.**
+- **It says nothing over a name in a file that does not parse**, nor over the language's own
+  types (`List`, `String`, `Result`) and words. A lambda's parameter in an `optimistic`
+  clause goes to where it is bound, and its type is not shown.
+- **An edit of a program of the store's size takes 0.3 s to check, and 2 s where `pw` is not
+  optimized.** The whole program is checked each time, and a check cannot be stopped.
+- **While someone types on with pauses shorter than a check, nothing new is shown**, which
+  on the store with a `pw` that is not optimized is for as long as no pause reaches 2 s.
+  What a check found in the text before is not shown: its places are of a text that is
+  gone, and it may be of what was just put right.
+- **An expression nested some thousands of levels deep is too much for it.** The parser and
+  the checks call themselves for each level: 12,000 levels of parentheses pass, and past
+  what the stack holds `pw` ends, an editor's server with it. Of calls within calls, 1,600
+  take 21 s where `pw` is not optimized.
+- **A file that only a project elsewhere names is checked with its own directory** until
+  a file under that project has been opened. One whose project file could never be read since
+  the server started is too, and may show errors that are not there: nothing says what the
+  project names.
+- **Once the last file of a project is closed**, what it names beside another open file is
+  checked with that file's directory, which may lack what it needs.
+- **A file that is not open is read again at the next edit or save**, not as it changes.
+- **It has been run by its tests, and by no editor yet.**
+
 ## The feed on its own tables, 2026-12-26 (ADR-0456)
 
 - **What a deleted post leaves stays in the database**: its likes, and what answers it,
@@ -238,7 +267,7 @@ value before reload. The
 changes the test's observation boundary, not production persistence behavior;
 it is not evidence of a privacy leak.
 
-The accepted-program corpus still has nine exact backend refusals.
+The accepted-program corpus still has four exact backend refusals.
 Read-only scoping also found that custom tags such as `<map-container/>`
 are parsed as a short tag plus an attribute, and a body-level `use`
 annotation is not validated like a `let` annotation. A build-time markdown
@@ -1314,11 +1343,10 @@ integrator's rulings of 2026-10-17):
   landing. Train-11 derives the list from the build.
 - The complete check (check-is-build, ADR-0361) refuses four accepted
   programs, listed with their exact messages in
-  `examples/accepted/build-refusals.json`. Three use features the build does
-  not support yet: an element that mounts a resource (A-007), a page value
-  computed at build time from a workspace file (A-013), and `style:`
-  directives (A-018). One is a bug: the WIT generated for A-008 names an
-  item twice (`store-recommendations-recommendations-api`); NEXT queues it.
+  `examples/accepted/build-refusals.json`. Each uses a feature the build does
+  not support yet: an element that mounts a resource (A-007), a secret bound
+  by `use` in a body (A-010), a page value computed at build time from a
+  workspace file (A-013), and `style:` directives (A-018).
 - A binary file is planned by the lines that name it (ADR-0355); one a
   program names only at run time, with its directory nowhere on the line,
   is found only by the line that names the directory.
@@ -1432,6 +1460,12 @@ The store has no change event of its own, so its title, like its heading,
 changes when the page's values are next read. A title, or metadata, that
 reads a member function is refused where the page is planned: a host
 computes one in a text part of the page's body, or a loop's row.
+
+**A platform source given by hand is held alone** (ADR-0458): whoever lists
+every source to the compiler can give the true `context.pw` beside an altered
+`effects.pw` or `capability.pw`, whose names then mean what the altered one
+says. The commands that add the platform's sources themselves add the true
+ones.
 
 **The runtime is sent as it is written** (ADR-0188): comments and all, about
 45% of its script's bytes. Its bounds are on Brotli's compression of it, as a
