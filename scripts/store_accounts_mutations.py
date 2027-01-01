@@ -70,6 +70,7 @@ STORE = ROOT / "spikes/own-renderer/server/src/store.rs"
 LAYER = ROOT / "spikes/own-renderer/server/src/store_pg.rs"
 IDENTITY = ROOT / "spikes/own-renderer/server/src/identity.rs"
 BOUNDARY = ROOT / "compiler/pw-core/src/boundary.rs"
+CHECK = ROOT / "compiler/pw-core/src/check.rs"
 GRAMMAR = ROOT / "compiler/pw-syntax/src/grammar.rs"
 RESOLVE = ROOT / "compiler/pw-core/src/resolve.rs"
 LOWER = ROOT / "compiler/pw-core/src/lower.rs"
@@ -190,17 +191,16 @@ MUTANTS = [
         # `user` alone is the user's.
         "in the compiler, `user` gives a record no scope",
         "core",
-        BOUNDARY,
-        '                    Some("user") => Restriction::User("UserId".into()),\n',
-        '                    Some("nothing") => Restriction::User("UserId".into()),\n',
+        CHECK,
+        '        Some("user") => Label::user("UserId"),\n',
+        '        Some("nothing") => Label::user("UserId"),\n',
     ),
     (
         "in the compiler, disagreeing producers keep the last one's scope",
         "core",
         BOUNDARY,
-        "                let held = f.scoped.entry(produced.semantic_key()).or_default();\n"
-        "                *held = held.join(&Label::of(restriction));\n",
-        "                f.scoped.insert(produced.semantic_key(), Label::of(restriction));\n",
+        "                    *held = held.join(&reader);\n",
+        "                    *held = reader.clone();\n",
     ),
     (
         "the key's user is not read, and every reader is told",

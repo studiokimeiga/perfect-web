@@ -1126,12 +1126,68 @@ fn what_the_device_keeps_is_not_sent_by_way_of_another_view() {
     judged(
         &[
             (
-                "a prop",
-                view("Keep(x: String)", &press("word = «x")) + &device("<Keep x={me} />"),
+                "a prop, told where the page gives it",
+                view("Keep(x: String)", &press("word = x")) + &device("<Keep x={«me} />"),
             ),
             (
                 "a public prop",
                 view("Keep(x: String)", &press("word = x")) + &device("<Keep x={menu} />"),
+            ),
+            (
+                "a prop, of two uses",
+                view("Keep(x: String)", &press("word = x"))
+                    + &device("<Keep x={menu} /><Keep x={«me} />"),
+            ),
+            (
+                "a prop that a view passes on",
+                view("Keep(x: String)", &press("word = x"))
+                    + &view("Pass(x: String)", "<Keep x={x} />")
+                    + &device("<Pass x={«me} />"),
+            ),
+            (
+                "a prop that a view passes to itself",
+                view(
+                    "Keep(x: String)",
+                    &format!(
+                        "{{#if x == \"y\"}}<Keep x={{x}} />{{/if}}{}",
+                        press("word = x")
+                    ),
+                ) + &device("<Keep x={«me} />"),
+            ),
+            (
+                "a signal that another view put its prop in",
+                view("Put(x: String)", &press("shared = x"))
+                    + &view("Keep()", &press("word = «shared"))
+                    + &device("<Put x={me} /><Keep />"),
+            ),
+            (
+                "a prop and a signal at once",
+                view(
+                    "Keep(x: String)",
+                    &(press("shared = x") + &press("word = «shared") + &press("word = x")),
+                ) + &device("<Keep x={«me} />"),
+            ),
+            (
+                "what is chosen where the page shows the view",
+                view(
+                    "Keep()",
+                    &press("let mut a = \"a\"\n        a = \"b\"\n        word = «a"),
+                ) + &device("{#if me == \"x\"}<Keep />{/if}"),
+            ),
+            (
+                "the same, beside a prop",
+                view(
+                    "Keep(x: String)",
+                    &(press("let mut a = \"a\"\n        a = \"b\"\n        word = «a")
+                        + &press("word = x")),
+                ) + &device("{#if me == \"x\"}<Keep x={«me} />{/if}"),
+            ),
+            (
+                "what a view was shown, by its event",
+                view(
+                    "Keep(x: String)",
+                    "<input aria-label=\"n\" value={x} on:blur={e => { word = e.value }} />",
+                ) + &device("<Keep x={«me} />"),
             ),
             (
                 "a signal",

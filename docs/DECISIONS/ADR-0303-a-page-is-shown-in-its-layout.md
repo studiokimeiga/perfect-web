@@ -207,3 +207,10 @@ Recorded by `just e14-layouts` in `docs/evidence/E14/layouts.txt`:
 Decision 4's label was joined by the cache and placement rules, and not by the
 page's contract or PW5004. A page now reads its layout in the derivation that all
 of them read (`check::Reads`).
+
+## Amended, 2026-12-30: whose a page's contract says it is
+
+ADR-0483: what a page computes is preserved for the readers its layout reads for as well.
+What a layout performs is not yet the page's. Where a layout binds a secret, the page is
+placed at the origin with it. Where a function it calls reads a secret and answers nothing of
+it, the layout is placed at the origin, and a page shown in it may still be placed anywhere.

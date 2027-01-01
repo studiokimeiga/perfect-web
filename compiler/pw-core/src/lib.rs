@@ -43,6 +43,7 @@ pub mod diag;
 pub mod diagnostics;
 pub mod effects;
 pub mod exhaust;
+mod fixed;
 pub mod graph;
 mod habits;
 pub mod hir;

@@ -69,8 +69,8 @@ MUTANTS = [
     (
         "a URL may begin with a value",
         IR,
-        "    if context == Context::Url && !matches!(segments.first(), Some(Segment::Static(_))) {",
-        "    if false && !matches!(segments.first(), Some(Segment::Static(_))) {",
+        "    if context == Context::Url && !begins_with_text {",
+        "    if false && !begins_with_text {",
     ),
     (
         "a block may close with another's name",

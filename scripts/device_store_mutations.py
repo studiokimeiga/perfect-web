@@ -111,8 +111,8 @@ MUTANTS = [
         "a session's value may be kept on the device",
         "core",
         CHECKER,
-        "                .filter(|r| **r != Restriction::Device)\n                .map(|r| r.to_string())\n",
-        "                .filter(|r| **r != Restriction::Device && false)\n                .map(|r| r.to_string())\n",
+        "label.restrictions().filter(|r| **r != Restriction::Device);\n",
+        "label.restrictions().filter(|r| **r != Restriction::Device && false);\n",
     ),
     (
         "a provide of one is not refused",

@@ -45,9 +45,13 @@ fn a_view_used_in_a_view_composes() {
 fn a_view_is_given_each_of_its_props_once_of_its_type() {
     // Each passed until 2026-09-26, and none was read (ADR-0072). A prop is a
     // value the page holds, a name or fields read from one, as a template's
-    // every value is (ADR-0073).
+    // every value is (ADR-0073), or one the source fixes (ADR-0482).
+    assert_eq!(reported(&[("t.pw", &one("<Child n={1} />"))]), [""; 0]);
     for (used, expected) in [
-        ("<Child n={1} />", "PW5020 `<Child>`'s prop `n` is computed"),
+        (
+            "<Child n={k + 1} />",
+            "PW5020 `<Child>`'s prop `n` is computed",
+        ),
         ("<Child n={s} />", "PW0605"),
         ("<Child />", "PW0619 `<Child>` is used without its prop `n`"),
         (
