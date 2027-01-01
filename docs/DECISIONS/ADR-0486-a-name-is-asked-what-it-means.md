@@ -48,7 +48,8 @@ Each of these was run with the compiler before this change:
 3. **What is declared inside a declaration is named inside it alone.** ADR-0066 said what such a
    declaration sees. Who sees it was left to the file's flat table of names, so the whole file did,
    and any file that imported it. Another declaration that names it is told PW0021, "`g` is declared
-   inside `k`, and nothing outside it names it". Two of one name in a file are still PW0024.
+   inside `k`, and nothing outside it names it". A function is a member of its first parameter's type
+   there alone too: `n.bump` outside `k` is PW0610. Two of one name in a file are still PW0024.
 4. **A nested declaration sees the names in scope where it is written**, and no longer every name
    that the one around it binds anywhere.
 5. **A function that a handler calls reads no signal of the page.** What it names, its own module
@@ -60,15 +61,19 @@ Each of these was run with the compiler before this change:
    captures and the browser all find a value by name: what a query answers, a signal, one that it
    provides, one that the device keeps. The name is the one written. Where another value of the page is
    held under that one already, it is one that no source can write, `shop~own2`, as a view's signal has
-   (ADR-0144) and a layout's query has (ADR-0303). What a view means by a name is the last that the body
-   around it gave the name to, its own before what its module declares. `page_names.rs` is the one place
-   that decides this.
-8. **A page's view reads no value that the page computes in a `let`** (PW5058), and is told where it
-   does. A host runs a page's queries and no code of its body, so nothing held that value. To build it
-   is a decision of its own. **The build tells it, and not the language's rules**: the examples of
+   (ADR-0144) and a layout's query has (ADR-0303). What markup means by a name is the last that the body
+   around it gave the name to **before the markup**, and what its module declares where there is none. A
+   handler in it reads and changes the same one. What a command shows before the server answers
+   (ADR-0080) is told to the value under the name that the page holds it by. `page_names.rs` is the one
+   place that decides this.
+8. **A page's view reads no value that the page computes** in a `let` or a `use`, and none that is a
+   function value (PW5058), and is told where it does. A host runs a page's queries and no code of its
+   body, so nothing held that value. To build it is a decision of its own. **The build tells it, and not the language's rules**: the examples of
    right programs in `examples/generality` have such a page, which means what it says. `pw check`
    tells both, as it does of everything that is not built.
-9. **A `provide` names its module's signal**, whatever the body calls a value: `provide theme = theme`
+9. **A refusal tells a name as its author wrote it**, `shop` and not `shop~own2`. A text that it
+   quotes stands as it is.
+10. **A `provide` names its module's signal**, whatever the body calls a value: `provide theme = theme`
    gives that signal the body's own `theme`.
 
 ### Considered
@@ -81,7 +86,8 @@ Each of these was run with the compiler before this change:
 `tests/spelled_otherwise.rs` gives the locals of whole programs other names: each other's, the names
 of the file's own declarations, and the words the language reads somewhere. It then asks the compiler
 for everything it says and builds. Nothing but the name may differ. A place that is written tomorrow is
-asked too, without the test being told of it. `tests/fixtures/spelled_pairs` has a small program for each
+asked too, without the test being told of it. A page's values are compared by which value a name is,
+not by the name: two that swap their names must come to the same page. `tests/fixtures/spelled_pairs` has a small program for each
 place that the larger ones do not reach, with what it is told.
 
 `scripts/name_places_mutations.py` makes each call of the three questions answer, in turn, as if no local
