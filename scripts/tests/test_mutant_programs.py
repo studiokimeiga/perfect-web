@@ -214,6 +214,22 @@ class MutantPrograms(unittest.TestCase):
         self.assertEqual(program, ["examples/accepted/A-1.pw", "examples/rejected/R-1.pw", "packages/pw-std/List.pw"])
         self.assertEqual(problems, [])
 
+    def test_a_tie_is_the_librarys_and_not_another_apps(self):
+        # `examples/store-tables` declares what `examples/lib` does for the
+        # store beside them both (ADR-0457): each is its own program's.
+        files = {
+            "examples/store/app.pw": "module store.app\nimport Carts\nx\n",
+            "examples/lib/Carts.pw": "module Carts\n",
+            "examples/store-tables/Carts.pw": "module Carts\n// BROKEN\n",
+        }
+        root = tree(files, one("examples/store/app.pw", "x\n", "y\n"))
+        code, out = run(root)
+        self.assertEqual(code, 0, out)
+        program, problems = load().Programs(root).program("examples/store")
+        self.assertIn("examples/lib/Carts.pw", program)
+        self.assertNotIn("examples/store-tables/Carts.pw", program)
+        self.assertEqual(problems, [])
+
     def test_an_import_it_cannot_resolve_fails(self):
         for files, why in (
             ({"examples/store/app.pw": "module store.app\nimport Missing\nx\n"}, "imports `Missing`: no source declares it"),

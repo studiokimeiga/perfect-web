@@ -1,0 +1,11 @@
+// Each reader's addresses, in the order they were added.
+module SavedAddresses
+import capability.{ UserId }
+
+type SavedAddress = SavedAddress { owner: UserId, id: String, at: Int, label: String, place: String }
+
+table SavedAddresses
+    row   SavedAddress
+    key   owner, id
+    order at
+    owned by owner

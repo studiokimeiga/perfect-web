@@ -6,6 +6,7 @@ kept-traces/
 dist-keyed/
 dist-feed/
 dist-feed-tables/
+dist-store-tables/
 dist-baseline/
 dist-kiokun/
 dist-guestbook/

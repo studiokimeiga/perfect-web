@@ -1,0 +1,59 @@
+// **A search of the stores and their dishes** (track `store-search`, ADR-0308), in the
+// data: what matches, and in what order. The page is `store.search`'s.
+
+module Searches
+
+import Stores
+import Menus
+// The reader's chosen address, which a store reaches or not.
+import Addresses
+import domain.{ StoreId, MenuItemId, Money, USD }
+import capability.{ User, UserId }
+
+// **A dish that matched**, as the search shows it: its store's page is
+// where it is ordered.
+type DishHit = DishHit {
+    id: MenuItemId,
+    name: String,
+    description: String,
+    category: String,
+    price: Money<USD>,
+}
+
+// **A store that matched**, or whose dishes did, and the dishes of it that
+// matched, the first five, with how many more.
+type StoreHit = StoreHit {
+    id: StoreId,
+    name: String,
+    description: String,
+    cuisine: String,
+    dishes: List<DishHit>,
+    more_dishes: Int,
+}
+
+// **What a search found**: the stores, the first twenty, with how many more;
+// and for a reader (`find_for`), whether they chose an address, its label,
+// and how many stores matched that do not reach it, left out.
+type SearchFound = SearchFound {
+    stores: List<StoreHit>,
+    more_stores: Int,
+    chosen: Bool,
+    to: String,
+    beyond: Int,
+}
+
+// **What the data layer refuses to search**: text with no term in it, and
+// text longer than 100 characters.
+type SearchError =
+    | Blank
+    | TooLong
+
+// **The store's search, in its data layer** (`store:data/search#find`).
+fn find(text: String) -> Result<SearchFound, SearchError> !{ database.read<Stores>, database.read<Menus> }
+    host "store:data/search#find"
+
+// **A reader's search** (`store:data/search#find-for`): the stores that reach
+// the reader's chosen address, by the store's one rule (ADR-0319); every
+// store where none is chosen.
+fn find_for(text: String, reader: User<UserId>) -> Result<SearchFound, SearchError> !{ database.read<Stores>, database.read<Menus>, database.read<Addresses> }
+    host "store:data/search#find-for"

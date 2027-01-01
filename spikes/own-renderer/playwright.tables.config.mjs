@@ -14,23 +14,26 @@
 // PW_E2E_TABLES_APP=feed runs the feed's five specs as the main suite does, on its
 // roles' own ports, each host with a schema of its own (ADR-0456), or in memory where
 // no database is named.
+// PW_E2E_TABLES_APP=store runs the store's ten the same way (ADR-0457), and gives each
+// host the socket its operator's commands are asked at.
 // Needs the selected app's build, the development server
 // (`cargo build -p pw-dev-server`) and PW_TABLES_DATABASE_URL, a throwaway
 // database; `just e14-durable-tables` runs it.
+import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
-import { ENGINES, GUESTBOOK_PORTS, OWNED_PORTS, buildProblem, portsForRole } from "./host-metadata.mjs";
+import { ENGINES, GUESTBOOK_PORTS, OWNED_PORTS, PORT, REGISTRY, buildProblem, portsForRole } from "./host-metadata.mjs";
 import { ownedCommand } from "./host-plan.mjs";
-import { FEED_ROLES, schemaOf } from "./e2e-tables/schemas.mjs";
+import { FEED_ROLES, STORE_ROLES, desk, deskSocket, schemaOf } from "./e2e-tables/schemas.mjs";
 
 const ROOT = fileURLToPath(new URL(".", import.meta.url));
 const DATABASE = process.env.PW_TABLES_DATABASE_URL ?? "";
 const APP = process.env.PW_E2E_TABLES_APP ?? "guestbook";
-if (!["guestbook", "owned", "feed"].includes(APP)) throw new Error(`unknown tables app: ${APP}`);
-const DIST = APP === "feed" ? "feed-tables" : APP;
+if (!["guestbook", "owned", "feed", "store"].includes(APP)) throw new Error(`unknown tables app: ${APP}`);
+const DIST = ["feed", "store"].includes(APP) ? `${APP}-tables` : APP;
 const PORTS = APP === "owned" ? OWNED_PORTS : GUESTBOOK_PORTS;
-if (!DATABASE && APP !== "feed") {
+if (!DATABASE && !["feed", "store"].includes(APP)) {
   throw new Error("PW_TABLES_DATABASE_URL is not set: tables on PostgreSQL need a throwaway database");
 }
 // The guestbook's build, held as the main suite holds it (ADR-0161,
@@ -46,7 +49,22 @@ if (problem) throw new Error(problem);
 process.env.PW_E2E_TABLES_RUN ??= `${Date.now()}`;
 
 const target = resolve(ROOT, "../../", process.env.CARGO_TARGET_DIR ?? "target", "debug");
-const FIRST_ROWS = resolve(ROOT, "../../examples/feed-tables/first-rows.json");
+const FIRST_ROWS = resolve(ROOT, `../../examples/${DIST}/first-rows.json`);
+if (APP === "store") mkdirSync(desk(), { recursive: true, mode: 0o700 });
+// The store's hosts: each role's as the main suite has it, one an engine or one for all.
+const storeHosts = (role) => Object.entries(portsForRole(role)).map(([engine, port]) => {
+  const { identity, provider } = REGISTRY.roles[role];
+  return {
+    engine, port, schema: schemaOf(engine, role),
+    env: {
+      PW_TABLES_FIRST_ROWS: FIRST_ROWS,
+      PW_OPERATOR_SOCKET: deskSocket(port),
+      PW_IDENTITY: identity ? "dev-accounts" : undefined,
+      PW_PAYMENTS: provider ? "dev" : undefined,
+      PW_PAYMENTS_PORT: provider ? String(portsForRole(provider)[engine]) : undefined,
+    },
+  };
+});
 // Each host: whose ports and schema it has, and what is its role's alone.
 const HOSTS = APP === "feed"
   ? FEED_ROLES.flatMap((role) => ENGINES.map((engine) => ({
@@ -59,6 +77,7 @@ const HOSTS = APP === "feed"
       PW_BLOB_DIR: `dist-feed-tables/blobs-${portsForRole(role)[engine]}`,
     },
   })))
+  : APP === "store" ? Object.keys(STORE_ROLES).flatMap(storeHosts)
   : ENGINES.map((engine) => ({ engine, port: PORTS[engine], schema: schemaOf(engine), env: {} }));
 const webServer = HOSTS.map(({ port, schema, env }) => ({
   command: ownedCommand([resolve(target, "pw-dev-server"), `dist-${DIST}`]),
@@ -85,6 +104,7 @@ const webServer = HOSTS.map(({ port, schema, env }) => ({
 export default defineConfig({
   testDir: ".",
   testMatch: APP === "feed" ? [...FEED_ROLES.map((role) => `e2e/${role}.spec.mjs`), "e2e-tables/feed/*.spec.mjs"]
+    : APP === "store" ? Object.values(STORE_ROLES).flat().map((spec) => `e2e/${spec}.spec.mjs`)
     : APP === "owned" ? ["e2e/owned-rows.spec.mjs"] : ["e2e/guestbook.spec.mjs", "e2e-tables/*.spec.mjs"],
   forbidOnly: true,
   fullyParallel: false,
@@ -96,6 +116,7 @@ export default defineConfig({
   // A test that fails on CI keeps its trace, as the main suite's does. Not a
   // retry: a test that fails once is a finding.
   use: {
+    baseURL: `http://127.0.0.1:${PORT}`,
     trace: process.env.CI ? "retain-on-failure" : "off",
   },
   projects: ENGINES.map((name) => ({

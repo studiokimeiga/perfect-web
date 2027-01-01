@@ -323,3 +323,30 @@ fn a_write_reaches_a_cached_query_that_reads_through_a_function_value() {
         reported(&expiring)
     );
 }
+
+/// **What a helper that leaves early uses is the component's too** (2026-12-27): it is
+/// compiled beside the export and not into it. What it called, or a type it built, and
+/// nothing else did was declared by no one, and the build refused it.
+#[test]
+fn a_helper_that_leaves_early_is_built_with_what_it_uses() {
+    let program = |helper: &str| {
+        let known = query("Known", "name: String", "Bool", "known(name)");
+        format!(
+            "{known}\ntype Seen = Seen {{ name: String, is_there: Bool }}\n\n\
+             fn known(name: String) -> Bool !{{ database.read<Thing> }} {{\n{helper}}}\n"
+        )
+    };
+    let early = "    if name == \"\" {\n        return false\n    }\n";
+    let calls = "    found(name)\n";
+    let builds = "    let seen = Seen { name: name, is_there: found(name) }\n    seen.is_there\n";
+    for uses in [calls, builds] {
+        for first in [early, ""] {
+            let helper = format!("{first}{uses}");
+            assert_eq!(
+                refusals(&program(&helper)),
+                Vec::<String>::new(),
+                "{helper}"
+            );
+        }
+    }
+}
