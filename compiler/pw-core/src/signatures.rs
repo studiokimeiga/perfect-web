@@ -623,37 +623,51 @@ impl Signatures {
         self.workspace.module_of(unit).map(|m| m.name.as_str())
     }
 
-    /// **The member `name` of a value of type `ty`, as `module` sees it**
+    /// **The member `name` of a value of type `ty`, as the declaration `from` sees it**
     /// (ADR-0254). See [`Signatures::member_by_in`].
     pub fn member_in(
         &self,
-        module: Option<&str>,
+        from: Option<DefId>,
         ty: &ResolvedType,
         name: &str,
     ) -> Option<&Signature> {
-        self.member_by_in(module, receiver(ty)?, name)
+        self.member_by_in(from, receiver(ty)?, name)
     }
 
-    /// **The member `name` of a `receiver`, as `module` sees it** (ADR-0254):
-    /// the one declaration of it; or, of several, the one `module` sees,
+    /// Every member `name` of a `receiver` that could be named where `from` is: not a function
+    /// that is written inside another declaration, unless `from` is that one or is inside it
+    /// (ADR-0066). Until 2027-01-01 `x.bump` ran a `bump` that no name outside `outer` means.
+    fn members_named(
+        &self,
+        from: Option<DefId>,
+        receiver: Receiver,
+        name: &str,
+    ) -> Vec<&Signature> {
+        let inside = |def: &DefId| self.workspace.module_of(def.unit)?.inside.get(def).copied();
+        let named = |s: &&Signature| {
+            inside(&s.definition).is_none_or(|around| {
+                std::iter::successors(from, inside).any(|within| within == around)
+            })
+        };
+        let all = self.by_member.get(&(receiver, name.to_string()));
+        all.into_iter().flatten().filter(named).collect()
+    }
+
+    /// **The member `name` of a `receiver`, as the declaration `from` sees it** (ADR-0254):
+    /// the one declaration of it; or, of several, the one its module sees,
     /// [`Signatures::sees`]; and none where it sees several or none of them,
     /// which [`Signatures::member_choices`] names.
     pub fn member_by_in(
         &self,
-        module: Option<&str>,
+        from: Option<DefId>,
         receiver: Receiver,
         name: &str,
     ) -> Option<&Signature> {
-        match self
-            .by_member
-            .get(&(receiver, name.to_string()))?
-            .as_slice()
-        {
+        match self.members_named(from, receiver, name).as_slice() {
             [one] => Some(one),
             several => {
-                let mut seen = several
-                    .iter()
-                    .filter(|s| self.sees(module, receiver, name, s));
+                let mut seen =
+                    (several.iter().copied()).filter(|s| self.sees(from, receiver, name, s));
                 match (seen.next(), seen.next()) {
                     (Some(one), None) => Some(one),
                     _ => None,
@@ -668,19 +682,17 @@ impl Signatures {
     /// none at all.
     pub fn member_choices(
         &self,
-        module: Option<&str>,
+        from: Option<DefId>,
         receiver: Receiver,
         name: &str,
     ) -> Vec<String> {
-        let Some(all) = self.by_member.get(&(receiver, name.to_string())) else {
-            return Vec::new();
-        };
+        let all = self.members_named(from, receiver, name);
         if all.len() < 2 {
             return Vec::new();
         }
         let seen: Vec<String> = all
             .iter()
-            .filter(|s| self.sees(module, receiver, name, s))
+            .filter(|s| self.sees(from, receiver, name, s))
             .map(|s| s.path.clone())
             .collect();
         match seen.len() {
@@ -693,40 +705,33 @@ impl Signatures {
     /// [`Signatures::member_choices`], from a value's type.
     pub fn member_choices_of(
         &self,
-        module: Option<&str>,
+        from: Option<DefId>,
         ty: &ResolvedType,
         name: &str,
     ) -> Vec<String> {
         receiver(ty)
-            .map(|r| self.member_choices(module, r, name))
+            .map(|r| self.member_choices(from, r, name))
             .unwrap_or_default()
     }
 
-    /// **Does `module` see the member `s` of `receiver`** (ADR-0254)? What is
+    /// **Does the module of `from` see the member `s` of `receiver`** (ADR-0254)? What is
     /// declared beside the receiver's type is its type's, a field and a term
-    /// alike; any other term is seen where its module is `module`, or one
-    /// `module` imports, whole or by the term's name, as a name resolves
+    /// alike; any other term is seen where its module is that one, or one
+    /// it imports, whole or by the term's name, as a name resolves
     /// (PW0021).
-    fn sees(&self, module: Option<&str>, receiver: Receiver, name: &str, s: &Signature) -> bool {
+    fn sees(&self, from: Option<DefId>, receiver: Receiver, name: &str, s: &Signature) -> bool {
         if let Receiver::Nominal(t) = receiver
             && t.unit == s.definition.unit
         {
             return true;
         }
-        let Some(from) = self
-            .workspace
-            .module_of(s.definition.unit)
-            .map(|m| m.name.as_str())
-        else {
+        let module = |def: DefId| self.workspace.module_of(def.unit);
+        let (Some(here), Some(its)) = (from.and_then(module), module(s.definition)) else {
             return false;
         };
-        let Some(here) = module.and_then(|m| self.workspace.modules.iter().find(|x| x.name == m))
-        else {
-            return false;
-        };
-        here.name == from
+        here.name == its.name
             || here.imports.iter().any(|i| {
-                i.module == from && (i.names.is_empty() || i.names.iter().any(|n| n == name))
+                i.module == its.name && (i.names.is_empty() || i.names.iter().any(|n| n == name))
             })
     }
 

@@ -744,10 +744,23 @@ pub fn handler(
     // (ADR-0130). A signal is a `let` of the page's body, so the lexical
     // rules that would hide one behind a local do so here too: a local of
     // the same name is in `locals`, and wins.
+    // Of two that the page holds under one name, it is the one that stands
+    // before the handler's markup (ADR-0486).
+    let read: BTreeSet<_> = (body.walk_from(lambda).into_iter())
+        .filter_map(|e| types.lexical().binder(e))
+        .collect();
     for (name, _, declared) in crate::page_values::signals_of(body) {
-        let Expr::Let { ty: Some(t), .. } = body.expr(declared) else {
+        let Expr::Let {
+            ty: Some(t),
+            pat: Some(pat),
+            ..
+        } = body.expr(declared)
+        else {
             continue;
         };
+        if !read.contains(&crate::lexical::Binder::Pattern(*pat)) {
+            continue;
+        }
         let Some(ty) = f.annotation(body, *t, &span) else {
             return Lowering::Unsupported {
                 construct: "a signal whose type the backend cannot lower",
@@ -5492,7 +5505,7 @@ impl<'a> Lower<'a> {
         // the backend knew only fields, and the page's own count did not build.
         if field.is_none()
             && let Some(member) = self.cx.sigs.member_by_in(
-                self.cx.sigs.module_name(self.unit),
+                self.inlining.last().copied(),
                 crate::signatures::Receiver::Nominal(def),
                 name,
             )

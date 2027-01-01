@@ -69,6 +69,15 @@ fn none(src: &str) {
 const SECRET: &str =
     "module t\n\nimport log\nimport secrets\nimport capability.{ Payments, Public }\n\n";
 
+/// Everything that `src` declares compiles.
+fn builds(src: &str) {
+    let mut all = files(&["packages/pw-std", "packages/pw-platform-web"]);
+    all.push(("t.pw".to_string(), src.to_string()));
+    let told = pw_core::program::validate_sources(&all).diagnostics;
+    let own: Vec<_> = told.iter().filter(|(n, _)| n == "t.pw").collect();
+    assert!(own.iter().all(|(_, d)| d.is_empty()), "{own:#?}");
+}
+
 #[test]
 fn a_nested_function_carries_the_label_of_what_it_reads_around_it() {
     let wrong = format!(
@@ -199,6 +208,39 @@ fn no_other_module_names_a_nested_function() {
         assert!(found.iter().all(|d| d.starts_with("PW0021")), "{found:#?}");
     }
     assert!(calls("o.{ h }", "h(a)").is_empty());
+}
+
+/// `s.bump` is `bump(s)`, so it is read where the name `bump` is.
+#[test]
+fn a_nested_function_is_a_member_inside_its_function_alone() {
+    const INSIDE: &str = "type Shop = Shop { count: Int }\n\n\
+        fn outer(s: Shop) -> Int !{} {\n    \
+        fn bump(s: Shop) -> Int !{} { s.count + 1 }\n    \
+        fn twice(s: Shop) -> Int !{} { s.bump + s.bump }\n    s.bump + twice(s)\n}\n\n";
+    let asked = "query Asked() -> Int !{}\n    freshness 5.minutes\n\
+                 { outer(Shop { count: 1 }) }\n\n";
+    none(&format!("module t\n\n{INSIDE}{asked}"));
+    builds(&format!("module t\n\n{INSIDE}{asked}"));
+    assert_eq!(
+        refused(
+            &format!("module t\n\n{INSIDE}fn uses(s: Shop) -> Int !{{}} {{ s.bump }}\n"),
+            "PW0610"
+        ),
+        ["PW0610 `t.Shop` has no member `bump`"]
+    );
+    // In another module, which has one of its own, and where the type has a field of the name.
+    let m = format!("module m\n\n{INSIDE}");
+    let imports = "module t\n\nimport m.{Shop}\n\n";
+    let uses = "fn uses(s: Shop) -> Int !{} { s.bump }\n";
+    let told = reported_beside(&[&m], &format!("{imports}{uses}"));
+    assert_eq!(told, ["PW0610 `m.Shop` has no member `bump`"]);
+    let own = format!("{imports}fn bump(s: Shop) -> Int !{{}} {{ 2 }}\n\n{uses}");
+    assert_eq!(reported_beside(&[&m], &own), Vec::<String>::new());
+    none(
+        "module t\n\ntype Shop = Shop { count: Int }\n\nfn outer(n: Int) -> Int !{} {\n    \
+         fn count(s: Shop) -> Int !{} { 50 }\n    count(Shop { count: n })\n}\n\n\
+         fn uses(s: Shop) -> Int !{} { s.count }\n",
+    );
 }
 
 #[test]

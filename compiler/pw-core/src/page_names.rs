@@ -19,7 +19,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::diagnostics::{Detector, Diagnostic, Related, Repair, Severity};
-use crate::hir::{Body, Decl, DeclKind, Expr, ExprId, Hir, Pattern};
+use crate::hir::{Body, Decl, DeclKind, Expr, ExprId, Hir, NodeId, Pattern};
 use crate::lexical::{Binder, Lexical};
 
 /// What one body holds, and what its view means by each name.
@@ -27,8 +27,11 @@ use crate::lexical::{Binder, Lexical};
 pub(crate) struct Names {
     /// By the `let` of a query's answer or a signal, or the `provide`.
     held: BTreeMap<ExprId, String>,
-    /// What the body's own view reads each name it gives something as: the last it gives it to.
-    in_view: BTreeMap<String, Read>,
+    /// Each name it gives something, from the statement at which place: its parameters before the
+    /// first. What one is given to, its markup reads from there on, until the next.
+    given: Vec<(usize, String, Read)>,
+    /// The place of the statement that each piece of its markup is in.
+    stands: BTreeMap<NodeId, usize>,
     /// Each name something is held under.
     taken: BTreeSet<String>,
 }
@@ -38,28 +41,33 @@ pub(crate) fn is_a_query(body: &Body, init: ExprId) -> bool {
     matches!(body.expr(init), Expr::Keyword { keyword, .. } if keyword == "query")
 }
 
-/// What a view reads a name as.
-#[derive(Debug, Clone)]
-struct Read {
-    held: String,
-    is_a_signal: bool,
+/// What markup reads a name as.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Read {
+    /// The `let` that gives it something, or none for a parameter.
+    pub at: Option<ExprId>,
+    pub is_a_signal: bool,
 }
 
 impl Names {
     pub(crate) fn of(decl: &Decl, body: &Body) -> Names {
         let params: BTreeSet<String> = decl.params.iter().map(|p| p.name.clone()).collect();
-        let itself = |name: &String| Read {
-            held: name.clone(),
+        let a_parameter = Read {
+            at: None,
             is_a_signal: false,
         };
-        let mut names = Names {
-            in_view: params.iter().map(|p| (p.clone(), itself(p))).collect(),
-            ..Names::default()
-        };
         // Its own statements: what a handler's body or a function value's declares is its own.
-        let statements: BTreeSet<ExprId> = match body.expr(body.root) {
-            Expr::Block { stmts } => stmts.iter().copied().collect(),
-            _ => BTreeSet::new(),
+        let statements: Vec<ExprId> = match body.expr(body.root) {
+            Expr::Block { stmts } => stmts.clone(),
+            _ => vec![body.root],
+        };
+        let place = |at: ExprId| statements.iter().position(|s| *s == at).map(|i| i + 1);
+        let mut names = Names {
+            given: (params.iter().map(|p| (0, p.clone(), a_parameter))).collect(),
+            stands: (statements.iter().enumerate())
+                .flat_map(|(i, s)| roots_in(body, *s).map(move |r| (r, i + 1)))
+                .collect(),
+            ..Names::default()
         };
         for id in body.walk() {
             let Expr::Let {
@@ -76,19 +84,22 @@ impl Names {
             // What a query is asked with is found among the page's parameters first, so its
             // answer may share the name of the one it takes the place of.
             let is_a_signal = body.signals.contains(&id);
-            let held = if is_a_query(body, *init) {
-                names.hold(id, name, |_| false)
+            if is_a_query(body, *init) {
+                // Under a parameter's name too, which nothing after it reads: `let shop = query
+                // ShopOf(shop)`. Markup before it reads the parameter.
+                let read_before = place(id).is_some_and(|q| names.stands.values().any(|m| *m < q));
+                names.hold(id, name, |n| read_before && params.contains(n));
             } else if is_a_signal {
-                names.hold(id, name, |n| params.contains(n))
-            } else if statements.contains(&id) {
-                // Computed, which nothing holds and a page's view reads none of yet (PW5058).
-                name.clone()
-            } else {
-                continue;
-            };
-            names
-                .in_view
-                .insert(name.clone(), Read { held, is_a_signal });
+                names.hold(id, name, |n| params.contains(n));
+            }
+            // What is computed nothing holds, and a page's markup reads none of it yet (PW5058).
+            if let Some(place) = place(id) {
+                let read = Read {
+                    at: Some(id),
+                    is_a_signal,
+                };
+                names.given.push((place, name.clone(), read));
+            }
         }
         for id in &body.provides {
             let Expr::Binary { lhs, .. } = body.expr(*id) else {
@@ -97,17 +108,16 @@ impl Names {
             let Expr::Name(name) = body.expr(*lhs) else {
                 continue;
             };
-            let own: BTreeSet<String> = names.in_view.keys().cloned().collect();
+            let own: BTreeSet<String> = (names.given.iter()).map(|(_, n, _)| n.clone()).collect();
             names.hold(*id, name, |n| own.contains(n));
         }
         names
     }
 
-    fn hold(&mut self, at: ExprId, name: &str, beside: impl Fn(&str) -> bool) -> String {
+    fn hold(&mut self, at: ExprId, name: &str, beside: impl Fn(&str) -> bool) {
         let held = free(name, "own", |n| self.taken.contains(n) || beside(n));
         self.taken.insert(held.clone());
-        self.held.insert(at, held.clone());
-        held
+        self.held.insert(at, held);
     }
 
     /// The name the page holds what `at` declares under.
@@ -136,21 +146,40 @@ impl Names {
         })
     }
 
-    /// Does the body give `name` something itself, so that its view reads nothing of its
-    /// module's under it?
-    pub(crate) fn gives(&self, name: &str) -> bool {
-        self.in_view.contains_key(name)
+    /// Does the body give `name` something itself?
+    fn gives(&self, name: &str) -> bool {
+        self.given.iter().any(|(_, n, _)| n == name)
     }
 
-    /// Is `name` a signal where the body's own view reads it, its own or a module's?
-    pub(crate) fn is_a_signal(&self, name: &str) -> bool {
-        self.in_view.get(name).is_none_or(|r| r.is_a_signal)
+    /// The place among the body's statements that `root`, of its markup, is at.
+    pub(crate) fn place(&self, root: NodeId) -> usize {
+        self.stands.get(&root).copied().unwrap_or(usize::MAX)
     }
 
-    /// What the body's own view reads each name that the body gives something as.
-    pub(crate) fn in_view(&self) -> impl Iterator<Item = (&String, &String)> {
-        self.in_view.iter().map(|(n, r)| (n, &r.held))
+    /// Each place that the body has markup at.
+    pub(crate) fn places(&self) -> BTreeSet<usize> {
+        self.stands.values().copied().collect()
     }
+
+    /// What markup at `place` reads each name as that the body gave something before it. Of any
+    /// other name it reads its module's.
+    pub(crate) fn read_from(&self, place: usize) -> BTreeMap<&str, Read> {
+        (self.given.iter())
+            .filter(|(at, ..)| *at < place)
+            .map(|(_, name, read)| (name.as_str(), *read))
+            .collect()
+    }
+}
+
+/// Each piece of markup in the statement `s`.
+fn roots_in(body: &Body, s: ExprId) -> impl Iterator<Item = NodeId> + '_ {
+    let roots = |e| match body.expr(e) {
+        Expr::Template { roots, .. } => roots.as_slice(),
+        _ => &[],
+    };
+    body.walk_from(s)
+        .into_iter()
+        .flat_map(move |e| roots(e).iter().copied())
 }
 
 /// `name`, or the first `name~of2`, `name~of3` that is not taken. `~` is in no identifier, and
@@ -196,26 +225,22 @@ fn computed_for_a_view(hir: &Hir, out: &mut Vec<Diagnostic>) {
         let Expr::Block { stmts } = body.expr(body.root) else {
             continue;
         };
-        let computed: BTreeMap<Binder, ExprId> = stmts
-            .iter()
+        let lexical = Lexical::build_in(hir, id).unwrap_or_default();
+        let computed: BTreeMap<Binder, ExprId> = (stmts.iter())
             .filter(|s| !body.signals.contains(s))
             .filter_map(|s| match body.expr(*s) {
                 Expr::Let {
                     pat: Some(p),
                     init: Some(init),
                     ..
-                } if !is_a_query(body, *init)
-                    && !matches!(body.expr(*init), Expr::Lambda { .. }) =>
-                {
-                    Some((Binder::Pattern(*p), *s))
-                }
-                _ => None,
+                } => (!is_a_query(body, *init)).then_some((Binder::Pattern(*p), *s)),
+                // A `use`, or a statement that binds nothing, which no name means.
+                _ => Some((Binder::Use(*s), *s)),
             })
             .collect();
         if computed.is_empty() {
             continue;
         }
-        let lexical = Lexical::build_in(hir, id).unwrap_or_default();
         let mut told = BTreeSet::new();
         for root in body.walk() {
             if !matches!(body.expr(root), Expr::Template { .. }) {
@@ -248,6 +273,20 @@ fn computed_in_a_let(
         DeclKind::Layout => "layout",
         _ => "page",
     };
+    let (by, a_function) = match body.expr(declared) {
+        Expr::Let { init, .. } => (
+            "let",
+            init.is_some_and(|i| matches!(body.expr(i), Expr::Lambda { .. })),
+        ),
+        _ => ("use", false),
+    };
+    let instead = match a_function {
+        true => format!("declare `{name}` as a function of the module, `fn {name}(..)`"),
+        false => format!(
+            "write what `{name}` is where the view reads it, or compute it in a `query` and read \
+             what that answers, `let {name} = query ..`"
+        ),
+    };
     Diagnostic {
         code: code.id,
         invariant: code.invariant,
@@ -255,7 +294,7 @@ fn computed_in_a_let(
         detector: Detector::DeclarationRule,
         severity: Severity::Error,
         message: format!(
-            "the view of `{}` reads `{name}`, which the {what} computes with a `let`",
+            "the view of `{}` reads `{name}`, which the {what} computes with a `{by}`",
             decl.name
         ),
         primary_span: body.expr_span(at),
@@ -266,14 +305,11 @@ fn computed_in_a_let(
         explanation: Some(format!(
             "A {what}'s view reads what the {what} is given, what its queries answer, and its \
              signals, and it computes a value from one of those where it shows it, \
-             `{{String.trim(shop.name)}}`. What a `let` of the {what} computes is held by no one: \
+             `{{String.trim(shop.name)}}`. What a `{by}` of the {what} computes is held by no one: \
              the host would have no value to put here (ADR-0486)."
         )),
         repairs: vec![Repair {
-            description: format!(
-                "write what `{name}` is where the view reads it, or compute it in a `query` and \
-                 read what that answers, `let {name} = query ..`"
-            ),
+            description: instead,
             replacement: None,
         }],
     }

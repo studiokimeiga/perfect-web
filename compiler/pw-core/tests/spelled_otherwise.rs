@@ -13,6 +13,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use pw_core::build::build;
 use pw_core::check::{Unit, check_program_sources};
@@ -286,6 +287,33 @@ fn locals(file: &Spelled<'_>) -> Vec<Local> {
         });
         local.at.push(body.expr_span(e));
     }
+    // One that nothing reads hides what has its name all the same.
+    for (decl, d) in h.all_decls() {
+        let Some(body) = d.terms_body().map(|b| h.body(b)) else {
+            continue;
+        };
+        let mut pats: Vec<_> = (body.exprs())
+            .flat_map(|(_, x, _)| match x {
+                Expr::Let { pat: Some(p), .. } | Expr::For { pat: Some(p), .. } => vec![*p],
+                Expr::Lambda { params, .. } => params.clone(),
+                Expr::Match { arms, .. } => arms.iter().map(|a| a.pat).collect(),
+                _ => Vec::new(),
+            })
+            .collect();
+        while let Some(p) = pats.pop() {
+            if let Pattern::Ctor { args, .. } | Pattern::Or(args) = body.pat(p) {
+                pats.extend(args);
+            }
+            if let Pattern::Bind { name, .. } = body.pat(p) {
+                let bound = (decl, Binder::Pattern(p));
+                all.entry(bound).or_insert_with(|| Local {
+                    bound,
+                    name: name.clone(),
+                    at: Vec::new(),
+                });
+            }
+        }
+    }
     let calls = h.all_decls().filter_map(|(_, d)| d.terms_body());
     let named: BTreeSet<String> = calls
         .flat_map(|b| h.body(b).exprs())
@@ -346,7 +374,9 @@ fn locals(file: &Spelled<'_>) -> Vec<Local> {
         }
         // Another is named in a clause or in markup: the one place that, changed with the uses,
         // leaves the file the same. It is before the first of them, and near.
-        let first = local.at.iter().map(|r| r.start).min().expect("a use");
+        let Some(first) = local.at.iter().map(|r| r.start).min() else {
+            continue;
+        };
         let span = h.decl_span(id).start..first;
         let used: BTreeSet<usize> = local.at.iter().map(|r| r.start).collect();
         let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
@@ -369,8 +399,25 @@ fn locals(file: &Spelled<'_>) -> Vec<Local> {
     out
 }
 
-/// What the compiler tells of a program, and what it compiles it to, without `names`.
-fn said(files: &[(String, String)], names: &BTreeSet<String>) -> (Vec<String>, Vec<String>) {
+/// What the compiler tells of a program, and what it compiles it to.
+struct Said {
+    /// Where, the code and its words.
+    told: Vec<(String, String)>,
+    made: Vec<String>,
+}
+
+impl Said {
+    /// The same, without `names`.
+    fn without(&self, names: &BTreeSet<String>) -> (Vec<String>, Vec<String>) {
+        let told = (self.told.iter()).map(|(at, what)| format!("{at} {}", without(what, names)));
+        let mut told: Vec<String> = told.collect();
+        told.sort();
+        let made = self.made.iter().map(|m| without(&placeless(m), names));
+        (told, made.map(|m| unhashed(&m)).collect())
+    }
+}
+
+fn said(files: &[(String, String)]) -> Said {
     let mut told = Vec::new();
     for (path, found) in check_program_sources(files) {
         let src = &files.iter().find(|(p, _)| *p == path).expect("a file").1;
@@ -381,17 +428,16 @@ fn said(files: &[(String, String)], names: &BTreeSet<String>) -> (Vec<String>, V
                 + 1;
             let file = path.rsplit('/').next().unwrap_or(&path);
             let related: Vec<&str> = d.related.iter().map(|r| r.label.as_str()).collect();
-            told.push(format!(
-                "{file}:{line} {} {} {}",
-                d.code,
-                without(&d.message, names),
-                without(&related.join("; "), names)
+            let related = related.join("; ");
+            told.push((
+                format!("{file}:{line} {}", d.code),
+                format!("{} {related}", d.message),
             ));
         }
     }
-    told.sort();
+    let made = Vec::new();
     if !told.is_empty() {
-        return (told, Vec::new());
+        return Said { told, made };
     }
     let units: Vec<Unit> = files
         .iter()
@@ -403,29 +449,90 @@ fn said(files: &[(String, String)], names: &BTreeSet<String>) -> (Vec<String>, V
         .collect();
     let built = match build(&units) {
         Ok(built) => built,
-        Err(why) => return (vec![without(&why, names)], Vec::new()),
+        Err(why) => {
+            told.push(("the build".to_string(), why));
+            return Said { told, made };
+        }
     };
-    let mut made = Vec::new();
+    let mut made = made;
     for (name, c) in &built.components {
         made.push(format!("component {name} {c:?}"));
     }
     for m in &built.handlers {
         made.push(format!("handler {} {:?}", m.declaration, m.module));
     }
+    let held = Held::of(&built.pages);
     for m in &built.computed {
-        made.push(format!("computed {m:?}"));
+        made.push(held.apart(&m.page, format!("computed {m:?}")));
     }
     for m in &built.speculations {
-        made.push(format!("speculation {m:?}"));
+        made.push(held.apart(&m.page, format!("speculation {m:?}")));
     }
     for p in &built.pages {
-        made.push(format!("page {} {:?}", p.page, p.plan));
+        made.push(held.apart(&p.page, format!("page {} {:?}", p.page, p.plan)));
     }
     for t in &built.templates {
-        made.push(format!("template {t:?}"));
+        made.push(held.apart(&t.path, format!("template {t:?}")));
     }
-    let made = made.iter().map(|m| without(&placeless(m), names));
-    (told, made.map(|m| unhashed(&m)).collect())
+    Said { told, made }
+}
+
+/// **What each page holds, and the name it holds it under**: its parameters, what its queries
+/// answer, and its signals. A name may go from one of a page's values to another where they are
+/// spelled otherwise, and what a part reads, a speculation shows or a query is asked with is the
+/// same value as it was.
+struct Held(BTreeMap<String, BTreeMap<String, String>>);
+
+impl Held {
+    fn of(pages: &[pw_core::page_values::Planned]) -> Held {
+        let held = |plan: &pw_core::page_values::PageValues| {
+            let mut all = BTreeMap::new();
+            for (i, p) in plan.params.iter().enumerate() {
+                all.insert(p.clone(), format!("param{i}"));
+            }
+            for (i, b) in plan.bindings.iter().enumerate() {
+                all.insert(b.binding.clone(), format!("answer{i}"));
+            }
+            for (i, s) in plan.signals.iter().enumerate() {
+                all.insert(s.name.clone(), format!("signal{i}"));
+            }
+            all
+        };
+        let of =
+            |p: &pw_core::page_values::Planned| Some((p.page.clone(), held(p.plan.as_ref().ok()?)));
+        Held(pages.iter().filter_map(of).collect())
+    }
+
+    /// `text`, of `page`, with each text in it that is one of those names, or begins as a path
+    /// of one does, told as which of them it is.
+    fn apart(&self, page: &str, text: String) -> String {
+        let Some(held) = self.0.get(page) else {
+            return text;
+        };
+        // What a handler captures is told as its source spells it.
+        let mut text = text;
+        for (open, close) in [("captures: [", ']'), ("renames: {", '}'), ("fixed: {", '}')] {
+            text = between(&text, open, close, &|all| all.replace('"', "'"));
+        }
+        let word = |c: char| c.is_alphanumeric() || c == '_' || c == '~';
+        let mut out = String::new();
+        let mut rest = text.as_str();
+        while let Some((before, after)) = rest.split_once('"') {
+            out.push_str(before);
+            out.push('"');
+            let name = &after[..after.len() - after.trim_start_matches(word).len()];
+            let ends = after[name.len()..].starts_with(['"', '.', '\\']);
+            // A name as its source spells it, a declaration's path, a part's kind, a text, and
+            // compiled source are none.
+            let declared = ["page: ", "resource: ", "Template { path: "];
+            let others = ["name: ", "kind: ", "Text(", "\\"].iter().chain(&declared);
+            let spelled = others.cloned().any(|w| before.ends_with(w));
+            let which = held.get(name).filter(|_| ends && !spelled);
+            out.push_str(which.map_or(name, |w| w));
+            rest = &after[name.len()..];
+        }
+        out + rest
+    }
 }
 
 /// `text` with what is between each `open` and the `close` after it as `change` makes it.
@@ -471,6 +578,9 @@ fn unhashed(text: &str) -> String {
         let kept = |one: &&str| one.split_once(": ").is_none_or(|(a, b)| a != b);
         all.split(", ").filter(kept).collect::<Vec<_>>().join(", ")
     });
+    // And which value a handler's signal is, where that is held under another name.
+    let signals = "data-pw-signals=\\\"";
+    let text = between(&text, signals, ' ', &|_| String::new()).replace(&format!("{signals} "), "");
     let mut out = String::new();
     for w in text.split_inclusive(|c: char| !c.is_ascii_alphanumeric()) {
         let hash = w.len() >= 16 && w[..16].chars().all(|c| c.is_ascii_hexdigit());
@@ -496,8 +606,14 @@ fn namesakes(src: &str, own: &[Local]) -> Vec<String> {
 
 /// Spell the locals of one file of a program otherwise. Each round gives each of them another of
 /// the names there are. Returns how many were, and each difference, by the fewest changes that
-/// make it.
-fn ask(library: &[(String, String)], path: &str, text: &str, round: usize) -> (usize, Vec<String>) {
+/// make it. `base` is what is said of the file as it is.
+fn ask(
+    library: &[(String, String)],
+    path: &str,
+    text: &str,
+    round: usize,
+    base: &OnceLock<Said>,
+) -> (usize, Vec<String>) {
     let src = text.to_string() + NAMESAKES;
     let file = Spelled::of(&src);
     let own = locals(&file);
@@ -510,40 +626,44 @@ fn ask(library: &[(String, String)], path: &str, text: &str, round: usize) -> (u
     let from = path.len();
     // What is added to the file is right, and hides nothing that is told of the rest.
     let added = text.matches('\n').count() + 1;
-    let (told, _) = said(&program(&src), &BTreeSet::new());
+    let base = base.get_or_init(|| said(&program(&src)));
     let short = path.rsplit('/').next().unwrap_or(path);
-    let line = |t: &str| {
-        t.strip_prefix(short)?
-            .strip_prefix(':')?
-            .split(' ')
-            .next()?
-            .parse()
-            .ok()
+    let line = |(at, _): &(String, String)| {
+        let after = at.strip_prefix(short)?.strip_prefix(':')?;
+        after.split(' ').next()?.parse().ok()
     };
-    let of_added: Vec<&String> = told.iter().filter(|t| line(t) > Some(added)).collect();
+    let of_added: Vec<_> = (base.told.iter())
+        .filter(|t| line(t) > Some(added))
+        .collect();
     assert!(of_added.is_empty(), "{path}: {of_added:?}");
     let (mut asked, mut found) = (0, Vec::new());
     if round < names.len() {
-        // Each local is given another name that it could have, and each of them in turn.
-        let mut change: Vec<(Local, String)> = Vec::new();
-        for (i, local) in own.iter().enumerate() {
-            let new = names[(from + i + round) % names.len()].clone();
-            if new == local.name {
-                continue;
+        // Each local is given another name that it could have, and each of them in turn: all of
+        // them at once, and then beside the one whose name it was, from the first and the last.
+        let changes = |beside: bool, mut order: Vec<usize>| {
+            let mut change: Vec<(Local, String)> = Vec::new();
+            for i in order.drain(..) {
+                let local = &own[i];
+                let new = names[(from + i + round) % names.len()].clone();
+                let keeps_its_own = beside && change.iter().any(|(_, n)| *n == local.name);
+                if new == local.name || keeps_its_own {
+                    continue;
+                }
+                change.push((local.clone(), new));
+                if !file.is_the_same_with(&change) {
+                    change.pop();
+                }
             }
-            change.push((local.clone(), new));
-            if !file.is_the_same_with(&change) {
-                change.pop();
-            }
-        }
+            change
+        };
         let differs = |change: &[(Local, String)]| -> Option<String> {
             // Some of the changes alone may bind what all of them together did not.
             if !file.is_the_same_with(change) {
                 return None;
             }
             let spellings = spellings(change);
-            let (told, made) = said(&program(&src), &spellings);
-            let (told2, made2) = said(&program(&spelled(&src, change)), &spellings);
+            let (told, made) = base.without(&spellings);
+            let (told2, made2) = said(&program(&spelled(&src, change))).without(&spellings);
             if told != told2 {
                 let only = |a: &[String], b: &[String]| -> Vec<String> {
                     a.iter().filter(|x| !b.contains(x)).cloned().collect()
@@ -553,6 +673,9 @@ fn ask(library: &[(String, String)], path: &str, text: &str, round: usize) -> (u
                     only(&told2, &told),
                     only(&told, &told2)
                 ));
+            }
+            if made.len() != made2.len() {
+                return Some(format!("{} compiled, and were {}", made2.len(), made.len()));
             }
             let other = made.iter().zip(&made2).find(|(a, b)| a != b);
             other.map(|(a, b)| {
@@ -570,35 +693,39 @@ fn ask(library: &[(String, String)], path: &str, text: &str, round: usize) -> (u
                 )
             })
         };
-        asked += change.len();
-        // Each difference by the fewest changes that make it, until what is left makes none.
-        while !change.is_empty() && differs(&change).is_some() {
-            let mut fewest = change.clone();
-            let mut part = fewest.len().div_ceil(2);
-            loop {
-                let mut i = 0;
-                while i < fewest.len() {
-                    let mut fewer = fewest.clone();
-                    fewer.drain(i..(i + part).min(fewest.len()));
-                    match !fewer.is_empty() && differs(&fewer).is_some() {
-                        true => fewest = fewer,
-                        false => i += part,
+        let (first, last) = ((0..own.len()).collect(), (0..own.len()).rev().collect());
+        for (beside, order) in [(false, Vec::clone(&first)), (true, first), (true, last)] {
+            let mut change = changes(beside, order);
+            asked += change.len();
+            // Each difference by the fewest changes that make it, until what is left makes none.
+            while !change.is_empty() && differs(&change).is_some() {
+                let mut fewest = change.clone();
+                let mut part = fewest.len().div_ceil(2);
+                loop {
+                    let mut i = 0;
+                    while i < fewest.len() {
+                        let mut fewer = fewest.clone();
+                        fewer.drain(i..(i + part).min(fewest.len()));
+                        match !fewer.is_empty() && differs(&fewer).is_some() {
+                            true => fewest = fewer,
+                            false => i += part,
+                        }
                     }
+                    if part == 1 {
+                        break;
+                    }
+                    part = part.div_ceil(2);
                 }
-                if part == 1 {
-                    break;
-                }
-                part = part.div_ceil(2);
+                let why = differs(&fewest).expect("the fewest differ");
+                let lines = fewest.iter().map(|(l, n)| {
+                    let at = l.at.last().expect("a place").start;
+                    let line = src[..at].matches('\n').count() + 1;
+                    format!("`{}` at {line} spelled `{n}`", l.name)
+                });
+                let lines: Vec<String> = lines.collect();
+                found.push(format!("{path}: {}: {why}", lines.join(", ")));
+                change.retain(|(l, _)| !fewest.iter().any(|(m, _)| m.bound == l.bound));
             }
-            let why = differs(&fewest).expect("the fewest differ");
-            let lines = fewest.iter().map(|(l, n)| {
-                let at = l.at.last().expect("a place").start;
-                let line = src[..at].matches('\n').count() + 1;
-                format!("`{}` at {line} spelled `{n}`", l.name)
-            });
-            let lines: Vec<String> = lines.collect();
-            found.push(format!("{path}: {}: {why}", lines.join(", ")));
-            change.retain(|(l, _)| !fewest.iter().any(|(m, _)| m.bound == l.bound));
         }
     }
     found.sort();
@@ -681,6 +808,10 @@ fn how_a_local_is_spelled_changes_nothing() {
         let times = if path.contains(&only) { times } else { 0 };
         asks.extend((0..times).map(|r| (around.as_slice(), file, r)));
     }
+    let bases: BTreeMap<&PathBuf, OnceLock<Said>> = all
+        .iter()
+        .map(|(_, file)| (file, OnceLock::new()))
+        .collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
     let ask_each = || {
         let (mut asked, mut found) = (0, Vec::new());
@@ -690,7 +821,8 @@ fn how_a_local_is_spelled_changes_nothing() {
                 return (asked, found);
             };
             let text = std::fs::read_to_string(file).expect("a source");
-            let (n, differ) = ask(&read(around), &file.display().to_string(), &text, *round);
+            let path = file.display().to_string();
+            let (n, differ) = ask(&read(around), &path, &text, *round, &bases[file]);
             for d in &differ {
                 println!("DIFFERS {d}");
             }
@@ -716,7 +848,7 @@ fn how_a_local_is_spelled_changes_nothing() {
         "{} files and rounds, {asked} locals spelled otherwise",
         asks.len()
     );
-    assert!(asked > 500, "nothing is asked: {asked}");
+    assert!(asked > 500 || !only.is_empty(), "nothing is asked: {asked}");
     assert!(
         found.is_empty(),
         "{} differ:\n{}",
@@ -746,7 +878,7 @@ fn a_local_may_have_the_name_of_anything() {
         let with = |src: String, names: &BTreeSet<String>| {
             let mut all = library.clone();
             all.push((path.clone(), src));
-            said(&all, names)
+            said(&all).without(names)
         };
         let (zq, named) = (
             with(src.clone(), &names),
@@ -754,7 +886,7 @@ fn a_local_may_have_the_name_of_anything() {
         );
         let short = path.rsplit('/').next().unwrap_or(path);
         let made = zq.1.iter().zip(&named.1).find(|(a, b)| a != b);
-        if zq.0 != named.0 || made.is_some() {
+        if zq.0 != named.0 || made.is_some() || zq.1.len() != named.1.len() {
             let made = made.map(|(a, _)| a.chars().take(60).collect::<String>());
             let told = (&zq.0, &named.0);
             return Some(format!(

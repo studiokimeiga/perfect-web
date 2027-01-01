@@ -638,8 +638,11 @@ struct PageBinding<'b> {
 fn page_bindings<'b>(
     ws: &Workspace,
     unit: usize,
+    decl: &crate::hir::Decl,
     body: &'b crate::hir::Body,
 ) -> Vec<PageBinding<'b>> {
+    // By the name the page holds each under (ADR-0486).
+    let names = crate::page_names::Names::of(decl, body);
     let mut out = Vec::new();
     for e in body.walk() {
         let Expr::Let {
@@ -669,7 +672,7 @@ fn page_bindings<'b>(
             continue;
         };
         out.push(PageBinding {
-            name: name.clone(),
+            name: names.held(e, name),
             resource,
             key: args.clone(),
             unit,
@@ -696,7 +699,7 @@ fn layout_bindings<'b>(
     let Some(body) = decl.body else {
         return Vec::new();
     };
-    page_bindings(ws, def.unit, hir.body(body))
+    page_bindings(ws, def.unit, decl, hir.body(body))
         .into_iter()
         .map(|mut b| {
             b.name = crate::layouts::bound(&decl.name, &b.name);
@@ -883,7 +886,7 @@ fn page_module(
         };
     };
     let body = hir.body(body_id);
-    let mut bindings = page_bindings(cx.ws, unit, body);
+    let mut bindings = page_bindings(cx.ws, unit, hir.decl(page_id), body);
     bindings.extend(layout_bindings(cx.hirs, cx.ws, unit, hir.decl(page_id)));
 
     let mut functions: Vec<Function> = Vec::new();

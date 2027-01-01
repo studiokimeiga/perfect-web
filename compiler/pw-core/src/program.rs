@@ -160,27 +160,36 @@ impl Stage {
 }
 
 /// **`told`, each name as its author wrote it**: `item` for the `item~3` that a template reads a
-/// block's own by (ADR-0136). A part's, `t.Page~ui~3`, is no name of theirs, and is left. So is
-/// what stands in a text, `"item~3"`, which is theirs as it is.
+/// block's own by (ADR-0136), and `shop` for the `shop~own2` or `shop~Frame` that a page holds a
+/// value under (ADR-0486, ADR-0303). A part's, `t.Page~ui~3`, is no name of theirs, and is left.
+/// So is what stands in a text, `"item~3"`, which is theirs as it is, and a `/~name` of any other
+/// form than those.
 fn as_written(told: &str) -> String {
     let quotes = |s: &str| {
         let s = s.replace(r"\\", "").replace(r#"\""#, "");
         s.matches('"').count()
     };
     let word = |c: char| c.is_alphanumeric() || c == '_';
+    let numbered = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
+    let made_here = |s: &str| {
+        let own = ["own", "kept"].iter().find_map(|of| s.strip_prefix(of));
+        s == "holds" || numbered(own.unwrap_or(s)) || s.starts_with(char::is_uppercase)
+    };
     let (mut out, mut rest) = (String::new(), told);
     while let Some((before, after)) = rest.split_once('~') {
         out.push_str(before);
-        let number = after.len() - after.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        let made = after.len() - after.trim_start_matches(word).len();
         let around = out.trim_end_matches(word);
         let (earlier, later) = told.split_at(told.len() - after.len());
         let in_a_text = quotes(earlier) % 2 == 1 && quotes(later) > 0;
-        let renamed =
-            number > 0 && around.len() < out.len() && !around.ends_with('~') && !in_a_text;
+        let renamed = made_here(&after[..made])
+            && around.len() < out.len()
+            && !around.ends_with('~')
+            && !in_a_text;
         if !renamed {
             out.push('~');
         }
-        rest = if renamed { &after[number..] } else { after };
+        rest = if renamed { &after[made..] } else { after };
     }
     out + rest
 }
@@ -477,10 +486,12 @@ mod tests {
             ("`two_words~1`", "`two_words`"),
             ("part 3 reads `#t.P~ui~7`", "part 3 reads `#t.P~ui~7`"),
             (
-                "`SignedIn~holds` and `cart~Shell`",
-                "`SignedIn~holds` and `cart~Shell`",
+                "`SignedIn~holds`, `cart~Shell`, and `shop~own2~Shell` in `t.Home~ui`",
+                "`SignedIn`, `cart`, and `shop` in `t.Home~ui`",
             ),
             ("a ~1 b~ ~", "a ~1 b~ ~"),
+            // No form that the compiler makes: an address is its author's.
+            ("`/c~home/~ann~own`", "`/c~home/~ann~own`"),
             // In a text that it quotes, it is the author's own.
             (
                 r#"`only(all~2, "a~1")` of `all~2`"#,

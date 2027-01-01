@@ -39,6 +39,7 @@ EFFECTS = ROOT / "compiler/pw-core/src/effects.rs"
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
 TEMPLATE = ROOT / "compiler/pw-core/src/template_ir.rs"
 PAGE_NAMES = ROOT / "compiler/pw-core/src/page_names.rs"
+SPECULATION = ROOT / "compiler/pw-core/src/backend/speculation.rs"
 PAGE_VALUES = ROOT / "compiler/pw-core/src/page_values.rs"
 DEVICE = ROOT / "compiler/pw-core/src/device_store.rs"
 HIR = ROOT / "compiler/pw-core/src/hir.rs"
@@ -137,8 +138,14 @@ MUTANTS = [
     (
         "a page's signal is held under its parameter's name",
         PAGE_NAMES,
-        "                names.hold(id, name, |n| params.contains(n))\n",
-        "                names.hold(id, name, |_| false)\n",
+        "                names.hold(id, name, |n| params.contains(n));\n",
+        "                names.hold(id, name, |_| false);\n",
+    ),
+    (
+        "a query's answer is held under the parameter that the markup before it reads",
+        PAGE_NAMES,
+        "                names.hold(id, name, |n| read_before && params.contains(n));\n",
+        "                let _ = read_before;\n                names.hold(id, name, |_| false);\n",
     ),
     (
         "a signal a page provides is held under the page's own value's name",
@@ -159,34 +166,46 @@ MUTANTS = [
         "            self.gives(n) || self.taken.contains(n) || (others.contains(n) && false)\n",
     ),
     (
-        "a page's view reads its predicate and not its own value",
+        "a name that the body gives something is read as its module's",
         TEMPLATE,
-        "        names.remove(name);\n",
+        "            for (name, read) in &given {\n",
+        "            for (name, read) in given.iter().filter(|(n, _)| of_modules.iter().all(|(m, _)| m != *n)) {\n",
+    ),
+    (
+        "markup reads what comes after it",
+        PAGE_NAMES,
+        "            .filter(|(at, ..)| *at < place)\n",
+        "            .filter(|(at, ..)| *at < place || true)\n",
+    ),
+    (
+        "a parameter that the source fixes is read as its module's signal",
+        TEMPLATE,
+        "                here.names.remove(*name);\n",
         "",
     ),
     (
-        "a page's view reads the signal a module declares and not its own value",
+        "what its last binding of a name is no signal is one",
         TEMPLATE,
-        "        if own.gives(&name) {\n            continue;\n        }\n",
+        "                here.signals.remove(*name);\n",
         "",
     ),
     (
-        "a layout's view reads the signal a module declares and not its own value",
-        TEMPLATE,
-        "            && !own.gives(&name)\n",
-        "",
+        "a speculation is told a value by the name that is written",
+        SPECULATION,
+        "            name: names.held(e, name),\n",
+        "            name: { let _ = &names; name.clone() },\n",
     ),
     (
-        "a view reads the signal that it provides and not its own value",
-        TEMPLATE,
-        "        if !written.gives(&name) {\n",
-        "        if !written.gives(&name) || true {\n",
+        "what a page computes with a `use` is the host's to show",
+        PAGE_NAMES,
+        "                _ => Some((Binder::Use(*s), *s)),\n",
+        "                _ => None,\n",
     ),
     (
-        "a view reads the signal around it and not its own value",
-        TEMPLATE,
-        "        if signals.contains(&name) || written.gives(&name) {\n",
-        "        if signals.contains(&name) {\n",
+        "a page's function value is the host's to show",
+        PAGE_NAMES,
+        "                } => (!is_a_query(body, *init)).then_some((Binder::Pattern(*p), *s)),\n",
+        "                } => (!is_a_query(body, *init) && !matches!(body.expr(*init), Expr::Lambda { .. }))\n                    .then_some((Binder::Pattern(*p), *s)),\n",
     ),
     (
         "what a page's query is asked with is the first that has the name",
@@ -236,20 +255,6 @@ MUTANTS = [
         "                let Some(declared) = computed.values().find(named) else {\n",
     ),
     (
-        "what its last binding of a name is no signal is one",
-        TEMPLATE,
-        "    signals.retain(|n| own.is_a_signal(n));\n"
-        "    // The names its markup can read outside any block (ADR-0310): its\n",
-        "    // The names its markup can read outside any block (ADR-0310): its\n",
-    ),
-    (
-        "what a layout's last binding of a name is no signal is one",
-        TEMPLATE,
-        "    signals.retain(|n| own.is_a_signal(n));\n"
-        "    // Its handlers are in the page's document (ADR-0136's rule for a view).\n",
-        "    // Its handlers are in the page's document (ADR-0136's rule for a view).\n",
-    ),
-    (
         "a local is the declaration that it is spelled as",
         HIR,
         "        (!self.is_local(head)).then(|| crate::infer::path_of(self, e))\n",
@@ -284,6 +289,12 @@ MUTANTS = [
         NESTED,
         "        Expr::Name(n) if !body.is_local(e) && !qualifies.contains(&e) => Some((n.as_str(), at)),\n",
         "        Expr::Name(n) if !qualifies.contains(&e) => Some((n.as_str(), at)),\n",
+    ),
+    (
+        "a handler reads the last signal of a name that its page declares",
+        LOWER,
+        "if !read.contains(&crate::lexical::Binder::Pattern(*pat)) {",
+        "if read.is_empty() && read.len() == 1 {",
     ),
 ]
 

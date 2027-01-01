@@ -87,6 +87,8 @@ pub struct Types<'a> {
     /// nothing, because signatures are stored module-qualified — so a rule
     /// following a helper stopped at the module boundary of its own file.
     module: Option<String>,
+    /// The declaration the body is of, which a member is looked up as (ADR-0254).
+    at: Option<DefId>,
     /// **What the value relations' typer solves in this body** (ADR-0351):
     /// read where this module's own rules leave a hole. Solved once per
     /// check, and shared by every analysis's `Types` ([`Signatures::solved`]).
@@ -288,6 +290,10 @@ impl<'a> Types<'a> {
             bindings,
             self_type,
             module: module.map(str::to_string),
+            at: sigs.unit_of(module).map(|unit| DefId {
+                unit,
+                decl: body.owner.0,
+            }),
             solved,
             own,
         };
@@ -583,7 +589,7 @@ impl<'a> Types<'a> {
         ty: &ResolvedType,
         name: &str,
     ) -> Option<&'a crate::signatures::Signature> {
-        self.sigs.member_in(self.module.as_deref(), ty, name)
+        self.sigs.member_in(self.at, ty, name)
     }
 
     /// **The value `name` read from a value of type `ty` holds** (ADR-0351):
@@ -611,12 +617,8 @@ impl<'a> Types<'a> {
     /// module cannot tell which** (ADR-0254)? PW0628's, and nothing else's to
     /// read as a call to something.
     pub fn ambiguous_member(&self, body: &Body, base: ExprId, name: &str) -> bool {
-        self.of(body, base).is_some_and(|t| {
-            !self
-                .sigs
-                .member_choices_of(self.module.as_deref(), &t, name)
-                .is_empty()
-        })
+        self.of(body, base)
+            .is_some_and(|t| !self.sigs.member_choices_of(self.at, &t, name).is_empty())
     }
 
     /// A declaration by path, trying this module first.
@@ -817,9 +819,7 @@ impl<'a> Types<'a> {
             Ty::Any => MemberRead::Never,
             Ty::Parameter { .. } => MemberRead::Parameter,
             t => match t.receiver() {
-                Some(r) => {
-                    MemberRead::Member(self.sigs.member_by_in(self.module.as_deref(), r, name))
-                }
+                Some(r) => MemberRead::Member(self.sigs.member_by_in(self.at, r, name)),
                 None => MemberRead::Unknown,
             },
         })

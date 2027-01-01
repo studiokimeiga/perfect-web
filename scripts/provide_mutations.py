@@ -86,8 +86,8 @@ MUTANTS = [
         "a view's `provide` gives nothing to what it contains",
         "compiler",
         IR,
-        "        provided.insert(signal, fresh.clone());\n",
-        "        let _ = (&mut provided, signal);\n",
+        "        provided.insert(signal, fresh);\n    }\n    // A signal provided around it",
+        "        let _ = (&mut provided, signal, fresh);\n    }\n    // A signal provided around it",
     ),
     (
         "an element does not say which instance a handler's signal is",
@@ -100,8 +100,8 @@ MUTANTS = [
         "a view's instance is inside no block",
         "compiler",
         IR,
-        "            ty: InstanceType::Written(*t),\n            within: ix.blocks.clone(),\n        });\n        names.insert(name.clone(), fresh);\n",
-        "            ty: InstanceType::Written(*t),\n            within: Vec::new(),\n        });\n        names.insert(name.clone(), fresh);\n",
+        "            ty: InstanceType::Written(*t),\n            within: ix.blocks.clone(),\n        });\n        held.insert(declared, fresh);\n",
+        "            ty: InstanceType::Written(*t),\n            within: Vec::new(),\n        });\n        held.insert(declared, fresh);\n",
     ),
     (
         "an `{:else if}` arm is no block of its own",

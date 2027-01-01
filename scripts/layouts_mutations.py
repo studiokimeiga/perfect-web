@@ -57,14 +57,14 @@ MUTANTS = [
     (
         "the page's markup is placed after the layout's, not in its slot",
         TEMPLATE,
-        "            chunks.splice(s.at..s.at, own);\n",
-        "            chunks.extend(own);\n",
+        "            chunks.splice(s.at..s.at, markup);\n",
+        "            chunks.extend(markup);\n",
     ),
     (
         "the layout's bindings are read by their own names",
         TEMPLATE,
-        "            .map(|(name, held)| (name.clone(), bound(held))),\n",
-        "            .map(|(name, held)| (name.clone(), held.clone())),\n",
+        "    let held = |name: &str, at: Option<ExprId>| at.map(|at| bound(&own.held(at, name)));\n",
+        "    let held = |name: &str, at: Option<ExprId>| at.map(|at| own.held(at, name));\n",
     ),
     (
         "the layout's computed parts are named by the page",
@@ -75,8 +75,8 @@ MUTANTS = [
     (
         "the layout's `provide` gives its views nothing",
         TEMPLATE,
-        "        provided.insert(signal, fresh);\n        signals.insert(name);\n    }\n",
-        "        let _ = (signal, fresh);\n        signals.insert(name);\n    }\n",
+        "        provided.insert(signal, fresh);\n    }\n    let of_modules = held_as(",
+        "        let _ = (signal, fresh);\n    }\n    let of_modules = held_as(",
     ),
     (
         "no declaration owns the slot",

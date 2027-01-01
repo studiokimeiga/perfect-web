@@ -219,8 +219,8 @@ MUTANTS = [
     (
         "a signal's name is the prop of that name",
         TEMPLATE,
-        "    fixed.retain(|name, _| !signals.contains(name));\n",
-        "",
+        "            here.fixed.retain(|name, _| of_a_parameter(name));\n",
+        "            let _ = of_a_parameter;\n",
     ),
     # --- the branch it chooses
     (

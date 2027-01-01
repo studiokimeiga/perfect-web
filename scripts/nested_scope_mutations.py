@@ -27,6 +27,8 @@ CHECK = ROOT / "compiler/pw-core/src/check.rs"
 NESTED = ROOT / "compiler/pw-core/src/nested.rs"
 RESOLVE = ROOT / "compiler/pw-core/src/resolve.rs"
 NAMES = ROOT / "compiler/pw-core/src/names.rs"
+SIGNATURES = ROOT / "compiler/pw-core/src/signatures.rs"
+BACKEND = ROOT / "compiler/pw-core/src/backend/lower.rs"
 
 # (what is undone, file, anchor, replacement)
 MUTANTS = [
@@ -153,6 +155,24 @@ MUTANTS = [
         NAMES,
         "            mutable.remove(&n);\n",
         "",
+    ),
+    (
+        "a function inside another is a member everywhere",
+        SIGNATURES,
+        "            inside(&s.definition).is_none_or(|around| {\n",
+        "            inside(&s.definition).filter(|_| false).is_none_or(|around| {\n",
+    ),
+    (
+        "a function inside another is a member nowhere",
+        SIGNATURES,
+        "                std::iter::successors(from, inside).any(|within| within == around)\n",
+        "                std::iter::successors(from, inside).any(|within| within == around && false)\n",
+    ),
+    (
+        "the backend asks for a member as no declaration",
+        BACKEND,
+        "                self.inlining.last().copied(),\n",
+        "                None,\n",
     ),
 ]
 

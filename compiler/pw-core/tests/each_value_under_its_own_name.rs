@@ -8,6 +8,7 @@
 //! Each program here is built, and its page rendered as a host renders it: each query answered
 //! from the keys the plan gives it, each signal at its first value.
 
+use pw_core::backend::wasm::Encoding;
 use pw_core::build::Build;
 use pw_core::check::{Unit, check_sources};
 
@@ -448,6 +449,20 @@ fn a_view_reads_no_value_that_its_page_computes_in_a_let() {
         not_built(&page(layout, false, &["layout Frame"], "")),
         ["PW5058 the view of `Frame` reads `a`, which the layout computes with a `let`"]
     );
+    // Bound by a `use`, and a function value, which has no text and which the host does not call.
+    let by_use = page("", false, &["use a = X()"], "<p>{a}</p>");
+    assert_eq!(
+        not_built(&by_use),
+        ["PW5058 the view of `Home` reads `a`, which the page computes with a `use`"]
+    );
+    for markup in ["<p class={a}>t</p>", "<p>{a(\"x\")}</p>"] {
+        let src = page("", false, &["let a = (x: String) => x"], markup);
+        let told = not_built(&src);
+        assert!(
+            matches!(&told[..], [one] if one.starts_with("PW5058 ") && one.contains("reads `a`")),
+            "{told:#?}"
+        );
+    }
     // One that the view does not read, and one that the markup binds itself.
     for (statements, markup) in [
         (vec!["let a = \"computed\""], "<p>t</p>"),
@@ -463,4 +478,112 @@ fn a_view_reads_no_value_that_its_page_computes_in_a_let() {
         let src = page("", false, &statements, markup);
         assert_eq!(not_built(&src), Vec::<String>::new(), "{src}");
     }
+}
+
+/// A view is written anywhere among the statements, and a name means the last that came before.
+#[test]
+fn a_view_reads_what_came_before_it() {
+    let after = |given, after: &str, markup: &str, declares: &str| {
+        let src = page(declares, given, &[], markup);
+        src.strip_suffix("}\n").expect("a page").to_string() + "    " + after + "\n}\n"
+    };
+    let of_query = after(true, "let a = query X()", "<p>{a}</p>", "");
+    assert_eq!(read(&shown(&of_query)), "given");
+    let of_signal = after(true, "signal a: String = \"s\"", "<p>{a}</p>", "");
+    assert_eq!(read(&shown(&of_signal)), "given");
+    // The one that the device keeps, and a view that reads the same.
+    let kept = after(
+        false,
+        "signal a: String = \"s\"",
+        "<p>{a}</p><Shared />",
+        KEPT,
+    );
+    assert_eq!(read(&shown(&kept)), "kept kept");
+    // In a view's own body, before its signal and after it, and in a layout's.
+    let view = "view V(a: String) {\n    <i>{a}</i>\n    signal a: String = \"s\"\n    \
+                <b>{a}</b>\n}\n\n";
+    let used = page(view, true, &[], "<V a={a} />");
+    assert_eq!(read(&shown(&used)), "given s");
+    let fixed = page(view, false, &[], "<V a=\"fixed\" />");
+    assert_eq!(read(&shown(&fixed)), "fixed s");
+    let layout = format!(
+        "{KEPT}layout Frame {{\n    view {{ <main><h1>{{a}}</h1><slot /></main> }}\n    \
+         signal a: String = \"s\"\n}}\n\n"
+    );
+    let framed = page(&layout, false, &["layout Frame"], "").replace("<main></main>", "<p>{a}</p>");
+    assert_eq!(read(&shown(&framed)), "kept kept");
+}
+
+/// A handler changes the signal that stands before its button, of that signal's type.
+#[test]
+fn a_handler_changes_the_signal_that_came_before_it() {
+    let press = "<button type=\"button\" on:press={() => a = \"pressed\"}>{a}</button>";
+    let changes = |declares: &str, before: &[&str], after: &str| {
+        let src = page(declares, false, before, press);
+        let src = src.strip_suffix("}\n").expect("a page").to_string() + after + "\n}\n";
+        assert_eq!(not_built(&src), Vec::<String>::new(), "{src}");
+        read(&shown(&src))
+    };
+    let text = "signal a: String = \"first\"";
+    assert_eq!(changes("", &[text], ""), "first");
+    // A later one of another type, which the handler does not mean.
+    assert_eq!(changes("", &[text], "    signal a: Int = 0"), "first");
+    assert_eq!(changes("", &["signal a: Int = 0", text], ""), "first");
+    // And the module's own, before the page's has the name.
+    let provided = "provide a = \"provided\"";
+    let after = "    signal a: Int = 0";
+    assert_eq!(changes(PROVIDED, &[provided], after), "provided");
+}
+
+/// What a command shows before the server answers is told to the value that the page holds.
+#[test]
+fn a_speculation_names_what_the_page_holds() {
+    let command = "type Shop = Shop { count: Int }\n\nopaque type PressId = String\n\n\
+        public query Count() -> Shop\n    freshness 5.minutes\n    cache shared\n\
+        { Shop { count: 1 } }\n\npublic query Other() -> Shop\n    freshness 5.minutes\n    \
+        cache shared\n{ Shop { count: 50 } }\n\n\
+        fn raised(s: Shop, by: Int) -> Shop !{} { Shop { count: s.count + by } }\n\n\
+        command add(k: Int) -> Result<Int, String>\n    requires Anyone\n    \
+        idempotent_by PressId\n    optimistic Count() as shown => raised(shown, k)\n    \
+        invalidates Count()\n{ Ok(k) }\n\n";
+    let press = "<button type=\"button\" on:press={() => { let _r = add(1) }}>b</button>";
+    // Each binding that the speculation writes, and each that the plan asks `Count` for.
+    let told = |declares: &str, statements: &[&str]| {
+        let declares = format!("{command}{declares}");
+        let markup = format!("<p>{{shop.count}}</p>{press}");
+        let b = built(&page(&declares, false, statements, &markup));
+        let plan = (b.pages.iter().find(|p| p.page == "t.Home~ui"))
+            .and_then(|p| p.plan.as_ref().ok())
+            .expect("the page's plan");
+        let mut asked: Vec<String> = (plan.bindings.iter())
+            .filter(|b| b.resource == "t.Count")
+            .map(|b| b.binding.clone())
+            .collect();
+        let speculation = b.speculations.iter().find(|s| s.page == "t.Home~ui");
+        let Some(Encoding::Encoded(module)) = speculation.map(|s| &s.module) else {
+            panic!("{speculation:?}");
+        };
+        let mut shown: Vec<String> = (module.bindings.iter())
+            .flat_map(|b| b.aliases.iter().chain([&b.binding]).cloned())
+            .collect();
+        asked.sort();
+        shown.sort();
+        (asked, shown)
+    };
+    let both = |names: &[&str]| {
+        let names: Vec<String> = names.iter().map(|n| n.to_string()).collect();
+        (names.clone(), names)
+    };
+    let count = "let shop = query Count()";
+    assert_eq!(told("", &[count]), both(&["shop"]));
+    let after = |first: &str| told("", &[first, count]);
+    assert_eq!(after("let shop = query Other()"), both(&["shop~own2"]));
+    assert_eq!(after("let shop = query X()"), both(&["shop~own2"]));
+    assert_eq!(after("signal shop: Int = 1"), both(&["shop~own2"]));
+    let layout = "layout Frame {\n    signal shop: Int = 1\n    let shop = query Count()\n    \
+                  view { <h1>{shop.count}</h1><slot /> }\n}\n\n";
+    assert_eq!(
+        told(layout, &["layout Frame", count]),
+        both(&["shop", "shop~own2~Frame"])
+    );
 }

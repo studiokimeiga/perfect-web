@@ -105,6 +105,8 @@ page Spelled() {
 
     signal picked: Int = 0
     signal query_text: String = ""
+    // Which nothing reads, so one of the others may have its name.
+    signal spare: Int = 0
 
     let all = query shops()
     let only = query one()

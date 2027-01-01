@@ -1355,9 +1355,12 @@ fn mark_used(body: &Body, id: ExprId, used: bool, out: &mut BTreeSet<ExprId>) {
 const ROUNDS: usize = 8;
 
 impl<'a> Typer<'a> {
-    /// The module this body is in, which a member is looked up as (ADR-0254).
-    fn module(&self) -> Option<&'a str> {
-        self.ws.module_of(self.at).map(|m| m.name.as_str())
+    /// The declaration this body is of, which a member is looked up as (ADR-0254).
+    fn owner(&self) -> Option<DefId> {
+        Some(DefId {
+            unit: self.at,
+            decl: self.body.owner.0,
+        })
     }
 
     /// A typer for `decl`'s body, reading names by `lexical`. `outer` types
@@ -2276,7 +2279,7 @@ impl<'a> Typer<'a> {
         let receiver = receiver.clone();
         let Some(sig) = receiver
             .receiver()
-            .and_then(|r| self.sigs.member_by_in(self.module(), r, name))
+            .and_then(|r| self.sigs.member_by_in(self.owner(), r, name))
         else {
             // An opaque type's `.value`, read in its own module (ADR-0048).
             return match self.representation(&receiver, name) {
@@ -2320,7 +2323,7 @@ impl<'a> Typer<'a> {
             return None;
         }
         let receiver = self.of(*base).receiver()?;
-        let sig = self.sigs.member_by_in(self.module(), receiver, name)?;
+        let sig = self.sigs.member_by_in(self.owner(), receiver, name)?;
         self.sigs.by_def(sig.definition)?;
         Some(Target::Member(sig, *base))
     }
@@ -2330,7 +2333,7 @@ impl<'a> Typer<'a> {
     fn calls_a_member(&self, receiver: &Ty, name: &str) -> bool {
         receiver
             .receiver()
-            .and_then(|r| self.sigs.member_by_in(self.module(), r, name))
+            .and_then(|r| self.sigs.member_by_in(self.owner(), r, name))
             .is_some_and(|sig| self.sigs.by_def(sig.definition).is_some())
     }
 
@@ -2364,7 +2367,7 @@ impl<'a> Typer<'a> {
         };
         self.of(*base)
             .receiver()
-            .and_then(|r| self.sigs.member_by_in(self.module(), r, name))
+            .and_then(|r| self.sigs.member_by_in(self.owner(), r, name))
             .is_some_and(|sig| self.sigs.by_def(sig.definition).is_none())
     }
 
@@ -4465,14 +4468,14 @@ impl<'a> Typer<'a> {
                 actual: self.display(&receiver),
             },
             None => Outcome::Undecided(Undecided::Unknown),
-            Some(r) if self.sigs.member_by_in(self.module(), r, name).is_some() => Outcome::Agree,
+            Some(r) if self.sigs.member_by_in(self.owner(), r, name).is_some() => Outcome::Agree,
             // Several modules declare it, and this one sees several or none
             // of them (ADR-0254): refused, and never one chosen.
-            Some(r) if !self.sigs.member_choices(self.module(), r, name).is_empty() => {
+            Some(r) if !self.sigs.member_choices(self.owner(), r, name).is_empty() => {
                 Outcome::Disagree {
                     expected: format!(
                         "{AMBIGUOUS_MEMBER}{}",
-                        self.sigs.member_choices(self.module(), r, name).join(", ")
+                        self.sigs.member_choices(self.owner(), r, name).join(", ")
                     ),
                     actual: self.display(&receiver),
                 }
@@ -4516,7 +4519,7 @@ impl<'a> Typer<'a> {
         };
         args.first()
             .and_then(Ty::receiver)
-            .is_some_and(|r| self.sigs.member_by_in(self.module(), r, name).is_some())
+            .is_some_and(|r| self.sigs.member_by_in(self.owner(), r, name).is_some())
     }
 
     /// **An opaque type's representation, as `.value`** (ADR-0048): the
