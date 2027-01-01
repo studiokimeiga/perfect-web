@@ -1,41 +1,55 @@
 ADR-0330 - an arm's binding is read through a member, as a block's value is
 
 produced by: just e14-arm-member-reads
-commit: 44e55a2efe12de1ef6b7b0a63665f32e23adef2b
-ci: https://github.com/studiokimeiga/perfect-web/actions/runs/44051793903 (Ubuntu 24.04.5 LTS on GitHub Actions, x86_64)
+commit: 9d7a6f3d5ca4c5830c155a6a65b6420e067697cb
 rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
 
 == the plan (compiler/pw-core/tests/arm_member_reads.rs)
 
-test an_arm_of_a_match_on_a_loops_item_is_refused_by_name ... ok
+test a_renamed_block_is_told_by_its_own_name ... ok
+test an_arms_member_read_outside_text_is_computed_too_and_planned_once ... ok
 test a_field_of_an_arms_binding_is_the_renderers ... ok
 test an_arms_renamed_binding_is_read_by_its_new_name ... ok
-test an_arms_member_read_outside_text_is_computed_too_and_planned_once ... ok
-test two_arms_reading_one_path_from_different_values_are_refused ... ok
+test an_arm_of_a_match_on_a_loops_item_is_refused_by_name ... ok
+test blocks_that_bind_one_name_each_read_their_own ... ok
 test an_arms_binding_is_read_through_a_member_from_the_value_its_match_decides_by ... ok
 test an_arms_member_read_in_a_speculated_region_is_refused_by_name ... ok
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.43s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.85s
+test program::tests::a_quoted_source_is_told_as_it_stands ... ok
+test page_values::tests::a_path_is_planned_from_one_value ... ok
+test program::tests::a_renamed_name_is_told_as_it_was_written ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 209 filtered out; finished in 0.00s
 
 == the host's payload (spikes/own-renderer/server/src/main.rs, payload_tests)
 
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test payload_tests::an_arm_reads_its_cases_payload_and_another_cases_value_has_none ... ok
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1237 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1408 filtered out; finished in 0.01s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s
 
 == mutation controls (scripts/arm_member_reads_mutations.py)
 
-baseline: 8 passed, 0 failed
-an arm's read through a member is not planned in text: KILLED (3 of 8 tests fail)
-an arm's read is not planned in an attribute or a block's subject: KILLED (1 of 8 tests fail)
-`some`'s payload is typed as nothing: KILLED (4 of 8 tests fail)
-`err`'s payload is typed as `ok`'s: KILLED (1 of 8 tests fail)
-a case of several fields' payload is typed as its first: KILLED (1 of 8 tests fail)
-the payload step is left out of the plan: KILLED (3 of 8 tests fail)
-two arms reading one path from different values are taken: KILLED (1 of 8 tests fail)
-the same read twice is refused: KILLED (1 of 8 tests fail)
-an arm whose match decides by no query's value is not refused by name: KILLED (1 of 8 tests fail)
-an arm's member read in a speculated region is taken: KILLED (1 of 8 tests fail)
-the host gives a payload of another case's value: KILLED (1 of 8 tests fail)
-the host takes a case of several fields' first: KILLED (1 of 8 tests fail)
-12 of 12 mutants killed
+baseline: 12 passed, 0 failed
+an arm's read through a member is not planned in text: KILLED (3 of 12 tests fail)
+an arm's read is not planned in an attribute or a block's subject: KILLED (1 of 12 tests fail)
+`some`'s payload is typed as nothing: KILLED (5 of 12 tests fail)
+`err`'s payload is typed as `ok`'s: KILLED (1 of 12 tests fail)
+a case of several fields' payload is typed as its first: KILLED (1 of 12 tests fail)
+the payload step is left out of the plan: KILLED (3 of 12 tests fail)
+one path read from two values is taken: KILLED (1 of 12 tests fail)
+a block after an arm shares its name: KILLED (1 of 12 tests fail)
+an arm after a loop shares its row's name: KILLED (1 of 12 tests fail)
+two loops' rows are named apart: KILLED (1 of 12 tests fail)
+a block's name is told as the template has it: KILLED (1 of 12 tests fail)
+a quoted source is told as a renamed name is: KILLED (1 of 12 tests fail)
+what is said of a quoted source has the template's names: KILLED (1 of 12 tests fail)
+a part's own name is cut: KILLED (1 of 12 tests fail)
+a name that reads nothing is an arm's: KILLED (1 of 12 tests fail)
+the same read twice is refused: KILLED (2 of 12 tests fail)
+an arm whose match decides by no query's value is not refused by name: KILLED (2 of 12 tests fail)
+an arm's member read in a speculated region is taken: KILLED (1 of 12 tests fail)
+the host gives a payload of another case's value: KILLED (1 of 12 tests fail)
+the host takes a case of several fields' first: KILLED (1 of 12 tests fail)
+20 of 20 mutants killed
 memory bound: no process was stopped

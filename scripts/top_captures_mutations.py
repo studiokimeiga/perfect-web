@@ -70,20 +70,20 @@ MUTANTS = [
     (
         "what an element has of another query is not kept",
         RUNTIME,
-        "      const kept = held && read(e, at.split(\".\")[0]) === NONE;\n",
-        "      const kept = false;\n",
+        "    const kept = held && read(e, at.split(\".\")[0]) === NONE;\n",
+        "    const kept = false;\n",
     ),
     (
         "a field the speculated value has not is what it was",
         RUNTIME,
-        "      const kept = held && read(e, at.split(\".\")[0]) === NONE;\n",
-        "      const kept = held && read(e, at) === NONE;\n",
+        "    const kept = held && read(e, at.split(\".\")[0]) === NONE;\n",
+        "    const kept = held && read(e, at) === NONE;\n",
     ),
     (
         "what an element has is read by the page's name",
         RUNTIME,
-        "      const v = kept ? read(held, path) : read(e, at);\n",
-        "      const v = kept ? read(held, at) : read(e, at);\n",
+        "    const v = kept ? read(held, path) : read(e, at);\n",
+        "    const v = kept ? read(held, at) : read(e, at);\n",
     ),
 ]
 

@@ -495,10 +495,10 @@
           "spikes/own-renderer/public/pw-runtime.mjs"
         ],
         "functions": [
-          "capturedText"
+          "capturePaths"
         ],
-        "maxCrap": 211.0,
-        "maxCognitive": 25,
+        "maxCrap": 133.0,
+        "maxCognitive": 21,
         "reason": "The device runtime's keyed rows, plans and presses heard at the document (ADR-0417, a press changes what it changes), held by rows.spec.mjs, device-runtime.spec.mjs and the renderer's agreement tests. Scored with no coverage data, so CRAP is complexity alone; each ceiling is the score it landed with (ADR-0411's analyzers)."
       },
       {
