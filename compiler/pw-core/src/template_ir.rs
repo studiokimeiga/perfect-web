@@ -617,6 +617,8 @@ struct Indexer {
     /// Each signal instance the template holds, in the order written
     /// (ADR-0144).
     instances: Vec<Instance>,
+    /// Each signal the device keeps, by the name the page holds it under (ADR-0366).
+    kept: BTreeMap<DefId, String>,
     /// How many elements enclose the node being lowered (ADR-0203).
     elements: u32,
     /// The most elements any node of the template nests in.
@@ -1246,7 +1248,6 @@ pub fn lowered(
         });
         provided.insert(signal, held);
     }
-    let mut kept = BTreeMap::new();
     // **And each signal the device keeps that it, its layout or a view it
     // composes names** (track `device-store`, ADR-0366): one value for the
     // page, under the name it is declared with, its first value the
@@ -1271,10 +1272,10 @@ pub fn lowered(
                 ty: InstanceType::Declared(signal),
                 within: Vec::new(),
             });
-            kept.insert(signal, name);
+            ix.kept.insert(signal, name);
         }
     }
-    provided.extend(kept.clone());
+    provided.extend(ix.kept.clone());
     let of_modules = held_as(signals_named(hirs, ws, unit, body), &provided);
     // The names its markup can read outside any block (ADR-0310): its
     // parameters, its query bindings and its signals.
@@ -1315,7 +1316,7 @@ pub fn lowered(
     if decl.kind == crate::hir::DeclKind::Layout {
         let def = DefId { unit, decl: id.0 };
         ix.instances.clear();
-        let layout = lower_layout(hirs, ws, sigs, handlers, def, &kept, &mut ix, &mut chunks);
+        let layout = lower_layout(hirs, ws, sigs, handlers, def, &mut ix, &mut chunks);
         let chunks = coalesce(chunks);
         return Some(Lowered {
             template: Template {
@@ -1352,7 +1353,7 @@ pub fn lowered(
     let layout = page
         .then(|| crate::layouts::of(hirs, ws, unit, decl))
         .flatten()
-        .and_then(|def| lower_layout(hirs, ws, sigs, handlers, def, &kept, &mut ix, &mut chunks));
+        .and_then(|def| lower_layout(hirs, ws, sigs, handlers, def, &mut ix, &mut chunks));
     let slot = ix.slot.take();
     let mut markup = Vec::new();
     if let Some(s) = slot {
@@ -1462,7 +1463,6 @@ fn lower_layout(
     sigs: &Signatures,
     handlers: &Handlers,
     def: DefId,
-    kept: &BTreeMap<DefId, String>,
     ix: &mut Indexer,
     out: &mut Vec<Chunk>,
 ) -> Option<PageLayout> {
@@ -1474,7 +1474,7 @@ fn lower_layout(
     let own = crate::page_names::Names::of(decl, body);
     let bound = |held: &str| crate::layouts::bound(&decl.name, held);
     // The signals the device keeps, which the page holds for it too.
-    let mut provided = kept.clone();
+    let mut provided = ix.kept.clone();
     for (name, init, declared) in crate::page_values::signals_of(body) {
         let fresh = bound(&own.held(declared, &name));
         if let Expr::Let { ty: Some(t), .. } = body.expr(declared) {
