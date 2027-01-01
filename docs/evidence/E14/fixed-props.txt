@@ -1,0 +1,178 @@
+ADR-0482 - a view may be given a value the source fixes
+
+produced by: just e14-fixed-props
+commit: b0a1880e3d588f036a1e54ba60cdf5e1931c064e
+rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
+node: v22.21.1
+playwright: Version 1.58.0
+
+== what is built, and what is refused (compiler/pw-core/tests/fixed_props.rs)
+
+test a_fixed_address_that_runs_code_is_refused ... ok
+test a_handler_is_given_the_fixed_value_it_captures ... ok
+test a_name_bound_in_an_expression_is_no_prop ... ok
+test a_pre_keeps_the_line_break_a_fixed_value_begins_with ... ok
+test a_prop_is_given_its_own_value ... ok
+test a_fixed_value_in_markup_is_written_there ... ok
+test a_textarea_keeps_the_line_break_a_fixed_value_begins_with ... ok
+test a_fixed_value_of_another_type_is_told_so ... ok
+test a_prop_hides_a_signal_of_its_name ... ok
+test a_value_in_an_address_is_one_component_of_it ... ok
+test a_form_that_sends_a_file_is_given_nothing_of_how ... ok
+test a_view_gives_a_fixed_value_on ... ok
+test a_branch_that_is_not_chosen_marks_nothing ... ok
+test an_attribute_that_is_there_or_not_is_asked_which ... ok
+test a_view_that_contains_itself_is_given_no_fixed_value_through_another ... ok
+test a_view_that_computes_with_a_prop_is_given_no_fixed_one ... ok
+test a_views_signal_begins_at_a_fixed_value ... ok
+test a_fixed_value_is_escaped_as_one_the_page_reads ... ok
+test what_no_browser_holds_and_a_brace_that_opens_nothing_are_told ... ok
+test a_view_given_a_fixed_value_is_its_markup_with_the_value_written ... ok
+test an_attribute_in_braces_is_the_one_a_view_is_given ... ok
+test an_if_is_the_branch_a_fixed_condition_chooses ... ok
+test a_form_of_a_method_the_page_knows_is_sent_by_either ... ok
+test a_fixed_address_is_held_to_what_a_written_one_is ... ok
+test a_form_is_what_its_whole_use_gives ... ok
+test a_use_makes_a_form_one_that_sends_a_file ... ok
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.06s
+
+== what the server writes for a handler (runtime/pw-render/tests/properties.rs)
+
+test what_the_source_fixes_is_carried_beside_what_is_read ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 32 filtered out; finished in 0.00s
+
+== the two renderers, asked the same (renderer-agreement.test.mjs)
+
+✔ the two renderers agree over generated templates of every part and context (22426.385792ms)
+✔ a block kept in pieces is the text the renderer writes, the second time too (3358.044375ms)
+✔ a row is written again when what it reads changes, and not otherwise (1.581625ms)
+✔ a row is written again when what a block around it bound changes (1.341625ms)
+✔ a row that read NaN of the page is the row kept, and its computed value is not computed again (3.429292ms)
+✔ the two renderers agree over the compiler's own templates (14700.165667ms)
+✔ a planned row agrees with the server over generated templates (14294.885167ms)
+ℹ held: {"rows":8090,"planned":7417,"anchored":1820,"holes":23018,"refused":5317}
+✔ a row its own anchor writes its key where the server does, however its element's name ends (24.160666ms)
+✔ a list the packaging says is its rows' own anchor has a row of one element, and each other its comments (283.735417ms)
+✔ a planned row agrees with the server over the compiler's own templates (201.1605ms)
+ℹ held: {"rows":174,"planned":150,"anchored":54,"holes":414,"refused":76}
+✔ a list's own code keeps and makes its rows as the general code does, over generated templates (6281.664083ms)
+ℹ held: {"written":5288,"refusedLists":2445,"rows":12097,"own":7160,"kept":3795,"refused":9090,"why":{"its attribute href interpolates in":428,"it is inside a block":2017},"found":5995,"moved":52,"few":38,"gone":95,"remade":258,"keptFound":1553,"last":2901}
+✔ a list's own code computes what its rows compute as the general code does (1220.045667ms)
+ℹ held: {"written":1368,"refusedLists":132,"rows":2622,"own":2612,"kept":1136,"refused":814,"why":{"what its row computes for":132},"found":2133,"moved":19,"few":14,"gone":47,"remade":67,"keptFound":680,"last":1035}
+ℹ held with no function: {"written":546,"refusedLists":54,"rows":181,"own":166,"kept":80,"refused":817,"why":{"what its row computes for":54},"found":349,"moved":1,"few":1,"gone":0,"remade":7,"keptFound":54,"last":166}
+✔ a list's own code keeps and makes its rows as the general code does, over the compiler's own templates (304.077333ms)
+ℹ held: {"written":102,"refusedLists":20,"rows":342,"own":297,"kept":164,"refused":146,"why":{"it is inside a block":20},"found":99,"moved":2,"few":2,"gone":1,"remade":3,"keptFound":49,"last":49}
+✔ a list's own code finds its rows where they were, and says what it found as their keys say (19459.352833ms)
+ℹ held: {"written":3330,"refusedLists":954,"rows":113749,"own":104935,"kept":69763,"refused":14242,"why":{"its attribute href interpolates in":152,"it is inside a block":802},"found":17650,"moved":1686,"few":1020,"gone":2001,"remade":1854,"keptFound":7502,"last":14522}
+✔ a list's own code finds its rows where they were as what they compute moves and does not (3608.528417ms)
+ℹ held: {"written":1096,"refusedLists":104,"rows":9681,"own":9611,"kept":6310,"refused":2616,"why":{"what its row computes for":104},"found":6772,"moved":509,"few":477,"gone":718,"remade":334,"keptFound":3176,"last":5653}
+✔ each escaping agrees on every code point (11704.484625ms)
+✔ an address agrees on every code point inside and around a scheme (2964.451958ms)
+✔ keys sort as the server's do, by code point (32.422791ms)
+✔ a view inside itself stops where the server's does (7268.380667ms)
+✔ a graph that is no tree is refused where it is read (15.423167ms)
+✔ what has been an exploit agrees in every context (142.354958ms)
+✔ a path reads a record's fields and nothing else's (13.728042ms)
+✔ each element's handlers write one attribute of their own (19.743292ms)
+✔ an instance reads its parameters and none of the page's values (33.341708ms)
+✔ what changed in a row agrees on a block, a case and a list inside it (8.801ms)
+✔ a list inside a row is refused, not walked, when its keys repeat or are missing (7.409792ms)
+✔ an item of a list inside a row is refused as rendering it would be (24.005083ms)
+✔ a change in a row is what the server says it is (8.374917ms)
+✔ the renderer is small (263.641625ms)
+ℹ tests 29
+ℹ suites 0
+ℹ pass 29
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 108863.829583
+
+== a page of steppers, in three engines (e2e/stepper.spec.mjs)
+
+  12 passed (23.4s)
+
+== mutation controls (scripts/fixed_props_mutations.py)
+
+baseline (compiler): 26 passed, 0 failed
+baseline (server): 33 passed, 0 failed
+baseline (browser): 29 passed, 0 failed
+baseline (host): 2 passed, 0 failed
+a negative number is none: KILLED (3 of 26 tests fail)
+a negative number loses its sign: KILLED (2 of 26 tests fail)
+`true` is a name again: KILLED (6 of 26 tests fail)
+`false` is true: KILLED (6 of 26 tests fail)
+a prop given alone is false: KILLED (3 of 26 tests fail)
+a text with a hole is fixed: KILLED (1 of 26 tests fail)
+a number past what a browser holds is fixed: KILLED (1 of 26 tests fail)
+an empty text is there: KILLED (2 of 26 tests fail)
+a text hole is not escaped: KILLED (1 of 26 tests fail)
+an attribute is not escaped: KILLED (3 of 26 tests fail)
+a condition of an element is written as its text: KILLED (3 of 26 tests fail)
+one that is false is there: KILLED (3 of 26 tests fail)
+an address that runs code is written: KILLED (1 of 26 tests fail)
+a value inside an address is written as it is: KILLED (2 of 26 tests fail)
+a value inside an attribute's text is not escaped: KILLED (2 of 26 tests fail)
+a text in braces on an element is no text of its attribute: KILLED (2 of 26 tests fail)
+a line break that opens a `<pre>` is lost: KILLED (1 of 26 tests fail)
+one after a text in it is doubled: KILLED (1 of 26 tests fail)
+one after a value in it is doubled: KILLED (1 of 26 tests fail)
+one after an element in it is doubled: KILLED (1 of 26 tests fail)
+one after a block in it is doubled: KILLED (1 of 26 tests fail)
+one in a branch that opens it is lost: KILLED (1 of 26 tests fail)
+a signal hides a prop of its name: KILLED (1 of 26 tests fail)
+a name a `match` binds is the prop of that name: KILLED (1 of 26 tests fail)
+nor is it the page's, where a signal begins: KILLED (1 of 26 tests fail)
+a view gives its own value on under the page's name: KILLED (12 of 26 tests fail)
+a row's name is the prop of that name: KILLED (1 of 26 tests fail)
+a signal's name is the prop of that name: KILLED (1 of 26 tests fail)
+the branch that is false is written: KILLED (5 of 26 tests fail)
+an `{:else if}` that is fixed is asked of the page: KILLED (1 of 26 tests fail)
+what a branch holds is of the block around it: KILLED (1 of 26 tests fail)
+the `{:else}` is not written: KILLED (3 of 26 tests fail)
+a branch that is not written marks its element: KILLED (1 of 26 tests fail)
+one after the branch it chooses marks it: KILLED (1 of 26 tests fail)
+a list's own code writes none where nothing else is captured: KILLED (2 of 29 tests fail)
+the host's table says none: KILLED (1 of 2 tests fail)
+a handler reads it from the page: KILLED (1 of 26 tests fail)
+the document writes none: KILLED (1 of 33 tests fail)
+nor where nothing else is captured: KILLED (1 of 33 tests fail)
+the browser's renderer writes none: KILLED (3 of 29 tests fail)
+a planned row whose handler is given nothing else writes none: KILLED (3 of 29 tests fail)
+a signal of a view is none of its page's: KILLED (1 of 26 tests fail)
+a prop the page is asked for with is no error of its own: KILLED (1 of 26 tests fail)
+a view that computes with it is not refused: KILLED (2 of 26 tests fail)
+a view that gives it to one that does is not: KILLED (2 of 26 tests fail)
+a view that contains itself is given one: KILLED (1 of 26 tests fail)
+nor one that gives it to one: KILLED (1 of 26 tests fail)
+nor however many views it is given on by: KILLED (1 of 26 tests fail)
+one given to a view may run code: KILLED (1 of 26 tests fail)
+one given to a view may be another origin's: KILLED (1 of 26 tests fail)
+one given to a view may name no route: KILLED (5 of 26 tests fail)
+a form given an upload's address is not asked: KILLED (2 of 26 tests fail)
+one written in braces is not asked: KILLED (1 of 26 tests fail)
+one given on by a view is asked nothing: KILLED (2 of 26 tests fail)
+each text a view is given is one: KILLED (2 of 26 tests fail)
+a name bound in a view is what it was given: KILLED (1 of 26 tests fail)
+a form's method is not what its use gives: KILLED (4 of 26 tests fail)
+nor how it is sent: KILLED (1 of 26 tests fail)
+nor what its fields are: KILLED (1 of 26 tests fail)
+nor what they are named: KILLED (3 of 26 tests fail)
+an address that a view writes is not asked with what its use gives: KILLED (2 of 26 tests fail)
+nor with what its fields are given: KILLED (2 of 26 tests fail)
+what a view is told alone is told of its use: KILLED (3 of 26 tests fail)
+what a view alone knows is what its use gives: KILLED (2 of 26 tests fail)
+a method that nothing fixes is `GET`: KILLED (1 of 26 tests fail)
+a method that nothing fixes is answered by anything: KILLED (2 of 26 tests fail)
+one that a `post` answers too is asked its fields: KILLED (1 of 26 tests fail)
+one that nothing fixes is none, in the form asked: KILLED (1 of 26 tests fail)
+a form that sends a file is told in its view and at its use: KILLED (3 of 26 tests fail)
+what a file form is given is told as not written: KILLED (1 of 26 tests fail)
+two elements of a view say one address twice: KILLED (4 of 26 tests fail)
+one that is there or not is there where its text is empty: KILLED (1 of 26 tests fail)
+the line break that opens a `<textarea>` is lost: KILLED (1 of 26 tests fail)
+any text is right for any prop: KILLED (1 of 26 tests fail)
+no text is right for a prop: KILLED (19 of 26 tests fail)
+75 of 75 mutants killed
+memory bound: no process was stopped
