@@ -404,6 +404,12 @@ codes! {
     PRIVATE_FIELD_UNSEEN = "PW0369" / private_field_unseen / 1, DeclarationRules,
         "a private field is read by its owner alone: a field of an owned table's row that is not `public`, never its owner, a field it shares with, in its key, its order where it shares, or an index another reads by; and its seen row is the table's own name";
 
+    // ADR-0458: until 2026-12-27 any module could bind an operation of
+    // `pw:`, with a signature and an effect row of its own writing, and
+    // PW5038 took its answer for the platform's.
+    PLATFORM_OPERATION_BOUND = "PW0373" / platform_operation_bound / 1, DeclarationRules,
+        "an operation of the platform's, in any package of `pw:`, is bound by the platform's own modules and by the compiler alone: a program calls the function the platform gives, and binds its own operations in a package of its own";
+
     // Renamed 2026-08-11 (ADR-0025). It required a written `rollback`; it now
     // refuses one, because the platform restores the value it held and a
     // hand-written inverse describes a different operation. Same code, same

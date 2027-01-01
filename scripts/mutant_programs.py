@@ -244,6 +244,11 @@ def judge(pw: str, root: pathlib.Path, files: list[str], base: list, m) -> str |
     finally:
         target.write_text(original)
     added = [e for e in after if e not in base]
+    # A mutant of the platform's own source is judged by a `pw` that holds the
+    # source as it was, and PW0373 says only that the two differ (ADR-0458).
+    # Its recipe builds `pw` from the changed source, which is then its own.
+    if rel.startswith("packages/pw-platform-web/"):
+        added = [e for e in added if e[0] != "PW0373"]
     codes = {code for code, _ in added}
     if not added and named:
         return CLEAN

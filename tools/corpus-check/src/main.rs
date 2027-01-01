@@ -68,6 +68,7 @@ const ACCEPTED_CATEGORIES: &[&str] = &[
     "page states its canonical address",
     // ADR-0318 (track `store-accounts`), corpus C20: a `user` query, imported.
     "a user's query read on a user's page of another module",
+    "a user's query over a table they own, imported by a page",
     // ADR-0195's ruling 13, corpus C22: a page loads from its own origin.
     "a page loads from its own origin",
     // The scheduled-commands track, corpus C23: a run the clock makes.
@@ -286,6 +287,7 @@ const REJECTED_CATEGORIES: &[&str] = &[
     "a form that sends a file where no upload takes it",
     "a declaration that emits a name an upload generates",
     "a command that claims an upload with no idempotency key",
+    "an operation of the platform's bound by an application",
     "an asset held in a field that is not its upload's reference",
     // ADR-0462, corpus C37: PW6927 (R-127), beside A-064.
     "a table any reader writes that names a user and says nothing of who may read it",
