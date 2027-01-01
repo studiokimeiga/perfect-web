@@ -102,6 +102,18 @@ MUTANTS = [
         "            message,\n",
     ),
     (
+        "a quoted source is told as a renamed name is",
+        PROGRAM,
+        "        let why = as_written(why);\n",
+        "        let (why, quoted) = (as_written(why), source);\n        let source = &as_written(quoted);\n",
+    ),
+    (
+        "what is said of a quoted source has the template's names",
+        PROGRAM,
+        "        let why = as_written(why);\n",
+        "",
+    ),
+    (
         "a part's own name is cut",
         PROGRAM,
         " && !around.ends_with('~');\n",

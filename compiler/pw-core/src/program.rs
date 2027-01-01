@@ -206,9 +206,18 @@ impl Refusal {
             });
         Self::new(Stage::Wit, &owner, format!("WIT: {error}"))
     }
-    pub fn at(mut self, text: &str) -> Self {
-        self.at = Some(text.into());
-        self
+    /// A refusal of what the page at `owner` says, `source`, which is quoted as it stands: a `~`
+    /// there is its author's, `href="/v~2/"`, and no name composition made.
+    pub fn of_source(owner: &str, source: &str, why: &str) -> Self {
+        let why = as_written(why);
+        Self {
+            stage: Stage::Template,
+            owner: owner.into(),
+            message: format!(
+                "a template part the renderer cannot render: {owner}: `{source}`: {why}"
+            ),
+            at: Some(source.into()),
+        }
     }
     fn diagnostic(&self, units: &[Unit]) -> Option<(usize, Diagnostic)> {
         let mut located = None;
@@ -435,7 +444,7 @@ fn validate_units(
 
 #[cfg(test)]
 mod tests {
-    use super::as_written;
+    use super::{Refusal, as_written};
 
     /// A name that composition made is told as its author wrote it, and nothing else is changed.
     #[test]
@@ -456,5 +465,17 @@ mod tests {
         ] {
             assert_eq!(as_written(told), as_it_reads);
         }
+    }
+
+    /// What a refusal quotes of a page is its author's, whatever it looks like.
+    #[test]
+    fn a_quoted_source_is_told_as_it_stands() {
+        let said = Refusal::of_source("t.P~ui", "href=\"{item.name}/v~2/x\"", "reads `item~2`");
+        assert!(
+            said.message
+                .ends_with("t.P~ui: `href=\"{item.name}/v~2/x\"`: reads `item`"),
+            "{}",
+            said.message
+        );
     }
 }
