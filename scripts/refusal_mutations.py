@@ -263,7 +263,7 @@ MUTANTS = [
         "a failed handler is told nothing",
         "browser",
         RUNTIME,
-        '      tell(el, error?.says ?? PLATFORM_SAYS.failed, "failed");\n',
+        '      tell(el, saidOf(error), "failed");\n',
         '      el.dataset.pwHandlerError = "failed";\n',
     ),
     (

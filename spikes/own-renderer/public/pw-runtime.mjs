@@ -5002,6 +5002,9 @@ const PLATFORM_SAYS = {
   failed: "This did not work. Try again.",
 };
 
+/** What a reader is told of a failure: its own words, or the platform's. */
+const saidOf = (error) => error?.says ?? PLATFORM_SAYS.failed;
+
 let announcer = null;
 
 /** The page's announcer: the one the host served (`pw_render::ANNOUNCER`),
@@ -6041,7 +6044,7 @@ async function acted(part, event, modifiers, el, e) {
     } else if (PW_SERVER && error instanceof Unreachable) {
       tell(el, error.says, "unreachable");
     } else {
-      tell(el, error?.says ?? PLATFORM_SAYS.failed, "failed");
+      tell(el, saidOf(error), "failed");
       // **Told the developer, as of an error nothing caught** (ADR-0431):
       // to the console and to whatever hears the window's errors. A
       // refusal is the host's answer and no answer the network's, each
