@@ -166,6 +166,13 @@ checked, built and answered 503.
   case: raw HTML, and an integer past 2^53.
 - A value of a type that contains itself is refused by the build, as before.
 
+**A `Float` is captured as the number it is** (2027-01-01). The server wrote
+its representation, the text `Float64(2.5)`, alone, in a record and in a case,
+and nothing was told: a handler that added 1.0 to one set a signal to
+`Float64(2.5)1`. Whole ones are written as JavaScript writes them, `2` and not
+`2.0`, so that both renderers write the same bytes. One that is not finite has
+no form in JSON and is refused. No page shows a `Float` still (PW0609).
+
 Fourteen programs, each asked of the development server and its handler run on
 the captures of the page it sent, answered 503 before and are right now: an
 `Option`, one inside another, a `Result`, a declared case with no field, one

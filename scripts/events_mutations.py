@@ -116,6 +116,27 @@ MUTANTS = [
         "            serde_json::Value::Object(held)\n",
         "            held.remove(\"$case\").expect(\"its name\")\n",
     ),
+    (
+        "a captured whole Float is written with a point",
+        RENDER,
+        "    match f.fract() == 0.0 && f.abs() < WHOLE {\n",
+        "    match f.fract() == 0.0 && f.abs() < WHOLE && false {\n",
+    ),
+    (
+        "a captured Float that is not finite is null",
+        RENDER,
+        "        Value::Float(f) => float_json(*f).ok_or_else(|| Blocked::UnrepresentedConstruct {\n"
+        "            reason: format!(\"{f} is a number that JSON has no form for\"),\n"
+        "            at: name.to_string(),\n"
+        "        })?,\n",
+        "        Value::Float(f) => float_json(*f).unwrap_or_default(),\n",
+    ),
+    (
+        "a Float that JSON gives is text",
+        RENDER,
+        "                        (None, Some(f)) => Value::Float(f),\n",
+        "                        (None, Some(f)) => Value::Text(f.to_string()),\n",
+    ),
 ]
 
 TESTS = [

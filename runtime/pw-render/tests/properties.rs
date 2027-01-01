@@ -764,6 +764,66 @@ fn an_element_carries_exactly_the_paths_its_handler_reads() {
     );
 }
 
+/// **A captured `Float` is the number it is** (ADR-0217, amended 2027-01-01). A host wrote
+/// `"Float64(2.5)"` for one, and the handler's `price + 1.0` was `"Float64(2.5)1"`. A whole one
+/// is written as JavaScript writes it, so that the browser, which renders a block again from
+/// what JSON gave it, writes the same bytes.
+#[test]
+fn a_captured_float_is_a_number() {
+    let capture = |v: Value| {
+        render(
+            &button_capturing(&["item"]),
+            &Env::new().set("item", v),
+            &[],
+        )
+    };
+    for (float, written) in [
+        (2.5, "2.5"),
+        (2.0, "2"),
+        (-0.0, "0"),
+        (9007199254740992.0, "9007199254740992"),
+        (1e300, "1e+300"),
+        (5e-324, "5e-324"),
+    ] {
+        let html = capture(Value::Float(float)).expect("renders");
+        let attribute = format!("data-pw-captures=\"{{&quot;item&quot;:{written}}}\"");
+        assert!(html.contains(&attribute), "{attribute}\n{html}");
+        // And what the browser renders, given that text.
+        let read = serde_json::from_str(written).expect("JSON");
+        let again = capture(Value::from_wire(&read).expect("a value")).expect("renders");
+        assert_eq!(html, again);
+    }
+    // A whole one past 2^53 is read back as an integer, which the browser's own copy refuses
+    // rather than writes as another number.
+    let html = capture(Value::Float(1e18)).expect("renders");
+    assert!(html.contains(":1000000000000000000}"), "{html}");
+    let read = Value::from_wire(&serde_json::json!(1_000_000_000_000_000_000_i64));
+    assert!(capture(read.expect("a value")).is_err());
+    let some = Value::Variant {
+        case: "some".into(),
+        payload: Some(Box::new(Value::Float(2.5))),
+    };
+    assert_eq!(
+        captures_of(&capture(some).expect("renders")),
+        serde_json::json!({ "item": { "$case": "some", "value": 2.5 } })
+    );
+    // JSON has no form for one that is not finite: refused, and never sent as another value.
+    for none in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert!(matches!(
+            capture(Value::Float(none)),
+            Err(Blocked::UnrepresentedConstruct { .. })
+        ));
+    }
+    // And it is shown nowhere, as the compiler holds (PW0609).
+    let text = t(vec![Chunk::Dynamic(Part::Text {
+        id: PartId(0),
+        value: "item".into(),
+        context: Context::Text,
+    })]);
+    let env = Env::new().set("item", Value::Float(2.5));
+    assert!(render(&text, &env, &[]).is_err());
+}
+
 #[test]
 fn a_capture_a_view_names_otherwise_is_read_where_it_is() {
     // ADR-0136: a view's handler captures its parameter `item`, and the view

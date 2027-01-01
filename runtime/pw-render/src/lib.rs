@@ -145,6 +145,9 @@ pub enum Value {
     Text(String),
     Bool(bool),
     Int(i64),
+    /// A `Float`. No page shows one, since it has no text form (ADR-0074); a handler reads one
+    /// of what it captured (ADR-0481).
+    Float(f64),
     List(Vec<Value>),
     Record(BTreeMap<String, Value>),
     /// Bytes to emit verbatim, and the capability that authorises it.
@@ -207,9 +210,10 @@ impl Value {
                 Step::Into(j) => match j {
                     J::Null => done.push(Value::Text(String::new())),
                     J::Bool(b) => done.push(Value::Bool(*b)),
-                    J::Number(n) => done.push(match n.as_i64() {
-                        Some(i) => Value::Int(i),
-                        None => Value::Text(n.to_string()),
+                    J::Number(n) => done.push(match (n.as_i64(), n.as_f64()) {
+                        (Some(i), _) => Value::Int(i),
+                        (None, Some(f)) => Value::Float(f),
+                        (None, None) => Value::Text(n.to_string()),
                     }),
                     J::String(s) => done.push(Value::Text(s.clone())),
                     J::Array(items) => {
@@ -303,7 +307,11 @@ impl Value {
                     out.push(*p);
                 }
             }
-            Value::Text(_) | Value::Bool(_) | Value::Int(_) | Value::Raw { .. } => {}
+            Value::Text(_)
+            | Value::Bool(_)
+            | Value::Int(_)
+            | Value::Float(_)
+            | Value::Raw { .. } => {}
         }
     }
 
@@ -313,7 +321,7 @@ impl Value {
             Value::Text(s) => s.clone(),
             Value::Int(i) => i.to_string(),
             Value::Bool(b) => b.to_string(),
-            // A list or a record has no text form. `None` becomes
+            // A `Float`, a list or a record has no text form. `None` becomes
             // `MissingValue` rather than `"[object Object]"`.
             _ => return None,
         })
@@ -323,6 +331,7 @@ impl Value {
         match self {
             Value::Bool(b) => *b,
             Value::Int(i) => *i != 0,
+            Value::Float(f) => *f != 0.0,
             Value::Text(s) => !s.is_empty(),
             Value::List(v) => !v.is_empty(),
             Value::Record(_) | Value::Raw { .. } | Value::Variant { .. } => true,
@@ -415,6 +424,7 @@ impl Clone for Value {
                     Value::Text(s) => done.push(Value::Text(s.clone())),
                     Value::Bool(b) => done.push(Value::Bool(*b)),
                     Value::Int(i) => done.push(Value::Int(*i)),
+                    Value::Float(f) => done.push(Value::Float(*f)),
                     Value::Raw { html, capability } => done.push(Value::Raw {
                         html: html.clone(),
                         capability: capability.clone(),
@@ -453,6 +463,9 @@ impl PartialEq for Value {
                 (Value::Text(a), Value::Text(b)) if a == b => {}
                 (Value::Bool(a), Value::Bool(b)) if a == b => {}
                 (Value::Int(a), Value::Int(b)) if a == b => {}
+                // The same number, and not equal ones: a value that is not a number has not
+                // changed when it is still none.
+                (Value::Float(a), Value::Float(b)) if a.to_bits() == b.to_bits() => {}
                 (
                     Value::Raw {
                         html: a,
@@ -1569,6 +1582,18 @@ fn key_of(item: &Value, path: &str) -> String {
 /// reach it as a different number.
 const EXACT_INTEGER: u64 = 1 << 53;
 
+/// **A `Float` as JSON carries it**, or `None` for one that is not finite, which JSON has no
+/// form for. A whole one is written `2` and not `2.0`, as JavaScript writes it, so that what a
+/// host writes of a page and what the browser writes of the same page are the same bytes.
+pub fn float_json(f: f64) -> Option<serde_json::Value> {
+    // As far as `i64` reads back: 2^63 itself does not.
+    const WHOLE: f64 = 9_223_372_036_854_775_808.0;
+    match f.fract() == 0.0 && f.abs() < WHOLE {
+        true => Some(serde_json::Value::from(f as i64)),
+        false => serde_json::Number::from_f64(f).map(serde_json::Value::Number),
+    }
+}
+
 /// A captured value as the document carries it. Raw HTML is not a value a
 /// handler can capture: it is bytes with an authority attached, and neither
 /// survives serialization into an attribute.
@@ -1585,6 +1610,10 @@ fn capture_json(v: &Value, name: &str) -> Result<serde_json::Value, Blocked> {
                 at: name.to_string(),
             });
         }
+        Value::Float(f) => float_json(*f).ok_or_else(|| Blocked::UnrepresentedConstruct {
+            reason: format!("{f} is a number that JSON has no form for"),
+            at: name.to_string(),
+        })?,
         Value::List(items) => serde_json::Value::Array(
             items
                 .iter()
