@@ -828,7 +828,7 @@ impl<'a> Types<'a> {
 
     /// **Does `id`, a `.name` read, run a declaration** (ADR-0048)? `v.f` runs `f(v)`; a field
     /// is data, which a document or a row holds, and no other member is.
-    fn runs_a_member(&self, body: &Body, id: ExprId) -> bool {
+    pub(crate) fn runs_a_member(&self, body: &Body, id: ExprId) -> bool {
         match self.member_read(body, id) {
             Some(MemberRead::Member(Some(sig))) => self.sigs.property_receiver(sig).is_some(),
             _ => false,

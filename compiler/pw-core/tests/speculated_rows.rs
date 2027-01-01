@@ -109,6 +109,18 @@ view Card(p: Post) !{{}} {{
     <p>{{p.shout}}</p>
 }}
 
+view Says(t: String) !{{}} {{
+    <b><button type="button" on:press|refusable={{() => reply(t)}}>Say</button></b>
+}}
+
+view Shown(t: String) !{{}} {{
+    <b>{{t}}</b>
+}}
+
+view Titled(t: String) !{{}} {{
+    <b title={{t}}>x</b>
+}}
+
 view Cards(ps: List<Post>) !{{}} {{
     <div>{{#each ps as p (p.id)}}<p>{{p.whisper}}</p>{{/each}}</div>
 }}
@@ -190,7 +202,8 @@ fn module(source: &str) -> String {
 
 /// What the module `source` gives its regions, of the value `value` as it is
 /// held: `region`, the value itself for a block of it, and `rows`, each of
-/// its items for a list at the top of the page. Null where it gives nothing.
+/// its items for a list at the top of the page. Null where it gives nothing. And `paths`, each
+/// value it computes of `value` by the path that the page reads it by.
 fn given(source: &str, value: &Value) -> Value {
     static RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let dir = std::env::temp_dir().join(format!(
@@ -213,7 +226,8 @@ fn given(source: &str, value: &Value) -> Value {
            const list = regions.post.find((r) => r.kind === \"list\");\n\
            const at = (path) => path.split(\".\").slice(1).reduce((v, f) => v[f], value);\n\
            const row = (item) => ({ ...item, ...Object.fromEntries(Object.entries(list.rows).map(([k, f]) => [k, f(item)])) });\n\
-           say({ region: whole ? whole(value) : null, rows: list ? at(list.collection).map(row) : null });\n\
+           const paths = Object.entries(computed.post).filter(([path]) => path.includes(\".\"));\n\
+           say({ region: whole ? whole(value) : null, rows: list ? at(list.collection).map(row) : null, paths: Object.fromEntries(paths.map(([path, f]) => [path, f(value)])) });\n\
          } catch (e) { say({ threw: String(e) }); }\n",
     )
     .expect("write");
@@ -527,4 +541,78 @@ fn a_rows_value_from_the_row_and_another_is_refused_for_that_alone() {
         !refusals.iter().any(|r| r.contains("the checker should")),
         "{refusals:#?}"
     );
+}
+
+/// A button that replies with what it reads.
+fn says(reads: &str) -> String {
+    format!("<button type=\"button\" on:press|refusable={{() => reply({reads})}}>Say</button>")
+}
+
+/// **What a handler captures through a member is given as what a row shows is** (ADR-0217): the
+/// browser renders a handler's element again with the row, and had nothing to write on it.
+#[test]
+fn a_handler_is_given_what_a_member_computes() {
+    let rows = json!([
+        with(
+            post(2, "b", vec![post(3, "c", vec![])]),
+            json!({ "shout": "b!" })
+        ),
+        with(post(4, "d", vec![]), json!({ "shout": "d!" })),
+    ]);
+    for row in [says("r.shout"), "<Says t={r.shout} />".into()] {
+        let source = module(&program(&listed(&row)));
+        let region = given(&source, &thread())["region"].clone();
+        assert_eq!(region["replies"], rows, "{row}: {source}");
+        let top = format!("{{#each post.replies as r (r.id)}}<p>{row}</p>{{/each}}");
+        let source = module(&program(&top));
+        assert_eq!(given(&source, &thread())["rows"], rows, "{row}: {source}");
+    }
+    // Control: a handler that reads a field is given nothing more.
+    let source = module(&program(&listed(&says("r.text"))));
+    assert_eq!(given(&source, &thread())["region"], Value::Null, "{source}");
+}
+
+/// **And what a view is given so, wherever it reads it**: its own template reads `t`, and says
+/// nothing of a member. Nothing was computed for a handler or an attribute of it, beside a page
+/// whose text was: the browser would have rendered the element again with nothing.
+#[test]
+fn a_view_is_given_what_a_member_computes_of_the_value() {
+    let views = |t: &str| {
+        let given = ["Says", "Titled", "Shown"].map(|v| format!("<{v} t={{{t}}} />"));
+        [says(t)].into_iter().chain(given)
+    };
+    let of = |markup: &str| given(&module(&program(markup)), &thread())["paths"].clone();
+    for read in views("post.shout") {
+        let within = format!("{{#if post.replies}}{read}{{/if}}");
+        assert_eq!(of(&within), json!({ "post.shout": "a!" }), "{within}");
+        // A text part at the top of the page is recomputed from a binding its view is given whole.
+        if !read.contains("Shown") {
+            assert_eq!(of(&read), json!({ "post.shout": "a!" }), "{read}");
+        }
+    }
+    // One value, whatever reads it.
+    let all: String = views("post.shout").collect();
+    let source = module(&program(&format!("{{#if post.replies}}{all}{{/if}}")));
+    assert_eq!(source.matches("\"post.shout\"").count(), 1, "{source}");
+    // Control: a field is in the value.
+    for read in views("post.text") {
+        let within = format!("{{#if post.replies}}{read}{{/if}}");
+        let paths = of(&within);
+        assert!(paths.is_null() || paths == json!({}), "{within}: {paths}");
+    }
+    // What an arm binds the module gives no value of, and says so.
+    for read in views("q.shout") {
+        let arm = format!("{{#match post.pinned}}{{:Some(q)}}{read}{{:None}}<i>n</i>{{/match}}");
+        let told = module(&program(&arm));
+        let of_it = "`q.shout` through a member of an arm's binding";
+        assert!(
+            told.starts_with("refused") && told.contains(of_it),
+            "{arm}: {told}"
+        );
+    }
+    for read in views("q.text") {
+        let arm = format!("{{#match post.pinned}}{{:Some(q)}}{read}{{:None}}<i>n</i>{{/match}}");
+        let told = module(&program(&arm));
+        assert!(!told.starts_with("refused"), "{arm}: {told}");
+    }
 }

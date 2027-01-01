@@ -254,11 +254,14 @@ MUTANTS = [
         "core",
         SPECULATION,
         "            crate::template_ir::ReadKind::Meta => continue,\n"
+        "            // An instance is a region of its own, below (ADR-0234).\n"
+        "            crate::template_ir::ReadKind::Instance => continue,\n"
         "            // **A title that reads a speculated value** (ADR-0183): the\n"
         "            // browser renders no title again from a speculation, so the\n"
         "            // title would say what the value was while the page around it\n"
         "            // says what it is about to be.\n"
         "            crate::template_ir::ReadKind::Title => {\n",
+        "            crate::template_ir::ReadKind::Instance => continue,\n"
         "            crate::template_ir::ReadKind::Title | crate::template_ir::ReadKind::Meta => {\n",
     ),
     (

@@ -147,8 +147,8 @@ MUTANTS = [
         "a handler does not reach a provided signal",
         "compiler",
         BACKEND,
-        "        f.signals.insert(name, ty);\n    }\n    // What a handler lists is data",
-        "        let _ = (name, ty);\n    }\n    // What a handler lists is data",
+        "        f.signals.insert(name, ty);\n    }\n    let (mut captured, mut paths)",
+        "        let _ = (name, ty);\n    }\n    let (mut captured, mut paths)",
     ),
     (
         "a module signal has no type",

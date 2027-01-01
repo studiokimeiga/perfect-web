@@ -113,12 +113,10 @@ fn a_command_is_no_part_of_a_page_or_of_a_function() {
         told_of(&shown, "wipe", "Shown");
     }
     // What a handler sends it calls by its name; read as a member there, its body would run.
+    let sent = "`.wipe` is a command, which a handler sends by its name";
     for (work, tells) in [
-        ("n = shop.wipe", "call it by its name, `wipe(..)`"),
-        (
-            "let r = shop.wipe\n n = 1",
-            "call it by its name, `wipe(..)`",
-        ),
+        ("n = shop.wipe", sent),
+        ("let r = shop.wipe\n n = 1", sent),
         (
             "let r = shop.wipe()\n n = 1",
             "a local member used as a callable",
@@ -139,10 +137,11 @@ fn a_command_is_no_part_of_a_page_or_of_a_function() {
     assert_eq!(told(&right), Vec::<String>::new());
 }
 
-/// A document holds data. Where a handler or a loop's key named a function of a value, the page
-/// was built to look for a field of its name, which nothing gives.
+/// A handler is given what a function of a value computes, as the page is (`captured_members`),
+/// and a loop's key is a field. Where either named a function, the page was built to look for a
+/// field of its name, which nothing gives.
 #[test]
-fn a_handler_and_a_key_are_given_fields_alone() {
+fn a_handler_is_given_what_a_function_computes_and_a_key_is_a_field() {
     let press = |does: &str| {
         let button = format!("<button type=\"button\" on:press={{{does}}}>a</button>");
         told(&page(&button))
@@ -157,17 +156,6 @@ fn a_handler_and_a_key_are_given_fields_alone() {
     ] {
         assert_eq!(press(does), Vec::<String>::new(), "{does}");
     }
-    let listed = "resumable(captures = { fields.shop.called }) => \
-                  { if fields.shop.called == \"a\" { n = 1 } }";
-    let public = page(&format!(
-        "<button type=\"button\" on:press={{{listed}}}>a</button>"
-    ))
-    .replace("    cache private\n    placement origin\n", "");
-    let told_of_it = told(&public);
-    assert!(
-        told_of_it.len() == 1 && told_of_it[0].contains("list the value it is run on, `fields`"),
-        "{told_of_it:#?}"
-    );
     for (key, right) in [("s.count", true), ("s.open", false)] {
         let each = format!("{{#each fields.all as s ({key})}}<p>{{s.count}}</p>{{/each}}");
         let src = page(&each)

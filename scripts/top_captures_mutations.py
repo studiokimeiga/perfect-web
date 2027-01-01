@@ -26,8 +26,8 @@ MUTANTS = [
     (
         "a handler's captures are no read",
         TEMPLATE,
-        "                        ReadKind::Captures,\n                        ReadAt::Expr(*e),\n",
-        "                        ReadKind::Meta,\n                        ReadAt::Expr(*e),\n",
+        "ix.read(id, &read, ReadKind::Captures, ReadAt::Expr(at), ctx);",
+        "ix.read(id, &read, ReadKind::Meta, ReadAt::Expr(at), ctx);",
     ),
     (
         "the plan lists no handler",

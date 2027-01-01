@@ -1403,22 +1403,6 @@ const renderer = (() => {
     return s;
   }
 
-  /** The value at a capture path: the longest prefix bound, then fields. */
-  function readCaptured(e, path) {
-    const segments = path.split(".");
-    for (let split = segments.length; split >= 1; split--) {
-      let v = bound(e, segments.slice(0, split).join("."));
-      if (v === NONE) continue;
-      for (const name of segments.slice(split)) {
-        if (!isRecord(v)) return NONE;
-        v = field(v, name);
-        if (v === NONE) return NONE;
-      }
-      return v;
-    }
-    return NONE;
-  }
-
   /** An element's key: the text at `path` from it, empty where there is none. */
   function keyOf(item, path) {
     let v = item;
@@ -2104,7 +2088,7 @@ const renderer = (() => {
     const object = new Map();
     for (const path of [...paths.keys()].sort(byPoint)) {
       const at = paths.get(path);
-      const v = readCaptured(e, at);
+      const v = read(e, at);
       if (v === NONE) throw missing(at);
       insertAt(object, path, captured(v));
     }

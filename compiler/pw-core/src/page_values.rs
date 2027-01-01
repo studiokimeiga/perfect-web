@@ -1145,7 +1145,8 @@ fn arm_read(
 /// **An arm's read, planned once for its path**: the renderer reads a block's
 /// values by their path whole, so two arms that bind one name and read one
 /// path through it from different values would set one value for both.
-/// Refused, naming both; the same read twice is planned once.
+/// Refused, naming both; the same read twice is planned once, as what an
+/// attribute and a handler each read of a query's value is.
 fn arm_part(planned: &mut Vec<Part>, read: Part) -> Result<(), String> {
     match planned.iter().find(|p| p.path == read.path) {
         None => {
@@ -1355,6 +1356,54 @@ fn query_part(
         },
         through_a_member,
     ))
+}
+
+/// What a host computes for a handler to capture: with the page, or with its row.
+enum Captured {
+    Page(Part),
+    Row(RowRead),
+}
+
+/// **What a handler captures through a member**, `add(shop.open)`, as what the page shows is
+/// computed: of a query's value, of a row's item, or of an arm's binding.
+///
+/// **It performs nothing**, as a computed part does not (ADR-0226). The checker reads what a
+/// handler performs as the handler's, and this is performed when the page is rendered.
+fn captured(
+    hirs: &[&Hir],
+    sigs: &Signatures,
+    inference: &crate::effects::Inference<'_>,
+    chunks: &[crate::template_ir::Chunk],
+    found: &[(String, DefId, Vec<ExprId>)],
+    read: &crate::template_ir::Read,
+    members: &mut BTreeSet<DefId>,
+) -> Result<Captured, String> {
+    let (part, path) = (read.part.0, read.path.as_str());
+    let (root, rest) = path.split_once('.').unwrap_or((path, ""));
+    let mut run = BTreeSet::new();
+    let planned = if let Some((_, resource, _)) = found.iter().find(|(n, ..)| n == root) {
+        let reads: Vec<&str> = rest.split('.').collect();
+        Captured::Page(query_part(hirs, sigs, *resource, part, root, &reads, &mut run)?.0)
+    } else if let Some(row) = row_read(hirs, sigs, chunks, found, part, path, &mut run)? {
+        Captured::Row(row)
+    } else if let Some(arm) = arm_read(hirs, sigs, chunks, found, part, path, &mut run)? {
+        Captured::Page(arm)
+    } else {
+        return Err(format!(
+            "part {part}'s handler reads `{path}` through a member function, of a value that no \
+             query gives, and no host computes it: give the handler the value, and call the \
+             function there by its name, `f(v)`"
+        ));
+    };
+    let performed = |def: &DefId| inference.effects_of_def(*def)?.iter().next();
+    if let Some(effect) = run.iter().find_map(performed) {
+        return Err(format!(
+            "part {part}'s handler is given `{path}`, which performs `{effect}`, and a host \
+             computes only a value that performs nothing: bind a query of it in the page"
+        ));
+    }
+    members.extend(run);
+    Ok(planned)
 }
 
 /// **The loop whose items `root` names, around the part `part`**: the
@@ -1690,9 +1739,12 @@ fn steps_to(
 ) -> Result<(Steps, ResolvedType), String> {
     let mut out = Vec::new();
     for read in reads {
-        let def = ty
-            .def_id()
-            .ok_or_else(|| format!("`.{read}` is read from a value with no declared type"))?;
+        let def = ty.def_id().ok_or_else(|| {
+            format!(
+                "`.{read}` is read from a value with no declared type: a function of one is \
+                     called by its name, `{read}(..)`"
+            )
+        })?;
         let field = sigs
             .type_decl(def)
             .and_then(|t| t.record.as_ref())
@@ -1708,7 +1760,7 @@ fn steps_to(
             .ok_or_else(|| format!("`.{read}` is neither a field nor a member"))?;
         // The host runs a member for each request, and neither of these is run so (ADR-0058).
         let what = match sigs.kind_of(member.definition) {
-            Some(DeclKind::Command) => Some("a command, which only a handler sends"),
+            Some(DeclKind::Command) => Some("a command, which a handler sends by its name"),
             Some(DeclKind::Materialize) => {
                 Some("a materialization, which the materializer alone runs")
             }
@@ -1969,7 +2021,13 @@ fn plan(
     )?;
     let mut rows: Vec<RowRead> = Vec::new();
     let mut browser_rows: Vec<BrowserRow> = Vec::new();
+    use crate::template_ir::ReadAt;
     let mut typed = BTreeMap::new();
+    // Does a read run a member function: where it is written, or where the
+    // view it is written in was given the value (ADR-0136)?
+    let mut through = |given: bool, origin: (usize, DeclId), at: ReadAt| {
+        given || calls_a_member(hirs, ws, sigs, &mut typed, origin, at)
+    };
     for hole in holes {
         // **A computed hole** (ADR-0226): computed by a host, from the one
         // query's value it reads at the top of the page.
@@ -2025,14 +2083,7 @@ fn plan(
         // (ADR-0137).
         if signals.contains(&root) {
             // The browser reads a signal's value by field (ADR-0169).
-            if calls_a_member(
-                hirs,
-                ws,
-                sigs,
-                &mut typed,
-                hole.origin,
-                crate::template_ir::ReadAt::Expr(hole.expr),
-            ) {
+            if through(hole.given, hole.origin, ReadAt::Expr(hole.expr)) {
                 return Err(unplanned(hole.part.0, &hole.path, "a text part"));
             }
             if hole.framed {
@@ -2066,6 +2117,9 @@ fn plan(
             // its life, so no host sets the part again. Until 2026-10-05 a
             // text part that read one was refused here.
             if !hole.nested && params.contains(&root) {
+                if through(hole.given, hole.origin, ReadAt::Expr(hole.expr)) {
+                    return Err(unplanned(hole.part.0, &hole.path, "a text part"));
+                }
                 continue;
             }
             // A loop's or an arm's name: the renderer reads it from the
@@ -2080,14 +2134,7 @@ fn plan(
             // over a query's list, a host computes it for each row. Until
             // 2026-10-03 the plan said nothing of it, and the row failed to
             // render.
-            if calls_a_member(
-                hirs,
-                ws,
-                sigs,
-                &mut typed,
-                hole.origin,
-                crate::template_ir::ReadAt::Expr(hole.expr),
-            ) {
+            if through(hole.given, hole.origin, ReadAt::Expr(hole.expr)) {
                 if let Some(read) = row_read(
                     hirs,
                     sigs,
@@ -2259,11 +2306,27 @@ fn plan(
             computed.push(derived);
             continue;
         }
-        // A handler's captures are paths of data, and where they are read
-        // is the handler itself, whose calls are its own (ADR-0217).
-        if read.kind == crate::template_ir::ReadKind::Captures
-            || !calls_a_member(hirs, ws, sigs, &mut typed, read.origin, read.at)
-        {
+        if !through(read.given, read.origin, read.at) {
+            continue;
+        }
+        // **A handler captures what it reads through a member** (ADR-0217): `add(shop.open)`
+        // is given `shop.open`, computed when the page is rendered. Until 2026-12-31 nothing
+        // computed one, and a page that did not show it as well did not render.
+        if read.kind == crate::template_ir::ReadKind::Captures {
+            let chunks = &template.chunks;
+            match captured(hirs, sigs, inference, chunks, &found, read, &mut members)? {
+                // Shown by the page as well, it is computed once.
+                Captured::Page(part) if parts.iter().all(|p| p.path != part.path) => {
+                    arm_part(&mut derived_values, part)?;
+                }
+                Captured::Row(row)
+                    if !(rows.iter())
+                        .any(|r| r.collection == row.collection && r.path == row.path) =>
+                {
+                    rows.push(row);
+                }
+                _ => {}
+            }
             continue;
         }
         // **A member read of a query's value outside a row** (ADR-0323): in
@@ -2287,7 +2350,7 @@ fn plan(
                     &reads,
                     &mut members,
                 )?;
-                derived_values.push(part);
+                arm_part(&mut derived_values, part)?;
                 continue;
             }
         }
@@ -2297,7 +2360,8 @@ fn plan(
             crate::template_ir::ReadKind::List => "a loop's list",
             crate::template_ir::ReadKind::Title => "the page's title",
             crate::template_ir::ReadKind::Meta => "the page's metadata",
-            crate::template_ir::ReadKind::Captures => "what a handler captures",
+            crate::template_ir::ReadKind::Captures => continue,
+            crate::template_ir::ReadKind::Instance => "what a view that contains itself is given",
         };
         if let Some(row) = row_read(
             hirs,

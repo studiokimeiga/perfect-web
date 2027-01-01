@@ -102,8 +102,10 @@ MUTANTS = [
     (
         "a release in a clause is not counted",
         AFFINE,
-        "    let (mut out, mut given) = (Vec::new(), Vec::new());\n    for &id in reached {\n",
-        "    let (mut out, mut given) = (Vec::new(), Vec::new());\n    for &id in &body.walk_from(body.root) {\n",
+        "    let (mut out, mut given) = (Vec::new(), Vec::new());\n"
+        "    let callees = body.callees();\n    for &id in reached {\n",
+        "    let (mut out, mut given) = (Vec::new(), Vec::new());\n"
+        "    let callees = body.callees();\n    for &id in &body.walk_from(body.root) {\n",
     ),
     (
         "a binding in a clause is not followed",
@@ -310,6 +312,17 @@ MUTANTS = [
         LEXICAL,
         "                        if let Some(a) = acquired {\n",
         "                        if let Some(a) = acquired.filter(|a| stmts[..i].contains(a)) {\n",
+    ),
+    (
+        "what an `acquire` clause makes by a member read is not seen",
+        AFFINE,
+        "        let callee = run_by(body, types, &callees, e)?;\n"
+        "        signature_of(sigs, types, body, callee)?\n",
+        "        let _ = &callees;\n"
+        "        let Expr::Call { callee, .. } = body.expr(e) else {\n"
+        "            return None;\n"
+        "        };\n"
+        "        signature_of(sigs, types, body, *callee)?\n",
     ),
 ]
 

@@ -779,19 +779,8 @@ pub fn handler(
         };
         f.signals.insert(name, ty);
     }
-    // What a handler lists is data that the document holds, and a function that a value runs is not.
-    for (listed, span, e) in crate::resume::captures_of(body, types.lexical(), lambda) {
-        if types.runs_a_member_in(body, e) {
-            let run_on = listed.split('.').next().unwrap_or_default();
-            return Lowering::Unsupported {
-                construct: "a capture that runs a function",
-                span,
-                reason: format!("`{listed}` is no field: list the value it is run on, `{run_on}`"),
-            };
-        }
-    }
     let (mut captured, mut paths) = (Vec::new(), Vec::new());
-    for path in crate::resume::capture_paths(body, &types, lambda) {
+    for path in crate::resume::capture_paths(body, types.lexical(), lambda) {
         let mut parts = path.split('.');
         let root = parts.next().unwrap_or_default();
         let mut ty = roots.get(root).and_then(|e| types.of(body, *e));

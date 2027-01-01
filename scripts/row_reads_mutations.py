@@ -107,8 +107,10 @@ MUTANTS = [
         "a row's member read in text is not planned",
         "core",
         PLAN,
-        "            ) {\n                if let Some(read) = row_read(\n",
-        "            ) && false {\n                if let Some(read) = row_read(\n",
+        "            if through(hole.given, hole.origin, ReadAt::Expr(hole.expr)) {\n"
+        "                if let Some(read) = row_read(\n",
+        "            if false && through(hole.given, hole.origin, ReadAt::Expr(hole.expr)) {\n"
+        "                if let Some(read) = row_read(\n",
     ),
     (
         "a member read in text no host computes passes silently",
@@ -126,8 +128,8 @@ MUTANTS = [
         "a read outside a text part is not checked",
         "core",
         PLAN,
-        "            || !calls_a_member(hirs, ws, sigs, &mut typed, read.origin, read.at)\n",
-        "            || true\n",
+        "        if !through(read.given, read.origin, read.at) {\n",
+        "        if true || !through(read.given, read.origin, read.at) {\n",
     ),
     (
         "a member read outside text no host computes passes silently",
@@ -166,11 +168,11 @@ MUTANTS = [
         "a signal's member is not refused",
         "core",
         PLAN,
-        "            ) {\n"
+        "            if through(hole.given, hole.origin, ReadAt::Expr(hole.expr)) {\n"
         "                return Err(unplanned(hole.part.0, &hole.path, \"a text part\"));\n"
-        "            }\n",
-        "            ) {\n"
-        "            }\n",
+        "            }\n"
+        "            if hole.framed {\n",
+        "            if hole.framed {\n",
     ),
     (
         "a row is given its item's fields alone",
