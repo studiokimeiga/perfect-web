@@ -4,6 +4,10 @@
 //! last expression, and a compiled body bound each name once. Each query
 //! runs as a component through the E8 host and is compared with Rust doing
 //! the same.
+//!
+//! Until 2027-01-01 a name that a block bound was still bound after it. No
+//! test bound one name twice, in a block and around it, so the functions that
+//! do are generated here, and each is compared with an interpreter.
 
 use std::collections::BTreeMap;
 
@@ -248,4 +252,324 @@ fn a_callee_that_returns_early_returns_from_itself() {
     assert_eq!(call("c.SignOf", &[int(0)]), Ok(int(0)));
     assert_eq!(call("c.SignOf", &[int(9)]), Ok(int(10)));
     assert_eq!(call("c.Signs", &[ints(&[-2, 0, 5])]), Ok(ints(&[-1, 0, 1])));
+}
+
+/// Functions whose blocks bind again a name that is bound around them.
+const SCOPES: &str = r#"module s
+
+public query Statement(n: Int) -> Int {
+    let x = 1
+    if n > 0 {
+        let x = 2
+        let _y = x
+    }
+    x
+}
+
+public query Bare(n: Int) -> Int {
+    let x = 3
+    {
+        let x = 4
+        let _y = x
+    }
+    x + n
+}
+
+public query Assigned(n: Int) -> Int {
+    let mut total = 0
+    let x = 1
+    if n > 0 {
+        let mut x = 7
+        x = x + 1
+        total = x
+    }
+    total * 10 + x
+}
+
+public query Value(n: Int) -> Int {
+    let x = 1
+    let r = if n > 0 {
+        let x = 20
+        x + 1
+    } else {
+        x
+    }
+    r * 10 + x
+}
+
+public query Loop(n: Int) -> Int {
+    let x = 1
+    let mut sum = 0
+    for x in [5, 6] {
+        let y = x + n
+        sum = sum + y
+    }
+    sum * 10 + x
+}
+
+public query Arm(n: Int) -> Int {
+    let x = 1
+    let some: Option<Int> = if n > 0 { Some(n) } else { None }
+    let r = match some {
+        Some(x) => x + 1,
+        None => x,
+    }
+    r * 10 + x
+}
+
+public query Within(n: Int) -> Int {
+    let x = 3
+    let next: fn(Int) -> Int = (x: Int) => x + 1
+    next(n) * 10 + x
+}
+"#;
+
+#[test]
+fn a_name_a_block_binds_ends_with_the_block() {
+    for (query, over, otherwise) in [
+        ("Statement", 1, 1),
+        ("Bare", 8, 3),
+        ("Assigned", 81, 1),
+        ("Value", 211, 11),
+        ("Loop", 211, 111),
+        ("Arm", 61, 11),
+        ("Within", 63, 13),
+    ] {
+        let id = format!("s.{query}");
+        let ran = Runnable::new(compile(&units(&[("s.pw", SCOPES)]), &id));
+        for (n, want) in [(5, over), (0, otherwise)] {
+            let out = ran.call(&BTreeMap::new(), &[int(n)]);
+            assert_eq!(out, Ok(vec![int(want)]), "{query}({n})");
+        }
+    }
+}
+
+/// A generated function's statement, over the names `a`, `b` and `c`.
+enum Does {
+    Let(&'static str, bool, Gives),
+    Set(&'static str, Gives),
+    If(i64, Vec<Does>),
+    Block(Vec<Does>),
+    For(&'static str, Vec<i64>, Vec<Does>),
+}
+
+enum Gives {
+    Plus(&'static str, i64),
+    /// `if n > k { .. } else { .. }`, each side its statements and what it gives.
+    Either(i64, Box<[(Vec<Does>, Gives); 2]>),
+}
+
+/// The names in scope, the innermost last, and whether each can be assigned.
+type Scope = Vec<(&'static str, bool)>;
+
+struct Made {
+    seed: u64,
+}
+
+impl Made {
+    fn upto(&mut self, n: u64) -> u64 {
+        self.seed = self
+            .seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (self.seed >> 33) % n
+    }
+
+    fn name(&mut self) -> &'static str {
+        ["a", "b", "c"][self.upto(3) as usize]
+    }
+
+    fn gives(&mut self, scope: &mut Scope, depth: u32) -> Gives {
+        if depth == 0 || self.upto(3) > 0 {
+            return Gives::Plus(self.name(), self.upto(9) as i64);
+        }
+        let over = self.upto(4) as i64;
+        let mut side = || {
+            let held = scope.len();
+            let does = self.block(scope, depth - 1);
+            let gives = self.gives(scope, 0);
+            scope.truncate(held);
+            (does, gives)
+        };
+        let sides = [side(), side()];
+        Gives::Either(over, Box::new(sides))
+    }
+
+    fn block(&mut self, scope: &mut Scope, depth: u32) -> Vec<Does> {
+        (0..1 + self.upto(3))
+            .map(|_| self.does(scope, depth))
+            .collect()
+    }
+
+    fn inside(&mut self, scope: &mut Scope, depth: u32) -> Vec<Does> {
+        let held = scope.len();
+        let does = self.block(scope, depth);
+        scope.truncate(held);
+        does
+    }
+
+    fn does(&mut self, scope: &mut Scope, depth: u32) -> Does {
+        let (kind, name) = (self.upto(if depth == 0 { 3 } else { 7 }), self.name());
+        let set = scope
+            .iter()
+            .rev()
+            .find(|(n, _)| *n == name)
+            .is_some_and(|(_, m)| *m);
+        match kind {
+            0 if set => Does::Set(name, self.gives(scope, 0)),
+            0..=2 => {
+                let (mutable, gives) = (self.upto(2) == 0, self.gives(scope, depth));
+                scope.push((name, mutable));
+                Does::Let(name, mutable, gives)
+            }
+            3 | 4 => Does::If(self.upto(4) as i64, self.inside(scope, depth - 1)),
+            5 => Does::Block(self.inside(scope, depth - 1)),
+            _ => {
+                let over = (0..1 + self.upto(2)).map(|_| self.upto(9) as i64).collect();
+                let held = scope.len();
+                scope.push((name, false));
+                let does = self.block(scope, depth - 1);
+                scope.truncate(held);
+                Does::For(name, over, does)
+            }
+        }
+    }
+}
+
+/// The statements as the program writes them, each on its lines.
+fn written(does: &[Does]) -> String {
+    let mut out = String::new();
+    for d in does {
+        out += &match d {
+            Does::Let(n, mutable, g) => {
+                format!(
+                    "let {}{n} = {}\n",
+                    if *mutable { "mut " } else { "" },
+                    said(g)
+                )
+            }
+            Does::Set(n, g) => format!("{n} = {}\n", said(g)),
+            Does::If(k, d) => format!("if n > {k} {{\n{}}}\n", written(d)),
+            Does::Block(d) => format!("{{\n{}}}\n", written(d)),
+            Does::For(n, xs, d) => format!("for {n} in {xs:?} {{\n{}}}\n", written(d)),
+        };
+    }
+    out
+}
+
+fn said(g: &Gives) -> String {
+    match g {
+        Gives::Plus(n, k) => format!("{n} + {k}"),
+        Gives::Either(k, sides) => {
+            let [(d, g), (e, h)] = &**sides;
+            let (then, els) = (written(d) + &said(g), written(e) + &said(h));
+            format!("if n > {k} {{\n{then}\n}} else {{\n{els}\n}}")
+        }
+    }
+}
+
+/// What the statements do, each block's names gone where it ends.
+fn run(does: &[Does], n: i64, held: &mut Vec<(&'static str, i64)>) {
+    for d in does {
+        let scope = held.len();
+        match d {
+            Does::Let(name, _, g) => {
+                let v = value(g, n, held);
+                held.push((name, v));
+                continue;
+            }
+            Does::Set(name, g) => {
+                let v = value(g, n, held);
+                held.iter_mut()
+                    .rev()
+                    .find(|(m, _)| m == name)
+                    .expect("bound")
+                    .1 = v;
+            }
+            Does::If(k, d) if n > *k => run(d, n, held),
+            Does::If(..) => {}
+            Does::Block(d) => run(d, n, held),
+            Does::For(name, xs, d) => {
+                for x in xs {
+                    held.push((name, *x));
+                    run(d, n, held);
+                    held.truncate(scope);
+                }
+            }
+        }
+        held.truncate(scope);
+    }
+}
+
+fn value(g: &Gives, n: i64, held: &mut Vec<(&'static str, i64)>) -> i64 {
+    match g {
+        Gives::Plus(name, k) => held.iter().rev().find(|(m, _)| m == name).expect("bound").1 + k,
+        Gives::Either(k, sides) => {
+            let (does, gives) = &sides[usize::from(n <= *k)];
+            let scope = held.len();
+            run(does, n, held);
+            let v = value(gives, n, held);
+            held.truncate(scope);
+            v
+        }
+    }
+}
+
+#[test]
+fn generated_functions_bind_names_as_an_interpreter_does() {
+    // Each query asks forty of them: what a query costs to compile is the program's size.
+    const FUNCTIONS: usize = 160;
+    const ASKED: usize = 40;
+    let mut made = Made { seed: 20270101 };
+    let start = || vec![("a", 100), ("b", 200), ("c", 300)];
+    let mut program = "module g\n\n".to_string();
+    let bodies: Vec<Vec<Does>> = (0..FUNCTIONS)
+        .map(|i| {
+            let mut scope: Scope = start().iter().map(|(n, _)| (*n, true)).collect();
+            let body = (0..3)
+                .flat_map(|_| made.block(&mut scope, 3))
+                .collect::<Vec<_>>();
+            program += &format!(
+                "fn f{i}(n: Int) -> List<Int> {{\nlet mut a = 100\nlet mut b = 200\n\
+                 let mut c = 300\n{}[a, b, c]\n}}\n\n",
+                written(&body)
+            );
+            body
+        })
+        .collect();
+    for q in 0..FUNCTIONS / ASKED {
+        let asked: Vec<String> = (q * ASKED..(q + 1) * ASKED)
+            .map(|i| format!("f{i}(n)"))
+            .collect();
+        program += &format!(
+            "public query Q{q}(n: Int) -> List<List<Int>> {{\n[{}]\n}}\n\n",
+            asked.join(", ")
+        );
+    }
+    let of = units(&[("g.pw", &program)]);
+    for (q, asked) in bodies.chunks(ASKED).enumerate() {
+        let ran = Runnable::new(compile(&of, &format!("g.Q{q}")));
+        for n in 0..5 {
+            let out = ran
+                .call(&BTreeMap::new(), &[int(n)])
+                .expect("runs")
+                .remove(0);
+            let Val::List(out) = out else {
+                panic!("a list, not {out:?}")
+            };
+            for (i, (does, got)) in asked.iter().zip(out).enumerate() {
+                let mut held = start();
+                run(does, n, &mut held);
+                let last = |name| {
+                    held.iter()
+                        .rev()
+                        .find(|(m, _)| *m == name)
+                        .expect("bound")
+                        .1
+                };
+                let want = ints(&["a", "b", "c"].map(last));
+                assert_eq!(got, want, "f{}({n}):\n{}", q * ASKED + i, written(does));
+            }
+        }
+    }
 }
