@@ -1,7 +1,7 @@
 ADR-0217 - what a handler at the top of the page captures is set again when it changes
 
 produced by: just e14-top-captures
-commit: 9d7a6f3d5ca4c5830c155a6a65b6420e067697cb
+commit: 5900ddff636588ce6548585b91d206c3ad651226
 rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
 
 == the plan and the speculation (compiler/pw-core/tests/top_level_captures.rs)
@@ -10,19 +10,19 @@ test a_handler_of_two_queries_is_written_again_for_each ... ok
 test an_attribute_of_two_queries_is_refused ... ok
 test a_page_whose_handlers_capture_no_query_plans_none ... ok
 test a_handlers_captures_at_the_top_are_planned_and_speculated ... ok
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.13s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.04s
 
 == the server's patch, and the browser's renderer
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test tests::a_handlers_captures_at_the_top_of_the_page_are_set_again ... ok
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1408 filtered out; finished in 22.22s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1436 filtered out; finished in 6.06s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s
 test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-✔ a handler of two queries is given the speculated one, and keeps what its element has of the other (17.648875ms)
+✔ a handler of two queries is given the speculated one, and keeps what its element has of the other (4.141ms)
 
 == mutation controls (scripts/top_captures_mutations.py)
 

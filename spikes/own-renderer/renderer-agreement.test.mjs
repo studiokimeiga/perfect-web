@@ -71,16 +71,24 @@ function fromTheServer(requests) {
 /** A value as JSON, each integer exact, and the text of a `Float` that JSON has no number for:
  * the form the server's reader is given. */
 function wire(v) {
-  if (typeof v === "number" && !Number.isFinite(v)) return JSON.stringify(String(v));
-  if (typeof v === "bigint") return v.toString();
-  if (v === null || v === undefined) return "null";
   if (Array.isArray(v)) return `[${v.map(wire).join(",")}]`;
-  if (typeof v === "object") {
-    return `{${Object.entries(v)
-      .map(([k, x]) => `${JSON.stringify(k)}:${wire(x)}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(v);
+  return v !== null && typeof v === "object" ? wireRecord(v) : wireOne(v);
+}
+
+function wireRecord(v) {
+  const fields = Object.entries(v).map(([k, x]) => `${JSON.stringify(k)}:${wire(x)}`);
+  return `{${fields.join(",")}}`;
+}
+
+/** A value with none in it: nothing at all is `null`. */
+function wireOne(v) {
+  const isNumber = ["number", "bigint"].includes(typeof v);
+  return isNumber ? wireNumber(v) : JSON.stringify(v ?? null);
+}
+
+function wireNumber(v) {
+  const text = String(v);
+  return typeof v === "bigint" || Number.isFinite(v) ? text : JSON.stringify(text);
 }
 
 /** The same request of the browser's renderer. */
