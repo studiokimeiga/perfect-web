@@ -55,8 +55,8 @@ MUTANTS = [
     (
         "a block ending in a binding is refused",
         LOWER,
-        "                        if tail && !matches!(expected, None | Some(Type::Unit)) {\n",
-        "                        if tail {\n",
+        "                if tail && !matches!(expected, None | Some(Type::Unit)) {\n",
+        "                if tail {\n",
     ),
     (
         "a handler that discards its call's answer is named nothing",
