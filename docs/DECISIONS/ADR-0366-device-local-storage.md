@@ -1098,6 +1098,17 @@ page's was changed since"), in three engines; and by sixteen mutants in
 second case, 6 and 8, six of the first seven of those fifteen fail in
 each engine; the older note kept under its key passes either way.
 
+**Only where there is an earlier version** (2027-01-01). The above made the
+device's runtime 14,189 bytes as sent, past the 14,000 it is held to
+(`e2e/device-runtime.spec.mjs`), on a page whose one kept value is at its
+first version: no device holds an earlier one of it to take on. The packaging
+now reads the version of each value a build's device pages keep, and where
+none is past its first, taking one on falls away (`PW_MIGRATES`, a feature as
+ADR-0428's are). TodoMVC's is 13,737 bytes; the bound is as it was. What is
+said of a store that cannot be read (point 6) stays in every page that keeps
+a value: a first draft dropped it with the rest, and a review found it. A page with a server
+keeps all of it, as does one on the device that keeps a later version.
+
 ## Landing (2026-10-21)
 
 Landed on `master` with train-12 at `e7664d2eb01aa8c6e91df594bd7270a84a8bf8de`
