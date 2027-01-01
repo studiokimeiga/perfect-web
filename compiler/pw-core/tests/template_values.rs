@@ -104,7 +104,7 @@ fn a_computed_hole_checks_and_does_not_build() {
     for markup in [
         "<p>{n + 1}</p>",
         "<p>{mk().a}</p>",
-        "<p title={\"lit\"}>x</p>",
+        "<p title={n + 1}>x</p>",
         "<button type=\"button\" disabled={!b}>x</button>",
         // And a condition, since ADR-0229.
         "{#if !b}<p>x</p>{/if}",

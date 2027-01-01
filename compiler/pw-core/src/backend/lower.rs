@@ -762,7 +762,9 @@ pub fn handler(
     // The module signals it names, provided to its body (ADR-0144), each by
     // the type its declaration writes. The browser says which instance each
     // is, where the handler is attached.
-    for (name, signal) in crate::template_ir::signals_named(cx.hirs, cx.ws, unit, body) {
+    for (name, signal) in
+        crate::template_ir::signals_named(cx.hirs, cx.ws, unit, types.lexical(), body)
+    {
         if f.signals.contains_key(&name) {
             continue;
         }
@@ -917,6 +919,28 @@ pub fn pure_expr_as(
 ) -> Lowering<Function> {
     pure(cx, unit, decl_id, inputs, export, span, |f, body, _| {
         f.expr(body, root, expected)
+    })
+}
+
+/// [`pure_expr_as`], where the source fixes what some names are (ADR-0482): the
+/// parameters of a view that a use of it gives text, a number or a truth.
+pub(crate) fn pure_expr_given(
+    cx: &Context<'_>,
+    (unit, decl_id): (usize, crate::hir::DeclId),
+    root: ExprId,
+    given: &std::collections::BTreeMap<String, crate::fixed::Fixed>,
+    expected: &Type,
+    export: &str,
+    span: Span,
+) -> Lowering<Function> {
+    pure(cx, unit, decl_id, &[], export, span, |f, body, _| {
+        for (name, value) in given {
+            let (value, ty) = value.constant();
+            let result = f.fresh();
+            let v = f.push(Instr::Const { result, value, ty });
+            f.locals.insert(name.clone(), v);
+        }
+        f.expr(body, root, Some(expected))
     })
 }
 

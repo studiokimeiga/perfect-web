@@ -74,6 +74,29 @@ impl PrivacyFacts {
     pub(crate) fn labels(&self) -> &BTreeMap<crate::resolve::DefId, Label> {
         &self.labels
     }
+
+    /// **Whose what `decl` makes is** (ADR-0483), as its contract says: what a call of it
+    /// makes, or everything it observes where that is not followed, as a predicate's.
+    pub(crate) fn makes(&self, def: crate::resolve::DefId, decl: &Decl) -> Label {
+        match is_called(decl.kind) {
+            true => self.summaries.get(&def).cloned().unwrap_or_default(),
+            false => self.reads.answers(def),
+        }
+    }
+}
+
+/// What a body may call, or read as a query, and a materialization, which is kept:
+/// [`summaries`] follows its value.
+fn is_called(kind: DeclKind) -> bool {
+    matches!(
+        kind,
+        DeclKind::Fn
+            | DeclKind::Query
+            | DeclKind::Command
+            | DeclKind::Subscription
+            | DeclKind::Resource
+            | DeclKind::Materialize
+    )
 }
 
 pub(crate) fn privacy_facts(
@@ -266,6 +289,8 @@ fn check_as_written(
     // ADR-0243's amendment and ADR-0472: markup is a line of its view. Before
     // the rest, since a view told so is not told also where it is used.
     let (mut named, mut placed) = (Vec::new(), Vec::new());
+    // ADR-0482: read where a view is first given a fixed value.
+    let props = std::cell::LazyCell::new(|| crate::fixed::props(hirs, workspace));
     for (i, u) in units.iter().enumerate() {
         // ADR-0047: a name used as a value resolves too, in lexical scope.
         let names = crate::names::check(workspace, hirs, i, &u.src);
@@ -282,7 +307,7 @@ fn check_as_written(
             &named[i].clauses,
         ));
         // ADR-0072: an element named with a capital letter is a view.
-        per_unit.extend(view_elements(workspace, hirs, i, &u.hir, &placed));
+        per_unit.extend(view_elements(workspace, hirs, i, &u.hir, &placed, &props));
         // ADR-0204: an element holds the children HTML permits, as it
         // renders them.
         per_unit.extend(nesting(workspace, hirs, i, &u.hir));
@@ -527,6 +552,17 @@ fn check_as_written(
                 &visible_types[i],
                 u,
             ));
+            // ADR-0482: an address given to a view that writes it, or written in braces,
+            // is asked what one written in quotes is.
+            let addresses = crate::fixed::addresses_given(hirs, workspace, i);
+            let ask = |given: &hir::Hir| {
+                let mut told = code_in_markup(given);
+                told.extend(crate::origins::check(given));
+                told.extend(crate::uploads::forms_given(hirs, given));
+                crate::routes::check(given, &routes, &mut told);
+                told
+            };
+            add_untold(&mut out, &ask(&addresses.known), ask(&addresses.given));
             // ADR-0473: a clause written as another language writes a setting is told
             // as that, and nothing in its line as what it would be there.
             let miswritten = &named[i].miswritten;
@@ -571,6 +607,18 @@ fn check_as_written(
         },
         unread,
     )
+}
+
+/// What is `told` of the addresses given to views, but for what `out` says of one as it is
+/// written, what its view is told `alone`, and what two elements of a view say alike.
+fn add_untold(out: &mut Vec<Diagnostic>, alone: &[Diagnostic], told: Vec<Diagnostic>) {
+    let place = |d: &Diagnostic| (d.code, d.primary_span.start, d.primary_span.end);
+    let of_the_source: BTreeSet<_> = out.iter().map(place).collect();
+    let words = |d: &Diagnostic| (place(d), d.message.clone());
+    let mut said: BTreeSet<_> = alone.iter().map(words).collect();
+    let once = |d: &Diagnostic| said.insert(words(d));
+    let untold = |d: &Diagnostic| !of_the_source.contains(&place(d));
+    out.extend(told.into_iter().filter(untold).filter(once));
 }
 
 /// **A type, a view or a page written alone is told once** (ADR-0467).
@@ -6129,7 +6177,7 @@ fn code_in_markup(hir: &Hir) -> Vec<Diagnostic> {
 /// dropped first, as a browser's URL parser drops them. `data:` is left to
 /// the author: an image can be one, and a document in one runs on an opaque
 /// origin.
-fn executing_url(text: &str) -> Option<String> {
+pub(crate) fn executing_url(text: &str) -> Option<String> {
     const HOLE: char = '\u{1}';
     let mut written = String::new();
     let mut rest = text;
@@ -6177,6 +6225,7 @@ fn view_elements(
     unit: usize,
     hir: &Hir,
     placed: &[crate::markup_place::Placed],
+    props: &dyn std::ops::Deref<Target = crate::fixed::Props>,
 ) -> Vec<Diagnostic> {
     use crate::resolve::Resolution;
 
@@ -6224,14 +6273,53 @@ fn view_elements(
                         .told
                         .contains(&crate::hir::DeclId(def.decl))
                 });
+                // A fixed value is written into the view's markup (ADR-0482).
+                let fixed: Vec<&str> = attrs
+                    .iter()
+                    .filter(|a| crate::fixed::Fixed::of_attribute(body, &a.value).is_some())
+                    .map(|a| a.name.as_str())
+                    .collect();
+                if why.is_none()
+                    && let Some(prop) = fixed.first()
+                    && crate::template_ir::contains_itself(workspace, hirs, def)
+                {
+                    why = Some(format!(
+                        "`<{tag}>` contains itself, and its prop `{prop}` is given a fixed \
+                         value: a view that contains itself is given names, or fields read \
+                         from one"
+                    ));
+                }
+                if why.is_none() {
+                    why = fixed.iter().find_map(|prop| {
+                        let does = props.refused(def, prop)?;
+                        Some(format!(
+                            "`<{tag}>`'s prop `{prop}` is given a fixed value, and its markup \
+                             {does}, which the build does not do yet"
+                        ))
+                    });
+                }
                 if why.is_none() {
                     why = attrs.iter().find_map(|a| match &a.value {
+                        _ if fixed.contains(&a.name.as_str()) => None,
+                        // As an element's own attribute is told when the page is built.
+                        AttrValue::Static(_) => Some(format!(
+                            "`<{tag}>`'s prop `{}` has a `{{` that opens no expression",
+                            a.name
+                        )),
+                        AttrValue::Expr(e) if crate::fixed::is_past_whole(body, *e) => {
+                            Some(format!(
+                                "`<{tag}>`'s prop `{}` is past 9007199254740992, the last \
+                                 whole number that a browser counts up to exactly",
+                                a.name
+                            ))
+                        }
                         AttrValue::Expr(e)
                             if crate::template_ir::value_path_of(body, *e).is_none() =>
                         {
                             Some(format!(
                                 "`<{tag}>`'s prop `{}` is computed, and a prop is a value: a name, \
-                                 or fields read from one (ADR-0073)",
+                                 fields read from one, or a text, a whole number, `true` or \
+                                 `false` (ADR-0482)",
                                 a.name
                             ))
                         }
@@ -10072,21 +10160,22 @@ pub(crate) fn summaries(
     let mut bodies = Vec::new();
     for (unit, hir) in hirs.iter().enumerate() {
         for (id, decl) in hir.all_decls() {
-            let callable = matches!(
-                decl.kind,
-                DeclKind::Fn
-                    | DeclKind::Query
-                    | DeclKind::Command
-                    | DeclKind::Subscription
-                    | DeclKind::Resource
-                    | DeclKind::Materialize
-            );
-            if callable && decl.body.is_some() {
+            if is_called(decl.kind) && decl.body.is_some() {
                 bodies.push((unit, id));
             }
         }
     }
+    // What a `user query` or a `user fn` answers is its user's (ADR-0318), whatever its
+    // type: a text says of itself no owner (ADR-0483).
     let mut out: BTreeMap<crate::resolve::DefId, Label> = BTreeMap::new();
+    for (unit, hir) in hirs.iter().enumerate() {
+        for (id, decl) in hir.all_decls() {
+            let reader = label_of(decl);
+            if !reader.is_public() {
+                out.insert(crate::resolve::DefId { unit, decl: id.0 }, reader);
+            }
+        }
+    }
     loop {
         let mut next = out.clone();
         for &(unit, id) in &bodies {

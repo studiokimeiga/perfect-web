@@ -1934,13 +1934,19 @@ pub fn element_captures(parts: &[Part], env: &Env) -> Result<Option<String>, Blo
 /// nothing is captured.
 fn captures_value(parts: &[&Part], env: &Env) -> Result<Option<String>, Blocked> {
     let mut paths: BTreeMap<String, String> = BTreeMap::new();
+    let mut object = serde_json::Map::new();
     for p in parts {
         let Part::Event {
-            captures, renames, ..
+            captures,
+            renames,
+            fixed,
+            ..
         } = p
         else {
             continue;
         };
+        // What the source fixes (ADR-0482). In one element's scope a name is one value.
+        object.extend(fixed.clone());
         for path in captures {
             // `item.id` of a view given `entry` is `entry.id` (ADR-0136).
             let at = match path.split_once('.') {
@@ -1957,10 +1963,9 @@ fn captures_value(parts: &[&Part], env: &Env) -> Result<Option<String>, Blocked>
             paths.insert(path.clone(), at);
         }
     }
-    if paths.is_empty() {
+    if paths.is_empty() && object.is_empty() {
         return Ok(None);
     }
-    let mut object = serde_json::Map::new();
     for (path, at) in &paths {
         let v = env
             .get(at)
