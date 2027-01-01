@@ -155,8 +155,8 @@ MUTANTS = [
     (
         "a page does not read in the graph what its layout reads",
         GRAPH,
-        "                    for (name, key) in queried(hirs[layout.unit].body(body_id)) {\n",
-        "                    for (name, key) in queried(hirs[layout.unit].body(body_id)).into_iter().take(0) {\n",
+        "                    for (name, key) in keyed(lhir, at, lhir.body(body_id)) {\n",
+        "                    for (name, key) in keyed(lhir, at, lhir.body(body_id)).into_iter().take(0) {\n",
     ),
     (
         "a layout's views are provided nothing they need, unchecked",

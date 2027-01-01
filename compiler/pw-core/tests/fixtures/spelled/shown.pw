@@ -75,3 +75,36 @@ page Shown() {
         </main>
     }
 }
+
+// What a host computes for a page is set by its path, for the whole page: the same member of an
+// arm's value, of a row, and of what the page asked for, each under a name that may be one.
+public query maybe() -> Option<Line>
+    freshness 5.minutes
+    cache     shared
+{ None }
+
+public query one() -> Line
+    freshness 5.minutes
+    cache     shared
+{ Line { id: 1, name: "one", cost: Cost { cents: 1 }, note: None } }
+
+fn shout(l: Line) -> String !{} { "{l.name}!" }
+
+page Members() {
+    route "/members"
+
+    let some = query maybe()
+    let shop = query basket()
+    let line = query one()
+    signal sent: String = ""
+
+    view {
+        <title>Members</title>
+        <main>
+            {#match some}{:Some(item)}<p>{item.shout}</p>{:None}{/match}
+            {#each shop.lines as item (item.id)}<p>{item.shout} <button type="button" on:press={() => sent = item.shout}>Say</button></p>{/each}
+            <p>{line.shout} {sent}</p>
+            {#each shop.lines as line (line.id)}<p>{line.shout}</p>{/each}
+        </main>
+    }
+}

@@ -1524,13 +1524,14 @@ fn planned_streams(
         for a in args {
             let given = params.contains(a) || (a.ends_with("()") && !a.contains('.'));
             if !given {
-                // By the name that is written, since the page holds the value under another.
-                let written = a.split(['~', '.']).next().unwrap_or(a);
-                let which = match params.iter().any(|p| p == written) {
+                // What hides a parameter is held under a name made of the one written.
+                let held = a.split(['.', '(']).next().unwrap_or(a);
+                let written = held.split('~').next().unwrap_or(held);
+                let named = |name: &str| params.iter().any(|p| p == name);
+                let which = match named(written) && !named(held) {
                     true => format!(
-                        "what the page gives that name before the stream, and not its parameter \
-                         `{written}`: a stream is asked with a page parameter or an \
-                         invocation-context call"
+                        "not the page's parameter `{written}` but another value of that name: a \
+                         stream is asked with a page parameter or an invocation-context call"
                     ),
                     false => "neither a page parameter nor an invocation-context call".into(),
                 };

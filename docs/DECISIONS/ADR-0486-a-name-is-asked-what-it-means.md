@@ -82,9 +82,13 @@ Each of these was run with the compiler before this change:
    gives that signal the body's own `theme`.
 11. **The name in `optimistic Cart() as now => ..` is the value shown**, whatever the command's
    parameters are called.
-12. **The dependency graph names a parameter in a key, and says `_` of anything else that a body names
-   itself**: any, as `invalidates_on` says it. A host finds which entries a change reaches by the
-   parameters in those keys, and takes what it does not know for any of them.
+12. **The dependency graph names a parameter in a key, and says of a local what its `let` makes it
+   of**: `let a = query Which(id)` and then `query Item(a)` is there as `Item(Which(id))`. A host finds
+   which entries a change reaches by the parameters in those keys, and takes what it does not know for
+   any of them. So a local's name is in no key, and two locals are two keys, which `pw diff` tells a
+   reviewer of (ADR-0149). Of a signal, a `let mut`, and what a function is given or an arm binds, a
+   key says `_`, any, as `invalidates_on` says it, and so it does of a `let` that takes more than 160
+   characters to say.
 
 ### Considered
 
@@ -109,9 +113,15 @@ of the two that are refused on purpose.
 At first each name was left out of what was compared, wherever it stood. Three reviews found faults
 behind that, which the test called the same. So what is compared is tested too:
 `tests/everything_built_is_compared.rs` changes each value in what is built of those programs, one at a
-time, 17,560 times: a name to each other that stands in such a place, a number, a word of a module, an
-entry left out. Each must be told otherwise. A template's `schema` is the one thing left out. It is a hash
-of the template as it is written, and the template is compared.
+time, over 18,000 times: a name to each other that stands in such a place, a number, a word of a module, an
+entry left out. Each must be told otherwise. A fourth review found a fault that no one change shows: two
+values of a page that a host computes by one path, where the name that tells them apart was not made. So
+each name that the compiler made for a plan is taken back too, in all that is built at once.
+
+These are not told as they are written: a local's name, which is what the test is about; a handler's
+identity, a hash of its source, which is told by the handler that it finds; the order of what has none,
+such as the rows that a plan lists; and a template's `schema`, a hash of the template as it is written,
+which is compared.
 
 `tests/fixtures/spelled_pairs` has a small program for each place that the larger ones do not reach, with
 what it is told.

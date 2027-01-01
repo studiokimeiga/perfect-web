@@ -320,8 +320,38 @@ MUTANTS = [
     (
         "the graph takes a local for the parameter that it is spelled as",
         GRAPH,
-        "        Some(_) => \"_\".to_string(),\n",
+        '        Some(local) => made.get(&local).cloned().unwrap_or_else(|| "_".into()),\n',
         "        Some(_) => written.to_string(),\n",
+    ),
+    (
+        "a key says what a signal and a `let mut` began as",
+        GRAPH,
+        "        if mutable(*pat) {\n",
+        "        if false && mutable(*pat) {\n",
+    ),
+    (
+        "a key says of no local what it is made of",
+        GRAPH,
+        "            made.insert(Binder::Pattern(*pat), of);\n",
+        "",
+    ),
+    (
+        "a key says all of a local that is long to say",
+        GRAPH,
+        "    const LONGEST: usize = 160;\n",
+        "    const LONGEST: usize = 1600;\n",
+    ),
+    (
+        "a key says the name of a local that it calls",
+        GRAPH,
+        "key_text(body, *callee, named)",
+        "key_text(body, *callee, &|_, n| n.to_string())",
+    ),
+    (
+        "a part of a parameter is told as another value of its name",
+        PAGE_VALUES,
+        "                let which = match named(written) && !named(held) {\n",
+        "                let which = match named(written) {\n",
     ),
 ]
 

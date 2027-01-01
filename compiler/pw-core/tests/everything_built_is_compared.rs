@@ -2,13 +2,17 @@
 //!
 //! `spelled_otherwise.rs` says that a local's name changes nothing, by what `told_apart` tells of
 //! two builds. What that leaves out, a name could change unseen. It left out each word that either
-//! spelling had, until 2027-01-01, and two reviews found what it hid.
+//! spelling had, until 2027-01-01, and three reviews found what it hid.
 //!
 //! So each value in what is built of the programs written for it is changed here, one at a time: a
 //! name to another that stands in such a place, a number, a text, an entry left out. Each must be
 //! told otherwise then, but for a template's `schema`: it is a hash of the template as it is
 //! written, its names with it, and what it is a hash of is compared. So is a handler's identity,
 //! which is told by the handler that it finds.
+//!
+//! And a page tells two values of one name apart by a name that the compiler makes, `item~1`. Each of
+//! those is taken back here, to the name as written, in all that is built at once: what is then told
+//! of two values by one name must differ, and no change of one place is that.
 //!
 //! The components, the modules, the contracts, and what is made of declarations alone are told as
 //! they are, and nothing here changes them.
@@ -177,6 +181,70 @@ impl Asked<'_> {
     }
 }
 
+/// Each name that the compiler made of a written one, `item~1`, in the plans of the pages. A row
+/// or an arm that no plan names is found by where it is, whatever its name.
+fn made_names(of: &Build) -> BTreeSet<String> {
+    let plans: Vec<_> = (of.pages.iter().filter_map(|p| p.plan.as_ref().ok())).collect();
+    let text = serde_json::to_string(&plans).expect("it is written");
+    let word = |c: char| c.is_alphanumeric() || c == '_' || c == '~';
+    let mut out = BTreeSet::new();
+    for (i, _) in text.match_indices('~') {
+        let start = text[..i].rfind(|c| !word(c)).map_or(0, |n| n + 1);
+        let end = text[i..].find(|c| !word(c)).map_or(text.len(), |n| i + n);
+        // The first of its path: `t.Home~ui` and `#t.Home~ui~5` are names of other things.
+        if !text[..start].ends_with(['.', '#']) {
+            out.insert(text[start..end].to_string());
+        }
+    }
+    out
+}
+
+/// `text` with the name `made` as it was written.
+fn taken_back(text: &str, made: &str) -> String {
+    let written = made.split('~').next().expect("a name");
+    let word = |c: char| c.is_alphanumeric() || c == '_' || c == '~';
+    let (mut out, mut rest) = (String::new(), text);
+    while let Some((before, after)) = rest.split_once(made) {
+        let whole = !before.ends_with(word) && !after.starts_with(word);
+        out += before;
+        out += if whole { written } else { made };
+        rest = after;
+    }
+    out + rest
+}
+
+/// `of` with the name `made` as it was written, in everything that a page is made of.
+fn without(of: &Build, made: &str) -> Build {
+    fn again<T: Serialize + DeserializeOwned>(of: &T, made: &str) -> T {
+        let text = serde_json::to_string(of).expect("it is written");
+        serde_json::from_str(&taken_back(&text, made)).expect("it is read")
+    }
+    let mut of = of.clone();
+    of.templates = again(&of.templates, made);
+    for plan in of.pages.iter_mut().filter_map(|p| p.plan.as_mut().ok()) {
+        *plan = again(plan, made);
+    }
+    for h in &mut of.handlers {
+        if let Encoding::Encoded(m) = &mut h.module {
+            m.source = taken_back(&m.source, made);
+        }
+    }
+    for source in of
+        .computed
+        .iter_mut()
+        .filter_map(|c| c.module.as_mut().ok())
+    {
+        *source = taken_back(source, made);
+    }
+    for s in &mut of.speculations {
+        if let Encoding::Encoded(m) = &mut s.module {
+            m.source = taken_back(&m.source, made);
+            m.bindings = again(&m.bindings, made);
+        }
+    }
+    of
+}
+
 fn encoded<T>(module: &mut Encoding<T>) -> &mut T {
     match module {
         Encoding::Encoded(m) => m,
@@ -186,7 +254,7 @@ fn encoded<T>(module: &mut Encoding<T>) -> &mut T {
 
 #[test]
 fn each_thing_that_is_built_is_compared() {
-    let (mut asked, mut unseen) = (0, Vec::new());
+    let (mut asked, mut names, mut unseen) = (0, 0, Vec::new());
     std::panic::set_hook(Box::new(|_| {}));
     for file in sources_in("compiler/pw-core/tests/fixtures/spelled") {
         let Some((mut built, own)) = built(&file) else {
@@ -250,13 +318,21 @@ fn each_thing_that_is_built_is_compared() {
                 &mut encoded(&mut b.speculations[i].module).regions
             });
         }
+        for made in made_names(a.built) {
+            let all = vec![(made.clone(), without(a.built, &made))];
+            a.each("the name ", all, |b| b);
+            names += 1;
+        }
         asked += a.asked;
         let name = file.file_name().expect("a name").display().to_string();
         unseen.extend(a.unseen.iter().map(|u| format!("{name}: {u}")));
     }
     let _ = std::panic::take_hook();
-    println!("{asked} changes, {} unseen", unseen.len());
-    assert!(asked > 3000, "{asked} changes");
+    println!(
+        "{asked} changes, {names} of them names, {} unseen",
+        unseen.len()
+    );
+    assert!(asked > 3000 && names > 10, "{asked} changes, {names} names");
     assert!(
         unseen.is_empty(),
         "{}:\n{}",

@@ -3,9 +3,10 @@
 //! spellings of one program are built to the same then, and a handler that sets the other signal,
 //! a part that reads the other loop's row, or a speculation told to the other answer, is not.
 //!
-//! Nothing is left out. A name that this does not know stays as it is spelled, so that the two
-//! differ: until 2027-01-01 every word that either spelling had was left out of both, wherever it
-//! stood, and what a page's plan read of a row, and what a speculation's module said, was hidden.
+//! A name that this does not know stays as it is spelled, so that the two differ, and
+//! `everything_built_is_compared.rs` holds that nothing else is left out. Until 2027-01-01 every
+//! word that either spelling had was left out of both, wherever it stood, and what a page's plan
+//! read of a row, and what a speculation's module said, was hidden.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -343,7 +344,10 @@ impl Drawn {
             s.args.iter_mut().for_each(own);
         }
         for p in plan.parts.iter_mut().chain(&mut plan.derived) {
-            p.path = self.the_read(&p.path, p.part);
+            // A host sets it by its path, for the whole page: each part that reads the path is
+            // given it, whatever the name is there.
+            let given = self.read(&p.path, None);
+            p.path = format!("{} {given:?}", self.the_read(&p.path, p.part));
             own(&mut p.binding);
         }
         for l in &mut plan.live {

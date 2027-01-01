@@ -227,7 +227,7 @@ fn a_stream_is_asked_with_what_its_key_means() {
         ] {
             let told = not_built(&page(declares, true, &[&answer], &markup));
             let which = match name {
-                "a" => "what the page gives that name before the stream, and not its parameter `a`",
+                "a" => "not the page's parameter `a` but another value of that name: ",
                 _ => "neither a page parameter nor an invocation-context call",
             };
             let why = format!("'s query is given `{name}`, which is {which}");
@@ -252,15 +252,40 @@ fn a_stream_is_asked_with_what_its_key_means() {
             assert_ne!(plan.bindings[0].binding, "a", "{src}");
         }
     }
+    // What a layout's stream is asked with is the layout's own, and the page's parameter is the
+    // page's. And a part of the parameter is no other value of its name.
+    let layout = format!(
+        "{declares}layout Frame {{\n    let a = query X()\n    view {{ <header>{}</header><slot /> \
+         }}\n}}\n\n",
+        stream("a")
+    );
+    let loud = format!("{declares}fn loud(s: String) -> String !{{}} {{ \"{{s}}!\" }}\n\n");
+    let hides = "`a`, which is not the page's parameter `a` but another value of that name: ";
+    for (declares, statements, markup, why) in [
+        (&layout, vec!["layout Frame"], "<p>{a}</p>".into(), hides),
+        (
+            &loud,
+            vec![],
+            stream("a.loud()"),
+            "`a.loud()`, which is neither a page parameter nor",
+        ),
+    ] {
+        let told = not_built(&page(declares, true, &statements, &markup));
+        assert!(
+            matches!(told.as_slice(), [one] if one.starts_with("PW6601") && one.contains(why)),
+            "{told:#?}"
+        );
+    }
 }
 
-/// **The graph says a parameter only where a key is one.** A cached document is built again when
-/// what it was built from changes, and which of the entries that is, is found by the parameters
-/// that the graph's keys name. `let id = query Which(id)` and then `query Item(id)` was there as
-/// `Item` asked with the parameter, until 2027-01-01: a change to the item that `Which` answered
-/// reached no document.
+/// **The graph says a parameter only where a key is one**, and of a local what it is made of. A
+/// cached document is built again when what it was built from changes, and which of the entries
+/// that is, is found by the parameters that the graph's keys name. `let id = query Which(id)` and
+/// then `query Item(id)` was there as `Item` asked with the parameter, until 2027-01-01: a change
+/// to the item that `Which` answered reached no document.
 #[test]
 fn the_graph_asks_with_what_its_key_means() {
+    const BOTH: &str = "fn both(a: String, b: String) -> String !{} { \"{a}{b}\" }\n\n";
     let asked = |src: &str, from: &str, to: &str| -> Vec<Vec<String>> {
         let edges = built(src).graph.edges.into_iter();
         edges
@@ -270,22 +295,56 @@ fn the_graph_asks_with_what_its_key_means() {
     };
     let kept = |statements: &str| {
         let src = format!(
-            "module t\n\n{QUERIES}materialize Kept(k: String) -> String {{\n    \
+            "module t\n\n{QUERIES}{BOTH}materialize Kept(k: String) -> String {{\n    \
              partition public\n    regenerate on_invalidation\n    stampede single_flight\n    \
              fallback last_known_good\n\n{statements}\n}}\n"
         );
         asked(&src, "t.Kept", "t.Of")
     };
-    assert_eq!(kept("    let got = query Of(k)\n    got"), [["k"]]);
     for name in ["k", "other"] {
-        for answer in ["query X()", "\"{k}!\""] {
-            let src = format!("    let {name} = {answer}\n    let got = query Of({name})\n    got");
-            assert_eq!(kept(&src), [["_"]], "{src}");
+        for (made, key) in [
+            ("let NAME = query X()", "X()"),
+            ("let NAME = k", "k"),
+            ("let first = query X()\n    let NAME = first", "X()"),
+            // What no key says, and what has more than one value.
+            ("let NAME = \"{k}!\"", "_"),
+            ("let mut NAME = k", "_"),
+            (
+                "let loud: fn(String) -> String = (s) => \"{s}!\"\n    let NAME = loud(k)",
+                "_(k)",
+            ),
+        ] {
+            let made = made.replace("NAME", name);
+            let src = format!("    {made}\n    let got = query Of({name})\n    got");
+            assert_eq!(kept(&src), [[key]], "{src}");
         }
     }
+    assert_eq!(kept("    let got = query Of(k)\n    got"), [["k"]]);
     // Its own first, which the parameter keys, and then what that answered.
     let both = kept("    let k = query Of(k)\n    let got = query Of(k)\n    got");
-    assert_eq!(both, [["_"], ["k"]]);
+    assert_eq!(both, [["Of(k)"], ["k"]]);
+    // **Two locals are two keys**, so that `pw diff` tells a document that reads the other.
+    let chain = |last: &str| {
+        let lets = "let a = query X()\n    let b = query Of(a)";
+        kept(&format!(
+            "    {lets}\n    let got = query Of({last})\n    got"
+        ))
+    };
+    assert_eq!(chain("a"), [["X()"]]);
+    assert_eq!(chain("b"), [["Of(X())"], ["X()"]]);
+    // One whose words are long is any: each of these is made of the one before it, twice.
+    let twice: Vec<String> = (1..40)
+        .map(|n| format!("    let t{n} = both(t{0}, t{0})", n - 1))
+        .collect();
+    let long = format!(
+        "    let t0 = k\n{}\n    let got = query Of(t39)\n    got",
+        twice.join("\n")
+    );
+    let keys = kept(&long);
+    assert!(
+        keys[0][0].contains('_') && keys[0][0].len() <= 160,
+        "{keys:?}"
+    );
 
     // A page's signal beside its parameter, and its layout's, which is given neither.
     let markup = "<p>{got}</p>";
