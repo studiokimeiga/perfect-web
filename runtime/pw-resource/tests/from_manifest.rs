@@ -236,7 +236,7 @@ fn every_accepted_corpus_resource_produces_a_manifest_the_schema_understands() {
         }
     }
 
-    // The accepted corpus declares exactly 30 written resources: the 14
+    // The accepted corpus declares exactly 31 written resources: the 14
     // through C26 (including A-038's loop query), plus A-050's four table
     // queries and two commands, A-058's command and query (track
     // `row-ownership`, a predicate with a body required where it is
@@ -244,10 +244,11 @@ fn every_accepted_corpus_resource_produces_a_manifest_the_schema_understands() {
     // table read by anyone and written by its owner), A-062's command
     // and two queries (corpus C34, ADR-0440: a public table that keeps an
     // upload as its asset), and A-064's query and command (C37, ADR-0462: a
-    // public table no one owns). Generated functions and predicates are not
+    // public table no one owns), and A-066's query (C39, a reader's own
+    // rows). Generated functions and predicates are not
     // manifests, an upload's among them (A-061's). Pin every declaration so a
     // missing lowering cannot shrink the sample.
-    assert_eq!(total, 30, "expected every accepted resource declaration");
+    assert_eq!(total, 31, "expected every accepted resource declaration");
     assert!(
         unparsed.is_empty(),
         "{} policy value(s) the schema does not understand:\n{}",

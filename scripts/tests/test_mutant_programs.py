@@ -36,6 +36,8 @@ for f, text in texts.items():
         print("error: [PW5001] `Unread` declares a shared cache"); errors += 1
     if "uses helper" in text and not any("fn helper" in t for t in texts.values()):
         print("error: [PW0100] unknown name `helper`"); errors += 1
+    if "ANOTHERS" in text:
+        print("error: [PW0373] `at` binds `pw:host/clock#at`, which is the platform's to bind"); errors += 1
 print(f"pw check: {len(texts)} file(s), {errors} error(s), 0 warning(s)")
 """
 
@@ -138,6 +140,17 @@ class MutantPrograms(unittest.TestCase):
         code, out = run(tree(files, script("fn helper() {} // kept\n")))
         self.assertEqual(code, 1, out)
         self.assertIn("the helper is gone: names ['PW0100'], and the program it leaves checks", out)
+
+    def test_the_platforms_own_source_may_differ_from_the_one_pw_holds(self):
+        # PW0373 says only that they differ, and only of that source.
+        files = {
+            "packages/pw-platform-web/clock.pw": "module clock\nx\n",
+            "examples/store/app.pw": "module store.app\nimport clock\nx\n",
+        }
+        for changed, code in (("packages/pw-platform-web/clock.pw", 0), ("examples/store/app.pw", 1)):
+            with self.subTest(changed=changed):
+                got, out = run(tree(files, one(changed, "x\n", "ANOTHERS\n")))
+                self.assertEqual(got, code, out)
 
     def test_the_control_a_mutant_that_leaves_a_program_passes(self):
         code, out = self.run_on("place(b, a, c)")

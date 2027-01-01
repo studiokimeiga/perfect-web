@@ -13,7 +13,7 @@ module cart.commands
 import domain.{ MenuItem, PositiveInt, InteractionId, CartError }
 
 import Carts
-import Menu
+import Menus
 // E6: the cache entry this command drops has to be a resource that exists.
 import Resources.{ Cart }
 // 2026-08-10: the body called `current_consumer()`, which is declared nowhere,
@@ -46,11 +46,13 @@ command add_to_cart(item: MenuItem, quantity: PositiveInt)
     emits         CartChanged(current_session())
     retry         transport_only(max = 2, jitter = true)
 {
-    // Revalidate availability inside the transaction, not before it.
-    // `Menu.is_available` answers a `Bool`, which has no failure for `?` to
-    // return: this read `Menu.is_available(item)?` until 2026-09-26, when
-    // `?`'s operand was first checked (ADR-0068).
-    let available = Menu.is_available(item.id)
+    // Revalidate availability inside the transaction, not before it: the
+    // deployment's menu, as the canonical store asks it. `is_available`
+    // answers a `Bool`, which has no failure for `?` to return: this read
+    // `Menu.is_available(item)?` until 2026-09-26, when `?`'s operand was
+    // first checked (ADR-0068), and `Menu`'s, a placeholder no build
+    // accepts, until 2026-12-27.
+    let available = Menus.is_available(item.id)
     if !available {
         return Err(CartError.ItemUnavailable(item.id))
     }

@@ -12,7 +12,8 @@
 module store.store_summary
 
 import domain.{ StoreId }
-import Resources.{ Store }
+// A-003's query, which has a body: the library's `Resources.Store` has none.
+import store.queries.{ Store }
 
 page StoreSummary(id: StoreId) {
     route "/stores/{id}/summary"
