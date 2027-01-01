@@ -20,6 +20,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 LOWER = ROOT / "compiler/pw-core/src/lower.rs"
 POLICY = ROOT / "compiler/pw-core/src/policy.rs"
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
+NAMES = ROOT / "compiler/pw-core/src/names.rs"
 GRAPH = ROOT / "runtime/pw-materialize/src/graph.rs"
 MATERIALIZE = ROOT / "runtime/pw-materialize/src/lib.rs"
 
@@ -57,9 +58,9 @@ MUTANTS = [
     ),
     (
         "a listener's argument is resolved as a term",
-        CHECK,
-        "            if root.context == crate::hir::ExecutionContext::Listener {",
-        "            if root.context == crate::hir::ExecutionContext::Listener && false {",
+        NAMES,
+        "        if root.context == Cx::Listener\n",
+        "        if false && root.context == Cx::Listener\n",
     ),
     (
         "an event's values are read as a set",

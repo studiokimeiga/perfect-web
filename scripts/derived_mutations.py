@@ -45,9 +45,9 @@ MUTANTS = [
         # fault, where the inference the check uses adds them: calls alone.
         "only what a derived value calls counts",
         EFFECTS,
-        "        self.member_effects(body, body.root, types, &mut out, reads.as_deref_mut());\n"
-        "        self.value_effects(unit, body, body.root, types, &mut out, reads);\n",
-        "        let _ = &mut out;\n",
+        "            self.member_effects(body, at, types, &mut found, reads.as_deref_mut());\n"
+        "            self.value_effects(unit, body, at, types, &mut found, reads.as_deref_mut());\n",
+        "            let _ = &mut found;\n",
     ),
 ]
 

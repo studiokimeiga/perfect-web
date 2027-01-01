@@ -45,7 +45,7 @@ MUTANTS = [
         "a page served at a route may state no title",
         "core",
         CHECK,
-        "        if !page || !(stated.is_none() || blank) {\n",
+        "        if !page || !(stated.is_none() || blank) || crate::markup_place::returns(body) {\n",
         "        if true {\n",
     ),
     (
@@ -113,8 +113,8 @@ MUTANTS = [
         PLAN,
         # Re-anchored by ADR-0300, whose plan names its scope after the
         # title, and by the layouts' ADR, whose plan names its layout after it.
-        "            title,\n            scope: crate::resume::page_scope(hir, decl).to_string(),\n",
-        "            title: None,\n            scope: crate::resume::page_scope(hir, decl).to_string(),\n",
+        "            title,\n            scope: crate::resume::page_scope(decl).to_string(),\n",
+        "            title: None,\n            scope: crate::resume::page_scope(decl).to_string(),\n",
     ),
     (
         "a title that reads a speculated value is let through",

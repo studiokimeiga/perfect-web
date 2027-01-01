@@ -210,6 +210,12 @@ fn an_interfaces_terms_are_checked_as_any_declarations() {
     );
     // A key's name is resolved.
     assert_eq!(codes("emits Changed(nosuch)"), ["PW0021"]);
+    // And a call's, which has a rule of its own, in a key and in a transition.
+    assert_eq!(codes("emits Changed(nosuch(x))"), ["PW0021"]);
+    assert_eq!(
+        codes("emits Changed(x)\n    optimistic Thing(x) as t => nosuch(t)"),
+        ["PW0021"]
+    );
     // A speculation's target is invalidated by the command.
     assert_eq!(codes("optimistic Thing(x) as t => t + 1"), ["PW5107"]);
     // A transition performs nothing.

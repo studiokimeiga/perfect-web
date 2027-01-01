@@ -1,0 +1,150 @@
+ADR-0471 - an attribute is one its element has
+
+produced by: just e14-attribute-names
+commit: 87f83b7968e0573e93d2c56c160cd446ab4b8080
+rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
+
+== every attribute, and what one its element does not have is told (compiler/pw-core/tests/attribute_names.rs)
+
+test a_name_of_ones_own_begins_with_data ... ok
+test a_name_with_a_colon_is_told_what_has_one ... ok
+test a_custom_elements_attribute_is_the_text_it_is_given ... ok
+test a_component_a_custom_element_and_a_drawing_are_not_held_to_it ... ok
+test a_part_of_a_drawing_is_one ... ok
+test a_name_is_read_whatever_its_case ... ok
+test a_name_of_reacts_in_a_drawing_is_told_svgs ... ok
+test a_name_mistyped_is_told_the_nearest_its_element_has ... ok
+test a_boolean_attribute_is_one_whatever_its_case ... ok
+test a_pages_metadata_is_not_judged_twice ... ok
+test a_habit_is_told_what_its_element_takes ... ok
+test a_dynamic_attribute_and_a_static_one_are_the_same ... ok
+test a_real_attribute_on_another_element_is_told_which_have_it ... ok
+test a_slip_no_one_else_tells_is_told_as_before ... ok
+test what_is_not_the_standards_and_is_read_is_taken ... ok
+test what_html_took_out_is_told_what_took_its_place ... ok
+test another_word_is_not_taken_for_a_slip ... ok
+test one_mistake_is_one_error ... ok
+test an_attribute_the_standard_does_not_give_an_element_is_refused ... ok
+test the_corpus_is_taken ... ok
+test a_component_named_as_an_element_is_a_component ... ok
+test a_drawing_costs_no_more_than_its_size ... ok
+test every_attribute_the_standard_gives_an_element_is_taken ... ok
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.25s
+
+== mutation controls (scripts/attribute_names_mutations.py)
+
+baseline: 36 passed, 0 failed
+the rule does not run: KILLED (18 of 23 tests fail)
+an attribute is left out of the table on one of its elements: KILLED (1 of 23 tests fail)
+an attribute is given to an element that has it not: KILLED (1 of 23 tests fail)
+an attribute only the list of elements has is left out: KILLED (1 of 23 tests fail)
+an attribute only the list of attributes has is left out: KILLED (1 of 23 tests fail)
+an attribute of every element is no element's: KILLED (1 of 23 tests fail)
+an element is not in the list: KILLED (1 of 23 tests fail)
+an element that takes any attribute is held to the table: KILLED (1 of 23 tests fail)
+a name is read in the case it is written: KILLED (3 of 23 tests fail)
+a tag is read in the case it is written: KILLED (1 of 23 tests fail)
+an event is no attribute: KILLED (3 of 23 tests fail)
+a frame's value is no attribute: KILLED (2 of 23 tests fail)
+`On:press` is an event: KILLED (1 of 23 tests fail)
+`data-row` is no attribute: KILLED (2 of 23 tests fail)
+`role` is no attribute: KILLED (3 of 23 tests fail)
+a textarea has no value: KILLED (2 of 23 tests fail)
+every element has a value: KILLED (1 of 23 tests fail)
+a stylesheet has no type: KILLED (1 of 23 tests fail)
+`xml:lang` is read: KILLED (1 of 23 tests fail)
+`xml:lang` is refused beside a `lang`: KILLED (1 of 23 tests fail)
+RDFa's attributes are no element's: KILLED (1 of 23 tests fail)
+RDFa's `content` is refused beside its `property`: KILLED (1 of 23 tests fail)
+`content` alone is RDFa's: KILLED (4 of 23 tests fail)
+what other standards add is refused: KILLED (2 of 23 tests fail)
+what another standard adds to one element is every element's: KILLED (1 of 23 tests fail)
+an animation's name is no attribute: KILLED (1 of 23 tests fail)
+any name is an animation's: KILLED (1 of 23 tests fail)
+an element HTML does not list is judged: KILLED (2 of 23 tests fail)
+what a drawing holds is judged: KILLED (4 of 23 tests fail)
+a part of a drawing in a view of its own is judged: KILLED (1 of 23 tests fail)
+a link in a drawing is judged in a view of its own: KILLED (1 of 23 tests fail)
+a part in a block of a link is not seen: KILLED (1 of 23 tests fail)
+every link is a drawing's: KILLED (5 of 23 tests fail)
+a name of React's in a drawing is taken: KILLED (1 of 23 tests fail)
+`strokeWidth` is taken: KILLED (1 of 23 tests fail)
+a component's prop in a drawing is judged: KILLED (2 of 23 tests fail)
+a custom element's attribute in a drawing is judged: KILLED (1 of 23 tests fail)
+a resource's argument in a drawing is judged: KILLED (2 of 23 tests fail)
+MathML's `fontstyle` is told SVG's: KILLED (1 of 23 tests fail)
+a custom element's `alpha` is its presence: KILLED (1 of 23 tests fail)
+a custom element's `open` is a text: KILLED (1 of 23 tests fail)
+`xlinkHref` is taken: KILLED (1 of 23 tests fail)
+SVG's names are told on HTML's elements: KILLED (1 of 23 tests fail)
+`<math>` is no drawing: KILLED (1 of 23 tests fail)
+markup a value chooses in a drawing is judged: KILLED (1 of 23 tests fail)
+a component named as an element is judged: KILLED (2 of 23 tests fail)
+a page's metadata is judged twice: KILLED (1 of 23 tests fail)
+an item's property is not judged: KILLED (1 of 23 tests fail)
+a page's canonical link is judged twice: KILLED (1 of 23 tests fail)
+a `<script>`, which is refused whole, is judged too: KILLED (1 of 23 tests fail)
+the whole attribute is the place, and not its name: KILLED (14 of 23 tests fail)
+what CSS says is not told so: KILLED (1 of 23 tests fail)
+what CSS says is told on some elements alone: KILLED (1 of 23 tests fail)
+what a page computes is told to be a style: KILLED (1 of 23 tests fail)
+what is written in braces is taken for computed: KILLED (1 of 23 tests fail)
+an item's `content` is told to be left out: KILLED (1 of 23 tests fail)
+what was replaced is not told by what: KILLED (1 of 23 tests fail)
+a colour is another element's to have: KILLED (1 of 23 tests fail)
+a `<script>` is offered to write an attribute on: KILLED (1 of 23 tests fail)
+the page's own `<meta>` is offered to write an attribute on: KILLED (1 of 23 tests fail)
+`srcdoc` is offered for a name near it: KILLED (1 of 23 tests fail)
+two letters that changed places are two slips: KILLED (2 of 23 tests fail)
+two slips in a short name are near: KILLED (1 of 23 tests fail)
+two slips in a long name are far: KILLED (1 of 23 tests fail)
+another letter in a short word is a slip: KILLED (1 of 23 tests fail)
+another word is a slip: KILLED (1 of 23 tests fail)
+a name of two letters is near: KILLED (1 of 23 tests fail)
+`validate` is told `novalidate`: KILLED (1 of 23 tests fail)
+`unchecked` is told `checked`: KILLED (1 of 23 tests fail)
+the page's `<meta media>` is offered: KILLED (1 of 23 tests fail)
+any `xmlns` is taken: KILLED (1 of 23 tests fail)
+HTML's own `xmlns` is refused: KILLED (1 of 23 tests fail)
+what is farther is told beside what is near: KILLED (1 of 23 tests fail)
+`role` is no name that is near: KILLED (2 of 23 tests fail)
+ARIA's names are not near: KILLED (2 of 23 tests fail)
+`xml:lang` is not told `lang`: KILLED (1 of 23 tests fail)
+a name of one's own keeps its capitals: KILLED (3 of 23 tests fail)
+a name that no `data-` can hold is told as one: KILLED (1 of 23 tests fail)
+what another rule answers is told twice: KILLED (1 of 23 tests fail)
+what any rule says of an attribute no element has is told too: KILLED (2 of 23 tests fail)
+a value on a `<select>` is told by its name: KILLED (1 of 23 tests fail)
+a value bound where nobody types is told by its name: KILLED (1 of 23 tests fail)
+an attribute given twice is told twice that it is not there: KILLED (1 of 23 tests fail)
+an event attribute is told twice: KILLED (1 of 23 tests fail)
+a mistyped `alt` is asked for: KILLED (1 of 23 tests fail)
+an image button's mistyped `alt` is asked for: KILLED (1 of 23 tests fail)
+a mistyped `aria-label` is asked for: KILLED (1 of 23 tests fail)
+an input whose `type` is mistyped is asked for a label: KILLED (1 of 23 tests fail)
+a mistyped `rel` is asked for: KILLED (1 of 23 tests fail)
+a mistyped `method` is asked for: KILLED (1 of 23 tests fail)
+a mistyped `open` is asked for: KILLED (1 of 23 tests fail)
+a label's `htmlFor` names no field: KILLED (1 of 23 tests fail)
+a label's `htmlFor` is not `for`: KILLED (1 of 23 tests fail)
+any name an element has not is the one that is asked for: KILLED (1 of 23 tests fail)
+a slip nobody tells keeps another rule quiet: KILLED (1 of 23 tests fail)
+a `bind:` in a view of no signal is told by nothing: KILLED (1 of 23 tests fail)
+a boolean attribute is one in its own case alone: KILLED (1 of 23 tests fail)
+another standard's boolean is text: KILLED (1 of 23 tests fail)
+`hidden` is text: KILLED (1 of 23 tests fail)
+a boolean the standard marks is text: KILLED (1 of 23 tests fail)
+a view's `bind:title` is told twice: KILLED (1 of 23 tests fail)
+a handler's `tabIndex` is not read: KILLED (1 of 23 tests fail)
+an ARIA name in capitals is not read: KILLED (1 of 23 tests fail)
+no attribute is another framework's: KILLED (2 of 23 tests fail)
+`htmlFor` is `for` on any element: KILLED (1 of 23 tests fail)
+`defaultValue` is `value` on any element: KILLED (1 of 23 tests fail)
+a `<select>`'s `defaultValue` is told nothing of its own: KILLED (1 of 23 tests fail)
+`v-model` binds a checkbox's value: KILLED (1 of 23 tests fail)
+`v-model` is nothing where a person chooses: KILLED (1 of 23 tests fail)
+a habit's name is read in its own case: KILLED (1 of 36 tests fail)
+a habit's modifiers are part of its name: KILLED (1 of 36 tests fail)
+`v-on:click` is told of no press: KILLED (1 of 36 tests fail)
+112 of 112 mutants killed
+memory bound: no process was stopped

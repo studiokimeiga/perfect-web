@@ -147,3 +147,8 @@ the page can already tell it would be refused.
 The benchmark's store (ADR-0156) changes as ADR-0159 changed it: its two
 controls are `|refusable`, the least that keeps it a program the compiler
 accepts.
+
+## Amended by ADR-0474 (2026-12-28)
+
+Decision 5 was asked of the page's own markup alone. It is asked of its layout's
+and its views' too.

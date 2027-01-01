@@ -1,0 +1,44 @@
+ADR-0481 - a shared fragment keeps no one reader's value
+
+produced by: just e14-shared-fragment
+commit: 99e4dd9da0c3fae150d11d83d1c05103c21697b5
+rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
+
+== what a shared fragment is told that it keeps (compiler/pw-core/tests/shared_fragment.rs)
+
+test each_is_told_of_its_own ... ok
+test what_it_depends_on_is_told_once ... ok
+test what_the_host_reads_is_whose_its_reader_says ... ok
+test what_is_public_or_kept_apart_is_right ... ok
+test what_the_host_reads_of_the_session_is_the_sessions ... ok
+test a_shared_value_keeps_none_either ... ok
+test a_shared_fragment_keeps_no_readers_value ... ok
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.81s
+
+== mutation controls (scripts/shared_fragment_mutations.py)
+
+baseline: 7 passed, 0 failed
+what a shared fragment's body keeps is not asked: KILLED (3 of 7 tests fail)
+one kept for each reader is asked too: KILLED (1 of 7 tests fail)
+what it depends on is told again: KILLED (2 of 7 tests fail)
+every other's error counts as its own: KILLED (1 of 7 tests fail)
+a secret that it only uses is kept: KILLED (1 of 7 tests fail)
+the first thing it reads is named, whatever that is: KILLED (2 of 7 tests fail)
+what it is named for is all that it keeps: KILLED (1 of 7 tests fail)
+what it brings and does not keep is named: KILLED (1 of 7 tests fail)
+what only its type says is told by nothing: KILLED (1 of 7 tests fail)
+a parameter is told to be left out: KILLED (1 of 7 tests fail)
+a value is told to be kept apart, where no page reads it: KILLED (1 of 7 tests fail)
+a reader's value is told before the secret beside it: KILLED (1 of 7 tests fail)
+what the host reads of the session is nobody's: KILLED (4 of 7 tests fail)
+what the host answers of whom it is given is the session's: KILLED (1 of 7 tests fail)
+a secret that the host answers says whose it is: KILLED (1 of 7 tests fail)
+a function's own keyword does not say whose its answer is: KILLED (1 of 7 tests fail)
+one that answers nothing keeps the session's: KILLED (1 of 7 tests fail)
+what a user's query reads of it is the session's: KILLED (1 of 7 tests fail)
+it is the session's to the first that reads it, and no further: KILLED (1 of 7 tests fail)
+a value that depends on a reader's is told to be kept apart: KILLED (1 of 7 tests fail)
+all that the host answers is the session's: KILLED (3 of 7 tests fail)
+a secret is told to be kept apart: KILLED (1 of 7 tests fail)
+22 of 22 mutants killed
+memory bound: no process was stopped

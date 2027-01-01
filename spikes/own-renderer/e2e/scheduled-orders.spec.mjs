@@ -174,6 +174,12 @@ async function anEspressoAndItsTimes(page) {
     await expect(page.locator("#cart-when")).toContainText("As soon as possible");
   });
   await test.step("the page of times, from the cart's link", async () => {
+    // Its runtime asks which handlers it has before it takes a press. Slow here,
+    // or a press made too early is lost once in many runs (run 52283562879).
+    await page.route("**/pw-handlers", async (route) => {
+      await new Promise((later) => setTimeout(later, 300));
+      await route.continue();
+    });
     await page.getByRole("link", { name: "Choose a time" }).click();
     await navigated(page, "the page of times, from the cart's link", /\/cart\/when$/);
     await expect(page.locator("#when-said")).toHaveText("As soon as possible");
