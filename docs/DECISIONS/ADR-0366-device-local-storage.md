@@ -1105,8 +1105,8 @@ first version: no device holds an earlier one of it to take on. The packaging
 now reads the version of each value a build's device pages keep, and where
 none is past its first, taking one on falls away (`PW_MIGRATES`, a feature as
 ADR-0428's are). TodoMVC's is 13,737 bytes; the bound is as it was. What is
-said of a store that cannot be read (point 6) stays in every page: a first
-draft dropped it with the rest, and a review found it. A page with a server
+said of a store that cannot be read (point 6) stays in every page that keeps
+a value: a first draft dropped it with the rest, and a review found it. A page with a server
 keeps all of it, as does one on the device that keeps a later version.
 
 ## Landing (2026-10-21)

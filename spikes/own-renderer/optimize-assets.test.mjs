@@ -661,7 +661,7 @@ test("a graph any file of the build writes counts, and none its packaging wrote"
 
 /** What a device's runtime holds only where its build keeps a value past its
  * first version (ADR-0366): taking an earlier one on, and waiting for what
- * does. What is said of a store that cannot be read is every build's. */
+ * does. What is said of a store that cannot be read is every such page's. */
 const MIGRATION_WORDS = ["did not migrate", "the migrations"];
 
 test("only a build that keeps a value past its first version takes an earlier one on", async () => {
