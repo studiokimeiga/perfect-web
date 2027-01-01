@@ -28,6 +28,13 @@ Each of these was run with the compiler before this change:
 | a file imports `g`, and declares a `g` of its own inside `k` | built, and called the one inside `k` |
 | `let add = ..` in a handler, and `match add(1)`, where the module has a `command add` | refused, as a command's answer |
 | `fn f(todo: Int) -> Int { todo }`, or `let todo = a + 1` and then `todo` | refused, as a body not written yet |
+| a page with a `signal a`, then `let a = query X()` | built, and showed the signal |
+| a page's parameter `theme`, beside a view that reads a `signal theme` the device keeps | built, and showed the signal in both places |
+| a view that is given `a`, and provides a module's `signal a` to the views in it | built, and showed what it provides in both places |
+| a page whose view reads `let worded = "{slug}!"` | built, and answered 404 to every request |
+| `fn outer(k: Int, Placed: Status)`, and a function inside it that matches on `Placed`, where `Status` has a case of that name | built, and read the case: 1, where 5 is right |
+| `let None = 4`, or an `Ok` or an `Err`, and then a `match` whose arm is `None =>` | refused: "`None(..)` is not a case of the scrutinee" |
+| `{#if s == Placed}`, where `Placed` is a parameter, and `{#if s == r.Placed}`, where it is a field | refused, as a test of the case |
 
 ## Decision
 
@@ -35,7 +42,9 @@ Each of these was run with the compiler before this change:
    the one scope walk that ADR-0063 wrote (`Body::is_local`). No analysis walks scopes to ask it.
 2. **A declaration is looked up through one question**, `Body::declared_path(e)`: the path that an
    expression is, or none where a local holds its first name. `Body::is_a_placeholder(e)` is the
-   same question of `todo`. Nothing else turns an expression's spelling into a declaration.
+   same question of `todo`. Nothing else turns an expression's spelling into a declaration. So is a
+   case: `Placed` of `fn outer(Placed: Status)` is its value, and a pattern names a case always, since
+   no local is one.
 3. **What is declared inside a declaration is named inside it alone.** ADR-0066 said what such a
    declaration sees. Who sees it was left to the file's flat table of names, so the whole file did,
    and any file that imported it. Another declaration that names it is told PW0021, "`g` is declared
@@ -47,12 +56,38 @@ Each of these was run with the compiler before this change:
 6. **A later binding does not keep an earlier one's `mut`**: `let mut x`, then `use x = 5`, then
    `x = 4` is PW0611.
 
+7. **A page holds each of its values under a name of its own.** Its plan, its templates, its handlers'
+   captures and the browser all find a value by name: what a query answers, a signal, one that it
+   provides, one that the device keeps. The name is the one written. Where another value of the page is
+   held under that one already, it is one that no source can write, `shop~own2`, as a view's signal has
+   (ADR-0144) and a layout's query has (ADR-0303). What a view means by a name is the last that the body
+   around it gave the name to, its own before what its module declares. `page_names.rs` is the one place
+   that decides this.
+8. **A page's view reads no value that the page computes in a `let`** (PW5058), and is told where it
+   does. A host runs a page's queries and no code of its body, so nothing held that value. To build it
+   is a decision of its own.
+9. **A `provide` names its module's signal**, whatever the body calls a value: `provide theme = theme`
+   gives that signal the body's own `theme`.
+
+### Considered
+
+- **Refusing two values of one name in a page.** A page's parameter would then depend on what every
+  view it uses reads from every module. Who writes the view could break the page by adding a signal.
+
 ## How it is held
 
 `tests/spelled_otherwise.rs` gives the locals of whole programs other names: each other's, the names
 of the file's own declarations, and the words the language reads somewhere. It then asks the compiler
 for everything it says and builds. Nothing but the name may differ. A place that is written tomorrow is
-asked too, without the test being told of it.
+asked too, without the test being told of it. `tests/fixtures/spelled_pairs` has a small program for each
+place that the larger ones do not reach, with what it is told.
+
+`scripts/name_places_mutations.py` makes each call of the three questions answer, in turn, as if no local
+had the name, and a test must fail. It reads the calls from the source. The first time that it was asked,
+48 of them were noticed by nothing, and the programs written for them found the last three rows above.
+
+`tests/each_value_under_its_own_name.rs` builds a page for each pair of values that can have one name,
+and renders it as a host does.
 
 ## Not claimed
 
@@ -65,7 +100,8 @@ asked too, without the test being told of it.
 
 ## Evidence
 
-- `spelled_otherwise.rs`, `names_mean_their_binding.rs` and `nested_scope.rs` in `pw-core`.
-- Planted bugs in `name_binding_mutations.py` and `nested_scope_mutations.py`, and in the scripts of
-  each analysis that asks.
+- `spelled_otherwise.rs`, `each_value_under_its_own_name.rs`, `names_mean_their_binding.rs` and
+  `nested_scope.rs` in `pw-core`.
+- Planted bugs in `name_binding_mutations.py`, `name_places_mutations.py` and
+  `nested_scope_mutations.py`, and in the scripts of each analysis that asks.
 - `docs/evidence/E14/name-bindings.txt` and `docs/evidence/E10/nested.txt`.

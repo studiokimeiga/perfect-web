@@ -1,0 +1,13 @@
+// `zq`, or `Circle`.
+// PW0022 `Dark` is a case of `Shade` and `Night` written alone inside `f`
+module t
+
+type Shade = Dark | Light
+type Night = Dark | Dawn
+type Shape = Circle(Shade) | Square
+type Ring = Circle(Shade) | Loop
+
+fn f(zq: fn(Shade) -> Shape) -> Int !{} {
+    let s: Shape = zq(Dark)
+    1
+}

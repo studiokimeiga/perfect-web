@@ -1,0 +1,21 @@
+module spelled.keyed
+
+import context.{ current_session }
+
+public query named(at: Int) -> Int
+    freshness 5.minutes
+    cache     shared
+{ at }
+
+// A key that is computed has no form yet, whatever the function that computes it is called.
+page Keyed() {
+    route "/keyed"
+
+    let made: fn() -> Int = () => 3
+    let one = query named(made())
+
+    view {
+        <title>Keyed</title>
+        <main><p>{one}</p></main>
+    }
+}

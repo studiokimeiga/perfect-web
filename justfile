@@ -2551,8 +2551,9 @@ e14-invariants:
      } > docs/evidence/E14/invariants.txt
     @grep -E "^test result|passed|mutants killed|^---- |panicked at" docs/evidence/E14/invariants.txt
 
-# ADR-0310: a name means its binding, in every analysis. The checker's cases,
-# pw-core's tests, and the mutation controls.
+# ADR-0310 and ADR-0486: a name means its binding, in every analysis and in what
+# is built. The checker's cases, each value of a page under a name of its own, the
+# programs spelled otherwise, pw-core's tests, and the mutation controls.
 e14-name-bindings:
     @mkdir -p docs/evidence/E14
     @{ echo "ADR-0310 - a name means its binding, in every analysis"; echo; \
@@ -2561,10 +2562,14 @@ e14-name-bindings:
        echo "rust: $(rustc --version)"; echo; \
        echo "== the checker's cases (compiler/pw-core/tests/names_mean_their_binding.rs)"; echo; \
        cargo test --locked -p pw-core --test names_mean_their_binding 2>&1 | grep -E '^(test |test result)|panicked at'; \
+       echo; echo "== each value of a page under a name of its own, and programs spelled otherwise (each_value_under_its_own_name, spelled_otherwise)"; echo; \
+       cargo test --locked -p pw-core --test each_value_under_its_own_name --test spelled_otherwise 2>&1 | grep -E '^(test |test result)|panicked at'; \
        echo; echo "== pw-core's library and the corpus (checking_source, every_name_resolves)"; echo; \
        cargo test --locked -p pw-core --lib --test checking_source --test every_name_resolves 2>&1 | grep -E '^test result|panicked at'; \
        echo; echo "== mutation controls (scripts/name_binding_mutations.py)"; echo; \
        python3 scripts/name_binding_mutations.py; \
+       echo; echo "== each place that asks whether a name is a local, answering wrongly (scripts/name_places_mutations.py)"; echo; \
+       python3 scripts/name_places_mutations.py; \
      } > docs/evidence/E14/name-bindings.txt
     @grep -E "^test result|mutants killed|panicked at" docs/evidence/E14/name-bindings.txt
 

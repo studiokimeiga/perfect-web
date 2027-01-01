@@ -1932,9 +1932,20 @@ impl<'a> Lower<'a> {
         v
     }
 
+    /// The case that `e` names, where it is the language's own: `None`, and the `Ok` of
+    /// `Ok(x)`. A local of that name is its value.
+    fn builtin_at(&self, body: &Body, e: ExprId) -> Option<BuiltinCase> {
+        match body.expr(e) {
+            Expr::Name(n) if !body.is_local(e) => self.builtin(n),
+            _ => None,
+        }
+    }
+
     /// Is `name` the language's own, here: `Some`, `None`, `Ok`, `Err` where
     /// the program declares no term of that name? The typer's rule, so the
     /// backend cannot read a constructor the checker read as a declaration.
+    /// A pattern asks this, since no local is a case: `let Ok = 5` leaves
+    /// `Ok(x) =>` what it was.
     fn builtin(&self, name: &str) -> Option<BuiltinCase> {
         let case = match name {
             "Some" => BuiltinCase::Some,
@@ -1943,9 +1954,6 @@ impl<'a> Lower<'a> {
             "Err" => BuiltinCase::Err,
             _ => return None,
         };
-        if self.locals.contains_key(name) {
-            return None;
-        }
         matches!(
             self.cx.ws.resolve_in(self.unit, Namespace::Term, name),
             Resolution::Unresolved
@@ -2640,7 +2648,7 @@ impl<'a> Lower<'a> {
                 span,
                 reason: "the declaration is a placeholder".to_string(),
             },
-            Expr::Name(n) if self.builtin(n) == Some(BuiltinCase::None) => {
+            Expr::Name(_) if self.builtin_at(body, e) == Some(BuiltinCase::None) => {
                 self.variant(BuiltinCase::None, None, expected, span)
             }
             // The language's own truth values, where nothing else has the
@@ -2762,7 +2770,11 @@ impl<'a> Lower<'a> {
                 }
             }
             Expr::Call { callee, args } => match body.expr(*callee) {
-                Expr::Name(n) if self.builtin(n).is_some_and(BuiltinCase::has_payload) => {
+                Expr::Name(n)
+                    if self
+                        .builtin_at(body, *callee)
+                        .is_some_and(BuiltinCase::has_payload) =>
+                {
                     let case = self.builtin(n).expect("checked");
                     let [arg] = args.as_slice() else {
                         return Lowering::Blocked {

@@ -377,7 +377,7 @@ impl<'a> Types<'a> {
                 // A path whose root no binding holds is a module's signal's
                 // (track `device-store`): of the type it declares.
                 let of_a_module_signal = |root: ExprId| match body.expr(root) {
-                    Expr::Name(n) if !body.is_local(root) => types.module_signal(n).is_some(),
+                    Expr::Name(n) => types.module_signal(n).is_some(),
                     _ => false,
                 };
                 let elem = match head {
@@ -692,8 +692,7 @@ impl<'a> Types<'a> {
                 // A module's signal the body reads, provided to it or kept
                 // by the device: of the type it declares (ADR-0144; track
                 // `device-store`).
-                None if !body.is_local(id) => self.module_signal(n),
-                None => None,
+                None => self.module_signal(n),
             },
             Expr::Field { base, name } => {
                 let receiver = self.of(body, *base)?;

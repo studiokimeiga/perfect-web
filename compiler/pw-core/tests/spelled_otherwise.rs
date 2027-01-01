@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 
 use pw_core::build::build;
 use pw_core::check::{Unit, check_program_sources};
-use pw_core::hir::{Decl, DeclId, Expr, ExprId, Hir, Node, Pattern};
+use pw_core::hir::{Decl, DeclId, DeclKind, Expr, ExprId, Hir, Node, Pattern};
 use pw_core::lexical::{Binder, Lexical};
 use pw_core::lower::lower_file;
 use pw_syntax::parse_tree;
@@ -25,6 +25,7 @@ use pw_syntax::parse_tree;
 const NAMESAKES: &str = "\n\n\
     opaque type NmKey = String\n\
     type NmShop = NmShop { count: Int }\n\
+    type NmCase = NmOne(Int) | NmTwo\n\
     let nmlet = 3\n\
     signal nmsignal: Int = 0\n    storage  device \"nm\"\n    privacy  Device\n    \
     conflict last_write_wins\n    version  1\n\
@@ -36,7 +37,7 @@ const NAMESAKES: &str = "\n\n\
     query nmquery(a: Int) -> Int !{}\n    freshness 5.minutes\n{ a }\n";
 
 /// Those names, a member's, and the words that the language reads somewhere and keeps nowhere.
-const NAMED: [&str; 18] = [
+const NAMED: [&str; 25] = [
     "nmlet",
     "nmsignal",
     "nmfn",
@@ -55,6 +56,13 @@ const NAMED: [&str; 18] = [
     "session",
     "log",
     "key",
+    "NmShop",
+    "NmOne",
+    "NmTwo",
+    "Some",
+    "None",
+    "Ok",
+    "Err",
 ];
 
 fn root() -> PathBuf {
@@ -241,7 +249,19 @@ impl<'a> Spelled<'a> {
         let changed = hir(&spelled(self.src, change));
         let names = spellings(change);
         let of = |h: &Hir| shape(h, &|t| without(&placeless(t), &names));
-        self.uses == uses(&changed) && of(&self.hir) == of(&changed)
+        // Which parameters take the name of one before: none that did not.
+        let twice = |h: &Hir| -> Vec<(DeclId, usize)> {
+            let named_twice = |ps: &[pw_core::hir::Param]| {
+                let names: BTreeSet<&String> = ps.iter().map(|p| &p.name).collect();
+                ps.len() - names.len()
+            };
+            h.all_decls()
+                .map(|(id, d)| (id, named_twice(&d.params)))
+                .collect()
+        };
+        self.uses == uses(&changed)
+            && twice(&self.hir) == twice(&changed)
+            && of(&self.hir) == of(&changed)
     }
 }
 
@@ -266,6 +286,15 @@ fn locals(file: &Spelled<'_>) -> Vec<Local> {
         });
         local.at.push(body.expr_span(e));
     }
+    let calls = h.all_decls().filter_map(|(_, d)| d.terms_body());
+    let named: BTreeSet<String> = calls
+        .flat_map(|b| h.body(b).exprs())
+        .filter_map(|(_, x, _)| match x {
+            Expr::Call { args, .. } => Some(args.iter().filter_map(|a| a.name.clone())),
+            _ => None,
+        })
+        .flatten()
+        .collect();
     let mut out = Vec::new();
     for mut local in all.into_values() {
         if local.name.starts_with('_') || local.at.iter().any(|r| src[r.clone()] != local.name) {
@@ -308,8 +337,11 @@ fn locals(file: &Spelled<'_>) -> Vec<Local> {
             }
             continue;
         }
-        // A parameter is its caller's to name.
-        if matches!(binder, Binder::Param(_)) {
+        // A parameter is its caller's to name: a host's, a page's that uses a view, and a call's
+        // that names its arguments.
+        if matches!(binder, Binder::Param(_))
+            && (decl.kind != DeclKind::Fn || named.contains(&local.name))
+        {
             continue;
         }
         // Another is named in a clause or in markup: the one place that, changed with the uses,
@@ -348,10 +380,12 @@ fn said(files: &[(String, String)], names: &BTreeSet<String>) -> (Vec<String>, V
                 .count()
                 + 1;
             let file = path.rsplit('/').next().unwrap_or(&path);
+            let related: Vec<&str> = d.related.iter().map(|r| r.label.as_str()).collect();
             told.push(format!(
-                "{file}:{line} {} {}",
+                "{file}:{line} {} {} {}",
                 d.code,
-                without(&d.message, names)
+                without(&d.message, names),
+                without(&related.join("; "), names)
             ));
         }
     }
@@ -367,8 +401,9 @@ fn said(files: &[(String, String)], names: &BTreeSet<String>) -> (Vec<String>, V
             src: src.clone(),
         })
         .collect();
-    let Ok(built) = build(&units) else {
-        return (vec!["it does not build".into()], Vec::new());
+    let built = match build(&units) {
+        Ok(built) => built,
+        Err(why) => return (vec![without(&why, names)], Vec::new()),
     };
     let mut made = Vec::new();
     for (name, c) in &built.components {
@@ -409,7 +444,7 @@ fn between(text: &str, open: &str, close: char, change: &dyn Fn(&str) -> String)
 
 /// What is compiled, without what may follow a name. A handler's identity is a hash of its
 /// source, 16 digits. A template tells two blocks that bind one name apart by a number after
-/// it, `item~1`, and says which it renamed. What a part reads is in the order of the names.
+/// it, `item~1`, as a page does two values that it holds, and says which it renamed. What a part reads is in the order of the names.
 fn unhashed(text: &str) -> String {
     let mut out = String::new();
     let mut from = 0;
@@ -418,8 +453,13 @@ fn unhashed(text: &str) -> String {
             continue;
         }
         out.push_str(&text[from..=i]);
-        let number = text[i + 1..].trim_start_matches(|c: char| c.is_ascii_digit());
-        from = text.len() - number.len();
+        let after = &text[i + 1..];
+        let digit = |c: char| c.is_ascii_digit();
+        // A page's, `item~own2` (ADR-0486).
+        let after = (["own", "kept"].iter())
+            .find_map(|w| after.strip_prefix(w).filter(|a| a.starts_with(digit)))
+            .unwrap_or(after);
+        from = text.len() - after.trim_start_matches(digit).len();
     }
     let text = (out + &text[from..]).replace("~~", "~");
     let text = between(&text, "reads: [", ']', &|all| {
@@ -448,7 +488,7 @@ fn namesakes(src: &str, own: &[Local]) -> Vec<String> {
         all.extend(names.chain([&d.name]).cloned());
     }
     let is_a_local = |n: &String| {
-        n.starts_with(|c: char| c.is_ascii_lowercase())
+        n.starts_with(|c: char| c.is_ascii_alphabetic())
             && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
     };
     all.into_iter().filter(is_a_local).collect()
@@ -584,7 +624,7 @@ fn programs() -> Vec<(Vec<PathBuf>, PathBuf)> {
     let mut all = Vec::new();
     // Written for this: a local in each place that one can be read, called or shadowed.
     let dense = sources_in("compiler/pw-core/tests/fixtures/spelled");
-    all.extend(dense.into_iter().map(|p| (platform.clone(), p)));
+    all.extend(dense.into_iter().map(|p| (domain.clone(), p)));
     for dir in ["examples/accepted", "examples/rejected"] {
         all.extend(sources_in(dir).into_iter().map(|p| (domain.clone(), p)));
     }
@@ -635,7 +675,7 @@ fn how_a_local_is_spelled_changes_nothing() {
         let path = file.display().to_string();
         let times = match rounds {
             Some(n) => n,
-            None if path.contains("fixtures/spelled") => 100,
+            None if path.contains("fixtures/spelled/") => 100,
             None => usize::from(i % 24 == 0),
         };
         let times = if path.contains(&only) { times } else { 0 };
@@ -682,5 +722,70 @@ fn how_a_local_is_spelled_changes_nothing() {
         "{} differ:\n{}",
         found.len(),
         found.join("\n")
+    );
+}
+
+/// **Each place that asks whether a name is a local, asked by a program of its own**: a file of
+/// `fixtures/spelled_pairs` is told and compiled as it is with its `zq` named what its first line
+/// says, which something else in it is named too. And it is told what the lines after that say,
+/// since a place that takes every local for no local takes both alike. A new place has a new file:
+/// `scripts/name_places_mutations.py` undoes each place in turn, and a test must notice.
+#[test]
+fn a_local_may_have_the_name_of_anything() {
+    let mut library = sources_in("packages/pw-std");
+    library.extend(sources_in("packages/pw-platform-web"));
+    let library = read(&library);
+    let pairs = read(&sources_in("compiler/pw-core/tests/fixtures/spelled_pairs"));
+    assert!(pairs.len() > 40, "{}", pairs.len());
+    let ask = |(path, src): &(String, String)| -> Option<String> {
+        let (other, after) = src
+            .strip_prefix("// `zq`, or `")
+            .and_then(|s| s.split_once("`.\n"))
+            .unwrap_or_else(|| panic!("{path} says what else `zq` is named"));
+        let names = ["zq", other].map(String::from).into();
+        let with = |src: String, names: &BTreeSet<String>| {
+            let mut all = library.clone();
+            all.push((path.clone(), src));
+            said(&all, names)
+        };
+        let (zq, named) = (
+            with(src.clone(), &names),
+            with(src.replace("zq", other), &names),
+        );
+        let short = path.rsplit('/').next().unwrap_or(path);
+        let made = zq.1.iter().zip(&named.1).find(|(a, b)| a != b);
+        if zq.0 != named.0 || made.is_some() {
+            let made = made.map(|(a, _)| a.chars().take(60).collect::<String>());
+            let told = (&zq.0, &named.0);
+            return Some(format!(
+                "{short}: `{other}` is told {told:?}, compiled otherwise: {made:?}"
+            ));
+        }
+        // Each as `// PW0000 what it says`.
+        let told = with(src.clone(), &BTreeSet::new()).0;
+        let told = told.iter().filter_map(|t| t.split_once(' '));
+        let told: Vec<String> = told.map(|(_, t)| format!("// {}", t.trim_end())).collect();
+        let says: Vec<&str> = after.lines().take_while(|l| l.starts_with("// ")).collect();
+        (told != says).then(|| format!("{short} is told\n{}", told.join("\n")))
+    };
+    let differ: Vec<String> = std::thread::scope(|s| {
+        let each: Vec<_> = pairs
+            .chunks(pairs.len().div_ceil(4))
+            .map(|some| {
+                let big = std::thread::Builder::new().stack_size(64 << 20);
+                let ask = &ask;
+                big.spawn_scoped(s, move || some.iter().filter_map(ask).collect::<Vec<_>>())
+                    .expect("a thread")
+            })
+            .collect();
+        each.into_iter()
+            .flat_map(|t| t.join().expect("a thread's answer"))
+            .collect()
+    });
+    assert!(
+        differ.is_empty(),
+        "{} differ:\n{}",
+        differ.len(),
+        differ.join("\n")
     );
 }

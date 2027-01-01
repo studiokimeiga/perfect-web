@@ -41,8 +41,8 @@ MUTANTS = [
         "a clause naming a signal the page does not declare is accepted",
         "core",
         CHECKER,
-        "        let Some((_, signal)) = signals.iter().find(|(n, _)| *n == binding.signal) else {\n",
-        "        let Some((_, signal)) = signals.iter().find(|(n, _)| *n == binding.signal || true) else {\n",
+        "        let Some((_, signal)) = signals.iter().rfind(|(n, _)| *n == binding.signal) else {\n",
+        "        let Some((_, signal)) = signals.iter().rfind(|(n, _)| *n == binding.signal || true) else {\n",
     ),
     (
         "a signal that is no String is accepted",
@@ -132,8 +132,8 @@ MUTANTS = [
         "a page binds nothing in its plan",
         "core",
         PLAN,
-        "            fragment: crate::address_fragment::declared(decl),\n",
-        "            fragment: None,\n",
+        "            fragment: crate::address_fragment::declared(decl).map(|mut f| {\n",
+        "            fragment: crate::address_fragment::declared(decl).filter(|_| false).map(|mut f| {\n",
     ),
     (
         "a page of signals alone does not say its binding",

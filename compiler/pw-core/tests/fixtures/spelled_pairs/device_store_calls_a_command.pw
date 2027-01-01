@@ -1,0 +1,35 @@
+// `zq`, or `send`.
+module t
+
+opaque type Press = String
+type Prefs = Prefs { theme: String }
+
+signal theme: String = ""
+    storage  device "theme"
+    privacy  Device
+    conflict last_write_wins
+    version  1
+
+signal other: String = ""
+    storage  device "other"
+    privacy  Device
+    conflict last_write_wins
+    version  1
+
+command send(text: String) -> Result<String, String>
+    requires Anyone
+    idempotent_by Press
+{ Ok("sent") }
+
+
+page P() {
+    route "/p"
+    cache private
+    signal draft: String = ""
+
+    view {
+        <title>t</title>
+        <main><button type="button" on:press={() => { let zq: fn(String) -> String = (x) => "a"
+            draft = zq(theme) }}>{draft}</button></main>
+    }
+}

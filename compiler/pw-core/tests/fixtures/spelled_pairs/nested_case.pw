@@ -1,0 +1,29 @@
+// `zq`, or `Placed`.
+// PW6601 `t.add`: did not lower: blocked upstream: `zq` is not bound here
+module t
+
+opaque type Key = String
+type Status = Placed | Sent
+
+command add(k: Int) -> Result<Int, String>
+    requires      Anyone
+    idempotent_by Key
+{
+    Ok(outer(k, Sent))
+}
+
+fn outer(k: Int, zq: Status) -> Int !{} {
+    fn inner(m: Int) -> Int !{} { match zq { Placed => 1 Sent => m } }
+    inner(k)
+}
+
+page Home() {
+    route "/p"
+    signal n: Int = 1
+    view {
+        <title>x</title>
+        <main>
+            <button type="button" on:press={() => { match add(n) { Ok(_) => { n = 2 } Err(_) => { n = 3 } } }}>{n}</button>
+        </main>
+    }
+}

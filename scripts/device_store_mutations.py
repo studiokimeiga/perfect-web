@@ -139,8 +139,8 @@ MUTANTS = [
         "a refusal does not name the declaration of what the device keeps",
         "core",
         CHECKER,
-        "            if let Some(def) = kept_named(self.sigs, self.kept, self.unit, n)\n                && let Some(decl) = crate::resolve::declaration(self.hirs, def)\n",
-        "            if false\n                && let Some(def) = kept_named(self.sigs, self.kept, self.unit, n)\n                && let Some(decl) = crate::resolve::declaration(self.hirs, def)\n",
+        "            if !self.body.is_local(x)\n                && let Some(def) = kept_named(self.sigs, self.kept, self.unit, n)\n",
+        "            if false\n                && let Some(def) = kept_named(self.sigs, self.kept, self.unit, n)\n",
     ),
     (
         "a value kept under no name is accepted",

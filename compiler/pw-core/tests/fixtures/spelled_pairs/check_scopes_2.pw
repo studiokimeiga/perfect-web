@@ -1,0 +1,7 @@
+// `zq`, or `detached`.
+module t
+
+fn runs(zq: Int) -> Int !{} {
+    task.spawn(zq)
+    1
+}

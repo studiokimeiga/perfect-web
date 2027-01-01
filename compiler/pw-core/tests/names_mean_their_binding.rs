@@ -601,6 +601,19 @@ fn a_local_named_todo_is_its_value() {
         view Todos(todos: List<Todo>) !{} {\n    <ul>\n        {#each todos as todo (todo.text)}\n            \
         <li>{todo.text}</li>\n        {/each}\n    </ul>\n}\n";
     assert_eq!(reported(&[("t.pw", src)]), Vec::<String>::new());
+    // And it is built, where a body that is `todo` alone is none yet.
+    let b = built_with(&[(
+        "n.pw",
+        "module n\n\npublic query same(todo: Int) -> Int !{}\n    freshness 5.minutes\n    \
+         cache shared\n{ todo }\n\npublic query later(n: Int) -> Int !{}\n    \
+         freshness 5.minutes\n    cache shared\n{ todo }\n",
+    )]);
+    let has_a_body = |id: &str| {
+        let (_, built) = b.components.iter().find(|(c, _)| c == id).expect(id);
+        matches!(built, pw_core::backend::component::Built::Component { .. })
+    };
+    assert!(has_a_body("n.same"));
+    assert!(!has_a_body("n.later"));
 }
 
 #[test]
@@ -676,4 +689,92 @@ fn a_function_that_a_handler_calls_reads_no_signal_of_the_page() {
         "{found:#?}"
     );
     assert_eq!(format!("{found:?}"), format!("{:?}", refused("n")));
+}
+
+/// A button says which declaration it calls, and the one that a local is called is none.
+#[test]
+fn a_button_that_calls_a_local_names_no_declaration() {
+    use pw_core::template_ir::{Chunk, Part};
+    let called = |press: &str| -> Vec<String> {
+        let src = format!(
+            "module t\n\nfn add() -> () !{{}} {{ () }}\n\npage Home() {{\n    route \"/p\"\n    \
+             let held: fn() -> () = () => ()\n    view {{\n        \
+             <main><button on:press={{{press}}}>x</button></main>\n    }}\n}}\n"
+        );
+        let hir = pw_core::lower::lower_file(&src, &pw_syntax::parse_tree(&src).green);
+        let ws = pw_core::resolve::Workspace::build(&[&hir]);
+        let sigs = pw_core::signatures::Signatures::build(&ws, &[&hir]);
+        let templates = pw_core::build::templates(&[&hir], &[&src], &sigs);
+        let chunks = templates.iter().flat_map(|t| &t.chunks);
+        let name = |c: &Chunk| match c {
+            Chunk::Dynamic(Part::Event { name, .. }) => Some(name.clone()),
+            _ => None,
+        };
+        chunks.filter_map(name).collect()
+    };
+    for (press, name) in [
+        ("add", "add"),
+        ("() => add()", "add"),
+        ("held", ""),
+        ("() => held()", ""),
+        ("() => { let add: fn() -> () = () => () add() }", ""),
+    ] {
+        assert_eq!(called(press), [name], "{press}");
+    }
+}
+
+/// A test may not ask a query, and may have a local of one's name.
+#[test]
+fn a_tests_local_is_no_query_of_its_name() {
+    for name in ["held", "three"] {
+        let src = format!(
+            "module t\n\npublic query held() -> Int\n    freshness 5.minutes\n    cache shared\n\
+             {{ 1 }}\n\ntest \"a local is its value\" {{\n    let {name} = 3\n    \
+             expect {name} == 3\n}}\n"
+        );
+        let suite = pw_core::testing::compile(&program(&[("t.pw", &src)])).expect("compiles");
+        let [test] = suite.tests.as_slice() else {
+            panic!("one test")
+        };
+        assert!(
+            test.refused.is_none(),
+            "{name}: {:?}",
+            test.refused.as_ref().map(|r| &r.why)
+        );
+    }
+}
+
+/// A local may have the name of what another function declares inside itself, which nothing
+/// outside that one can name (PW0021).
+#[test]
+fn a_local_may_have_the_name_of_a_nested_function() {
+    let src = |local: &str| {
+        format!(
+            "module t\n\nfn k(a: Int) -> Int !{{}} {{\n    fn g(b: Int) -> Int !{{}} {{ b + 1 }}\n    \
+             g(a)\n}}\n\nfn f({local}: fn(Int) -> Int) -> Int !{{}} {{ {local}(1) }}\n"
+        )
+    };
+    for local in ["h", "g"] {
+        let found = reported(&[("t.pw", &src(local))]);
+        assert_eq!(found, Vec::<String>::new(), "{local}");
+    }
+}
+
+/// A handler that lists a capture, and binds its name without reading it, is told as the one
+/// that binds another name is.
+#[test]
+fn a_listed_capture_is_not_read_by_a_local_of_its_name() {
+    let told = |local: &str| {
+        let src = format!(
+            "module t\n\ntype Shop = Shop {{ count: Int }}\n\npublic query One() -> Shop\n    \
+             freshness 5.minutes\n    cache shared\n{{ Shop {{ count: 1 }} }}\n\n\
+             page Home() {{\n    signal n: Int = 0\n    let shop = query One()\n    view {{\n        \
+             <main>{{shop.count}}<button on:press={{resumable(captures = {{ shop }}) => {{\n            \
+             let {local} = 41\n            n = {local}\n        }}}}>{{n}}</button></main>\n    }}\n}}\n"
+        );
+        reported(&[("t.pw", &src)])
+    };
+    let apart = told("mine");
+    assert!(!apart.is_empty());
+    assert_eq!(told("shop"), apart);
 }

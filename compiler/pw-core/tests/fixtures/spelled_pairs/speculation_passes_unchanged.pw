@@ -1,0 +1,33 @@
+// `zq`, or `add`.
+module t
+
+opaque type Key = String
+
+public query held(at: String) -> String
+    freshness     5.minutes
+    cache         shared
+    on_key_change supersede
+{ at }
+
+command add(k: String) -> Result<Int, String>
+    requires      Anyone
+    idempotent_by Key
+    optimistic    held(k) as shown => shown
+    invalidates   held(k)
+{ Ok(1) }
+
+page Home(id: String) {
+    route "/p/{id}"
+    signal n: String = ""
+    let a = query held(id)
+    view {
+        <title>x</title>
+        <main>
+            <button type="button" on:press={() => { let _ = add(id) }}>{a}</button>
+            <button type="button" on:press={() => {
+                let zq: fn(String) -> String = (x) => x
+                n = zq("b")
+            }}>{n}</button>
+        </main>
+    }
+}

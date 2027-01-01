@@ -1,0 +1,14 @@
+// `zq`, or `held`.
+// PW6907 `held` requires Busy and declares a shared cache: its answer is given where the predicate holds for the reader asking, and a shared cache would give it to readers it never asked the predicate it is answered under; `held`
+module t
+
+predicate Busy()
+    says "Busy."
+
+public query held(at: Int) -> Int
+    requires  Busy
+    freshness 5.minutes
+    cache     shared
+{ at }
+
+fn f(zq: Int) -> Int !{} { zq }

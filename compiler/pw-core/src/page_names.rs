@@ -81,12 +81,8 @@ impl Names {
             } else if is_a_signal {
                 names.hold(id, name, |n| params.contains(n))
             } else if statements.contains(&id) {
-                // Computed, which a page's view reads none of yet (PW5058): under no name that
-                // it could take for another value.
-                match names.in_view.contains_key(name) {
-                    true => format!("{name}~let"),
-                    false => name.clone(),
-                }
+                // Computed, which nothing holds and a page's view reads none of yet (PW5058).
+                name.clone()
             } else {
                 continue;
             };

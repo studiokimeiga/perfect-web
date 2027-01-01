@@ -1,0 +1,15 @@
+// `zq`, or `Ok`.
+// PW2005 affine resource `Handle` is given to `zq`, which does not release it `zq` takes it, and nothing ends it after; `opens` must end it exactly once on every path
+module t
+
+type Handle = Handle { id: Int }
+
+fn make(n: Int) -> Handle !{ resource.acquire<Handle> }
+    host "nm:data/items#make"
+
+fn opens(n: Int, zq: fn(Handle) -> Int) -> Int
+    !{ resource.acquire<Handle> }
+{
+    let r = zq(make(n))
+    1
+}

@@ -1,0 +1,29 @@
+// `zq`, or `None`.
+module t
+
+opaque type Key = String
+type Status = Placed | Sent
+type Shape = Circle(Int) | Square
+
+command add(k: Int) -> Result<Int, String>
+    requires      Anyone
+    idempotent_by Key
+{
+    Ok(outer(k, 4))
+}
+
+fn outer(k: Int, zq: Int) -> Int !{} {
+    let o: Option<Int> = if k > 1 { Some(k) } else { Some(2) }
+    match o { Some(x) => x + zq None => 0 }
+}
+
+page Home() {
+    route "/p"
+    signal n: Int = 1
+    view {
+        <title>x</title>
+        <main>
+            <button type="button" on:press={() => { match add(n) { Ok(_) => { n = 2 } Err(_) => { n = 3 } } }}>{n}</button>
+        </main>
+    }
+}

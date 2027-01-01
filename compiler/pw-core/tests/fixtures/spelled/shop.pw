@@ -45,7 +45,7 @@ fn values(n: Int) -> Int !{} {
     let next: fn(Int) -> Int = (each) => each + 1
     let sum: fn(Int, Int) -> Int = (left, right) => left + right
     let pts = [Pt { x: 1, y: 2 }, Pt { x: n, y: 4 }]
-    let ys = List.map(pts, (pt) => pt.y)
+    let ys = List.map(List.map(pts, (pt) => pt.y), next)
     let folded = List.fold(ys, 0, (so_far, y) => so_far + y)
     next(sum(folded, n))
 }
@@ -81,7 +81,8 @@ public query one() -> Shop
     cache     shared
 {
     let note = Some("x")
-    Shop { name: "one", count: 7, note }
+    let up: fn(Int) -> Int = (by) => by + 1
+    Shop { name: "one", count: up(6), note }
 }
 
 fn raised(s: Shop, by: Int) -> Shop !{} {
@@ -152,6 +153,7 @@ page Spelled() {
                 let held = only
                 query_text = "{seen} {held.count}"
             }}>Read</button>
+            <input aria-label="Text" bind:value={query_text}>
             <p>{picked + 1} {query_text}</p>
         </main>
     }

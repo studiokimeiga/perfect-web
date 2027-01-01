@@ -1,0 +1,20 @@
+// `zq`, or `drawer`.
+// PW6601 a template part the renderer cannot render: t.Shown~ui: `<div resource={..}>`: an element that mounts a resource is not compiled
+module t
+
+type Row = Row { id: Int }
+type Handle = Handle { id: Int }
+
+fn kept(n: Int) -> Result<Handle, String> !{ database.read<Row> }
+    host "nm:data/items#kept"
+
+fn shut(h: Handle) -> Int !{} { h.id }
+
+resource drawer() -> Result<Handle, String> {
+    acquire { kept(1) }
+    release(h) { shut(h) }
+}
+
+view Shown(zq: Int) !{} {
+    <div resource={zq}></div>
+}

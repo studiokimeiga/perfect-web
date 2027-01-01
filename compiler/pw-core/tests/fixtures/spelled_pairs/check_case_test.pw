@@ -1,0 +1,9 @@
+// `zq`, or `Status`.
+// PW0610 `Int` has no member `Placed` the value read
+module t
+
+type Status = Placed | Sent
+
+view Shown(s: Status, zq: Int) !{} {
+    <p>{#if s == zq.Placed}a{/if}</p>
+}

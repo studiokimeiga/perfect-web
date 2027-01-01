@@ -14,7 +14,7 @@ code the compiler can emit, from its registry, `compiler/pw-core/src/codes.rs`.
 - **What the program must hold to**: the registry's own sentence.
 - **ADR**: the decisions its registry entry cites, where it cites one.
 
-250 codes are registered; 122 of them cite an ADR in the registry.
+251 codes are registered; 123 of them cite an ADR in the registry.
 A code whose entry cites none is marked `—`: search `docs/DECISIONS/` for its
 number or its symbol.
 
@@ -254,6 +254,7 @@ number or its symbol.
 | PW5047 | `markup_as_an_operand` | markup is shown where it is written, and is no operand of an arithmetic, comparison or logical operator | [0243](../DECISIONS/ADR-0243-a-blocks-statements-are-separated.md) |
 | PW5055 | `markup_in_a_value` | markup is a line of its view, or stands in other markup: a view chooses it with `{#if}` or `{#match}`, and repeats it with `{#each}` | [0472](../DECISIONS/ADR-0472-markup-is-a-line-of-its-view.md) |
 | PW5056 | `shown_nowhere` | a line of a view that is no markup is a `let` or a `signal`, or what the view provides: a value is shown in an element | [0472](../DECISIONS/ADR-0472-markup-is-a-line-of-its-view.md) |
+| PW5058 | `computed_in_a_let` | a page's view reads no value that the page computes with a `let`: it computes one where it shows it, or reads what a query answers | [0486](../DECISIONS/ADR-0486-a-name-is-asked-what-it-means.md) |
 | PW5048 | `control_where_refused` | a control whose command requires a predicate is shown where the page asks that predicate of its reader and it holds | [0307](../DECISIONS/ADR-0307-a-control-is-shown-where-its-commands-predicates-hold.md) |
 
 ## Caches, keys and invalidation

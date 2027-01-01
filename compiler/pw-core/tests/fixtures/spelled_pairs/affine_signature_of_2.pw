@@ -1,0 +1,18 @@
+// `zq`, or `make`.
+module t
+
+type Handle = Handle { id: Int }
+
+fn make(n: Int) -> Handle !{ resource.acquire<Handle> }
+    host "nm:data/items#make"
+
+fn shut(h: Handle) -> Int !{ resource.release<Handle> }
+    host "nm:data/items#shut"
+
+fn opens(n: Int) -> Int
+    !{ resource.acquire<Handle>, resource.release<Handle> }
+{
+    let handle = make(n)
+    let zq = shut
+    zq(handle)
+}

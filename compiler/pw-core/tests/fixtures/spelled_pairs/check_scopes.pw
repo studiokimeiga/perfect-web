@@ -1,0 +1,9 @@
+// `zq`, or `task`.
+// PW0021 `detached` does not resolve used inside `runs`
+module t
+
+type Runner = Runner { spawn: fn(Int) -> Int }
+
+fn runs(n: Int, zq: Runner) -> Int !{} {
+    zq.spawn(detached)
+}

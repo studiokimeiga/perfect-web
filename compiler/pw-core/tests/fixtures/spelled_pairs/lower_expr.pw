@@ -1,0 +1,27 @@
+// `zq`, or `other`.
+// PW6601 `t.add`: did not lower: blocked upstream: `zq` is not bound here
+module t
+
+opaque type Key = String
+
+fn other(a: Int) -> Int !{} { a }
+
+command add(k: Int) -> Result<Int, String>
+    requires      Anyone
+    idempotent_by Key
+{
+    let zq = k + 1
+    fn inner(m: Int) -> Int !{} { m + zq }
+    Ok(inner(k))
+}
+
+page Home() {
+    route "/p"
+    signal n: Int = 1
+    view {
+        <title>x</title>
+        <main>
+            <button type="button" on:press={() => { match add(n) { Ok(_) => { n = 2 } Err(_) => { n = 3 } } }}>{n}</button>
+        </main>
+    }
+}

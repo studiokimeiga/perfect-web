@@ -1,0 +1,18 @@
+// `zq`, or `t`.
+// PW5006 cannot log a `Session<SessionId>` value at privacy level `Public` `zq` becomes Session<SessionId> here; `Public` is declared here
+module t
+
+import log
+import context.{ current_session }
+import capability.{ Public, Session, SessionId }
+
+type Row = Row { id: Session<SessionId> }
+
+fn mine() -> Session<SessionId> !{ session.read } { current_session() }
+
+fn size(r: Session<SessionId>) -> Int !{} { 1 }
+
+fn told(a: Int) -> () !{ log<Public>, session.read } {
+    let zq = current_session()
+    log.public(zq.size())
+}

@@ -1,0 +1,32 @@
+// `zq`, or `one`.
+// PW6601 `t.Home~ui`'s speculations: `a speculation on an entry the page does not show by the same key` does not encode: `t.add` speculates on an entry `t.Home~ui` reads by no binding whose key resolves to the same invocation context, or to the page's parameter each of its handlers passes the command unchanged (ruling 0122-d)
+// PW6601 `t.Home~ui`'s values: `a`'s key is neither a page parameter, an invocation-context call, nor a page signal
+module t
+
+opaque type Key = String
+
+fn one() -> Int !{} { 1 }
+
+public query held(at: Int) -> Int
+    freshness 5.minutes
+    cache     shared
+{ at }
+
+command add(k: Int) -> Result<Int, String>
+    requires      Anyone
+    idempotent_by Key
+    optimistic    held(one()) as shown => shown + k
+    invalidates   held(one())
+{ Ok(k) }
+
+page Home() {
+    route "/p"
+    let zq: fn() -> Int = () => 3
+    let a = query held(zq())
+    view {
+        <title>x</title>
+        <main>
+            <button type="button" on:press={() => { let _ = add(1) }}>{a}</button>
+        </main>
+    }
+}

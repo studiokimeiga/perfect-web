@@ -1238,6 +1238,10 @@ pub(crate) fn case_at(
     let Expr::Name(name) = body.expr(e) else {
         return None;
     };
+    // `Placed` of `fn outer(Placed: Status)` is its value, also where a function inside names it.
+    if body.is_local(e) {
+        return None;
+    }
     let owners = case_owners(sigs, ws, at, name);
     match owners.len() {
         0 => None,

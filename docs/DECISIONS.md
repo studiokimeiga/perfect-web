@@ -3863,6 +3863,8 @@ What an author called a local could change what the program did: a query keyed b
 was asked for the page's parameter `shop`. A body knows which of its names are locals, and
 each analysis asks it.
 - What is declared inside a declaration is named inside it alone (PW0021).
+- A page holds each of its values under a name of its own, and its view reads none that the
+  page computes in a `let` (PW5058).
 - A function that a handler calls reads no signal of the page.
-- A test renames the locals of whole programs and asks that nothing else change. Completes
-  ADR-0063, ADR-0066 and ADR-0310.
+- A test renames the locals of whole programs and asks that nothing else change, and a script
+  makes each place that asks answer wrongly. Completes ADR-0063, ADR-0066 and ADR-0310.

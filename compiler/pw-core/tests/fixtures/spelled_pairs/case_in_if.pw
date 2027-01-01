@@ -1,0 +1,8 @@
+// `zq`, or `Placed`.
+module t
+
+type Status = Placed | Sent
+
+view Shown(s: Status, zq: Status) !{} {
+    <p>{#if s == zq}a{/if}</p>
+}

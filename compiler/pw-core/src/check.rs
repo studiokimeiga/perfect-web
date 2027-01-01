@@ -10810,12 +10810,14 @@ fn case_test(
     // A case as written, read from the expression's shape: `Placed`, a
     // qualified `Status.Placed`, or a case's call, `Some(x)`. Never from a
     // path's spelling (RISK_QUEUE 34): a name spelled like a case of another
-    // type is that type's, which `same` below tells apart.
+    // type is that type's, which `same` below tells apart. A local, and a
+    // member of one, is a value, whatever it is called.
     let case_named = |e: hir::ExprId| -> Option<String> {
         let at = match body.expr(e) {
             Expr::Call { callee, .. } => *callee,
             _ => e,
         };
+        body.declared_path(at)?;
         match body.expr(at) {
             Expr::Name(n) => Some(n.clone()),
             Expr::Field { name, .. } => Some(name.clone()),

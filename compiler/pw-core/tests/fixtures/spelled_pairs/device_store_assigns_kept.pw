@@ -1,0 +1,28 @@
+// `zq`, or `theme`.
+module t
+
+import capability.{ User, UserId }
+import context.{ current_user }
+
+opaque type Press = String
+
+signal theme: String = ""
+    storage  device "theme"
+    privacy  Device
+    conflict last_write_wins
+    version  1
+
+user query mine(reader: User<UserId>) -> String !{}
+    freshness 5.minutes
+{ "me" }
+
+user page P() {
+    route "/p"
+    cache private
+    let who = query mine(current_user())
+    signal zq: String = ""
+    view {
+        <title>t</title>
+        <main><button type="button" on:press={() => { zq = who }}>{zq}</button></main>
+    }
+}

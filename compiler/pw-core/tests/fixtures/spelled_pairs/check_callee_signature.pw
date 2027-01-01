@@ -1,0 +1,13 @@
+// `zq`, or `told`.
+module t
+
+import log
+import context.{ current_session }
+import capability.{ Public, Session, SessionId }
+
+fn told(a: Session<SessionId>) -> Int !{ log<Public> } { 1 }
+
+fn runs(n: Int, zq: fn(Session<SessionId>) -> Int) -> Int !{ session.read } {
+    let who = current_session()
+    zq(who)
+}

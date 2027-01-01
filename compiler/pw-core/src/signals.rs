@@ -131,7 +131,8 @@ fn check_body(
     let mut keys: BTreeMap<ExprId, (String, DefId)> = BTreeMap::new();
     // A layout's too (ADR-0303): its bindings are its pages'.
     if matches!(decl.kind, DeclKind::Page | DeclKind::Layout) {
-        for (binding, query, args, _) in crate::page_values::query_bindings(sigs.workspace(), at, body)
+        for (binding, query, args, _) in
+            crate::page_values::query_bindings(sigs.workspace(), at, body)
         {
             for arg in args {
                 if matches!(body.expr(arg), Expr::Name(_))
@@ -432,9 +433,7 @@ fn bindings(
             };
             // A module's signal, declared `String` where it is declared
             // (ADR-0144).
-            if !body.is_local(*lhs)
-                && let Some(def) = module(*lhs)
-            {
+            if let Some(def) = module(*lhs) {
                 let declared = sigs.signal_type(def).and_then(|t| t.resolved());
                 if !declared.is_some_and(|t| t.as_primitive() == Some(Primitive::Str)) {
                     let written = declared.map(|t| t.display_name()).unwrap_or_default();

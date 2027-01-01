@@ -86,16 +86,8 @@ MUTANTS = [
         "a view's `provide` gives nothing to what it contains",
         "compiler",
         IR,
-        "        names.insert(name.clone(), fresh.clone());\n"
-        "        provided.insert(signal, fresh);\n"
-        "        signals.insert(name);\n"
-        "    }\n"
-        "    // A signal provided around it is the nearest `provide`'s instance.",
-        "        names.insert(name.clone(), fresh.clone());\n"
-        "        let _ = (&mut provided, signal, fresh);\n"
-        "        signals.insert(name);\n"
-        "    }\n"
-        "    // A signal provided around it is the nearest `provide`'s instance.",
+        "        provided.insert(signal, fresh.clone());\n",
+        "        let _ = (&mut provided, signal);\n",
     ),
     (
         "an element does not say which instance a handler's signal is",

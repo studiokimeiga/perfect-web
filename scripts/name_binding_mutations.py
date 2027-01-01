@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Mutation controls for ADR-0310: a name means its binding, in every
-analysis.
+"""Mutation controls for ADR-0310 and ADR-0486: a name means its binding, in every
+analysis and in what is built.
 
 Each mutant undoes one piece:
 - `Lexical`: `<ready as={x}>`'s own name left unbound where it binds;
@@ -13,9 +13,15 @@ Each mutant undoes one piece:
 - the template's lowering: a block that binds a name the template can
   already read keeps it, where the page's names, a composed view's use's,
   or the blocks around it are not known, or in a layout; and a block's
-  binding does not hide a signal of its spelling.
+  binding does not hide a signal of its spelling;
+- the one question of a body, `declared_path`: a local answered as the
+  declaration of its spelling, `todo` read as the placeholder where a local
+  has the name, and the names a `release` is given not known for locals;
+- the name a page holds each value under: two values of one spelling held
+  under one name, or a read given another value than its own.
 
-Each must fail `compiler/pw-core/tests/names_mean_their_binding.rs`. Run
+Each must fail `compiler/pw-core/tests/names_mean_their_binding.rs` or
+`compiler/pw-core/tests/each_value_under_its_own_name.rs`. Run
 from the repository root; `just e14-name-bindings` records the output. The source
 is restored after every mutant, whatever happens.
 """
@@ -32,6 +38,13 @@ LEXICAL = ROOT / "compiler/pw-core/src/lexical.rs"
 EFFECTS = ROOT / "compiler/pw-core/src/effects.rs"
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
 TEMPLATE = ROOT / "compiler/pw-core/src/template_ir.rs"
+PAGE_NAMES = ROOT / "compiler/pw-core/src/page_names.rs"
+PAGE_VALUES = ROOT / "compiler/pw-core/src/page_values.rs"
+DEVICE = ROOT / "compiler/pw-core/src/device_store.rs"
+HIR = ROOT / "compiler/pw-core/src/hir.rs"
+LOWER = ROOT / "compiler/pw-core/src/backend/lower.rs"
+NESTED = ROOT / "compiler/pw-core/src/nested.rs"
+RESUME = ROOT / "compiler/pw-core/src/resume_artifacts.rs"
 
 # (what, file, anchor, replacement)
 MUTANTS = [
@@ -114,9 +127,170 @@ MUTANTS = [
         "            inner.signals.remove(b);\n",
         "",
     ),
+    # What a page holds, each under a name of its own (ADR-0486).
+    (
+        "a query's answer and a signal of one name are held under it",
+        PAGE_NAMES,
+        "        let held = free(name, \"own\", |n| self.taken.contains(n) || beside(n));\n",
+        "        let held = free(name, \"own\", &beside);\n",
+    ),
+    (
+        "a page's signal is held under its parameter's name",
+        PAGE_NAMES,
+        "                names.hold(id, name, |n| params.contains(n))\n",
+        "                names.hold(id, name, |_| false)\n",
+    ),
+    (
+        "a signal a page provides is held under the page's own value's name",
+        PAGE_NAMES,
+        "            names.hold(*id, name, |n| own.contains(n));\n",
+        "            names.hold(*id, name, |n| own.contains(n) && false);\n",
+    ),
+    (
+        "a signal the device keeps is held under the page's own value's name",
+        PAGE_NAMES,
+        "            self.gives(n) || self.taken.contains(n) || others.contains(n)\n",
+        "            others.contains(n)\n",
+    ),
+    (
+        "two signals the device keeps are held under one name",
+        PAGE_NAMES,
+        "            self.gives(n) || self.taken.contains(n) || others.contains(n)\n",
+        "            self.gives(n) || self.taken.contains(n) || (others.contains(n) && false)\n",
+    ),
+    (
+        "a page's view reads its predicate and not its own value",
+        TEMPLATE,
+        "        names.remove(name);\n",
+        "",
+    ),
+    (
+        "a page's view reads the signal a module declares and not its own value",
+        TEMPLATE,
+        "        if own.gives(&name) {\n            continue;\n        }\n",
+        "",
+    ),
+    (
+        "a layout's view reads the signal a module declares and not its own value",
+        TEMPLATE,
+        "            && !own.gives(&name)\n",
+        "",
+    ),
+    (
+        "a view reads the signal that it provides and not its own value",
+        TEMPLATE,
+        "        if !written.gives(&name) {\n",
+        "        if !written.gives(&name) || true {\n",
+    ),
+    (
+        "a view reads the signal around it and not its own value",
+        TEMPLATE,
+        "        if signals.contains(&name) || written.gives(&name) {\n",
+        "        if signals.contains(&name) {\n",
+    ),
+    (
+        "what a page's query is asked with is the first that has the name",
+        PAGE_VALUES,
+        "                    let named = names.by(bound, body).unwrap_or_else(|| n.clone());\n",
+        "                    let named = n.clone();\n",
+    ),
+    (
+        "a page's fragment sets the first signal of its name",
+        PAGE_VALUES,
+        "                    signals_of(body).iter().rfind(|(n, ..)| *n == f.signal)\n",
+        "                    signals_of(body).iter().find(|(n, ..)| *n == f.signal)\n",
+    ),
+    (
+        "what the device keeps is held as if the page held nothing",
+        DEVICE,
+        "                out.push((names.beside(&declared, &others), signal));\n",
+        "                let _: (_, BTreeSet<String>) = (&names, others);\n                out.push((declared, signal));\n",
+    ),
+    (
+        "a `provide` gives the body's own value of the name",
+        LEXICAL,
+        "                if self.body.provides.contains(&id)\n",
+        "                if self.body.provides.contains(&id) && false\n",
+    ),
+    (
+        "a view reads what its page computes in a `let`",
+        CHECK,
+        "    crate::page_names::check(&unit.hir, &mut out);\n",
+        "",
+    ),
+    (
+        "a layout's view reads what it computes in a `let`",
+        PAGE_NAMES,
+        "        if !matches!(decl.kind, DeclKind::Page | DeclKind::Layout) {\n",
+        "        if !matches!(decl.kind, DeclKind::Page) {\n",
+    ),
+    (
+        "a value that the markup binds is one that its page computes",
+        PAGE_NAMES,
+        "                let Some(declared) = lexical.binder(e).and_then(|b| computed.get(&b)) else {\n",
+        "                let named = |d: &&ExprId| {\n"
+        "                    matches!(body.expr(**d), Expr::Let { pat: Some(p), .. }\n"
+        "                        if matches!(body.pat(*p), Pattern::Bind { name: n, .. } if n == name))\n"
+        "                };\n"
+        "                let _ = &lexical;\n"
+        "                let Some(declared) = computed.values().find(named) else {\n",
+    ),
+    (
+        "what its last binding of a name is no signal is one",
+        TEMPLATE,
+        "    signals.retain(|n| own.is_a_signal(n));\n"
+        "    // The names its markup can read outside any block (ADR-0310): its\n",
+        "    // The names its markup can read outside any block (ADR-0310): its\n",
+    ),
+    (
+        "what a layout's last binding of a name is no signal is one",
+        TEMPLATE,
+        "    signals.retain(|n| own.is_a_signal(n));\n"
+        "    // Its handlers are in the page's document (ADR-0136's rule for a view).\n",
+        "    // Its handlers are in the page's document (ADR-0136's rule for a view).\n",
+    ),
+    (
+        "a local is the declaration that it is spelled as",
+        HIR,
+        "        (!self.is_local(head)).then(|| crate::infer::path_of(self, e))\n",
+        "        (!self.is_local(head) || true).then(|| crate::infer::path_of(self, e))\n",
+    ),
+    (
+        "a local named `todo` is work not written yet",
+        HIR,
+        "        matches!(self.expr(e), Expr::Name(n) if n == \"todo\") && !self.is_local(e)\n",
+        "        matches!(self.expr(e), Expr::Name(n) if n == \"todo\")\n",
+    ),
+    (
+        "what a `release` is given is no local where it is named",
+        LEXICAL,
+        "                            self.out.given.insert(at);\n",
+        "                            let _ = at;\n",
+    ),
+    (
+        "a function that a handler calls reads the page's signals",
+        LOWER,
+        "            std::mem::take(&mut self.signals),\n",
+        "            self.signals.clone(),\n",
+    ),
+    (
+        "what a handler binds is a capture of its spelling",
+        RESUME,
+        "        .filter(|e| !its_own(e))\n",
+        "        .filter(|e| !its_own(e) || true)\n",
+    ),
+    (
+        "a local is what another declaration has inside it",
+        NESTED,
+        "        Expr::Name(n) if !body.is_local(e) && !qualifies.contains(&e) => Some((n.as_str(), at)),\n",
+        "        Expr::Name(n) if !qualifies.contains(&e) => Some((n.as_str(), at)),\n",
+    ),
 ]
 
-TESTS = ["cargo", "test", "--quiet", "--locked", "-p", "pw-core", "--test", "names_mean_their_binding"]
+TESTS = [
+    "cargo", "test", "--quiet", "--locked", "--no-fail-fast", "-p", "pw-core",
+    "--test", "names_mean_their_binding", "--test", "each_value_under_its_own_name",
+]
 
 # How long one command may run. Past the bound it is killed with everything
 # it started, and the run counts as failing.

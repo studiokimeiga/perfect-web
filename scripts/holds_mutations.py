@@ -125,8 +125,8 @@ MUTANTS = [
         "a predicate is read by no name of its own",
         "core",
         TEMPLATE,
-        "        names: asked_predicates(hirs, ws, sigs, unit),\n",
-        "        names: BTreeMap::new(),\n",
+        "    let mut names = asked_predicates(hirs, ws, sigs, unit);\n",
+        "    let mut names: BTreeMap<String, String> = BTreeMap::new();\n",
     ),
     (
         "an attribute computed from an answer reads nothing",

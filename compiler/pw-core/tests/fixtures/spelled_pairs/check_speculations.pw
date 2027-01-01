@@ -1,0 +1,28 @@
+// `zq`, or `held`.
+// PW0331 `add`'s optimistic clause targets no resource: `zq` is not a resource this file can see declared here
+// PW0614 `zq` is called, and it is `Int`, not a function in this call to `zq`
+module t
+
+opaque type Key = String
+
+public query held() -> Int
+    freshness 5.minutes
+    cache     shared
+{ 1 }
+
+command add(zq: Int) -> Result<Int, String>
+    requires      Anyone
+    idempotent_by Key
+    optimistic    zq() as shown => shown
+{ Ok(1) }
+
+page Home() {
+    route "/p"
+    let a = query held()
+    view {
+        <title>x</title>
+        <main>
+            <button type="button" on:press={() => { let _ = add(1) }}>{a}</button>
+        </main>
+    }
+}

@@ -75,7 +75,7 @@ MUTANTS = [
         "no query need answer it",
         "compiler",
         CHECK,
-        "            .any(|(_, query, _)| crate::routes::error_of(sigs, *query) == Some(ty));\n",
+        "            .any(|(_, query, ..)| crate::routes::error_of(sigs, *query) == Some(ty));\n",
         "            .any(|_| true);\n",
     ),
     (

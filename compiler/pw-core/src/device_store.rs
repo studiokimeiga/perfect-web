@@ -181,10 +181,7 @@ pub fn held_by(
             continue;
         };
         for (name, signal) in crate::template_ir::signals_named(hirs, ws, def.unit, body) {
-            if let Some(k) = kept.get(&signal)
-                && !out.iter().any(|(_, d)| *d == signal)
-            {
-                let _ = k;
+            if kept.contains_key(&signal) && !out.iter().any(|(_, d)| *d == signal) {
                 let declared = crate::resolve::declaration(hirs, signal)
                     .map(|d| d.name.clone())
                     .unwrap_or(name);
@@ -719,10 +716,9 @@ impl Flows<'_> {
                 _ => None,
             })
             .collect();
-        if let Some((_, n)) = names
-            .iter()
-            .find(|(_, n)| kept_named(self.sigs, self.kept, self.unit, n).is_some())
-        {
+        if let Some((_, n)) = names.iter().find(|(x, n)| {
+            !self.body.is_local(*x) && kept_named(self.sigs, self.kept, self.unit, n).is_some()
+        }) {
             return (format!("`{n}`"), true);
         }
         match names.iter().find(|(x, _)| self.device(*x)) {
@@ -750,7 +746,8 @@ impl Flows<'_> {
             let Expr::Name(n) = self.body.expr(x) else {
                 continue;
             };
-            if let Some(def) = kept_named(self.sigs, self.kept, self.unit, n)
+            if !self.body.is_local(x)
+                && let Some(def) = kept_named(self.sigs, self.kept, self.unit, n)
                 && let Some(decl) = crate::resolve::declaration(self.hirs, def)
             {
                 return Related::in_unit(

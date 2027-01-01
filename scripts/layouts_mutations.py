@@ -63,8 +63,8 @@ MUTANTS = [
     (
         "the layout's bindings are read by their own names",
         TEMPLATE,
-        "        names.insert(name.clone(), crate::layouts::bound(&decl.name, &name));\n",
-        "        names.insert(name.clone(), name.clone());\n",
+        "            .map(|(name, held)| (name.clone(), bound(held))),\n",
+        "            .map(|(name, held)| (name.clone(), held.clone())),\n",
     ),
     (
         "the layout's computed parts are named by the page",
@@ -75,10 +75,8 @@ MUTANTS = [
     (
         "the layout's `provide` gives its views nothing",
         TEMPLATE,
-        "        provided.insert(signal, fresh);\n        signals.insert(name);\n    }\n"
-        "    // Its handlers are in the page's document",
-        "        let _ = (signal, fresh);\n        signals.insert(name);\n    }\n"
-        "    // Its handlers are in the page's document",
+        "        provided.insert(signal, fresh);\n        signals.insert(name);\n    }\n",
+        "        let _ = (signal, fresh);\n        signals.insert(name);\n    }\n",
     ),
     (
         "no declaration owns the slot",
