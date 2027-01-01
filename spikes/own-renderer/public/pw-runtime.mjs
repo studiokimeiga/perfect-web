@@ -2076,15 +2076,13 @@ const renderer = (() => {
 
   /** Each path that `parts` capture, and where its value is read from. */
   function capturePaths(parts) {
+    const of = (p) => (p.captures ?? []).map((path) => [path, readFrom(path, p.renames ?? {})]);
     const paths = new Map();
-    for (const p of parts) {
-      for (const path of p.captures ?? []) {
-        const at = readFrom(path, p.renames ?? {});
-        if (paths.has(path) && paths.get(path) !== at) {
-          throw unrepresented("two handlers on one element capture one name from two places");
-        }
-        paths.set(path, at);
+    for (const [path, at] of parts.flatMap(of)) {
+      if (paths.has(path) && paths.get(path) !== at) {
+        throw unrepresented("two handlers on one element capture one name from two places");
       }
+      paths.set(path, at);
     }
     return paths;
   }
