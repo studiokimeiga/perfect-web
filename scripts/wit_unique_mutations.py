@@ -37,8 +37,8 @@ MUTANTS = [
     (
         "page value plans erase the UI namespace",
         CORE / "page_values.rs",
-        '    let page = crate::contract::component_id(hir, id);\n\n    // The page\'s own signals',
-        '    let page = crate::contract::component_id(hir, id).trim_end_matches("~ui").to_string();\n\n    // The page\'s own signals',
+        '    let page = crate::contract::component_id(hir, id);\n\n    // A query given the page\'s own signal',
+        '    let page = crate::contract::component_id(hir, id).trim_end_matches("~ui").to_string();\n\n    // A query given the page\'s own signal',
     ),
     (
         "speculation modules erase the UI namespace",

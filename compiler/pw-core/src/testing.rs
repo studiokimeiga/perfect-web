@@ -616,7 +616,7 @@ fn not_compiled<T>(
 fn not_given(cx: &Context<'_>, inference: &Inference<'_>, test: DefId) -> Option<Why> {
     let decl = crate::resolve::declaration(cx.hirs, test)?;
     let body = cx.hirs[test.unit].body(decl.body?);
-    for (e, def) in named(cx, inference, test) {
+    for (e, def) in named(cx, test) {
         // A function by itself, and whatever it reaches in turn.
         let mut seen = BTreeSet::new();
         let mut left = vec![def];
@@ -643,7 +643,7 @@ fn not_given(cx: &Context<'_>, inference: &Inference<'_>, test: DefId) -> Option
                      reader: move what it decides into a function, and test that"
                 ),
                 _ => {
-                    left.extend(named(cx, inference, reached).into_iter().map(|(_, d)| d));
+                    left.extend(named(cx, reached).into_iter().map(|(_, d)| d));
                     continue;
                 }
             };
@@ -668,20 +668,17 @@ fn not_given(cx: &Context<'_>, inference: &Inference<'_>, test: DefId) -> Option
 
 /// Each declaration the body of `def` names, and where, in the order written:
 /// called, read by `query`, or passed as a value.
-fn named(cx: &Context<'_>, inference: &Inference<'_>, def: DefId) -> Vec<(ExprId, DefId)> {
+fn named(cx: &Context<'_>, def: DefId) -> Vec<(ExprId, DefId)> {
     use crate::resolve::Namespace;
     let Some(body) = crate::resolve::declaration(cx.hirs, def).and_then(|d| d.body) else {
         return Vec::new();
     };
     let body = cx.hirs[def.unit].body(body);
-    let lexical = inference.lexical(def.unit, DeclId(def.decl));
     body.walk()
         .into_iter()
         .filter_map(|e| {
             let path = match body.expr(e) {
-                Expr::Name(_) | Expr::Field { .. }
-                    if lexical.is_none_or(|l| l.unbound_path(body, e)) =>
-                {
+                Expr::Name(_) | Expr::Field { .. } if body.declared_path(e).is_some() => {
                     crate::effects::path_of(body, e)
                 }
                 Expr::Keyword { modifiers, .. } => modifiers.first()?.clone(),

@@ -95,7 +95,8 @@ fn first_value(
     let (unit, decl_id) = instance.origin;
     let hir = cx.hirs[unit];
     let decl = hir.decl(decl_id);
-    let name = &instance.name;
+    // As it is written, and not as the page holds it (ADR-0486).
+    let name = instance.name.split('~').next().unwrap_or_default();
     let body = hir.body(
         decl.body
             .ok_or_else(|| format!("`{name}` is held by no body"))?,
@@ -117,7 +118,7 @@ fn first_value(
         Lowering::Lowered(t) => t,
         other => return Err(format!("`{name}`'s type: {}", describe(&other))),
     };
-    let export = format!("{page}.signal.{name}");
+    let export = format!("{page}.signal.{}", instance.name);
     let function = match lower::pure_expr_as(
         cx,
         unit,

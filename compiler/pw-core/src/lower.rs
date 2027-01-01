@@ -43,6 +43,7 @@ pub fn lower_file(src: &str, root: &SyntaxNode) -> Hir {
     // `tables`, ADR-0338): written here, so every way a file is read has them.
     crate::uploads::generate(&mut lo.hir);
     crate::tables::generate(&mut lo.hir);
+    crate::lexical::mark_locals(&mut lo.hir);
     lo.hir
 }
 
@@ -259,6 +260,7 @@ impl Lowerer<'_> {
             bound: b.bound,
             provides: b.provides,
             blocks: b.blocks,
+            locals: Default::default(),
         };
         Some(BodyId(self.hir.bodies.alloc(body, span)))
     }
@@ -296,6 +298,7 @@ impl Lowerer<'_> {
             bound: b.bound,
             provides: b.provides,
             blocks: b.blocks,
+            locals: Default::default(),
         };
         Some(BodyId(self.hir.bodies.alloc(body, span_of(&value))))
     }
@@ -810,6 +813,7 @@ impl Lowerer<'_> {
             bound: b.bound,
             provides: b.provides,
             blocks: b.blocks,
+            locals: Default::default(),
         };
         (
             Some(BodyId(self.hir.bodies.alloc(body, span_of(node)))),

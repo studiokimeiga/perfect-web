@@ -41,7 +41,7 @@ MUTANTS = [
     (
         "a local's value is a named handler",
         INFER,
-        "        if self.lexical.binder(root).is_some() {\n            return None;\n        }\n",
+        "        if body.is_local(root) {\n            return None;\n        }\n",
         "",
     ),
     (
@@ -77,32 +77,32 @@ MUTANTS = [
     (
         "a name that is no function or command is not refused",
         ANNOTATIONS,
-        "                if let Some(what) = names_no_handler(decl, body, sigs, types, module, e, &handler) {\n",
-        "                if let Some(what) = names_no_handler(decl, body, sigs, types, module, e, &handler).filter(|_| false) {\n",
+        "                if let Some(what) = names_no_handler(decl, body, sigs, module, e, &handler) {\n",
+        "                if let Some(what) = names_no_handler(decl, body, sigs, module, e, &handler).filter(|_| false) {\n",
     ),
     (
         "a named command is not sent",
         RESUME,
-        "                            if e == handler\n",
-        "                            if false\n",
+        "                        Expr::Name(_) | Expr::Field { .. } if e == handler => &handler,\n",
+        "                        Expr::Name(_) | Expr::Field { .. } if false => &handler,\n",
     ),
     (
         "a local's name is sent as the command it shadows",
         RESUME,
-        "                                && !root_name(body, e)\n                                    .is_some_and(|r| lexical.binder(r).is_some()) =>\n",
-        "                                && !root_name(body, e).is_some_and(|_| false) =>\n",
+        "                    let Some(def) = body\n                        .declared_path(*callee)\n                        .and_then(",
+        "                    let Some(def) = Some(crate::infer::path_of(body, *callee))\n                        .and_then(",
     ),
     (
         "a named function's effects are not held to the browser",
         CHECK,
-        "            if matches!(body.expr(lambda), Expr::Name(_) | Expr::Field { .. }) {\n                if crate::resume::root_name(body, lambda)\n",
-        "            if false {\n                if crate::resume::root_name(body, lambda)\n",
+        "            if matches!(body.expr(lambda), Expr::Name(_) | Expr::Field { .. }) {\n                let Some(path) = body.declared_path(lambda) else {\n",
+        "            if false {\n                let Some(path) = body.declared_path(lambda) else {\n",
     ),
     (
         "a local's name is held to the browser as what it shadows",
         CHECK,
-        "                if crate::resume::root_name(body, lambda)\n                    .is_some_and(|r| lexical.binder(r).is_some())\n",
-        "                if crate::resume::root_name(body, lambda)\n                    .is_some_and(|_| false)\n",
+        "                let Some(path) = body.declared_path(lambda) else {\n",
+        "                let Some(path) = Some(path_of(body, lambda)) else {\n",
     ),
     (
         "a named function is held to its row alone",
@@ -131,8 +131,8 @@ MUTANTS = [
     (
         "a named handler is named by nothing",
         TEMPLATE,
-        "        Expr::Name(n) => n.clone(),\n",
-        "        Expr::Name(_) => String::new(),\n",
+        "        Expr::Name(n) if !body.is_local(expr) => n.clone(),\n",
+        "        Expr::Name(_) if !body.is_local(expr) => String::new(),\n",
     ),
 ]
 

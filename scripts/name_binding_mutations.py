@@ -33,17 +33,6 @@ EFFECTS = ROOT / "compiler/pw-core/src/effects.rs"
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
 TEMPLATE = ROOT / "compiler/pw-core/src/template_ir.rs"
 
-CALLED_GUARD = (
-    "        // A call through a local is the local's, never a declaration\n"
-    "        // of its spelling's (ADR-0063).\n"
-    "        Expr::Call { callee, .. }\n"
-    "            if matches!(body.expr(*callee), Expr::Name(_))\n"
-    "                && inference.local(at, body, *callee) =>\n"
-    "        {\n"
-    "            return None;\n"
-    "        }\n"
-)
-
 # (what, file, anchor, replacement)
 MUTANTS = [
     (
@@ -55,8 +44,9 @@ MUTANTS = [
     (
         "a call through a local is resolved by its spelling",
         EFFECTS,
-        "            if matches!(body.expr(*callee), Expr::Name(_)) && self.local(unit, body, *callee) {\n",
-        "            if matches!(body.expr(*callee), Expr::Name(_)) && false {\n",
+        "            let Some(path) = body.declared_path(*callee) else {\n                continue;\n            };\n\n"
+        "            // A signature first",
+        "            let path = path_of(body, *callee);\n\n            // A signature first",
     ),
     (
         "no body's scopes are kept to ask",
@@ -67,17 +57,20 @@ MUTANTS = [
     (
         "a handler's call through a local is a command's request",
         CHECK,
-        "                        && lexical.binder(*callee).is_some()\n",
-        "                        && lexical.binder(*callee).is_some()\n"
-        "                        && false\n",
+        "    let path = body.declared_path(*callee)?;\n"
+        "    let def = crate::page_values::resolve_term(sigs.workspace(), unit, &path)?;\n"
+        "    (sigs.kind_of(def) == Some(DeclKind::Command)).then_some((path, def))\n",
+        "    let path = path_of(body, *callee);\n"
+        "    let def = crate::page_values::resolve_term(sigs.workspace(), unit, &path)?;\n"
+        "    (sigs.kind_of(def) == Some(DeclKind::Command)).then_some((path, def))\n",
     ),
     # One place since ADR-0474, where there were three: a declaration's label, the
     # reads a body makes, and the cause that a message names.
     (
         "what a declaration reads, and the cause named, is a local's namesake",
         CHECK,
-        "    let called = match body.expr(id) {\n" + CALLED_GUARD,
-        "    let called = match body.expr(id) {\n",
+        "        Expr::Call { callee, .. } => body.declared_path(*callee)?,\n",
+        "        Expr::Call { callee, .. } => path_of(body, *callee),\n",
     ),
     (
         "a page's names are not around its markup",

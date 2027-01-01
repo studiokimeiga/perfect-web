@@ -63,8 +63,8 @@ MUTANTS = [
     (
         "a call through a local is its namesake's",
         CONTRACT,
-        "            if local(named) {\n                continue;\n            }\n            let path = crate::infer::path_of(body, named);\n",
-        "            let path = crate::infer::path_of(body, named);\n",
+        "            let Some(path) = body.declared_path(named) else {\n",
+        "            let Some(path) = Some(crate::infer::path_of(body, named)) else {\n",
     ),
     # ADR-0283, decision 2: what a declaration performs, read whole.
     (

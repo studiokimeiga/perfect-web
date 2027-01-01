@@ -377,7 +377,7 @@ impl<'a> Types<'a> {
                 // A path whose root no binding holds is a module's signal's
                 // (track `device-store`): of the type it declares.
                 let of_a_module_signal = |root: ExprId| match body.expr(root) {
-                    Expr::Name(n) => types.module_signal(n).is_some(),
+                    Expr::Name(n) if !body.is_local(root) => types.module_signal(n).is_some(),
                     _ => false,
                 };
                 let elem = match head {
@@ -692,7 +692,8 @@ impl<'a> Types<'a> {
                 // A module's signal the body reads, provided to it or kept
                 // by the device: of the type it declares (ADR-0144; track
                 // `device-store`).
-                None => self.module_signal(n),
+                None if !body.is_local(id) => self.module_signal(n),
+                None => None,
             },
             Expr::Field { base, name } => {
                 let receiver = self.of(body, *base)?;
@@ -758,7 +759,7 @@ impl<'a> Types<'a> {
         e: ExprId,
     ) -> Option<&'a crate::signatures::Signature> {
         let root = crate::resume::root_name(body, e)?;
-        if self.lexical.binder(root).is_some() {
+        if body.is_local(root) {
             return None;
         }
         self.by_path(&path_of(body, e)).filter(|s| {
@@ -778,7 +779,7 @@ impl<'a> Types<'a> {
                 Some(MemberRead::Member(sig)) => sig,
                 _ => None,
             },
-            Expr::Name(_) if self.lexical.binder(callee).is_some() => None,
+            Expr::Name(_) if body.is_local(callee) => None,
             Expr::Name(_) => self.by_path(&path_of(body, callee)),
             _ => None,
         }
@@ -799,8 +800,7 @@ impl<'a> Types<'a> {
         // A resolved module path is a path even if a declaration in this
         // module shares its head's spelling (List.reverse beside fn List).
         // A lexical receiver, however, is always that binding's value.
-        if crate::resume::root_name(body, id)
-            .is_some_and(|head| self.lexical.binder(head).is_none())
+        if crate::resume::root_name(body, id).is_some_and(|head| !body.is_local(head))
             && self.by_path(&path_of(body, id)).is_some()
         {
             return Some(MemberRead::Path);
@@ -876,9 +876,7 @@ impl<'a> Types<'a> {
         };
         match body.expr(e) {
             Expr::Name(n) => {
-                self.lexical.binder(e).is_some()
-                    || (n == "self" && self.self_type.is_some())
-                    || term(n)
+                body.is_local(e) || (n == "self" && self.self_type.is_some()) || term(n)
             }
             Expr::Field { base, .. } => term(&path_of(body, e)) || self.is_value(body, *base),
             Expr::Literal(crate::hir::Literal::Int(_) | crate::hir::Literal::Float(_)) => false,

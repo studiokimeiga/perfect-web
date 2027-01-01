@@ -690,14 +690,8 @@ fn held_in_itself(program: &Program, ty: &Type) -> Option<Type> {
                 if clear.contains(&key) {
                     return None;
                 }
-                let Some(shape) = program
-                    .types
-                    .iter()
-                    .find(|t| t.def == *d && t.args == *args)
-                    .map(|t| &t.shape)
-                else {
-                    return None;
-                };
+                let mut all = program.types.iter();
+                let shape = &all.find(|t| t.def == *d && t.args == *args)?.shape;
                 path.push(key.clone());
                 let found = match shape {
                     Shape::Alias(of) => walk(program, of, path, clear),

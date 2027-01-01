@@ -1,0 +1,336 @@
+//! **A page shows what each name means where it is written** (ADR-0486).
+//!
+//! A page's document holds its queries' answers and its signals by name, and its parameters
+//! beside them. Until 2027-01-01 two of them that were spelled alike were one to the template:
+//! a page whose query answered under the name of a signal showed the signal, and one in which a
+//! view read a module's `theme` showed that in place of its own parameter `theme`.
+//!
+//! Each program here is built, and its page rendered as a host renders it: each query answered
+//! from the keys the plan gives it, each signal at its first value.
+
+use pw_core::build::Build;
+use pw_core::check::{Unit, check_sources};
+
+fn sources(src: &str) -> Vec<(String, String)> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut out = Vec::new();
+    for d in ["packages/pw-std", "packages/pw-platform-web"] {
+        let mut paths: Vec<std::path::PathBuf> = std::fs::read_dir(root.join(d))
+            .unwrap_or_else(|e| panic!("{d}: {e}"))
+            .map(|e| e.expect("entry").path())
+            .filter(|p| p.extension().is_some_and(|x| x == "pw"))
+            .collect();
+        paths.sort();
+        for p in paths {
+            let text = std::fs::read_to_string(&p).expect("read");
+            out.push((p.display().to_string(), text));
+        }
+    }
+    out.push(("t.pw".to_string(), src.to_string()));
+    out
+}
+
+fn reported(src: &str) -> Vec<String> {
+    check_sources(&sources(src))
+        .into_iter()
+        .filter(|(n, _)| n == "t.pw")
+        .flat_map(|(_, ds)| ds.into_iter().map(|d| format!("{} {}", d.code, d.message)))
+        .collect()
+}
+
+fn built(src: &str) -> Build {
+    let units: Vec<Unit> = sources(src)
+        .into_iter()
+        .map(|(path, src)| Unit {
+            path,
+            hir: pw_core::lower::lower_file(&src, &pw_syntax::parse_tree(&src).green),
+            src,
+        })
+        .collect();
+    let b = pw_core::build::build(&units).expect("builds");
+    assert!(b.refusals().is_empty(), "{:#?}\n{src}", b.refusals());
+    b
+}
+
+const QUERIES: &str = "query X() -> String !{}\n    freshness 5.minutes\n{ \"x\" }\n\n\
+    query Y() -> String !{}\n    freshness 5.minutes\n{ \"y\" }\n\n\
+    query Of(k: String) -> String !{}\n    freshness 5.minutes\n    \
+    on_key_change supersede\n{ \"of-{k}\" }\n\n";
+
+/// A signal that the module declares, and a view that reads it.
+const PROVIDED: &str = "signal a: String\n\nview Shared() { <b>{a}</b> }\n\n";
+
+/// One that the device keeps.
+const KEPT: &str = "signal a: String = \"kept\"\n    storage  device \"a\"\n    \
+    privacy  Device\n    conflict last_write_wins\n    version  1\n\n\
+    view Shared() { <b>{a}</b> }\n\n";
+
+/// A page with the parameter `a`, or none.
+fn page(declares: &str, given: bool, statements: &[&str], markup: &str) -> String {
+    let (param, slug) = if given {
+        ("a: String", "/{a}")
+    } else {
+        ("", "")
+    };
+    let statements: String = statements.iter().map(|s| format!("    {s}\n")).collect();
+    format!(
+        "module t\n\n{QUERIES}{declares}page Home({param}) {{\n    route \"/p{slug}\"\n\
+         {statements}    view {{ <title>t</title><main>{markup}</main> }}\n}}\n"
+    )
+}
+
+/// The page at `/p/given`, as a host renders it.
+fn shown(src: &str) -> String {
+    let b = built(src);
+    let plan = (b.pages.iter())
+        .find(|p| p.page == "t.Home~ui")
+        .and_then(|p| p.plan.as_ref().ok())
+        .expect("the page's plan");
+    let text = |v: &serde_json::Value| pw_render::Value::from_wire(v).expect("a value");
+    let mut env = pw_render::Env::new();
+    for p in &plan.params {
+        env = env.set(p, text(&"given".into()));
+    }
+    for s in &plan.signals {
+        env = env.set(&s.name, text(&s.initial));
+    }
+    for b in &plan.bindings {
+        // As a host finds what a query is asked with: among the page's parameters first, and
+        // then its signals.
+        let keys: Vec<String> = (b.args.iter())
+            .map(|k| match plan.params.contains(k) {
+                true => "given".to_string(),
+                false => (plan.signals.iter().find(|s| s.name == *k))
+                    .and_then(|s| s.initial.as_str())
+                    .unwrap_or_else(|| panic!("`{k}` keys `{}`, and nothing is it", b.binding))
+                    .to_string(),
+            })
+            .collect();
+        let answer = match b.resource.as_str() {
+            "t.X" => "x".to_string(),
+            "t.Y" => "y".to_string(),
+            "t.Of" => format!("of-{}", keys.join(",")),
+            other => panic!("{other}"),
+        };
+        env = env.set(&b.binding, text(&answer.into()));
+    }
+    let templates: Vec<pw_render::Template> = (b.templates.iter())
+        .map(|t| serde_json::from_value(serde_json::to_value(t).expect("writes")).expect("reads"))
+        .collect();
+    let page = (templates.iter())
+        .find(|t| t.path == "t.Home~ui")
+        .expect("the page");
+    pw_render::render(page, &env, &templates).expect("renders")
+}
+
+/// What a person reads in the page's `<main>`, its elements' texts apart.
+fn read(html: &str) -> String {
+    let main = html.split_once("<main").expect("main").1;
+    let main = main.split_once("</main>").expect("its end").0;
+    let text: Vec<&str> = (main.split('<').skip(1))
+        .filter_map(|t| t.split_once('>').map(|(_, text)| text.trim()))
+        .filter(|t| !t.is_empty())
+        .collect();
+    text.join(" ")
+}
+
+#[test]
+fn a_page_reads_the_last_that_its_body_gives_the_name() {
+    let (query, other) = ("let a = query X()", "let a = query Y()");
+    let signal = "signal a: String = \"s\"";
+    for (given, statements, want) in [
+        (true, vec![], "given"),
+        (true, vec![query], "x"),
+        (true, vec![signal], "s"),
+        (false, vec![query, other], "y"),
+        (false, vec![query, signal], "s"),
+        (false, vec![signal, query], "x"),
+        (true, vec![signal, query, other], "y"),
+        (true, vec!["let a = \"l\"", query], "x"),
+        (false, vec!["let a = \"l\"", signal], "s"),
+    ] {
+        let src = page("", given, &statements, "<p>{a}</p>");
+        assert_eq!(read(&shown(&src)), want, "{src}");
+    }
+}
+
+#[test]
+fn a_query_is_asked_with_what_its_key_means() {
+    let signal = "signal a: String = \"s\"";
+    for (given, statements, want) in [
+        (true, vec!["let q = query Of(a)"], "of-given given"),
+        (true, vec!["let q = query Of(a)", signal], "of-given s"),
+        (true, vec![signal, "let q = query Of(a)"], "of-s s"),
+        (
+            true,
+            vec!["let q = query X()", "let a = query Of(a)"],
+            "x of-given",
+        ),
+        (true, vec!["let a = query X()", "let q = query Y()"], "y x"),
+        (
+            false,
+            vec![signal, "let q = query X()", "let a = query Of(a)"],
+            "x of-s",
+        ),
+    ] {
+        let src = page("", given, &statements, "<p>{q}</p><p>{a}</p>");
+        assert_eq!(read(&shown(&src)), want, "{src}");
+    }
+}
+
+/// The signal a module declares is another than the page's own of its name.
+#[test]
+fn a_modules_signal_is_held_beside_the_pages_own() {
+    let provide = "provide a = \"module\"";
+    for (given, statements, want) in [
+        (true, vec![provide], "given module"),
+        (false, vec!["let a = query X()", provide], "x module"),
+        (false, vec![provide, "let a = query X()"], "x module"),
+        (false, vec!["signal a: String = \"s\"", provide], "s module"),
+        (false, vec![provide], "module module"),
+    ] {
+        let src = page(PROVIDED, given, &statements, "<p>{a}</p><Shared />");
+        assert_eq!(read(&shown(&src)), want, "{src}");
+    }
+    for (given, statements, want) in [
+        (true, vec![], "given kept"),
+        (false, vec!["let a = query X()"], "x kept"),
+        (false, vec!["signal a: String = \"s\""], "s kept"),
+        (false, vec![], "kept kept"),
+    ] {
+        let src = page(KEPT, given, &statements, "<p>{a}</p><Shared />");
+        assert_eq!(read(&shown(&src)), want, "{src}");
+    }
+}
+
+#[test]
+fn a_view_reads_its_parameter_beside_what_it_provides() {
+    let around = format!(
+        "{PROVIDED}view Around(a: String) {{\n    provide a = \"module\"\n    \
+         <i>{{a}}</i><Shared />\n}}\n\n"
+    );
+    let src = page(&around, true, &[], "<Around a={a} />");
+    assert_eq!(read(&shown(&src)), "given module");
+    // Its own signal, written after what it provides.
+    let around = format!(
+        "{PROVIDED}view Around() {{\n    provide a = \"module\"\n    \
+         signal a: String = \"own\"\n    <i>{{a}}</i><Shared />\n}}\n\n"
+    );
+    let src = page(&around, false, &[], "<Around />");
+    assert_eq!(read(&shown(&src)), "own module");
+}
+
+/// A layout's names are its own, and the signal the device keeps is the page's for both.
+#[test]
+fn a_layout_reads_what_its_body_gives_the_name() {
+    let framed = |statements: &str, heads: &str| {
+        let frame = format!(
+            "{KEPT}layout Frame {{\n{statements}    view {{ <main><h1>{{a}}</h1>{heads}\
+             <slot /></main> }}\n}}\n\n"
+        );
+        page(&frame, true, &["layout Frame"], "").replace("<main></main>", "<p>{a}</p><Shared />")
+    };
+    for (statements, want) in [
+        ("    let a = query X()\n", "x kept given kept"),
+        (
+            "    signal a: String = \"s\"\n    let a = query X()\n",
+            "x kept given kept",
+        ),
+        (
+            "    let a = query X()\n    signal a: String = \"s\"\n",
+            "s kept given kept",
+        ),
+        ("", "kept kept given kept"),
+    ] {
+        let src = framed(statements, "<Shared />");
+        assert_eq!(read(&shown(&src)), want, "{src}");
+    }
+}
+
+/// A handler is given what the name means where it is written.
+#[test]
+fn a_handler_captures_what_the_name_means() {
+    let press = "<button on:press={() => { n = a }}>{n}</button>";
+    for (declares, given, statements, want) in [
+        ("", true, vec![], "given"),
+        (
+            "",
+            false,
+            vec!["signal a: String = \"s\"", "let a = query X()"],
+            "x",
+        ),
+        (KEPT, true, vec![], "given"),
+        (PROVIDED, true, vec!["provide a = \"module\""], "given"),
+    ] {
+        let mut statements = statements;
+        statements.insert(0, "signal n: String = \"n\"");
+        let shared = if declares.is_empty() {
+            ""
+        } else {
+            "<Shared />"
+        };
+        let src = page(declares, given, &statements, &format!("{press}{shared}"));
+        let html = shown(&src);
+        let captured = format!("data-pw-captures=\"{{&quot;a&quot;:&quot;{want}&quot;}}\"");
+        assert!(html.contains(&captured), "{captured}\n{html}\n{src}");
+    }
+    // And a signal it reads by the one that its element names.
+    let src = page(
+        KEPT,
+        false,
+        &["signal a: String = \"s\""],
+        "<button on:press={() => { a = \"z\" }}>{a}</button><Shared />",
+    );
+    let html = shown(&src);
+    assert!(!html.contains("data-pw-signals"), "{html}");
+}
+
+/// What a page's own `let` computes, no host holds.
+#[test]
+fn a_view_reads_no_value_that_its_page_computes_in_a_let() {
+    for markup in [
+        "<p>{a}</p>",
+        "<p title={a}>t</p>",
+        "<p title=\"the {a}\">t</p>",
+        "{#if a == \"x\"}<p>t</p>{/if}",
+        "<button on:press={() => { n = a }}>{n}</button>",
+        "<Shown text={a} />",
+    ] {
+        for given in [true, false] {
+            let src = page(
+                "view Shown(text: String) { <b>{text}</b> }\n\n",
+                given,
+                &["signal n: String = \"n\"", "let a = \"computed\""],
+                markup,
+            );
+            assert_eq!(
+                reported(&src),
+                ["PW5058 the view of `Home` reads `a`, which the page computes with a `let`"],
+                "{src}"
+            );
+        }
+    }
+    let title = page("", false, &["let a = \"computed\""], "").replace("<title>t<", "<title>{a}<");
+    assert_eq!(reported(&title).len(), 1, "{title}");
+    let layout =
+        "layout Frame {\n    let a = \"computed\"\n    view { <h1>{a}</h1><slot /> }\n}\n\n";
+    assert_eq!(
+        reported(&page(layout, false, &["layout Frame"], "")),
+        ["PW5058 the view of `Frame` reads `a`, which the layout computes with a `let`"]
+    );
+    // One that the view does not read, and one that the markup binds itself.
+    for (statements, markup) in [
+        (vec!["let a = \"computed\""], "<p>t</p>"),
+        (
+            vec!["signal n: String = \"n\"", "let a = \"computed\""],
+            "<button on:press={() => { let a = n; n = a }}>{n}</button>",
+        ),
+        (
+            vec!["let a = \"computed\"", "let a = query X()"],
+            "<p>{a}</p>",
+        ),
+    ] {
+        let src = page("", false, &statements, markup);
+        assert_eq!(reported(&src), Vec::<String>::new(), "{src}");
+    }
+}

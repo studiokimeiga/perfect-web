@@ -1208,12 +1208,14 @@ pub fn lowered(
     };
     // Its own signals, and the signals it provides, by the names it writes:
     // the outermost body's names are its own (ADR-0144).
+    // Each held under a name of its own (ADR-0486).
+    let own = crate::page_names::Names::of(decl, body);
     let mut provided = BTreeMap::new();
     let mut signals = BTreeSet::new();
     for (name, init, declared) in crate::page_values::signals_of(body) {
         if let Expr::Let { ty: Some(t), .. } = body.expr(declared) {
             ix.instances.push(Instance {
-                name: name.clone(),
+                name: own.held(declared, &name),
                 origin: (unit, id),
                 init,
                 ty: InstanceType::Written(*t),
@@ -1222,17 +1224,19 @@ pub fn lowered(
         }
         signals.insert(name);
     }
-    for (name, signal, value) in provides_of(hirs, ws, unit, body) {
+    for (name, signal, value, at) in provides_of(hirs, ws, unit, body) {
+        let held = own.held(at, &name);
         ix.instances.push(Instance {
-            name: name.clone(),
+            name: held.clone(),
             origin: (unit, id),
             init: value,
             ty: InstanceType::Declared(signal),
             within: Vec::new(),
         });
-        provided.insert(signal, name.clone());
+        provided.insert(signal, held);
         signals.insert(name);
     }
+    let mut kept = BTreeMap::new();
     // **And each signal the device keeps that it, its layout or a view it
     // composes names** (track `device-store`, ADR-0366): one value for the
     // page, under the name it is declared with, its first value the
@@ -1240,7 +1244,7 @@ pub fn lowered(
     // replaces with the device's.
     if decl.kind == crate::hir::DeclKind::Page {
         for (name, signal) in crate::device_store::held_by(hirs, ws, sigs, unit, id) {
-            if signals.contains(&name) {
+            if provided.contains_key(&signal) {
                 continue;
             }
             let Some(init) = crate::resolve::declaration(hirs, signal)
@@ -1256,10 +1260,30 @@ pub fn lowered(
                 ty: InstanceType::Declared(signal),
                 within: Vec::new(),
             });
-            provided.insert(signal, name.clone());
+            kept.insert(signal, name);
+        }
+    }
+    provided.extend(kept.clone());
+    // What its own view reads each name as: what the name means there.
+    let mut names = asked_predicates(hirs, ws, sigs, unit);
+    for (name, held) in own.in_view() {
+        names.remove(name);
+        if held != name {
+            names.insert(name.clone(), held.clone());
+        }
+    }
+    for (name, signal) in signals_named(hirs, ws, unit, body) {
+        if own.gives(&name) {
+            continue;
+        }
+        if let Some(held) = provided.get(&signal) {
+            if *held != name {
+                names.insert(name.clone(), held.clone());
+            }
             signals.insert(name);
         }
     }
+    signals.retain(|n| own.is_a_signal(n));
     // The names its markup can read outside any block (ADR-0310): its
     // parameters, its query bindings and its signals.
     let around: BTreeSet<String> = decl
@@ -1269,9 +1293,9 @@ pub fn lowered(
         .chain(
             crate::page_values::query_bindings(ws, unit, body)
                 .into_iter()
-                .map(|(name, ..)| name),
+                .map(|(name, .., at)| own.held(at, &name)),
         )
-        .chain(signals.iter().cloned())
+        .chain(ix.instances.iter().map(|i| i.name.clone()))
         .collect();
     let ctx = Lowering {
         handlers,
@@ -1281,7 +1305,7 @@ pub fn lowered(
         sigs,
         unit,
         decl: id,
-        names: asked_predicates(hirs, ws, sigs, unit),
+        names,
         around,
         in_layout: false,
         provided,
@@ -1293,7 +1317,7 @@ pub fn lowered(
     if decl.kind == crate::hir::DeclKind::Layout {
         let def = DefId { unit, decl: id.0 };
         ix.instances.clear();
-        let layout = lower_layout(hirs, ws, sigs, handlers, def, &mut ix, &mut chunks);
+        let layout = lower_layout(hirs, ws, sigs, handlers, def, &kept, &mut ix, &mut chunks);
         let chunks = coalesce(chunks);
         return Some(Lowered {
             template: Template {
@@ -1330,7 +1354,7 @@ pub fn lowered(
     let layout = page
         .then(|| crate::layouts::of(hirs, ws, unit, decl))
         .flatten()
-        .and_then(|def| lower_layout(hirs, ws, sigs, handlers, def, &mut ix, &mut chunks));
+        .and_then(|def| lower_layout(hirs, ws, sigs, handlers, def, &kept, &mut ix, &mut chunks));
     let slot = ix.slot.take();
     let mut own = Vec::new();
     if let Some(s) = slot {
@@ -1434,6 +1458,7 @@ fn lower_layout(
     sigs: &Signatures,
     handlers: &Handlers,
     def: DefId,
+    kept: &BTreeMap<DefId, String>,
     ix: &mut Indexer,
     out: &mut Vec<Chunk>,
 ) -> Option<PageLayout> {
@@ -1443,13 +1468,17 @@ fn lower_layout(
     let body = hir.body(decl.body?);
     let path = crate::contract::component_id(hir, id);
     let mut names = asked_predicates(hirs, ws, sigs, def.unit);
-    for (name, _, _) in crate::page_values::query_bindings(ws, def.unit, body) {
-        names.insert(name.clone(), crate::layouts::bound(&decl.name, &name));
-    }
-    let mut provided = BTreeMap::new();
+    let own = crate::page_names::Names::of(decl, body);
+    let bound = |held: &str| crate::layouts::bound(&decl.name, held);
+    names.extend(
+        own.in_view()
+            .map(|(name, held)| (name.clone(), bound(held))),
+    );
+    // The signals the device keeps, which the page holds for it too.
+    let mut provided = kept.clone();
     let mut signals = BTreeSet::new();
     for (name, init, declared) in crate::page_values::signals_of(body) {
-        let fresh = crate::layouts::bound(&decl.name, &name);
+        let fresh = bound(&own.held(declared, &name));
         if let Expr::Let { ty: Some(t), .. } = body.expr(declared) {
             ix.instances.push(Instance {
                 name: fresh.clone(),
@@ -1459,11 +1488,10 @@ fn lower_layout(
                 within: Vec::new(),
             });
         }
-        names.insert(name.clone(), fresh);
         signals.insert(name);
     }
-    for (name, signal, value) in provides_of(hirs, ws, def.unit, body) {
-        let fresh = crate::layouts::bound(&decl.name, &name);
+    for (name, signal, value, at) in provides_of(hirs, ws, def.unit, body) {
+        let fresh = bound(&own.held(at, &name));
         ix.instances.push(Instance {
             name: fresh.clone(),
             origin: (def.unit, id),
@@ -1471,10 +1499,18 @@ fn lower_layout(
             ty: InstanceType::Declared(signal),
             within: Vec::new(),
         });
-        names.insert(name.clone(), fresh.clone());
         provided.insert(signal, fresh);
         signals.insert(name);
     }
+    for (name, signal) in signals_named(hirs, ws, def.unit, body) {
+        if let Some(held) = provided.get(&signal)
+            && !own.gives(&name)
+        {
+            names.insert(name.clone(), held.clone());
+            signals.insert(name);
+        }
+    }
+    signals.retain(|n| own.is_a_signal(n));
     // Its handlers are in the page's document (ADR-0136's rule for a view).
     if !ix.views.contains(&def) {
         ix.views.push(def);
@@ -1571,6 +1607,11 @@ struct Lowering<'a> {
 }
 
 impl<'a> Lowering<'a> {
+    /// Which binding each name of this body means.
+    fn lexical(&self) -> &crate::lexical::Lexical {
+        self.types.lexical()
+    }
+
     /// Does the template read `path` from what a view was given through a member?
     fn is_given(&self, path: &str) -> bool {
         (self.given.iter()).any(|g| path == g || path.starts_with(&format!("{g}.")))
@@ -1859,7 +1900,7 @@ pub(crate) fn provides_of(
     ws: &Workspace,
     unit: usize,
     body: &Body,
-) -> Vec<(String, DefId, ExprId)> {
+) -> Vec<(String, DefId, ExprId, ExprId)> {
     let mut out = Vec::new();
     for id in &body.provides {
         let Expr::Binary { lhs, rhs, .. } = body.expr(*id) else {
@@ -1869,7 +1910,7 @@ pub(crate) fn provides_of(
             continue;
         };
         if let Some(signal) = module_signal(hirs, ws, unit, name) {
-            out.push((name.clone(), signal, *rhs));
+            out.push((name.clone(), signal, *rhs, *id));
         }
     }
     out
@@ -1884,9 +1925,9 @@ pub(crate) fn signals_named(
     body: &Body,
 ) -> Vec<(String, DefId)> {
     let mut out: Vec<(String, DefId)> = Vec::new();
-    for (_, e, _) in body.exprs() {
+    for (i, e, _) in body.exprs() {
         let Expr::Name(name) = e else { continue };
-        if out.iter().any(|(n, _)| n == name) {
+        if body.is_local(i) || out.iter().any(|(n, _)| n == name) {
             continue;
         }
         if let Some(signal) = module_signal(hirs, ws, unit, name) {
@@ -1929,7 +1970,7 @@ pub(crate) fn called_name(body: &Body, expr: crate::hir::ExprId) -> String {
         // A declaration named as the handler, `on:submit={save}`, is what it
         // calls, as `(e) => save(e)` is; through its module, `forms.save`, it
         // is named as `(e) => forms.save(e)` is, by nothing (ADR-0199).
-        Expr::Name(n) => n.clone(),
+        Expr::Name(n) if !body.is_local(expr) => n.clone(),
         _ => String::new(),
     }
 }
@@ -1939,7 +1980,7 @@ pub(crate) fn called_name(body: &Body, expr: crate::hir::ExprId) -> String {
 fn named_call(body: &Body, e: crate::hir::ExprId) -> Option<String> {
     match body.expr(e) {
         Expr::Call { callee, .. } => match body.expr(*callee) {
-            Expr::Name(n) => Some(n.clone()),
+            Expr::Name(n) if !body.is_local(*callee) => Some(n.clone()),
             _ => None,
         },
         Expr::Match { scrutinee, .. } => named_call(body, *scrutinee),
@@ -2264,9 +2305,7 @@ pub fn value_path_typed(
 /// a block's `let` or a match arm's, is its own; one no local binds is a
 /// declaration's, a function it calls, unless it is a module's signal.
 fn inputs_of(body: &Body, e: ExprId, ctx: &Lowering<'_>) -> Vec<(String, String)> {
-    let Some(lexical) = crate::lexical::Lexical::build_in(ctx.hirs[ctx.unit], ctx.decl) else {
-        return Vec::new();
-    };
+    let lexical = ctx.lexical();
     let own = crate::lexical::made_in(body, e);
     let mut out: Vec<(String, String)> = Vec::new();
     for x in body.walk_from(e) {
@@ -2499,7 +2538,8 @@ struct Element<'a> {
 fn reads_the_device(body: &Body, e: ExprId, ctx: &Lowering<'_>) -> bool {
     body.walk_from(e).into_iter().any(|x| match body.expr(x) {
         Expr::Name(n) => {
-            ctx.signals.contains(n)
+            !body.is_local(x)
+                && ctx.signals.contains(n)
                 && matches!(
                     ctx.ws.resolve(ctx.unit, n),
                     crate::resolve::Resolution::Local(d)
@@ -2669,11 +2709,13 @@ fn lower_element(
         let AttrValue::Expr(handler) = &a.value else {
             continue;
         };
+        let own = crate::lexical::made_in(body, *handler);
         for e in body.walk_from(*handler) {
             if let Expr::Name(n) = body.expr(e)
                 && ctx.signals.contains(n)
                 && let Some(to) = ctx.names.get(n)
                 && to != n
+                && ctx.lexical().binder(e).is_none_or(|b| !own.contains(&b))
             {
                 instances.insert(n, to);
             }
@@ -3109,7 +3151,8 @@ fn compose(
         names.insert(name.clone(), fresh);
         signals.insert(name);
     }
-    for (name, signal, value) in gives {
+    let written = crate::page_names::Names::of(decl, view);
+    for (name, signal, value, _) in gives {
         let fresh = ix.rename(&name);
         ix.instances.push(Instance {
             name: fresh.clone(),
@@ -3118,15 +3161,18 @@ fn compose(
             ty: InstanceType::Declared(signal),
             within: ix.blocks.clone(),
         });
-        names.insert(name.clone(), fresh.clone());
-        provided.insert(signal, fresh);
-        signals.insert(name);
+        provided.insert(signal, fresh.clone());
+        // Under a name of its own, its view reads that (ADR-0486).
+        if !written.gives(&name) {
+            names.insert(name.clone(), fresh);
+            signals.insert(name);
+        }
     }
     // A signal provided around it is the nearest `provide`'s instance. With
     // none, as in a view's own template, it is read by its name: a page that
     // provides nothing a view it uses needs is refused (PW5305).
     for (name, signal) in signals_named(ctx.hirs, ctx.ws, def.unit, view) {
-        if signals.contains(&name) {
+        if signals.contains(&name) || written.gives(&name) {
             continue;
         }
         let instance = ctx.provided.get(&signal).cloned().unwrap_or(name.clone());

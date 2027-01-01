@@ -192,7 +192,7 @@ MUTANTS = [
      "                DeclKind::Predicate => format!(\n",
      "                DeclKind::Predicate if false => format!(\n"),
     ("a query a function reads is not seen", TESTING,
-     "                    left.extend(named(cx, inference, reached).into_iter().map(|(_, d)| d));\n",
+     "                    left.extend(named(cx, reached).into_iter().map(|(_, d)| d));\n",
      ""),
     ("what a function cannot do is told of the test's file", TESTING,
      "        at: Some((reached.map_or(unit, |def| def.unit), span)),\n",

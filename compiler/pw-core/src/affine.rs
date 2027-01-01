@@ -111,7 +111,7 @@ pub fn check(hir: &Hir, sigs: &Signatures, out: &mut Vec<Diagnostic>) {
         let body = hir.body(body_id);
         // A `todo` body is not written yet, so it promises nothing.
         if matches!(body.expr(body.root), Expr::Block { stmts }
-            if matches!(stmts.as_slice(), [s] if matches!(body.expr(*s), Expr::Name(n) if n == "todo")))
+            if matches!(stmts.as_slice(), [s] if body.is_a_placeholder(*s)))
         {
             continue;
         }
@@ -576,7 +576,7 @@ impl Holding<'_, '_> {
                 }
                 Expr::Match { .. } => {}
                 Expr::Try { .. } => carrying = false,
-                Expr::Call { .. } if wraps(body, self.types, p) == Some(at) => carrying = true,
+                Expr::Call { .. } if wraps(body, p) == Some(at) => carrying = true,
                 Expr::Let { pat, .. } => {
                     return match pat.map(|q| (q, body.pat(q))) {
                         Some((q, crate::hir::Pattern::Bind { name, .. })) => Holder::Binding {
@@ -713,15 +713,14 @@ impl Holding<'_, '_> {
 
 /// `Ok(x)`, `Err(e)`, `Some(x)`: the language's own cases, which hold what
 /// they are given. The argument.
-fn wraps(body: &Body, types: &Types<'_>, e: ExprId) -> Option<ExprId> {
+fn wraps(body: &Body, e: ExprId) -> Option<ExprId> {
     let Expr::Call { callee, args } = body.expr(e) else {
         return None;
     };
     let (Expr::Name(n), [arg]) = (body.expr(*callee), args.as_slice()) else {
         return None;
     };
-    (matches!(n.as_str(), "Ok" | "Err" | "Some") && types.lexical().binder(*callee).is_none())
-        .then_some(arg.value)
+    (matches!(n.as_str(), "Ok" | "Err" | "Some") && !body.is_local(*callee)).then_some(arg.value)
 }
 
 /// What an arm of a `match` on a value that carries a resource does with it
@@ -897,7 +896,7 @@ fn releases_of<'a>(
 /// a declaration, a constructor or a language form?
 fn function_value(body: &Body, types: &Types<'_>, callee: ExprId) -> bool {
     match body.expr(callee) {
-        Expr::Name(_) => types.lexical().binder(callee).is_some(),
+        Expr::Name(_) => body.is_local(callee),
         // A member several modules declare, which this module does not tell
         // apart, is PW0628's (ADR-0254), and no function value.
         Expr::Field { base, name } => {
@@ -1129,29 +1128,24 @@ impl Paths<'_> {
 /// `Some(..)`, which hold what they are given. None where the declaration
 /// gives its caller nothing (ADR-0250): until then a body declaring `()`
 /// moved a transaction it ended in to a caller that never had it.
-fn tails(
-    body: &Body,
-    types: &Types<'_>,
-    gives: bool,
-    resource: &BTreeSet<ExprId>,
-) -> BTreeSet<ExprId> {
+fn tails(body: &Body, gives: bool, resource: &BTreeSet<ExprId>) -> BTreeSet<ExprId> {
     let mut out = BTreeSet::new();
     if gives {
-        given_by(body, types, body.root, &mut out);
+        given_by(body, body.root, &mut out);
     }
     // What an `acquire` clause holds at its end, or gives back early, moves to the
     // resource, whose `release` clause ends it (ADR-0251).
     for r in resource {
-        given_by(body, types, *r, &mut out);
+        given_by(body, *r, &mut out);
     }
     out
 }
 
 /// The expressions whose value is what `id` gives, at its end and by each `return`.
-fn given_by(body: &Body, types: &Types<'_>, id: ExprId, out: &mut BTreeSet<ExprId>) {
-    value_of(body, types, id, out);
+fn given_by(body: &Body, id: ExprId, out: &mut BTreeSet<ExprId>) {
+    value_of(body, id, out);
     for (_, value) in body.returns(id) {
-        value_of(body, types, value, out);
+        value_of(body, value, out);
     }
 }
 
@@ -1161,28 +1155,28 @@ fn is_resource(body: &Body, id: ExprId) -> bool {
 }
 
 /// The expressions whose value is `id`'s.
-fn value_of(body: &Body, types: &Types<'_>, id: ExprId, out: &mut BTreeSet<ExprId>) {
+fn value_of(body: &Body, id: ExprId, out: &mut BTreeSet<ExprId>) {
     match body.expr(id) {
         Expr::Block { stmts } => {
             if let Some(last) = stmts.last() {
-                value_of(body, types, *last, out);
+                value_of(body, *last, out);
             }
         }
         Expr::If {
             then, els: Some(e), ..
         } => {
-            value_of(body, types, *then, out);
-            value_of(body, types, *e, out);
+            value_of(body, *then, out);
+            value_of(body, *e, out);
         }
         Expr::Match { arms, .. } => {
             for a in arms {
-                value_of(body, types, a.body, out);
+                value_of(body, a.body, out);
             }
         }
         _ => {
             out.insert(id);
-            if let Some(held) = wraps(body, types, id) {
-                value_of(body, types, held, out);
+            if let Some(held) = wraps(body, id) {
+                value_of(body, held, out);
             }
         }
     }
@@ -1222,7 +1216,7 @@ fn fault_of(
         types,
         acquired: a,
         releases,
-        tails: tails(body, types, gives, resource),
+        tails: tails(body, gives, resource),
     };
     let (flow, end) = if let Some(clause) = a.clause {
         // What a `release` clause is given, through its block (ADR-0251).
@@ -1279,7 +1273,7 @@ fn escape_of(
             return None;
         };
         // Module state, and not a local that shares its name.
-        if !module_state.contains(&target.as_str()) || types.lexical().binder(*lhs).is_some() {
+        if !module_state.contains(&target.as_str()) || body.is_local(*lhs) {
             return None;
         }
         // The value need not be assigned bare: `Some(handle)` still stores it.
@@ -1624,14 +1618,16 @@ fn signature_of<'a>(
     body: &Body,
     callee: ExprId,
 ) -> Option<&'a crate::signatures::Signature> {
-    if matches!(body.expr(callee), Expr::Name(_)) && types.lexical().binder(callee).is_some() {
+    let named = |e: ExprId| {
+        body.declared_path(e)
+            .and_then(|p| sigs.by_path(&p))
+            .or_else(|| types.callee(body, e))
+    };
+    if matches!(body.expr(callee), Expr::Name(_)) && body.is_local(callee) {
         let init = alias_of(body, types, callee)?;
-        return sigs
-            .by_path(&path_of(body, init))
-            .or_else(|| types.callee(body, init));
+        return named(init);
     }
-    sigs.by_path(&path_of(body, callee))
-        .or_else(|| types.callee(body, callee))
+    named(callee)
 }
 
 /// What a `let` binding the name holds, where nothing reassigns it: its

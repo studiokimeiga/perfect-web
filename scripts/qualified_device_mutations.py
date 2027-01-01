@@ -14,11 +14,11 @@ CORE = ROOT / 'compiler/pw-core/src'
 TEST = ROOT / 'compiler/pw-core/tests/qualified_device.rs'
 MUTANTS = [
     ('qualified reads lose the Device label', CORE / 'labels.rs',
-     '                if self.types.lexical().unbound_path(body, id)\n                    && let Some(label)',
-     '                if false && self.types.lexical().unbound_path(body, id)\n                    && let Some(label)'),
+     '                if let Some(path) = body.declared_path(id)\n                    && let Some(label)',
+     '                if let Some(path) = body.declared_path(id).filter(|_| false)\n                    && let Some(label)'),
     ('a lexical record borrows the modules Device label', CORE / 'labels.rs',
-     '                if self.types.lexical().unbound_path(body, id)\n                    && let Some(label)',
-     '                if true\n                    && let Some(label)'),
+     '                if let Some(path) = body.declared_path(id)\n                    && let Some(label)',
+     '                if let Some(path) = Some(crate::infer::path_of(body, id))\n                    && let Some(label)'),
     ('qualified signals lose their declared type', CORE / 'values.rs',
      '                    .or_else(|| self.sigs.signal_type(d)?.resolved().map(Ty::of))\n', ''),
     ('qualified reads never enter the Device checker', CORE / 'device_store.rs',
@@ -31,8 +31,8 @@ MUTANTS = [
      '    pub(crate) fn signal_named(&self, unit: usize, name: &str) -> Option<DefId> {\n        let found = if name.contains(\'.\') {\n            self.workspace.resolve_path_in(unit, Namespace::Term, name)',
      '    pub(crate) fn signal_named(&self, unit: usize, name: &str) -> Option<DefId> {\n        let found = if name.contains(\'.\') {\n            self.workspace.resolve_in(unit, Namespace::Term, name)'),
     ('captured record prefixes are mistaken for module paths', CORE / 'device_store.rs',
-     '            lexical: crate::lexical::Lexical::build_in(hir, id)\n                .unwrap_or_else(|| crate::lexical::Lexical::build(decl, body)),',
-     '            lexical: crate::lexical::Lexical::build(decl, body),'),
+     '        if !matches!(self.body.expr(e), Expr::Field { .. }) || self.body.declared_path(e).is_none()\n',
+     '        if !matches!(self.body.expr(e), Expr::Field { .. })\n'),
 ]
 BOUND = 300
 INVENTORY = None

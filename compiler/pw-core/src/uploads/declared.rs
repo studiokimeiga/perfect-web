@@ -269,6 +269,7 @@ fn src_body(owner: DeclId, meta: &UploadClauses, span: &Span) -> Body {
         bound: Default::default(),
         provides: Default::default(),
         blocks: Vec::new(),
+        locals: Default::default(),
     }
 }
 

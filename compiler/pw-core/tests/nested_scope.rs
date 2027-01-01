@@ -37,7 +37,15 @@ fn files(dirs: &[&str]) -> Vec<(String, String)> {
 }
 
 fn reported(src: &str) -> Vec<String> {
+    reported_beside(&[], src)
+}
+
+/// The same, where `others` are other modules of the program.
+fn reported_beside(others: &[&str], src: &str) -> Vec<String> {
     let mut all = files(&["packages/pw-std", "packages/pw-platform-web"]);
+    for (i, other) in others.iter().enumerate() {
+        all.push((format!("other{i}.pw"), other.to_string()));
+    }
     all.push(("t.pw".to_string(), src.to_string()));
     check_sources(&all)
         .into_iter()
@@ -148,4 +156,71 @@ fn a_release_clause_names_what_its_resource_acquires() {
     let wrong = "module t\n\ntype Handle = Handle { id: Int }\n\nfn make() -> Result<Handle, String> !{} { Ok(Handle { id: 1 }) }\n\nfn close(h: Handle) -> Int !{} { h.id }\n\nfn count(n: Int) -> Int !{} { n }\n\ncomponent C() {\n    placement browser\n\n    resource thing when true {\n        scope component\n        acquire { make() }\n        release(h) { count(h) }\n    }\n\n    view { <p>x</p> }\n}\n";
     refused(wrong, "PW0605");
     none(&wrong.replace("count(h)", "close(h)"));
+}
+
+/// `h` and the function inside it, which adds 50 where `h`'s own sum adds nothing.
+const INSIDE: &str =
+    "fn h(a: Int) -> Int !{} {\n    fn g(b: Int) -> Int !{} { b + 50 }\n    g(a)\n}\n\n";
+
+#[test]
+fn a_nested_function_is_called_inside_its_function_alone() {
+    // `f` called the `g` inside `h`, and passed.
+    let wrong = format!("module t\n\n{INSIDE}fn f(a: Int) -> Int !{{}} {{ g(a) }}\n");
+    let found = refused(&wrong, "PW0021");
+    let said = "`g` is declared inside `h`, and nothing outside it names it";
+    assert!(found.iter().any(|d| d.contains(said)), "{found:#?}");
+    // Given as a value too.
+    let given = wrong.replace("{ g(a) }", "{ List.length(List.map([a], g)) }");
+    refused(
+        &given.replace("module t\n", "module t\n\nimport List\n"),
+        "PW0021",
+    );
+    none(&wrong.replace("{ g(a) }", "{ h(a) }"));
+}
+
+#[test]
+fn a_nested_function_is_called_by_itself_and_by_another_inside_it() {
+    none(
+        "module t\n\nfn h(a: Int) -> Int !{} {\n    fn g(b: Int) -> Int !{} {\n        if b > 9 { b } else { g(b + 1) }\n    }\n    fn k(b: Int) -> Int !{} {\n        fn m(c: Int) -> Int !{} { g(c) }\n        m(b)\n    }\n    k(a)\n}\n",
+    );
+}
+
+#[test]
+fn no_other_module_names_a_nested_function() {
+    let other = format!("module o\n\n{INSIDE}");
+    let calls = |import: &str, call: &str| {
+        let src =
+            format!("module t\n\nimport {import}\n\nfn f(a: Int) -> Int !{{}} {{ {call} }}\n");
+        reported_beside(&[&other], &src)
+    };
+    for (import, call) in [("o.{ g }", "g(a)"), ("o", "o.g(a)"), ("o", "g(a)")] {
+        let found = calls(import, call);
+        assert!(!found.is_empty(), "{import} {call}: nothing reported");
+        assert!(found.iter().all(|d| d.starts_with("PW0021")), "{found:#?}");
+    }
+    assert!(calls("o.{ h }", "h(a)").is_empty());
+}
+
+#[test]
+fn an_imported_function_is_not_taken_for_one_inside_another() {
+    // `f` imported the `g` that adds 100 and called the one inside `h`: 51 for 1, and not 101.
+    let other = "module o\n\nfn g(a: Int) -> Int !{} { a + 100 }\n";
+    let src =
+        format!("module t\n\nimport o.{{ g }}\n\n{INSIDE}fn f(a: Int) -> Int !{{}} {{ g(a) }}\n");
+    let found = reported_beside(&[other], &src);
+    assert!(!found.is_empty(), "nothing reported");
+    assert!(found.iter().all(|d| d.starts_with("PW0021")), "{found:#?}");
+    let apart = src
+        .replace("fn g(b", "fn inner(b")
+        .replace("    g(a)\n}", "    inner(a)\n}");
+    assert_eq!(reported_beside(&[other], &apart), Vec::<String>::new());
+}
+
+#[test]
+fn a_nested_function_reads_no_name_of_an_inner_block() {
+    // The name check took each name that the body around it binds anywhere.
+    let wrong = "module t\n\nfn outer(n: Int) -> Int !{} {\n    let most = if n > 1 {\n        let found = 3\n        found\n    } else {\n        0\n    }\n    fn inner(m: Int) -> Int !{} { m + found }\n    inner(most)\n}\n";
+    let found = refused(wrong, "PW0021");
+    assert!(found.iter().any(|d| d.contains("`found`")), "{found:#?}");
+    none(&wrong.replace("m + found", "m + most"));
 }

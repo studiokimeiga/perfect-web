@@ -653,16 +653,16 @@ impl<'a> Labels<'a> {
             Expr::Field { base, .. } => {
                 // A module's signal has the same label through its qualified
                 // path. A lexical record with that prefix keeps its own value.
-                if self.types.lexical().unbound_path(body, id)
-                    && let Some(label) = self
-                        .sigs
-                        .signal_label(self.module, &crate::infer::path_of(body, id))
+                if let Some(path) = body.declared_path(id)
+                    && let Some(label) = self.sigs.signal_label(self.module, &path)
                 {
                     return label;
                 }
                 // `secrets.payments` named as a value: a declaration, as a
                 // name is (ADR-0079).
-                if let Some(sig) = self.declaration_named(&crate::infer::path_of(body, id)) {
+                if let Some(path) = body.declared_path(id)
+                    && let Some(sig) = self.declaration_named(&path)
+                {
                     return sig.label.join(&self.summary(sig.definition));
                 }
                 let mut l = self.label(body, *base);
@@ -701,8 +701,9 @@ impl<'a> Labels<'a> {
                         // method call's receiver, first.
                         let first = self.piped.get(&id).copied().or(match body.expr(*callee) {
                             Expr::Field { base, .. }
-                                if self
-                                    .declaration_named(&crate::infer::path_of(body, *callee))
+                                if body
+                                    .declared_path(*callee)
+                                    .and_then(|p| self.declaration_named(&p))
                                     .is_none() =>
                             {
                                 Some(*base)

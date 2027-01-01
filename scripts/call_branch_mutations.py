@@ -24,8 +24,8 @@ MUTANTS = [
     (
         "a call through a binding is resolved as a declaration",
         VALUES,
-        "            && self.lexical.binder(*callee).is_some()\n",
-        "            && self.lexical.binder(*callee).is_some()\n            && false\n",
+        "            && self.body.is_local(*callee)\n",
+        "            && self.body.is_local(*callee)\n            && false\n",
     ),
     (
         "a function value's arguments are not related",

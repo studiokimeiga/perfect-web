@@ -33,7 +33,7 @@ MUTANTS = [
     (
         "a binding in scope is read as the declaration it shadows",
         EFFECTS,
-        "                Expr::Name(_) if types.lexical().binder(id).is_some() => continue,\n",
+        "                Expr::Name(_) if body.is_local(id) => continue,\n",
         "",
     ),
     (

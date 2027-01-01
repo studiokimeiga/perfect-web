@@ -116,7 +116,7 @@ MUTANTS = [
     (
         "what an `acquire` clause binds does not move to its resource",
         AFFINE,
-        "    for r in resource {\n        given_by(body, types, *r, &mut out);\n",
+        "    for r in resource {\n        given_by(body, *r, &mut out);\n",
         "    for _ in resource {\n",
     ),
     (
@@ -182,9 +182,9 @@ MUTANTS = [
     (
         "a parameter an element is given as its resource is the declaration's",
         EFFECTS,
-        "        if lexical.binder(root).is_some() {\n            return None;\n        }\n"
+        "        if body.is_local(root) {\n            return None;\n        }\n"
         "        // Among",
-        "        let _ = (root, lexical);\n        // Among",
+        "        let _ = root;\n        // Among",
     ),
     (
         "a mounted resource performs what it likes",

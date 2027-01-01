@@ -590,3 +590,90 @@ fn a_layouts_loop_is_the_same_on_every_page() {
         assert!(laid.iter().all(|(_, b)| b != "line"), "{page}: {loops:?}");
     }
 }
+
+#[test]
+fn a_local_named_todo_is_its_value() {
+    // `todo` stands for work not written yet, and `{#each todos as todo}` reads a list. Any use
+    // of such a name was refused as work not written.
+    let src = "module t\n\nimport List\n\ntype Todo = Todo { text: String }\n\n\
+        fn titles(todos: List<Todo>) -> List<String> !{} { List.map(todos, (todo) => todo.text) }\n\n\
+        fn first(todo: Todo) -> Todo !{} { todo }\n\n\
+        view Todos(todos: List<Todo>) !{} {\n    <ul>\n        {#each todos as todo (todo.text)}\n            \
+        <li>{todo.text}</li>\n        {/each}\n    </ul>\n}\n";
+    assert_eq!(reported(&[("t.pw", src)]), Vec::<String>::new());
+}
+
+#[test]
+fn a_resource_names_what_it_acquired_as_it_likes() {
+    // `release(drawer)` gives what was acquired that name, and was told that it reads the
+    // module's `signal drawer`.
+    let released = |name: &str| {
+        let src = format!(
+            "module t\n\ntype Handle = Handle {{ id: Int }}\n\nsignal drawer: Int\n\n\
+             fn make() -> Result<Handle, String> !{{}} {{ Ok(Handle {{ id: 1 }}) }}\n\n\
+             fn close(h: Handle) -> Int !{{}} {{ h.id }}\n\n\
+             component C() {{\n    placement browser\n\n    resource thing when true {{\n        \
+             scope component\n        acquire {{ make() }}\n        \
+             release({name}) {{ close({name}) }}\n    }}\n\n    view {{ <p>x</p> }}\n}}\n"
+        );
+        reported(&[("t.pw", &src)])
+    };
+    assert_eq!(released("h"), Vec::<String>::new());
+    assert_eq!(released("drawer"), Vec::<String>::new());
+}
+
+#[test]
+fn an_effects_name_is_no_module() {
+    // Each effect is seen everywhere, so `log.nope` was taken for something that `log` has,
+    // and told only by what compiles it, as a program that does not lower.
+    for name in ["log", "clock"] {
+        let src =
+            format!("module t\n\nfn f(a: Int) -> Int !{{}} {{\n    {name}.nope(a)\n    a\n}}\n");
+        let found = reported(&[("t.pw", &src)]);
+        assert!(
+            found
+                .iter()
+                .any(|d| d.starts_with("PW0021") && d.contains(&format!("`{name}.nope`"))),
+            "{name}: {found:#?}"
+        );
+    }
+}
+
+#[test]
+fn a_binding_that_use_makes_is_assigned_by_no_one() {
+    // It took the `mut` of the `let` before it.
+    let src = "module t\n\nfn f(a: Int) -> Int !{} {\n    let mut x = a\n    use x = 5\n    x = 4\n    x\n}\n";
+    let told = |src: &str| reported(&[("t.pw", src)]);
+    assert!(
+        told(src).iter().any(|d| d.starts_with("PW0611")),
+        "{:#?}",
+        told(src)
+    );
+    let first = src.replace("    use x = 5\n", "");
+    assert_eq!(told(&first), Vec::<String>::new());
+}
+
+#[test]
+fn a_function_that_a_handler_calls_reads_no_signal_of_the_page() {
+    // `seven` adds its own module's `m`, 7. Where the page that calls it had a `signal m`, it
+    // added the signal, and the button set 2 for 8.
+    // Compiled code reads no constant of a module yet, and says so for either spelling.
+    let refused = |signal: &str| {
+        let src = format!(
+            "module t\n\nlet m = 7\n\nfn seven(a: Int) -> Int !{{}} {{ a + m }}\n\n\
+             page Home() {{\n    route \"/p\"\n    signal {signal}: Int = 1\n    \
+             view {{\n        <title>x</title>\n        <main>\n            \
+             <button type=\"button\" on:press={{() => {signal} = seven({signal})}}>{{{signal}}}</button>\n        \
+             </main>\n    }}\n}}\n"
+        );
+        store_built_with(|app| app.to_string(), &[("t.pw", &src)]).refusals()
+    };
+    let found = refused("m");
+    assert!(
+        found
+            .iter()
+            .any(|r| format!("{r:?}").contains("`m` is a constant that its module declares")),
+        "{found:#?}"
+    );
+    assert_eq!(format!("{found:?}"), format!("{:?}", refused("n")));
+}

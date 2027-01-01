@@ -392,7 +392,7 @@ MUTANTS = [
     (
         "a body not written yet is told",
         RULE,
-        "            Expr::Name(name) => name != \"todo\",",
+        "            Expr::Name(_) => !self.body.is_a_placeholder(line),",
         "            Expr::Name(_) => true,",
     ),
     (

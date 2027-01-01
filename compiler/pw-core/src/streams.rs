@@ -59,7 +59,7 @@ pub fn stream_query<'a>(
     let Expr::Call { callee, .. } = body.expr(call) else {
         return None;
     };
-    let def = term(ws, unit, &crate::infer::path_of(body, *callee))?;
+    let def = term(ws, unit, &body.declared_path(*callee)?)?;
     let decl = crate::resolve::declaration(hirs, def)?;
     (decl.kind == DeclKind::Query).then_some((def, decl))
 }

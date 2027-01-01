@@ -485,7 +485,6 @@ pub fn function(
         next_value: 0,
         instrs: Vec::new(),
         locals: BTreeMap::new(),
-        lexicals: BTreeMap::new(),
         types: BTreeMap::new(),
         inlining: vec![def],
         subst: BTreeMap::new(),
@@ -729,7 +728,6 @@ pub fn handler(
         next_value: 0,
         instrs: Vec::new(),
         locals: BTreeMap::new(),
-        lexicals: BTreeMap::new(),
         types: BTreeMap::new(),
         inlining: vec![def],
         subst: BTreeMap::new(),
@@ -1153,7 +1151,6 @@ fn lifted<'a>(
         next_value: 0,
         instrs: Vec::new(),
         locals: BTreeMap::new(),
-        lexicals: BTreeMap::new(),
         types: BTreeMap::new(),
         inlining: vec![def],
         subst: BTreeMap::new(),
@@ -1429,7 +1426,6 @@ fn lower_internal(
         next_value: 0,
         instrs: Vec::new(),
         locals: BTreeMap::new(),
-        lexicals: BTreeMap::new(),
         types: BTreeMap::new(),
         inlining: vec![def],
         subst,
@@ -1527,7 +1523,6 @@ fn lower_closure(
         next_value: 0,
         instrs: Vec::new(),
         locals: BTreeMap::new(),
-        lexicals: BTreeMap::new(),
         types: BTreeMap::new(),
         inlining,
         subst,
@@ -1794,8 +1789,6 @@ struct Lower<'a> {
     next_value: u32,
     instrs: Vec<Instr>,
     locals: BTreeMap<String, ValueId>,
-    /// Cached canonical lexical views, including bodies currently inlined.
-    lexicals: BTreeMap<(usize, crate::hir::DeclId), std::rc::Rc<crate::lexical::Lexical>>,
     /// Every value's type, recorded where the value is made. A `match` asks
     /// what its scrutinee is, and a field access what record it reads.
     types: BTreeMap<ValueId, Type>,
@@ -1909,27 +1902,8 @@ fn instantiate(
 }
 
 impl<'a> Lower<'a> {
-    fn lexical(&mut self, body: &Body) -> Option<std::rc::Rc<crate::lexical::Lexical>> {
-        let key = (self.unit, body.owner);
-        if let Some(found) = self.lexicals.get(&key) {
-            return Some(found.clone());
-        }
-        let lexical = std::rc::Rc::new(crate::lexical::Lexical::build_in(
-            self.cx.hirs.get(self.unit)?,
-            body.owner,
-        )?);
-        self.lexicals.insert(key, lexical.clone());
-        Some(lexical)
-    }
-
-    fn declaration_path(&mut self, body: &Body, expr: ExprId) -> bool {
-        self.lexical(body)
-            .is_some_and(|lexical| lexical.unbound_path(body, expr))
-    }
-
-    fn expression_case(&mut self, body: &Body, expr: ExprId) -> Option<crate::values::CaseNamed> {
-        let lexical = self.lexical(body)?;
-        crate::values::case_named_at(self.cx.sigs, self.cx.ws, self.unit, body, &lexical, expr)
+    fn expression_case(&self, body: &Body, expr: ExprId) -> Option<crate::values::CaseNamed> {
+        crate::values::case_named_at(self.cx.sigs, self.cx.ws, self.unit, body, expr)
     }
 
     /// A declared type, under the type arguments this body was instantiated
@@ -2661,7 +2635,7 @@ impl<'a> Lower<'a> {
             }
             // A placeholder body. `Unsupported`, not `Blocked`: the program is
             // perfectly well-formed and there is simply nothing to compile.
-            Expr::Name(n) if n == "todo" => Lowering::Unsupported {
+            Expr::Name(_) if body.is_a_placeholder(e) => Lowering::Unsupported {
                 construct: PLACEHOLDER,
                 span,
                 reason: "the declaration is a placeholder".to_string(),
@@ -2720,6 +2694,14 @@ impl<'a> Lower<'a> {
                 }
                 None => Lowering::Blocked {
                     why: match self.cx.ws.resolve_in(self.unit, Namespace::Term, n) {
+                        _ if body.is_local(e) => format!("`{n}` is not bound here"),
+                        Resolution::Local(d) | Resolution::Imported { def: d, .. }
+                            if self.cx.sigs.kind_of(d) == Some(crate::hir::DeclKind::Let) =>
+                        {
+                            format!(
+                                "`{n}` is a constant that its module declares, and compiled code reads none yet"
+                            )
+                        }
                         Resolution::Local(_) | Resolution::Imported { .. } => {
                             format!("`{n}` is a function, and nothing here takes one")
                         }
@@ -4044,7 +4026,7 @@ impl<'a> Lower<'a> {
                 ))
             }
             Expr::Name(_) | Expr::Field { .. } => {
-                if !self.declaration_path(body, f) {
+                if body.declared_path(f).is_none() {
                     return Lowering::Unsupported {
                         construct: "a local member used as a callable",
                         span,
@@ -4366,17 +4348,20 @@ impl<'a> Lower<'a> {
             bound.insert(p.name.clone(), *a);
         }
         let body = self.cx.hirs[callee.unit].body(body_id);
+        // A page's signals are its own handlers' to read: `m` in a function that one calls is
+        // what the function's own module means by it, and never the page's `signal m`.
         let caller = (
             std::mem::replace(&mut self.locals, bound),
             self.unit,
             std::mem::replace(&mut self.subst, subst),
+            std::mem::take(&mut self.signals),
         );
         self.unit = callee.unit;
         self.inlining.push(callee);
         let internal = self.internal;
         let out = in_the_body_of(internal, callee, || self.expr(body, body.root, Some(&ret)));
         self.inlining.pop();
-        (self.locals, self.unit, self.subst) = caller;
+        (self.locals, self.unit, self.subst, self.signals) = caller;
         let v = match out {
             Lowering::Lowered(v) => v,
             other => return other,
@@ -6455,7 +6440,7 @@ impl<'a> Lower<'a> {
             return self.call_value(body, f, &ps, *r, args, piped, span);
         }
 
-        if !self.declaration_path(body, callee) {
+        if body.declared_path(callee).is_none() {
             return Lowering::Unsupported {
                 construct: "a local member used as a callable",
                 span,

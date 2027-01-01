@@ -310,7 +310,6 @@ pub fn sent_commands(
             if handlers.is_empty() {
                 continue;
             }
-            let lexical = crate::lexical::Lexical::build(decl, body);
             for handler in handlers {
                 for e in body.walk_from(handler) {
                     // A command named as the handler, `on:press={clear}`, is
@@ -318,17 +317,12 @@ pub fn sent_commands(
                     // not.
                     let callee = match body.expr(e) {
                         Expr::Call { callee, .. } => callee,
-                        Expr::Name(_) | Expr::Field { .. }
-                            if e == handler
-                                && !root_name(body, e)
-                                    .is_some_and(|r| lexical.binder(r).is_some()) =>
-                        {
-                            &handler
-                        }
+                        Expr::Name(_) | Expr::Field { .. } if e == handler => &handler,
                         _ => continue,
                     };
-                    let path = crate::infer::path_of(body, *callee);
-                    let Some(def) = crate::page_values::resolve_term(sigs.workspace(), unit, &path)
+                    let Some(def) = body
+                        .declared_path(*callee)
+                        .and_then(|p| crate::page_values::resolve_term(sigs.workspace(), unit, &p))
                     else {
                         continue;
                     };
@@ -397,12 +391,7 @@ pub(crate) fn captures_of(
         return Vec::new();
     }
     let own = crate::lexical::made_in(body, lambda);
-    let signal = |b: crate::lexical::Binder| {
-        body.signals.iter().any(|s| {
-            matches!(body.expr(*s), Expr::Let { pat: Some(p), .. }
-                if b == crate::lexical::Binder::Pattern(*p))
-        })
-    };
+    let signal = |b: crate::lexical::Binder| crate::lexical::is_a_signals(body, b);
     let mut out: Vec<(String, Span, ExprId)> = Vec::new();
     for e in body.walk_from(*inner) {
         let Expr::Name(n) = body.expr(e) else {

@@ -28,8 +28,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::hir::{
-    AttrValue, Body, Decl, DeclId, ExecutionContext, Expr, ExprId, Hir, Node, NodeId, Pattern,
-    PatternId, Span,
+    AttrValue, Body, BodyId, Decl, DeclId, ExecutionContext, Expr, ExprId, Hir, Node, NodeId,
+    Pattern, PatternId, Span,
 };
 
 /// **Where a local name is bound.**
@@ -77,6 +77,8 @@ pub struct Lexical {
     /// A nested declaration's bindings around it: the declaration that binds
     /// each, and its binder there (ADR-0066).
     outer: Vec<(DeclId, Binder)>,
+    /// What each of those is called.
+    outer_names: Vec<String>,
     /// The names in scope where each declaration nested in this one is
     /// written.
     nested: BTreeMap<DeclId, Scope>,
@@ -86,6 +88,8 @@ pub struct Lexical {
     /// The name a `release(h) { .. }` clause gives what its resource acquired, where it is
     /// written, and the `acquire { .. }` whose value it is.
     released: Vec<(Binder, Span, ExprId)>,
+    /// The `h` of each `release(h)`, which gives a value that name and reads nothing.
+    given: BTreeSet<ExprId>,
 }
 
 /// The names in scope, innermost last.
@@ -143,7 +147,8 @@ impl Lexical {
         let mut out = Lexical::default();
         let mut params: Scope = Vec::new();
         for (name, d, b) in outer {
-            params.push((name, Binder::Outer(out.outer.len() as u32)));
+            params.push((name.clone(), Binder::Outer(out.outer.len() as u32)));
+            out.outer_names.push(name);
             out.outer.push((d, b));
         }
         params.extend(
@@ -195,12 +200,6 @@ impl Lexical {
         self.uses.get(&use_).copied()
     }
 
-    /// A genuine expression path whose root has no local binding. Computed
-    /// receivers are values, and a local head cannot name a module or type.
-    pub fn unbound_path(&self, body: &Body, expr: ExprId) -> bool {
-        path_root(body, expr).is_some_and(|head| self.binder(head).is_none())
-    }
-
     /// Every `{#each}` block: its list, an expression in the body
     /// (ADR-0345), and the binding the list's first name means where the
     /// list is a path from a local's value, `cart` in `cart.lines`. `None`
@@ -221,6 +220,11 @@ impl Lexical {
         self.outer.iter().copied()
     }
 
+    /// The names of the bindings around a nested declaration, where it is written.
+    pub(crate) fn outer_names(&self) -> impl Iterator<Item = &str> + '_ {
+        self.outer_names.iter().map(String::as_str)
+    }
+
     /// Every `release(h) { .. }` clause whose resource has an `acquire { .. }`, a
     /// declared one's or a component's: `h`, where it is written, and the block whose value
     /// it is.
@@ -232,6 +236,23 @@ impl Lexical {
     /// and whether it is the success.
     pub fn stream_parts(&self) -> impl Iterator<Item = (NodeId, ExprId, bool)> + '_ {
         self.streams.iter().map(|(n, (q, ok))| (*n, *q, *ok))
+    }
+}
+
+/// **Tell each body which of its names are locals** ([`Body::locals`]), once its file is
+/// lowered.
+pub(crate) fn mark_locals(hir: &mut Hir) {
+    let found: Vec<(BodyId, BTreeSet<ExprId>)> = hir
+        .all_decls()
+        .filter_map(|(id, d)| {
+            let Lexical { uses, given, .. } = Lexical::build_in(hir, id)?;
+            Some((d.terms_body()?, uses.into_keys().chain(given).collect()))
+        })
+        .collect();
+    for (body, locals) in found {
+        if let Some(b) = hir.bodies.get_mut(body.index()) {
+            b.locals = locals;
+        }
     }
 }
 
@@ -260,6 +281,14 @@ impl Walk<'_> {
                 if let Some(b) = find(scope, n) {
                     self.out.uses.insert(id, b);
                 }
+            }
+            // `provide theme = theme` gives the module's signal the value of the body's own
+            // `theme` (ADR-0486): the first is no local, whatever the body calls one.
+            Expr::Binary { lhs, rhs, .. }
+                if self.body.provides.contains(&id)
+                    && matches!(self.body.expr(*lhs), Expr::Name(_)) =>
+            {
+                self.expr(*rhs, scope);
             }
             Expr::Block { stmts } => {
                 let depth = scope.len();
@@ -293,8 +322,9 @@ impl Walk<'_> {
                             self.out.released.push((h, at, a));
                         }
                         let inner = scope.len();
-                        for (k, name) in names.into_iter().enumerate() {
+                        for (k, (name, at)) in names.into_iter().enumerate() {
                             scope.push((name, Binder::Clause(s, k)));
+                            self.out.given.insert(at);
                         }
                         self.expr(next, scope);
                         scope.truncate(inner);
@@ -377,7 +407,12 @@ impl Walk<'_> {
     /// `next` are such a pair in the block `within`. Its other arguments are walked as
     /// uses. In a block whose statement reads no such clause it is a call of whatever has the
     /// name, a `let`, a parameter or a function, as the name check has it (ADR-0480).
-    fn clause_names(&self, within: ExprId, s: ExprId, next: ExprId) -> Option<Vec<String>> {
+    fn clause_names(
+        &self,
+        within: ExprId,
+        s: ExprId,
+        next: ExprId,
+    ) -> Option<Vec<(String, ExprId)>> {
         let Expr::Call { callee, args } = self.body.expr(s) else {
             return None;
         };
@@ -401,7 +436,7 @@ impl Walk<'_> {
         let mut names = Vec::new();
         for a in args {
             match self.body.expr(a.value) {
-                Expr::Name(n) => names.push(n.clone()),
+                Expr::Name(n) => names.push((n.clone(), a.value)),
                 _ => return None,
             }
         }
@@ -606,6 +641,30 @@ pub fn made_in(body: &Body, root: ExprId) -> BTreeSet<Binder> {
         }
     }
     out
+}
+
+/// Whether `b` is a signal of `body`'s own: its `signal x = e` binds it.
+pub(crate) fn is_a_signals(body: &Body, b: Binder) -> bool {
+    body.signals.iter().any(
+        |s| matches!(body.expr(*s), Expr::Let { pat: Some(p), .. } if b == Binder::Pattern(*p)),
+    )
+}
+
+/// Where `within` first reads the `name` that it is given from around it, and not one of its
+/// own that is spelled alike: `shop` in `List.fold(xs, 0, (shop, x) => shop + x) + shop.count`
+/// is read last.
+pub(crate) fn read_from_around(
+    body: &Body,
+    lexical: &Lexical,
+    within: ExprId,
+    name: &str,
+) -> Option<ExprId> {
+    let own = made_in(body, within);
+    let mut all = body.walk_from(within).into_iter();
+    all.find(|e| {
+        matches!(body.expr(*e), Expr::Name(n) if n == name)
+            && lexical.binder(*e).is_none_or(|b| !own.contains(&b))
+    })
 }
 
 /// **The name a path starts from**: `cart` in `cart.lines`, the name itself

@@ -75,7 +75,7 @@ fn check_body(
 ) {
     let lexical = Lexical::build(decl, body);
     // The module signals it names, provided to it (ADR-0144).
-    let named = module_signals_named(sigs, at, &lexical, body);
+    let named = module_signals_named(sigs, at, body);
     // Where a form control's value is written (ADR-0221), signals or none.
     form_controls(body, &lexical, &named, out);
     let handlers = handlers(body);
@@ -131,7 +131,7 @@ fn check_body(
     let mut keys: BTreeMap<ExprId, (String, DefId)> = BTreeMap::new();
     // A layout's too (ADR-0303): its bindings are its pages'.
     if matches!(decl.kind, DeclKind::Page | DeclKind::Layout) {
-        for (binding, query, args) in crate::page_values::query_bindings(sigs.workspace(), at, body)
+        for (binding, query, args, _) in crate::page_values::query_bindings(sigs.workspace(), at, body)
         {
             for arg in args {
                 if matches!(body.expr(arg), Expr::Name(_))
@@ -432,7 +432,7 @@ fn bindings(
             };
             // A module's signal, declared `String` where it is declared
             // (ADR-0144).
-            if lexical.binder(*lhs).is_none()
+            if !body.is_local(*lhs)
                 && let Some(def) = module(*lhs)
             {
                 let declared = sigs.signal_type(def).and_then(|t| t.resolved());
@@ -1042,13 +1042,12 @@ fn needs_of(
         return BTreeMap::new();
     };
     within.push(def);
-    let lexical = Lexical::build(decl, body);
     let gives: BTreeSet<DefId> = provided_in(sigs, def.unit, body)
         .into_iter()
         .map(|(signal, _)| signal)
         .collect();
     let mut needs: BTreeMap<DefId, Vec<String>> = BTreeMap::new();
-    for (signal, _) in module_signals_named(sigs, def.unit, &lexical, body) {
+    for (signal, _) in module_signals_named(sigs, def.unit, body) {
         // One the device keeps is the device's to provide (track
         // `device-store`).
         if !gives.contains(&signal) && !p.device.contains(&signal) {
@@ -1090,16 +1089,11 @@ fn module_signal(sigs: &Signatures, unit: usize, name: &str) -> Option<DefId> {
 
 /// **The module signals a body names**, each where it is named, that no
 /// binding of the body hides.
-fn module_signals_named(
-    sigs: &Signatures,
-    unit: usize,
-    lexical: &Lexical,
-    body: &Body,
-) -> Vec<(DefId, ExprId)> {
+fn module_signals_named(sigs: &Signatures, unit: usize, body: &Body) -> Vec<(DefId, ExprId)> {
     let mut out = Vec::new();
     for (id, e, _) in body.exprs() {
         let Expr::Name(n) = e else { continue };
-        if lexical.binder(id).is_some() {
+        if body.is_local(id) {
             continue;
         }
         if let Some(def) = module_signal(sigs, unit, n) {
@@ -1269,9 +1263,8 @@ fn provided(
             sigs.path_of(d).unwrap_or_default().to_string(),
         )
     };
-    let lexical = Lexical::build(decl, body);
     let mut reported: BTreeSet<DefId> = BTreeSet::new();
-    for (signal, e) in module_signals_named(sigs, at, &lexical, body) {
+    for (signal, e) in module_signals_named(sigs, at, body) {
         // The device provides one it keeps (track `device-store`).
         if provision.device.contains(&signal) {
             continue;

@@ -147,7 +147,8 @@ pub fn kept_signals(hirs: &[&Hir]) -> BTreeMap<DefId, Kept> {
 /// each one its body, its layout's or a view it composes names, through every
 /// view those compose, once, by the name it is declared with, in the order
 /// first named. A page holds one value of each, the device's, which every
-/// view in it reads.
+/// view in it reads; under another name where the page, or another of these, has
+/// something of its own under that one (ADR-0486).
 pub fn held_by(
     hirs: &[&Hir],
     ws: &crate::resolve::Workspace,
@@ -160,6 +161,10 @@ pub fn held_by(
     if kept.is_empty() {
         return out;
     }
+    let decl = hirs[unit].decl(page);
+    let names = (decl.body)
+        .map(|b| crate::page_names::Names::of(decl, hirs[unit].body(b)))
+        .unwrap_or_default();
     let mut seen: BTreeSet<DefId> = BTreeSet::new();
     let mut todo: Vec<DefId> = vec![DefId { unit, decl: page.0 }];
     if let Some(layout) = crate::layouts::of(hirs, ws, unit, hirs[unit].decl(page)) {
@@ -183,7 +188,8 @@ pub fn held_by(
                 let declared = crate::resolve::declaration(hirs, signal)
                     .map(|d| d.name.clone())
                     .unwrap_or(name);
-                out.push((declared, signal));
+                let others = out.iter().map(|(n, _)| n.clone()).collect();
+                out.push((names.beside(&declared, &others), signal));
             }
         }
         for (_, view, _, _) in crate::signals::composed(sigs, def.unit, body) {
@@ -252,8 +258,6 @@ pub fn check(
             unit,
             body,
             labels: &labels,
-            lexical: crate::lexical::Lexical::build_in(hir, id)
-                .unwrap_or_else(|| crate::lexical::Lexical::build(decl, body)),
             hirs,
         };
         cx.provides(&mut out);
@@ -672,15 +676,13 @@ struct Flows<'a> {
     unit: usize,
     body: &'a Body,
     labels: &'a crate::labels::Labels<'a>,
-    lexical: crate::lexical::Lexical,
     hirs: &'a [&'a Hir],
 }
 
 impl Flows<'_> {
     /// A qualified signal read, never a field of a lexical receiver.
     fn qualified_signal(&self, e: ExprId) -> Option<(String, DefId)> {
-        if !matches!(self.body.expr(e), Expr::Field { .. })
-            || !self.lexical.unbound_path(self.body, e)
+        if !matches!(self.body.expr(e), Expr::Field { .. }) || self.body.declared_path(e).is_none()
         {
             return None;
         }
@@ -797,7 +799,7 @@ impl Flows<'_> {
         let Expr::Name(n) = self.body.expr(target) else {
             return None;
         };
-        if self.lexical.binder(target).is_some() {
+        if self.body.is_local(target) {
             return None;
         }
         kept_named(self.sigs, self.kept, self.unit, n).map(|d| (d, n.clone()))
@@ -961,10 +963,9 @@ impl Flows<'_> {
 
     /// Whether `callee` names a command.
     fn calls_a_command(&self, callee: ExprId) -> bool {
-        let path = crate::infer::path_of(self.body, callee);
-        if path.is_empty() {
+        let Some(path) = self.body.declared_path(callee) else {
             return false;
-        }
+        };
         match self.sigs.workspace().resolve(self.unit, &path) {
             Resolution::Local(d) | Resolution::Imported { def: d, .. } => {
                 self.sigs.kind_of(d) == Some(DeclKind::Command)

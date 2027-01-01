@@ -165,15 +165,16 @@ pub fn check(workspace: &Workspace, hirs: &[&Hir], unit: UnitId, src: &str) -> N
             continue;
         };
         let body = hir.body(body_id);
-        let mut outer = declared.clone();
-        let mut at = id;
-        while let Some(&p) = parent.get(&at) {
-            let enclosing = hir.decl(p);
-            outer.extend(enclosing.params.iter().map(|p| p.name.clone()));
-            if let Some(b) = enclosing.body {
-                outer.extend(crate::resolve::local_bindings(hir.body(b)));
+        let (mut outer, mut assignable) = (declared.clone(), module_mutable.clone());
+        // What is in scope where a nested declaration is written, and nothing that an inner
+        // block of the one around it binds.
+        if parent.contains_key(&id)
+            && let Some(lexical) = crate::lexical::Lexical::build_in(hir, id)
+        {
+            for name in lexical.outer_names() {
+                outer.insert(name.to_string());
+                assignable.remove(name);
             }
-            at = p;
         }
         let mut walk = Walk {
             hirs,
@@ -185,7 +186,7 @@ pub fn check(workspace: &Workspace, hirs: &[&Hir], unit: UnitId, src: &str) -> N
             kind: decl.kind,
             constructors: &constructors,
             scopes: vec![outer, decl.params.iter().map(|p| p.name.clone()).collect()],
-            mutable: vec![module_mutable.clone(), BTreeSet::new()],
+            mutable: vec![assignable, BTreeSet::new()],
             immutable: Vec::new(),
             visited: BTreeSet::new(),
             found: Vec::new(),
@@ -389,11 +390,16 @@ impl Walk<'_> {
         self.scopes.iter().any(|s| s.contains(name))
     }
 
+    /// Bind `names` in the innermost scope. Each is a binding of its own, by `let` or by `use`:
+    /// the `mut` of an earlier one of the name there is not this one's.
     fn bind(&mut self, names: impl IntoIterator<Item = String>) {
-        self.scopes
-            .last_mut()
-            .expect("a walk always has its parameters' scope")
-            .extend(names);
+        let scope = "a walk always has its parameters' scope";
+        let mutable = self.mutable.last_mut().expect(scope);
+        let bound = self.scopes.last_mut().expect(scope);
+        for n in names {
+            mutable.remove(&n);
+            bound.insert(n);
+        }
     }
 
     fn scoped(&mut self, names: BTreeSet<String>, f: impl FnOnce(&mut Self)) {
@@ -513,8 +519,10 @@ impl Walk<'_> {
                 // The callee is `check::unresolved_uses`'s, which knows the
                 // call-shaped owners. A callee that is itself a computed value
                 // (`f(x)(y)`, `make().run()`) is walked for what it contains.
-                let spawn =
-                    SPAWN_FORMS.contains(&crate::infer::path_of(self.body, *callee).as_str());
+                let spawn = self
+                    .body
+                    .declared_path(*callee)
+                    .is_some_and(|p| SPAWN_FORMS.contains(&p.as_str()));
                 match self.body.expr(*callee) {
                     Expr::Name(_) => {}
                     Expr::Field { .. } if spawn => {}
@@ -547,20 +555,15 @@ impl Walk<'_> {
                 if let Some(p) = *pat {
                     let mut names = BTreeSet::new();
                     self.pattern_names(p, &mut names);
-                    // `let x` rebinds `x`: a `mut` from an earlier binding of
-                    // the name in this scope is not this one's.
-                    let innermost = self.mutable.last_mut().expect("a scope");
-                    for n in &names {
-                        innermost.remove(n);
-                    }
+                    self.bind(names);
                     if let Pattern::Bind {
                         name,
                         mutable: true,
                     } = self.body.pat(p)
                     {
+                        let innermost = self.mutable.last_mut().expect("a scope");
                         innermost.insert(name.clone());
                     }
-                    self.bind(names);
                 }
             }
             // `x = e` (ADR-0051): `x` must be a `let mut` binding in scope. An

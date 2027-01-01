@@ -3855,3 +3855,14 @@ body makes now: through a call, a view, a parameter it is found by, or a record 
 compile. `()` in a result is no payload now, everywhere a result is: in a component and its
 JavaScript, in a page's `{:Ok(_)}`, in what a handler captures and sends, and in an `expect`.
 - `Option<Unit>` has no component form and still does not compile. Amends ADR-0042 and ADR-0465.
+
+**2027-01-01 — a name is asked what it means.**
+
+[ADR-0486](DECISIONS/ADR-0486-a-name-is-asked-what-it-means.md):
+What an author called a local could change what the program did: a query keyed by `let shop`
+was asked for the page's parameter `shop`. A body knows which of its names are locals, and
+each analysis asks it.
+- What is declared inside a declaration is named inside it alone (PW0021).
+- A function that a handler calls reads no signal of the page.
+- A test renames the locals of whole programs and asks that nothing else change. Completes
+  ADR-0063, ADR-0066 and ADR-0310.

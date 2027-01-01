@@ -146,8 +146,8 @@ MUTANTS = [
     (
         "`Some(..)` keeps nothing it is given",
         AFFINE,
-        "    (matches!(n.as_str(), \"Ok\" | \"Err\" | \"Some\") && types.lexical().binder(*callee).is_none())\n",
-        "    (false && matches!(n.as_str(), \"Ok\" | \"Err\" | \"Some\") && types.lexical().binder(*callee).is_none())\n",
+        "    (matches!(n.as_str(), \"Ok\" | \"Err\" | \"Some\") && !body.is_local(*callee)).then_some(arg.value)\n",
+        "    (false && matches!(n.as_str(), \"Ok\" | \"Err\" | \"Some\")).then_some(arg.value)\n",
     ),
     (
         "a body declaring `()` gives its caller its value",

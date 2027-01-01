@@ -526,7 +526,7 @@ fn context_call(ws: &Workspace, unit: usize, body: &crate::hir::Body, e: ExprId)
     if !args.is_empty() {
         return None;
     }
-    resolve_term(ws, unit, &crate::infer::path_of(body, *callee))
+    resolve_term(ws, unit, &body.declared_path(*callee)?)
 }
 
 /// **One place of a speculation target's key** (ADR-0122, ruling 0122-d):
@@ -581,7 +581,9 @@ fn passes_unchanged(
             .into_iter()
             .filter_map(|e| match body.expr(e) {
                 Expr::Call { callee, args }
-                    if resolve_term(cx.ws, unit, &crate::infer::path_of(body, *callee))
+                    if body
+                        .declared_path(*callee)
+                        .and_then(|p| resolve_term(cx.ws, unit, &p))
                         == Some(command) =>
                 {
                     Some(args.clone())
@@ -915,7 +917,9 @@ fn page_module(
                     ),
                 };
             };
-            let Some(resource) = resolve_term(cx.ws, cu, &crate::infer::path_of(cbody, *callee))
+            let Some(resource) = cbody
+                .declared_path(*callee)
+                .and_then(|p| resolve_term(cx.ws, cu, &p))
             else {
                 return Encoding::Blocked {
                     why: format!("`{command}`'s optimistic target resolves to nothing"),

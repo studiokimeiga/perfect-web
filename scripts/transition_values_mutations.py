@@ -78,8 +78,8 @@ MUTANTS = [
     (
         "a target that is no resource's entry is not refused",
         CHECK,
-        "            if resource_value_type(sigs, workspace, hirs, unit, &path).is_none() {\n",
-        "            if resource_value_type(sigs, workspace, hirs, unit, &path).is_none() && false {\n",
+        "            if !named || resource_value_type(sigs, workspace, hirs, unit, &path).is_none() {\n",
+        "            if !named && resource_value_type(sigs, workspace, hirs, unit, &path).is_none() && false {\n",
     ),
 ]
 

@@ -120,7 +120,7 @@ MUTANTS = [
     (
         "a module-level `let mut` is not assignable",
         NAMES,
-        "            mutable: vec![module_mutable.clone(), BTreeSet::new()],",
+        "            mutable: vec![assignable, BTreeSet::new()],",
         "            mutable: vec![BTreeSet::new(), BTreeSet::new()],",
     ),
     (
