@@ -61,8 +61,8 @@ MUTANTS = [
         "a GET form's fields are not checked",
         "core",
         ROUTES,
-        '        if method == "GET" {\n',
-        '        if method == "GET" && false {\n',
+        '        if answered == ["GET"] {\n',
+        '        if false && answered == ["GET"] {\n',
     ),
     (
         "two routes that differ in their query are two",

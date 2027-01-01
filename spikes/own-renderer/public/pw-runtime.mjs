@@ -1931,7 +1931,7 @@ const renderer = (() => {
       while (p.body[i + 1]?.value?.part === "event" && p.body[i + 1].value.owner === c.value.owner) run.push(p.body[++i].value);
       parts.push(run);
     }
-    found = { parts, capturing: parts.some((q) => Array.isArray(q) && q.some((v) => v.captures?.length > 0)) };
+    found = { parts, capturing: parts.some((q) => Array.isArray(q) && q.some((v) => v.captures?.length > 0 || v.fixed)) };
     holeParts.set(p, found);
     return found;
   };
@@ -2085,33 +2085,36 @@ const renderer = (() => {
   /** The one place what a handler captures is escaped. */
   const escapedCaptures = (text) => (text === null ? null : escAttribute(text));
 
+  /** Where a view's handler reads what it captures: `item.id` of a view given `entry` is
+   * `entry.id` (ADR-0136). */
+  function capturedAt(path, renames) {
+    const [root] = path.split(".", 1);
+    return Object.hasOwn(renames, root) ? renames[root] + path.slice(root.length) : path;
+  }
+
   /** What `parts` capture, as text before it is escaped; `null` for nothing. */
   function capturedText(parts, e) {
     const paths = new Map();
+    const object = new Map();
     for (const p of parts) {
       if (p.part !== "event") continue;
-      const renames = p.renames ?? {};
+      // What the source fixes (ADR-0482).
+      for (const [name, v] of Object.entries(p.fixed ?? {})) object.set(name, captured(v));
       for (const path of p.captures ?? []) {
-        // `item.id` of a view given `entry` is `entry.id` (ADR-0136).
-        const dot = path.indexOf(".");
-        const root = dot < 0 ? path : path.slice(0, dot);
-        let at = path;
-        if (Object.hasOwn(renames, root)) at = dot < 0 ? renames[root] : `${renames[root]}${path.slice(dot)}`;
+        const at = capturedAt(path, p.renames ?? {});
         if (paths.has(path) && paths.get(path) !== at) {
           throw unrepresented("two handlers on one element capture one name from two places");
         }
         paths.set(path, at);
       }
     }
-    if (paths.size === 0) return null;
-    const object = new Map();
     for (const path of [...paths.keys()].sort(byPoint)) {
       const at = paths.get(path);
       const v = readCaptured(e, at);
       if (v === NONE) throw missing(at);
       insertAt(object, path, captured(v));
     }
-    return written(object);
+    return object.size ? written(object) : null;
   }
 
   function capturesAttribute(run, e, text = capturedText(run, e)) {
