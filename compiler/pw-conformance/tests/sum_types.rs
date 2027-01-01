@@ -697,8 +697,7 @@ fn a_refusal_writes_a_type_as_the_program_does() {
                    let f: fn(Unit) -> Result<Int, String> = (x) => Ok(n)\n    \
                    let g = f(())\n    n\n}\n";
     let err = pw_core::backend::component::compile(&units(&[("r.pw", program)]), "r.S")
-        .err()
-        .expect("is refused");
+        .expect_err("is refused");
     assert!(
         err.contains("makes or calls a `fn(()) -> Result<Int, String>`, which"),
         "{err}"

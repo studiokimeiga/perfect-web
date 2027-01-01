@@ -241,7 +241,11 @@ fn a_read_is_a_copy_a_later_assignment_does_not_change() {
 fn a_block_that_says_nothing_does_nothing() {
     for (o, want) in [(None, 2), (Some(4), 5), (Some(12), 12)] {
         let o = Val::Option(o.map(|n| Box::new(int(n))));
-        assert_eq!(call("c.Held", &[o.clone()]), Ok(int(want)), "{o:?}");
+        assert_eq!(
+            call("c.Held", std::slice::from_ref(&o)),
+            Ok(int(want)),
+            "{o:?}"
+        );
     }
 }
 
