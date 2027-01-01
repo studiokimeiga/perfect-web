@@ -339,6 +339,9 @@ MUTANTS = [
     ("a read cut short by its asker's own wait is shared as a failure", HOSTS,
      "        reading.ended = (!cut_short).then(|| read.clone());\n",
      "        reading.ended = (!cut_short || true).then(|| read.clone());\n"),
+    ("one who asks after a read has ended is answered by it", HOSTS,
+     "        let begun = asked.begun;\n",
+     "        let begun = asked.begun - u64::from(!asked.reading && asked.begun > 0);\n"),
     ("one whose shared read has ended waits for the next one too", HOSTS,
      "            // First, whatever others have begun since.\n"
      "            if asked.succeeded > begun {\n",
