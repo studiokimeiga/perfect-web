@@ -435,17 +435,7 @@ pub(crate) fn prepare(
     for t in templates.iter().chain(&layouts) {
         for blocked in t.blocked() {
             if let crate::template_ir::Part::Blocked { reason, at } = blocked {
-                early.push(
-                    Refusal::new(
-                        Stage::Template,
-                        &t.path,
-                        format!(
-                            "a template part the renderer cannot render: {}: `{at}`: {reason}",
-                            t.path
-                        ),
-                    )
-                    .at(at),
-                );
+                early.push(Refusal::of_source(&t.path, at, reason));
             }
         }
     }

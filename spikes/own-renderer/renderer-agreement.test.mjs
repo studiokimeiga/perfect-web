@@ -1728,7 +1728,11 @@ test("the renderer is small", async () => {
   const sent = await sentOf(runtime.replace(ELEMENT_LINES, ""));
   assert.ok(sent < 6.5 * 1024, `the renderer is ${sent} bytes as sent, and was 77 KB as WebAssembly`);
   // And a row its own anchor, its key written after its element's name: 146
-  // bytes when it came.
-  const anchored = (await sentOf(runtime)) - sent;
-  assert.ok(anchored > 0 && anchored < 200, `a row its own anchor is ${anchored} bytes of the renderer`);
+  // bytes when it came. What it adds depends on what it is compressed beside:
+  // 188 became 205 when the second way to read a path went (ADR-0217), and
+  // the renderer with it 6,787 from 6,829. So the whole is held too.
+  const whole = await sentOf(runtime);
+  const anchored = whole - sent;
+  assert.ok(anchored > 0 && anchored < 220, `a row its own anchor is ${anchored} bytes of the renderer`);
+  assert.ok(whole < 6.7 * 1024, `the renderer with it is ${whole} bytes as sent`);
 });

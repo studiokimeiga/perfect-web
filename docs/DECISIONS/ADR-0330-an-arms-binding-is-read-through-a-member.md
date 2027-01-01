@@ -38,10 +38,10 @@ case of several fields).
    value where the subject's case is not the arm's, and the document sets
    nothing for the part: its arm is not shown. A value that is no case is
    the plan's fault, said.
-3. **Two arms that bind one name and read one path through it from
-   different values are refused**, naming both parts: a block's values are
-   set by path, whole, and one would overwrite the other. Named apart, both
-   are computed; the same read twice is planned once. An arm's name that
+3. **Two arms that bind one name each read their own value** (amended
+   2026-12-31, below; refused until then). A block's values are set by path,
+   whole, so the template names the arms apart; the same read twice is
+   planned once. An arm's name that
    hides a binding of the page is renamed where the template lowers it, and
    is read by its new name.
 4. **Refused, by name**: an arm whose match decides by no query's value (a
@@ -58,8 +58,8 @@ case of several fields).
   per read, and a function the program never wrote, where the member it
   calls is a component already.
 - **Name every arm's binding apart in the template.** No collision could be
-  written, and every page's template would change; a refusal names the two
-  parts where they are written.
+  written, and every page's template would change. Since 2026-12-31 a name is
+  changed only where a block before has it, and told as it was written.
 - **Keep the sentence.** A query answers data; the page words it.
 
 ## Acceptance
@@ -68,9 +68,9 @@ case of several fields).
   `ok`, `err`, a declared case of one field and one of several) read through
   a member, its subject read by field and through a member; in an attribute
   and a block's subject, planned once; a field of an arm's binding is the
-  renderer's; a renamed binding read by its new name; two arms reading one
-  path from different values refused, and named apart computed; an arm of a
-  match on a loop's item refused by name.
+  renderer's; a renamed binding read by its new name; two arms of one name,
+  and an arm and a loop of one name in either order, each read their own
+  value; an arm of a match on a loop's item refused by name.
 - The server's `payload_tests`: each case's payload, and none for a value of
   another case; a field of a case of several.
 - Every program and every other test as before (`just ci`).
@@ -85,3 +85,39 @@ case of several fields).
   until the speculation module computes it from the speculated value.
 - **`pw check` does not report what the build refuses** here or in
   ADR-0169's other cases: a page that checks clean may not build. Unchanged.
+
+## Amended, 2026-12-31: an arm's name is its own
+
+An arm's computed values are held for the whole page by their paths, and a
+row's are held in the row. Two arms of one name were compared, and refused
+where they read one path from two values. An arm and a loop of one name were
+not:
+
+```
+{#match maybe}{:Some(item)}[{item.open}]{:None}{/match}
+{#each shops as item (item.name)}
+    <button on:press={() => add(item.open)}>{item.name}</button>
+{/each}
+```
+
+- **Every row's button sent the arm's value**, since this decision was made:
+  `item.open` was found on the page before it was looked for in the row. The
+  two blocks could stand in either order, in one page or in two views.
+- **An independent review found it**, as it grew: what an arm's handler
+  captures is planned too since ADR-0217's amendment of this date, so an arm
+  that showed nothing did it as well.
+
+**So the template names them apart.** A name that an arm binds is no other
+block's in the page: an arm's that a block before it has bound, and a loop's
+that an arm before it has, is renamed where the template lowers it, as one that
+hides a name of the page is (ADR-0136, ADR-0310). Two loops' rows keep their
+name, since each row holds its own. Nothing is refused for a name now, and two
+views that each bind `item` need not know of each other.
+
+**What is refused is told by the name its author wrote.** The build's refusals
+read the template, so one of a renamed name said `item~3`, which is in no
+source. Each now says `item`.
+
+Served by the dev server and compared with the same page whose names were
+written apart: 400 pairs of an arm of each kind and a loop, inline and in two
+views, read in text, attributes, conditions, matches and handlers.

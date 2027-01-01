@@ -132,6 +132,55 @@ fn a_release_clause_ends_what_it_is_given() {
     }
 }
 
+/// `handle.closed` runs `closed(handle)` (ADR-0048), in a clause as in a body, and each of
+/// `handle.closed()` and `handle.closed` is one run.
+#[test]
+fn a_member_read_in_a_clause_runs_what_it_names() {
+    let with = |src: String| {
+        let closed = "fn closed(h: MapHandle) -> () !{ dom.mutate, resource.release<MapHandle> } {\n    \
+                      Maps.destroy(h)\n}\n\n";
+        let import = "import browser.{ MapHandle }\n";
+        src.replace("resource StoreMap", &format!("{closed}resource StoreMap"))
+            .replace(
+                "import Maps\nimport VendorSdk\nimport domain",
+                &format!("{import}import Maps\nimport VendorSdk\nimport domain"),
+            )
+            .replace("component LazyMap", &format!("{closed}component LazyMap"))
+    };
+    // What an `acquire` clause makes by one, its `release` ends as well.
+    let made = "fn made(e: ElementRef) -> Result<MapHandle, MapError>\n    \
+                !{ dom.mutate, layout.measure, resource.acquire<MapHandle> }\n\
+                { Maps.create(e, LatLng { lat: 1.0, lng: 1.0 }) }\n\n";
+    for acquire in ["made(container)", "container.made", "container.made()"] {
+        for (release, says) in [
+            ("Maps.destroy(handle)", None),
+            (
+                "()",
+                Some("`handle: MapHandle` is not consumed on every path"),
+            ),
+        ] {
+            let [declared, _] = both(acquire, release);
+            let src = declared.replace("resource StoreMap", &format!("{made}resource StoreMap"));
+            let found = found(&src);
+            assert_eq!(found.len(), usize::from(says.is_some()), "{src}{found:#?}");
+            for (told, says) in found.iter().zip(says) {
+                assert!(told.1.contains(says), "{acquire}: {found:#?}");
+            }
+        }
+    }
+    for end in ["closed(handle)", "handle.closed", "handle.closed()"] {
+        for src in both(CREATE, end) {
+            assert_eq!(found(&with(src)), vec![], "{end}");
+        }
+        for src in both(CREATE, &format!("{end}\n        {end}")) {
+            let src = with(src);
+            let f = found(&src);
+            assert_eq!(f.len(), 1, "{src}{f:#?}");
+            assert!(f[0].1.contains("is released twice on one path"), "{f:#?}");
+        }
+    }
+}
+
 #[test]
 fn a_release_clause_ends_it_once_on_every_path() {
     for src in both(CREATE, "Maps.destroy(handle)\n        Maps.destroy(handle)") {

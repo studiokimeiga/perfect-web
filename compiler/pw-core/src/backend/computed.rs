@@ -10,7 +10,9 @@
 //! each function with the signal's value as the document holds it, in
 //! `js_pure`'s wire form.
 
-use crate::page_values::{Derived, Live, PageValues};
+use std::collections::BTreeSet;
+
+use crate::page_values::{Analysis, Derived, Live, PageValues};
 
 use super::ir::Lowering;
 use super::lower::{self, Context};
@@ -75,13 +77,19 @@ pub(crate) fn compile_prepared(
         if computed.is_empty() && !migrating {
             continue;
         }
+        let part = |entry: &Entry<'_>| {
+            let mut derived = analysis.derived.iter();
+            derived.find(|d| d.component_id == entry.derived)
+        };
+        // A part that did not lower is refused once, as its own component is: with the
+        // reason, whoever computes it.
+        if (computed.iter().filter_map(part)).any(|d| compiled.refuses(d)) {
+            continue;
+        }
         let functions: Option<Vec<_>> = computed
             .iter()
             .map(|entry| {
-                let derived = analysis
-                    .derived
-                    .iter()
-                    .find(|d| d.component_id == entry.derived)?;
+                let derived = part(entry)?;
                 program
                     .functions
                     .iter()
@@ -113,6 +121,13 @@ pub(crate) struct Entry<'a> {
     part: u32,
     derived: &'a str,
     row: Option<&'a str>,
+}
+
+/// **The computed parts that the browser computes as well as a host**, each by its
+/// component's id: those a page's module holds.
+pub(crate) fn in_browser(analysis: &Analysis) -> BTreeSet<&str> {
+    let plans = analysis.pages.iter().filter_map(|p| p.plan.as_ref().ok());
+    plans.flat_map(entries).map(|entry| entry.derived).collect()
 }
 
 /// Each function `plan`'s module holds: its live parts' that compute, then
@@ -192,7 +207,7 @@ fn migrations(cx: &Context<'_>, page: &str) -> Result<String, String> {
             let decl = crate::resolve::declaration(cx.hirs, target)
                 .ok_or_else(|| format!("`{step}` has no declaration"))?;
             let span = decl.name_span.clone();
-            let function = match lower::function(cx, target.unit, decl, span) {
+            let function = match lower::function(cx, target.unit, decl, span, true) {
                 Lowering::Lowered(f) => f,
                 other => return Err(format!("`{signal}`'s migration `{step}`: {other}")),
             };
@@ -231,7 +246,7 @@ fn module(
             .iter()
             .find(|d| d.component_id == entry.derived)
             .ok_or_else(|| format!("part {} of `{page}` lifted no function", entry.part))?;
-        match lower::hole(cx, d) {
+        match lower::hole(cx, d, true) {
             Lowering::Lowered(f) => functions.push(f),
             other => return Err(format!("part {} of `{page}`: {other}", entry.part)),
         }

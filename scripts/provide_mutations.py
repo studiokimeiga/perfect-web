@@ -147,8 +147,8 @@ MUTANTS = [
         "a handler does not reach a provided signal",
         "compiler",
         BACKEND,
-        "        f.signals.insert(name, ty);\n    }\n    let (mut captured, mut paths) = (Vec::new(), Vec::new());\n",
-        "        let _ = (name, ty);\n    }\n    let (mut captured, mut paths) = (Vec::new(), Vec::new());\n",
+        "        f.signals.insert(name, ty);\n    }\n    let (mut captured, mut paths)",
+        "        let _ = (name, ty);\n    }\n    let (mut captured, mut paths)",
     ),
     (
         "a module signal has no type",

@@ -605,6 +605,8 @@ struct Indexer {
     /// How many names composition has renamed (ADR-0136), so each new name
     /// is one no other has.
     renamed: u32,
+    /// Each name a block before the node has bound, a loop its row or an arm a payload.
+    bound: BTreeSet<(Binds, String)>,
     /// How many `{#each}` enclose the node being lowered: a part inside one
     /// is an instance's, addressed with a frame (ADR-0142).
     frames: u32,
@@ -736,6 +738,8 @@ pub struct Hole {
     /// reads that is bound outside it, and the path the template reads it by.
     /// `None` for a hole that is a path.
     pub inputs: Option<Vec<(String, String)>>,
+    /// As a [`Read`]'s.
+    pub given: bool,
 }
 
 /// **A value the template reads outside a text part** (ADR-0169): an
@@ -758,6 +762,11 @@ pub struct Read {
     pub nested: bool,
     /// A computed attribute's inputs (ADR-0226), as a [`Hole`]'s.
     pub inputs: Option<Vec<(String, String)>>,
+    /// **Its view was given the value through a member function** (ADR-0136):
+    /// `{k}` in a view used as `<Price k={cart.total} />`. Where it is written
+    /// says nothing of that, and its path alone does not. Or one of the values that it
+    /// is computed from, for a computed one.
+    pub given: bool,
 }
 
 /// What reads a [`Read`]'s value.
@@ -776,6 +785,9 @@ pub enum ReadKind {
     /// **What a handler captures** (ADR-0217): written on its element for the
     /// handler to read when it runs, and set again when the value changes.
     Captures,
+    /// **What an instance is given through a member function** (ADR-0203): a
+    /// view that contains itself reads its parameters where it is rendered.
+    Instance,
 }
 
 /// Where a [`Read`] is written.
@@ -797,6 +809,7 @@ impl Indexer {
             origin: (ctx.unit, ctx.decl),
             nested: self.depth > 0,
             inputs: None,
+            given: ctx.is_given(path),
         });
     }
 }
@@ -820,6 +833,15 @@ impl Indexer {
         self.renamed += 1;
         format!("{name}~{}", self.renamed)
     }
+}
+
+/// What a block binds a name to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Binds {
+    /// A loop, its row, which holds what a host computes for it.
+    Row,
+    /// An arm, a payload, whose computed values the page holds by their paths.
+    Payload,
 }
 
 /// One renderable declaration.
@@ -1279,6 +1301,7 @@ pub fn lowered(
         in_layout: false,
         provided,
         signals,
+        given: BTreeSet::new(),
     };
     // A layout alone, as the build checks one no page names: its markup,
     // its slot empty, its values named as a page names them (ADR-0303).
@@ -1487,6 +1510,7 @@ fn lower_layout(
         in_layout: true,
         provided,
         signals,
+        given: BTreeSet::new(),
     };
     let page = std::mem::replace(&mut ix.template, path.clone());
     ix.layout = Some((def.unit, id));
@@ -1562,9 +1586,21 @@ struct Lowering<'a> {
     /// provides, and the ones provided around it. A handler's module names
     /// each as the body writes it, and the element says which instance it is.
     signals: BTreeSet<String>,
+    /// **The paths a view around here was given through a member function**,
+    /// as the template reads them: `cart.total`, which a host computes.
+    given: BTreeSet<String>,
 }
 
 impl<'a> Lowering<'a> {
+    /// Does the template read `path` from what a view was given through a member?
+    fn is_given(&self, path: &str) -> bool {
+        (self.given.iter()).any(|g| path == g || path.starts_with(&format!("{g}.")))
+    }
+
+    fn gives_one_of<'i>(&self, inputs: impl IntoIterator<Item = &'i (String, String)>) -> bool {
+        inputs.into_iter().any(|(_, read)| self.is_given(read))
+    }
+
     /// **The path the template reads `e` by** (ADR-0073), an opaque value's
     /// `.value` by the opaque value's own (ADR-0232). `None` for anything
     /// computed, and for a value the source fixes ([`Lowering::fixed`]).
@@ -1635,7 +1671,16 @@ impl<'a> Lowering<'a> {
     /// read the tag where it meant the page's `entry`. Such a name is
     /// renamed, to one no source can write (ADR-0310), as is every one a
     /// layout binds.
-    fn binding(&self, bound: &[String], ix: &mut Indexer) -> (Lowering<'a>, Vec<String>) {
+    ///
+    /// And so is an arm's that a block before it has bound, and a row's that an arm has
+    /// (ADR-0330, amended 2026-12-31). What a host computes from an arm's is held for the page
+    /// by its path, `item.open`, and `{#each shops as item}` after `{:Some(item)}` read it.
+    fn binding(
+        &self,
+        binds: Binds,
+        bound: &[String],
+        ix: &mut Indexer,
+    ) -> (Lowering<'a>, Vec<String>) {
         let mut inner = self.clone();
         for b in bound {
             inner.names.remove(b);
@@ -1649,7 +1694,12 @@ impl<'a> Lowering<'a> {
                 || inner
                     .names
                     .values()
-                    .any(|p| p.split('.').next() == Some(b.as_str()));
+                    .any(|p| p.split('.').next() == Some(b.as_str()))
+                || ix.bound.contains(&(Binds::Payload, b.clone()))
+                || binds == Binds::Payload && ix.bound.contains(&(Binds::Row, b.clone()));
+            if b != "_" {
+                ix.bound.insert((binds, b.clone()));
+            }
             let name = if hides {
                 let fresh = ix.rename(b);
                 inner.names.insert(b.clone(), fresh.clone());
@@ -2429,6 +2479,7 @@ fn lower_node(body: &Body, id: NodeId, ctx: &Lowering<'_>, ix: &mut Indexer, out
                     nested: ix.depth > 0,
                     framed: ix.frames > 0,
                     inputs: None,
+                    given: ctx.is_given(&value),
                 });
                 Part::Text {
                     id,
@@ -2451,6 +2502,7 @@ fn lower_node(body: &Body, id: NodeId, ctx: &Lowering<'_>, ix: &mut Indexer, out
                     origin: (ctx.unit, ctx.decl),
                     nested: ix.depth > 0,
                     framed: ix.frames > 0,
+                    given: ctx.gives_one_of(&inputs),
                     inputs: Some(inputs),
                 });
                 Part::Text {
@@ -2876,13 +2928,9 @@ fn lower_element(
             // sent the value the page was first rendered with.
             if let AttrValue::Expr(e) = &a.value {
                 for c in &captures {
-                    ix.read(
-                        id,
-                        &ctx.read(c.clone()),
-                        ReadKind::Captures,
-                        ReadAt::Expr(*e),
-                        ctx,
-                    );
+                    let at = crate::resume::capture_read(body, *e, c).unwrap_or(*e);
+                    let read = ctx.read(c.clone());
+                    ix.read(id, &read, ReadKind::Captures, ReadAt::Expr(at), ctx);
                 }
             }
             out.push(Chunk::Dynamic(Part::Event {
@@ -2981,6 +3029,7 @@ fn lower_element(
                 };
                 ix.read(id, &value, ReadKind::Attribute, ReadAt::Expr(*e), ctx);
                 if let Some(read) = ix.reads.last_mut() {
+                    read.given |= ctx.gives_one_of(inputs.iter().flatten());
                     read.inputs = inputs;
                 }
                 if is_boolean(tag, &a.name) {
@@ -3100,6 +3149,8 @@ fn compose(
     // a value for it, and its page's plan named nothing it asked.
     let mut names = asked_predicates(ctx.hirs, ctx.ws, ctx.sigs, def.unit);
     let mut fixed = BTreeMap::new();
+    let mut through_a_member = ctx.given.clone();
+    let mut props = Vec::new();
     for p in &decl.params {
         let given = attrs.iter().find(|a| a.name == p.name).map(|a| &a.value);
         let value = given.and_then(|v| match v {
@@ -3111,16 +3162,20 @@ fn compose(
             continue;
         }
         let given = given.and_then(|v| match v {
-            AttrValue::Expr(e) => ctx.path(body, *e).map(|v| ctx.read(v)),
+            AttrValue::Expr(e) => ctx.path(body, *e).map(|v| (*e, ctx.read(v))),
             _ => None,
         });
-        let Some(path) = given else {
+        let Some((e, path)) = given else {
             out.push(blocked(format!(
                 "`{tag}`'s prop `{}` is given no value path",
                 p.name
             )));
             return;
         };
+        if ctx.types.runs_a_member_in(body, e) {
+            through_a_member.insert(path.clone());
+        }
+        props.push((e, path.clone()));
         names.insert(p.name.clone(), path);
     }
     // Its own signals, and the signals it provides: each use holds its own,
@@ -3174,11 +3229,18 @@ fn compose(
         if !ix.views.contains(&def) {
             ix.views.push(def);
         }
-        let id = DeclId(def.decl);
-        let path = crate::contract::component_id(hir, id);
+        let path = crate::contract::component_id(hir, DeclId(def.decl));
         ix.opens_a_pre = false;
+        let id = ix.part();
+        let given = Lowering {
+            given: through_a_member,
+            ..ctx.clone()
+        };
+        for (e, prop) in props.iter().filter(|(_, prop)| given.is_given(prop)) {
+            ix.read(id, prop, ReadKind::Instance, ReadAt::Expr(*e), &given);
+        }
         out.push(Chunk::Dynamic(Part::Instance {
-            id: ix.part(),
+            id,
             path,
             args: decl
                 .params
@@ -3260,6 +3322,7 @@ fn compose(
         in_layout: ctx.in_layout,
         provided,
         signals,
+        given: through_a_member,
     };
     for root in roots_of(view) {
         lower_node(view, root, &inner, ix, out);
@@ -3353,7 +3416,7 @@ fn lower_stream(
                 _ => None,
             })
             .collect();
-        let (scope, mut written) = ctx.binding(&bound, ix);
+        let (scope, mut written) = ctx.binding(Binds::Payload, &bound, ix);
         let lowered = lower_run(body, children, &scope, ix);
         match tag.as_str() {
             "placeholder" => placeholder = lowered,
@@ -3466,6 +3529,14 @@ fn lower_block_at(
                     )));
                     return;
                 }
+                // `(x.open)`, where `open` is a function, is no field of the element's.
+                if ctx.types.runs_a_member_in(body, k) {
+                    out.push(blocked(format!(
+                        "a loop's key is read from its element, and `{path}` runs a function: \
+                         key it on a field"
+                    )));
+                    return;
+                }
                 Some(segments.collect::<Vec<_>>().join("."))
             }
         };
@@ -3493,7 +3564,7 @@ fn lower_block_at(
                 collection
             }
         };
-        let (scope, mut written) = ctx.binding(std::slice::from_ref(&binding), ix);
+        let (scope, mut written) = ctx.binding(Binds::Row, std::slice::from_ref(&binding), ix);
         ix.frames += 1;
         ix.loops
             .push(written.last().cloned().unwrap_or_else(|| binding.clone()));
@@ -3548,7 +3619,7 @@ fn lower_block_at(
             // `Some`: one name, the browser's wire's, whoever wrote the
             // value (ADR-0206).
             let case = crate::wit::ident(arm.short());
-            let (scope, written) = ctx.binding(&arm.bindings, ix);
+            let (scope, written) = ctx.binding(Binds::Payload, &arm.bindings, ix);
             let (binding, fields) = match written.as_slice() {
                 [one] => (Some(one.clone()), Vec::new()),
                 many => (None, many.to_vec()),
@@ -3793,6 +3864,7 @@ fn subject_of(body: &Body, id: PartId, e: ExprId, ctx: &Lowering<'_>, ix: &mut I
     let value = ix.computed_path(id, &inputs);
     ix.read(id, &value, ReadKind::Subject, ReadAt::Expr(e), ctx);
     if let Some(read) = ix.reads.last_mut() {
+        read.given = ctx.gives_one_of(&inputs);
         read.inputs = Some(inputs);
     }
     value

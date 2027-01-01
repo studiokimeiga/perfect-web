@@ -105,3 +105,17 @@ a page's button sends does not label the page.
 PW5101 asks what a shared materialization's own body makes, and not only what it depends
 on. A function that the host answers, and whose row says `session.read`, reads the
 session's, where neither its keyword, its result nor its parameters say whose its answer is.
+
+## Amended, 2026-12-31: a member read is a call here too
+
+A member function may be read as a member: `v.owned` is `owned(v)` (ADR-0048). The effects and
+the labels of values took it so (ADR-0351, ADR-0129). This derivation did not:
+
+- `v.owned`, where `user fn owned(v: C) -> Int`, brought its reader to nothing. A public query
+  that answered it was given a shared cache without a word, where `owned(v)` and `v.owned()`
+  were refused (PW5001).
+- `w.f(1)`, which calls the function that the field `f` holds, was taken for a call to whatever
+  function named `f` the module can see.
+
+A member is now the one that its receiver's type has, as the effects read it
+(`effects::Inference::invoked`, which both ask). A module's path is resolved as before.

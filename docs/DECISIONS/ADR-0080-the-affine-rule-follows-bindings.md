@@ -56,3 +56,11 @@ A probe of function values after ADR-0079, on 2026-09-26 at 7eb7e21, found:
   - `scripts/affine_binding_mutations.py`, `just e10-affine-bindings`, 5
     mutants;
   - ADR-0045's control for the body's value is re-anchored to the new match.
+
+## Amended, 2026-12-31: a member read is the call that it makes
+
+`tx.ended` runs `ended(tx)` (ADR-0048). The rule counted calls alone, so what a
+member read acquired was followed by nothing, and what one ended was not ended.
+Each is counted now as its call is, in a body and in a resource's clauses
+(ADR-0251), with 3 more mutants here and one in
+`scripts/resource_clauses_mutations.py`.
