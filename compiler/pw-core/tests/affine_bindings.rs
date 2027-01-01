@@ -159,12 +159,9 @@ fn a_member_read_opens_and_ends_as_its_call_does() {
             .map(|d| format!("{} {}", d.code, d.message))
             .collect()
     };
-    let call = |f: &str, v: &str| format!("{f}({v})");
-    let read = |f: &str, v: &str| format!("{v}.{f}");
-    let sent = |f: &str, v: &str| format!("{v}.{f}()");
-    let ways: [&dyn Fn(&str, &str) -> String; 3] = [&call, &read, &sent];
     let begun = "    let tx = Database.begin()\n";
-    for run in ways {
+    for way in ["F(V)", "V.F", "V.F()"] {
+        let run = |f: &str, v: &str| way.replace('F', f).replace('V', v);
         let (opened, ended) = (run("opened", "s"), run("ended", "tx"));
         for (body, says) in [
             (
