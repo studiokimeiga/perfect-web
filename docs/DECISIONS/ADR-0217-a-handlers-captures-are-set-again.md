@@ -126,3 +126,19 @@ it until the server answered. So since this decision was made.
 In `top_level_captures.rs`, the runtime's own test
 (`renderer-contract.test.mjs`) and five mutants of
 `scripts/top_captures_mutations.py`.
+
+## Amended, 2027-01-01: what a handler is given is held to the page's privacy
+
+A handler holds `shop`, and its element holds what it reads of it, `shop.open`.
+The rule that keeps a private value out of a document (PW5007, PW5018) was asked
+of `shop`, and not of what a member makes of it. A page that shows `{shop.key}`,
+where `key` gives a `Secret<Payments>`, was refused (PW5003). A button that reads
+it was not told so: it was refused because a `Secret` made in a program does not
+compile yet (PW6601), which is no rule. Nothing private was ever sent this way: a
+user's, a session's and an organization's handle are the platform's alone to make
+(PW5037), and a value that holds a secret is itself a secret's.
+
+Now each path that a handler reads is asked as the value it is read from is. A
+value that is refused is told once, and not again for what is read of it. An
+automated review of the pull request that computed these values said so first. In
+`captured_members.rs`, and two mutants of `scripts/handlers_resumable_mutations.py`.
