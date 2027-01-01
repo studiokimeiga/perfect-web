@@ -99,8 +99,10 @@ postgres = "=0.19.14"
 # asked directly for the one read that must end by a deadline whole, its
 # connection's handshake included, which the synchronous client cannot bound
 # (ADR-0397, amended 2026-12-27; `hosts.rs`, `Tail::heard_now`).
+# tokio 1.53.3 for RUSTSEC-2026-0386 (`AsyncFd`, which nothing here calls):
+# on crates.io 2027-01-01, not yanked, MIT, rust-version 1.71.
 tokio-postgres = "=0.7.18"
-tokio = { version = "=1.53.2", default-features = false, features = ["rt", "time"] }
+tokio = { version = "=1.53.3", default-features = false, features = ["rt", "time"] }
 # The identity track's development provider (track `identity`, ADR-0258):
 # argon2 0.6.0 (RustCrypto, 2026-08-27), the newest on crates.io and not
 # yanked, MIT OR Apache-2.0, rust-version 1.85; checked 2026-10-07, and its
