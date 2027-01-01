@@ -1,0 +1,27 @@
+// `zq`, or `step`.
+// PW6601 a handler in `handler_calls_what_reads_its_module.Home~ui`: blocked upstream: `step` is a constant that its module declares, and compiled code reads none yet
+module handler_calls_what_reads_its_module
+
+public query Count() -> Int
+    freshness 5.minutes
+    cache shared
+{
+    100
+}
+
+let step: Int = 7
+
+fn on(a: Int) -> Int !{} { a + step }
+
+page Home() {
+    route "/"
+    let zq = query Count()
+    signal sent: Int = 0
+    view {
+        <title>t</title>
+        <main>
+            <p>{sent}</p>
+            <button type="button" on:press={() => sent = on(zq)}>send</button>
+        </main>
+    }
+}

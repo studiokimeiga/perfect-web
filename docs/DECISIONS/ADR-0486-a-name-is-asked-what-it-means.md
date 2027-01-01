@@ -37,6 +37,9 @@ Each of these was run with the compiler before this change:
 | `let None = 4`, or an `Ok` or an `Err`, and then a `match` whose arm is `None =>` | refused: "`None(..)` is not a case of the scrutinee" |
 | `optimistic Cart() as now => with_one(now)`, on a command with the parameter `now` | built, and showed what it makes of the parameter, until the server answered |
 | `let id = query Which(id)` and then `query Item(id)`, in a cached document with the parameter `id` | built, and was not made again when the item that it shows changed |
+| a view that shows its module's `let docs`, or hands it to a query, a loop or another view, in a page with the parameter `docs` | built, and showed the parameter |
+| `fn on(a) { a + step }`, which reads its module's `let step = 7`, and a handler calls it that reads a page's `step` | built, and added the page's |
+| a view with a `signal n`, and a `fn g(a) { a + n }` in it that its button calls | built, and a press read nothing |
 | `{#if s == Placed}`, where `Placed` is a parameter, and `{#if s == r.Placed}`, where it is a field | refused, as a test of the case |
 
 ## Decision
@@ -55,8 +58,10 @@ Each of these was run with the compiler before this change:
    there alone too: `n.bump` outside `k` is PW0610. Two of one name in a file are still PW0024.
 4. **A nested declaration sees the names in scope where it is written**, and no longer every name
    that the one around it binds anywhere.
-5. **A function that a handler calls reads no signal of the page.** What it names, its own module
-   means.
+5. **A function that a handler calls reads nothing of the page because it is spelled so.** What it
+   names, its own module means. One that is written in the page, or in a function there, means what
+   the page's own code means where it stands, and the button carries that, whether or not the handler
+   reads it itself. What a function around it binds is not handed to it yet: that is refused.
 6. **A later binding does not keep an earlier one's `mut`**: `let mut x`, then `use x = 5`, then
    `x = 4` is PW0611.
 
@@ -70,7 +75,8 @@ Each of these was run with the compiler before this change:
    parameter, or an answer, which is refused (PW6601), since a host asks a stream with neither an
    answer nor a signal yet. What a command shows before the server answers
    (ADR-0122) is told to the value under the name that the page holds it by. `page_names.rs` is the one
-   place that decides this.
+   place that decides this. A name that none of the body's own code bound is its module's, in a view
+   and a layout too, and markup that shows one is refused until ADR-0484 reads it.
 8. **A page's view reads no value that the page computes** in a `let` or a `use`, and none that is a
    function value (PW5058), and is told where it does. A host runs a page's queries and no code of its
    body, so nothing held that value. To build it is a decision of its own. **The build tells it, and not the language's rules**: the examples of
@@ -116,7 +122,9 @@ behind that, which the test called the same. So what is compared is tested too:
 time, over 18,000 times: a name to each other that stands in such a place, a number, a word of a module, an
 entry left out. Each must be told otherwise. A fourth review found a fault that no one change shows: two
 values of a page that a host computes by one path, where the name that tells them apart was not made. So
-each name that the compiler made for a plan is taken back too, in all that is built at once.
+each name that the compiler made for a plan is taken back too, in all that is built at once. A fifth
+found that two locals of one name had each kept the other from being asked, and that no small program had
+a view, or a called function, naming its own module's value.
 
 These are not told as they are written: a local's name, which is what the test is about; a handler's
 identity, a hash of its source, which is told by the handler that it finds; the order of what has none,

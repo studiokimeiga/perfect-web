@@ -64,8 +64,8 @@ MUTANTS = [
     (
         "a handler cannot change a signal",
         LOWER,
-        "            && let Some(ty) = self.signals.get(n).cloned()\n",
-        "            && let Some(ty) = None::<Type>\n",
+        "            && let Some((ty, _)) = self.signals.get(n).cloned()\n",
+        "            && let Some((ty, _)) = None::<(Type, Option<Bound>)>\n",
     ),
     (
         "a part a signal decides is a query's",

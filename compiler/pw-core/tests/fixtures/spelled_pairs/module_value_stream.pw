@@ -1,0 +1,31 @@
+// `zq`, or `docs`.
+// PW6601 a template part the renderer cannot render: module_value_stream.V~ui: `<stream>`: a stream's query is given values by path, or an invocation-context call
+// PW6601 a template part the renderer cannot render: module_value_stream.Home~ui: `<stream>`: a stream's query is given values by path, or an invocation-context call
+module module_value_stream
+
+let docs: String = "a"
+public query Found(of: String) -> String
+    freshness   0.seconds
+    consistency snapshot
+    cache       shared
+    delivery    streamed
+    timeout     2.seconds
+{
+    of
+}
+
+view V() {
+    <stream query={Found(docs)}>
+        <placeholder><p>looking</p></placeholder>
+        <ready as={found}><b>{found}</b></ready>
+        <failed><i>no</i></failed>
+    </stream>
+}
+
+page Home(zq: String) {
+    route "/p/{zq}"
+    view {
+        <title>t</title>
+        <main><p>{zq}</p><V /></main>
+    }
+}

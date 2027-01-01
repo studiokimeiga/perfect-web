@@ -1,0 +1,14 @@
+// `zq`, or `docs`.
+// PW6601 `module_value_attribute.Home~ui`'s values: part 1 computes a value from nothing it reads: write the value itself
+module module_value_attribute
+
+let docs: String = "/about"
+view V() { <a href={docs}>about</a> }
+
+page Home(zq: String) {
+    route "/p/{zq}"
+    view {
+        <title>t</title>
+        <main><p>{zq}</p><V /></main>
+    }
+}

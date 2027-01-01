@@ -1,0 +1,14 @@
+// `zq`, or `docs`.
+// PW6601 `module_value_condition.Home~ui`'s values: part 1 computes a value from nothing it reads: write the value itself
+module module_value_condition
+
+let docs: Bool = true
+view V() { <p>{#if docs}yes{:else}no{/if}</p> }
+
+page Home(zq: String) {
+    route "/p/{zq}"
+    view {
+        <title>t</title>
+        <main><p>{zq}</p><V /></main>
+    }
+}

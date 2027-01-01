@@ -34,8 +34,8 @@ MUTANTS = [
     (
         "a captured path is not its value",
         LOWER,
-        "            && let Some(v) = self.captured.get(&path).copied()",
-        "            && let Some(v) = None::<ValueId>",
+        "            && let Some(Capture { value, .. }) = self.captured.get(&path).copied()",
+        "            && let Some(Capture { value, .. }) = None::<Capture>",
     ),
     (
         "a command is sent without its arguments",
@@ -161,8 +161,8 @@ MUTANTS = [
     (
         "a captured value read in a function value is not named",
         LOWER,
-        "                None if self.internal.borrow().captured_roots.contains(n) => {",
-        "                None if false => {",
+        "                None if self.out_of_reach.contains(n) => Lowering::Unsupported {",
+        "                None if false => Lowering::Unsupported {",
     ),
     (
         # Re-anchored by ADR-0433: an Int is the JSON number it arrives as,

@@ -153,8 +153,8 @@ MUTANTS = [
     (
         "a handler sets the signal that is held under its own name for one",
         TEMPLATE,
-        "                instances.insert(n, to);\n",
-        "                let _ = to;\n",
+        "            instances.insert(n, to);\n",
+        "            let _ = to;\n",
     ),
     (
         "a handler captures the value that is held under its own name for one",
@@ -290,8 +290,8 @@ MUTANTS = [
     (
         "a function that a handler calls reads the page's signals",
         LOWER,
-        "            std::mem::take(&mut self.signals),\n",
-        "            self.signals.clone(),\n",
+        "        signals.retain(|name, (_, bound)| bound.is_some_and(|b| means(name, b)));\n",
+        "",
     ),
     (
         "what a handler binds is a capture of its spelling",
@@ -306,9 +306,69 @@ MUTANTS = [
         "        Expr::Name(n) if !qualifies.contains(&e) => Some((n.as_str(), at)),\n",
     ),
     (
+        "a function that a handler calls reads what the handler captured",
+        LOWER,
+        "        captured.retain(|path, c| means(path.split('.').next().unwrap_or_default(), c.root));\n",
+        "",
+    ),
+    (
+        "a function of the page reads each value of the page that has the name",
+        LOWER,
+        "in_the_page && crate::lexical::sees(hir, id, name, bound)",
+        "in_the_page",
+    ),
+    (
+        "a declaration of another file is taken for the page",
+        LOWER,
+        "        let in_the_page = self.inlining.first().is_some_and(|d| d.unit == callee.unit);\n",
+        "        let in_the_page = true;\n",
+    ),
+    (
+        "a function two deep sees nothing of the page",
+        LEXICAL,
+        "        false => bound_in(hir, home, parent, around),\n",
+        "        false => None,\n",
+    ),
+    (
+        "what a function of the page reads for a handler is not the handler's",
+        LEXICAL,
+        "            None => called.push(n.clone()),\n            Some(b) if !own",
+        "            None => {}\n            Some(b) if !own",
+    ),
+    (
+        "what a function reads through another is not the handler's",
+        LEXICAL,
+        "                    None => called.push(n.clone()),\n                    Some(b) => {",
+        "                    None => {}\n                    Some(b) => {",
+    ),
+    (
+        "a function keeps out what its caller is not given",
+        LOWER,
+        "            std::mem::take(&mut self.out_of_reach),\n",
+        "            self.out_of_reach.clone(),\n",
+    ),
+    (
+        "two handlers of an element share two signals of one name",
+        TEMPLATE,
+        "            if instances.get(&n).is_some_and(|other| *other != to) {\n",
+        "            if false {\n",
+    ),
+    (
+        "markup shows the page's value for its module's",
+        TEMPLATE,
+        "self.fixed(body, r).is_some() || self.is_its_modules(body, r)",
+        "self.fixed(body, r).is_some()",
+    ),
+    (
+        "a loop is over the page's list for its module's",
+        TEMPLATE,
+        "            .filter(|_| !list.is_some_and(|name| ctx.is_its_modules(body, name)));\n",
+        "            .filter(|_| list.is_some() || list.is_none());\n",
+    ),
+    (
         "a handler reads the last signal of a name that its page declares",
         LOWER,
-        "if !read.contains(&crate::lexical::Binder::Pattern(*pat)) {",
+        "if !read.contains(&bound) {",
         "if read.is_empty() && read.len() == 1 {",
     ),
     (

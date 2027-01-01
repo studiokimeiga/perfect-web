@@ -1,0 +1,28 @@
+// `zq`, or `step`.
+// PW6601 a handler in `handler_calls_what_reads_around_it.Home~ui`: blocked upstream: `step` is not bound here
+module handler_calls_what_reads_around_it
+
+public query Count() -> Int
+    freshness 5.minutes
+    cache shared
+{
+    100
+}
+
+fn on(step: Int) -> Int !{} {
+    fn by(a: Int) -> Int !{} { a + step }
+    by(1)
+}
+
+page Home() {
+    route "/"
+    let zq = query Count()
+    signal sent: Int = 0
+    view {
+        <title>t</title>
+        <main>
+            <p>{sent}</p>
+            <button type="button" on:press={() => sent = zq + on(5)}>send</button>
+        </main>
+    }
+}

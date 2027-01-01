@@ -1687,9 +1687,15 @@ impl<'a> Lowering<'a> {
     }
 
     /// **Is `e` a name that its module declares**, and no value of the page's? The page reads its
-    /// template by name, and would take one of its own that is spelled so (ADR-0486).
+    /// template by name, and would take one of its own that is spelled so (ADR-0486). A signal that
+    /// nothing around provides is read by its name, in the view's own template: a page that shows
+    /// the view is refused until it provides it (PW5305).
     fn is_its_modules(&self, body: &Body, e: ExprId) -> bool {
-        let of_the_page = |n: &String| self.names.contains_key(n) || self.signals.contains(n);
+        let of_the_page = |n: &String| {
+            self.names.contains_key(n)
+                || self.signals.contains(n)
+                || module_signal(self.hirs, self.ws, self.unit, n).is_some()
+        };
         matches!(body.expr(e), Expr::Name(n) if !body.is_local(e) && !of_the_page(n))
     }
 
@@ -2863,17 +2869,28 @@ fn lower_element(
         // Its body's own, those a function that the body declares reads for it among them.
         let hir = ctx.hirs[ctx.unit];
         let own = crate::lexical::reached(hir, ctx.decl, ctx.lexical(), *handler);
-        instances
-            .extend((own.into_iter()).filter_map(|(n, b)| Some((n, ctx.held.get(&b)?.clone()))));
+        let own = (own.into_iter()).filter_map(|(n, b)| Some((n, ctx.held.get(&b)?.clone())));
         // Those of a module.
-        for e in body.walk_from(*handler) {
-            if let Expr::Name(n) = body.expr(e)
-                && !body.is_local(e)
-                && ctx.signals.contains(n)
-                && let Some(to) = ctx.names.get(n)
-            {
-                instances.insert(n.clone(), to.clone());
+        let of_a_module = body.walk_from(*handler).into_iter().filter_map(|e| {
+            let Expr::Name(n) = body.expr(e) else {
+                return None;
+            };
+            let read = !body.is_local(e) && ctx.signals.contains(n);
+            read.then(|| Some((n.clone(), ctx.names.get(n)?.clone())))?
+        });
+        for (n, to) in own.chain(of_a_module) {
+            // The element says it once, for each handler it has.
+            if instances.get(&n).is_some_and(|other| *other != to) {
+                out.push(Chunk::Dynamic(Part::Blocked {
+                    reason: format!(
+                        "two handlers of one element read a signal `{n}`, in their own code or in a \
+                         function of the page that they call, and not the same one: give one of the \
+                         signals another name"
+                    ),
+                    at: format!("<{tag}>"),
+                }));
             }
+            instances.insert(n, to);
         }
     }
     instances.retain(|n, to| n != to);
@@ -3568,8 +3585,11 @@ fn lower_block_at(
         // 7), read by the path the compiler names, as a computed subject is
         // (ADR-0229); the plan says who computes it, and refuses one no one
         // does.
-        let computed = value_path(body, each.list).is_none();
-        let collection = value_path(body, each.list).unwrap_or_default();
+        let list = crate::lexical::path_root(body, each.list);
+        let collection = value_path(body, each.list)
+            .filter(|_| !list.is_some_and(|name| ctx.is_its_modules(body, name)));
+        let computed = collection.is_none();
+        let collection = collection.unwrap_or_default();
         let browsers = inputs_of(body, each.list, ctx);
         if computed
             && (browsers.is_empty() || !browsers.iter().all(|(name, _)| ctx.signals.contains(name)))

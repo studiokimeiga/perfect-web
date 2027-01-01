@@ -3,6 +3,7 @@
 //! whatever a module or an import declares by the same spelling. Each test
 //! states one case, with a control.
 
+use pw_core::backend::wasm::Encoding;
 use pw_core::check::check_sources;
 
 fn program(src: &[(&str, &str)]) -> Vec<(String, String)> {
@@ -258,6 +259,13 @@ fn store_built_with(
     change: impl Fn(&str) -> String,
     files: &[(&str, &str)],
 ) -> pw_core::build::Build {
+    store_build(change, files).expect("builds")
+}
+
+fn store_build(
+    change: impl Fn(&str) -> String,
+    files: &[(&str, &str)],
+) -> Result<pw_core::build::Build, String> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut units = Vec::new();
     let mut add = |path: std::path::PathBuf, src: String| {
@@ -295,7 +303,7 @@ fn store_built_with(
     for (name, src) in files {
         add(name.into(), src.to_string());
     }
-    pw_core::build::build(&units).expect("builds")
+    pw_core::build::build(&units).map_err(|e| format!("{e:?}"))
 }
 
 fn store_plan(b: &pw_core::build::Build) -> &pw_core::page_values::PageValues {
@@ -689,6 +697,136 @@ fn a_function_that_a_handler_calls_reads_no_signal_of_the_page() {
         "{found:#?}"
     );
     assert_eq!(format!("{found:?}"), format!("{:?}", refused("n")));
+}
+
+/// What the one handler of a page runs, and the page's markup as it is built, in a module that
+/// declares `declared`. `None` where it is refused.
+fn pressed(declared: &str, page: &str, markup: &str) -> Option<(String, String)> {
+    let src = format!(
+        "module t\n\npublic query Count() -> Int\n    freshness 5.minutes\n    cache shared\n\
+         {{\n    100\n}}\n\n{declared}\n\npage Home() {{\n    route \"/p\"\n    {page}\n    \
+         view {{\n        <title>x</title>\n        <main>{markup}</main>\n    }}\n}}\n"
+    );
+    let built = store_build(|app| app.to_string(), &[("t.pw", &src)]).ok()?;
+    if !built.refusals().is_empty() {
+        return None;
+    }
+    let runs = |h: &pw_core::backend::js::Compiled| match &h.module {
+        Encoding::Encoded(m) if h.declaration.starts_with("t.") => Some(m.source.clone()),
+        _ => None,
+    };
+    let page = (built.templates.iter()).find(|t| t.path == "t.Home~ui")?;
+    Some((
+        built.handlers.iter().filter_map(runs).collect(),
+        format!("{:?}", page.chunks),
+    ))
+}
+
+/// A function that a page declares means the page's values, as the page's own code does, and one
+/// that it does not declare means its own module's, whatever the page has of that name.
+#[test]
+fn a_function_reads_what_is_around_it_and_not_around_its_caller() {
+    const BY_ITSELF: &str = "fn g(a: Int) -> Int !{} { a + m }";
+    const DEEPER: &str = "fn g(b: Int) -> Int !{} {\n        \
+                          fn h(a: Int) -> Int !{} { a + m }\n        h(b)\n    }";
+    const HIDES: &str = "fn g(m: Int) -> Int !{} {\n        \
+                         fn h(a: Int) -> Int !{} { a + m }\n        h(1)\n    }";
+    // How often what runs reads the page's `m`, as `read` says it.
+    let reads = |declared: &str, page: &str, does: &str, read: &str| {
+        let page = format!("{page}\n    signal sent: Int = 0");
+        let button = format!("<button type=\"button\" on:press={{() => {{ {does} }}}}>x</button>");
+        pressed(declared, &page, &button).map(|(run, _)| run.matches(read).count())
+    };
+    let captured = |declared: &str, page: &str, does: &str| {
+        let page = format!("let m = query Count()\n    {page}");
+        reads(declared, &page, does, "context.captures[\"m\"]")
+    };
+    assert_eq!(captured("", BY_ITSELF, "sent = m + g(1)"), Some(1));
+    assert_eq!(captured("", DEEPER, "sent = m + g(1)"), Some(1));
+    // Another `m` is nearer, a parameter, which compiled code does not hand on yet.
+    assert_eq!(captured("", HIDES, "sent = m + g(1)"), None);
+    assert_eq!(captured(HIDES, "", "sent = m + g(1)"), None);
+    // The module's constant, which compiled code does not read yet.
+    let module = "let m: Int = 7\n\nfn seven(a: Int) -> Int !{} { a + m }";
+    assert_eq!(captured(module, "", "sent = seven(m)"), None);
+    let through = "fn g(a: Int) -> Int !{} { seven(a) + m }";
+    assert_eq!(captured(module, through, "sent = m + g(1)"), None);
+
+    // So it is with a signal, whether or not the handler reads it itself.
+    let signal = |page: &str, does: &str| {
+        let page = format!("signal m: Int = 3\n    {page}");
+        reads("", &page, does, "context.get(\"m\")")
+    };
+    assert_eq!(signal(BY_ITSELF, "sent = g(1)"), Some(1));
+    assert_eq!(signal(BY_ITSELF, "sent = m + g(1)"), Some(2));
+    assert_eq!(signal(DEEPER, "sent = g(1)"), Some(1));
+    assert_eq!(signal(HIDES, "sent = g(1)"), None);
+}
+
+/// The page is the first declaration of its file, and `outer` of its own, each with a parameter
+/// `m`: a function that is written in the one means nothing of the other.
+#[test]
+fn a_function_of_another_file_is_not_written_in_the_page() {
+    let page = |callee: &str| {
+        format!(
+            "module t\n\npage Home(m: String) {{\n    route \"/p/{{m}}\"\n    \
+             signal sent: String = \"\"\n    fn here(a: String) -> String !{{}} {{ \"{{a}}{{m}}\" }}\n    \
+             view {{\n        <title>x</title>\n        <main>\n            <p>{{sent}}</p>\n            \
+             <button type=\"button\" on:press={{() => sent = \"{{m}}{{{callee}(m)}}\"}}>x</button>\n        \
+             </main>\n    }}\n}}\n\nimport lib.{{ outer }}\n"
+        )
+    };
+    let lib = "module lib\n\nfn outer(m: String) -> String !{} {\n    \
+               fn there(a: String) -> String !{} { \"{a}{m}\" }\n    there(m)\n}\n";
+    let refused = |callee: &str| {
+        store_built_with(
+            |app| app.to_string(),
+            &[("t.pw", &page(callee)), ("lib.pw", lib)],
+        )
+        .refusals()
+    };
+    assert_eq!(refused("here"), Vec::<String>::new());
+    let told = refused("outer").join("\n");
+    assert!(told.contains("`m` is not bound here"), "{told}");
+}
+
+/// An element says once which signal each of its handlers means by a name, so two that mean two by
+/// one are refused.
+#[test]
+fn two_handlers_of_an_element_mean_one_signal_by_a_name() {
+    let page = "signal n: Int = 1\n    fn g(a: Int) -> Int !{} { a + n }\n    signal n: Int = 5\n    \
+                signal sent: Int = 0";
+    let button = |press: &str, blur: &str| {
+        let markup = format!(
+            "<button type=\"button\" on:press={{() => sent = {press}}} \
+             on:blur={{() => sent = {blur}}}>x</button>"
+        );
+        pressed("", page, &markup)
+    };
+    assert_eq!(button("n", "g(1)"), None);
+    assert_eq!(button("g(1)", "n"), None);
+    for same in ["n", "g(1)"] {
+        let (run, _) = button(same, same).expect("it builds");
+        assert_eq!(run.matches("context.get(\"n\")").count(), 2, "{run}");
+    }
+}
+
+/// A view that is used twice has two of each signal, and a function that it declares reads the
+/// one of the view that is pressed.
+#[test]
+fn a_views_function_reads_the_signal_of_the_view_it_is_in() {
+    let view = "view Counter() {\n    signal n: Int = 3\n    signal sent: Int = 0\n    \
+        fn g(a: Int) -> Int !{} { a + n }\n    \
+        <p>{sent}<button type=\"button\" on:press={() => sent = g(1)}>x</button></p>\n}";
+    let (run, markup) = pressed(view, "", "<Counter /><Counter />").expect("it builds");
+    assert!(run.contains("context.get(\"n\")"), "{run}");
+    for (n, sent) in [("n~1", "sent~2"), ("n~3", "sent~4")] {
+        let each = [
+            format!("&quot;n&quot;:&quot;{n}&quot;"),
+            format!("&quot;sent&quot;:&quot;{sent}&quot;"),
+        ];
+        assert!(markup.contains(&each.join(",")), "{markup}");
+    }
 }
 
 /// A button says which declaration it calls, and the one that a local is called is none.
