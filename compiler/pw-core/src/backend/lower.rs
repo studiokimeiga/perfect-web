@@ -918,6 +918,28 @@ pub fn pure_expr_as(
     })
 }
 
+/// [`pure_expr_as`], where the source fixes what some names are (ADR-0482): the
+/// parameters of a view that a use of it gives text, a number or a truth.
+pub(crate) fn pure_expr_given(
+    cx: &Context<'_>,
+    (unit, decl_id): (usize, crate::hir::DeclId),
+    root: ExprId,
+    given: &std::collections::BTreeMap<String, crate::fixed::Fixed>,
+    expected: &Type,
+    export: &str,
+    span: Span,
+) -> Lowering<Function> {
+    pure(cx, unit, decl_id, &[], export, span, |f, body, _| {
+        for (name, value) in given {
+            let (value, ty) = value.constant();
+            let result = f.fresh();
+            let v = f.push(Instr::Const { result, value, ty });
+            f.locals.insert(name.clone(), v);
+        }
+        f.expr(body, root, Some(expected))
+    })
+}
+
 /// **What `path` reads of one value**, as a pure function of it, each step a
 /// field or a member function (ADR-0449): `quantity.count` of a `CartLine`.
 /// It is read in `decl_id`'s module, whose members it knows by name.

@@ -147,6 +147,9 @@ page MenuPage() {
 - `{#match v} {:Case} .. {/match}`: one arm a case, every case handled.
 - `view Row(item: Item)`: a view takes props and renders markup. It is
   used as an element, `<Row item={item} />`, and composed in place.
+- `<Price label="Tea" cents={350} sale />`: a prop is given a value by its
+  name, as `item={item}` is, or one written there: text, a whole number,
+  `true` or `false`. `sale` alone is `sale={true}`.
 
 ## State in the browser: signals and handlers
 

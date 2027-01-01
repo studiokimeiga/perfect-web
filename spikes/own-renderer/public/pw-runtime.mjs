@@ -1912,7 +1912,7 @@ const renderer = (() => {
       while (p.body[i + 1]?.value?.part === "event" && p.body[i + 1].value.owner === c.value.owner) run.push(p.body[++i].value);
       parts.push(run);
     }
-    found = { parts, capturing: parts.some((q) => Array.isArray(q) && q.some((v) => v.captures?.length > 0)) };
+    found = { parts, capturing: parts.some((q) => Array.isArray(q) && q.some((v) => v.captures?.length > 0 || v.fixed)) };
     holeParts.set(p, found);
     return found;
   };
@@ -2067,23 +2067,22 @@ const renderer = (() => {
   /** The one place what a handler captures is escaped. */
   const escapedCaptures = (text) => (text === null ? null : escAttribute(text));
 
+  /** Where a view's handler reads what it captures: `item.id` of a view given `entry` is
+   * `entry.id` (ADR-0136). */
+  function readFrom(path, renames) {
+    const [root] = path.split(".", 1);
+    return Object.hasOwn(renames, root) ? renames[root] + path.slice(root.length) : path;
+  }
+
   /** Each path that `parts` capture, and where its value is read from. */
   function capturePaths(parts) {
+    const of = (p) => (p.captures ?? []).map((path) => [path, readFrom(path, p.renames ?? {})]);
     const paths = new Map();
-    for (const p of parts) {
-      if (p.part !== "event") continue;
-      const renames = p.renames ?? {};
-      for (const path of p.captures ?? []) {
-        // `item.id` of a view given `entry` is `entry.id` (ADR-0136).
-        const dot = path.indexOf(".");
-        const root = dot < 0 ? path : path.slice(0, dot);
-        let at = path;
-        if (Object.hasOwn(renames, root)) at = dot < 0 ? renames[root] : `${renames[root]}${path.slice(dot)}`;
-        if (paths.has(path) && paths.get(path) !== at) {
-          throw unrepresented("two handlers on one element capture one name from two places");
-        }
-        paths.set(path, at);
+    for (const [path, at] of parts.flatMap(of)) {
+      if (paths.has(path) && paths.get(path) !== at) {
+        throw unrepresented("two handlers on one element capture one name from two places");
       }
+      paths.set(path, at);
     }
     return paths;
   }
@@ -2098,13 +2097,15 @@ const renderer = (() => {
 
   /** What `parts` capture, as text before it is escaped; `null` for nothing. */
   function capturedText(parts, e, held) {
-    const paths = capturePaths(parts);
-    if (paths.size === 0) return null;
-    const object = new Map();
+    const events = parts.filter((p) => p.part === "event");
+    const paths = capturePaths(events);
+    // What the source fixes is in the template itself (ADR-0482).
+    const fixed = events.flatMap((p) => Object.entries(p.fixed ?? {}));
+    const object = new Map(fixed.map(([name, v]) => [name, captured(v)]));
     for (const path of [...paths.keys()].sort(byPoint)) {
       insertAt(object, path, capturedAt(e, paths.get(path), path, held));
     }
-    return written(object);
+    return object.size ? written(object) : null;
   }
 
   function capturesAttribute(run, e, text = capturedText(run, e)) {

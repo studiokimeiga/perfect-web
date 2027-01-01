@@ -662,6 +662,7 @@ fn an_event_part_emits_nothing_because_behaviour_is_not_markup() {
             name: "add_to_cart".into(),
             captures: vec![],
             renames: BTreeMap::new(),
+            fixed: BTreeMap::new(),
             modifiers: vec![],
         }),
         Chunk::Static("Add</button>".into()),
@@ -694,6 +695,7 @@ fn button_renaming(paths: &[&str], renames: &[(&str, &str)]) -> Template {
                 .iter()
                 .map(|(from, to)| (from.to_string(), to.to_string()))
                 .collect(),
+            fixed: BTreeMap::new(),
             modifiers: vec![],
         }),
         Chunk::Static(">Add</button>".into()),
@@ -838,6 +840,35 @@ fn a_captured_float_is_a_number() {
 }
 
 #[test]
+fn what_the_source_fixes_is_carried_beside_what_is_read() {
+    // ADR-0482: `<Step by={5} label={"a \"b\" <c>"} />`, whose handler captures both.
+    let fixed = |paths: &[&str]| {
+        let mut b = button_capturing(paths);
+        let Chunk::Dynamic(Part::Event { fixed, .. }) = &mut b.chunks[1] else {
+            unreachable!()
+        };
+        fixed.insert("by".into(), serde_json::json!(5));
+        fixed.insert("label".into(), serde_json::json!("a \"b\" <c>"));
+        b
+    };
+    let env = Env::new().set("item", item("cortado", "Cortado"));
+    let html = render(&fixed(&["item.id"]), &env, &[]).unwrap();
+    assert_eq!(
+        captures_of(&html),
+        serde_json::json!({ "by": 5, "item": { "id": "cortado" }, "label": "a \"b\" <c>" }),
+        "{html}"
+    );
+    // And where the handler reads nothing of the page.
+    let html = render(&fixed(&[]), &Env::new(), &[]).unwrap();
+    assert!(html.contains(" data-pw-captures="), "{html}");
+    assert_eq!(
+        captures_of(&html),
+        serde_json::json!({ "by": 5, "label": "a \"b\" <c>" }),
+        "{html}"
+    );
+}
+
+#[test]
 fn a_capture_a_view_names_otherwise_is_read_where_it_is() {
     // ADR-0136: a view's handler captures its parameter `item`, and the view
     // was given the page's `entry`. The value is read at `entry.id` and
@@ -905,6 +936,7 @@ fn input_with_two_handlers(
                 .iter()
                 .map(|(from, to)| (from.to_string(), to.to_string()))
                 .collect(),
+            fixed: BTreeMap::new(),
             modifiers: vec![],
         })
     };

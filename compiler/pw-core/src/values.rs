@@ -4036,7 +4036,18 @@ impl<'a> Typer<'a> {
                 continue;
             }
             let crate::hir::AttrValue::Expr(e) = &a.value else {
-                out.push(presence(a.span.clone(), "a value", &a.name));
+                // `label="Add"` is a `String`, and `wide` alone is `true` (ADR-0482).
+                let (how, of) = match a.value {
+                    crate::hir::AttrValue::None => ("alone", Primitive::Bool),
+                    _ => ("text", Primitive::Str),
+                };
+                if let Some(Some(TypeResolution::Resolved(t))) = sig.params.get(i) {
+                    let (t, of) = (Ty::of(t), Ty::Primitive(of));
+                    if matches!(unify(&mut Subst::default(), &t, &of), Verdict::Disagree) {
+                        let expected = format!("{how} {}", self.display(&t));
+                        out.push(presence(a.span.clone(), &expected, &a.name));
+                    }
+                }
                 continue;
             };
             let actual = self.of(*e);
@@ -5708,11 +5719,17 @@ pub fn diagnostics(relations: &[ValueRelation], at: UnitId) -> Vec<Diagnostic> {
                 crate::codes::VIEW_PROPS.id,
                 crate::codes::VIEW_PROPS.invariant,
                 Detector::Signature,
-                match expected.as_str() {
-                    "unknown" => format!("`<{}>` takes no prop `{actual}`", r.target),
-                    "a value" => format!(
-                        "`<{}>`'s prop `{actual}` is given as text; a prop is a value, \
-                         `{actual}={{..}}`",
+                match expected.split_once(' ') {
+                    None if expected == "unknown" => {
+                        format!("`<{}>` takes no prop `{actual}`", r.target)
+                    }
+                    Some(("alone", t)) => format!(
+                        "`<{}>`'s prop `{actual}` is given no value, and it is no `Bool`: it \
+                         takes `{t}`",
+                        r.target
+                    ),
+                    Some((_, t)) => format!(
+                        "`<{}>`'s prop `{actual}` is given as text, and it takes `{t}`",
                         r.target
                     ),
                     _ => format!("`<{}>` is used without its prop `{actual}`", r.target),
@@ -5726,7 +5743,7 @@ pub fn diagnostics(relations: &[ValueRelation], at: UnitId) -> Vec<Diagnostic> {
             )
             .repair(match expected.as_str() {
                 "unknown" => format!("remove `{actual}`, or declare it on `{}`", r.target),
-                "a value" => format!("write `{actual}={{..}}`"),
+                e if e.contains(' ') => format!("write `{actual}={{..}}`"),
                 _ => format!("give `{actual}={{..}}`"),
             }),
             RelationKind::Named => Diagnostic::error(

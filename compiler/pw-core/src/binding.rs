@@ -43,6 +43,7 @@ use serde::{Deserialize, Serialize};
 use crate::boundary::{
     Blocked, Boundary, BoundaryContext, Crossing, Direction, TypeFacts, Violation, can_cross,
 };
+use crate::privacy::{Label, Restriction};
 use crate::resolved::{Builtin, ResolvedType, TypeResolution};
 use crate::signatures::Signature;
 
@@ -204,8 +205,8 @@ impl From<&Signature> for Interface {
 /// only arguments would call `with_transaction(..) -> OpenTransaction`
 /// remotable.
 ///
-/// The label passed for each position is `Public`: an interface says what TYPES
-/// cross, and which values flow through it is the caller's dataflow, not the
+/// The label passed for each argument is `Public`: an interface says what TYPES
+/// cross, and which values flow into it is the caller's dataflow, not the
 /// edge's. A type's own scope still counts — `TransferProfile::produced_scope`
 /// carries it — so `Cart` is session-scoped here even though no particular
 /// value is in evidence.
@@ -223,7 +224,18 @@ impl From<&Signature> for Interface {
 /// lands. A signature carrying a restricted type therefore comes back
 /// [`RemoteSupport::Undetermined`] rather than `Transferable` — the honest
 /// answer, and one a host that CAN establish the far side may narrow.
-pub fn remote_support(sig: &Interface, facts: &TypeFacts) -> RemoteSupport {
+///
+/// **`made` is the label of what calling it makes**, which its types do not say: a
+/// `user query` of a `String` answers its user's (ADR-0483). Whose it is, is read of it;
+/// that it is a secret is asked by the rules of what may leave an origin, not here.
+pub fn remote_support(sig: &Interface, facts: &TypeFacts, made: &Label) -> RemoteSupport {
+    let readers = made.restrictions().filter(|r| {
+        matches!(
+            r,
+            Restriction::Session(_) | Restriction::User(_) | Restriction::Organization(_)
+        )
+    });
+    let answers = readers.fold(Label::public(), |l, r| l.join(&Label::of(r.clone())));
     let mut refused: Vec<Untransferable> = Vec::new();
     let mut undetermined: Vec<Untransferable> = Vec::new();
     let mut owed: Vec<Obligation> = Vec::new();
@@ -238,12 +250,17 @@ pub fn remote_support(sig: &Interface, facts: &TypeFacts) -> RemoteSupport {
             return;
         };
         let profile = facts.profile(ty);
+        // What it fails with is no reader's (ADR-0483).
+        let label = match position == "result" {
+            true => label.join(&answers),
+            false => label.clone(),
+        };
         let verdict = can_cross(
             &profile,
             &BoundaryContext {
                 boundary: Boundary::RemoteCall,
                 direction,
-                label: label.clone(),
+                label,
                 // Unknowable at build time. See the doc comment above.
                 destination: None,
             },
@@ -342,11 +359,11 @@ pub fn remote_support(sig: &Interface, facts: &TypeFacts) -> RemoteSupport {
     RemoteSupport::Transferable
 }
 
-/// The binding support of one exported declaration.
-pub fn binding_support(sig: &Signature, facts: &TypeFacts) -> BindingSupport {
+/// The binding support of one exported declaration, calling which makes `made`.
+pub fn binding_support(sig: &Signature, facts: &TypeFacts, made: &Label) -> BindingSupport {
     BindingSupport {
         local: LocalSupport::Direct,
-        remote: remote_support(&Interface::from(sig), facts),
+        remote: remote_support(&Interface::from(sig), facts, made),
     }
 }
 
@@ -404,21 +421,57 @@ page Landing(id: StoreId) {
         let ws = Workspace::build(&hirs);
         let sigs = Signatures::build(&ws, &hirs);
         let facts = TypeFacts::build(&hirs, &sigs);
-        remote_support(
-            &Interface::from(
-                sigs.by_def(
-                    ws.modules[0]
-                        .lookup_any(name)
-                        .expect("declaration identity"),
-                )
-                .expect("UI and term signatures are indexed"),
-            ),
-            &facts,
-        )
+        let made = crate::check::summaries(&hirs, &sigs);
+        let def = ws.modules[0]
+            .lookup_any(name)
+            .expect("declaration identity");
+        let sig = sigs
+            .by_def(def)
+            .expect("UI and term signatures are indexed");
+        let made = made.get(&def).cloned().unwrap_or_default();
+        remote_support(&Interface::from(sig), &facts, &made)
     }
 
     fn support_of(name: &str) -> RemoteSupport {
         support_in(PROGRAM, name)
+    }
+
+    /// ADR-0483: its type says nothing of whose a text is, and what calling it makes does.
+    #[test]
+    fn a_text_a_readers_query_answers_has_its_reader_to_preserve() {
+        let program = "\
+module t
+
+type Lost = Lost { why: String }
+
+user query Note() -> String { \"x\" }
+
+session query Count() -> Result<Int, Lost> { todo }
+
+query Anyones() -> String { \"x\" }
+
+fn mine() -> String { query Note() }
+";
+        let owed = |name: &str| match support_in(program, name) {
+            RemoteSupport::Conditional { obligations } => obligations
+                .iter()
+                .map(|o| {
+                    let Obligation::PreservePrincipal {
+                        principal,
+                        position,
+                        ..
+                    } = o;
+                    format!("{principal} {position}")
+                })
+                .collect(),
+            RemoteSupport::Transferable => Vec::new(),
+            other => panic!("{name}: {other:?}"),
+        };
+        assert_eq!(owed("Note"), ["User<UserId> result"]);
+        // What it fails with is no one's.
+        assert_eq!(owed("Count"), ["Session<SessionId> result"]);
+        assert_eq!(owed("mine"), ["User<UserId> result"]);
+        assert_eq!(owed("Anyones"), Vec::<String>::new());
     }
 
     #[test]
@@ -553,6 +606,7 @@ page Landing(id: StoreId) {
         let support = binding_support(
             sigs.by_path("shop.commit").expect("resolved signature"),
             &facts,
+            &Label::public(),
         );
         assert_eq!(support.local, LocalSupport::Direct);
         assert!(!support.remote.is_transferable());

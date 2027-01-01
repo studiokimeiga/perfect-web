@@ -67,8 +67,11 @@ fn missing_and_unresolved_annotations_keep_their_original_positions() {
         matches!(&sig.returns, Some(TypeResolution::Unresolved { name, .. }) if name == "Absent")
     );
     let facts = pw_core::boundary::TypeFacts::build(&hirs.iter().collect::<Vec<_>>(), &sigs);
-    let RemoteSupport::Undetermined { positions } = remote_support(&Interface::from(sig), &facts)
-    else {
+    let RemoteSupport::Undetermined { positions } = remote_support(
+        &Interface::from(sig),
+        &facts,
+        &pw_core::privacy::Label::public(),
+    ) else {
         panic!("an unresolved interface cannot be transferable")
     };
     assert_eq!(

@@ -174,6 +174,7 @@ fn buttons() -> Template {
             name: format!("on_{event}"),
             captures: captures.iter().map(|c| c.to_string()).collect(),
             renames: Default::default(),
+            fixed: Default::default(),
             modifiers: vec![],
         })
     };
