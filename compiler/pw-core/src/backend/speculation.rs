@@ -745,14 +745,15 @@ macro_rules! lowered {
     };
 }
 
-/// A value read in the page: its path, where it is written, and a computed
-/// one's inputs.
+/// A value read in the page: its path, where it is written, a computed one's
+/// inputs, and whether its view was given it through a member.
 type Written = (
     u32,
     String,
     (usize, DeclId),
     crate::template_ir::ReadAt,
     Option<Vec<(String, String)>>,
+    bool,
 );
 
 /// Each value that `each`'s rows read of their own item, but for the item
@@ -760,12 +761,25 @@ type Written = (
 fn read_of_a_row(lowered: &crate::template_ir::Lowered, each: &Loop) -> Vec<Written> {
     let holes = lowered.holes.iter().map(|h| {
         let at = crate::template_ir::ReadAt::Expr(h.expr);
-        (h.part.0, h.path.clone(), h.origin, at, h.inputs.clone())
+        (
+            h.part.0,
+            h.path.clone(),
+            h.origin,
+            at,
+            h.inputs.clone(),
+            h.given,
+        )
     });
-    let reads = lowered
-        .reads
-        .iter()
-        .map(|r| (r.part.0, r.path.clone(), r.origin, r.at, r.inputs.clone()));
+    let reads = lowered.reads.iter().map(|r| {
+        (
+            r.part.0,
+            r.path.clone(),
+            r.origin,
+            r.at,
+            r.inputs.clone(),
+            r.given,
+        )
+    });
     holes
         .chain(reads)
         .filter(|(part, path, ..)| {
@@ -791,14 +805,19 @@ fn row_members(
     functions: &mut Vec<Function>,
     given: &mut Given,
 ) -> Result<(), Encoding<Speculation>> {
-    for (_, path, origin, at, inputs) in read_of_a_row(lowered, each) {
+    for (_, path, origin, at, inputs, through) in read_of_a_row(lowered, each) {
         let Some((_, rest)) = path.split_once('.') else {
             continue;
         };
         // One from several values the page's plan refuses, and says so.
         let computed = match &inputs {
             Some(inputs) => inputs.len() == 1,
-            None => crate::page_values::calls_a_member(cx.hirs, cx.ws, cx.sigs, typed, origin, at),
+            None => {
+                through
+                    || crate::page_values::calls_a_member(
+                        cx.hirs, cx.ws, cx.sigs, typed, origin, at,
+                    )
+            }
         };
         if !computed || given.computed.iter().any(|(p, _)| p == rest) {
             continue;
@@ -1126,14 +1145,18 @@ fn page_module(
     let mut regions: Vec<Region> = Vec::new();
     for read in &lowered.reads {
         let root = read.path.split('.').next().unwrap_or_default();
-        if read.nested || !speculates(root) || regions.iter().any(|r| r.part == read.part.0) {
+        // A handler's part is one for each value it reads that the page speculates on.
+        let held = |r: &Region| {
+            r.part == read.part.0 && (r.kind != RegionKind::Captures || r.binding == root)
+        };
+        if read.nested || !speculates(root) || regions.iter().any(held) {
             continue;
         }
         let kind = match read.kind {
             crate::template_ir::ReadKind::Attribute => RegionKind::Attribute,
             crate::template_ir::ReadKind::Subject => RegionKind::Block,
             crate::template_ir::ReadKind::List => RegionKind::List,
-            // One for each element: its handlers' captures are one attribute.
+            // One for each element and value: its handlers' captures are one attribute.
             crate::template_ir::ReadKind::Captures => {
                 let owner =
                     |part: u32| {
@@ -1146,9 +1169,9 @@ fn page_module(
                     };
                 let mine = owner(read.part.0);
                 if mine.is_none()
-                    || regions
-                        .iter()
-                        .any(|r| r.kind == RegionKind::Captures && owner(r.part) == mine)
+                    || regions.iter().any(|r| {
+                        r.kind == RegionKind::Captures && r.binding == root && owner(r.part) == mine
+                    })
                 {
                     continue;
                 }
@@ -1158,6 +1181,8 @@ fn page_module(
             // set again by nothing (ADR-0186): what a press speculates is no
             // metadata's.
             crate::template_ir::ReadKind::Meta => continue,
+            // An instance is a region of its own, below (ADR-0234).
+            crate::template_ir::ReadKind::Instance => continue,
             // **A title that reads a speculated value** (ADR-0183): the
             // browser renders no title again from a speculation, so the
             // title would say what the value was while the page around it
@@ -1252,6 +1277,23 @@ fn page_module(
                 // its document gives the browser beside its parameters.
                 || root.ends_with("~holds")
         };
+        // **An attribute is written whole**, with each value beside the speculated one. What a
+        // handler captures is too, and its element holds the others (ADR-0217).
+        let beside = lowered.reads.iter().find(|r| {
+            region.kind == RegionKind::Attribute
+                && r.part.0 == region.part
+                && !held(r.path.split('.').next().unwrap_or_default())
+        });
+        if let Some(r) = beside {
+            return Encoding::Unsupported {
+                construct: "a value a speculated region reads that the browser does not hold",
+                reason: format!(
+                    "part {} of `{page}` reads `{}` beside `{}` in an attribute, which the \
+                     browser writes again with a speculation of it",
+                    r.part.0, r.path, region.binding
+                ),
+            };
+        }
         // And a value the module computes from the region's binding whole
         // (ADR-0235), by its whole path.
         let computes = |path: &str| whole.get(path) == Some(&region.binding);
@@ -1301,25 +1343,24 @@ fn page_module(
                         &h.path,
                         h.origin,
                         crate::template_ir::ReadAt::Expr(h.expr),
+                        h.given,
                     )
                 })
                 .chain(
                     lowered
                         .reads
                         .iter()
-                        .filter(|r| {
-                            parts.contains(&r.part.0)
-                                && r.kind != crate::template_ir::ReadKind::Captures
-                        })
-                        .map(|r| (r.part.0, &r.path, r.origin, r.at)),
+                        .filter(|r| parts.contains(&r.part.0))
+                        .map(|r| (r.part.0, &r.path, r.origin, r.at, r.given)),
                 )
-                .find(|(_, path, origin, at)| {
+                .find(|(_, path, origin, at, given)| {
                     let root = path.split('.').next().unwrap_or_default();
                     path.contains('.')
                         && arms.contains(root)
-                        && crate::page_values::calls_a_member(
-                            cx.hirs, cx.ws, cx.sigs, &mut typed, *origin, *at,
-                        )
+                        && (*given
+                            || crate::page_values::calls_a_member(
+                                cx.hirs, cx.ws, cx.sigs, &mut typed, *origin, *at,
+                            ))
                 });
             if let Some((part, path, ..)) = reads_one {
                 return Encoding::Unsupported {
@@ -1422,10 +1463,17 @@ fn page_module(
         .then(|| vec![(root.to_string(), root.to_string())])
     };
     let mut reads_computed = Vec::new();
+    // One read by its path: a handler reads it where it runs (ADR-0217), and a
+    // view reads its own name for what the page reads through the member.
+    let mut reads_by_path = Vec::new();
     for h in &lowered.holes {
         let inputs = match &h.inputs {
             Some(inputs) => inputs.clone(),
             // One outside a region is refused below, as any read there is.
+            None if h.nested && in_a_region(h.part.0) && h.given => {
+                reads_by_path.push((h.part.0, &h.path, h.origin));
+                continue;
+            }
             None if h.nested && in_a_region(h.part.0) => {
                 match through_a_member(&h.path, h.origin, h.expr) {
                     Some(inputs) => inputs,
@@ -1442,6 +1490,16 @@ fn page_module(
         };
         let inputs = match &r.inputs {
             Some(inputs) => inputs.clone(),
+            None if r.given => {
+                reads_by_path.push((r.part.0, &r.path, r.origin));
+                continue;
+            }
+            None if r.kind == crate::template_ir::ReadKind::Captures => {
+                if through_a_member(&r.path, r.origin, e).is_some() {
+                    reads_by_path.push((r.part.0, &r.path, r.origin));
+                }
+                continue;
+            }
             None if matches!(
                 r.kind,
                 crate::template_ir::ReadKind::Attribute | crate::template_ir::ReadKind::Subject
@@ -1492,6 +1550,20 @@ fn page_module(
         ));
         functions.push(f);
         in_regions.push((read.clone(), path.clone(), functions.len() - 1));
+    }
+    for (part, path, (at, decl)) in reads_by_path {
+        let (name, rest) = path.split_once('.').unwrap_or((path, ""));
+        let Some((name, _, _, value)) = speculated.iter().find(|(n, ..)| n == name) else {
+            continue;
+        };
+        if in_regions.iter().any(|(_, given, _)| given == path) {
+            continue;
+        }
+        let export = format!("{page}#part{part}");
+        let span = cx.hirs[at].decl_span(decl);
+        let f = lowered!(lower::pure_read(cx, at, decl, rest, value, &export, span));
+        functions.push(f);
+        in_regions.push((name.clone(), path.clone(), functions.len() - 1));
     }
     // And a view given one there (ADR-0234), whose instance nothing would
     // render again.
@@ -1841,7 +1913,10 @@ fn page_module(
                 }
                 v
             }),
-        regions: regions.iter().map(|r| r.part).collect(),
+        // A handler's that reads two speculated values is one part, written by either.
+        regions: (regions.iter().map(|r| r.part).collect::<BTreeSet<_>>())
+            .into_iter()
+            .collect(),
         source,
     })
 }

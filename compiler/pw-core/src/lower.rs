@@ -159,6 +159,22 @@ fn own_tokens(n: &SyntaxNode) -> Vec<pw_syntax::SyntaxToken> {
         .collect()
 }
 
+/// **`title={"Add"}` on an element is `title="Add"`** (ADR-0482), so each rule on the text
+/// of an attribute reads it. A directive's value is not text; that of one that is there or
+/// not, as `hidden`, says which; and one with a `{` or with both quotes in it stays the
+/// expression it is.
+fn written_in_braces(b: &BodyBuilder, tag: &str, a: &mut Attr) {
+    if let AttrValue::Expr(e) = a.value
+        && let Some(Expr::Literal(l)) = b.exprs.get(e.index())
+        && !a.name.contains(':')
+        && !crate::template_ir::is_boolean(tag, &a.name)
+        && let Some(text) = l.string_value().filter(|t| !t.contains('{'))
+        && let Some(written) = crate::hir::quoted(&text)
+    {
+        a.value = AttrValue::Static(written);
+    }
+}
+
 fn decl_kind_of(node: &SyntaxNode, src: &str) -> DeclKind {
     match node.kind() {
         K::FnDecl => DeclKind::Fn,
@@ -1727,7 +1743,7 @@ impl Lowerer<'_> {
                             .filter(|c| c.kind() == K::Attr)
                             .any(|a| self.static_rel_names_canonical(&a))
                     });
-                let attrs = open
+                let mut attrs: Vec<Attr> = open
                     .as_ref()
                     .map(|o| {
                         o.children()
@@ -1736,6 +1752,11 @@ impl Lowerer<'_> {
                             .collect()
                     })
                     .unwrap_or_default();
+                if !canonical && !tag.starts_with(|c: char| c.is_ascii_uppercase()) {
+                    for a in &mut attrs {
+                        written_in_braces(b, &tag, a);
+                    }
+                }
                 let children: Vec<NodeId> = node
                     .children()
                     .filter(|c| is_markup(c.kind()))

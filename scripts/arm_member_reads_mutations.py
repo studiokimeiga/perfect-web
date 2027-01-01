@@ -5,13 +5,14 @@ member, as a block's value is (the integrator's, 2026-10-13; W9's finding).
 Each mutant undoes one piece: the arm's read not planned in text, or in an
 attribute or a block's subject; `some`'s payload typed as nothing, `err`'s
 as `ok`'s, a case of several fields' as its first; the payload step left
-out; two arms reading one path from different values taken, or the same
-read twice refused; an arm whose match decides by no query's value taken;
+out; one path read from two values taken, or the same read twice refused;
+a block's name shared with an arm's, or a row's with a row's made its own
+(amended 2026-12-31), and a renamed one told as the template has it; an arm whose match decides by no query's value taken;
 the speculated region's refusal undone; and the host's payload of another
 case's value given, a case of several's field taken as its first.
 
-Each must fail `compiler/pw-core/tests/arm_member_reads.rs` or the server's
-`payload_tests`.
+Each must fail `compiler/pw-core/tests/arm_member_reads.rs`, the unit tests of
+the plan and of a refusal's words, or the server's `payload_tests`.
 
 Run from the repository root; `just e14-arm-member-reads` records the
 output. The source is restored after every mutant, whatever happens.
@@ -26,6 +27,8 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PLAN = ROOT / "compiler/pw-core/src/page_values.rs"
+TEMPLATE = ROOT / "compiler/pw-core/src/template_ir.rs"
+PROGRAM = ROOT / "compiler/pw-core/src/program.rs"
 SPECULATION = ROOT / "compiler/pw-core/src/backend/speculation.rs"
 SERVER = ROOT / "spikes/own-renderer/server/src/main.rs"
 
@@ -69,10 +72,70 @@ MUTANTS = [
         "",
     ),
     (
-        "two arms reading one path from different values are taken",
+        "one path read from two values is taken",
         PLAN,
         "        Some(p) => Err(format!(\n",
         "        Some(_) if true => Ok(()),\n        Some(p) => Err(format!(\n",
+    ),
+    (
+        "a block after an arm shares its name",
+        TEMPLATE,
+        "                || ix.bound.contains(&(Binds::Payload, b.clone()))\n",
+        "",
+    ),
+    (
+        "an arm after a loop shares its row's name",
+        TEMPLATE,
+        "                || binds == Binds::Payload && ix.bound.contains(&(Binds::Row, b.clone()));\n",
+        "                || false;\n",
+    ),
+    (
+        "two loops' rows are named apart",
+        TEMPLATE,
+        "                || binds == Binds::Payload && ix.bound.contains(&(Binds::Row, b.clone()));\n",
+        "                || ix.bound.contains(&(Binds::Row, b.clone()));\n",
+    ),
+    (
+        "a block's name is told as the template has it",
+        PROGRAM,
+        "            message: as_written(&message),\n",
+        "            message,\n",
+    ),
+    (
+        "a quoted source is told as a renamed name is",
+        PROGRAM,
+        "        let why = as_written(why);\n",
+        "        let (why, quoted) = (as_written(why), source);\n        let source = &as_written(quoted);\n",
+    ),
+    (
+        "what is said of a quoted source has the template's names",
+        PROGRAM,
+        "        let why = as_written(why);\n",
+        "",
+    ),
+    (
+        "a part's own name is cut",
+        PROGRAM,
+        " && !around.ends_with('~') && !in_a_text;\n",
+        " && !in_a_text;\n",
+    ),
+    (
+        "a text that is quoted loses what looks like a renamed name",
+        PROGRAM,
+        " && !around.ends_with('~') && !in_a_text;\n",
+        " && !around.ends_with('~');\n",
+    ),
+    (
+        "a mark alone begins a text",
+        PROGRAM,
+        " % 2 == 1 && quotes(later) > 0;\n",
+        " % 2 == 1;\n",
+    ),
+    (
+        "a name that reads nothing is an arm's",
+        TEMPLATE,
+        "            if b != \"_\" {\n",
+        "            if true {\n",
     ),
     (
         "the same read twice is refused",
@@ -110,6 +173,8 @@ MUTANTS = [
 
 TESTS = [
     ["cargo", "test", "--quiet", "--locked", "-p", "pw-core", "--test", "arm_member_reads"],
+    ["cargo", "test", "--quiet", "--locked", "-p", "pw-core", "--lib", "--",
+     "page_values::tests::", "program::tests::"],
     ["cargo", "test", "--quiet", "--locked", "-p", "pw-dev-server", "--", "payload_tests"],
 ]
 

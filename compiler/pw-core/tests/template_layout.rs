@@ -118,8 +118,10 @@ fn where_text_is_never_shown_words_are_still_words() {
 #[test]
 fn a_value_is_content_however_it_is_written() {
     // A line that is to stay a line under `white-space: pre-line` is written
-    // as a value: only the template's layout is folded.
-    assert_eq!(inside_main("<p>{\"a\\n   b\"}</p>"), "<p>{..}</p>");
+    // as a value: only the template's layout is folded. One that the source fixes is
+    // written there with its line (ADR-0482).
+    assert_eq!(inside_main("<p>{\"a\\n   b\"}</p>"), "<p>a\n   b</p>");
+    assert_eq!(inside_main("<p>a\n   b</p>"), "<p>a b</p>");
 }
 
 #[test]

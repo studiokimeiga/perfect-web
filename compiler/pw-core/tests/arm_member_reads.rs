@@ -56,11 +56,12 @@ fn page(markup: &str) -> String {
          fn display(price: Money) -> String !{{}} {{\n    \"${{price.minor_units / 100}}\"\n}}\n\n\
          fn is_free(price: Money) -> Bool !{{}} {{\n    price.minor_units == 0\n}}\n\n\
          fn discount(price: Money) -> Option<Money> !{{}} {{\n    None\n}}\n\n\
-         {}{}{}{}{}{}\
+         {}{}{}{}{}{}{}\
          page P(id: String) {{\n    cache private\n\n    \
          let total = query Total(id)\n    let charged = query Charged(id)\n    \
          let outcome = query Outcome(id)\n    let price = query PriceOf(id)\n    \
-         let order = query OrderOf(id)\n    let menu = query Menu(id)\n\n    \
+         let order = query OrderOf(id)\n    let menu = query Menu(id)\n    \
+         let fees = query Fees(id)\n\n    \
          view {{\n        <main>\n            {markup}\n        </main>\n    }}\n}}\n",
         query("Total", "Money", "Money { minor_units: 500 }"),
         query(
@@ -76,6 +77,7 @@ fn page(markup: &str) -> String {
         query("PriceOf", "Price", "Fixed(Money { minor_units: 500 })"),
         query("OrderOf", "Order", "Order { id: id, discount: None }"),
         query("Menu", "List<Item>", "[]"),
+        query("Fees", "List<Money>", "[]"),
     )
 }
 
@@ -85,9 +87,24 @@ fn sources(markup: &str) -> Vec<(String, String)> {
     sources
 }
 
-/// The page's plan, or why the build refused it. The page checks clean in
-/// every case here: whether a host computes a read is the build's.
+/// The page's plan, or why the build refused it.
 fn plan(markup: &str) -> Result<PageValues, String> {
+    let build = whole(markup);
+    let refusals = build.refusals();
+    let page = build.pages.into_iter().find(|p| p.page == "t.P~ui");
+    let plan = page.expect("a page").plan;
+    // The program builds but for what the plan refuses, and that alone.
+    assert_eq!(
+        refusals.len(),
+        usize::from(plan.is_err()),
+        "{markup}: {refusals:#?}"
+    );
+    plan
+}
+
+/// The program built. The page checks clean in every case here: whether a
+/// host computes a read is the build's.
+fn whole(markup: &str) -> pw_core::build::Build {
     let checked: Vec<String> = check_sources(&sources(markup))
         .into_iter()
         .filter(|(n, _)| n == "t.pw")
@@ -102,21 +119,7 @@ fn plan(markup: &str) -> Result<PageValues, String> {
             src,
         })
         .collect();
-    let build = pw_core::build::build(&units).expect("builds");
-    let refusals = build.refusals();
-    let plan = build
-        .pages
-        .into_iter()
-        .find(|p| p.page == "t.P~ui")
-        .expect("a page")
-        .plan;
-    // The program builds but for what the plan refuses, and that alone.
-    assert_eq!(
-        refusals.len(),
-        usize::from(plan.is_err()),
-        "{markup}: {refusals:#?}"
-    );
-    plan
+    pw_core::build::build(&units).expect("builds")
 }
 
 fn payload(case: &str, field: Option<usize>) -> Step {
@@ -271,25 +274,77 @@ fn a_field_of_an_arms_binding_is_the_renderers() {
     );
 }
 
-/// **Two arms that bind one name and read one path through it from
-/// different values are refused**, naming both parts: a host sets a block's
-/// value by its path.
+/// **Blocks that bind one name each read their own** (ADR-0330, amended
+/// 2026-12-31): a host sets a block's value by its path, so a name that an arm
+/// has is not another block's. Two arms were refused until then, and a row
+/// after an arm, or before one, was given the arm's value.
 #[test]
-fn two_arms_reading_one_path_from_different_values_are_refused() {
-    let refused = plan(
-        "{#match charged}{:Some(x)}<p>{x.display}</p>{:None}<p>none</p>{/match}\
-         {#match order.discount}{:Some(x)}<p>{x.display}</p>{:None}<p>none</p>{/match}",
+fn blocks_that_bind_one_name_each_read_their_own() {
+    let arm =
+        |of: &str| format!("{{#match {of}}}{{:Some(x)}}<p>{{x.display}}</p>{{:None}}{{/match}}");
+    let loop_ = "<ul>{#each fees as x (x.minor_units)}<li>{x.display}</li>{/each}</ul>";
+    // Each computed value of the page and of its rows, by its path, and what it is from.
+    let reads = |markup: &str| -> Vec<(String, String)> {
+        let plan = plan(markup).expect("planned");
+        let page = plan
+            .derived
+            .iter()
+            .map(|d| (d.path.clone(), d.binding.clone()));
+        let rows = plan
+            .rows
+            .iter()
+            .map(|r| (r.path.clone(), r.collection.clone()));
+        page.chain(rows).collect()
+    };
+    let (charged, discount) = (arm("charged"), arm("order.discount"));
+    for (markup, expected) in [
+        (
+            format!("{charged}{discount}"),
+            [("x.display", "charged"), ("x~1.display", "order")],
+        ),
+        (
+            format!("{charged}{loop_}"),
+            [("x.display", "charged"), ("x~1.display", "fees")],
+        ),
+        (
+            format!("{loop_}{charged}"),
+            [("x~1.display", "charged"), ("x.display", "fees")],
+        ),
+    ] {
+        let expected = expected.map(|(path, from)| (path.to_string(), from.to_string()));
+        assert_eq!(reads(&markup), expected, "{markup}");
+    }
+    // Control: two loops' rows are each their own, and keep the name as it is written.
+    let names = reads(&format!("{loop_}{loop_}"));
+    assert!(
+        names.iter().all(|(path, _)| path == "x.display"),
+        "{names:?}"
+    );
+    // And a name that reads nothing is no name of a block's.
+    let unread = |of: &str| format!("{{#match {of}}}{{:Some(_)}}a{{:None}}b{{/match}}");
+    let built = whole(&format!(
+        "{}{}",
+        unread("charged"),
+        unread("order.discount")
+    ));
+    let chunks = format!("{:?}", built.templates);
+    assert!(
+        chunks.contains("\"_\"") && !chunks.contains("_~"),
+        "{chunks}"
+    );
+}
+
+/// A name that the template reads by another is told as its author wrote it.
+#[test]
+fn a_renamed_block_is_told_by_its_own_name() {
+    let refused = whole(
+        "{#match charged}{:Some(x)}<p>{x.display}</p>{:None}{/match}\
+         <ul>{#each menu as item (item.id)}<li>{#match item.sale}{:Some(x)}{x.display}\
+         {:None}none{/match}</li>{/each}</ul>",
     )
-    .expect_err("refused");
-    assert!(refused.contains("named apart"), "{refused}");
-    // Control: named apart, both are computed.
-    let plan = plan(
-        "{#match charged}{:Some(x)}<p>{x.display}</p>{:None}<p>none</p>{/match}\
-         {#match order.discount}{:Some(y)}<p>{y.display}</p>{:None}<p>none</p>{/match}",
-    )
-    .expect("planned");
-    assert_eq!(computed(&plan, "x.display")[0].binding, "charged");
-    assert_eq!(computed(&plan, "y.display")[0].binding, "order");
+    .refusals();
+    let says = "`t.P~ui`'s values: part 4 reads `x.display` through a member function of `x`";
+    assert!(refused.iter().any(|r| r.starts_with(says)), "{refused:#?}");
 }
 
 /// **An arm whose match decides by no query's value is refused**, by name:

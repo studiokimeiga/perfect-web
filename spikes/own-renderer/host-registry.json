@@ -751,6 +751,11 @@
         "base"
       ]
     },
+    "stepper.spec.mjs": {
+      "roles": [
+        "base"
+      ]
+    },
     "store-accounts.spec.mjs": {
       "roles": [
         "store-accounts"

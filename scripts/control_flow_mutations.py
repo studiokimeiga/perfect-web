@@ -24,6 +24,16 @@ VALUES = ROOT / "compiler/pw-core/src/values.rs"
 # (what is undone, file, anchor, replacement)
 MUTANTS = [
     (
+        "a name a block binds is still bound after it",
+        LOWER,
+        """                let value = self.block(body, stmts, expected, span);
+                self.locals = scope;
+""",
+        """                let value = self.block(body, stmts, expected, span);
+                let _ = scope;
+""",
+    ),
+    (
         "a `return` does not leave the component's function",
         WASM,
         """                self.ops.push(I::Return);

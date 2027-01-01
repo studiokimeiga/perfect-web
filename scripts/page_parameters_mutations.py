@@ -70,6 +70,9 @@ MUTANTS = [
         "cargo",
         VALUES,
         "            if !hole.nested && params.contains(&root) {\n"
+        "                if through(hole.given, hole.origin, ReadAt::Expr(hole.expr)) {\n"
+        "                    return Err(unplanned(hole.part.0, &hole.path, \"a text part\"));\n"
+        "                }\n"
         "                continue;\n"
         "            }\n",
         "",

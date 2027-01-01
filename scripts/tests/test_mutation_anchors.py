@@ -144,5 +144,42 @@ class UnreadWordTests(unittest.TestCase):
         self.assertEqual(problems, [])
 
 
+HOLES = mutation_anchors.ROOT / "compiler/pw-core/tests/computed_holes.rs"
+
+
+class UnlistedTests(unittest.TestCase):
+    """2027-01-01: a test added to `computed_holes.rs` made every mutant of
+    `computed_conditions_mutations.py` unread, and two full verifies said so."""
+
+    WHOLE = ["cargo", "test", "--locked", "-p", "pw-core", "--test", "computed_holes", "--", "--format=pretty"]
+
+    def said(self, names, command=None):
+        return mutation_anchors.unlisted_tests(SCRIPT, types.SimpleNamespace(
+            CARGO={"holes": command or self.WHOLE}, SOURCES={"holes": HOLES}, NAMES={"holes": names}))
+
+    def test_a_test_the_names_omit_and_one_the_file_lacks_are_each_named(self):
+        written = mutation_anchors.TEST_FN.findall(HOLES.read_text())
+        self.assertGreater(len(written), 2)
+        self.assertEqual(self.said(written), [])
+        self.assertEqual(self.said([f"inner::{name}" for name in written]), [])
+        [omitted] = self.said(written[1:])
+        self.assertIn(f"runs all of computed_holes.rs, and lists not `{written[0]}`", omitted)
+        [gone] = self.said([*written, "a_test_since_renamed"])
+        self.assertIn("lists, and it has not, `a_test_since_renamed`", gone)
+
+    def test_a_command_that_picks_its_tests_and_a_script_that_lists_none_are_left(self):
+        self.assertEqual(self.said(["one"], [*self.WHOLE, "one"]), [])
+        self.assertEqual(self.said(["one"], ["cargo", "test", "-p", "pw-core", "--lib"]), [])
+        self.assertEqual(mutation_anchors.unlisted_tests(SCRIPT, types.SimpleNamespace(
+            CARGO={"holes": self.WHOLE}, SOURCES={"holes": HOLES})), [])
+
+    def test_every_script_here_lists_each_test_of_a_file_it_runs(self):
+        problems = []
+        for path in sorted((mutation_anchors.ROOT / "scripts").glob("*_mutations.py")):
+            _, found = mutation_anchors.problems_in(path)
+            problems.extend(p for p in found if "runs all of" in p)
+        self.assertEqual(problems, [])
+
+
 if __name__ == "__main__":
     unittest.main()

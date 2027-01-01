@@ -407,11 +407,8 @@ pub(crate) struct Program<'p> {
     lowered: &'p super::ir::Program,
     /// Each declared type's identifier in the WIT package.
     idents: &'p std::collections::BTreeMap<crate::resolve::DefId, String>,
-    /// What the lowering refused, per declaration.
-    refusals: &'p [(
-        crate::resolve::DefId,
-        super::ir::Lowering<super::ir::Function>,
-    )],
+    /// What the lowering refused, per declaration and computed part.
+    refusals: &'p [super::lower::NotLowered],
 }
 
 impl Program<'_> {
@@ -419,24 +416,32 @@ impl Program<'_> {
         self.lowered
     }
 
+    /// Whether the computed part `part` did not lower, so that its own component is refused.
+    pub(super) fn refuses(&self, part: &crate::page_values::Derived) -> bool {
+        let name = part.export();
+        (self.refusals.iter())
+            .any(|r| r.of == part.declaration() && r.derived.as_deref() == Some(name.as_str()))
+    }
+
     /// Why this declaration did not lower, in the lowering's own words.
-    fn refused(&self, def: crate::resolve::DefId) -> String {
+    /// Of a page, each computed part has its own.
+    fn refused(&self, world: &crate::wit::World) -> String {
         self.refusals
             .iter()
-            .filter(|(d, _)| *d == def)
-            .map(|(_, r)| r.to_string())
+            .filter(|r| r.of == world.declaration && r.derived == world.derived)
+            .map(|r| r.why.to_string())
             .collect::<Vec<_>>()
             .join("; ")
     }
 
     /// Is this declaration's body a placeholder the author has not written?
     fn placeholder(&self, def: crate::resolve::DefId) -> bool {
-        self.refusals.iter().any(|(d, r)| {
-            *d == def
+        self.refusals.iter().any(|r| {
+            r.of == def
                 && matches!(
-                    r,
+                    r.why,
                     super::ir::Lowering::Unsupported { construct, .. }
-                        if *construct == super::lower::PLACEHOLDER
+                        if construct == super::lower::PLACEHOLDER
                 )
         })
     }
@@ -511,12 +516,7 @@ pub(crate) fn lowered<R>(
             .functions
             .iter()
             .find(|f| finds(f, world))
-            .ok_or_else(|| {
-                format!(
-                    "`{component_id}` did not lower: {}",
-                    p.refused(world.declaration)
-                )
-            })?;
+            .ok_or_else(|| format!("`{component_id}` did not lower: {}", p.refused(world)))?;
         f(function, p.lowered)
     })
 }
@@ -567,7 +567,7 @@ pub fn compile(units: &[crate::check::Unit], component_id: &str) -> Result<Compi
         let Some(function) = p.lowered.functions.iter().find(|f| finds(f, world)) else {
             return Err(format!(
                 "`{component_id}` did not lower: {}",
-                p.refused(world.declaration)
+                p.refused(world)
             ));
         };
         match build_in(p.expected, p.package, world, function, p.lowered, p.idents) {
@@ -716,7 +716,13 @@ fn compile_worlds(p: &Program<'_>, workers: usize) -> Result<Vec<(String, Built)
                     // A predicate with a contract has a body (ADR-0384's H2).
                     | crate::hir::DeclKind::Predicate,
                 ),
-            ) => Built::Refused(format!("did not lower: {}", p.refused(world.declaration))),
+            ) => Built::Refused(format!("did not lower: {}", p.refused(world))),
+            // A part that a host computes has a body, its page's or its view's expression.
+            // Until 2026-12-31 one that did not lower was said to have none, so the build
+            // passed and the page asked for a component that nothing had written.
+            (None, Some(_)) if world.derived.is_some() => {
+                Built::Refused(format!("did not lower: {}", p.refused(world)))
+            }
             (None, Some(kind)) => Built::NoBody { kind },
             (None, None) => {
                 return Err(format!(

@@ -2,8 +2,10 @@
 """Mutation controls for ADR-0048: a read names a member its value's type has.
 
 Each mutant undoes one piece of the member relation, the rule for an opaque
-type's `.value`, the reading of an optional's contents, or the one-finding
-deduplication, and the member tests must then fail.
+type's `.value`, the reading of an optional's contents, the one-finding
+deduplication, a rule that follows a member as it does a call, or what a
+handler and a view are given of one (amended 2026-12-31; ADR-0217), and the
+member tests must then fail.
 
 Run from the repository root; `just e10-members` records the output. The
 source is restored after every mutant, whatever happens.
@@ -17,6 +19,13 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 VALUES = ROOT / "compiler/pw-core/src/values.rs"
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
+EFFECTS = ROOT / "compiler/pw-core/src/effects.rs"
+PREDICATES = ROOT / "compiler/pw-core/src/predicates.rs"
+LAYOUT = ROOT / "compiler/pw-core/src/layout.rs"
+PAGES = ROOT / "compiler/pw-core/src/page_values.rs"
+TEMPLATE = ROOT / "compiler/pw-core/src/template_ir.rs"
+SPECULATION = ROOT / "compiler/pw-core/src/backend/speculation.rs"
+CONTRACT = ROOT / "compiler/pw-core/src/contract.rs"
 
 # (what is undone, file, anchor, replacement)
 MUTANTS = [
@@ -103,15 +112,237 @@ MUTANTS = [
 """,
         "",
     ),
+    # --- a rule that follows what is called follows a member (a_member_is_called.rs)
+    (
+        "a command read as a member is no call to it",
+        CHECK,
+        "            let Some(command) = named.or_else(|| member(e)) else {\n",
+        "            let Some(command) = named.or_else(|| member(e).filter(|_| false)) else {\n",
+    ),
+    (
+        "a field with a command's name is the command",
+        CHECK,
+        "            (_, None) => None,\n        };\n        for e in body.walk() {\n",
+        "            (name, None) => Some(name.clone()),\n        };\n        for e in body.walk() {\n",
+    ),
+    (
+        "the `v.f` of `v.f()` is one more",
+        EFFECTS,
+        "                _ if callees.contains(&id) => return None,\n                _ => id,\n",
+        "                _ if callees.contains(&id) && false => return None,\n                _ => id,\n",
+    ),
+    (
+        "a host runs a materialization that a part reads as a member",
+        PAGES,
+        "        if let Some(what) = what {\n            return Err(format!(\"`.{read}` is {what}\"));\n",
+        "        if let Some(what) = what.filter(|_| false) {\n            return Err(format!(\"`.{read}` is {what}\"));\n",
+    ),
+    (
+        "a query that requires is read as a member unasked",
+        PREDICATES,
+        "                    if let Some(query) = guarded(hirs, *def) {\n",
+        "                    if let Some(query) = guarded(hirs, *def).filter(|_| false) {\n",
+    ),
+    (
+        "an element is changed by a member unseen",
+        LAYOUT,
+        "        Expr::Field { .. } => (id, [].as_slice()),\n",
+        "        Expr::Field { .. } if false => (id, [].as_slice()),\n",
+    ),
+    (
+        "one change of an element is told twice",
+        LAYOUT,
+        "    for id in body.walk().into_iter().filter(|id| !callees.contains(id)) {\n",
+        "    for id in body.walk().into_iter().filter(|_| callees.len() < usize::MAX) {\n",
+    ),
+    (
+        "a loop is keyed on a function of its row",
+        TEMPLATE,
+        "                if ctx.types.runs_a_member_in(body, k) {\n",
+        "                if false && ctx.types.runs_a_member_in(body, k) {\n",
+    ),
+    (
+        "a contract imports no member",
+        CONTRACT,
+        "    for def in named.chain(members.filter_map(|(_, run)| run)) {\n",
+        "    for def in named.chain(members.filter_map(|(_, run)| run.filter(|_| false))) {\n",
+    ),
+    (
+        "nothing is computed for a handler",
+        PAGES,
+        "            let chunks = &template.chunks;\n            match captured(",
+        "            let chunks = &template.chunks;\n"
+        "            if !chunks.is_empty() {\n"
+        "                continue;\n"
+        "            }\n"
+        "            match captured(",
+    ),
+    (
+        "a refusal of what a handler is given is not told",
+        PAGES,
+        "            match captured(hirs, sigs, inference, chunks, &found, read, &mut members)? {",
+        "            let given = captured(hirs, sigs, inference, chunks, &found, read, &mut members);\n"
+        "            let Ok(given) = given else {\n"
+        "                continue;\n"
+        "            };\n"
+        "            match given {",
+    ),
+    (
+        "a row's handler is given no member",
+        PAGES,
+        "    } else if let Some(row) = row_read(hirs, sigs, chunks, found, part, path, &mut run)? {",
+        "    } else if let Some(row) =\n"
+        "        row_read(hirs, sigs, chunks, found, part, path, &mut run)?.filter(|_| false)\n"
+        "    {",
+    ),
+    (
+        "an arm's handler is given no member",
+        PAGES,
+        "    } else if let Some(arm) = arm_read(hirs, sigs, chunks, found, part, path, &mut run)? {",
+        "    } else if let Some(arm) =\n"
+        "        arm_read(hirs, sigs, chunks, found, part, path, &mut run)?.filter(|_| false)\n"
+        "    {",
+    ),
+    (
+        "what a handler is given may perform an effect",
+        PAGES,
+        "    if let Some(effect) = run.iter().find_map(performed) {",
+        "    if let Some(effect) = run.iter().find_map(performed).filter(|_| false) {",
+    ),
+    (
+        "one that the page shows is computed again",
+        PAGES,
+        "                Captured::Page(part) if parts.iter().all(|p| p.path != part.path) => {",
+        "                Captured::Page(part) => {",
+    ),
+    (
+        "one that a row shows is computed again",
+        PAGES,
+        "                    if !(rows.iter())",
+        "                    if !(rows.iter().take(0))",
+    ),
+    (
+        "one that an attribute reads is computed again",
+        PAGES,
+        "                arm_part(&mut derived_values, part)?;\n"
+        "                continue;\n",
+        "                derived_values.push(part);\n"
+        "                continue;\n",
+    ),
+    (
+        "a value's member is looked for where it is written alone",
+        PAGES,
+        "        given || calls_a_member(hirs, ws, sigs, &mut typed, origin, at)",
+        "        let _ = given;\n        calls_a_member(hirs, ws, sigs, &mut typed, origin, at)",
+    ),
+    (
+        "a view forgets that it is given one",
+        TEMPLATE,
+        "        if ctx.types.runs_a_member_in(body, e) {",
+        "        if false && ctx.types.runs_a_member_in(body, e) {",
+    ),
+    (
+        "a view in a view forgets it",
+        TEMPLATE,
+        "    let mut through_a_member = ctx.given.clone();",
+        "    let mut through_a_member = BTreeSet::new();",
+    ),
+    (
+        "what a view's text computes forgets it",
+        TEMPLATE,
+        "                    given: ctx.gives_one_of(&inputs),",
+        "                    given: false,",
+    ),
+    (
+        "what a view's attribute computes forgets it",
+        TEMPLATE,
+        "                    read.given |= ctx.gives_one_of(inputs.iter().flatten());\n",
+        "",
+    ),
+    (
+        "what a view's block decides by forgets it",
+        TEMPLATE,
+        "        read.given = ctx.gives_one_of(&inputs);\n        read.inputs",
+        "        read.inputs",
+    ),
+    (
+        "the browser is asked to compute with one",
+        PAGES,
+        "    if browsers && given {",
+        "    if false && browsers && given {",
+    ),
+    (
+        "a row the browser computes is asked for one",
+        PAGES,
+        "            if given {\n                return given_by_the_browser();\n",
+        "            if false {\n                return given_by_the_browser();\n",
+    ),
+    (
+        "a field of one is no part of it",
+        TEMPLATE,
+        "        (self.given.iter()).any(|g| path == g || path.starts_with(&format!(\"{g}.\")))",
+        "        self.given.contains(path)",
+    ),
+    (
+        "a view that contains itself is given none",
+        TEMPLATE,
+        "        for (e, prop) in props.iter().filter(|(_, prop)| given.is_given(prop)) {",
+        "        for (e, prop) in props.iter().filter(|(_, prop)| false && given.is_given(prop)) {",
+    ),
+    (
+        "a capture is read where its handler begins",
+        TEMPLATE,
+        "crate::resume::capture_read(body, *e, c).unwrap_or(*e);",
+        "crate::resume::capture_read(body, *e, c).map_or(*e, |_| *e);",
+    ),
+    (
+        "the browser gives a row's view nothing computed",
+        SPECULATION,
+        "                through\n                    || crate::page_values::calls_a_member(",
+        "                (through && false)\n                    || crate::page_values::calls_a_member(",
+    ),
+    (
+        "an arm's member that a view is given passes",
+        SPECULATION,
+        "                        && (*given\n",
+        "                        && ((*given && false)\n",
+    ),
+    (
+        "the browser gives a handler nothing computed",
+        SPECULATION,
+        "                if through_a_member(&r.path, r.origin, e).is_some() {",
+        "                if false && through_a_member(&r.path, r.origin, e).is_some() {",
+    ),
+    (
+        "the browser gives a view's attribute nothing computed",
+        SPECULATION,
+        "            None if r.given => {\n                reads_by_path.push((r.part.0, &r.path, r.origin));",
+        "            None if r.given => {\n                let _ = &reads_by_path;",
+    ),
+    (
+        "the browser gives a view's text nothing computed",
+        SPECULATION,
+        "h.given => {\n                reads_by_path.push((h.part.0, &h.path, h.origin));",
+        "h.given => {\n                let _ = &reads_by_path;",
+    ),
+    (
+        "the browser computes one value for each reader",
+        SPECULATION,
+        "        if in_regions.iter().any(|(_, given, _)| given == path) {",
+        "        if in_regions.iter().any(|(_, given, _)| given == path) && path.is_empty() {",
+    ),
 ]
 
 TESTS = [
     ["cargo", "test", "--quiet", "--locked", "-p", "pw-core", "--test", "members"],
+    ["cargo", "test", "--quiet", "--locked", "-p", "pw-core", "--test", "a_member_is_called"],
+    ["cargo", "test", "--quiet", "--locked", "-p", "pw-core", "--test", "captured_members"],
+    ["cargo", "test", "--quiet", "--locked", "-p", "pw-core", "--test", "speculated_rows"],
 ]
 
 
 def run_tests():
-    """(built, passed, failed) over every test command."""
+    """(built, passed, failed) over the test commands, to the first that fails."""
     built, passed, failed = True, 0, 0
     for cmd in TESTS:
         r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
@@ -122,6 +353,8 @@ def run_tests():
             continue
         passed += int(m.group(1))
         failed += int(m.group(2))
+        if failed:
+            break
     return built, passed, failed
 
 

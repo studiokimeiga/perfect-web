@@ -135,6 +135,10 @@ pub enum Part {
         /// given (ADR-0136). See `pw_core::template_ir::Part::Event`.
         #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
         renames: std::collections::BTreeMap<String, String>,
+        /// What the handler captures whose value the source fixes, by its name there
+        /// (ADR-0482). See `pw_core::template_ir::Part::Event`.
+        #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+        fixed: std::collections::BTreeMap<String, serde_json::Value>,
         /// What the runtime does in the listener, before any code loads:
         /// `prevent`, `stop` (ADR-0131). The renderer writes nothing for it.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]

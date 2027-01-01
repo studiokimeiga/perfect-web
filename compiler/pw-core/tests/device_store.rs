@@ -526,6 +526,94 @@ fn pw6804_the_device_keeps_its_own() {
     clean(&src("draft = me\n                word = \"public\""));
 }
 
+/// **And where a view keeps it** (ADR-0483): the view's parameter is a text, which says
+/// nothing of whose it is, so the prop that is given a reader's is told. Until a text was no
+/// one's by its type, the view was refused in every page.
+#[test]
+fn a_view_keeps_no_readers_value_that_it_is_given() {
+    let src = |views: &str, given: &str| {
+        format!(
+            "module t\n\nsignal kept: String = \"\"\n    storage  device \"t-kept\"\n    \
+             privacy  Device\n    conflict last_write_wins\n\n\
+             type Shop = Shop {{ name: String }}\n\n\
+             user query Note() -> String !{{}}\n    cache private\n{{\n    \"x\"\n}}\n\n\
+             user query Notes() -> List<String> !{{}}\n    cache private\n{{\n    [\"x\"]\n}}\n\n\
+             user fn mine() -> String !{{}} {{ \"x\" }}\n\n\
+             query Anyones() -> String !{{}} {{ \"x\" }}\n\n\
+             query Shops() -> Shop !{{}}\n    freshness 5.minutes\n    cache shared\n{{\n    Shop {{ name: \"a\" }}\n}}\n\n\
+             user query Fav() -> Shop !{{}}\n    cache private\n{{\n    Shop {{ name: \"a\" }}\n}}\n\n\
+             {views}\n\nuser page P() {{\n    route \"/p\"\n    cache private\n    \
+             let note = query Note()\n    let anyones = query Anyones()\n    \
+             let notes = query Notes()\n    \
+             let fav = query Fav()\n    let shops = query Shops()\n    let own = mine()\n    \
+             view {{\n        <title>t</title>\n        <main>{given}</main>\n    }}\n}}\n"
+        )
+    };
+    let button = |does: &str| {
+        format!("<button type=\"button\" on:press={{() => {{\n        {does}\n    }}}}>go</button>")
+    };
+    let keep = format!(
+        "view Keep(t: String) !{{}} {{\n    {}\n}}",
+        button("kept = t")
+    );
+    let told = |name: &str, prop: &str| {
+        vec![format!(
+            "PW6804 `<{name}>` keeps its prop `{prop}` on this device, in `kept`, and this value \
+             is User<UserId>"
+        )]
+    };
+    assert_eq!(found(&src(&keep, "<Keep t={note} />")), told("Keep", "t"));
+    assert_eq!(found(&src(&keep, "<Keep t={own} />")), told("Keep", "t"));
+    assert_eq!(
+        found(&src(&keep, "<Keep t={fav.name} />")),
+        told("Keep", "t")
+    );
+    clean(&src(&keep, "<Keep t={anyones} />"));
+    clean(&src(&keep, "<Keep t={shops.name} />"));
+    // A value made of it, in a line of its own; and a field of a record.
+    let made = format!(
+        "view Keep(t: String) !{{}} {{\n    {}\n}}",
+        button("let loud = \"{t}!\"\n        kept = loud")
+    );
+    assert_eq!(found(&src(&made, "<Keep t={note} />")), told("Keep", "t"));
+    let field = format!(
+        "view Of(s: Shop) !{{}} {{\n    {}\n}}",
+        button("kept = s.name")
+    );
+    assert_eq!(found(&src(&field, "<Of s={fav} />")), told("Of", "s"));
+    clean(&src(&field, "<Of s={shops} />"));
+    // A view that gives it on, whichever of its props that is.
+    let on = format!(
+        "{keep}\n\nview Around(a: String, b: String) !{{}} {{\n    <p>{{a}} <Keep t={{b}} /></p>\n}}"
+    );
+    assert_eq!(
+        found(&src(&on, "<Around a={anyones} b={note} />")),
+        told("Around", "b")
+    );
+    clean(&src(&on, "<Around a={note} b={anyones} />"));
+    // And one of a list.
+    let each = format!(
+        "view Of(ns: List<String>) !{{}} {{\n    <ul>{{#each ns as n (n)}}<li>{}</li>{{/each}}</ul>\n}}",
+        button("kept = n")
+    );
+    assert_eq!(found(&src(&each, "<Of ns={notes} />")), told("Of", "ns"));
+    // What the view reads itself is told in the view, and once.
+    let its_own = format!(
+        "view Keep(t: String) !{{}} {{\n    <p>{{t}}</p>{}\n}}",
+        button("kept = mine()")
+    );
+    assert_eq!(
+        found(&src(&its_own, "<Keep t={note} />")),
+        ["PW6804 `kept` is kept on this device, and this value is User<UserId>"]
+    );
+    // The control: one that shows it, and keeps a value of its own.
+    let shows = format!(
+        "view Keep(t: String) !{{}} {{\n    <p>{{t}}</p>{}\n}}",
+        button("kept = \"seen\"")
+    );
+    clean(&src(&shows, "<Keep t={note} />"));
+}
+
 // --- what the browser computes (decision 7) ----------------------------------
 
 /// **A value computed from several signals, a value the device keeps among

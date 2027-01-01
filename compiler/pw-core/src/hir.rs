@@ -783,7 +783,7 @@ pub const BOUND_EVENT: &str = "event~bound";
 
 impl Body {
     /// A body of no statement.
-    fn empty(owner: DeclId) -> Body {
+    pub(crate) fn empty(owner: DeclId) -> Body {
         let mut exprs = Arena::new();
         let root = ExprId(exprs.alloc(Expr::Block { stmts: Vec::new() }, 0..0));
         Body {
@@ -921,6 +921,16 @@ impl Body {
             Expr::Interpolated { text, .. } => Some(text),
             _ => None,
         }
+    }
+
+    /// The callee of each call: the `v.f` of `v.f(1)`, which that call evaluates, and which
+    /// reads no member by itself.
+    pub fn callees(&self) -> std::collections::BTreeSet<ExprId> {
+        let calls = self.exprs().filter_map(|(_, e, _)| match e {
+            Expr::Call { callee, .. } => Some(*callee),
+            _ => None,
+        });
+        calls.collect()
     }
 
     /// Every expression reachable from `root`, parents before children, and
@@ -1230,6 +1240,12 @@ impl AttrValue {
 pub(crate) fn unquote(v: &str) -> &str {
     let quoted = |q: char| v.strip_prefix(q)?.strip_suffix(q);
     quoted('"').or_else(|| quoted('\'')).unwrap_or(v)
+}
+
+/// `text` in the quotes [`unquote`] takes off. `None` for a text that neither kind holds.
+pub(crate) fn quoted(text: &str) -> Option<String> {
+    let quote = ['"', '\''].into_iter().find(|q| !text.contains(*q))?;
+    Some(format!("{quote}{text}{quote}"))
 }
 
 #[derive(Debug, Clone)]

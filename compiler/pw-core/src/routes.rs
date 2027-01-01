@@ -307,11 +307,23 @@ fn form(
     if sends_file || value("enctype").is_some() || to_upload || !is_internal(&target) {
         return;
     }
+    // One whose method only the page knows is sent by either (ADR-0482).
+    let only_the_page_knows = attrs
+        .iter()
+        .any(|a| a.name == "method" && matches!(a.value, AttrValue::Expr(_)));
     let method = value("method").map_or_else(|| "GET".to_string(), |(m, _)| m.to_ascii_uppercase());
-    if table.answers(&method, &target) {
+    let sent_by = match only_the_page_knows {
+        true => vec!["GET", "POST"],
+        false => vec![method.as_str()],
+    };
+    let answered: Vec<&str> = sent_by
+        .into_iter()
+        .filter(|m| table.answers(m, &target))
+        .collect();
+    if !answered.is_empty() {
         // A GET form's fields are its address's query (HTML's "mutate action
         // URL"): each a name its page's route gives (ADR-0309).
-        if method == "GET" {
+        if answered == ["GET"] {
             for c in body.walk_markup(children) {
                 let Node::Element { tag, attrs, .. } = body.node(c) else {
                     continue;
@@ -342,7 +354,7 @@ fn form(
         detector: Detector::PatternMatrix,
         severity: Severity::Error,
         message: match answering.is_empty() {
-            true => format!("a form sends `{method} {target}`, and nothing answers `{target}`"),
+            true => format!("a form is sent to `{target}`, and nothing answers it"),
             false => format!(
                 "a form sends `{method} {target}`, and `{target}` answers {} alone",
                 answering.join(", ")

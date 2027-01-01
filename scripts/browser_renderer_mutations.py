@@ -97,8 +97,8 @@ MUTANTS = [
     ("a case is captured", RUNTIME, """    if (isVariant(v)) throw unrepresented(`${v.$case} cannot be captured by a handler`);\n""", ""),
     ("keys sort as JavaScript's strings do", RUNTIME, """    return `{${[...v.keys()].sort(byPoint).map(""", """    return `{${[...v.keys()].sort().map("""),
     ("captures are not escaped", RUNTIME, "  const escapedCaptures = (text) => (text === null ? null : escAttribute(text));\n", "  const escapedCaptures = (text) => text;\n"),
-    ("one name from two places is not refused", RUNTIME, """        if (paths.has(path) && paths.get(path) !== at) {\n          throw unrepresented("two handlers on one element capture one name from two places");\n        }\n""", ""),
-    ("a rename is not followed", RUNTIME, """        if (Object.hasOwn(renames, root)) at = dot < 0 ? renames[root] : `${renames[root]}${path.slice(dot)}`;\n""", ""),
+    ("one name from two places is not refused", RUNTIME, """      if (paths.has(path) && paths.get(path) !== at) {\n        throw unrepresented("two handlers on one element capture one name from two places");\n      }\n""", ""),
+    ("a rename is not followed", RUNTIME, """    return Object.hasOwn(renames, root) ? renames[root] + path.slice(root.length) : path;\n""", """    return root === null ? renames[root] : path;\n"""),
     ("one path through another's value is taken", RUNTIME, """    if (at.has(leaf)) throw unrepresented("one capture path runs through another's value");\n""", ""),
     # --- what changed ----------------------------------------------------------
     ("a changed text is not told", RUNTIME, "            out.push([p.id, { text: y }]);\n", ""),
@@ -116,7 +116,7 @@ MUTANTS = [
     ("a planned row's scope does not hold its item", RUNTIME, "    const env = { ...e, reads, ...computing, names: { name: p.binding, value: item, up: e.names }, frames: [...e.frames, { scope: p.id, instance: token }] };\n", "    const env = { ...e, reads, ...computing, frames: [...e.frames, { scope: p.id, instance: token }] };\n"),
     ("a planned row's absent boolean attribute is there", RUNTIME, """        holes[h] = present ? q.name : "";\n""", """        holes[h] = q.name;\n"""),
     ("a planned row's attribute is set as it is compared", RUNTIME, "        raws[h] = [name, value];\n", """        raws[h] = [name, `${name}="${value}"`];\n"""),
-    ("a planned row's handlers capture nothing", RUNTIME, "    found = { parts, capturing: parts.some((q) => Array.isArray(q) && q.some((v) => v.captures?.length > 0)) };\n", "    found = { parts, capturing: false };\n"),
+    ("a planned row's handlers capture nothing", RUNTIME, "    found = { parts, capturing: parts.some((q) => Array.isArray(q) && q.some((v) => v.captures?.length > 0 || v.fixed)) };\n", "    found = { parts, capturing: false };\n"),
     ("a planned row's text is written in the block's scope", RUNTIME, "      : (row) => (row.text ??= rowText(row.of, { ...row.env, computedValues: null }, row.others, row.key)),\n", "      : (row) => (row.text ??= rowText(row.of, { ...row.env, names: row.names, computedValues: null }, row.others, row.key)),\n"),
     ("a kept row's texts keep their anchors", RUNTIME, "      out.bare = !PW_SERVER && DELEGATED_ROWS;\n", "      out.bare = false;\n"),
     # --- a list inside a row ---------------------------------------------------

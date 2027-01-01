@@ -74,6 +74,29 @@ impl PrivacyFacts {
     pub(crate) fn labels(&self) -> &BTreeMap<crate::resolve::DefId, Label> {
         &self.labels
     }
+
+    /// **Whose what `decl` makes is** (ADR-0483), as its contract says: what a call of it
+    /// makes, or everything it observes where that is not followed, as a predicate's.
+    pub(crate) fn makes(&self, def: crate::resolve::DefId, decl: &Decl) -> Label {
+        match is_called(decl.kind) {
+            true => self.summaries.get(&def).cloned().unwrap_or_default(),
+            false => self.reads.answers(def),
+        }
+    }
+}
+
+/// What a body may call, or read as a query, and a materialization, which is kept:
+/// [`summaries`] follows its value.
+fn is_called(kind: DeclKind) -> bool {
+    matches!(
+        kind,
+        DeclKind::Fn
+            | DeclKind::Query
+            | DeclKind::Command
+            | DeclKind::Subscription
+            | DeclKind::Resource
+            | DeclKind::Materialize
+    )
 }
 
 pub(crate) fn privacy_facts(
@@ -266,6 +289,8 @@ fn check_as_written(
     // ADR-0243's amendment and ADR-0472: markup is a line of its view. Before
     // the rest, since a view told so is not told also where it is used.
     let (mut named, mut placed) = (Vec::new(), Vec::new());
+    // ADR-0482: read where a view is first given a fixed value.
+    let props = std::cell::LazyCell::new(|| crate::fixed::props(hirs, workspace));
     for (i, u) in units.iter().enumerate() {
         // ADR-0047: a name used as a value resolves too, in lexical scope.
         let names = crate::names::check(workspace, hirs, i, &u.src);
@@ -282,7 +307,7 @@ fn check_as_written(
             &named[i].clauses,
         ));
         // ADR-0072: an element named with a capital letter is a view.
-        per_unit.extend(view_elements(workspace, hirs, i, &u.hir, &placed));
+        per_unit.extend(view_elements(workspace, hirs, i, &u.hir, &placed, &props));
         // ADR-0204: an element holds the children HTML permits, as it
         // renders them.
         per_unit.extend(nesting(workspace, hirs, i, &u.hir));
@@ -440,7 +465,7 @@ fn check_as_written(
             out.extend(who_may_run(&u.hir, i, &sent));
             // ADR-0157: a command is one request a page's handler sends, and
             // what it answers is whether it committed.
-            out.extend(called_outside_a_handler(&u.hir, i, sigs));
+            out.extend(called_outside_a_handler(&u.hir, i, sigs, inference));
             // ADR-0160: a page is served at its route, which gives its
             // parameters, and one route is one page's.
             out.extend(crate::routes::parameters_agree(&u.hir, i, sigs));
@@ -490,7 +515,9 @@ fn check_as_written(
                 hirs, i, workspace, sigs,
             ));
             out.extend(crate::predicates::answered_per_reader(hirs, i, workspace));
-            out.extend(crate::predicates::read_unasked(hirs, i, workspace));
+            out.extend(crate::predicates::read_unasked(
+                hirs, i, workspace, inference,
+            ));
             // ADR-0307: a control is shown where its command's predicates hold.
             out.extend(crate::holds::check(hirs, workspace, sigs, i));
             out.extend(answer_read_for_a_value(&u.hir, i, sigs));
@@ -525,6 +552,17 @@ fn check_as_written(
                 &visible_types[i],
                 u,
             ));
+            // ADR-0482: an address given to a view that writes it, or written in braces,
+            // is asked what one written in quotes is.
+            let addresses = crate::fixed::addresses_given(hirs, workspace, i);
+            let ask = |given: &hir::Hir| {
+                let mut told = code_in_markup(given);
+                told.extend(crate::origins::check(given));
+                told.extend(crate::uploads::forms_given(hirs, given));
+                crate::routes::check(given, &routes, &mut told);
+                told
+            };
+            add_untold(&mut out, &ask(&addresses.known), ask(&addresses.given));
             // ADR-0473: a clause written as another language writes a setting is told
             // as that, and nothing in its line as what it would be there.
             let miswritten = &named[i].miswritten;
@@ -569,6 +607,18 @@ fn check_as_written(
         },
         unread,
     )
+}
+
+/// What is `told` of the addresses given to views, but for what `out` says of one as it is
+/// written, what its view is told `alone`, and what two elements of a view say alike.
+fn add_untold(out: &mut Vec<Diagnostic>, alone: &[Diagnostic], told: Vec<Diagnostic>) {
+    let place = |d: &Diagnostic| (d.code, d.primary_span.start, d.primary_span.end);
+    let of_the_source: BTreeSet<_> = out.iter().map(place).collect();
+    let words = |d: &Diagnostic| (place(d), d.message.clone());
+    let mut said: BTreeSet<_> = alone.iter().map(words).collect();
+    let once = |d: &Diagnostic| said.insert(words(d));
+    let untold = |d: &Diagnostic| !of_the_source.contains(&place(d));
+    out.extend(told.into_iter().filter(untold).filter(once));
 }
 
 /// **A type, a view or a page written alone is told once** (ADR-0467).
@@ -1070,7 +1120,15 @@ fn command_called(
 /// would run without them, so what it invalidates would stay stale and what
 /// it emits would go unheard; and its caller is answered whether it
 /// committed, which only a request is.
-fn called_outside_a_handler(hir: &Hir, unit: usize, sigs: &Signatures) -> Vec<Diagnostic> {
+///
+/// Read as a member it is called too (amended 2026-12-31): `{shop.wipe}` ran the body of
+/// `wipe` each time that the page was shown, and nobody was asked what it `requires`.
+fn called_outside_a_handler(
+    hir: &Hir,
+    unit: usize,
+    sigs: &Signatures,
+    inference: &crate::effects::Inference<'_>,
+) -> Vec<Diagnostic> {
     let code = crate::codes::COMMAND_OUTSIDE_A_HANDLER;
     let mut out = Vec::new();
     for (_, decl) in hir.all_decls() {
@@ -1080,11 +1138,19 @@ fn called_outside_a_handler(hir: &Hir, unit: usize, sigs: &Signatures) -> Vec<Di
             .into_iter()
             .flat_map(|h| body.walk_from(h))
             .collect();
+        let members = inference.members_run(unit, body);
+        let member = |e: ExprId| match members.get(&e)? {
+            (name, Some(def)) => {
+                (sigs.kind_of(*def) == Some(DeclKind::Command)).then(|| name.clone())
+            }
+            (_, None) => None,
+        };
         for e in body.walk() {
             if sent.contains(&e) {
                 continue;
             }
-            let Some((command, _)) = command_called(body, sigs, unit, e) else {
+            let named = command_called(body, sigs, unit, e).map(|(path, _)| path);
+            let Some(command) = named.or_else(|| member(e)) else {
                 continue;
             };
             out.push(Diagnostic {
@@ -6111,7 +6177,7 @@ fn code_in_markup(hir: &Hir) -> Vec<Diagnostic> {
 /// dropped first, as a browser's URL parser drops them. `data:` is left to
 /// the author: an image can be one, and a document in one runs on an opaque
 /// origin.
-fn executing_url(text: &str) -> Option<String> {
+pub(crate) fn executing_url(text: &str) -> Option<String> {
     const HOLE: char = '\u{1}';
     let mut written = String::new();
     let mut rest = text;
@@ -6159,6 +6225,7 @@ fn view_elements(
     unit: usize,
     hir: &Hir,
     placed: &[crate::markup_place::Placed],
+    props: &dyn std::ops::Deref<Target = crate::fixed::Props>,
 ) -> Vec<Diagnostic> {
     use crate::resolve::Resolution;
 
@@ -6206,14 +6273,53 @@ fn view_elements(
                         .told
                         .contains(&crate::hir::DeclId(def.decl))
                 });
+                // A fixed value is written into the view's markup (ADR-0482).
+                let fixed: Vec<&str> = attrs
+                    .iter()
+                    .filter(|a| crate::fixed::Fixed::of_attribute(body, &a.value).is_some())
+                    .map(|a| a.name.as_str())
+                    .collect();
+                if why.is_none()
+                    && let Some(prop) = fixed.first()
+                    && crate::template_ir::contains_itself(workspace, hirs, def)
+                {
+                    why = Some(format!(
+                        "`<{tag}>` contains itself, and its prop `{prop}` is given a fixed \
+                         value: a view that contains itself is given names, or fields read \
+                         from one"
+                    ));
+                }
+                if why.is_none() {
+                    why = fixed.iter().find_map(|prop| {
+                        let does = props.refused(def, prop)?;
+                        Some(format!(
+                            "`<{tag}>`'s prop `{prop}` is given a fixed value, and its markup \
+                             {does}, which the build does not do yet"
+                        ))
+                    });
+                }
                 if why.is_none() {
                     why = attrs.iter().find_map(|a| match &a.value {
+                        _ if fixed.contains(&a.name.as_str()) => None,
+                        // As an element's own attribute is told when the page is built.
+                        AttrValue::Static(_) => Some(format!(
+                            "`<{tag}>`'s prop `{}` has a `{{` that opens no expression",
+                            a.name
+                        )),
+                        AttrValue::Expr(e) if crate::fixed::is_past_whole(body, *e) => {
+                            Some(format!(
+                                "`<{tag}>`'s prop `{}` is past 9007199254740992, the last \
+                                 whole number that a browser counts up to exactly",
+                                a.name
+                            ))
+                        }
                         AttrValue::Expr(e)
                             if crate::template_ir::value_path_of(body, *e).is_none() =>
                         {
                             Some(format!(
                                 "`<{tag}>`'s prop `{}` is computed, and a prop is a value: a name, \
-                                 or fields read from one (ADR-0073)",
+                                 fields read from one, or a text, a whole number, `true` or \
+                                 `false` (ADR-0482)",
                                 a.name
                             ))
                         }
@@ -9550,10 +9656,7 @@ fn labelled_reads(
     }
 
     let mut out = Vec::new();
-    for id in body.walk() {
-        let Some(called) = called_at(body, inference, at, id) else {
-            continue;
-        };
+    for (id, called, def) in called_in(body, inference, at) {
         // RESOLVED. `Cart` in one module and `Cart` in another are two
         // declarations with two labels, and taking the join of both made a
         // page's privacy depend on what an unrelated module happened to call
@@ -9562,9 +9665,6 @@ fn labelled_reads(
         // A name that resolves to nothing contributes nothing — which is the
         // honest answer, and narrower than the join it replaces. A page reading
         // a query it never imported is a resolution error, reported as one.
-        let Some(def) = inference.called_from(at, &called) else {
-            continue;
-        };
         let Some(found) = labels.get(&def).filter(|l| !l.is_public()) else {
             continue;
         };
@@ -9910,35 +10010,37 @@ fn reads_of(
     inference: &crate::effects::Inference<'_>,
     at: usize,
 ) -> Vec<crate::resolve::DefId> {
-    let called = called_in(body, inference, at).map(|(_, def)| def);
+    let called = (called_in(body, inference, at).into_iter()).map(|(_, _, def)| def);
     let shown = crate::signals::composed(sigs, at, body).into_iter();
     called.chain(shown.map(|(_, view, _, _)| view)).collect()
 }
 
-/// Each declaration a body calls, or names as a query, as written, and which it is.
-fn called_in<'a>(
-    body: &'a Body,
-    inference: &'a crate::effects::Inference<'_>,
+/// Each declaration a body calls, or names as a query: the expression that does, the name
+/// as written, and which declaration it is. So does a member function read as a member
+/// (ADR-0048): `v.owned` runs the `owned` that the type of `v` has, and a field of that name
+/// is no function's.
+fn called_in(
+    body: &Body,
+    inference: &crate::effects::Inference<'_>,
     at: usize,
-) -> impl Iterator<Item = (String, crate::resolve::DefId)> + 'a {
-    let named = body
-        .walk()
-        .into_iter()
-        .filter_map(move |id| called_at(body, inference, at, id));
-    named.filter_map(move |called| {
-        let def = inference.called_from(at, &called)?;
-        Some((called, def))
-    })
+) -> Vec<(ExprId, String, crate::resolve::DefId)> {
+    let members = inference.members_run(at, body);
+    let called = |id: ExprId| match members.get(&id) {
+        Some((name, run)) => run.map(|def| (id, name.clone(), def)),
+        None => called_at(body, inference, at, id).map(|(name, def)| (id, name, def)),
+    };
+    body.walk().into_iter().filter_map(called).collect()
 }
 
-/// What the expression `id` calls, as written. `query Cart(session)` parses as a
-/// keyword statement and `Cart(session)` as a call, and both name a declaration.
+/// What the expression `id` calls by its name, as written, and which declaration that is.
+/// `query Cart(session)` parses as a keyword statement and `Cart(session)` as a call, and
+/// both name one.
 fn called_at(
     body: &Body,
     inference: &crate::effects::Inference<'_>,
     at: usize,
     id: ExprId,
-) -> Option<String> {
+) -> Option<(String, crate::resolve::DefId)> {
     let called = match body.expr(id) {
         // A call through a local is the local's, never a declaration
         // of its spelling's (ADR-0063).
@@ -9956,7 +10058,11 @@ fn called_at(
         }
         _ => return None,
     };
-    (!called.is_empty()).then_some(called)
+    if called.is_empty() {
+        return None;
+    }
+    let def = inference.called_from(at, &called)?;
+    Some((called, def))
 }
 
 /// **One thing that a declaration reads, shows or is given**, as a cause chain
@@ -10018,8 +10124,8 @@ fn held_from<'a>(
         return out;
     };
     // A command that a button sends is a request, and brings nothing (ADR-0113).
-    let read = called_in(body, inference, at).filter(|(_, r)| !reads.commands.contains(r));
-    for (called, read) in read {
+    let read = called_in(body, inference, at).into_iter();
+    for (_, called, read) in read.filter(|(_, _, r)| !reads.commands.contains(r)) {
         let name = called.rsplit('.').next().unwrap_or(&called);
         out.push(source(format!("`{name}`"), brings(read)));
     }
@@ -10054,21 +10160,22 @@ pub(crate) fn summaries(
     let mut bodies = Vec::new();
     for (unit, hir) in hirs.iter().enumerate() {
         for (id, decl) in hir.all_decls() {
-            let callable = matches!(
-                decl.kind,
-                DeclKind::Fn
-                    | DeclKind::Query
-                    | DeclKind::Command
-                    | DeclKind::Subscription
-                    | DeclKind::Resource
-                    | DeclKind::Materialize
-            );
-            if callable && decl.body.is_some() {
+            if is_called(decl.kind) && decl.body.is_some() {
                 bodies.push((unit, id));
             }
         }
     }
+    // What a `user query` or a `user fn` answers is its user's (ADR-0318), whatever its
+    // type: a text says of itself no owner (ADR-0483).
     let mut out: BTreeMap<crate::resolve::DefId, Label> = BTreeMap::new();
+    for (unit, hir) in hirs.iter().enumerate() {
+        for (id, decl) in hir.all_decls() {
+            let reader = label_of(decl);
+            if !reader.is_public() {
+                out.insert(crate::resolve::DefId { unit, decl: id.0 }, reader);
+            }
+        }
+    }
     loop {
         let mut next = out.clone();
         for &(unit, id) in &bodies {
