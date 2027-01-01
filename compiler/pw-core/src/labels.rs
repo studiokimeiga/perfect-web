@@ -110,6 +110,7 @@ use crate::privacy::{Label, Restriction};
 use crate::resolve::DefId;
 use crate::resolved::{Builtin, Primitive, ResolvedType, TypeResolution};
 use crate::signatures::{Signature, Signatures};
+use crate::values::{CaseNamed, Ty};
 
 /// **What calling a value may do**, whatever its type says. A value that is no
 /// function, or a function that does none of this, is the default; a record
@@ -140,9 +141,26 @@ pub struct Function {
     /// The one it may give a function it is given, that writes to a public
     /// log, takes any value there.
     pub hands_any: bool,
-    /// It compares values of a type its own text does not say, so its answer
-    /// tells what is in them: `fn same<T>(a: T, b: T) { a == b }`.
-    pub compares: bool,
+    /// What it compares of a type its own text does not say, whose answer
+    /// tells what is in it: `fn same<T>(a: T, b: T) { a == b }`.
+    pub compares: Compared,
+}
+
+/// Each type parameter whose values are compared, and whether any of a type
+/// the program does not say are.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Compared {
+    of: BTreeSet<(DefId, u32)>,
+    any: bool,
+}
+
+impl Compared {
+    fn join(&self, other: &Compared) -> Compared {
+        Compared {
+            of: self.of.union(&other.of).copied().collect(),
+            any: self.any || other.any,
+        }
+    }
 }
 
 impl Function {
@@ -157,7 +175,7 @@ impl Function {
             takes_any: self.takes_any || other.takes_any,
             hands_whole: self.hands_whole.join(&other.hands_whole),
             hands_any: self.hands_any || other.hands_any,
-            compares: self.compares || other.compares,
+            compares: self.compares.join(&other.compares),
         }
     }
 }
@@ -563,6 +581,8 @@ pub struct Labels<'a> {
     raises: RefCell<BTreeMap<(NodeId, bool, bool), Ways>>,
     /// What calling each binding's value may do.
     functions: BTreeMap<Binder, Function>,
+    /// What each `let` of one name gives it.
+    lets: BTreeMap<Binder, ExprId>,
     /// The expressions a call names its callee by, each a call's own to read.
     callees: BTreeSet<ExprId>,
     /// Is this declaration nested in another?
@@ -634,8 +654,8 @@ pub struct Sink {
 pub struct Whole {
     /// The value, or the function that is called with it.
     pub at: ExprId,
-    /// Its type, where the call it is given by says it.
-    pub ty: Option<ResolvedType>,
+    /// What is known of its type, where the call it is given by says any.
+    pub ty: Option<Ty>,
     /// What is in it.
     pub holds: Label,
 }
@@ -823,6 +843,7 @@ impl<'a> Labels<'a> {
             ways_to_use: RefCell::default(),
             raises: RefCell::default(),
             functions: around.functions,
+            lets: BTreeMap::new(),
             callees: BTreeSet::new(),
             nested: around.nested,
             root: body.root,
@@ -869,6 +890,13 @@ impl<'a> Labels<'a> {
                 }
                 Expr::Call { callee, .. } => {
                     me.callees.insert(*callee);
+                }
+                Expr::Let {
+                    pat: Some(pat),
+                    init: Some(init),
+                    ..
+                } if matches!(body.pat(*pat), HPat::Bind { mutable: false, .. }) => {
+                    me.lets.insert(Binder::Pattern(*pat), *init);
                 }
                 // What a lambda is given, its declaration was not written with.
                 Expr::Lambda { params, .. } => {
@@ -3605,7 +3633,8 @@ impl<'a> Labels<'a> {
         };
         Function {
             logs,
-            takes_any: logs && sig.params.iter().any(any),
+            // A `host` function has no body to answer for what it is given.
+            takes_any: logs && (self.sigs.is_host(sig.definition) || sig.params.iter().any(any)),
             given: done.around,
             around: done.around && self.nested,
             ..done
@@ -3741,10 +3770,12 @@ impl<'a> Labels<'a> {
                 let own = patterns(body, params);
                 let unsaid = |id: ExprId| {
                     let named = self.types.lexical().binder(id);
-                    named.is_some_and(|b| own.contains(&b)) && self.types.of(body, id).is_none()
+                    named.is_some_and(|b| own.contains(&b)) && self.unsaid(&self.known(body, id))
                 };
+                let unsaid = done.logs && body.walk_from(*inner).into_iter().any(unsaid);
+                // And what it answers may be a function that takes any.
                 Function {
-                    takes_any: done.logs && body.walk_from(*inner).into_iter().any(unsaid),
+                    takes_any: done.takes_any || unsaid,
                     ..done
                 }
             }
@@ -3784,15 +3815,22 @@ impl<'a> Labels<'a> {
     /// too: whoever makes one may call it.
     pub fn does(&self, body: &Body, root: ExprId) -> Function {
         let mut out = Function::default();
-        let of_any = |id: ExprId| self.types.of(body, id).is_none_or(|t| takes_any(&t));
         for id in body.walk_from(root) {
             if let Expr::Binary {
                 op: BinOp::Cmp(_),
                 lhs,
                 rhs,
             } = body.expr(id)
+                && !self.tells_nothing(body, *lhs)
+                && !self.tells_nothing(body, *rhs)
             {
-                out.compares |= of_any(*lhs) || of_any(*rhs);
+                // The two are of one type, which either may say.
+                let sides = [lhs, rhs].map(|side| self.known(body, *side));
+                let unsaid = sides.iter().all(|t| self.unsaid(t));
+                for side in &sides {
+                    self.parameters(side, &mut out.compares.of);
+                }
+                out.compares.any |= unsaid;
             }
             let Some(site) = self.site(body, id) else {
                 continue;
@@ -3808,8 +3846,10 @@ impl<'a> Labels<'a> {
                 None => l,
             };
             out.logs |= callee.logs || values.iter().any(|(_, f)| f.logs);
-            out.compares |= (callee.compares || values.iter().any(|(_, f)| f.compares))
-                && values.iter().any(|(v, _)| of_any(*v));
+            for ty in self.compared_by(body, &site, &callee) {
+                self.parameters(&ty, &mut out.compares.of);
+                out.compares.any |= self.unsaid(&ty);
+            }
             if callee.given {
                 out.given = true;
                 out.around |= callee.around;
@@ -3988,10 +4028,123 @@ impl<'a> Labels<'a> {
         told.map(|(label, at)| (at, label)).collect()
     }
 
+    /// **What is known of the type of `id`**, by the checker's typer, and
+    /// where that says nothing, by the function written here: a `fn() { c }`
+    /// kept in a `let` gives a `Creds`, which no annotation states.
+    pub(crate) fn known(&self, body: &Body, id: ExprId) -> Ty {
+        self.known_within(body, id, &mut BTreeSet::new())
+    }
+
+    fn known_within(&self, body: &Body, id: ExprId, within: &mut BTreeSet<ExprId>) -> Ty {
+        let known = self.types.known(body, id);
+        if !matches!(known, Ty::Unknown) || !within.insert(id) {
+            return known;
+        }
+        let answered = |f: Ty| match f {
+            Ty::Builtin(Builtin::Function, mut shape) => shape.pop().unwrap_or(Ty::Unknown),
+            _ => Ty::Unknown,
+        };
+        match body.expr(id) {
+            Expr::Name(_) => match self
+                .types
+                .lexical()
+                .binder(id)
+                .and_then(|b| self.lets.get(&b))
+            {
+                Some(init) => self.known_within(body, *init, within),
+                None => known,
+            },
+            Expr::Lambda {
+                params,
+                body: inner,
+                ..
+            } => {
+                let params = crate::values::lambda_params(body, params);
+                let mut shape = vec![Ty::Unknown; params.len()];
+                shape.push(self.known_within(body, *inner, within));
+                Ty::Builtin(Builtin::Function, shape)
+            }
+            Expr::Block { stmts } => match stmts.last() {
+                Some(last) => self.known_within(body, *last, within),
+                None => known,
+            },
+            Expr::Call { callee, .. } => answered(self.known_within(body, *callee, within)),
+            Expr::Binary {
+                op: BinOp::Pipe,
+                rhs,
+                ..
+            } => match body.expr(*rhs) {
+                Expr::Call { .. } => self.known_within(body, *rhs, within),
+                _ => answered(self.known_within(body, *rhs, within)),
+            },
+            _ => known,
+        }
+    }
+
+    /// What the value of `id` is, and what is in it.
+    pub(crate) fn all_of(&self, body: &Body, id: ExprId) -> Label {
+        self.label(body, id).join(&self.inside(body, id))
+    }
+
     /// What is in the value of `id`, which its own label does not say.
     pub fn inside(&self, body: &Body, id: ExprId) -> Label {
-        let ty = self.types.of(body, id);
-        ty.map(|t| self.sigs.inside(&t)).unwrap_or_default()
+        self.sigs.inside_known(&self.known(body, id))
+    }
+
+    /// Is part of `ty` not said here?
+    fn unsaid(&self, ty: &Ty) -> bool {
+        match ty {
+            Ty::Primitive(_) => false,
+            Ty::Unknown | Ty::Var(_) | Ty::Any => true,
+            Ty::Parameter { binder, .. } => !self.types.binds(*binder),
+            Ty::Builtin(_, args) | Ty::Nominal(_, args) => args.iter().any(|a| self.unsaid(a)),
+        }
+    }
+
+    /// Each type parameter of this declaration a value of type `ty` may hold
+    /// one of.
+    fn parameters(&self, ty: &Ty, out: &mut BTreeSet<(DefId, u32)>) {
+        if let Ty::Parameter { binder, index } = ty
+            && self.types.binds(*binder)
+        {
+            out.insert((*binder, *index));
+        }
+        for arg in self.sigs.held(ty) {
+            self.parameters(arg, out);
+        }
+    }
+
+    /// Is `id` a value with nothing in it, `None`, `[]` or `State.Empty`?
+    /// What is the same as it has nothing in it either, and what is not says
+    /// only that.
+    fn tells_nothing(&self, body: &Body, id: ExprId) -> bool {
+        use crate::values::{bare_case, case_named_at};
+        let (ws, lexical) = (self.sigs.workspace(), self.types.lexical());
+        let empty = |(def, case): (DefId, usize)| {
+            let cases = self.sigs.type_decl(def).and_then(|t| t.variants.as_ref());
+            cases
+                .and_then(|cases| cases.get(case))
+                .is_some_and(|(_, payload)| payload.is_empty())
+        };
+        let at = self.sigs.unit_of(self.module);
+        match body.expr(id) {
+            Expr::List { items } => items.is_empty(),
+            Expr::Name(n) if lexical.binder(id).is_none() => {
+                n == "None"
+                    || at
+                        .and_then(|at| bare_case(self.sigs, ws, at, n))
+                        .is_some_and(empty)
+            }
+            Expr::Name(_) => {
+                let kept = lexical.binder(id).and_then(|b| self.lets.get(&b));
+                kept.is_some_and(|init| self.tells_nothing(body, *init))
+            }
+            Expr::Field { .. } => {
+                let case = at.and_then(|at| case_named_at(self.sigs, ws, at, body, lexical, id));
+                matches!(case, Some(CaseNamed::Case(def, case)) if empty((def, case)))
+            }
+            _ => false,
+        }
     }
 
     /// **What the function `site` calls is given all of**, to write to a
@@ -4001,28 +4154,36 @@ impl<'a> Labels<'a> {
     fn whole(&self, body: &Body, site: &Site<'_>, callee: &Function) -> Vec<Whole> {
         let mut out = Vec::new();
         for g in &site.given {
-            let Some(ty) = self.types.of(body, g.value) else {
-                continue;
-            };
-            // What its own text says of it, and where it says nothing.
+            let ty = self.known(body, g.value);
+            // What its own text says of it, and where it says nothing. One
+            // with no text, a `host` function's, answers for none of it.
             let says = match (site.callee, g.parameter) {
                 (Callee::Declared(sig), Some(at)) => {
                     if !self.writes(sig, site.called, at) {
                         continue;
                     }
-                    stated(sig, at)
+                    stated(sig, at).filter(|_| !self.sigs.is_host(sig.definition))
                 }
                 (Callee::Value(_), _) if !callee.takes_any => continue,
                 _ => None,
             };
-            let mut bound = Vec::new();
-            match says {
-                Some(p) => stands_for(p, &ty, &mut bound),
-                None => bound.push((ty.clone(), ty)),
-            }
-            out.extend(bound.into_iter().map(|(_, ty)| (g.value, ty)));
+            let given = self.given_of(says, ty).into_iter();
+            out.extend(given.map(|(_, ty)| (g.value, ty)));
         }
         self.telling(out)
+    }
+
+    /// What is given of a value of type `ty` where the callee says it takes
+    /// `stated`: what each type parameter there stands for, where the value
+    /// may hold one, and all of it where nothing is said.
+    fn given_of(&self, stated: Option<&ResolvedType>, ty: Ty) -> Vec<(Option<ResolvedType>, Ty)> {
+        let Some(stated) = stated else {
+            return vec![(None, ty)];
+        };
+        let mut bound = Vec::new();
+        stands_for(stated, &ty, &|d, i| self.sigs.holds(d, i), &mut bound);
+        let bound = bound.into_iter();
+        bound.map(|(p, ty)| (Some(p), ty)).collect()
     }
 
     /// **What `site`'s callee may give all of to `function`**, the value it is
@@ -4053,27 +4214,27 @@ impl<'a> Labels<'a> {
             held.extend(self.held(value(i), &hands, true));
         }
         if let Some((_, takes)) = taken.and_then(|t| t.args().split_last()) {
-            out.extend(takes.iter().map(|t| (value(index), t.clone())));
+            out.extend(takes.iter().map(|t| (value(index), Ty::of(t))));
             for i in others() {
-                let Some(ty) = self.types.of(body, value(i)) else {
-                    continue;
-                };
-                let mut bound = Vec::new();
-                match says(i) {
-                    Some(p) => stands_for(p, &ty, &mut bound),
-                    None => bound.push((ty.clone(), ty)),
-                }
+                let given = self.given_of(says(i), self.known(body, value(i)));
                 // Of a parameter that says nothing, anything may be.
-                let given =
-                    |p: &ResolvedType| says(i).is_none() || takes.iter().any(|t| mentions(t, p));
-                bound.retain(|(p, _)| given(p));
-                out.extend(bound.into_iter().map(|(_, ty)| (value(i), ty)));
+                let given = given.into_iter().filter(|(p, _)| {
+                    (p.as_ref()).is_none_or(|p| takes.iter().any(|t| mentions(t, p)))
+                });
+                out.extend(given.map(|(_, ty)| (value(i), ty)));
             }
         } else {
-            // It says nothing of what it calls it with.
+            // It says nothing of what it calls it with. What it does of a
+            // value of a type it states, its own text says.
             let hands = self.called(body, site).hands_whole;
             held.extend(self.held(site.named, &hands, true));
-            out.extend(others().filter_map(|i| Some((value(i), self.types.of(body, value(i))?))));
+            let host =
+                matches!(site.callee, Callee::Declared(s) if self.sigs.is_host(s.definition));
+            for i in others() {
+                let says = says(i).filter(|_| !host);
+                let given = self.given_of(says, self.known(body, value(i)));
+                out.extend(given.into_iter().map(|(_, ty)| (value(i), ty)));
+            }
         }
         let mut out = self.telling(out);
         out.extend(held);
@@ -4081,10 +4242,10 @@ impl<'a> Labels<'a> {
     }
 
     /// Each of `whole` that holds something private.
-    fn telling(&self, whole: Vec<(ExprId, ResolvedType)>) -> Vec<Whole> {
+    fn telling(&self, whole: Vec<(ExprId, Ty)>) -> Vec<Whole> {
         let telling = whole.into_iter().map(|(at, ty)| Whole {
             at,
-            holds: self.sigs.inside(&ty),
+            holds: self.sigs.inside_known(&ty),
             ty: Some(ty),
         });
         telling.filter(|w| !w.holds.is_public()).collect()
@@ -4101,8 +4262,9 @@ impl<'a> Labels<'a> {
 
     /// Is `ty` the type of the value `id` itself, and not of what a function
     /// it names is called with?
-    pub fn is_a(&self, body: &Body, id: ExprId, ty: &ResolvedType) -> bool {
-        self.types.of(body, id).is_some_and(|t| t.same_as(ty))
+    pub fn is_a(&self, body: &Body, id: ExprId, ty: &Ty) -> bool {
+        let known = self.known(body, id).key();
+        known.is_some() && known == ty.key()
     }
 
     /// Does what `sig` is given at `at` reach a public log it writes to? Where
@@ -4208,13 +4370,51 @@ impl<'a> Labels<'a> {
         let Some(site) = self.site(body, id) else {
             return Label::public();
         };
-        let given = |g: &Given| self.function(body, g.value).compares;
-        if !self.called(body, &site).compares && !site.given.iter().any(given) {
-            return Label::public();
+        let compared = self.compared_by(body, &site, &self.called(body, &site));
+        let compared = compared.iter().map(|ty| self.sigs.inside_known(ty));
+        compared.fold(Label::public(), |l, told| l.join(&told))
+    }
+
+    /// The type of each value `site`'s call compares, as far as the values it
+    /// is given say: what stands for `K` where its callee compares `K`s, and
+    /// every one of them where that is not known.
+    fn compared_by(&self, body: &Body, site: &Site<'_>, callee: &Function) -> Vec<Ty> {
+        let known = |g: &Given| self.known(body, g.value);
+        let every = || site.given.iter().map(known).collect();
+        // A function written here compares what this one's own text says it
+        // does: the `K`s of this declaration, whoever calls it.
+        let given = site.given.iter();
+        let given: Vec<Compared> = given
+            .map(|g| self.function(body, g.value).compares)
+            .collect();
+        let binds = |binder: &DefId| self.types.binds(*binder);
+        let bound = |c: &Compared| c.of.iter().all(|(d, _)| binds(d));
+        if callee.compares.any || given.iter().any(|c| c.any || !bound(c)) {
+            return every();
         }
-        site.given
-            .iter()
-            .fold(Label::public(), |l, g| l.join(&self.inside(body, g.value)))
+        let mut out = Vec::new();
+        for (binder, index) in &callee.compares.of {
+            let Callee::Declared(sig) = site.callee else {
+                // One written here compares what the `==` in it says.
+                if binds(binder) {
+                    continue;
+                }
+                return every();
+            };
+            let mut bound = Vec::new();
+            for g in &site.given {
+                if let Some(p) = g.parameter.and_then(|at| stated(sig, at)) {
+                    stands_for(p, &known(g), &|_, _| true, &mut bound);
+                }
+            }
+            bound.retain(|(p, _)| mentions_at(p, (*binder, *index)));
+            let said = bound.iter().any(|(_, ty)| !self.unsaid(ty));
+            if !said && !binds(binder) {
+                return every();
+            }
+            out.extend(bound.into_iter().map(|(_, ty)| ty));
+        }
+        out
     }
 
     fn label_of(&self, body: &Body, id: ExprId) -> Label {
@@ -4359,10 +4559,14 @@ impl<'a> Labels<'a> {
                 op: BinOp::Cmp(_),
                 lhs,
                 rhs,
-            } => [*lhs, *rhs].iter().fold(Label::public(), |l, side| {
-                l.join(&self.label(body, *side))
-                    .join(&self.inside(body, *side))
-            }),
+            } => {
+                let told = self.label(body, *lhs).join(&self.label(body, *rhs));
+                if self.tells_nothing(body, *lhs) || self.tells_nothing(body, *rhs) {
+                    return told;
+                }
+                told.join(&self.inside(body, *lhs))
+                    .join(&self.inside(body, *rhs))
+            }
             Expr::Binary { lhs, rhs, .. } => self.label(body, *lhs).join(&self.label(body, *rhs)),
             Expr::Unary { operand, .. } => self.label(body, *operand),
 
@@ -4650,22 +4854,36 @@ fn takes_any(ty: &ResolvedType) -> bool {
 /// **What each type parameter in `stated` stands for** where a value of type
 /// `ty` is given: `T` is `Creds` where `List<T>` is given a `List<Creds>`.
 /// Where the two have no such shape, all of `ty` stands for all of `stated`.
+/// Only what `held` says a declared type holds of what it is applied to.
 fn stands_for(
     stated: &ResolvedType,
-    ty: &ResolvedType,
-    out: &mut Vec<(ResolvedType, ResolvedType)>,
+    ty: &Ty,
+    held: &dyn Fn(DefId, usize) -> bool,
+    out: &mut Vec<(ResolvedType, Ty)>,
 ) {
     if !takes_any(stated) {
         return;
     }
-    let same = stated.def_id() == ty.def_id() && stated.as_builtin() == ty.as_builtin();
-    if stated.parameter_binding().is_some() || !same || stated.args().len() != ty.args().len() {
-        out.push((stated.clone(), ty.clone()));
-        return;
+    let args = match ty {
+        Ty::Nominal(def, args) if stated.def_id() == Some(*def) => Some(args),
+        Ty::Builtin(ctor, args) if stated.as_builtin() == Some(*ctor) => Some(args),
+        _ => None,
+    };
+    match args.filter(|args| args.len() == stated.args().len()) {
+        Some(args) if stated.parameter_binding().is_none() => {
+            for (i, (s, t)) in stated.args().iter().zip(args).enumerate() {
+                if stated.def_id().is_none_or(|def| held(def, i)) {
+                    stands_for(s, t, held, out);
+                }
+            }
+        }
+        _ => out.push((stated.clone(), ty.clone())),
     }
-    for (s, t) in stated.args().iter().zip(ty.args()) {
-        stands_for(s, t, out);
-    }
+}
+
+/// Is the type parameter bound at `at` anywhere in `ty`?
+fn mentions_at(ty: &ResolvedType, at: (DefId, u32)) -> bool {
+    ty.parameter_binding() == Some(at) || ty.args().iter().any(|a| mentions_at(a, at))
 }
 
 /// The bindings these patterns make.

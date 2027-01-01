@@ -84,18 +84,8 @@ MUTANTS = [
     (
         "the reads a body makes read a local's namesake",
         CHECK,
-        "        let read = match body.expr(id) {\n" + GUARD,
-        "        let read = match body.expr(id) {\n",
-    ),
-    (
-        "the cause a label names is a local's namesake",
-        CHECK,
-        "    let body = hir.body(decl.body?);\n"
-        "    for id in body.walk() {\n"
-        "        let called = match body.expr(id) {\n" + GUARD,
-        "    let body = hir.body(decl.body?);\n"
-        "    for id in body.walk() {\n"
-        "        let called = match body.expr(id) {\n",
+        "            Expr::Name(_) if inference.local(at, body, id) => continue,\n",
+        "",
     ),
     (
         "a page's names are not around its markup",

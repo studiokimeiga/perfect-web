@@ -52,7 +52,7 @@ pub fn check(
     hir: &Hir,
     sigs: &Signatures,
     at: usize,
-    captured: &BTreeMap<crate::resolve::DefId, BTreeSet<String>>,
+    captured: &crate::resume::Captured,
     provision: &Provision,
     out: &mut Vec<Diagnostic>,
 ) {
@@ -69,7 +69,7 @@ fn check_body(
     body: &Body,
     sigs: &Signatures,
     at: usize,
-    captured: &BTreeMap<crate::resolve::DefId, BTreeSet<String>>,
+    captured: &crate::resume::Captured,
     provision: &Provision,
     out: &mut Vec<Diagnostic>,
 ) {
@@ -99,6 +99,9 @@ fn check_body(
         Vec::new()
     } else {
         crate::resume::captured_props(body, sigs.workspace(), at, captured)
+            .into_iter()
+            .map(|(e, tag, given, _)| (e, tag, given))
+            .collect()
     };
 
     // Each signal's binder, and each `let`'s, by its pattern: where it was

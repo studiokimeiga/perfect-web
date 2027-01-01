@@ -41,7 +41,15 @@ const DECLARED: &str = "module t\n\nimport log\nimport List\nimport secrets.{ pa
      type Mine = Mine { s: Session<SessionId>, n: Int }\n\
      opaque type Tok = Secret<Payments>\n\
      opaque type Wrap = Creds\n\
-     type Held = Held { t: Tok, n: String }\n\n\
+     type Held = Held { t: Tok, n: String }\n\
+     type Ref<T> = Ref { id: String }\n\
+     type Many<T> = Many { all: List<T> }\n\
+     type Stage<T> = Idle | Busy(Int)\n\
+     type Turn<T> = Mine1 | Yours1\n\
+     opaque type Feed<T> = String\n\
+     type Makes<T> = Makes { make: fn() -> T, next: Option<Makes<T>> }\n\
+     type Two<A, B> = Two { a: A, b: B }\n\
+     type Reads = Reads { read: fn() -> Creds, n: Int }\n\n\
      fn make() -> Creds !{ secret<Payments> } { Creds { key: payments(), name: \"a\" } }\n\
      fn note(c: Creds) -> () !{ log<Public> } { log.public(c.name) }\n\
      fn show<T>(x: T) -> () !{ log<Public> } { log.public(x) }\n\
@@ -54,7 +62,14 @@ const DECLARED: &str = "module t\n\nimport log\nimport List\nimport secrets.{ pa
      fn with(f: fn(Creds) -> (), c: Creds) -> () !{ log<Public> } { f(c) }\n\
      fn both(f: fn(Creds) -> (), g: fn(String) -> (), c: Creds) -> () !{} { f(c)\n g(c.name) }\n\
      fn each(c: Creds, xs: List<String>, f: fn(String) -> ()) -> () !{} { let u = List.map(xs, f)\n () }\n\
-     fn uses(l: fn(Creds) -> (), c: Creds) -> () !{} { l(c) }\n\n";
+     fn uses(l: fn(Creds) -> (), c: Creds) -> () !{} { l(c) }\n\
+     fn wrap(c: Creds) -> Option<Creds> !{} { Some(c) }\n\
+     fn tag<T>(r: Ref<T>) -> () !{ log<Public> } { log.public(r.id) }\n\
+     fn none<T>(o: Option<T>) -> Bool !{} { o == None }\n\
+     fn named(c: Creds) -> String !{} { c.name }\n\
+     fn run<T>(make: fn() -> T, then: fn(T) -> ()) -> () !{} { then(make()) }\n\
+     fn find_by<T, K>(xs: List<T>, key: fn(T) -> K, k: K) -> Option<T> !{} {\n\
+     \x20   List.find(xs, fn(x) { key(x) == k })\n}\n\n";
 
 /// What `fn go(params)` with `body` is told, each by the text it points at.
 fn told(params: &str, body: &str) -> Vec<String> {
@@ -97,7 +112,7 @@ fn a_record_gives_its_fields() {
             "key",
             "List.length(xs)",
         ),
-        ("p: Pair<Creds>", "p", "Pair<Creds>", "key", "p.a.name"),
+        ("p: Pair<Creds>", "p", "Pair<Creds>", "a.key", "p.a.name"),
         (
             "s: Shape",
             "s",
@@ -258,6 +273,141 @@ fn a_function_that_gives_one_all_of_a_value_says_so() {
 }
 
 #[test]
+fn a_type_holds_only_what_a_value_of_it_may() {
+    // What `T` is says nothing of a value none of whose parts is a `T`, or
+    // only a function of it.
+    let log = "log.public(r)";
+    for (params, ty, path) in [
+        ("r: Pair<Creds>", "Pair<Creds>", "a.key"),
+        (
+            "r: Two<Ref<Creds>, Creds>",
+            "Two<Ref<Creds>, Creds>",
+            "b.key",
+        ),
+        ("r: Many<Creds>", "Many<Creds>", "all.key"),
+        // What an opaque type is made of says nothing of what it gives: a
+        // `Stream<Post>` is a `String`, and a sequence of `Post`s.
+        ("r: Feed<Creds>", "Feed<Creds>", "key"),
+    ] {
+        beside(params, log, "r", &a(ty, path), "1");
+    }
+    for kept in [
+        "Ref<Creds>",
+        "Makes<Creds>",
+        "List<Ref<Creds>>",
+        "Two<Int, Ref<Creds>>",
+        "Stage<Creds>",
+        "Turn<Creds>",
+        "Feed<String>",
+    ] {
+        assert_eq!(told(&format!("r: {kept}"), log), [""; 0], "{kept}");
+        let shown = told(&format!("r: {kept}"), "show(r)");
+        assert_eq!(shown, [""; 0], "{kept}");
+    }
+    assert_eq!(told("r: Ref<Creds>", "tag(r)"), [""; 0]);
+}
+
+#[test]
+fn what_is_known_of_a_type_is_asked() {
+    let creds = a("Creds", "key");
+    let c = "c: Creds";
+    // The error `Ok(c)` might be is nowhere said, and the `Creds` in it is.
+    let some = format!("{SOME} in `key`");
+    beside(
+        c,
+        "log.public(Ok(c))",
+        "Ok(c)",
+        &some,
+        "log.public(Ok(c.name))",
+    );
+    beside(
+        c,
+        "let get = fn() { c }\n log.public(get())",
+        "get()",
+        &creds,
+        "let get = fn() { c.name }\n log.public(get())",
+    );
+    beside(
+        c,
+        "run(fn() { c }, log.public)",
+        "fn() { c }",
+        &creds,
+        "run(fn() { c.name }, log.public)",
+    );
+    // `x |> f` is `f(x)`, and not `f`.
+    beside(
+        c,
+        "c |> wrap |> log.public",
+        "c |> wrap",
+        &a("Option<Creds>", "key"),
+        "c |> named |> log.public",
+    );
+    // A call of what a field holds is what that gives, and not the field.
+    beside(
+        "r: Reads",
+        "log.public(r.read())",
+        "r.read()",
+        &creds,
+        "log.public(r.read)",
+    );
+    // In a function of any `T`, a type that says more than `T`.
+    let each = |log: &str| {
+        let f = format!(
+            "fn every<T>(xs: List<Two<Creds, T>>) -> () !{{ log<Public> }} {{ for x in xs {{ \
+             log.public({log}) }} }}"
+        );
+        count(&f, "PW5006")
+    };
+    assert_eq!((each("x"), each("x.a.name")), (1, 0));
+}
+
+#[test]
+fn a_function_with_no_body_answers_for_nothing_it_is_given() {
+    let host = |given: &str| {
+        let f = format!(
+            "fn audit(c: Creds) -> () !{{ log<Public> }}\n    host \"audit\"\n\
+             fn hand<F>(c: Creds, f: F) -> () !{{}}\n    host \"hand\"\n\
+             fn go(c: Creds) -> () !{{ log<Public> }} {{ {given} }}"
+        );
+        count(&f, "PW5006")
+    };
+    assert_eq!((host("audit(c)"), host("note(c)")), (1, 0));
+    assert_eq!((host("uses(audit, c)"), host("uses(note, c)")), (1, 0));
+    // Nor says what it does with one it is given beside a function.
+    assert_eq!((host("hand(c, log.public)"), host("hand(c, note)")), (1, 0));
+}
+
+#[test]
+fn a_function_that_answers_one_that_logs_any_says_so() {
+    beside(
+        "c: Creds",
+        "let pick = fn(n) { log.public }\n let f = pick(1)\n f(c)",
+        "c",
+        &a("Creds", "key"),
+        "let pick = fn(n) { note }\n let f = pick(1)\n f(c)",
+    );
+}
+
+#[test]
+fn one_that_says_what_it_is_given_answers_for_what_it_gives_on() {
+    let c = "c: Creds";
+    beside(
+        c,
+        "fn tell(d: Creds, out) { out(d) }\n tell(c, log.public)",
+        "tell",
+        SOME,
+        "fn tell(d: Creds, out) { out(d.name) }\n tell(c, log.public)",
+    );
+    beside(
+        c,
+        "fn tell<T>(d: T, out) { out(d) }\n tell(c, log.public)",
+        "c",
+        &a("Creds", "key"),
+        "fn tell<T>(d: T, out) { out(d) }\n tell(c.name, log.public)",
+    );
+}
+
+#[test]
 fn whether_two_are_the_same_tells_what_is_in_them() {
     let two = "a: Creds, b: Creds";
     let decided = |by: &str| {
@@ -286,6 +436,52 @@ fn whether_two_are_the_same_tells_what_is_in_them() {
     decided("List.length(List.filter([a], fn(x) { x == b })) == 1");
     kept("List.length(List.filter([a], fn(x) { x.name == b.name })) == 1");
     kept("two_of([a, b])");
+    // By what it compares of them, and not by what it is given beside.
+    let found = |key: &str, by: &str| format!("find_by([a], fn(x) {{ {key} }}, {by}) == None");
+    decided(&found("x", "b"));
+    kept(&found("x.name", "b.name"));
+    // By all it is given, where what it compares is not known.
+    let (each, by) = (
+        "fn eq(x, y) { x == y }",
+        "fn eq(x: Creds, y: Creds) { x.name == y.name }",
+    );
+    let after = |first: &str, by: &str| {
+        let found = told(
+            two,
+            &format!("{first}\n if {by} {{ log.public(\"same\") }}"),
+        );
+        found.len()
+    };
+    assert_eq!((after(each, "eq(a, b)"), after(by, "eq(a, b)")), (1, 0));
+    let found = "find_by([a], pick, pick(b)) == None";
+    let (all, part) = (
+        "fn pick(d: Creds) { d }",
+        "fn pick(d: Creds) -> String { d.name }",
+    );
+    assert_eq!((after(all, found), after(part, found)), (1, 0));
+    // One written in a function of any `T` compares what its text says, and
+    // that function's caller is the one who says what `T` is.
+    let within = |by: &str| {
+        let f = format!(
+            "fn of<T>(x: T, y: T, c: Creds) -> () !{{ log<Public> }} {{\n    let eq = fn(d: Creds) {{ \
+             {by} }}\n    if eq(c) {{ log.public(\"same\") }}\n}}"
+        );
+        count(&f, "PW5006")
+    };
+    assert_eq!((within("d == d"), within("x == y")), (1, 0));
+    // What is the same as nothing has nothing in it, and what is not, something.
+    decided("also(Some(a), Some(b))");
+    let (some, none) = ("let kept = Some(b)", "let kept = None");
+    let kept_as = "Some(a) == kept";
+    assert_eq!((after(some, kept_as), after(none, kept_as)), (1, 0));
+    kept("none(Some(a))");
+    decided("Some(a) == Some(b)");
+    kept("Some(a) == None");
+    decided("[a] == [b]");
+    kept("[a] == []");
+    decided("Shape.Has(a) == Shape.Has(b)");
+    kept("Shape.Has(a) == Shape.Empty");
+    kept("Shape.Has(a) == Empty");
 }
 
 /// How many times the program `rest` is told `code`.
@@ -323,6 +519,149 @@ fn what_is_kept_for_everyone_is_kept_whole() {
     );
     // A key it is given to use is not in its answer.
     assert_eq!(query("c: Creds", "String", "c.name"), 0);
+    // One that answers a session's value is that session's, as the value is.
+    assert_eq!(
+        (
+            query("f: fn() -> Session<SessionId>", "Bool", "f() == f()"),
+            query("f: fn() -> Int", "Bool", "f() == f()")
+        ),
+        (1, 0)
+    );
+    // And where the value is an opaque type made of one.
+    let opaque = |of: &str| {
+        let q = format!(
+            "opaque type Ticket = {of}\nquery Q(f: fn() -> Ticket) -> Bool !{{}} {{ cache shared\n \
+             f() == f() }}"
+        );
+        count(&q, "PW5001")
+    };
+    assert_eq!((opaque("Session<SessionId>"), opaque("String")), (1, 0));
+}
+
+#[test]
+fn what_fills_a_shared_cache_may_be_named_and_not_called() {
+    let filled = |by: &str| {
+        let q = format!(
+            "fn mine(n: Int) -> Int !{{ session.read }} {{ let s = context.current_session()\n n }}\n\
+             fn theirs(n: Int) -> Int !{{ session.read }} {{ n }}\n\
+             type Mines = Mines {{ mine: Int }}\n\
+             subscription Q(ns: List<Int>) -> List<Int> !{{ session.read }}\n    cache shared\n\
+             {{ {by} }}"
+        );
+        count(&format!("import context\n{q}"), "PW5001")
+    };
+    assert_eq!(
+        (filled("List.map(ns, mine)"), filled("List.map(ns, theirs)")),
+        (1, 0)
+    );
+    assert_eq!(filled("[mine(1)]"), 1);
+    // Or read from a value of the type it takes first.
+    assert_eq!(
+        (
+            filled("let n = List.length(ns)\n [n.mine]"),
+            filled("let n = List.length(ns)\n [n.theirs]")
+        ),
+        (1, 0)
+    );
+    assert_eq!(
+        (
+            filled("let s = context.current_session\n ns"),
+            filled("let s = List.reverse\n ns")
+        ),
+        (1, 0)
+    );
+    // A field is no function that has its name.
+    assert_eq!(filled("let r = Mines { mine: 1 }\n [r.mine]"), 0);
+}
+
+#[test]
+fn a_shared_key_covers_what_it_gives_and_nothing_else() {
+    let asked = |params: &str, key: &str, made: &str| {
+        let q = format!(
+            "import context\nimport capability.{{ Organization, OrganizationId }}\n\
+             type Tenant = Tenant {{ org: Organization<OrganizationId>, n: Int }}\n\
+             type Each = Of(Tenant) | And(Each, Each)\n\
+             opaque type Tenancy = Organization<OrganizationId>\n\
+             fn price(o: Organization<OrganizationId>, n: Int) -> Int !{{}} {{ price(o, n) }}\n\
+             fn total(t: Tenant) -> Int !{{}} {{ t.n }}\n\
+             query Q({params}) -> {made} }}"
+        );
+        count(
+            &q.replace("KEY", &format!("cache shared\n    key {key}")),
+            "PW5004",
+        )
+    };
+    let mine = "Int !{ session.read }\n    KEY\n{ price(context.current_organization(), 1)";
+    let given = "Int !{}\n    KEY\n{ 1";
+    // Whoever reads it, a value of it in the key is that value: two readers
+    // who give it two tenants have two keys. And what is read beside it is
+    // the reader's own tenant's, which a supplier in the key does not say.
+    for ty in [
+        "Tenant",
+        "Tenancy",
+        "Each",
+        "Option<Tenant>",
+        "List<Tenant>",
+        "Result<Int, Tenant>",
+    ] {
+        let asked = |key: &str, made: &str| asked(&format!("t: {ty}, n: Int"), key, made);
+        assert_eq!((asked("t", mine), asked("t", given)), (1, 0), "{ty}");
+        assert_eq!(
+            (asked("n", given), asked("t, organization", mine)),
+            (1, 0),
+            "{ty}"
+        );
+    }
+    // What a function it calls takes, it gives that function.
+    let called = "Int !{}\n    KEY\n{ total(t)";
+    assert_eq!(
+        (
+            asked("t: Tenant", "n", called),
+            asked("t: Tenant", "t", called)
+        ),
+        (1, 0)
+    );
+    // One tenant in the key is not the other one.
+    let two = "a: Tenant, b: Tenant";
+    assert_eq!((asked(two, "b", given), asked(two, "a, b", given)), (1, 0));
+    // The answer is of the tenant it was given, and of no other.
+    let theirs = "Organization<OrganizationId> !{}\n    KEY\n{ t.org";
+    let other = "Organization<OrganizationId> !{ session.read }\n    KEY\n{ \
+                 context.current_organization()";
+    assert_eq!(
+        (
+            asked("t: Tenant", "t", other),
+            asked("t: Tenant", "t", theirs)
+        ),
+        (1, 0)
+    );
+}
+
+#[test]
+fn a_deep_chain_of_opaque_types_is_read_once() {
+    // Each is made of two of the one below it, which was read once for each
+    // way down to it.
+    let mut chain = "opaque type T0 = Secret<Payments>\n".to_string();
+    for i in 1..40 {
+        let below = i - 1;
+        chain += &format!("opaque type T{i} = Two<T{below}, T{below}>\n");
+    }
+    let asked = |ty: &str| {
+        let go = format!("fn go(t: {ty}) -> () !{{ log<Public> }} {{ log.public(t) }}");
+        count(&format!("{chain}{go}"), "PW5006")
+    };
+    assert_eq!((asked("T39"), asked("Int")), (1, 0));
+    // Each gives the one below it two of its own `T`, and the last is refused
+    // without a word on where in it the secret is.
+    let mut chain = "type R0<T> = R0 { a: T }\n".to_string();
+    for i in 1..30 {
+        chain += &format!("type R{i}<T> = R{i} {{ a: R{}<Two<T, T>> }}\n", i - 1);
+    }
+    let asked = |ty: &str| {
+        let go = format!("fn go(t: {ty}) -> () !{{ log<Public> }} {{ log.public(t) }}");
+        count(&format!("{chain}{go}"), "PW5006")
+    };
+    assert_eq!((asked("R29<Creds>"), asked("R29<Int>")), (1, 0));
 }
 
 #[test]
@@ -349,6 +688,33 @@ fn what_a_page_leaves_for_its_handlers_is_left_whole() {
         ),
         (1, 0)
     );
+    // What the handler reads of it is left, and not the rest.
+    assert_eq!(
+        (
+            page("c: Creds", "c.key", "Secret<Payments>"),
+            page("c: Creds", "c.name", "String")
+        ),
+        (1, 0)
+    );
+    assert_eq!(
+        (
+            page("o: Outer", "o.inner", "Creds"),
+            page("o: Outer", "o.inner.name", "String")
+        ),
+        (1, 0)
+    );
+    // A function of it read as its member is what that function makes.
+    let member = |read: &str| {
+        let p = format!(
+            "fn who(m: Mine) -> String !{{}} {{ \"{{m.s}}\" }}\nfn size(m: Mine) -> String !{{}} {{ \
+             \"{{m.n}}\" }}\ncommand Send(it: String) -> () !{{}} {{ () }}\n\
+             view V(m: Mine) {{ <button type=\"button\" on:press={{() => {{ Send(m.{read}) }}}}>\
+             \"x\"</button> }}\npage P(m: Mine) {{\n    view {{ <div><V m={{m}} /><button \
+             type=\"button\" on:press={{() => {{ Send(m.{read}) }}}}>\"x\"</button></div> }}\n}}"
+        );
+        count(&p, "PW5007")
+    };
+    assert_eq!((member("who"), member("size")), (3, 0));
     // Through a view whose handler it is.
     let through = |ty: &str| {
         let p = format!(
@@ -359,14 +725,76 @@ fn what_a_page_leaves_for_its_handlers_is_left_whole() {
         count(&p, "PW5007")
     };
     assert_eq!((through("Creds"), through("Plain")), (2, 0));
+    // One that does not say of what type it is given: what it is given says.
+    let any = |ty: &str| {
+        let p = format!(
+            "view V(it) {{ <button type=\"button\" on:press={{() => {{ log.public(it) }}}}>\"x\"\
+             </button> }}\npage P(c: {ty}) {{\n    view {{ <V it={{c}} /> }}\n}}"
+        );
+        count(&p, "PW5007")
+    };
+    assert_eq!((any("Creds"), any("Plain")), (1, 0));
+    // Which reads a part of it, in a view inside the one it is given to.
+    let part = |read: &str, ty: &str| {
+        let p = format!(
+            "command Send(it: {ty}) -> () !{{}} {{ () }}\n\
+             view In(it: Creds) {{ <button type=\"button\" on:press={{() => {{ Send(it.{read}) }}}}>\
+             \"x\"</button> }}\nview V(o: Outer) {{ <In it={{o.inner}} /> }}\n\
+             page P(o: Outer) {{\n    view {{ <V o={{o}} /> }}\n}}"
+        );
+        count(&p, "PW5007")
+    };
+    assert_eq!(
+        (part("key", "Secret<Payments>"), part("name", "String")),
+        (3, 0)
+    );
+}
+
+#[test]
+fn a_manifest_is_told_where_in_it_the_private_value_is() {
+    let src = format!(
+        "{DECLARED}command Send(it: Outer) -> () !{{}} {{ () }}\npage P(o: Outer) {{\n    view {{ \
+         <button type=\"button\" on:press={{() => {{ Send(o) }}}}>\"x\"</button> }}\n}}\n"
+    );
+    let found = check_sources(&sources(&src)).into_iter();
+    let found = found
+        .filter(|(path, _)| path == "t.pw")
+        .flat_map(|(_, ds)| ds);
+    let why: Vec<String> = found
+        .filter(|d| d.code == "PW5007")
+        .filter_map(|d| d.explanation)
+        .collect();
+    assert!(
+        why.len() == 1 && why[0].contains("`o.inner.key` is `Secret<Payments>`"),
+        "{why:?}"
+    );
+}
+
+#[test]
+fn a_subscription_kept_longer_than_its_page_is_refused_however_it_is_spelled() {
+    let kept = |by: &str, scope: &str| {
+        let src = format!(
+            "subscription Tick(n: Int) -> Int !{{}} {{ n }}\ncomponent C(n: Int) {{\n    \
+             let t = {by} Tick(n) {{ scope {scope} }}\n    view {{ <p>{{t}}</p> }}\n}}"
+        );
+        count(&src, "PW2004")
+    };
+    for by in ["subscription", "subscribe"] {
+        assert_eq!(
+            (kept(by, "application"), kept(by, "component")),
+            (1, 0),
+            "{by}"
+        );
+    }
 }
 
 #[test]
 fn a_handler_is_told_what_is_in_what_a_page_read() {
     let page = |log: &str| {
         let src = format!(
-            "{DECLARED}query Cart(id: String) -> Creds !{{ secret<Payments> }} {{ make() }}\n\
-             component Card(c: Creds) {{\n    view {{ <button type=\"button\" on:press={{() => {{ \
+            "{DECLARED}fn kept(id: String) -> Creds !{{}} {{ kept(id) }}\n\
+             query Cart(id: String) -> Creds !{{}} {{ kept(id) }}\n\
+             component Card(id: String) {{\n    let c = query Cart(id)\n    view {{ <button type=\"button\" on:press={{() => {{ \
              log.public({log}) }}}}>\"x\"</button> }}\n}}\n"
         );
         let found = check_sources(&sources(&src)).into_iter();

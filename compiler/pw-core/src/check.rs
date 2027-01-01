@@ -275,7 +275,7 @@ pub(crate) fn check_inferred_prepared(
     let resources = reads.of_resources(hirs);
     // And what a view's handlers capture of what it is given (ADR-0136): a
     // page that uses the view writes it into its own document.
-    let captured = crate::resume::captured_params(hirs, sigs);
+    let captured = crate::resume::captured_params(hirs, sigs, &summaries);
     // And what each view needs provided, and which hold signals (ADR-0144).
     let provision = crate::signals::Provision::of(hirs, sigs);
     // And each command a page's handler calls (ADR-0154): what a browser
@@ -6970,7 +6970,7 @@ fn check_unit_with(
     // What calling each declaration makes from its body (ADR-0129).
     summaries: &crate::labels::Summaries,
     // Which parameters each view's handlers capture (ADR-0136).
-    captured: &BTreeMap<crate::resolve::DefId, std::collections::BTreeSet<String>>,
+    captured: &crate::resume::Captured,
     // What each view needs provided, and which hold signals (ADR-0144).
     provision: &crate::signals::Provision,
     sigs: &Signatures,
@@ -8304,7 +8304,7 @@ fn scopes(decl: &Decl, body: &Body, out: &mut Vec<Diagnostic>) {
                 modifiers,
                 block,
                 ..
-            } if keyword == "observe" || keyword == "subscribe" => {
+            } if matches!(keyword.as_str(), "observe" | "subscribe" | "subscription") => {
                 let Some(block) = block else { continue };
                 let Some((scope_name, at)) = block_scope(body, *block) else {
                     continue;
@@ -8986,18 +8986,25 @@ impl Reads {
                     let whole = sig.result().map(|t| sigs.inside(t));
                     let whole = whole.unwrap_or_default().join(&sig.label);
                     me.results.insert(def, whole);
+                    // What a caller gives it is in what the caller reads or
+                    // is given itself, so what a parameter's type says by its
+                    // name is all that is added to that.
+                    let stated = sig.params.iter().flatten();
+                    let stated = stated.filter_map(crate::resolved::TypeResolution::resolved);
+                    let stated = stated.fold(Label::public(), |l, ty| l.join(&sigs.stated(ty)));
+                    let stated = without_secrets(&stated);
+                    if !stated.is_public() {
+                        me.returned.insert(def, stated);
+                    }
                     if let Some(given) = given_label(sigs, sig) {
-                        me.returned.insert(def, given.label.clone());
                         me.given.insert(def, given);
                     }
                 }
                 if decl.kind == DeclKind::Command {
                     continue;
                 }
-                let mut read = match decl.body {
-                    Some(b) => reads_of(hir.body(b), inference, unit),
-                    None => Vec::new(),
-                };
+                let named = named_reads(hir, id, inference, unit).into_iter();
+                let mut read: Vec<_> = named.map(|(_, def)| def).collect();
                 // **A materialization reads what it depends on** (ADR-0282):
                 // its value is made from them. Until 2026-10-08 its
                 // `depends_on` fed the graph alone, so a fragment of a
@@ -9095,7 +9102,16 @@ impl Reads {
     /// What a cache rule reads, so neither its keyword nor its spelling can
     /// lower the label of the value it holds.
     pub(crate) fn observed(&self, def: crate::resolve::DefId) -> Label {
-        self.declared(def).join(&self.through(def))
+        let given = self.given.get(&def).map(|g| g.label.clone());
+        let given = given.unwrap_or_default();
+        self.declared(def).join(&self.through(def)).join(&given)
+    }
+
+    /// What `def` observes of anything but its own parameters and the type it
+    /// answers: its visibility, and what it reads through what it calls.
+    fn elsewhere(&self, def: crate::resolve::DefId) -> Label {
+        let read = self.reading.get(&def).into_iter().flatten();
+        read.fold(self.declared(def), |l, r| l.join(&self.through(*r)))
     }
 
     /// The parameter that makes `def` hold a reader's value, if one does,
@@ -9172,24 +9188,58 @@ fn depends_on(
         .collect()
 }
 
-/// The declarations a body reads: what it calls, and the queries it names.
-fn reads_of(
-    body: &Body,
+/// The declarations a body reads, and what it names each by: what it calls,
+/// the queries it names, each function it reads from a value of its type,
+/// `cart.total`, and each it names as a value, which whatever it is given to
+/// may call. Until 2027-01-01 the last two were no read, and `List.map(ids,
+/// load)` filled a shared cache with what `load` reads.
+fn named_reads(
+    hir: &Hir,
+    decl: hir::DeclId,
     inference: &crate::effects::Inference<'_>,
     at: usize,
-) -> Vec<crate::resolve::DefId> {
+) -> Vec<(String, crate::resolve::DefId)> {
+    use crate::infer::MemberRead;
+    use crate::resolve::Resolution;
+    let Some(body) = hir.decl(decl).body.map(|b| hir.body(b)) else {
+        return Vec::new();
+    };
+    let sigs = inference.sigs();
+    let walk = body.walk();
+    let called: BTreeSet<hir::ExprId> = walk
+        .iter()
+        .filter_map(|id| match body.expr(*id) {
+            Expr::Call { callee, .. } => Some(*callee),
+            _ => None,
+        })
+        .collect();
+    let types = std::cell::OnceCell::new();
+    let types = || types.get_or_init(|| crate::infer::Types::of_decl(sigs, hir, decl, body));
     let mut out = Vec::new();
-    for id in body.walk() {
+    for id in walk {
+        let path = || path_of(body, id);
         let read = match body.expr(id) {
-            // A call through a local is the local's, never a declaration
-            // of its spelling's (ADR-0063).
-            Expr::Call { callee, .. }
-                if matches!(body.expr(*callee), Expr::Name(_))
-                    && inference.local(at, body, *callee) =>
-            {
-                continue;
-            }
-            Expr::Call { callee, .. } => path_of(body, *callee),
+            // A name of a local is the local's, never a declaration of its
+            // spelling's (ADR-0063).
+            Expr::Name(_) if inference.local(at, body, id) => continue,
+            Expr::Name(_) => path(),
+            Expr::Field { name, .. } => match types().member_read(body, id) {
+                Some(MemberRead::Member(Some(sig))) => {
+                    if !sig.is_field() {
+                        out.push((name.clone(), sig.definition));
+                    }
+                    continue;
+                }
+                _ if called.contains(&id) => path(),
+                Some(MemberRead::Path) => {
+                    let found = sigs.workspace().resolve_path(at, &path());
+                    if let Resolution::Local(def) | Resolution::Imported { def, .. } = found {
+                        out.push((name.clone(), def));
+                    }
+                    continue;
+                }
+                _ => continue,
+            },
             Expr::Keyword {
                 keyword, modifiers, ..
             } if crate::hir::reads_a_declaration(keyword) => {
@@ -9201,7 +9251,8 @@ fn reads_of(
             continue;
         }
         if let Some(def) = inference.called_from(at, &read) {
-            out.push(def);
+            let name = read.rsplit('.').next().unwrap_or(&read);
+            out.push((name.to_string(), def));
         }
     }
     out
@@ -9217,33 +9268,10 @@ fn observed_from(
     at: usize,
     decl: &Decl,
 ) -> Option<String> {
-    let body = hir.body(decl.body?);
-    for id in body.walk() {
-        let called = match body.expr(id) {
-            // A call through a local is the local's, never a declaration
-            // of its spelling's (ADR-0063).
-            Expr::Call { callee, .. }
-                if matches!(body.expr(*callee), Expr::Name(_))
-                    && inference.local(at, body, *callee) =>
-            {
-                continue;
-            }
-            Expr::Call { callee, .. } => path_of(body, *callee),
-            Expr::Keyword {
-                keyword, modifiers, ..
-            } if crate::hir::reads_a_declaration(keyword) => {
-                modifiers.first().cloned().unwrap_or_default()
-            }
-            _ => continue,
-        };
-        let Some(def) = inference.called_from(at, &called) else {
-            continue;
-        };
-        if !reads.through(def).is_public() {
-            return Some(called.rsplit('.').next().unwrap_or(&called).to_string());
-        }
-    }
-    None
+    named_reads(hir, decl_id_of(hir, decl), inference, at)
+        .into_iter()
+        .find(|(_, def)| !reads.through(*def).is_public())
+        .map(|(read, _)| read)
 }
 
 /// **What calling each declaration makes, from its body** (ADR-0129).
@@ -9715,6 +9743,15 @@ struct Given {
     first_label: Label,
 }
 
+/// What a declaration's parameter at `i` gives it: what it is, which a function
+/// answering a session's value is too, and what is in it, a secret left out.
+fn held_by(sigs: &Signatures, sig: &crate::signatures::Signature, i: usize) -> Label {
+    let ty = sig.params.get(i).and_then(Option::as_ref);
+    let ty = ty.and_then(crate::resolved::TypeResolution::resolved);
+    let held = ty.map(|ty| sigs.label(ty).join(&sigs.inside(ty)));
+    without_secrets(&held.unwrap_or_default())
+}
+
 /// The labels a declaration's parameters state, by what each is and what is in
 /// it, a secret left out, with the first parameter stating one (ADR-0128). A
 /// secret a parameter states is a key the declaration uses, not a value it
@@ -9722,18 +9759,8 @@ struct Given {
 fn given_label(sigs: &Signatures, sig: &crate::signatures::Signature) -> Option<Given> {
     let mut label = Label::public();
     let mut first = None;
-    for (i, param) in sig.params.iter().enumerate() {
-        let Some(ty) = param
-            .as_ref()
-            .and_then(crate::resolved::TypeResolution::resolved)
-        else {
-            continue;
-        };
-        let held = sigs
-            .inside(ty)
-            .restrictions()
-            .filter(|r| !matches!(r, Restriction::Secret(_)))
-            .fold(Label::public(), |l, r| l.join(&Label::of(r.clone())));
+    for i in 0..sig.params.len() {
+        let held = held_by(sigs, sig, i);
         if held.is_public() {
             continue;
         }
@@ -9984,7 +10011,7 @@ fn given_whole(
         }
     });
     let holds = holds.collect::<Vec<_>>().join(", and it ");
-    let of = whole.ty.as_ref().map(ToString::to_string);
+    let of = whole.ty.as_ref().and_then(|ty| sigs.resolved(ty, &span));
     let what = of.map_or("value".to_string(), |ty| format!("`{ty}`"));
     let named = match (body.expr(whole.at), &whole.ty) {
         (Expr::Name(n), Some(ty)) if labels.is_a(body, whole.at, ty) => {
@@ -10215,23 +10242,35 @@ fn privacy_flow(
     // one: `key store, org` with `org: Organization<OrganizationId>` keys by
     // the tenant as surely as `key store, organization` (ADR-0128).
     let mut covered: Vec<String> = items.iter().map(|i| i.to_string()).collect();
+    // What it holds of anyone but what such an item gives it, and what that
+    // gives. A `t: Tenant` in the key is told apart there by all that is in
+    // it, and says nothing of whose value is read beside it: a buyer's price,
+    // `key supplier`, is served to the next buyer.
+    let mut elsewhere = label_of(decl).join(&read).join(&reads.elsewhere(def));
+    let mut keyed = Label::public();
     if let Some(sig) = sigs.by_def(def) {
-        for (name, param) in sig.names.iter().zip(&sig.params) {
-            let Some(ty) = param
-                .as_ref()
-                .and_then(crate::resolved::TypeResolution::resolved)
-            else {
+        for (i, name) in sig.names.iter().enumerate() {
+            let held = held_by(sigs, sig, i);
+            if !items.contains(&name.as_str()) {
+                elsewhere = elsewhere.join(&held);
                 continue;
-            };
-            if items.contains(&name.as_str()) {
-                covered.extend(sigs.inside(ty).required_cache_partitions());
+            }
+            keyed = keyed.join(&held);
+            let ty = sig.params.get(i).and_then(Option::as_ref);
+            if let Some(ty) = ty.and_then(crate::resolved::TypeResolution::resolved) {
+                covered.extend(sigs.stated(ty).required_cache_partitions());
             }
         }
     }
+    let (elsewhere, keyed) = (
+        elsewhere.required_cache_partitions(),
+        keyed.required_cache_partitions(),
+    );
     let missing: Vec<String> = label
         .required_cache_partitions()
         .into_iter()
         .filter(|p| !covered.contains(p))
+        .filter(|p| elsewhere.contains(p) || !keyed.contains(p))
         .collect();
     if missing.is_empty() {
         return;

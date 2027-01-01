@@ -3,9 +3,10 @@
 
 Each mutant undoes one piece: what a type is made of and what is in it, which
 values a log is given all of, by a call, by a function handed to one and by one
-that gives another what it holds, what a comparison tells, what a shared cache
-and a page's handlers are given all of, and that `subscribe X(..)` is the read
-that `subscription X(..)` is. The tests in
+that gives another what it holds, what is known of a type, what a comparison tells,
+what a shared cache and a page's handlers are given all of, what a shared key
+covers, and that `subscribe X(..)` is the read that
+`subscription X(..)` is. The tests in
 `a_value_given_whole.rs` and `subscribe_reads_what_it_names.rs` must then fail.
 
 Run from the repository root; `just e14-a-value-given-whole` records the
@@ -20,9 +21,11 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
 HIR = ROOT / "compiler/pw-core/src/hir.rs"
+INFER = ROOT / "compiler/pw-core/src/infer.rs"
 LABELS = ROOT / "compiler/pw-core/src/labels.rs"
 RESUME = ROOT / "compiler/pw-core/src/resume.rs"
 SIGNATURES = ROOT / "compiler/pw-core/src/signatures.rs"
+VALUES = ROOT / "compiler/pw-core/src/values.rs"
 
 # (what is undone, file, anchor, replacement)
 MUTANTS = [
@@ -36,20 +39,22 @@ MUTANTS = [
     (
         "a record holds nothing",
         SIGNATURES,
-        "        for part in fields.chain(payloads).chain(&declared.representation) {\n",
-        "        for part in fields.take(0).chain(payloads).chain(&declared.representation) {\n",
+        "        let fields = fields.into_iter().flatten().map(|(n, t)| (Some(n), t));\n",
+        "        let fields = fields.into_iter().flatten().map(|(n, t)| (Some(n), t)).take(0);\n",
     ),
     (
         "a case's payload holds nothing",
         SIGNATURES,
-        "        for part in fields.chain(payloads).chain(&declared.representation) {\n",
-        "        for part in fields.chain(payloads.take(0)).chain(&declared.representation) {\n",
+        "        let cases = cases.into_iter().flatten();\n"
+        "        fields\n",
+        "        let cases = cases.into_iter().flatten().take(0);\n"
+        "        fields\n",
     ),
     (
         "what an opaque type is made of holds nothing",
         SIGNATURES,
-        "        for part in fields.chain(payloads).chain(&declared.representation) {\n",
-        "        for part in fields.chain(payloads) {\n",
+        "            .chain(declared.and_then(|t| Some((None, t.representation.as_ref()?))))\n",
+        "            .chain(None)\n",
     ),
     (
         "what a type is applied to holds nothing",
@@ -60,16 +65,89 @@ MUTANTS = [
     (
         "a function in a record is what it answers",
         SIGNATURES,
-        "        if ty.as_builtin() == Some(Builtin::Function) {\n"
-        "            return;\n"
-        "        }\n",
+        "            Ty::Builtin(Builtin::Function, _) => (&[], None),\n",
         "",
     ),
     (
         "a diagnostic does not name the field",
         SIGNATURES,
-        "            Some(name.cloned().into_iter().chain(path).collect::<Vec<_>>())\n",
-        "            let _ = name;\n            Some(path)\n",
+        "                        let path = path.iter().chain(name).cloned().collect();\n",
+        "                        let _ = name;\n"
+        "                        let path = path.clone();\n",
+    ),
+    (
+        "a diagnostic names a field of what a type is applied to, and not where that is",
+        SIGNATURES,
+        "            if !matches!(&ty, Ty::Nominal(def, _) if self.says_its_parts(*def)) {\n",
+        "            if true {\n",
+    ),
+    (
+        "a diagnostic does not find what stands for a field's `T`",
+        SIGNATURES,
+        "substituted(&Ty::of(part), *def, args);",
+        "substituted(&Ty::of(part), *def, &[]);",
+    ),
+    (
+        "an opaque type holds none of what it does not say it is made of",
+        SIGNATURES,
+        "            .is_some_and(|t| t.record.is_some() || t.variants.is_some())\n",
+        "            .is_some_and(|t| t.record.is_some() || t.variants.is_some() || t.representation.is_some())\n",
+    ),
+    (
+        "a type whose cases carry nothing may hold what it is applied to",
+        SIGNATURES,
+        "            .is_some_and(|t| t.record.is_some() || t.variants.is_some())\n",
+        "            .is_some_and(|t| {\n"
+        "                let mut cases = t.variants.iter().flatten();\n"
+        "                t.record.is_some() || cases.any(|(_, payload)| !payload.is_empty())\n"
+        "            })\n",
+    ),
+    (
+        "a type holds all that it is applied to",
+        SIGNATURES,
+        "        !self.unheld.contains(&(def, index as u32))\n",
+        "        let _ = (&self.unheld, def, index);\n"
+        "        true\n",
+    ),
+    (
+        "a type holds what a function in it takes or gives",
+        SIGNATURES,
+        "                || ty.as_builtin() != Some(Builtin::Function)\n"
+        "                    && (ty.args()",
+        "                || (ty.args()",
+    ),
+    (
+        "a type holds what one in it is only applied to",
+        SIGNATURES,
+        ".any(|(i, a)| held(i) && holds(a, of, unheld))",
+        ".any(|(i, a)| (held(i) || true) && holds(a, of, unheld))",
+    ),
+    # What is known of a type.
+    (
+        "a type known in part is not known",
+        LABELS,
+        "        let known = self.types.known(body, id);\n",
+        "        let known = self.types.of(body, id).map_or(Ty::Unknown, |t| Ty::of(&t));\n",
+    ),
+    (
+        "what a function kept in a `let` gives is not known",
+        LABELS,
+        "                    me.lets.insert(Binder::Pattern(*pat), *init);\n",
+        "                    let _ = (pat, init);\n",
+    ),
+    (
+        "`x |> f` is the function `f`",
+        VALUES,
+        "                BinOp::Pipe => self.piped_to(*lhs, *rhs),\n",
+        "                BinOp::Pipe => self.of(*rhs),\n",
+    ),
+    (
+        "a call of what a field holds is the field",
+        INFER,
+        "                if sig.is_field() {\n"
+        "                    return None;\n",
+        "                if sig.is_field() && false {\n"
+        "                    return None;\n",
     ),
     # What a log is given all of.
     (
@@ -87,13 +165,20 @@ MUTANTS = [
     (
         "a parameter's stated type is not its body's to answer for",
         LABELS,
-        "                Some(p) => stands_for(p, &ty, &mut bound),\n"
-        "                None => bound.push((ty.clone(), ty)),\n"
-        "            }\n"
-        "            out.extend(bound.into_iter().map(|(_, ty)| (g.value, ty)));\n",
-        "                Some(_) | None => bound.push((ty.clone(), ty)),\n"
-        "            }\n"
-        "            out.extend(bound.into_iter().map(|(_, ty)| (g.value, ty)));\n",
+        "            let given = self.given_of(says, ty).into_iter();\n",
+        "            let given = self.given_of(says.filter(|_| false), ty).into_iter();\n",
+    ),
+    (
+        "a function with no body answers for what it is given",
+        LABELS,
+        "                    stated(sig, at).filter(|_| !self.sigs.is_host(sig.definition))\n",
+        "                    stated(sig, at)\n",
+    ),
+    (
+        "what a type only mentions stands for its type parameter",
+        LABELS,
+        "                if stated.def_id().is_none_or(|def| held(def, i)) {\n",
+        "                if stated.def_id().is_none_or(|def| held(def, i) || true) {\n",
     ),
     (
         "a parameter that reaches no log is written to one",
@@ -118,26 +203,38 @@ MUTANTS = [
     (
         "a declaration that takes any says what it takes",
         LABELS,
-        "            takes_any: logs && sig.params.iter().any(any),\n",
-        "            takes_any: logs && !sig.params.iter().any(any) && false,\n",
+        "            takes_any: logs && (self.sigs.is_host(sig.definition) || sig.params.iter().any(any)),\n",
+        "            takes_any: logs && self.sigs.is_host(sig.definition) && sig.params.iter().any(any),\n",
     ),
     (
         "a declaration that says what it takes takes any",
         LABELS,
+        "            takes_any: logs && (self.sigs.is_host(sig.definition) || sig.params.iter().any(any)),\n",
+        "            takes_any: logs && (true || sig.params.iter().any(any)),\n",
+    ),
+    (
+        "a function with no body says what it takes",
+        LABELS,
+        "            takes_any: logs && (self.sigs.is_host(sig.definition) || sig.params.iter().any(any)),\n",
         "            takes_any: logs && sig.params.iter().any(any),\n",
-        "            takes_any: logs && (sig.params.iter().any(any) || true),\n",
     ),
     (
         "a lambda whose types are not known says what it takes",
         LABELS,
-        "                    takes_any: done.logs && body.walk_from(*inner).into_iter().any(unsaid),\n",
-        "                    takes_any: done.logs && body.walk_from(*inner).into_iter().any(unsaid) && false,\n",
+        "                    takes_any: done.takes_any || unsaid,\n",
+        "                    takes_any: done.takes_any || unsaid && false,\n",
     ),
     (
         "a lambda whose types are known takes any",
         LABELS,
-        "                    takes_any: done.logs && body.walk_from(*inner).into_iter().any(unsaid),\n",
-        "                    takes_any: done.logs || body.walk_from(*inner).into_iter().any(unsaid),\n",
+        "                    takes_any: done.takes_any || unsaid,\n",
+        "                    takes_any: done.takes_any || unsaid || done.logs,\n",
+    ),
+    (
+        "a lambda that answers one that takes any does not say so",
+        LABELS,
+        "                    takes_any: done.takes_any || unsaid,\n",
+        "                    takes_any: unsaid,\n",
     ),
     (
         "one of two functions says it for both",
@@ -150,7 +247,8 @@ MUTANTS = [
         LABELS,
         "        called && sig.effects.iter().any(|e| is_public_log(e))\n"
         "            || self\n",
-        "        let _ = called;\n        self\n",
+        "        let _ = called;\n"
+        "        self\n",
     ),
     # What a function handed to a call is given all of.
     (
@@ -158,30 +256,33 @@ MUTANTS = [
         LABELS,
         "                let whole = self.handed_whole(body, &site, fed.index, &function);\n"
         "                reaching.push",
-        "                let whole = Vec::new();\n                reaching.push",
+        "                let whole = Vec::new();\n"
+        "                reaching.push",
     ),
     (
         "what the callee says it calls it with is not read",
         LABELS,
-        "            out.extend(takes.iter().map(|t| (value(index), t.clone())));\n",
+        "            out.extend(takes.iter().map(|t| (value(index), Ty::of(t))));\n",
         "",
     ),
     (
         "what stands for a type parameter is not read",
         LABELS,
-        "                out.extend(bound.into_iter().map(|(_, ty)| (value(i), ty)));\n",
-        "",
+        "                out.extend(given.map(|(_, ty)| (value(i), ty)));\n",
+        "                let _ = given;\n",
     ),
     (
         "a type parameter stands for every other",
         LABELS,
-        "                bound.retain(|(p, _)| given(p));\n",
-        "                let _ = given;\n",
+        "                    (p.as_ref()).is_none_or(|p| takes.iter().any(|t| mentions(t, p)))\n",
+        "                    (p.as_ref()).is_none_or(|p| true || takes.iter().any(|t| mentions(t, p)))\n",
     ),
     (
         "a function that takes a stated type is given any",
         LABELS,
-        "        if !function.takes_any {\n            return Vec::new();\n        }\n",
+        "        if !function.takes_any {\n"
+        "            return Vec::new();\n"
+        "        }\n",
         "",
     ),
     (
@@ -189,6 +290,18 @@ MUTANTS = [
         LABELS,
         "            held.extend(self.held(site.named, &hands, true));\n",
         "            let _ = hands;\n",
+    ),
+    (
+        "a callee that says nothing gives all it is given, whatever its type",
+        LABELS,
+        "                let says = says(i).filter(|_| !host);\n",
+        "                let says = says(i).filter(|_| !host && false);\n",
+    ),
+    (
+        "one with no body answers for what it gives on",
+        LABELS,
+        "                let says = says(i).filter(|_| !host);\n",
+        "                let says = says(i).filter(|_| !host || true);\n",
     ),
     (
         "what another function there gives it is not read",
@@ -213,13 +326,28 @@ MUTANTS = [
         LABELS,
         "                    l.join(&self.inside(body, values[i].0))\n"
         "                        .join(&values[i].1.hands_whole)\n",
-        "                    let _ = i;\n                    l\n",
+        "                    let _ = i;\n"
+        "                    l\n",
     ),
     # What a comparison tells.
     (
         "two records are compared by what they are",
         LABELS,
-        "                    .join(&self.inside(body, *side))\n",
+        "                told.join(&self.inside(body, *lhs))\n"
+        "                    .join(&self.inside(body, *rhs))\n",
+        "                told\n",
+    ),
+    (
+        "what has nothing in it tells what is in the other",
+        LABELS,
+        "                if self.tells_nothing(body, *lhs) || self.tells_nothing(body, *rhs) {\n",
+        "                if false {\n",
+    ),
+    (
+        "and so where neither says its type",
+        LABELS,
+        "                && !self.tells_nothing(body, *lhs)\n"
+        "                && !self.tells_nothing(body, *rhs)\n",
         "",
     ),
     (
@@ -229,29 +357,61 @@ MUTANTS = [
         "        self.made_of(body, id)\n",
     ),
     (
+        "a comparison of two type parameters is not seen",
+        LABELS,
+        "                    self.parameters(side, &mut out.compares.of);\n",
+        "                    let _ = side;\n",
+    ),
+    (
         "a comparison of any two is not seen",
         LABELS,
-        "                out.compares |= of_any(*lhs) || of_any(*rhs);\n",
-        "                let _ = (lhs, rhs);\n",
+        "                out.compares.any |= unsaid;\n",
+        "                let _ = unsaid;\n",
     ),
     (
         "every comparison is of any two",
         LABELS,
-        "                out.compares |= of_any(*lhs) || of_any(*rhs);\n",
-        "                let _ = (lhs, rhs);\n                out.compares = true;\n",
+        "                out.compares.any |= unsaid;\n",
+        "                out.compares.any |= unsaid || true;\n",
     ),
     (
         "a function that calls one that compares does not",
         LABELS,
-        "            out.compares |= (callee.compares || values.iter().any(|(_, f)| f.compares))\n"
-        "                && values.iter().any(|(v, _)| of_any(*v));\n",
-        "",
+        "                self.parameters(&ty, &mut out.compares.of);\n"
+        "                out.compares.any |= self.unsaid(&ty);\n",
+        "                let _ = ty;\n",
     ),
     (
         "one given a function that compares does not",
         LABELS,
-        "        if !self.called(body, &site).compares && !site.given.iter().any(given) {\n",
-        "        let _ = given;\n        if !self.called(body, &site).compares {\n",
+        "        if callee.compares.any || given.iter().any(|c| c.any || !bound(c)) {\n",
+        "        if callee.compares.any || given.iter().any(|c| false && !bound(c)) {\n",
+    ),
+    (
+        "a call compares all that it is given",
+        LABELS,
+        "        if callee.compares.any || given.iter().any(|c| c.any || !bound(c)) {\n",
+        "        if true || given.iter().any(|c| c.any || !bound(c)) {\n",
+    ),
+    (
+        "a function written here compares all that it is given",
+        LABELS,
+        "                if binds(binder) {\n"
+        "                    continue;\n",
+        "                if binds(binder) && false {\n"
+        "                    continue;\n",
+    ),
+    (
+        "what a `let` keeps is something, where it keeps nothing",
+        LABELS,
+        "                kept.is_some_and(|init| self.tells_nothing(body, *init))\n",
+        "                kept.is_some_and(|init| self.tells_nothing(body, *init) && false)\n",
+    ),
+    (
+        "what is compared is not known, and is taken for nothing",
+        LABELS,
+        "            if !said && !binds(binder) {\n",
+        "            if !said && !binds(binder) && false {\n",
     ),
     # What else is given away whole.
     (
@@ -264,20 +424,131 @@ MUTANTS = [
     (
         "a shared cache is given what a parameter is, and not what is in it",
         CHECK,
-        "            .inside(ty)\n            .restrictions()\n",
-        "            .label(ty)\n            .restrictions()\n",
+        "    let held = ty.map(|ty| sigs.label(ty).join(&sigs.inside(ty)));\n",
+        "    let held = ty.map(|ty| sigs.label(ty));\n",
+    ),
+    (
+        "a shared cache is given what is in a parameter, and not what it is",
+        CHECK,
+        "    let held = ty.map(|ty| sigs.label(ty).join(&sigs.inside(ty)));\n",
+        "    let held = ty.map(|ty| sigs.inside(ty));\n",
+    ),
+    (
+        "a tenant in the key covers whatever else is read",
+        CHECK,
+        "                covered.extend(sigs.stated(ty).required_cache_partitions());\n",
+        "                covered.extend(sigs.inside(ty).required_cache_partitions());\n",
+    ),
+    (
+        "and one that an opaque type is made of",
+        CHECK,
+        "                covered.extend(sigs.stated(ty).required_cache_partitions());\n",
+        "                covered.extend(sigs.label(ty).required_cache_partitions());\n",
+    ),
+    (
+        "what a tenant in the key gives is asked of the key again",
+        CHECK,
+        "        .filter(|p| elsewhere.contains(p) || !keyed.contains(p))\n",
+        "        .filter(|p| elsewhere.contains(p) || !keyed.contains(p) || true)\n",
+    ),
+    (
+        "a tenant that is not in the key is covered by one that is",
+        CHECK,
+        "                elsewhere = elsewhere.join(&held);\n"
+        "                continue;\n",
+        "                continue;\n",
+    ),
+    (
+        "what is read beside the key is covered by it",
+        CHECK,
+        ".join(&reads.elsewhere(def));\n",
+        ";\n",
+    ),
+    (
+        "a caller reads what is in what it gives",
+        CHECK,
+        "l.join(&sigs.stated(ty)));\n",
+        "l.join(&sigs.inside(ty)));\n",
+    ),
+    (
+        "a shared cache is not told what its own parameters give it",
+        CHECK,
+        "        self.declared(def).join(&self.through(def)).join(&given)\n",
+        "        let _ = given;\n"
+        "        self.declared(def).join(&self.through(def))\n",
+    ),
+    (
+        "a function named and not called is no read",
+        CHECK,
+        "            Expr::Name(_) => path(),\n",
+        "            Expr::Name(_) if !called.contains(&id) => continue,\n"
+        "            Expr::Name(_) => path(),\n",
+    ),
+    (
+        "a function named by its module's path and not called is no read",
+        CHECK,
+        "                        out.push((name.clone(), def));\n",
+        "                        let _ = def;\n",
+    ),
+    (
+        "a function read from a value is no read",
+        CHECK,
+        "                        out.push((name.clone(), sig.definition));\n",
+        "                        let _ = sig;\n",
     ),
     (
         "a page leaves its handlers what a value is, and not what is in it",
         RESUME,
-        "labels.label(body, expr).join(&labels.inside(body, expr))",
-        "labels.label(body, expr)",
+        ".fold(own.clone(), |l, (_, held, _)| l.join(held));",
+        ".fold(own.clone(), |l, _| l);",
+    ),
+    (
+        "a page leaves its handlers all of what they read a part of",
+        RESUME,
+        "            false => (path, e),\n",
+        "            false => (capture.clone(), *whole),\n",
+    ),
+    (
+        "a manifest does not say where in it the private value is",
+        RESUME,
+        "                        let name = within(&restriction);\n",
+        "                        let _ = within(&restriction);\n",
     ),
     (
         "a page leaves a view's handlers what a prop is, and not what is in it",
         RESUME,
-        "labels.label(body, e).join(&labels.inside(body, e))",
-        "labels.label(body, e)",
+        "            let mut held = labels.label(body, e).join(&taken.holds);\n",
+        "            let mut held = labels.label(body, e);\n",
+    ),
+    (
+        "a page leaves a view's handlers all of a prop they read a part of",
+        RESUME,
+        "                    taken.unsaid |= labels.known(body, *read).key().is_none();\n",
+        "                    taken.unsaid |= labels.known(body, *read).key().is_none() || true;\n",
+    ),
+    (
+        "a page leaves its handlers what a member function makes, by its type alone",
+        RESUME,
+        "labels.all_of(body, *e), ",
+        "labels.inside(body, *e), ",
+    ),
+    (
+        "and so a view's handlers",
+        RESUME,
+        ".join(&labels.all_of(body, *read));",
+        ".join(&labels.inside(body, *read));",
+    ),
+    (
+        "what a view does not say the type of has nothing in it",
+        RESUME,
+        "            if taken.unsaid {\n",
+        "            if taken.unsaid && false {\n",
+    ),
+    (
+        "what a view gives one inside it is not followed",
+        RESUME,
+        "            taken.holds = taken.holds.join(&more.holds);\n",
+        "",
     ),
     # One read, written two ways.
     (
@@ -297,6 +568,12 @@ MUTANTS = [
         CHECK,
         '                "subscription" | "subscribe" => (&[DeclKind::Subscription], "a subscription"),\n',
         '                "subscription" => (&[DeclKind::Subscription], "a subscription"),\n',
+    ),
+    (
+        "`subscription` may be kept longer than what reads it",
+        CHECK,
+        '            } if matches!(keyword.as_str(), "observe" | "subscribe" | "subscription") => {\n',
+        '            } if matches!(keyword.as_str(), "observe" | "subscribe") => {\n',
     ),
 ]
 

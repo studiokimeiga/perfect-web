@@ -127,7 +127,7 @@ fn capture_codes(sources: &[&str]) -> Vec<&'static str> {
         &sigs,
         &pw_core::labels::Summaries::default(),
         &facts,
-        &pw_core::resume::captured_params(&refs, &sigs),
+        &pw_core::resume::captured_params(&refs, &sigs, &pw_core::labels::Summaries::default()),
         refs.len() - 1,
         &mut ds,
     );

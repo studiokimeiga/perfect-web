@@ -4,12 +4,15 @@
 //! their resolved identities, or the reason resolution failed, never a second
 //! head/argument spelling. Missing and invalid annotations are distinct states.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use crate::hir::{Decl, DeclKind, DeclaredType, Hir, Span};
 use crate::privacy::{Label, Restriction};
 use crate::resolve::{DefId, Namespace, Resolution, Workspace};
-use crate::resolved::{self, Builtin, Primitive, ResolvedType, StableTypeId, TypeResolution};
+use crate::resolved::{
+    self, Builtin, Primitive, ResolvedType, StableDeclId, StableTypeId, TypeResolution,
+};
+use crate::values::Ty;
 
 /// Closed set of constructors provided by the selected platform module.
 #[derive(Debug, Clone, Copy)]
@@ -170,6 +173,10 @@ pub struct Signatures {
     /// `Maps`.
     by_member: BTreeMap<(Receiver, String), Vec<Signature>>,
     types: BTreeMap<DefId, TypeDecl>,
+    /// [`Signatures::unheld_parameters`].
+    unheld: BTreeSet<(DefId, u32)>,
+    /// Each function with no body ([`Signatures::is_host`]).
+    host: BTreeSet<DefId>,
     /// Immutable resolver snapshot, mechanically copied from the checked set.
     workspace: Workspace,
     /// Stable declaration paths are a projection of DefId, not a name lookup.
@@ -407,8 +414,12 @@ impl Signatures {
                 }
                 // UI declarations need interfaces too, but are not term-callable.
                 out.by_def.insert(def, sig);
+                if decl.kind == DeclKind::Fn && decl.body.is_none() {
+                    out.host.insert(def);
+                }
             }
         }
+        out.unheld = out.unheld_parameters();
         out
     }
 
@@ -790,49 +801,31 @@ impl Signatures {
     /// beside it is no secret. [`Signatures::inside`] says that of a value
     /// given away whole.
     pub fn label(&self, ty: &ResolvedType) -> Label {
-        self.label_seen(ty, &mut BTreeSet::new())
+        self.label_seen(ty, &mut Some(BTreeSet::new()))
     }
 
-    fn label_seen(&self, ty: &ResolvedType, seen: &mut BTreeSet<DefId>) -> Label {
+    /// And what it is by its name alone, whatever an opaque type is made of.
+    pub(crate) fn stated(&self, ty: &ResolvedType) -> Label {
+        self.label_seen(ty, &mut None)
+    }
+
+    fn label_seen(&self, ty: &ResolvedType, seen: &mut Option<BTreeSet<DefId>>) -> Label {
         let mut label = Label::public();
         if let Some(qualifier) = self.privacy_qualifier(ty)
             && let Some(arg) = ty.args().first()
             && let Some(identity) = self.stable_type(arg)
         {
-            // Preserve the legacy names of the selected platform's intrinsic
-            // principals. Every other identity stays fully qualified.
-            let key = match &identity {
-                StableTypeId::Declared { path, args }
-                    if args.is_empty()
-                        && matches!(
-                            path.as_str(),
-                            "capability.SessionId"
-                                | "capability.UserId"
-                                | "capability.OrganizationId"
-                                | "capability.Payments"
-                                | "capability.Signing"
-                        ) =>
-                {
-                    path.trim_start_matches("capability.").to_string()
-                }
-                _ => format!("type:{}", identity),
-            };
-            label = Label::of(match qualifier {
-                PrivacyQualifier::Secret => Restriction::Secret(key),
-                PrivacyQualifier::Session => Restriction::Session(key),
-                PrivacyQualifier::User => Restriction::User(key),
-                PrivacyQualifier::Organization => Restriction::Organization(key),
-            });
+            label = restricted(qualifier, &identity);
         }
         for arg in ty.args() {
             label = label.join(&self.label_seen(arg, seen));
         }
-        if let Some(def) = ty.def_id().filter(|d| seen.insert(*d)) {
+        let mut opened = |d: &DefId| seen.as_mut().is_some_and(|seen| seen.insert(*d));
+        if let Some(def) = ty.def_id().filter(&mut opened) {
             let made_of = self.type_decl(def).and_then(|t| t.representation.as_ref());
             if let Some(made_of) = made_of.and_then(TypeResolution::resolved) {
                 label = label.join(&self.label_seen(made_of, seen));
             }
-            seen.remove(&def);
         }
         label
     }
@@ -840,70 +833,234 @@ impl Signatures {
     /// **What a value of type `ty` tells whoever is given all of it**: what it
     /// is, and what its fields, its cases' payloads and what those are made of
     /// are, at any depth. A function in it tells nothing: it is not called by
-    /// being read.
+    /// being read. Nor does what the type is applied to and no value of it
+    /// holds: a `type Ref<T> = Ref { id: String }` is its text, whatever `T`.
     pub fn inside(&self, ty: &ResolvedType) -> Label {
+        self.inside_known(&Ty::of(ty))
+    }
+
+    /// And of what is known of a type: `Ok(c)` is a `Result` of a `Creds` or
+    /// of something the program does not say, and a `Creds` is in it.
+    pub(crate) fn inside_known(&self, ty: &Ty) -> Label {
         let mut told = Label::public();
         self.inside_seen(ty, &mut BTreeSet::new(), &mut told);
         told
     }
 
-    /// **Where in a value of type `ty` what `of` restricts is**: the names of
-    /// the fields and the cases that lead to it, `inner.key`, and none where
-    /// it is what the type is applied to or made of.
-    pub fn found_in(&self, ty: &ResolvedType, of: &Restriction) -> Vec<String> {
-        self.found_seen(ty, of, &mut BTreeSet::new())
-            .unwrap_or_default()
-    }
-
-    fn found_seen(
-        &self,
-        ty: &ResolvedType,
-        of: &Restriction,
-        seen: &mut BTreeSet<DefId>,
-    ) -> Option<Vec<String>> {
-        if ty.as_builtin() == Some(Builtin::Function) {
-            return None;
-        }
-        if self.label(ty).restrictions().any(|r| r == of) {
-            return Some(Vec::new());
-        }
-        if let Some(path) = ty.args().iter().find_map(|a| self.found_seen(a, of, seen)) {
-            return Some(path);
-        }
-        let declared = ty.def_id().filter(|d| seen.insert(*d));
-        let declared = declared.and_then(|d| self.type_decl(d))?;
-        let mut within = |name: Option<&String>, part: &TypeResolution| {
-            let path = self.found_seen(part.resolved()?, of, seen)?;
-            Some(name.cloned().into_iter().chain(path).collect::<Vec<_>>())
-        };
-        let mut fields = declared.record.iter().flatten();
-        let mut cases = declared.variants.iter().flatten();
-        fields
-            .find_map(|(name, t)| within(Some(name), t))
-            .or_else(|| cases.find_map(|(n, ts)| ts.iter().find_map(|t| within(Some(n), t))))
-            .or_else(|| within(None, declared.representation.as_ref()?))
-    }
-
-    fn inside_seen(&self, ty: &ResolvedType, seen: &mut BTreeSet<DefId>, told: &mut Label) {
-        if ty.as_builtin() == Some(Builtin::Function) {
-            return;
-        }
-        *told = told.join(&self.label(ty));
-        for arg in ty.args() {
-            self.inside_seen(arg, seen, told);
-        }
-        let declared = ty.def_id().filter(|d| seen.insert(*d));
-        let Some(declared) = declared.and_then(|d| self.type_decl(d)) else {
-            return;
-        };
-        let fields = declared.record.iter().flatten().map(|(_, t)| t);
-        let payloads = declared.variants.iter().flatten().flat_map(|(_, ts)| ts);
-        for part in fields.chain(payloads).chain(&declared.representation) {
-            if let Some(ty) = part.resolved() {
-                self.inside_seen(ty, seen, told);
+    fn inside_seen(&self, ty: &Ty, seen: &mut BTreeSet<DefId>, told: &mut Label) {
+        if let Ty::Nominal(def, args) = ty {
+            *told = told.join(&self.qualified(*def, args));
+            if seen.insert(*def) {
+                for (_, part) in self.parts(*def) {
+                    if let Some(ty) = part.resolved() {
+                        self.inside_seen(&Ty::of(ty), seen, told);
+                    }
+                }
             }
         }
+        for arg in self.held(ty) {
+            self.inside_seen(arg, seen, told);
+        }
     }
+
+    /// **Where in a value of type `ty` what `of` restricts is**: the names of
+    /// the fields and the cases that lead to it, `inner.key`, the nearest
+    /// first. None where it is what `ty` is made of or applied to, and none
+    /// where it is not found soon: a type made of itself at another type has
+    /// no end of parts, and one that gives another two of its own `T` doubles
+    /// at each.
+    pub(crate) fn found_in(&self, ty: &Ty, of: &Restriction) -> Vec<String> {
+        let mut seen = BTreeSet::new();
+        let mut read = 0;
+        let mut next = VecDeque::from([(ty.clone(), Vec::new())]);
+        while let Some((ty, path)) = next.pop_front() {
+            read += size(&ty);
+            if read > 2_000 {
+                break;
+            }
+            if self.identity(&ty).is_some_and(|ty| !seen.insert(ty)) {
+                continue;
+            }
+            if let Ty::Nominal(def, args) = &ty {
+                if self.qualified(*def, args).restrictions().any(|r| r == of) {
+                    return path;
+                }
+                for (name, part) in self.parts(*def) {
+                    if let Some(part) = part.resolved() {
+                        let part = crate::values::substituted(&Ty::of(part), *def, args);
+                        let path = path.iter().chain(name).cloned().collect();
+                        next.push_back((part, path));
+                    }
+                }
+            }
+            // What a record or a case is applied to is in one of its parts.
+            if !matches!(&ty, Ty::Nominal(def, _) if self.says_its_parts(*def)) {
+                next.extend(self.held(&ty).map(|arg| (arg.clone(), path.clone())));
+            }
+        }
+        Vec::new()
+    }
+
+    /// What a value of the platform's `Secret`, `Session`, `User` or
+    /// `Organization` is, and nothing of any other type.
+    fn qualified(&self, def: DefId, args: &[Ty]) -> Label {
+        let Some(qualifier) = self.privacy_kind(def) else {
+            return Label::public();
+        };
+        match args.first().and_then(|a| self.identity(a)) {
+            Some(identity) => restricted(qualifier, &identity),
+            // Of whom is not known, and that it is somebody's is.
+            None => restricted(qualifier, &StableTypeId::Primitive("_".into())),
+        }
+    }
+
+    fn identity(&self, ty: &Ty) -> Option<StableTypeId> {
+        let args =
+            |args: &[Ty]| -> Option<Vec<_>> { args.iter().map(|a| self.identity(a)).collect() };
+        let path = |def: &DefId| self.paths.get(def).cloned();
+        Some(match ty {
+            Ty::Primitive(p) => StableTypeId::Primitive(p.name().into()),
+            Ty::Builtin(b, of) => StableTypeId::Builtin {
+                ctor: b.name().into(),
+                args: args(of)?,
+            },
+            Ty::Nominal(def, of) => StableTypeId::Declared {
+                path: path(def)?,
+                args: args(of)?,
+            },
+            Ty::Parameter { binder, index } => StableTypeId::Parameter {
+                binder: StableDeclId::new(path(binder)?),
+                index: *index,
+            },
+            Ty::Var(_) | Ty::Unknown | Ty::Any => return None,
+        })
+    }
+
+    /// Each part a value of the type `def` is made of, by the field or the
+    /// case it is in.
+    fn parts(&self, def: DefId) -> impl Iterator<Item = (Option<&String>, &TypeResolution)> {
+        let declared = self.type_decl(def);
+        let fields = declared.and_then(|t| t.record.as_ref());
+        let cases = declared.and_then(|t| t.variants.as_ref());
+        let fields = fields.into_iter().flatten().map(|(n, t)| (Some(n), t));
+        let cases = cases.into_iter().flatten();
+        fields
+            .chain(cases.flat_map(|(n, ts)| ts.iter().map(move |t| (Some(n), t))))
+            .chain(declared.and_then(|t| Some((None, t.representation.as_ref()?))))
+    }
+
+    /// **What `ty` is applied to, of which a value of it may hold one**: not
+    /// what a function in it takes and gives, and not a `T` no part mentions.
+    pub(crate) fn held<'t>(&self, ty: &'t Ty) -> impl Iterator<Item = &'t Ty> {
+        let (args, def): (&[Ty], _) = match ty {
+            Ty::Builtin(Builtin::Function, _) => (&[], None),
+            Ty::Builtin(_, args) => (args, None),
+            Ty::Nominal(def, args) => (args, Some(*def)),
+            _ => (&[], None),
+        };
+        let held = move |i: usize| def.is_none_or(|d| self.holds(d, i));
+        let args = args.iter().enumerate();
+        args.filter_map(move |(i, a)| held(i).then_some(a))
+    }
+
+    /// May a value of the type `def` hold one of what it is applied to at
+    /// `index`?
+    pub(crate) fn holds(&self, def: DefId, index: usize) -> bool {
+        !self.unheld.contains(&(def, index as u32))
+    }
+
+    /// Does `def` say what a value of it has in it: a record, or cases? An
+    /// opaque type is made of something, and what stands for what is its
+    /// module's to know: a `Stream<Post>` is a `String`, and gives `Post`s.
+    fn says_its_parts(&self, def: DefId) -> bool {
+        self.type_decl(def)
+            .is_some_and(|t| t.record.is_some() || t.variants.is_some())
+    }
+
+    /// Each type parameter no value of its type holds one of, in whatever its
+    /// parts are made of.
+    fn unheld_parameters(&self) -> BTreeSet<(DefId, u32)> {
+        let arity = |def: &DefId| self.workspace.type_arity(*def).unwrap_or(0) as u32;
+        let of = |def: &DefId| (0..arity(def)).map(|i| (*def, i)).collect::<Vec<_>>();
+        let made = self.types.keys().filter(|d| self.says_its_parts(**d));
+        let mut unheld: BTreeSet<_> = made.flat_map(of).collect();
+        fn holds(ty: &ResolvedType, of: (DefId, u32), unheld: &BTreeSet<(DefId, u32)>) -> bool {
+            let held = |i: usize| {
+                let def = ty.def_id();
+                def.is_none_or(|d| !unheld.contains(&(d, i as u32)))
+            };
+            ty.parameter_binding() == Some(of)
+                || ty.as_builtin() != Some(Builtin::Function)
+                    && (ty.args().iter().enumerate()).any(|(i, a)| held(i) && holds(a, of, unheld))
+        }
+        loop {
+            let found: Vec<_> = unheld
+                .iter()
+                .filter(|of| {
+                    let mut parts = self.parts(of.0).map(|(_, t)| t.resolved());
+                    parts.any(|t| t.is_none_or(|t| holds(t, **of, &unheld)))
+                })
+                .copied()
+                .collect();
+            if found.is_empty() {
+                return unheld;
+            }
+            unheld.retain(|of| !found.contains(of));
+        }
+    }
+
+    /// `t` as a resolved type, each declaration it names by its own name.
+    /// Nothing for one with a hole, a value of any type, or a type parameter,
+    /// none of which a resolved type holds.
+    pub(crate) fn resolved(&self, t: &Ty, span: &Span) -> Option<ResolvedType> {
+        let named = |def| {
+            let path = self.path_of(def)?;
+            Some(path.rsplit('.').next().unwrap_or(path).to_string())
+        };
+        ResolvedType::inferred(&t.key()?, &named, span)
+    }
+
+    /// Has `def` no body, so that what it does with what it is given is not
+    /// written in the program: a `host` function.
+    pub(crate) fn is_host(&self, def: DefId) -> bool {
+        self.host.contains(&def)
+    }
+}
+
+/// How many types `ty` is written with.
+fn size(ty: &Ty) -> usize {
+    match ty {
+        Ty::Builtin(_, args) | Ty::Nominal(_, args) => 1 + args.iter().map(size).sum::<usize>(),
+        _ => 1,
+    }
+}
+
+/// What a value somebody's is, by whose.
+fn restricted(qualifier: PrivacyQualifier, identity: &StableTypeId) -> Label {
+    // Preserve the legacy names of the selected platform's intrinsic
+    // principals. Every other identity stays fully qualified.
+    let key = match identity {
+        StableTypeId::Declared { path, args }
+            if args.is_empty()
+                && matches!(
+                    path.as_str(),
+                    "capability.SessionId"
+                        | "capability.UserId"
+                        | "capability.OrganizationId"
+                        | "capability.Payments"
+                        | "capability.Signing"
+                ) =>
+        {
+            path.trim_start_matches("capability.").to_string()
+        }
+        _ => format!("type:{}", identity),
+    };
+    Label::of(match qualifier {
+        PrivacyQualifier::Secret => Restriction::Secret(key),
+        PrivacyQualifier::Session => Restriction::Session(key),
+        PrivacyQualifier::User => Restriction::User(key),
+        PrivacyQualifier::Organization => Restriction::Organization(key),
+    })
 }
 
 #[cfg(test)]
