@@ -210,15 +210,16 @@ impl TypeFacts {
     }
 
     /// Each type in what a query answers, but not in what it fails with, which is no
-    /// one's: any query may fail with it.
-    fn walk_answer(result: &ResolvedType, f: &mut impl FnMut(&ResolvedType)) {
-        match result.as_builtin() {
-            Some(Builtin::Result) => {
-                if let Some(answer) = result.args().first() {
-                    Self::walk(answer, f);
-                }
-            }
-            _ => Self::walk(result, f),
+    /// one's: any query may fail with it. So is the error of a `Result` inside the
+    /// answer, as of a list whose every element may have failed.
+    fn walk_answer(answer: &ResolvedType, f: &mut impl FnMut(&ResolvedType)) {
+        f(answer);
+        let parts = match answer.as_builtin() {
+            Some(Builtin::Result) => answer.args().get(..1).unwrap_or_default(),
+            _ => answer.args(),
+        };
+        for part in parts {
+            Self::walk_answer(part, f);
         }
     }
 

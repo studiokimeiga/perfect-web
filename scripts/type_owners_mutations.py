@@ -53,8 +53,14 @@ MUTANTS = [
     (
         "an error is the reader's whose query fails with it",
         BOUNDARY,
-        "            Some(Builtin::Result) => {\n                if let Some(answer) = result.args().first() {\n",
-        "            Some(Builtin::Result) => {\n                for answer in result.args() {\n",
+        "            Some(Builtin::Result) => answer.args().get(..1).unwrap_or_default(),\n",
+        "",
+    ),
+    (
+        "an error inside an answer is the reader's",
+        BOUNDARY,
+        "            Self::walk_answer(part, f);\n",
+        "            Self::walk(part, f);\n",
     ),
     # --- and which are not, since everyone's query answers them too
     (

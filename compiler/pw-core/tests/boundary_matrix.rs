@@ -686,13 +686,26 @@ fn a_record_deep_in_what_a_users_query_answers_is_the_users() {
             "{answer}: {told:?}"
         );
     }
-    // What it fails with is no one's: every query of the program may fail with it.
-    let told = of_the_manifest(
-        "\nuser query Basket(s: SessionId) -> Result<Cart, CartError>\n    cache private\n{\n    \
-         todo\n}\n\nview Failed(why: CartError) !{} {\n    signal last: Option<CartError> = None\n    \
-         <button type=\"button\" on:press={() => last = Some(why)}>go</button>\n}\n",
-    );
-    assert_eq!(told, Vec::<String>::new());
+    // What it fails with is no one's, wherever its `Result` is: every query of the program may
+    // fail with it. What another answers beside a cart is the user's.
+    for (answer, whose) in [
+        ("Result<Cart, CartError>", 0),
+        ("Option<Result<Cart, CartError>>", 0),
+        ("List<Result<Cart, CartError>>", 0),
+        ("Map<String, Result<Cart, CartError>>", 0),
+        ("Result<List<Result<Cart, CartError>>, StoreError>", 0),
+        ("Result<Result<Cart, CartError>, CartError>", 0),
+        ("Result<CartError, StoreError>", 1),
+        ("Option<Result<CartError, StoreError>>", 1),
+        ("List<CartError>", 1),
+    ] {
+        let told = of_the_manifest(&format!(
+            "\nuser query Basket(s: SessionId) -> {answer}\n    cache private\n{{\n    todo\n}}\n\n\
+             view Failed(why: CartError) !{{}} {{\n    signal last: Option<CartError> = None\n    \
+             <button type=\"button\" on:press={{() => last = Some(why)}}>go</button>\n}}\n"
+        ));
+        assert_eq!(told.len(), whose, "{answer}: {told:?}");
+    }
 }
 
 #[test]

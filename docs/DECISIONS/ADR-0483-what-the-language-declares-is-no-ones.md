@@ -39,7 +39,8 @@ Two more things were wrong beside it:
    for who answers them.
 2. **Every declared type written in what a scoped declaration answers is given it**, at
    whatever depth: `Cart` in `Result<Map<String, List<Cart>>, CartError>`. Not the error of a
-   `Result`: many queries fail with the same one, and it says why, not whose.
+   `Result`, wherever in the answer it is: many queries fail with the same one, and it says why,
+   not whose.
 3. **But not a type that a declaration with `cache shared` answers too.** Beside `query
    Stores() -> List<Store>` with that clause, `user query Favourites() -> List<Store>` makes
    no `Store` a user's, nor what a `Store` is made of: its fields' types, its cases', and
