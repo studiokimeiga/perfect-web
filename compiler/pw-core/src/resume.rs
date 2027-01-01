@@ -171,7 +171,7 @@ pub fn capture_map(hirs: &[&Hir], sigs: &Signatures) -> crate::template_ir::Hand
 
 /// Each prop a view is given in `body`: its value, the view and its name as
 /// written, and the parameter.
-fn props_in(
+pub(crate) fn props_in(
     body: &crate::hir::Body,
     ws: &Workspace,
     at: usize,

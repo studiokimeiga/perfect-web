@@ -46,7 +46,9 @@ for whoever uses the computer next.
    in the program counts, through views that show views. PW5006 and the device
    rules read a view so. It is reported once, in the view, where the log or
    the command is, and the message names the page that gives the value and the
-   view it came by. A tag names a view as the page is rendered: whatever a type,
+   view it came by. PW6804 is told at the prop instead, where a view keeps on the
+   device what it is given (ADR-0483), and in the view where the value came to it
+   otherwise, as by a signal. A tag names a view as the page is rendered: whatever a type,
    a query or a function of the same name is, `<Member />` is the view.
 2. **PW5003 and PW5007 do not.** A page that passes a secret is refused where
    it passes it, and what a resume manifest may hold is asked of the page.

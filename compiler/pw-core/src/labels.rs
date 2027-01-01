@@ -716,7 +716,7 @@ impl<'a> Labels<'a> {
         imports: &'a [String],
         summaries: Option<&'a Summaries>,
     ) -> Labels<'a> {
-        Labels::read(sigs, hir, id, body, imports, summaries, None, false)
+        Labels::read(sigs, hir, id, body, imports, summaries, None, Props::Untold)
     }
 
     /// The same, a view's parameters carrying what its uses give them and all
@@ -731,7 +731,16 @@ impl<'a> Labels<'a> {
         imports: &'a [String],
         summaries: &'a Summaries,
     ) -> Labels<'a> {
-        Labels::read(sigs, hir, id, body, imports, Some(summaries), None, true)
+        Labels::read(
+            sigs,
+            hir,
+            id,
+            body,
+            imports,
+            Some(summaries),
+            None,
+            Props::ByItsUses,
+        )
     }
 
     /// The same, each parameter of the declaration `track` carrying its own
@@ -746,7 +755,39 @@ impl<'a> Labels<'a> {
         summaries: Option<&'a Summaries>,
         track: Option<crate::hir::DeclId>,
     ) -> Labels<'a> {
-        Labels::read(sigs, hir, id, body, imports, summaries, track, false)
+        Labels::read(
+            sigs,
+            hir,
+            id,
+            body,
+            imports,
+            summaries,
+            track,
+            Props::Untold,
+        )
+    }
+
+    /// **The same, where each parameter that `given` names is given a value of its label**
+    /// (ADR-0483): a view's, whose type says nothing of whose what a page gives it is.
+    pub(crate) fn of_decl_given(
+        sigs: &'a Signatures,
+        hir: &'a crate::hir::Hir,
+        id: crate::hir::DeclId,
+        body: &Body,
+        imports: &'a [String],
+        summaries: Option<&'a Summaries>,
+        given: &[(usize, Label)],
+    ) -> Labels<'a> {
+        Labels::read(
+            sigs,
+            hir,
+            id,
+            body,
+            imports,
+            summaries,
+            None,
+            Props::These(given),
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -758,7 +799,7 @@ impl<'a> Labels<'a> {
         imports: &'a [String],
         summaries: Option<&'a Summaries>,
         track: Option<crate::hir::DeclId>,
-        as_used: bool,
+        given: Props<'_>,
     ) -> Labels<'a> {
         let decl = hir.decl(id);
         let module = hir.module_of(id);
@@ -766,8 +807,19 @@ impl<'a> Labels<'a> {
         let parent = crate::lexical::enclosing(hir, id).and_then(|p| {
             let b = hir.decl(p).body?;
             let body = hir.body(b);
+            let of_the_parent = match given {
+                Props::These(_) => Props::Untold,
+                given => given,
+            };
             Some(Labels::read(
-                sigs, hir, p, body, imports, summaries, None, as_used,
+                sigs,
+                hir,
+                p,
+                body,
+                imports,
+                summaries,
+                None,
+                of_the_parent,
             ))
         });
         let def = sigs.unit_of(module).map(|unit| DefId { unit, decl: id.0 });
@@ -776,8 +828,12 @@ impl<'a> Labels<'a> {
             def,
             used: summaries
                 .zip(def)
-                .filter(|_| as_used)
+                .filter(|_| matches!(given, Props::ByItsUses))
                 .and_then(|(s, d)| s.uses.get(&d)),
+            given: match given {
+                Props::These(these) => these.to_vec(),
+                _ => Vec::new(),
+            },
             ..Around::default()
         };
         for (i, (_, b)) in types.lexical().outer_bindings().enumerate() {
@@ -867,6 +923,9 @@ impl<'a> Labels<'a> {
             }
             if let Some(given) = around.used.and_then(|u| u.props.get(&i)) {
                 me.carry(Binder::Param(i), given.label(), p.span.clone());
+            }
+            for (_, label) in around.given.iter().filter(|(at, _)| *at == i) {
+                me.carry(Binder::Param(i), label.clone(), p.span.clone());
             }
             if tracked {
                 let place = Label::of(Restriction::Argument(i));
@@ -4704,7 +4763,18 @@ struct Around<'a> {
     functions: BTreeMap<Binder, Function>,
     nested: bool,
     used: Option<&'a Use>,
+    given: Vec<(usize, Label)>,
     def: Option<DefId>,
+}
+
+/// What a view's parameters carry, besides what their types say.
+#[derive(Clone, Copy)]
+enum Props<'g> {
+    Untold,
+    /// What its uses give it, and what decides that it is shown.
+    ByItsUses,
+    /// Of these, by their places, and nothing of what shows it.
+    These(&'g [(usize, Label)]),
 }
 
 impl Use {

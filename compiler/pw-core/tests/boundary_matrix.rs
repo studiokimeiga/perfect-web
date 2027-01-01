@@ -447,6 +447,286 @@ user page Checkout(cart: Cart) {
     assert!(!accepted.contains("PW5018"), "{accepted:?}");
 }
 
+/// The refusals of a page's manifest, with what each says.
+fn of_the_manifest(src: &str) -> Vec<String> {
+    let found = check_sources(&[
+        ("effects.pw".to_string(), support::VOCABULARY.to_string()),
+        ("t.pw".to_string(), program(src)),
+    ]);
+    // PW2005 is `program`'s own: its `finish` ends a transaction by its row alone. Any other
+    // code is told, so a row that does not parse, or is wrong otherwise, fails.
+    let mut told: Vec<String> = found
+        .iter()
+        .flat_map(|(_, ds)| ds)
+        .filter(|d| d.code != "PW2005")
+        .map(|d| format!("{} {}", d.code, d.message))
+        .collect();
+    told.sort();
+    told
+}
+
+/// **What the language declares is no one's** (ADR-0483): a text is not a user's because
+/// some user's query answers a text. A type the program declares is, since it is made of
+/// what that query answers (ADR-0318).
+#[test]
+fn a_text_is_no_ones_whatever_query_answers_one() {
+    // A page that reads no query: its rows are its own signal's.
+    let page = |of: &str, one: &str| {
+        format!(
+            "\npage Days() {{\n    cache private\n    signal all: List<{of}> = [{one}]\n    \
+             signal last: {of} = {one}\n    view {{\n        <ul>{{#each all as d (d)}}\n            \
+             <li><button type=\"button\" on:press={{() => last = d}}>go</button></li>\n        \
+             {{/each}}</ul>\n    }}\n}}\n"
+        )
+    };
+    let answers = [
+        "String",
+        "Int",
+        "Bool",
+        "Option<String>",
+        "List<Int>",
+        "Result<String, CartError>",
+        "Result<List<String>, CartError>",
+        "Option<List<Bool>>",
+        "Map<String, Int>",
+    ];
+    for owner in ["user", "session"] {
+        for answer in answers {
+            let query = format!(
+                "\n{owner} query Mine(s: SessionId) -> {answer}\n    cache private\n{{\n    todo\n}}\n"
+            );
+            for (of, one) in [("String", "\"a\""), ("Int", "1"), ("Bool", "true")] {
+                let told = of_the_manifest(&(query.clone() + &page(of, one)));
+                assert_eq!(told, Vec::<String>::new(), "{owner} {answer}, rows of {of}");
+            }
+        }
+    }
+}
+
+/// And what such a query does answer is still its owner's, read in the page or given to a
+/// view whose handler captures it, however the view passes it on.
+#[test]
+fn a_text_a_users_query_answers_is_the_users() {
+    let given = |markup: &str| {
+        format!(
+            "\nuser query Note(s: SessionId) -> Result<String, CartError>\n    cache private\n{{\n    \
+             todo\n}}\n\nview Kept(text: String) !{{}} {{\n    signal last: String = \"\"\n    \
+             <button type=\"button\" on:press={{() => last = text}}>go</button>\n}}\n\n\
+             view Around(it: String) !{{}} {{\n    <p><Kept text={{it}} /></p>\n}}\n\n\
+             page Shell(s: SessionId) {{\n    let note = query Note(s)\n    \
+             signal last: String = \"\"\n    view {{ {markup} }}\n}}\n"
+        )
+    };
+    for markup in [
+        "<button type=\"button\" on:press={() => last = note}>go</button>",
+        "<Kept text={note} />",
+        "<Around it={note} />",
+    ] {
+        let told = of_the_manifest(&given(markup));
+        assert!(
+            matches!(told.as_slice(), [one] if one.contains("User<UserId>")),
+            "{markup}: {told:?}"
+        );
+    }
+}
+
+/// **A type that a query kept for everyone answers too is no one's by its type**: a user's
+/// favourites are of the same `Shop` as everyone's list. Until 2026-12-30 one `user query` of
+/// a `Shop` made each `Shop` a user's, and a view that is given one was refused.
+#[test]
+fn a_type_everyones_query_answers_too_is_no_ones() {
+    let shops = |all: &str, mine: &str, body: &str| {
+        format!(
+            "\ntype Shop = Shop {{ id: String, name: String }}\ntype City = City {{ name: String, \
+             shops: List<Shop> }}\ntype Found =\n    | Nothing\n    | One(Shop)\n\n\
+             query All() -> {all}\n{{\n    todo\n}}\n\n\
+             user query Mine() -> {mine}\n    cache private\n{{\n    todo\n}}\n\n\
+             view Pick(shop: Shop) !{{}} {{\n    signal last: String = \"\"\n    \
+             <button type=\"button\" on:press={{() => last = shop.name}}>go</button>\n}}\n{body}"
+        )
+    };
+    let mine = ["Shop", "List<Shop>", "Result<List<Shop>, CartError>"];
+    // Itself, inside a type of the language's, in a record's field, or in a case.
+    let all = [
+        "Shop",
+        "List<Shop>",
+        "Result<List<Shop>, CartError>",
+        "City",
+        "List<Found>",
+    ];
+    for mine in mine {
+        for all in all {
+            let shared = shops(&format!("{all}\n    cache shared"), mine, "");
+            assert_eq!(
+                of_the_manifest(&shared),
+                Vec::<String>::new(),
+                "{all}, {mine}"
+            );
+        }
+        // One that says nothing of who it is kept for is no such query.
+        for all in ["Shop\n    cache private", "Shop"] {
+            let told = of_the_manifest(&shops(all, mine, ""));
+            assert_eq!(told.len(), 1, "{all}, {mine}: {told:?}");
+        }
+    }
+    // So is the error that it may hold, and what that is made of: everyone may read both.
+    for mine in [
+        "CartError",
+        "List<CartError>",
+        "Result<CartError, StoreError>",
+    ] {
+        for all in [
+            "Result<Shop, CartError>",
+            "List<Result<Shop, CartError>>",
+            "Result<Shop, Result<Shop, CartError>>",
+        ] {
+            let why = "\nview Why(why: CartError) !{} {\n    signal last: String = \"\"\n    \
+                       <button type=\"button\" on:press={() => last = why.why}>go</button>\n}\n";
+            let told = of_the_manifest(&shops(&format!("{all}\n    cache shared"), mine, why));
+            assert_eq!(told, Vec::<String>::new(), "{all}, {mine}");
+            let told = of_the_manifest(&shops(all, mine, why));
+            assert_eq!(told.len(), 1, "{all}, {mine}: {told:?}");
+        }
+    }
+    // And what the user's query answers is still the user's, where it is read.
+    let page = "\npage Shell() {\n    let one = query Mine()\n    \
+                view { <Pick shop={one} /> }\n}\n";
+    let told = of_the_manifest(&shops("Shop\n    cache shared", "Shop", page));
+    assert!(
+        matches!(told.as_slice(), [one] if one.contains("User<UserId>")),
+        "{told:?}"
+    );
+}
+
+/// **Whatever kind of declaration answers it**, with a body or a host's, and through another
+/// that calls it: whose an answer is was asked of queries alone when this rule was first
+/// written, and a `user fn` that answers a text then wrote it into a public page.
+#[test]
+fn a_text_any_readers_declaration_answers_is_the_readers() {
+    let page = |declared: &str, read: &str| {
+        format!(
+            "\ntype Box = Box {{ t: String }}\n{declared}\n\nview Kept(text: String) !{{}} {{\n    \
+             signal last: String = \"\"\n    \
+             <button type=\"button\" on:press={{() => last = text}}>go</button>\n}}\n\n\
+             page Shell() {{\n    signal last: String = \"\"\n    let n = {read}\n    view {{\n        \
+             <button type=\"button\" on:press={{() => last = n}}>go</button>\n        \
+             <Kept text={{n}} />\n    }}\n}}\n"
+        )
+    };
+    for (reader, whose) in [("user", "User<UserId>"), ("session", "Session<SessionId>")] {
+        for (declared, read) in [
+            (" fn mine() -> String !{} { \"x\" }", "mine()"),
+            (" fn mine() -> String !{}", "mine()"),
+            (" resource Mine() -> String !{} { \"x\" }", "Mine()"),
+            (" query Mine() -> String !{} { \"x\" }", "query Mine()"),
+            (" query Mine() -> String !{}", "query Mine()"),
+            (" subscription Mine() -> String !{}", "subscription Mine()"),
+            (" fn mine() -> Box !{} { Box { t: \"x\" } }", "mine().t"),
+            (
+                " fn mine() -> String !{} { \"x\" }\n\nfn on() -> String !{} { mine() }",
+                "on()",
+            ),
+            (
+                " fn mine() -> String !{} { \"x\" }\n\nquery On() -> String !{} { mine() }",
+                "query On()",
+            ),
+        ] {
+            let told = of_the_manifest(&page(&format!("\n{reader}{declared}"), read));
+            assert!(
+                told.len() == 2
+                    && told
+                        .iter()
+                        .all(|t| t.starts_with("PW5007") && t.contains(whose)),
+                "{reader}{declared}: {told:?}"
+            );
+            // The control: the same declaration, whose keyword names no reader.
+            let told = of_the_manifest(&page(&format!("\n{}", declared.trim_start()), read));
+            assert_eq!(told, Vec::<String>::new(), "{declared}");
+        }
+    }
+}
+
+/// So a public log, which asks no type, is told whose what a query answers is (ADR-0483).
+/// Until 2026-12-30 it was told nothing of `log.public(query Note())`.
+#[test]
+fn a_public_log_takes_no_readers_answer() {
+    let logged = |line: &str| {
+        let mut files = library();
+        let src = format!(
+            "module t\n\nimport log\nimport capability.{{ Public }}\n\n\
+             user query Mine() -> String !{{}}\n    cache private\n{{\n    \"x\"\n}}\n\n\
+             session query Here() -> Int !{{}}\n    cache private\n{{\n    1\n}}\n\n\
+             query Anyones() -> String !{{}} {{\n    \"x\"\n}}\n\n\
+             fn mine() -> String !{{}} {{ query Mine() }}\n\n\
+             command c() -> Result<Int, String> !{{ log<Public> }}\n    requires Anyone\n{{\n    \
+             {line}\n    Ok(1)\n}}\n"
+        );
+        files.push(("t.pw".to_string(), src));
+        let mut told = Vec::new();
+        for (_, ds) in check_sources(&files).iter().filter(|(n, _)| n == "t.pw") {
+            told.extend(ds.iter().map(|d| format!("{} {}", d.code, d.message)));
+        }
+        told
+    };
+    let refused = |whose: &str| {
+        vec![format!(
+            "PW5006 cannot log a `{whose}` value at privacy level `Public`"
+        )]
+    };
+    assert_eq!(logged("log.public(query Mine())"), refused("User<UserId>"));
+    assert_eq!(
+        logged("let n = query Here()\n    log.public(\"at {n}\")"),
+        refused("Session<SessionId>")
+    );
+    assert_eq!(logged("log.public(mine())"), refused("User<UserId>"));
+    assert_eq!(logged("log.public(query Anyones())"), Vec::<String>::new());
+}
+
+/// A record inside what a query answers is its owner's, however deep: `Result<List<Cart>, E>`
+/// gave the list an owner, and a cart of it none.
+#[test]
+fn a_record_deep_in_what_a_users_query_answers_is_the_users() {
+    for answer in [
+        "Cart",
+        "List<Cart>",
+        "Result<Cart, CartError>",
+        "Result<List<Cart>, CartError>",
+        "Option<List<Cart>>",
+        "Map<String, Cart>",
+        "Result<Map<String, List<Cart>>, CartError>",
+    ] {
+        let told = of_the_manifest(&format!(
+            "\nuser query Baskets(s: SessionId) -> {answer}\n    cache private\n{{\n    todo\n}}\n\n\
+             view Summary(cart: Cart) !{{}} {{\n    <button type=\"button\" \
+             on:press={{resumable(captures = {{ cart }}) => cart.line_count}}>go</button>\n}}\n"
+        ));
+        assert!(
+            matches!(told.as_slice(), [one] if one.contains("User<UserId>")),
+            "{answer}: {told:?}"
+        );
+    }
+    // What it fails with is no one's, wherever its `Result` is: every query of the program may
+    // fail with it. What another answers beside a cart is the user's.
+    for (answer, whose) in [
+        ("Result<Cart, CartError>", 0),
+        ("Option<Result<Cart, CartError>>", 0),
+        ("List<Result<Cart, CartError>>", 0),
+        ("Map<String, Result<Cart, CartError>>", 0),
+        ("Result<List<Result<Cart, CartError>>, StoreError>", 0),
+        ("Result<Result<Cart, CartError>, CartError>", 0),
+        ("Result<CartError, StoreError>", 1),
+        ("Option<Result<CartError, StoreError>>", 1),
+        ("List<CartError>", 1),
+    ] {
+        let told = of_the_manifest(&format!(
+            "\nuser query Basket(s: SessionId) -> {answer}\n    cache private\n{{\n    todo\n}}\n\n\
+             view Failed(why: CartError) !{{}} {{\n    signal last: Option<CartError> = None\n    \
+             <button type=\"button\" on:press={{() => last = Some(why)}}>go</button>\n}}\n"
+        ));
+        assert_eq!(told.len(), whose, "{answer}: {told:?}");
+    }
+}
+
 #[test]
 fn a_record_a_sessions_and_a_users_query_both_produce_holds_both_scopes() {
     // Track `store-accounts`: the scopes of a type's producers are joined.

@@ -123,8 +123,8 @@ MUTANTS = [
     (
         "what a materialization's body makes is public",
         CHECK,
-        "                    | DeclKind::Resource\n                    | DeclKind::Materialize\n",
-        "                    | DeclKind::Resource\n",
+        "            | DeclKind::Resource\n            | DeclKind::Materialize\n    )\n}\n",
+        "            | DeclKind::Resource\n    )\n}\n",
     ),
     (
         "a command that a button sends is named",

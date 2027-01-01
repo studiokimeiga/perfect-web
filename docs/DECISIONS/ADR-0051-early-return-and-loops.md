@@ -102,3 +102,30 @@ function's.
 - **An assignment to a field** (`p.x = 1`) is refused by the backend. A
   record is a value; a new one, assigned to a `let mut` binding, is the
   change.
+
+## Amended, 2027-01-01: a name that a block binds ends with the block
+
+```pw
+let x = 1
+if n > 0 {
+    let x = 2
+}
+x
+```
+
+This answered 2, and where `n` was 0 it answered a number that no program had
+written. The checker read the last `x` as the first, and the backend read each
+name by the last binding it had compiled, inside a block or out. So since a
+block was first compiled, 2026-08-09, and in a component and a browser's module
+alike, since both are made from one lowering. The two agreed with each other,
+which is all that the tests of them asked.
+
+- **A block gives back the names that it found.** A `for`'s, an arm's and a
+  function value's own names already did.
+- No program in this repository bound one name so, and none is compiled to
+  anything else now.
+
+`control_flow.rs`: seven queries, one for each kind of block, and 160 generated
+functions, which bind, assign, loop and choose over three names in blocks up to
+three deep. Each is run for five arguments and compared with an interpreter in
+the test. One more mutant of `scripts/control_flow_mutations.py`.
