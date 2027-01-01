@@ -84,3 +84,9 @@ computed list as a name that does not resolve: "`same(xs)` does not
 resolve", and "`List` does not resolve" for `List.reverse(xs)` in a module
 that imports `List`. The program is refused, with the wrong reason. The name
 check's scope walk is the next item in NEXT.
+
+## Amended, 2026-12-31: a function of the row is no field
+
+`(x.open)`, where `open` is a function that takes the row, was taken for a
+field that no row has, and the page did not render. The build refuses it
+(PW6601; ADR-0048, amended).

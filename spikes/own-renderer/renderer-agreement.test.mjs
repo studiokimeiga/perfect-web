@@ -254,6 +254,27 @@ function generated(seed) {
     return out;
   }
 
+  /** What the source fixes for a handler, which is in the document beside it (ADR-0482). */
+  function sourceFixes() {
+    return r.chance(0.3) ? { fixed: { kept_by: r.pick([0, -3, true, false, "", 'a "b" <c>\\\n\u0001é😀']) } } : {};
+  }
+
+  /** What a handler captures of the page, under another name where its view renames it. */
+  function capturing(values) {
+    const captures = Array.from({ length: r.int(3) }, () => choose("any", values));
+    if (!captures.length || !r.chance(0.3)) return { captures };
+    return { captures, renames: { [captures[0].split(".")[0]]: r.pick(Object.keys(values)) ?? "x" } };
+  }
+
+  /** The handlers of one element. */
+  function handlers(values, owner) {
+    const run = [];
+    for (let i = r.int(3); i >= 0; i--) {
+      run.push({ chunk: "dynamic", value: { part: "event", id: id(), owner, event: "press", handler: "h", name: "n", ...capturing(values), ...sourceFixes() } });
+    }
+    return run;
+  }
+
   function dynamic(values, depth, others) {
     const roll = depth <= 0 ? r.int(6) : r.int(14);
     const owner = r.int(4);
@@ -272,17 +293,8 @@ function generated(seed) {
         }
         return [{ chunk: "dynamic", value: { part: "interpolated_attribute", id: id(), owner, name: "href", segments, context: r.pick(["url", "url", "attribute", "attribute", "style", "text"]) } }];
       }
-      case 5: {
-        const run = [];
-        for (let i = r.int(3); i >= 0; i--) {
-          const captures = [];
-          for (let j = r.int(3); j > 0; j--) captures.push(choose("any", values));
-          const renames = {};
-          if (captures.length && r.chance(0.3)) renames[captures[0].split(".")[0]] = r.pick(Object.keys(values)) ?? "x";
-          run.push({ chunk: "dynamic", value: { part: "event", id: id(), owner, event: "press", handler: "h", name: "n", captures, ...(Object.keys(renames).length ? { renames } : {}) } });
-        }
-        return run;
-      }
+      case 5:
+        return handlers(values, owner);
       case 6:
       case 7:
         return [{ chunk: "dynamic", value: { part: "conditional", id: id(), value: choose("any", values), then: chunks(values, depth - 1, others), otherwise: chunks(values, depth - 1, others) } }];
@@ -558,6 +570,22 @@ test("the two renderers agree over generated templates of every part and context
   assert.ok(refused < answered * 0.7, `${refused} of ${answered} refused`);
 });
 
+/** How many rows of `first` the same rows of `second` are, where the block shows their list
+ * once: one inside another's row is shown by each. */
+function rowsKept(first, second) {
+  const shown = new Map();
+  for (const list of first.lists) shown.set(list.part, (shown.get(list.part) ?? 0) + 1);
+  let kept = 0;
+  first.lists.forEach((list, i) => {
+    if (shown.get(list.part) !== 1) return;
+    list.rows.forEach((row, k) => {
+      assert.equal(row, second.lists[i].rows[k], "a row nothing changed is the row kept");
+      kept += 1;
+    });
+  });
+  return kept;
+}
+
 /** A block as a page that talks to no server keeps it, as its text. */
 function textOfKept(block) {
   return block.lists.reduce((text, list, i) => text + list.rows.map((row) => row.text).join("") + block.strs[i + 1], block.strs[0]);
@@ -586,10 +614,7 @@ test("a block kept in pieces is the text the renderer writes, the second time to
     rendered += 1;
     const second = device.block(request.part, device.env(values()), templates);
     assert.equal(numbered(textOfKept(second)), numbered(whole), wire(request));
-    first.lists.forEach((list, i) => list.rows.forEach((row, k) => {
-      assert.equal(row, second.lists[i].rows[k], "a row nothing changed is the row kept");
-      again += 1;
-    }));
+    again += rowsKept(first, second);
   }
   assert.ok(rendered > 500, `rendered ${rendered}`);
   assert.ok(again > 50, `kept ${again} rows`);
@@ -741,6 +766,7 @@ function uncaptured(part) {
       if (c.chunk !== "dynamic" || c.value.part !== "event") continue;
       c.value.captures = [];
       delete c.value.renames;
+      delete c.value.fixed;
     }
   }
   return copy;
@@ -797,7 +823,7 @@ function holesAgree(row, at) {
       }
     }
   });
-  const captures = parts.some((q) => Array.isArray(q) && q.some((v) => v.captures?.length > 0));
+  const captures = parts.some((q) => Array.isArray(q) && q.some((v) => v.captures?.length > 0 || v.fixed));
   assert.equal(row.capturing, captures, `whether its handlers capture: ${at}`);
   return parts.length;
 }
@@ -1702,7 +1728,11 @@ test("the renderer is small", async () => {
   const sent = await sentOf(runtime.replace(ELEMENT_LINES, ""));
   assert.ok(sent < 6.5 * 1024, `the renderer is ${sent} bytes as sent, and was 77 KB as WebAssembly`);
   // And a row its own anchor, its key written after its element's name: 146
-  // bytes when it came.
-  const anchored = (await sentOf(runtime)) - sent;
-  assert.ok(anchored > 0 && anchored < 200, `a row its own anchor is ${anchored} bytes of the renderer`);
+  // bytes when it came. What it adds depends on what it is compressed beside:
+  // 188 became 205 when the second way to read a path went (ADR-0217), and
+  // the renderer with it 6,787 from 6,829. So the whole is held too.
+  const whole = await sentOf(runtime);
+  const anchored = whole - sent;
+  assert.ok(anchored > 0 && anchored < 220, `a row its own anchor is ${anchored} bytes of the renderer`);
+  assert.ok(whole < 6.7 * 1024, `the renderer with it is ${whole} bytes as sent`);
 });

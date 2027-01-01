@@ -1409,22 +1409,6 @@ const renderer = (() => {
     return s;
   }
 
-  /** The value at a capture path: the longest prefix bound, then fields. */
-  function readCaptured(e, path) {
-    const segments = path.split(".");
-    for (let split = segments.length; split >= 1; split--) {
-      let v = bound(e, segments.slice(0, split).join("."));
-      if (v === NONE) continue;
-      for (const name of segments.slice(split)) {
-        if (!isRecord(v)) return NONE;
-        v = field(v, name);
-        if (v === NONE) return NONE;
-      }
-      return v;
-    }
-    return NONE;
-  }
-
   /** An element's key: the text at `path` from it, empty where there is none. */
   function keyOf(item, path) {
     let v = item;
@@ -1934,7 +1918,7 @@ const renderer = (() => {
       while (p.body[i + 1]?.value?.part === "event" && p.body[i + 1].value.owner === c.value.owner) run.push(p.body[++i].value);
       parts.push(run);
     }
-    found = { parts, capturing: parts.some((q) => Array.isArray(q) && q.some((v) => v.captures?.length > 0)) };
+    found = { parts, capturing: parts.some((q) => Array.isArray(q) && q.some((v) => v.captures?.length > 0 || v.fixed)) };
     holeParts.set(p, found);
     return found;
   };
@@ -2080,41 +2064,54 @@ const renderer = (() => {
   }
 
   /** What an element's handlers capture, as the document writes it, or
-   * `null` where nothing is captured. */
-  function captures(parts, e) {
-    return escapedCaptures(capturedText(parts, e));
+   * `null` where nothing is captured. `held` is what the element has: where `e`
+   * holds no value of a name, a query's beside a speculated one, it is kept. */
+  function captures(parts, e, held) {
+    return escapedCaptures(capturedText(parts, e, held));
   }
 
   /** The one place what a handler captures is escaped. */
   const escapedCaptures = (text) => (text === null ? null : escAttribute(text));
 
-  /** What `parts` capture, as text before it is escaped; `null` for nothing. */
-  function capturedText(parts, e) {
+  /** Where a view's handler reads what it captures: `item.id` of a view given `entry` is
+   * `entry.id` (ADR-0136). */
+  function readFrom(path, renames) {
+    const [root] = path.split(".", 1);
+    return Object.hasOwn(renames, root) ? renames[root] + path.slice(root.length) : path;
+  }
+
+  /** Each path that `parts` capture, and where its value is read from. */
+  function capturePaths(parts) {
+    const of = (p) => (p.captures ?? []).map((path) => [path, readFrom(path, p.renames ?? {})]);
     const paths = new Map();
-    for (const p of parts) {
-      if (p.part !== "event") continue;
-      const renames = p.renames ?? {};
-      for (const path of p.captures ?? []) {
-        // `item.id` of a view given `entry` is `entry.id` (ADR-0136).
-        const dot = path.indexOf(".");
-        const root = dot < 0 ? path : path.slice(0, dot);
-        let at = path;
-        if (Object.hasOwn(renames, root)) at = dot < 0 ? renames[root] : `${renames[root]}${path.slice(dot)}`;
-        if (paths.has(path) && paths.get(path) !== at) {
-          throw unrepresented("two handlers on one element capture one name from two places");
-        }
-        paths.set(path, at);
+    for (const [path, at] of parts.flatMap(of)) {
+      if (paths.has(path) && paths.get(path) !== at) {
+        throw unrepresented("two handlers on one element capture one name from two places");
       }
+      paths.set(path, at);
     }
-    if (paths.size === 0) return null;
-    const object = new Map();
+    return paths;
+  }
+
+  /** What the handler is given as `path`, which is read `at` there. */
+  function capturedAt(e, at, path, held) {
+    const kept = held && read(e, at.split(".")[0]) === NONE;
+    const v = kept ? read(held, path) : read(e, at);
+    if (v === NONE) throw missing(at);
+    return captured(v);
+  }
+
+  /** What `parts` capture, as text before it is escaped; `null` for nothing. */
+  function capturedText(parts, e, held) {
+    const events = parts.filter((p) => p.part === "event");
+    const paths = capturePaths(events);
+    // What the source fixes is in the template itself (ADR-0482).
+    const fixed = events.flatMap((p) => Object.entries(p.fixed ?? {}));
+    const object = new Map(fixed.map(([name, v]) => [name, captured(v)]));
     for (const path of [...paths.keys()].sort(byPoint)) {
-      const at = paths.get(path);
-      const v = readCaptured(e, at);
-      if (v === NONE) throw missing(at);
-      insertAt(object, path, captured(v));
+      insertAt(object, path, capturedAt(e, paths.get(path), path, held));
     }
-    return written(object);
+    return object.size ? written(object) : null;
   }
 
   function capturesAttribute(run, e, text = capturedText(run, e)) {
@@ -2802,9 +2799,12 @@ function showRegions(module, binding, steps) {
       // What a handler at the top of the page captures (ADR-0217): its
       // element's captures, as the speculated value makes them, so a press
       // meanwhile sends what the page shows.
-      const written = renderer.captures(template, values);
+      // What it reads of another query's is kept: the element has it.
+      const address = { template: parts.schema, instances: [], part: region.part };
+      const has = JSON.parse(ownerAt(address)?.dataset.pwCaptures ?? "{}");
+      const written = renderer.captures(template, values, renderer.env(Object.entries(has)));
       setAttributeAt(
-        { template: parts.schema, instances: [], part: region.part },
+        address,
         written === null
           ? { op: "remove_attribute", name: "data-pw-captures" }
           : { op: "set_attribute", name: "data-pw-captures", value: written },
@@ -6325,6 +6325,12 @@ function addressKey(address) {
   return `${address.template}/${path.join("/")}|${address.part}`;
 }
 
+/** The element that owns the part at `address`. */
+function ownerAt(address) {
+  const part = (parts.parts ?? []).find((p) => p.id === address.part);
+  return index.get(addressKey({ ...address, part: `e${part?.owner}` }))?.element;
+}
+
 /**
  * **An attribute a change reaches** (ADR-0168): the element the part
  * belongs to, by its owner in the parts manifest, in the instance the
@@ -6343,10 +6349,7 @@ function addressKey(address) {
  * and is not set here: no page has needed it yet, and none tests it.)
  */
 function setAttributeAt(address, op) {
-  const part = (parts.parts ?? []).find((p) => p.id === address.part);
-  if (part?.owner == null) return false;
-  const path = (address.instances ?? []).map((f) => `${f.scope}@${f.instance}`);
-  const element = index.get(`${address.template}/${path.join("/")}|e${part.owner}`)?.element;
+  const element = ownerAt(address);
   if (!element) return false;
   if (op.op === "remove_attribute") {
     setAttribute(element, op.name, null);

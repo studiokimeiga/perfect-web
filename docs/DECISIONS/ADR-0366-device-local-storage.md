@@ -1118,3 +1118,8 @@ Dated statements above that call landing or combined gates pending describe
 the candidate before it landed and are kept as written. The
 [acceptance record](../diagnostics/train-12/acceptance-record-2026-10-21.md)
 states what the landing's evidence does and does not prove.
+
+## Amended, 2026-12-30: a value given to a view that keeps it
+
+ADR-0483: PW6804 is told at the prop where a view, itself or through one it uses, keeps
+what it is given. Until then only the type of the parameter was asked.

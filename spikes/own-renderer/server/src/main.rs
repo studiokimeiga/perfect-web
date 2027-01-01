@@ -15998,11 +15998,20 @@ fn handler_table(templates: &[Template]) -> BTreeMap<String, String> {
                 continue;
             };
             if let pw_render::ir::Part::Event {
-                handler, captures, ..
+                handler,
+                captures,
+                fixed,
+                ..
             } = p
                 && !handler.is_empty()
             {
-                out.insert(handler.clone(), captures.join(","));
+                // One the source fixes is captured too (ADR-0482).
+                let all: Vec<&str> = captures
+                    .iter()
+                    .chain(fixed.keys())
+                    .map(String::as_str)
+                    .collect();
+                out.insert(handler.clone(), all.join(","));
             }
             // Every region, as `find_part` walks them. Until 2026-10-03 this
             // named the three block kinds, so a handler in a stream's arm was
@@ -22076,6 +22085,32 @@ public query Store(",
         assert!(!handlers(&lazy).is_empty(), "{lazy}");
         assert_eq!(handlers(&lazy), handlers(&warm));
         assert_eq!(lazy.lines().count() + 1, warm.lines().count());
+    }
+
+    /// What the source fixes for a handler is captured as what its page gives is
+    /// (ADR-0482): the decision holds the handler to both.
+    #[test]
+    fn the_handler_table_names_what_the_source_fixes() {
+        let event = |handler: &str, captures: &[&str], fixed: serde_json::Value| {
+            serde_json::json!({ "chunk": "dynamic", "value": {
+                "part": "event", "id": 0, "owner": 0, "event": "press", "handler": handler,
+                "name": "", "captures": captures, "fixed": fixed,
+            } })
+        };
+        let template: Template = serde_json::from_value(serde_json::json!({
+            "path": "t.P", "name": "P", "params": [], "schema": "",
+            "chunks": [
+                event("h1", &["id"], serde_json::json!({ "label": "Add", "step": 3 })),
+                event("h2", &[], serde_json::json!({ "step": 3 })),
+                event("h3", &["id"], serde_json::json!({})),
+            ],
+        }))
+        .expect("a template");
+        let of = |h: &str| handler_table(std::slice::from_ref(&template))[h].clone();
+        assert_eq!(
+            [of("h1"), of("h2"), of("h3")],
+            ["id,label,step", "step", "id"]
+        );
     }
 
     /// **A development build names its files as they are** (ADR-0399):

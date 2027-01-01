@@ -333,7 +333,7 @@ function listSource(entry, uses) {
   // What a row's handlers capture is read as one is pressed, from the row's
   // scope: a row whose captures read the page notes it in a map of its own.
   const runs = holesOfList(list.body).filter(Array.isArray).flat();
-  const capturing = runs.some((v) => v.captures?.length > 0);
+  const capturing = runs.some((v) => v.captures?.length > 0 || v.fixed);
   const reachesPage = runs.some((v) =>
     (v.captures ?? []).some((path) => {
       const root = path.split(".")[0];

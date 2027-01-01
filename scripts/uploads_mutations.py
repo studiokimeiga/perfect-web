@@ -265,8 +265,8 @@ MUTANTS = [
         "PW5603: a form that sends a file may post anywhere",
         RUST,
         CHECK,
-        "            if to_upload.is_none() {\n",
-        "            if to_upload.is_none() && false {\n",
+        "                Some(a) if uploads.iter().any(|u| u == a) => {}\n",
+        "                Some(_) => {}\n",
     ),
     (
         "PW5602: an upload's route may be a page's",

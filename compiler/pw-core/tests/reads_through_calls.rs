@@ -233,6 +233,59 @@ fn a_shared_cache_reads_through_a_helper() {
     assert!(found.is_empty(), "{found:#?}");
 }
 
+/// **A member function read as a member is a call** (ADR-0048). Until 2026-12-31 a `user fn`
+/// read so, `v.owned`, brought its reader to nothing, where `owned(v)` and `v.owned()` did.
+/// And a field was taken for whatever function of its name the module declares.
+#[test]
+fn a_member_read_is_the_member_its_receiver_has() {
+    let program = |body: &str| {
+        format!(
+            "module t\n\nimport List\nimport capability.{{ User, UserId }}\n\n\
+             type C = C {{ n: Int }}\n\
+             type D = D {{ c: C, owned: Int, f: fn(Int) -> Int }}\n\
+             user fn owned(v: C) -> Int !{{}} {{ v.n }}\n\
+             user fn f(n: Int) -> Int !{{}} {{ n }}\n\
+             fn free(v: C) -> Int !{{}} {{ v.n }}\n\
+             fn plain(n: Int) -> Int !{{}} {{ n }}\n\
+             fn c() -> C !{{}} {{ C {{ n: 1 }} }}\n\
+             fn d() -> D !{{}} {{ D {{ c: c(), owned: 2, f: plain }} }}\n\
+             fn through(v: C) -> Int !{{}} {{ v.owned }}\n\n\
+             public query Q() -> Int !{{}}\n    freshness 5.minutes\n    cache shared\n\
+             {{\n    let v = c()\n    let w = d()\n    let vs = [c(), c()]\n    {body}\n}}\n"
+        )
+    };
+    let shared = "PW5001 `Q` is User<UserId> and declares a shared cache";
+    for body in [
+        "owned(v)",
+        "v.owned()",
+        "v.owned",
+        "w.c.owned",
+        "c().owned",
+        "List.length(List.map(vs, (x) => x.owned))",
+        "if v.owned > 1 { 1 } else { 2 }",
+        "through(v)",
+        "v.through",
+    ] {
+        assert_eq!(reported(&program(body)), [shared], "{body}");
+    }
+    for body in [
+        "free(v)", "v.free()", "v.free", "v.n", "w.owned", "w.c.free",
+    ] {
+        assert_eq!(reported(&program(body)), Vec::<String>::new(), "{body}");
+    }
+    // And told once of each read, however the member is written.
+    let causes = |body: &str| -> usize {
+        let found = check_sources(&sources(&program(body)));
+        let of_it = found.into_iter().filter(|(name, _)| name == "t.pw");
+        of_it.flat_map(|(_, ds)| ds).map(|d| d.related.len()).sum()
+    };
+    assert_eq!(causes("v.owned()"), causes("owned(v)"));
+    assert_eq!(causes("v.owned"), causes("owned(v)"));
+    // What a field holds is called, and not the function of its name. No backend calls it yet.
+    let told = reported(&program("w.f(1)"));
+    assert!(!told.iter().any(|t| t.starts_with("PW5001")), "{told:#?}");
+}
+
 /// A page cached `cache`, reading `query Relay()`.
 fn page(cache: &str) -> String {
     format!(
