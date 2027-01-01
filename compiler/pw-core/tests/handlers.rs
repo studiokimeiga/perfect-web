@@ -650,6 +650,19 @@ fn a_handler_binds_again_a_name_it_captures() {
             r#"["item"]["id"]"#,
             serde_json::json!(["shop.ui.Buy", ["a", 5]]),
         ),
+        // After a block that binds it, and after an arm's, it is the captured one again.
+        (
+            "{ if item.stock > 1 { let item = item.stock\n let _b = item }\n \
+             let _a = Buy(item.id, Qty(item.stock)) }",
+            r#"["item"]["id"]"#,
+            serde_json::json!(["shop.ui.Buy", ["a", 5]]),
+        ),
+        (
+            "{ match Some(3) { Some(x) => { let item = x\n let _b = item }, None => {} }\n \
+             let _a = Buy(item.id, Qty(item.stock)) }",
+            r#"["item"]["id"]"#,
+            serde_json::json!(["shop.ui.Buy", ["a", 5]]),
+        ),
     ] {
         for captures in ["resumable(captures = { item }) =>", "() =>"] {
             let shop = SHOP.replace("resumable(captures = { item }) =>", captures);
@@ -966,6 +979,34 @@ fn a_captured_case_is_read_as_a_page_writes_it() {
     }
 }
 
+/// **A captured `Float` is a number** (ADR-0133, amended 2027-01-01): JSON has none for one that
+/// is not finite, and its text is written in its place (pw-render's `float_json`).
+#[test]
+fn a_captured_float_is_read_as_a_number() {
+    let shop = SHOP.replace(
+        "stock: Int }",
+        "stock: Int, held: List<Weight> }\ntype Weight = Weight { of: Float }",
+    );
+    let heavy = "{\n    for h in item.held { if h.of + 1.0 > 2.0 { Ship(Pack { n: 1 }) } else { Ship(Pack { n: 2 }) } }\n}";
+    let Encoding::Encoded(m) = shop_of(&shop, heavy) else {
+        panic!("`{heavy}` did not compile");
+    };
+    for (of, n) in [
+        (serde_json::json!(2.5), 1),
+        (serde_json::json!(0.5), 2),
+        (serde_json::json!("Infinity"), 1),
+        (serde_json::json!("-Infinity"), 2),
+        (serde_json::json!("NaN"), 2),
+    ] {
+        let captures = serde_json::json!({ "item": { "id": "a", "held": [{ "of": of }] } });
+        assert_eq!(
+            sent(&run(&m, &captures.to_string())),
+            &serde_json::json!([["shop.ui.Ship", [{ "n": n }]]]),
+            "{of}"
+        );
+    }
+}
+
 /// **`()` in a case** (ADR-0485): what a command that answers only whether it was done says.
 #[test]
 fn a_case_with_nothing_in_it_is_read_and_sent() {
@@ -1082,5 +1123,16 @@ fn a_handler_that_discards_its_answer_by_name_sends_it() {
         "Buy(item.id, Qty(helper({ let y = 1 })))",
         "a block ending in a binding",
         "the unit value",
+    );
+    // And an empty one has none either. Where none is wanted it does nothing, `None => {}`.
+    refused(
+        "Buy(item.id, Qty(helper({})))",
+        "an empty block",
+        "the unit value",
+    );
+    let m = compiled("match Some(2) { Some(n) => { let _a = Buy(item.id, Qty(n)) }, None => {} }");
+    assert_eq!(
+        sent(&run(&m, ITEM)),
+        &serde_json::json!([["shop.ui.Buy", ["a", 2]]])
     );
 }

@@ -2712,7 +2712,35 @@ impl Server {
     /// host keeps nothing. The command is held to it in its own transaction
     /// ([`Server::still_payers`]); given to another in between, it is run
     /// again as theirs.
+    ///
+    /// **One that is paid and settles nothing is named in the log** (ADR-0457), for whoever
+    /// runs the deployment to look at: by its id alone, and with what the host knows. It
+    /// does not know that the payment is to be given back. The one that placed an order is
+    /// answered as one that no order awaits, where its word is sent again after what the
+    /// host kept of the first was let go.
     fn settle_payment(&self, settled: &payments::Settled) -> Result<String, String> {
+        let answered = self.settled_by_the_program(settled);
+        let of_it = match &answered {
+            Ok((true, _)) => None,
+            _ if settled.status != "succeeded" => None,
+            Ok((false, _)) => {
+                Some("no order awaits it now: it is to give back, unless it placed one before")
+            }
+            Err(_) => Some("nothing is known to be kept of it: its provider is to say so again"),
+        };
+        if let Some(of_it) = of_it {
+            let payment = &settled.intent;
+            production::say(&format!("the payment {payment} is paid, and {of_it}"));
+        }
+        answered.map(|(_, said)| said)
+    }
+
+    /// What the program did with a payment: whether it committed, and what is answered to
+    /// the provider.
+    fn settled_by_the_program(
+        &self,
+        settled: &payments::Settled,
+    ) -> Result<(bool, String), String> {
         let component_id = self
             .contracts
             .iter()
@@ -2755,15 +2783,15 @@ impl Server {
                 _ => break answered,
             }
         };
+        let (payment, status) = (&settled.intent, &settled.status);
         match (answered.committed, answered.why) {
-            (true, _) => Ok(format!("{} is {}: settled", settled.intent, settled.status)),
+            (true, _) => Ok((true, format!("{payment} is {status}: settled"))),
             (false, Some(why)) => Err(why),
-            (false, None) => Ok(format!(
-                "{} is {}: the program answered {}",
-                settled.intent,
-                settled.status,
-                answered.result.unwrap_or_default()
-            )),
+            (false, None) => {
+                let answer = answered.result.unwrap_or_default();
+                let said = format!("{payment} is {status}: the program answered {answer}");
+                Ok((false, said))
+            }
         }
     }
 
@@ -8306,7 +8334,13 @@ impl Server {
     /// Does `page` speculate on the session's cart? Read from its manifest:
     /// a binding of `store.page.Cart` keyed by `current_session()`, the one
     /// key this server computes, as it computes an event's (ADR-0104).
+    /// None where the layer keeps no such entry (ADR-0457): a cart that the
+    /// program keeps in tables of its own is sent as any other value is, and
+    /// not as this one, whose version no commit's answer then named.
     fn speculates_on_cart(&self, page: &str) -> Option<String> {
+        if !self.session_entry() {
+            return None;
+        }
         self.speculations.get(page)?["bindings"]
             .as_array()?
             .iter()
@@ -10849,6 +10883,8 @@ fn val_to_value(v: &Val) -> Value {
             }
         }
         Val::Tuple(items) => Value::List(items.iter().map(val_to_value).collect()),
+        Val::Float64(f) => Value::Float(*f),
+        Val::Float32(f) => Value::Float(f64::from(*f)),
         other => Value::Text(format!("{other:?}")),
     }
 }
@@ -11064,6 +11100,8 @@ fn val_to_json(v: &Val) -> serde_json::Value {
         Val::Variant(name, payload) => case_json(name, payload.as_deref()),
         Val::Enum(name) => case_json(name, None),
         Val::Tuple(items) => serde_json::Value::Array(items.iter().map(val_to_json).collect()),
+        Val::Float64(f) => pw_render::float_json(*f),
+        Val::Float32(f) => pw_render::float_json(f64::from(*f)),
         other => serde_json::json!(format!("{other:?}")),
     }
 }
@@ -12656,7 +12694,7 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
             };
             match ahead.and_then(|ms| u64::try_from(ms).ok()) {
                 Some(ms) => {
-                    server.query_clock.0.advance(ms);
+                    server.query_clock.0.leap(ms);
                     server.timers.changed.notify_all();
                     let now = serde_json::json!({ "now": server.now() });
                     respond_json(&mut stream, 200, &session, fresh, &now.to_string());
@@ -12669,6 +12707,17 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
                     "{\"error\":\"`at` (an instant not passed) or `advance` (milliseconds not below 0)\"}",
                 ),
             }
+        }
+        // **Whose the session is** (ADR-0457): the id an operator's command names a
+        // reader by, which a test of one has no other way to know.
+        ("GET", "/bench/reader") => {
+            let reader = server.identity.principals().with_reader(
+                &session,
+                request_reader.as_ref().expect("browser admission"),
+                || server.owner(&session),
+            );
+            let said = serde_json::json!({ "reader": reader }).to_string();
+            respond_json(&mut stream, 200, &session, fresh, &said)
         }
         ("POST", "/bench/order") => {
             let status = query
@@ -13674,8 +13723,9 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
         }
         ("GET", "/stream") => stream_frames(server, &mut stream, &session, fresh, query),
         // Store 47's page, for E7's measurements. The root is the page that
-        // declares it, the store list (ADR-0192).
-        ("GET", "/StorePage.html") => {
+        // declares it, the store list (ADR-0192). Where the data layer names no such
+        // page, as a program's own tables name none (ADR-0457), it is no address.
+        ("GET", "/StorePage.html") if !server.store_page().is_empty() => {
             // The large-menu case, for E7 gate item 10. A query parameter
             // rather than a second route: the same page, the same renderer,
             // the same runtime — only more items, which is what makes the
@@ -18294,6 +18344,37 @@ public query Store(",
     }
 
     #[test]
+    fn a_float_is_a_number() {
+        // To a page, whose handler computes with what it captured, and to a browser. Either was
+        // the text `Float64(2.5)` (ADR-0133, amended 2027-01-01).
+        for (v, value, json) in [
+            (Val::Float64(2.5), 2.5, serde_json::json!(2.5)),
+            (Val::Float64(2.0), 2.0, serde_json::json!(2.0)),
+            (
+                Val::Float64(f64::INFINITY),
+                f64::INFINITY,
+                serde_json::json!("Infinity"),
+            ),
+            (Val::Float32(0.5), 0.5, serde_json::json!(0.5)),
+        ] {
+            assert_eq!(val_to_value(&v), Value::Float(value));
+            assert_eq!(val_to_json(&v), json);
+            let some = Val::Option(Some(Box::new(v)));
+            assert_eq!(
+                val_to_value(&some),
+                Value::Variant {
+                    case: "some".into(),
+                    payload: Some(Box::new(Value::Float(value)))
+                }
+            );
+            assert_eq!(
+                val_to_json(&some),
+                serde_json::json!({ "$case": "some", "value": json })
+            );
+        }
+    }
+
+    #[test]
     fn the_menu_is_no_session_s_list() {
         // A shared list is one fragment for every reader, patched once for
         // all of them (E7-P); a session's lists are the private ones.
@@ -20643,7 +20724,9 @@ public query Store(",
     mod operators;
     // ADR-0456: what a deployment's tables hold before anyone has written.
     mod feed_tables;
+    // ADR-0457: the store over its own tables.
     mod first_rows;
+    mod store_tables;
     // ADR-0455: what a test makes one operation meet.
     mod operation_faults;
     // ADR-0389, amended 2026-11-02: overlapping admissions of one session.

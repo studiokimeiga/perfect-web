@@ -166,6 +166,26 @@ checked, built and answered 503.
   case: raw HTML, and an integer past 2^53.
 - A value of a type that contains itself is refused by the build, as before.
 
+**A `Float` is captured as the number it is** (2027-01-01). The server wrote
+its representation, the text `Float64(2.5)`, alone, in a record and in a case,
+and nothing was told: a handler that added 1.0 to one set a signal to
+`Float64(2.5)1`.
+
+- **Its text is JavaScript's own**, `Number::toString`, as the owner ruled
+  (ADR-0195 §6): `2` and not `2.0`, `0.000001`, `1e+21`. Both renderers write
+  the same bytes, over forty thousand random ones and each power of ten.
+- **One that is not finite is written as that text**, `"NaN"`, `"Infinity"` or
+  `"-Infinity"`, because JSON has no number for it. What is compiled for the
+  browser reads either as the number. An average over no rows is not a number,
+  and a page with one was answered 503 while it was refused.
+- A command is still sent finite numbers alone. A host refuses any other, so a
+  client cannot pass one through a comparison that expects a number.
+- A whole one past 2^53 is not captured in a block the browser renders again:
+  it cannot be told there from an `Int` that lost digits. The server writes it.
+- No page shows a `Float` still (PW0609).
+- A signal that the device keeps still loses one that is not finite, and the value
+  it is in, when the page is opened again: its first value is shown.
+
 Fourteen programs, each asked of the development server and its handler run on
 the captures of the page it sent, answered 503 before and are right now: an
 `Option`, one inside another, a `Result`, a declared case with no field, one

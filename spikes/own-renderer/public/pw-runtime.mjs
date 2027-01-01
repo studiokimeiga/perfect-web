@@ -1304,7 +1304,7 @@ const renderer = (() => {
       case "bigint":
         return v.toString();
       case "number":
-        return Number.isFinite(v) ? String(v) : "";
+        return String(v);
       default:
         return v === null || v === undefined ? "" : null;
     }
@@ -1320,7 +1320,7 @@ const renderer = (() => {
       case "bigint":
         return v !== 0n;
       case "number":
-        return Number.isFinite(v) && v !== 0;
+        return v !== 0;
       case "string":
         return v !== "";
       default:
@@ -2032,6 +2032,8 @@ const renderer = (() => {
       }
       return v.toString();
     }
+    // A `Float` is its number, and the text of one that JSON has no number for (ADR-0133).
+    if (Number.isFinite(v)) return String(v);
     return JSON.stringify(shown(v));
   }
 
@@ -2065,8 +2067,8 @@ const renderer = (() => {
   /** The one place what a handler captures is escaped. */
   const escapedCaptures = (text) => (text === null ? null : escAttribute(text));
 
-  /** What `parts` capture, as text before it is escaped; `null` for nothing. */
-  function capturedText(parts, e, held) {
+  /** Each path that `parts` capture, and where its value is read from. */
+  function capturePaths(parts) {
     const paths = new Map();
     for (const p of parts) {
       if (p.part !== "event") continue;
@@ -2083,14 +2085,24 @@ const renderer = (() => {
         paths.set(path, at);
       }
     }
+    return paths;
+  }
+
+  /** What the handler is given as `path`, which is read `at` there. */
+  function capturedAt(e, at, path, held) {
+    const kept = held && read(e, at.split(".")[0]) === NONE;
+    const v = kept ? read(held, path) : read(e, at);
+    if (v === NONE) throw missing(at);
+    return captured(v);
+  }
+
+  /** What `parts` capture, as text before it is escaped; `null` for nothing. */
+  function capturedText(parts, e, held) {
+    const paths = capturePaths(parts);
     if (paths.size === 0) return null;
     const object = new Map();
     for (const path of [...paths.keys()].sort(byPoint)) {
-      const at = paths.get(path);
-      const kept = held && read(e, at.split(".")[0]) === NONE;
-      const v = kept ? read(held, path) : read(e, at);
-      if (v === NONE) throw missing(at);
-      insertAt(object, path, captured(v));
+      insertAt(object, path, capturedAt(e, paths.get(path), path, held));
     }
     return written(object);
   }
@@ -6203,9 +6215,7 @@ function addressKey(address) {
 /** The element that owns the part at `address`. */
 function ownerAt(address) {
   const part = (parts.parts ?? []).find((p) => p.id === address.part);
-  if (part?.owner == null) return undefined;
-  const path = (address.instances ?? []).map((f) => `${f.scope}@${f.instance}`);
-  return index.get(`${address.template}/${path.join("/")}|e${part.owner}`)?.element;
+  return index.get(addressKey({ ...address, part: `e${part?.owner}` }))?.element;
 }
 
 /**

@@ -1,5 +1,31 @@
 # Known limitations
 
+## The store on its own tables, 2026-12-27 (ADR-0457)
+
+- **It holds 200 stores and 250 dishes**, with 330 letters said of each dish. The worst
+  search that was found, of a menu made for it, is answered of that many with a fifth of
+  what one call is given to spare; one of ordinary words takes a quarter of it. The bound
+  is the worst that was found, not a proof. Longer texts, names and what is said of a store
+  are bounded by nothing: they are first rows, and enough of them would have a search
+  answered 503.
+- **What is said of a dish is written twice in the first rows**, the second time in lower
+  case (`said`), which is what a search reads. Nothing holds the two together but a test of
+  the first rows that are here.
+- **Nothing changes a store's fees, codes, special dates or delivery range** once its first
+  rows are in.
+- **A search looks for six words**, the first that are not part of another: that is what
+  one call can look for in a full menu.
+- **A dish taken off the menu can be ordered from a cart that holds it.**
+- **Two hosts that rate one store at once conflict** at the row that keeps its count, and
+  one is refused: its reader is told to try again. So do any two commands on PostgreSQL
+  that write what the other read. Nothing runs the refused one again.
+- **A payment that no order awaited is given back by hand.** The store lists it for its
+  people, up to 1,000 of them; the hand-written one names it in the host's log, and cannot
+  tell it from one that placed an order and is heard again a day later. No program can ask
+  for a refund.
+- **A reader's orders before their latest are stored and shown nowhere**, as in the
+  hand-written store.
+
 ## The language server, 2026-12-27 (ADR-0459)
 
 - **It has no completion, no rename and no list of a name's uses.** A fix is offered for the one

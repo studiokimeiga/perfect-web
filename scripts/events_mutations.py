@@ -116,6 +116,24 @@ MUTANTS = [
         "            serde_json::Value::Object(held)\n",
         "            held.remove(\"$case\").expect(\"its name\")\n",
     ),
+    (
+        "a captured whole Float is written with a point",
+        RENDER,
+        "        w.write_all(float_text(f).as_bytes())\n",
+        "        write!(w, \"{f:?}\")\n",
+    ),
+    (
+        "a captured Float that is not finite is null",
+        RENDER,
+        "        None => serde_json::Value::String(float_text(f)),\n",
+        "        None => serde_json::Value::Null,\n",
+    ),
+    (
+        "a Float that JSON gives is text",
+        RENDER,
+        "                        (None, Some(f)) => Value::Float(f),\n",
+        "                        (None, Some(f)) => Value::Text(f.to_string()),\n",
+    ),
 ]
 
 TESTS = [

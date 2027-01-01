@@ -160,15 +160,23 @@ impl Stage {
 }
 
 /// **`told`, each name as its author wrote it**: `item` for the `item~3` that a template reads a
-/// block's own by (ADR-0136). A part's, `t.Page~ui~3`, is no name of theirs, and is left.
+/// block's own by (ADR-0136). A part's, `t.Page~ui~3`, is no name of theirs, and is left. So is
+/// what stands in a text, `"item~3"`, which is theirs as it is.
 fn as_written(told: &str) -> String {
+    let quotes = |s: &str| {
+        let s = s.replace(r"\\", "").replace(r#"\""#, "");
+        s.matches('"').count()
+    };
     let word = |c: char| c.is_alphanumeric() || c == '_';
     let (mut out, mut rest) = (String::new(), told);
     while let Some((before, after)) = rest.split_once('~') {
         out.push_str(before);
         let number = after.len() - after.trim_start_matches(|c: char| c.is_ascii_digit()).len();
         let around = out.trim_end_matches(word);
-        let renamed = number > 0 && around.len() < out.len() && !around.ends_with('~');
+        let (earlier, later) = told.split_at(told.len() - after.len());
+        let in_a_text = quotes(earlier) % 2 == 1 && quotes(later) > 0;
+        let renamed =
+            number > 0 && around.len() < out.len() && !around.ends_with('~') && !in_a_text;
         if !renamed {
             out.push('~');
         }
@@ -461,6 +469,16 @@ mod tests {
                 "`SignedIn~holds` and `cart~Shell`",
             ),
             ("a ~1 b~ ~", "a ~1 b~ ~"),
+            // In a text that it quotes, it is the author's own.
+            (
+                r#"`only(all~2, "a~1")` of `all~2`"#,
+                r#"`only(all, "a~1")` of `all`"#,
+            ),
+            (
+                r#"`f("\"b~1", "c~2\\", x~3)`"#,
+                r#"`f("\"b~1", "c~2\\", x)`"#,
+            ),
+            (r#"one " alone, `x~3`"#, r#"one " alone, `x`"#),
             ("nothing of either", "nothing of either"),
         ] {
             assert_eq!(as_written(told), as_it_reads);

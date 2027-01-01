@@ -689,6 +689,21 @@ fn a_result_with_nothing_in_it_is_built_and_matched() {
     }
 }
 
+/// What is refused names a type as the program writes it, and not as the compiler holds it:
+/// `Function([Unit], Result(Int, Str))`, until 2027-01-01.
+#[test]
+fn a_refusal_writes_a_type_as_the_program_does() {
+    let program = "module r\n\npublic query S(n: Int) -> Int {\n    \
+                   let f: fn(Unit) -> Result<Int, String> = (x) => Ok(n)\n    \
+                   let g = f(())\n    n\n}\n";
+    let err = pw_core::backend::component::compile(&units(&[("r.pw", program)]), "r.S")
+        .expect_err("is refused");
+    assert!(
+        err.contains("makes or calls a `fn(()) -> Result<Int, String>`, which"),
+        "{err}"
+    );
+}
+
 #[test]
 fn a_generic_sum_type_is_built_and_matched() {
     // Refused by name until ADR-0062 gave a `Type::Nominal` its arguments;

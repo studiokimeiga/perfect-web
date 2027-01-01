@@ -663,8 +663,8 @@ fn held_back(program: &Program, def: DefId, args: &[Type]) -> Result<(), String>
             return Err(format!(
                 "a value of type {}, which holds {} and is held by it: two types that \
                  hold each other are not on the browser's wire yet",
-                super::lower::written_in(program, &Type::Nominal(def, args.to_vec())),
-                super::lower::written_in(program, &Type::Nominal(*d, a.clone()))
+                super::lower::written_in(&program.types, &Type::Nominal(def, args.to_vec())),
+                super::lower::written_in(&program.types, &Type::Nominal(*d, a.clone()))
             ));
         }
     }
@@ -782,6 +782,10 @@ struct Emitter<'p> {
     /// arrives rather than being carried on; the page's own values, its
     /// signals, captures and events, are read as they are (ADR-0433).
     outside: bool,
+    /// Whether what is decoded now is the page's own, a signal's value, which a handler wrote
+    /// as it held it: each `Float` in it is a number. What a host writes may hold the text of
+    /// one that is not finite (ADR-0133).
+    own: bool,
     /// **How many times each value of the body is read** (ADR-0436),
     /// counted before it is written: an `Option` the match after it reads,
     /// and nothing else, is taken apart where it is made.
@@ -1087,6 +1091,7 @@ impl<'p> Emitter<'p> {
             handler: false,
             graphs: false,
             outside: false,
+            own: false,
             reads: BTreeMap::new(),
             unmade: BTreeSet::new(),
             body: String::new(),
@@ -1272,19 +1277,22 @@ impl<'p> Emitter<'p> {
     /// Whether a value of `ty`, one [`Emitter::same_on_wire`] holds, holds an
     /// `Int`, which writing it to the wire checks.
     fn holds_int(&self, ty: &Type) -> bool {
+        self.holds(ty, &Type::Int)
+    }
+
+    /// Whether a value of `ty`, one [`Emitter::same_on_wire`] holds, holds one of `scalar`.
+    fn holds(&self, ty: &Type, scalar: &Type) -> bool {
+        let any = |ts: &[Type]| ts.iter().any(|t| self.holds(t, scalar));
         match ty {
-            Type::Int => true,
-            Type::List(t) | Type::Option(t) => self.holds_int(t),
-            Type::Result(t, e) => self.holds_int(t) || self.holds_int(e),
+            Type::List(t) | Type::Option(t) => self.holds(t, scalar),
+            Type::Result(t, e) => self.holds(t, scalar) || self.holds(e, scalar),
             Type::Nominal(def, args) => match self.shape(*def, args) {
-                Some(Shape::Alias(of)) => self.holds_int(of),
-                Some(Shape::Record { fields }) => fields.iter().any(|(_, t)| self.holds_int(t)),
-                Some(Shape::Variant { cases }) => cases
-                    .iter()
-                    .any(|(_, ts)| ts.iter().any(|t| self.holds_int(t))),
+                Some(Shape::Alias(of)) => self.holds(of, scalar),
+                Some(Shape::Record { fields }) => fields.iter().any(|(_, t)| self.holds(t, scalar)),
+                Some(Shape::Variant { cases }) => cases.iter().any(|(_, ts)| any(ts)),
                 None => false,
             },
-            _ => false,
+            _ => ty == scalar,
         }
     }
 
@@ -1410,7 +1418,7 @@ impl<'p> Emitter<'p> {
 
     /// A type in a refusal, as the program writes it.
     fn written(&self, ty: &Type) -> String {
-        super::lower::written_in(self.program, ty)
+        super::lower::written_in(&self.program.types, ty)
     }
 
     /// [`Emitter::decode`], inside the graph of the type `inside` names,
@@ -1422,12 +1430,14 @@ impl<'p> Emitter<'p> {
                 self.written(ty)
             )
         };
-        if !self.outside && self.same_on_wire(ty) {
+        if !self.outside && self.same_on_wire(ty) && (self.own || !self.holds(ty, &Type::Float)) {
             return Ok(expr.to_string());
         }
         Ok(match ty {
-            Type::Int => expr.to_string(),
-            Type::Float | Type::Str | Type::Bool => expr.to_string(),
+            Type::Int | Type::Str | Type::Bool => expr.to_string(),
+            // One that is not finite comes as its text: JSON has no number for it (ADR-0133).
+            Type::Float if !self.own => format!("Number({expr})"),
+            Type::Float => expr.to_string(),
             // Nothing, whatever the wire holds: a command's `Ok` is answered
             // without its value (ADR-0157).
             Type::Unit => "undefined".to_string(),
@@ -2130,9 +2140,9 @@ impl<'p> Emitter<'p> {
                 }
                 // A signal's value, which the build or a handler wrote, as
                 // its nodes where its type contains itself (ADR-0205).
-                self.graphs = true;
+                (self.graphs, self.own) = (true, true);
                 let decoded = self.decode(&format!("context.get({})", json(signal)), ty);
-                self.graphs = false;
+                (self.graphs, self.own) = (false, false);
                 let decoded = decoded?;
                 self.line(&format!("const {r} = {decoded};"));
             }
