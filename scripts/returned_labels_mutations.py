@@ -18,32 +18,27 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LABELS = ROOT / "compiler/pw-core/src/labels.rs"
+HIR = ROOT / "compiler/pw-core/src/hir.rs"
 
 # (what is undone, file, anchor, replacement)
 MUTANTS = [
     (
         "a `return`'s value is left out",
         LABELS,
-        "                    if is_return(body, w[0]) {\n"
-        "                        out.push((w[0], w[1]));\n",
-        "                    if is_return(body, w[0]) && false {\n"
-        "                        out.push((w[0], w[1]));\n",
+        "    let mut out = body.returns(root);\n",
+        "    let mut out = body.returns(root);\n    out.clear();\n",
     ),
     (
         "only a `return` at the body's top counts",
-        LABELS,
-        "        stack.extend(body.children(id));\n"
-        "    }\n"
-        "    out\n",
-        "        stack.extend(body.children(id).into_iter().filter(|_| false));\n"
-        "    }\n"
-        "    out\n",
+        HIR,
+        "                _ => {}\n            }\n            stack.extend(self.children(id));\n        }\n        out\n    }\n\n    /// The same walk, rooted",
+        "                _ => {}\n            }\n            stack.extend(self.children(id).into_iter().filter(|_| false));\n        }\n        out\n    }\n\n    /// The same walk, rooted",
     ),
     (
         "a function value's `return` is the body's",
-        LABELS,
-        "            Expr::Lambda { .. } if id != root => continue,\n",
-        "",
+        HIR,
+        "                Expr::Lambda { .. } => continue,\n                Expr::Keyword { keyword, .. }",
+        "                Expr::Lambda { .. } => {},\n                Expr::Keyword { keyword, .. }",
     ),
     (
         "an early return's conditions are left out",

@@ -1,7 +1,8 @@
 // The smallest program that a machine can lose something of (ADR-0447): one
 // page of notes, and a command that leaves one. `deploy/try-machine.sh` puts it
 // on a machine, and asks whether each note is still there after a new release,
-// a release that does not start, and a copy put back.
+// a release that does not start, and a copy put back. And one that its operator
+// alone may ask for (ADR-0454), which takes a note down.
 
 module notes.app
 
@@ -27,6 +28,23 @@ command leave(note: Note) -> ()
     invalidates Every()
 {
     Notes.put(note)
+}
+
+opaque type InteractionId = String
+
+command strike(id: String) -> Result<Int, String>
+    invoked_by    Operator
+    idempotent_by InteractionId
+    transaction   serializable
+    invalidates   Every()
+{
+    match Notes.get(id) {
+        Some(_) => {
+            Notes.delete(id)
+            Ok(1)
+        },
+        None => Err("there is no such note"),
+    }
 }
 
 page Home() {

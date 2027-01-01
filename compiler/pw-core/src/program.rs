@@ -216,7 +216,7 @@ impl Refusal {
             severity: Severity::Error, message: self.message.clone(), primary_span: span,
             related: Vec::new(),
             explanation: Some("The executable backend refused this program. Accepting it during check would promise an artifact the compiler cannot execute. Check and build use the same lowering, encoding, audit and page plans.".into()),
-            repairs: vec![Repair { description: "use a supported construct described by the refusal, or supply the body the program depends on".into(), replacement: None }],
+            repairs: vec![Repair { description: crate::habits::refusal(&self.message).unwrap_or("use a supported construct described by the refusal, or supply the body the program depends on").into(), replacement: None }],
         }))
     }
 }

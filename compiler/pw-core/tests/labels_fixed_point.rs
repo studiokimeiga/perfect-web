@@ -1023,3 +1023,89 @@ fn markup_a_secret_decides_is_told_what_decided_it() {
         ],
     );
 }
+
+/// **A resource's clauses are its work, and its `acquire` is what it answers**
+/// (ADR-0251): a function one is given, answers, or gives its `release` is
+/// followed there as through a body's own lines.
+#[test]
+fn a_resources_clauses_are_followed_as_a_body_is() {
+    let row = "!{ secret<Payments> }";
+    let helpers = format!(
+        "fn quiet(t: String) -> () !{{}} {{ () }}\n\n\
+         resource gives(f: fn(String) -> ()) {row} {{\n    \
+         acquire {{ f(\"{{secrets.payments()}}\") }}\n    release(h) {{ () }}\n}}\n\n\
+         resource ends(f: fn(String) -> ()) {row} {{\n    \
+         acquire {{ 1 }}\n    release(h) {{ f(\"{{secrets.payments()}}\") }}\n}}\n\n\
+         resource keeps(f: fn(String) -> ()) {row} {{\n    \
+         acquire {{ f(\"a\") }}\n    release(h) {{ () }}\n}}\n\n\
+         resource loud() {{\n    acquire {{ log.public }}\n    release(h) {{ () }}\n}}\n\n\
+         resource still() {{\n    acquire {{ quiet }}\n    release(h) {{ () }}\n}}\n\n"
+    );
+    let own = |name, told, acquire: &str, release: &str| {
+        let src = format!(
+            "resource {name}(order: OrderId) !{{ log<Public>, secret<Payments> }} {{\n    \
+             acquire {{ {acquire} }}\n    release(h) {{ {release} }}\n}}\n\n"
+        );
+        whole(name, told, &src)
+    };
+    judge(
+        &helpers,
+        &[
+            // What a clause gives the function its resource is given.
+            audit("given", Told::Logged, "gives(s => log.public(s))"),
+            audit("ended", Told::Logged, "ends(s => log.public(s))"),
+            audit("kept", Told::Nothing, "keeps(s => log.public(s))"),
+            audit("hushed", Told::Nothing, "gives(s => quiet(s))"),
+            // A function that its `acquire` makes is its answer.
+            audit(
+                "answered",
+                Told::Logged,
+                "let f = loud()\n    f(\"{token}\")",
+            ),
+            audit(
+                "unheard",
+                Told::Nothing,
+                "let f = still()\n    f(\"{token}\")",
+            ),
+            // And is what its `release` is given.
+            own(
+                "released",
+                Told::Logged,
+                "log.public",
+                "h(\"{secrets.payments()}\")",
+            ),
+            own(
+                "hushes",
+                Told::Nothing,
+                "quiet",
+                "h(\"{secrets.payments()}\")",
+            ),
+        ],
+    );
+}
+
+/// **A `return` in a clause of a resource that a component holds gives that
+/// clause's value** (ADR-0251), so it decides nothing that comes after the
+/// clause. A failure passed on with `?` still does.
+#[test]
+fn a_return_in_a_held_resources_clause_leaves_the_clause() {
+    let held = |name, told, acquire: &str| {
+        let src = format!(
+            "component {name}() {{\n    placement origin\n    \
+             let key = secrets.payments()\n    let mut shown = \"a\"\n    \
+             resource map {{\n        scope component\n        \
+             acquire {{\n            {acquire}\n            \"b\"\n        }}\n        \
+             release(h) {{ shown = \"c\" }}\n    }}\n    shown = \"d\"\n    \
+             view {{ <p>{{\"{{shown}}\"}}</p> }}\n}}\n\n"
+        );
+        whole(name, told, &src)
+    };
+    judge(
+        "fn tried(t: String) -> Result<Int, String> !{} { Ok(1) }\n\n",
+        &[
+            held("Returns", Told::Nothing, "if key == key { return \"e\" }"),
+            held("Fails", Told::Rendered, "let n = tried(\"{key}\")?"),
+            held("Plain", Told::Nothing, "let n = tried(\"a\")?"),
+        ],
+    );
+}

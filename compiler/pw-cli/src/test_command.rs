@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use pw_core::report::{render, render_findings};
+use pw_core::tables::Schema;
 
 const USAGE: &str = "usage: pw test [--only WORDS] [--plain] <app path>...\n\n  \
      runs each `test \"..\" { expect .. }` of the app: its .pw files, or a directory of them\n  \
@@ -33,11 +34,11 @@ pub fn run(args: &[String]) -> ExitCode {
         Ok(asked) => asked,
         Err(why) => return nothing_ran(format!("{why}\n{USAGE}")),
     };
-    let sources = match sources(&asked.paths) {
-        Ok(sources) => sources,
+    let (sources, released) = match app(&asked.paths) {
+        Ok(app) => app,
         Err(why) => return nothing_ran(why),
     };
-    if refused(&sources, asked.plain) {
+    if refused(&sources, released.as_ref(), asked.plain) {
         println!("pw test: the program is refused, so no test ran");
         return ExitCode::from(1);
     }
@@ -105,28 +106,34 @@ fn asked(args: &[String]) -> Result<Asked<'_>, String> {
     Ok(asked)
 }
 
-/// **Which files are the app**: the one place this command asks, of the one
-/// way `pw` has of finding them. An app's project file (ADR-0459) is to be read
-/// by what this calls, and by nothing here.
-fn files(paths: &[&String]) -> Result<Vec<String>, String> {
-    crate::app_sources_of(paths)
-}
+/// The app's sources, each path with what it holds, and the schema released
+/// that its project names.
+type App = (Vec<(String, String)>, Option<Schema>);
 
-/// The app's sources, each path with what it holds.
-fn sources(paths: &[&String]) -> Result<Vec<(String, String)>, String> {
-    files(paths)?
+/// **Which files are the app** is asked of the one way `pw` has of finding
+/// them, which reads the app's project file (ADR-0459).
+fn app(paths: &[&String]) -> Result<App, String> {
+    let app = crate::app_sources_of(paths)?;
+    let released = app
+        .schema_lock
+        .as_ref()
+        .map(|lock| crate::project::released(lock))
+        .transpose()?;
+    let sources = app
+        .sources
         .into_iter()
         .map(|path| match std::fs::read_to_string(&path) {
             Ok(source) => Ok((path, source)),
             Err(why) => Err(format!("cannot read {path}: {why}")),
         })
-        .collect()
+        .collect::<Result<_, _>>()?;
+    Ok((sources, released))
 }
 
 /// **Does the compiler refuse the program?** What it says is printed, as
 /// `pw check` prints it: a test of a program that does not build would be of
 /// some other program.
-fn refused(sources: &[(String, String)], plain: bool) -> bool {
+fn refused(sources: &[(String, String)], released: Option<&Schema>, plain: bool) -> bool {
     let mut errors = 0usize;
     for (path, source) in sources {
         let parsed = pw_syntax::parse_tree(source);
@@ -138,7 +145,7 @@ fn refused(sources: &[(String, String)], plain: bool) -> bool {
     if errors > 0 {
         return true;
     }
-    let validation = pw_core::program::validate_for_cli(sources, None);
+    let validation = pw_core::program::validate_for_cli(sources, released);
     for ((path, source), (_, found)) in sources.iter().zip(&validation.diagnostics) {
         if !found.is_empty() {
             print!("{}", render_findings(source, path, found, sources, !plain));

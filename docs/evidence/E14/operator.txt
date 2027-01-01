@@ -1,0 +1,1095 @@
+ADR-0454 - an operator's command is asked for on the host's own machine
+
+produced by: just e14-operator
+commit: b28be3e7bb07a312fe5fc986f41a2f769afd57a0
+rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
+PostgreSQL: asked
+
+== the rule (compiler/pw-core/tests/invoked_by.rs)
+
+test one_command_answers_a_payments_outcome ... ok
+test only_the_platforms_invokers_and_only_on_a_command ... ok
+test a_command_the_platform_invokes_holds_no_reader_to_a_predicate ... ok
+test no_page_presses_a_command_the_platform_invokes ... ok
+test a_command_the_platform_invokes_is_idempotent ... ok
+test a_payments_command_is_told_at_its_invoked_by_clause ... ok
+test an_operators_command_is_held_as_any_the_platform_invokes ... ok
+test a_command_the_platform_invokes_is_given_what_the_host_has ... ok
+test a_command_the_platform_invokes_says_so_in_its_contract ... ok
+test an_identity_transition_has_one_parameter_free_idempotent_target ... ok
+test pw6407_holds_a_pages_handler_and_another_modules_function ... ok
+test pw6406_an_operators_command_does_nothing_that_is_a_readers ... ok
+test pw6407_only_an_operators_command_acts_for_a_reader_it_names ... ok
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.20s
+
+== the engine (runtime/pw-host)
+
+test engine::table_owners::tests::allocation_checks_the_handle_and_abi_before_spending_a_number ... ok
+test engine::table_owners::tests::a_sharers_count_result_is_not_projected_as_a_stored_row ... ok
+test engine::table_owners::tests::identity_relation_reads_use_membership_ownership_not_the_public_targets_key ... ok
+test engine::table_owners::tests::a_sharer_is_answered_the_seen_row ... ok
+test engine::table_owners::tests::a_row_not_exactly_its_tables_is_refused_before_any_adapter ... ok
+test engine::identity_role_tests::an_operators_authority_is_confined_to_an_operators_command ... ok
+test engine::table_owners::tests::a_handle_is_its_callers_or_nothing_is_read ... ok
+test engine::identity_role_tests::identity_transition_authority_is_confined_to_its_lifecycle_export ... ok
+test engine::table_owners::tests::an_operators_call_is_the_one_of_the_reader_it_names ... ok
+test engine::table_owners::tests::an_owned_row_is_written_by_its_owner_alone ... ok
+test engine::table_owners::tests::a_transition_reads_and_deletes_old_owner_rows_but_only_writes_new_rows ... ok
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 32 filtered out; finished in 0.00s
+
+== the host (tests/operators.rs)
+
+test tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come ... ok
+test tests::operators::an_operator_is_answered_where_the_host_is_full ... ok
+test tests::operators::an_askings_arguments_are_not_logged ... ok
+test tests::operators::an_operators_command_runs_in_no_others_session ... ok
+test tests::operators::an_open_page_is_told_of_what_an_operator_did ... ok
+test tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_in_memory ... ok
+test tests::operators::an_asking_whose_record_cannot_be_read_is_not_said_to_have_failed_on_postgresql ... ok
+test tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_on_postgresql ... ok
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 1376 filtered out; finished in 0.48s
+
+== two processes (tests/production.rs)
+
+test an_operator_is_told_what_is_not_known ... ok
+test a_deployment_listens_for_its_operator_where_it_says ... ok
+test an_operator_asks_a_host_for_a_command ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 1.58s
+
+== mutation controls (scripts/operator_mutations.py)
+
+
+running 4 tests
+test an_operators_command_is_held_as_any_the_platform_invokes ... ok
+test pw6407_holds_a_pages_handler_and_another_modules_function ... ok
+test pw6406_an_operators_command_does_nothing_that_is_a_readers ... ok
+test pw6407_only_an_operators_command_acts_for_a_reader_it_names ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.39s
+
+
+
+running 2 tests
+test engine::identity_role_tests::an_operators_authority_is_confined_to_an_operators_command ... ok
+test engine::table_owners::tests::an_operators_call_is_the_one_of_the_reader_it_names ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 41 filtered out; finished in 0.01s
+
+
+
+running 7 tests
+test tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come ... ok
+test tests::operators::an_operator_is_answered_where_the_host_is_full ... ok
+test tests::operators::an_askings_arguments_are_not_logged ... ok
+test tests::operators::an_open_page_is_told_of_what_an_operator_did ... ok
+test tests::operators::an_asking_whose_record_cannot_be_read_is_not_said_to_have_failed_on_postgresql ... ok
+test tests::operators::an_operators_command_runs_in_no_others_session ... ok
+test tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_in_memory ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1377 filtered out; finished in 0.76s
+
+
+
+running 3 tests
+test an_operator_is_told_what_is_not_known ... ok
+test a_deployment_listens_for_its_operator_where_it_says ... ok
+test an_operator_asks_a_host_for_a_command ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 1.61s
+
+
+
+running 4 tests
+test an_operators_command_is_held_as_any_the_platform_invokes ... FAILED
+test pw6407_holds_a_pages_handler_and_another_modules_function ... ok
+test pw6406_an_operators_command_does_nothing_that_is_a_readers ... ok
+test pw6407_only_an_operators_command_acts_for_a_reader_it_names ... ok
+
+failures:
+
+---- an_operators_command_is_held_as_any_the_platform_invokes stdout ----
+
+thread 'an_operators_command_is_held_as_any_the_platform_invokes' (294608) panicked at compiler/pw-core/tests/invoked_by.rs:376:5:
+["PW0335 `invoked_by Operator`: `Operator` is not one of `Payments`, `Clock` or `Identity`", "PW0335 `invoked_by Operator`: `Operator` is not one of `Payments`, `Clock` or `Identity`"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    an_operators_command_is_held_as_any_the_platform_invokes
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.41s
+
+error: test failed, to rerun pass `-p pw-core --test invoked_by`
+
+no command is an operator's: KILLED (1 of 4 tests fail)
+
+running 4 tests
+test an_operators_command_is_held_as_any_the_platform_invokes ... ok
+test pw6406_an_operators_command_does_nothing_that_is_a_readers ... FAILED
+test pw6407_holds_a_pages_handler_and_another_modules_function ... ok
+test pw6407_only_an_operators_command_acts_for_a_reader_it_names ... ok
+
+failures:
+
+---- pw6406_an_operators_command_does_nothing_that_is_a_readers stdout ----
+
+thread 'pw6406_an_operators_command_does_nothing_that_is_a_readers' (296870) panicked at compiler/pw-core/tests/invoked_by.rs:408:5:
+assertion `left == right` failed
+  left: []
+ right: ["PW6406 `run` is invoked by Operator, and reads its reader: no reader asked for it"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    pw6406_an_operators_command_does_nothing_that_is_a_readers
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.40s
+
+error: test failed, to rerun pass `-p pw-core --test invoked_by`
+
+an operator's command reads its reader: KILLED (1 of 4 tests fail)
+
+running 4 tests
+test an_operators_command_is_held_as_any_the_platform_invokes ... ok
+test pw6406_an_operators_command_does_nothing_that_is_a_readers ... FAILED
+test pw6407_holds_a_pages_handler_and_another_modules_function ... ok
+test pw6407_only_an_operators_command_acts_for_a_reader_it_names ... ok
+
+failures:
+
+---- pw6406_an_operators_command_does_nothing_that_is_a_readers stdout ----
+
+thread 'pw6406_an_operators_command_does_nothing_that_is_a_readers' (298937) panicked at compiler/pw-core/tests/invoked_by.rs:417:5:
+assertion `left == right` failed
+  left: []
+ right: ["PW6406 `run` is invoked by Operator, and begins a payment: no reader asked for it"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    pw6406_an_operators_command_does_nothing_that_is_a_readers
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.36s
+
+error: test failed, to rerun pass `-p pw-core --test invoked_by`
+
+an operator's command begins a payment: KILLED (1 of 4 tests fail)
+
+running 4 tests
+test an_operators_command_is_held_as_any_the_platform_invokes ... ok
+test pw6407_holds_a_pages_handler_and_another_modules_function ... ok
+test pw6406_an_operators_command_does_nothing_that_is_a_readers ... FAILED
+test pw6407_only_an_operators_command_acts_for_a_reader_it_names ... ok
+
+failures:
+
+---- pw6406_an_operators_command_does_nothing_that_is_a_readers stdout ----
+
+thread 'pw6406_an_operators_command_does_nothing_that_is_a_readers' (300488) panicked at compiler/pw-core/tests/invoked_by.rs:421:5:
+assertion `left == right` failed
+  left: []
+ right: ["PW6406 `run` is invoked by Operator, and cancels a payment: no reader asked for it"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    pw6406_an_operators_command_does_nothing_that_is_a_readers
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.46s
+
+error: test failed, to rerun pass `-p pw-core --test invoked_by`
+
+an operator's command cancels a payment: KILLED (1 of 4 tests fail)
+
+running 4 tests
+test an_operators_command_is_held_as_any_the_platform_invokes ... ok
+test pw6407_holds_a_pages_handler_and_another_modules_function ... ok
+test pw6406_an_operators_command_does_nothing_that_is_a_readers ... FAILED
+test pw6407_only_an_operators_command_acts_for_a_reader_it_names ... ok
+
+failures:
+
+---- pw6406_an_operators_command_does_nothing_that_is_a_readers stdout ----
+
+thread 'pw6406_an_operators_command_does_nothing_that_is_a_readers' (303989) panicked at compiler/pw-core/tests/invoked_by.rs:430:5:
+assertion `left == right` failed
+  left: []
+ right: ["PW6406 `run` is invoked by Operator, and schedules a run: no reader asked for it"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    pw6406_an_operators_command_does_nothing_that_is_a_readers
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.40s
+
+error: test failed, to rerun pass `-p pw-core --test invoked_by`
+
+an operator's command schedules a run: KILLED (1 of 4 tests fail)
+warning: unused variable: `effect`
+   --> compiler/pw-core/src/invoked.rs:311:76
+    |
+311 | fn performed_at(inference: &Inference, unit: usize, hir: &Hir, id: DeclId, effect: &str) -> Span {
+    |                                                                            ^^^^^^ help: if this is intentional, prefix it with an underscore: `_effect`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+
+running 4 tests
+test an_operators_command_is_held_as_any_the_platform_invokes ... ok
+test pw6407_holds_a_pages_handler_and_another_modules_function ... ok
+test pw6406_an_operators_command_does_nothing_that_is_a_readers ... FAILED
+test pw6407_only_an_operators_command_acts_for_a_reader_it_names ... ok
+
+failures:
+
+---- pw6406_an_operators_command_does_nothing_that_is_a_readers stdout ----
+
+thread 'pw6406_an_operators_command_does_nothing_that_is_a_readers' (306613) panicked at compiler/pw-core/tests/invoked_by.rs:449:5:
+assertion `left == right` failed
+  left: Some("run")
+ right: Some("current_user()")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    pw6406_an_operators_command_does_nothing_that_is_a_readers
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.91s
+
+error: test failed, to rerun pass `-p pw-core --test invoked_by`
+
+what it does is told at its name: KILLED (1 of 4 tests fail)
+
+running 4 tests
+test an_operators_command_is_held_as_any_the_platform_invokes ... ok
+test pw6407_holds_a_pages_handler_and_another_modules_function ... FAILED
+test pw6407_only_an_operators_command_acts_for_a_reader_it_names ... FAILED
+test pw6406_an_operators_command_does_nothing_that_is_a_readers ... ok
+
+failures:
+
+---- pw6407_holds_a_pages_handler_and_another_modules_function stdout ----
+
+thread 'pw6407_holds_a_pages_handler_and_another_modules_function' (308935) panicked at compiler/pw-core/tests/invoked_by.rs:509:5:
+assertion `left == right` failed
+  left: []
+ right: ["PW6407 `run` acts for a reader it names, and is no command `invoked_by Operator`"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- pw6407_only_an_operators_command_acts_for_a_reader_it_names stdout ----
+
+thread 'pw6407_only_an_operators_command_acts_for_a_reader_it_names' (308936) panicked at compiler/pw-core/tests/invoked_by.rs:469:9:
+assertion `left == right` failed:     requires      Anyone
+    idempotent_by InteractionId
+
+  left: []
+ right: ["PW6407 `run` acts for a reader it names, and is no command `invoked_by Operator`"]
+
+
+failures:
+    pw6407_holds_a_pages_handler_and_another_modules_function
+    pw6407_only_an_operators_command_acts_for_a_reader_it_names
+
+test result: FAILED. 2 passed; 2 failed; 0 ignored; 0 measured; 9 filtered out; finished in 1.31s
+
+error: test failed, to rerun pass `-p pw-core --test invoked_by`
+
+any command acts for a reader it names: KILLED (2 of 4 tests fail)
+
+running 4 tests
+test an_operators_command_is_held_as_any_the_platform_invokes ... ok
+test pw6407_holds_a_pages_handler_and_another_modules_function ... ok
+test pw6407_only_an_operators_command_acts_for_a_reader_it_names ... FAILED
+test pw6406_an_operators_command_does_nothing_that_is_a_readers ... ok
+
+failures:
+
+---- pw6407_only_an_operators_command_acts_for_a_reader_it_names stdout ----
+
+thread 'pw6407_only_an_operators_command_acts_for_a_reader_it_names' (312488) panicked at compiler/pw-core/tests/invoked_by.rs:475:5:
+assertion `left == right` failed
+  left: []
+ right: ["PW6407 `run` acts for a reader it names, and is no command `invoked_by Operator`"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    pw6407_only_an_operators_command_acts_for_a_reader_it_names
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.62s
+
+error: test failed, to rerun pass `-p pw-core --test invoked_by`
+
+a query acts for a reader it names: KILLED (1 of 4 tests fail)
+
+running 4 tests
+test an_operators_command_is_held_as_any_the_platform_invokes ... ok
+test pw6407_holds_a_pages_handler_and_another_modules_function ... ok
+test pw6407_only_an_operators_command_acts_for_a_reader_it_names ... FAILED
+test pw6406_an_operators_command_does_nothing_that_is_a_readers ... ok
+
+failures:
+
+---- pw6407_only_an_operators_command_acts_for_a_reader_it_names stdout ----
+
+thread 'pw6407_only_an_operators_command_acts_for_a_reader_it_names' (314112) panicked at compiler/pw-core/tests/invoked_by.rs:469:9:
+assertion `left == right` failed:     invoked_by    Clock
+    idempotent_by InteractionId
+
+  left: []
+ right: ["PW6407 `run` acts for a reader it names, and is no command `invoked_by Operator`"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    pw6407_only_an_operators_command_acts_for_a_reader_it_names
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.40s
+
+error: test failed, to rerun pass `-p pw-core --test invoked_by`
+
+any command the platform invokes acts for a reader it names: KILLED (1 of 4 tests fail)
+
+running 2 tests
+test engine::identity_role_tests::an_operators_authority_is_confined_to_an_operators_command ... FAILED
+test engine::table_owners::tests::an_operators_call_is_the_one_of_the_reader_it_names ... ok
+
+failures:
+
+---- engine::identity_role_tests::an_operators_authority_is_confined_to_an_operators_command stdout ----
+
+thread 'engine::identity_role_tests::an_operators_authority_is_confined_to_an_operators_command' (315400) panicked at runtime/pw-host/src/lib.rs:1215:17:
+None
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    engine::identity_role_tests::an_operators_authority_is_confined_to_an_operators_command
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 41 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p pw-host --lib`
+
+an operator runs anything: KILLED (1 of 2 tests fail)
+
+running 2 tests
+test engine::table_owners::tests::an_operators_call_is_the_one_of_the_reader_it_names ... ok
+test engine::identity_role_tests::an_operators_authority_is_confined_to_an_operators_command ... FAILED
+
+failures:
+
+---- engine::identity_role_tests::an_operators_authority_is_confined_to_an_operators_command stdout ----
+
+thread 'engine::identity_role_tests::an_operators_authority_is_confined_to_an_operators_command' (316024) panicked at runtime/pw-host/src/lib.rs:1211:17:
+Nobody
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    engine::identity_role_tests::an_operators_authority_is_confined_to_an_operators_command
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 41 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p pw-host --lib`
+
+an operator's command runs as a reader: KILLED (1 of 2 tests fail)
+warning: unused variable: `held`
+    --> runtime/pw-host/src/lib.rs:1117:13
+     |
+1117 |         let held = export_kind(contract, export) == Some("command")
+     |             ^^^^ help: if this is intentional, prefix it with an underscore: `_held`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+
+running 2 tests
+test engine::identity_role_tests::an_operators_authority_is_confined_to_an_operators_command ... FAILED
+test engine::table_owners::tests::an_operators_call_is_the_one_of_the_reader_it_names ... ok
+
+failures:
+
+---- engine::identity_role_tests::an_operators_authority_is_confined_to_an_operators_command stdout ----
+
+thread 'engine::identity_role_tests::an_operators_authority_is_confined_to_an_operators_command' (316777) panicked at runtime/pw-host/src/lib.rs:1219:13:
+a query
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    engine::identity_role_tests::an_operators_authority_is_confined_to_an_operators_command
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 41 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p pw-host --lib`
+
+a query is an operator's: KILLED (1 of 2 tests fail)
+
+running 2 tests
+test engine::identity_role_tests::an_operators_authority_is_confined_to_an_operators_command ... ok
+test engine::table_owners::tests::an_operators_call_is_the_one_of_the_reader_it_names ... FAILED
+
+failures:
+
+---- engine::table_owners::tests::an_operators_call_is_the_one_of_the_reader_it_names stdout ----
+
+thread 'engine::table_owners::tests::an_operators_call_is_the_one_of_the_reader_it_names' (317482) panicked at runtime/pw-host/src/engine/table_owners.rs:357:9:
+no one's row
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    engine::table_owners::tests::an_operators_call_is_the_one_of_the_reader_it_names
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 41 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p pw-host --lib`
+
+a reader of no name is one: KILLED (1 of 2 tests fail)
+
+running 7 tests
+test tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come ... FAILED
+test tests::operators::an_operator_is_answered_where_the_host_is_full ... ok
+test tests::operators::an_askings_arguments_are_not_logged ... ok
+test tests::operators::an_open_page_is_told_of_what_an_operator_did ... ok
+test tests::operators::an_asking_whose_record_cannot_be_read_is_not_said_to_have_failed_on_postgresql ... ok
+test tests::operators::an_operators_command_runs_in_no_others_session ... ok
+test tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_in_memory ... ok
+
+failures:
+
+---- tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come stdout ----
+
+thread 'tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come' (319097) panicked at spikes/own-renderer/server/src/tests/operators.rs:376:9:
+755
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1377 filtered out; finished in 0.38s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+another user may come to the socket: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come ... FAILED
+test tests::operators::an_operator_is_answered_where_the_host_is_full ... ok
+test tests::operators::an_askings_arguments_are_not_logged ... ok
+test tests::operators::an_open_page_is_told_of_what_an_operator_did ... ok
+test tests::operators::an_asking_whose_record_cannot_be_read_is_not_said_to_have_failed_on_postgresql ... ok
+test tests::operators::an_operators_command_runs_in_no_others_session ... ok
+test tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_in_memory ... ok
+
+failures:
+
+---- tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come stdout ----
+
+thread 'tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come' (321533) panicked at spikes/own-renderer/server/src/tests/operators.rs:384:5:
+Err("PW_OPERATOR_SOCKET is `operator.sock`, whose directory is not there")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1377 filtered out; finished in 0.37s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+the socket is where the host was started: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come ... FAILED
+test tests::operators::an_operator_is_answered_where_the_host_is_full ... ok
+test tests::operators::an_askings_arguments_are_not_logged ... ok
+test tests::operators::an_open_page_is_told_of_what_an_operator_did ... ok
+test tests::operators::an_operators_command_runs_in_no_others_session ... ok
+test tests::operators::an_asking_whose_record_cannot_be_read_is_not_said_to_have_failed_on_postgresql ... ok
+test tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_in_memory ... ok
+
+failures:
+
+---- tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come stdout ----
+
+thread 'tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come' (324027) panicked at spikes/own-renderer/server/src/tests/operators.rs:390:5:
+it takes no file's place
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1377 filtered out; finished in 0.70s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+the socket takes a file's place: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come ... FAILED
+test tests::operators::an_operator_is_answered_where_the_host_is_full ... ok
+test tests::operators::an_askings_arguments_are_not_logged ... ok
+test tests::operators::an_open_page_is_told_of_what_an_operator_did ... ok
+test tests::operators::an_asking_whose_record_cannot_be_read_is_not_said_to_have_failed_on_postgresql ... ok
+test tests::operators::an_operators_command_runs_in_no_others_session ... ok
+test tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_in_memory ... ok
+
+failures:
+
+---- tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come stdout ----
+
+thread 'tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come' (327629) panicked at spikes/own-renderer/server/src/tests/operators.rs:395:5:
+another host is there
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1377 filtered out; finished in 0.37s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+the socket is taken from another host: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come ... FAILED
+test tests::operators::an_operator_is_answered_where_the_host_is_full ... ok
+test tests::operators::an_askings_arguments_are_not_logged ... ok
+test tests::operators::an_open_page_is_told_of_what_an_operator_did ... ok
+test tests::operators::an_asking_whose_record_cannot_be_read_is_not_said_to_have_failed_on_postgresql ... ok
+test tests::operators::an_operators_command_runs_in_no_others_session ... ok
+test tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_in_memory ... ok
+
+failures:
+
+---- tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come stdout ----
+
+thread 'tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come' (329288) panicked at spikes/own-renderer/server/src/tests/operators.rs:398:5:
+and is taken
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1377 filtered out; finished in 0.36s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a socket that was left is in the way: KILLED (1 of 7 tests fail)
+
+running 3 tests
+test an_operator_is_told_what_is_not_known ... ok
+test a_deployment_listens_for_its_operator_where_it_says ... FAILED
+test an_operator_asks_a_host_for_a_command ... ok
+
+failures:
+
+---- a_deployment_listens_for_its_operator_where_it_says stdout ----
+
+thread 'a_deployment_listens_for_its_operator_where_it_says' (330739) panicked at spikes/own-renderer/server/tests/production.rs:865:9:
+PW_OPERATOR_SOCKET: ["pw dev server: a production deployment is refused: it is not at `http://app.example`: PW_ORIGIN is its public origin, https://…, whose TLS its proxy ends"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_deployment_listens_for_its_operator_where_it_says
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 14 filtered out; finished in 1.56s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+a deployment starts where another user may come: KILLED (1 of 3 tests fail)
+
+running 7 tests
+test tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come ... ok
+test tests::operators::an_operator_is_answered_where_the_host_is_full ... ok
+test tests::operators::an_askings_arguments_are_not_logged ... ok
+test tests::operators::an_open_page_is_told_of_what_an_operator_did ... ok
+test tests::operators::an_asking_whose_record_cannot_be_read_is_not_said_to_have_failed_on_postgresql ... ok
+test tests::operators::an_operators_command_runs_in_no_others_session ... ok
+test tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_in_memory ... FAILED
+
+failures:
+
+---- tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_in_memory stdout ----
+pw dev server: the operator's `shop.restock` committed
+pw dev server: the operator's `shop.sell` committed
+pw dev server: the operator's `shop.sell` committed
+pw dev server: the operator's `shop.sell` committed
+pw dev server: the operator's `shop.sell` committed nothing
+pw dev server: the operator's `shop.restock` committed
+pw dev server: the operator's `shop.sell` committed
+pw dev server: the operator's `shop.move_along` committed
+pw dev server: the operator's `shop.move_along` committed nothing
+pw dev server: `shop.move_along` did not commit
+pw dev server: the operator's `shop.move_along` committed nothing
+pw dev server: whether `shop.place` committed is not known
+pw dev server: whether the operator's `shop.place` committed is not known
+
+thread 'tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_in_memory' (331642) panicked at spikes/own-renderer/server/src/tests/operators.rs:309:5:
+whether `shop.place` committed is not known: not a platform-invoked command
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_in_memory
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1377 filtered out; finished in 0.37s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+an operator asks for a reader's command: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come ... ok
+test tests::operators::an_operator_is_answered_where_the_host_is_full ... ok
+test tests::operators::an_askings_arguments_are_not_logged ... ok
+test tests::operators::an_open_page_is_told_of_what_an_operator_did ... ok
+test tests::operators::an_asking_whose_record_cannot_be_read_is_not_said_to_have_failed_on_postgresql ... ok
+test tests::operators::an_operators_command_runs_in_no_others_session ... ok
+test tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_in_memory ... FAILED
+
+failures:
+
+---- tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_in_memory stdout ----
+pw dev server: the operator's `shop.restock` committed
+pw dev server: the operator's `shop.sell` committed
+pw dev server: the operator's `shop.sell` committed
+pw dev server: the operator's `shop.sell` committed
+pw dev server: whether `shop.sell` committed is not known
+pw dev server: whether the operator's `shop.sell` committed is not known
+
+thread 'tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_in_memory' (332967) panicked at spikes/own-renderer/server/src/tests/operators.rs:259:5:
+whether `shop.sell` committed is not known: interaction `n-3` was first sent with other arguments
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_in_memory
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1377 filtered out; finished in 0.34s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+one asked with other arguments is run: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come ... ok
+test tests::operators::an_operator_is_answered_where_the_host_is_full ... ok
+test tests::operators::an_askings_arguments_are_not_logged ... ok
+test tests::operators::an_open_page_is_told_of_what_an_operator_did ... ok
+test tests::operators::an_asking_whose_record_cannot_be_read_is_not_said_to_have_failed_on_postgresql ... ok
+test tests::operators::an_operators_command_runs_in_no_others_session ... ok
+test tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_in_memory ... FAILED
+
+failures:
+
+---- tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_in_memory stdout ----
+pw dev server: the operator's `shop.restock` committed
+pw dev server: the operator's `shop.sell` committed
+pw dev server: the operator's `shop.sell` committed
+pw dev server: the operator's `shop.sell` committed
+pw dev server: the operator's `shop.sell` committed nothing
+pw dev server: the operator's `shop.restock` committed
+pw dev server: the operator's `shop.sell` committed nothing
+
+thread 'tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_in_memory' (334197) panicked at spikes/own-renderer/server/src/tests/operators.rs:276:5:
+assertion `left == right` failed: it runs again
+  left: (false, "")
+ right: (true, "")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_in_memory
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1377 filtered out; finished in 0.36s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+one that failed is answered as it was: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come ... ok
+test tests::operators::an_operator_is_answered_where_the_host_is_full ... ok
+test tests::operators::an_askings_arguments_are_not_logged ... ok
+test tests::operators::an_open_page_is_told_of_what_an_operator_did ... ok
+test tests::operators::an_asking_whose_record_cannot_be_read_is_not_said_to_have_failed_on_postgresql ... ok
+test tests::operators::an_operators_command_runs_in_no_others_session ... FAILED
+test tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_in_memory ... ok
+
+failures:
+
+---- tests::operators::an_operators_command_runs_in_no_others_session stdout ----
+
+thread 'tests::operators::an_operators_command_runs_in_no_others_session' (335409) panicked at spikes/own-renderer/server/src/tests/operators.rs:358:9:
+Ok(Answered { committed: true, result: Some(Object {"$case": String("ok")}), why: None, refused: None })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::operators::an_operators_command_runs_in_no_others_session
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1377 filtered out; finished in 0.36s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+it runs in a payment's session: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come ... ok
+test tests::operators::an_operator_is_answered_where_the_host_is_full ... ok
+test tests::operators::an_askings_arguments_are_not_logged ... FAILED
+test tests::operators::an_open_page_is_told_of_what_an_operator_did ... ok
+test tests::operators::an_asking_whose_record_cannot_be_read_is_not_said_to_have_failed_on_postgresql ... ok
+test tests::operators::an_operators_command_runs_in_no_others_session ... ok
+test tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_in_memory ... ok
+
+failures:
+
+---- tests::operators::an_askings_arguments_are_not_logged stdout ----
+pw dev server: the operator's `shop.restock` committed [String("a-secret-thing"), Number(1)]
+pw dev server: the operator's `shop.sell` committed [String("a-secret-thing")]
+
+thread 'tests::operators::an_askings_arguments_are_not_logged' (336596) panicked at spikes/own-renderer/server/src/tests/operators.rs:415:5:
+the operator's `shop.restock` committed [String("tea"), Number(3)]
+the operator's `shop.restock` committed [String("a-secret-thing"), Number(1)]
+the operator's `shop.sell` committed [String("a-secret-thing")]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::operators::an_askings_arguments_are_not_logged
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1377 filtered out; finished in 0.37s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+its arguments are logged: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come ... ok
+test tests::operators::an_operator_is_answered_where_the_host_is_full ... ok
+test tests::operators::an_askings_arguments_are_not_logged ... ok
+test tests::operators::an_open_page_is_told_of_what_an_operator_did ... FAILED
+test tests::operators::an_operators_command_runs_in_no_others_session ... ok
+test tests::operators::an_asking_whose_record_cannot_be_read_is_not_said_to_have_failed_on_postgresql ... ok
+test tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_in_memory ... ok
+
+failures:
+
+---- tests::operators::an_open_page_is_told_of_what_an_operator_did stdout ----
+pw dev server: the operator's `shop.move_along` committed
+
+thread 'tests::operators::an_open_page_is_told_of_what_an_operator_did' (338938) panicked at spikes/own-renderer/server/src/tests/operators.rs:455:5:
+[]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::operators::an_open_page_is_told_of_what_an_operator_did
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1377 filtered out; finished in 0.41s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+no open page is told: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come ... ok
+test tests::operators::an_operator_is_answered_where_the_host_is_full ... ok
+test tests::operators::an_askings_arguments_are_not_logged ... ok
+test tests::operators::an_open_page_is_told_of_what_an_operator_did ... FAILED
+test tests::operators::an_operators_command_runs_in_no_others_session ... ok
+test tests::operators::an_asking_whose_record_cannot_be_read_is_not_said_to_have_failed_on_postgresql ... ok
+test tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_in_memory ... ok
+
+failures:
+
+---- tests::operators::an_open_page_is_told_of_what_an_operator_did stdout ----
+pw dev server: the operator's `shop.move_along` committed
+pw dev server: the operator's `shop.move_along` committed
+
+thread 'tests::operators::an_open_page_is_told_of_what_an_operator_did' (340811) panicked at spikes/own-renderer/server/src/tests/tables.rs:21:9:
+one line of JSON: Some(Error("EOF while parsing a value", line: 1, column: 0))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::operators::an_open_page_is_told_of_what_an_operator_did
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1377 filtered out; finished in 0.35s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+one that panics is the last: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come ... ok
+test tests::operators::an_operator_is_answered_where_the_host_is_full ... ok
+test tests::operators::an_askings_arguments_are_not_logged ... ok
+test tests::operators::an_open_page_is_told_of_what_an_operator_did ... FAILED
+test tests::operators::an_operators_command_runs_in_no_others_session ... ok
+test tests::operators::an_asking_whose_record_cannot_be_read_is_not_said_to_have_failed_on_postgresql ... ok
+test tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_in_memory ... ok
+
+failures:
+
+---- tests::operators::an_open_page_is_told_of_what_an_operator_did stdout ----
+pw dev server: the operator's `shop.move_along` committed
+pw dev server: the operator's `shop.move_along` committed
+pw dev server: an asking of the operator's stopped before its end
+
+thread 'tests::operators::an_open_page_is_told_of_what_an_operator_did' (343779) panicked at spikes/own-renderer/server/src/tests/tables.rs:21:9:
+one line of JSON: Some(Error("EOF while parsing a value", line: 1, column: 0))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::operators::an_open_page_is_told_of_what_an_operator_did
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1377 filtered out; finished in 0.49s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+whoever asked waits for every page: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come ... ok
+test tests::operators::an_operator_is_answered_where_the_host_is_full ... FAILED
+test tests::operators::an_askings_arguments_are_not_logged ... ok
+test tests::operators::an_open_page_is_told_of_what_an_operator_did ... ok
+test tests::operators::an_operators_command_runs_in_no_others_session ... ok
+test tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_in_memory ... ok
+test tests::operators::an_asking_whose_record_cannot_be_read_is_not_said_to_have_failed_on_postgresql ... ok
+
+failures:
+
+---- tests::operators::an_operator_is_answered_where_the_host_is_full stdout ----
+
+thread 'tests::operators::an_operator_is_answered_where_the_host_is_full' (347069) panicked at spikes/own-renderer/server/src/tests/operators.rs:486:5:
+assertion `left == right` failed
+  left: (false, "the host is stopping: ask again once it is back")
+ right: (true, "")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::operators::an_operator_is_answered_where_the_host_is_full
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1377 filtered out; finished in 1.34s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+a full host turns its operator away: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come ... ok
+test tests::operators::an_operator_is_answered_where_the_host_is_full ... ok
+test tests::operators::an_askings_arguments_are_not_logged ... ok
+test tests::operators::an_open_page_is_told_of_what_an_operator_did ... ok
+test tests::operators::an_operators_command_runs_in_no_others_session ... ok
+test tests::operators::an_asking_whose_record_cannot_be_read_is_not_said_to_have_failed_on_postgresql ... ok
+test tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_in_memory ... FAILED
+
+failures:
+
+---- tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_in_memory stdout ----
+pw dev server: the operator's `shop.restock` committed
+pw dev server: the operator's `shop.sell` committed
+pw dev server: the operator's `shop.sell` committed
+pw dev server: the operator's `shop.sell` committed
+pw dev server: the operator's `shop.sell` committed nothing
+pw dev server: the operator's `shop.restock` committed
+pw dev server: the operator's `shop.sell` committed
+pw dev server: the operator's `shop.move_along` committed
+pw dev server: the operator's `shop.move_along` committed nothing
+pw dev server: `shop.move_along` did not commit
+pw dev server: the operator's `shop.move_along` committed nothing
+
+thread 'tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_in_memory' (350460) panicked at spikes/own-renderer/server/src/tests/operators.rs:319:5:
+assertion `left == right` failed
+  left: String("this is no asking")
+ right: "an asking is 65536 bytes at most"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_in_memory
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1377 filtered out; finished in 0.64s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+one longer than may be is read on: KILLED (1 of 7 tests fail)
+
+running 7 tests
+test tests::operators::a_socket_is_listened_at_where_its_own_user_alone_may_come ... ok
+test tests::operators::an_operator_is_answered_where_the_host_is_full ... ok
+test tests::operators::an_askings_arguments_are_not_logged ... ok
+test tests::operators::an_open_page_is_told_of_what_an_operator_did ... ok
+test tests::operators::an_operators_command_runs_in_no_others_session ... ok
+test tests::operators::an_asking_whose_record_cannot_be_read_is_not_said_to_have_failed_on_postgresql ... FAILED
+test tests::operators::an_operators_commands_are_asked_at_the_hosts_socket_in_memory ... ok
+
+failures:
+
+---- tests::operators::an_asking_whose_record_cannot_be_read_is_not_said_to_have_failed_on_postgresql stdout ----
+pw tests: 24 at once hold the test database, 12 connections each
+pw dev server: the operator's `shop.restock` committed
+pw dev server: the operator's `shop.sell` committed
+pw dev server: whether `shop.sell` committed is not known: the database does not have what was asked for, or keeps it from this server
+pw dev server: the operator's `shop.sell` committed nothing
+
+thread 'tests::operators::an_asking_whose_record_cannot_be_read_is_not_said_to_have_failed_on_postgresql' (352596) panicked at spikes/own-renderer/server/src/tests/operators.rs:512:5:
+assertion `left == right` failed: Said { committed: Some(false), answer: None, why: Some("whether `shop.sell` committed is not known: the interaction's record: Database(\"PostgreSQL 42P01: relation \\\"pw_dt_operator_unknown_34130_0_282435000.pw_interactions\\\" does not exist\")") }
+  left: Some(false)
+ right: None
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::operators::an_asking_whose_record_cannot_be_read_is_not_said_to_have_failed_on_postgresql
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 1377 filtered out; finished in 0.42s
+
+error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
+
+one not known to have committed is said to have failed: KILLED (1 of 7 tests fail)
+
+running 3 tests
+test an_operator_is_told_what_is_not_known ... ok
+test an_operator_asks_a_host_for_a_command ... FAILED
+test a_deployment_listens_for_its_operator_where_it_says ... FAILED
+
+failures:
+
+---- an_operator_asks_a_host_for_a_command stdout ----
+
+thread 'an_operator_asks_a_host_for_a_command' (353503) panicked at spikes/own-renderer/server/tests/production.rs:835:5:
+assertion `left == right` failed: {"$case":"err","value":"there is no such note"}
+  left: Some(0)
+ right: Some(1)
+
+---- a_deployment_listens_for_its_operator_where_it_says stdout ----
+
+thread 'a_deployment_listens_for_its_operator_where_it_says' (353502) panicked at spikes/own-renderer/server/tests/production.rs:872:5:
+assertion `left == right` failed: pleris-operate: `t.no_such` is no command of the operator's: the program has none
+  left: Some(0)
+ right: Some(1)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_deployment_listens_for_its_operator_where_it_says
+    an_operator_asks_a_host_for_a_command
+
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 14 filtered out; finished in 6.12s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+one that did not commit ends as one that did: KILLED (2 of 3 tests fail)
+
+running 3 tests
+test an_operator_is_told_what_is_not_known ... FAILED
+test a_deployment_listens_for_its_operator_where_it_says ... ok
+test an_operator_asks_a_host_for_a_command ... ok
+
+failures:
+
+---- an_operator_is_told_what_is_not_known stdout ----
+
+thread 'an_operator_is_told_what_is_not_known' (354287) panicked at spikes/own-renderer/server/tests/production.rs:894:9:
+assertion `left == right` failed: pleris-operate: it may have committed. Ask again with --name n-7: it commits once
+  left: Some(1)
+ right: Some(3)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    an_operator_is_told_what_is_not_known
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 14 filtered out; finished in 1.77s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+one that is not known ends as one that did not commit: KILLED (1 of 3 tests fail)
+
+running 3 tests
+test an_operator_is_told_what_is_not_known ... FAILED
+test a_deployment_listens_for_its_operator_where_it_says ... ok
+test an_operator_asks_a_host_for_a_command ... ok
+
+failures:
+
+---- an_operator_is_told_what_is_not_known stdout ----
+
+thread 'an_operator_is_told_what_is_not_known' (354634) panicked at spikes/own-renderer/server/tests/production.rs:902:5:
+pleris-operate: no host answers at /tmp/pw-op-olYOg7/operator.sock: Connection refused (os error 61)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    an_operator_is_told_what_is_not_known
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 14 filtered out; finished in 1.79s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+one too long is sent: KILLED (1 of 3 tests fail)
+warning: variable `name` is assigned to, but never used
+  --> spikes/own-renderer/server/src/bin/pleris-operate.rs:33:9
+   |
+33 |     let mut name = None;
+   |         ^^^^^^^^
+   |
+   = note: consider using `_name` instead
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `name` is never read
+  --> spikes/own-renderer/server/src/bin/pleris-operate.rs:35:9
+   |
+35 |         name = Some(said.next().ok_or_else(usage)?);
+   |         ^^^^
+   |
+   = help: maybe it is overwritten before being read?
+   = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+
+running 3 tests
+test an_operator_is_told_what_is_not_known ... FAILED
+test an_operator_asks_a_host_for_a_command ... FAILED
+test a_deployment_listens_for_its_operator_where_it_says ... ok
+
+failures:
+
+---- an_operator_is_told_what_is_not_known stdout ----
+
+thread 'an_operator_is_told_what_is_not_known' (354880) panicked at spikes/own-renderer/server/tests/production.rs:895:9:
+pleris-operate: it may have committed. Ask again with --name 7a96ae76f612a32a6fd71fc47f02f162: it commits once
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- an_operator_asks_a_host_for_a_command stdout ----
+
+thread 'an_operator_asks_a_host_for_a_command' (354879) panicked at spikes/own-renderer/server/tests/production.rs:822:5:
+assertion `left == right` failed: asked again, it is answered
+  left: (Some(1), "{\"$case\":\"err\",\"value\":\"there is no such note\"}", "")
+ right: (Some(0), "{\"$case\":\"ok\"}", "")
+
+
+failures:
+    an_operator_asks_a_host_for_a_command
+    an_operator_is_told_what_is_not_known
+
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 14 filtered out; finished in 1.55s
+
+error: test failed, to rerun pass `-p pw-dev-server --test production`
+
+the name it is given is not the one it asks under: KILLED (2 of 3 tests fail)
+34 of 34 mutants killed; valid=True, restored=True
+memory bound: no process was stopped

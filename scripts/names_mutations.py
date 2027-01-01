@@ -25,7 +25,7 @@ MUTANTS = [
     (
         "the walk's reports are dropped",
         CHECK,
-        "per_unit.extend(names.diagnostics);",
+        "per_unit.append(&mut named[i].diagnostics);",
         "",
     ),
     (
@@ -52,8 +52,10 @@ MUTANTS = [
     (
         "a block's bindings outlive it",
         NAMES,
-        "self.scoped(BTreeSet::new(), |w| w.statements(&stmts));",
-        "self.statements(&stmts);",
+        """                self.scoped(BTreeSet::new(), |w| {
+                    w.statements(&stmts, own, of_a_statement);
+                });""",
+        "                self.statements(&stmts, own, of_a_statement);",
     ),
     (
         "a lambda's parameters outlive its body",

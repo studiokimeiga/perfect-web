@@ -155,9 +155,8 @@ fn props_in(
         if !tag.starts_with(|c: char| c.is_ascii_uppercase()) {
             continue;
         }
-        let ui = crate::resolve::Namespace::Ui;
         let (Resolution::Local(def) | Resolution::Imported { def, .. }) =
-            ws.resolve_in(at, ui, tag)
+            ws.resolve_in(at, crate::resolve::Namespace::Ui, tag)
         else {
             continue;
         };
@@ -481,8 +480,8 @@ pub(crate) fn capture_names_and_types(
 /// (`session:`, `user:`, `organization:`), or `private:` where it is cached
 /// privately and names none. Read from [`manifest_scope`], so the two cannot
 /// say different things; the browser's decision holds a capture to it.
-pub fn page_scope(hir: &Hir, decl: &Decl) -> &'static str {
-    let Some(label) = manifest_scope(hir, decl) else {
+pub fn page_scope(decl: &Decl) -> &'static str {
+    let Some(label) = manifest_scope(decl) else {
         return "private:";
     };
     match label.restrictions().next() {
@@ -495,7 +494,7 @@ pub fn page_scope(hir: &Hir, decl: &Decl) -> &'static str {
     }
 }
 
-pub(crate) fn manifest_scope(hir: &Hir, decl: &Decl) -> Option<crate::privacy::Label> {
+pub(crate) fn manifest_scope(decl: &Decl) -> Option<crate::privacy::Label> {
     // A declared principal. `session`, `user` and `organization` each name WHO
     // the scope belongs to, which is what a flow relation needs.
     let by_visibility = match decl.visibility.as_deref() {
@@ -521,10 +520,8 @@ pub(crate) fn manifest_scope(hir: &Hir, decl: &Decl) -> Option<crate::privacy::L
     // accept a session value and a session-partitioned one accept a user value,
     // in both directions, silently.
     //
-    // Read through `check.rs::declared_cache` because a `query` writes the
-    // policy in its block and a `page` writes it inside its body.
-    let privately_cached =
-        crate::check::declared_cache(hir, decl).is_some_and(|(v, _)| v == "private");
+    // Read through `check.rs::declared_cache`, as every rule about it is.
+    let privately_cached = crate::check::declared_cache(decl).is_some_and(|(v, _)| v == "private");
 
     match (by_visibility, privately_cached) {
         // A principal is declared. `cache private` beside it adds nothing: it
@@ -598,7 +595,7 @@ pub fn check(
         let labels = crate::labels::Labels::of_decl(sigs, hir, id, body, &imports, Some(summaries));
         // **Where the manifest lands.** A resume manifest ships with its
         // document, so what it may hold is what that document may hold.
-        let destination = manifest_scope(hir, decl);
+        let destination = manifest_scope(decl);
 
         for lambda in handlers {
             // Build-time artifact agreement: every capture must have a type

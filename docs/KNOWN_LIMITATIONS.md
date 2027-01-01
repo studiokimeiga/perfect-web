@@ -1,5 +1,98 @@
 # Known limitations
 
+## The store on its own tables, 2026-12-27 (ADR-0457)
+
+- **It holds 200 stores and 250 dishes**, with 330 letters said of each dish. The worst
+  search that was found, of a menu made for it, is answered of that many with a fifth of
+  what one call is given to spare; one of ordinary words takes a quarter of it. The bound
+  is the worst that was found, not a proof. Longer texts, names and what is said of a store
+  are bounded by nothing: they are first rows, and enough of them would have a search
+  answered 503.
+- **What is said of a dish is written twice in the first rows**, the second time in lower
+  case (`said`), which is what a search reads. Nothing holds the two together but a test of
+  the first rows that are here.
+- **Nothing changes a store's fees, codes, special dates or delivery range** once its first
+  rows are in.
+- **A search looks for six words**, the first that are not part of another: that is what
+  one call can look for in a full menu.
+- **A dish taken off the menu can be ordered from a cart that holds it.**
+- **Two hosts that rate one store at once conflict** at the row that keeps its count, and
+  one is refused: its reader is told to try again. So do any two commands on PostgreSQL
+  that write what the other read. Nothing runs the refused one again.
+- **A payment that no order awaited is given back by hand.** The store lists it for its
+  people, up to 1,000 of them; the hand-written one names it in the host's log, and cannot
+  tell it from one that placed an order and is heard again a day later. No program can ask
+  for a refund.
+- **A reader's orders before their latest are stored and shown nowhere**, as in the
+  hand-written store.
+
+## The language server, 2026-12-27 (ADR-0459)
+
+- **It has no completion, no rename and no list of a name's uses.** A fix is offered for the one
+  finding whose repair is an edit (PW5001); the others say theirs in words.
+- **An app that `pw new` writes needs the checkout `pw` was built in**, for the standard
+  packages, the runtime and the server.
+- **The settings for Neovim and Helix (`docs/EDITORS.md`) have not been run in either.**
+- **It says nothing over a name in a file that does not parse**, nor over the language's own
+  types (`List`, `String`, `Result`) and words. A lambda's parameter in an `optimistic`
+  clause goes to where it is bound, and its type is not shown.
+- **An edit of a program of the store's size takes 0.3 s to check, and 2 s where `pw` is not
+  optimized.** The whole program is checked each time, and a check cannot be stopped.
+- **While someone types on with pauses shorter than a check, nothing new is shown**, which
+  on the store with a `pw` that is not optimized is for as long as no pause reaches 2 s.
+  What a check found in the text before is not shown: its places are of a text that is
+  gone, and it may be of what was just put right.
+- **An expression nested some thousands of levels deep is too much for it.** The parser and
+  the checks call themselves for each level: 12,000 levels of parentheses pass, and past
+  what the stack holds `pw` ends, an editor's server with it. Of calls within calls, 1,600
+  take 21 s where `pw` is not optimized.
+- **A file that only a project elsewhere names is checked with its own directory** until
+  a file under that project has been opened. One whose project file could never be read since
+  the server started is too, and may show errors that are not there: nothing says what the
+  project names.
+- **Once the last file of a project is closed**, what it names beside another open file is
+  checked with that file's directory, which may lack what it needs.
+- **A file that is not open is read again at the next edit or save**, not as it changes.
+- **It has been run by its tests, and by no editor yet.**
+
+## The feed on its own tables, 2026-12-26 (ADR-0456)
+
+- **What a deleted post leaves stays in the database**: its likes, and what answers it,
+  its author's own answers too. No page of posts shows them, and none can be answered
+  or liked.
+- **A notification can outlive its place**: where only a post in the middle of a thread
+  was deleted, a reply further down, or a like of one, is still told of and counted, and
+  its link says that there is no such post.
+- **A thread takes 500 posts, and 60 above one.** Anyone who may reply can fill it, and
+  for good. What is hidden counts, since it is read with the rest: whoever fills a thread
+  under an answer of their own and then deletes that answer leaves one that looks short
+  and takes no more.
+- **A reader's notifications are the newest 300 of each kind**, listed and counted, and unread
+  messages from the 300 people last heard from. The list of conversations holds the 200
+  last written to and the 200 last heard from, and the first 200 characters of each
+  one's last message.
+- **A post's number tells of what is private.** Posts, likes, follows and messages take
+  numbers from one sequence, so whoever posts twice learns how many of all of them came
+  between, and not whose.
+- **On two hosts at once, a like, a reply or a follow can be taken as read unseen**,
+  where it was numbered before the newest one its reader saw, and written after.
+
+## Searching a table, 2026-12-26 (ADR-0455)
+
+- **There is no index of text.** A program searches a table by reading it whole and
+  matching it in the language. One call is given 50,000,000 instructions, and with rows
+  of about 130 bytes, matched in three fields, a table of 2,400 was answered and one of
+  2,600 refused: the page says 503, and the host's log `stopped: out of fuel`.
+
+## What an operator asks for, 2026-12-26 (ADR-0454)
+
+- **There is one kind of operator**: whoever may be root on the machine, or its
+  host's own user. The log does not say who asked.
+- **An operator has no page to press on.** Staff who sign in, with what each may do,
+  are later work.
+- **`context.user_named` checks no id**: one that no account has names a reader with no
+  rows.
+
 ## What a guest set going, 2026-12-26 (ADR-0453)
 
 - **It stays the guest's where the program declares no command `invoked_by
@@ -200,7 +293,7 @@ value before reload. The
 changes the test's observation boundary, not production persistence behavior;
 it is not evidence of a privacy leak.
 
-The accepted-program corpus still has nine exact backend refusals.
+The accepted-program corpus still has four exact backend refusals.
 Read-only scoping also found that custom tags such as `<map-container/>`
 are parsed as a short tag plus an attribute, and a body-level `use`
 annotation is not validated like a `let` annotation. A build-time markdown
@@ -757,10 +850,9 @@ awaited in order. What remains:
   `observe .. { scope application }` or a `handler_policy { .. }`. **Some
   clauses are read by nothing**, judged and then unread: no analysis,
   generator or runtime names `respects`, `intrinsic_height` or a
-  `handler_policy` (RISK_REGISTER's R5 for the last). Where a block's
-  clause may be written is not judged either: `respects` in a resource's
-  block is judged by its domain and not refused for its place (0047-a's
-  full split). A `requires` predicate is checked as deployment
+  `handler_policy` (RISK_REGISTER's R5 for the last). One in a block that
+  is not its own is refused for its place (PW5105, ADR-0480). A `requires`
+  predicate is checked as deployment
   vocabulary over command parameters (ADR-0115); a `privacy` label
   constructor's name, a length, or
   a `conflict` strategy's field.
@@ -1031,9 +1123,6 @@ awaited in order. What remains:
   materializer keeps it and never reads it, so a fragment runs where the
   host runs it, at the origin; the checker holds what a program declares
   to what it holds, and no work moves to the edge.
-- **A secret laundered through a materialization's body** (ADR-0282):
-  ADR-0129's summaries follow functions, queries, commands, subscriptions
-  and resources, and not a materialization's body.
 - **A call through a local is charged its namesake's effects** (ADR-0283):
   the effect inference's call walk resolves a callee's name without its
   scope, so a local `found` that shadows `fn found` is charged `fn found`'s
@@ -1280,11 +1369,10 @@ integrator's rulings of 2026-10-17):
   landing. Train-11 derives the list from the build.
 - The complete check (check-is-build, ADR-0361) refuses four accepted
   programs, listed with their exact messages in
-  `examples/accepted/build-refusals.json`. Three use features the build does
-  not support yet: an element that mounts a resource (A-007), a page value
-  computed at build time from a workspace file (A-013), and `style:`
-  directives (A-018). One is a bug: the WIT generated for A-008 names an
-  item twice (`store-recommendations-recommendations-api`); NEXT queues it.
+  `examples/accepted/build-refusals.json`. Each uses a feature the build does
+  not support yet: an element that mounts a resource (A-007), a secret bound
+  by `use` in a body (A-010), a page value computed at build time from a
+  workspace file (A-013), and `style:` directives (A-018).
 - A binary file is planned by the lines that name it (ADR-0355); one a
   program names only at run time, with its directory nowhere on the line,
   is found only by the line that names the directory.
@@ -1398,6 +1486,12 @@ The store has no change event of its own, so its title, like its heading,
 changes when the page's values are next read. A title, or metadata, that
 reads a member function is refused where the page is planned: a host
 computes one in a text part of the page's body, or a loop's row.
+
+**A platform source given by hand is held alone** (ADR-0458): whoever lists
+every source to the compiler can give the true `context.pw` beside an altered
+`effects.pw` or `capability.pw`, whose names then mean what the altered one
+says. The commands that add the platform's sources themselves add the true
+ones.
 
 **The runtime is sent as it is written** (ADR-0188): comments and all, about
 45% of its script's bytes. Its bounds are on Brotli's compression of it, as a

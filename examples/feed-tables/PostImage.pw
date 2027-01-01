@@ -1,0 +1,11 @@
+// What a post's image may be: the host reads a form's file posted to its route within
+// these, sniffing its kind from its bytes, and serves what a post keeps under `/images`.
+module PostImage
+
+upload PostImage
+    route      "/uploads/post-image"
+    serves     "/images"
+    max_bytes  5_000_000
+    types      png, jpeg, webp, gif
+    max_width  4096
+    max_height 4096

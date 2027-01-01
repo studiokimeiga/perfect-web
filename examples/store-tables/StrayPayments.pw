@@ -1,0 +1,13 @@
+// Payments that were paid and that no order awaits (ADR-0457): `order` is the reference that
+// each was begun for. The store's people give the money back at the provider, and then say
+// so (`store.desk`). Written by the command that hears of a payment, which runs for the
+// reader who began it, and by no press.
+module StrayPayments
+
+type StrayPayment = StrayPayment { payment: String, order: String }
+
+table StrayPayments
+    row     StrayPayment
+    key     payment
+    written by anyone
+    bounded 1000

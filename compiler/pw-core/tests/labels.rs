@@ -446,7 +446,7 @@ fn an_image_button_is_named_by_its_alt_and_reported_once() {
 }
 
 /// `type` is an `<input>`'s attribute: on a `<select>` or a `<textarea>` it
-/// makes no button and hides nothing.
+/// makes no button and hides nothing, and is refused itself (ADR-0471).
 #[test]
 fn only_an_input_has_a_type() {
     for (markup, tag) in [
@@ -457,9 +457,13 @@ fn only_an_input_has_a_type() {
             "select",
         ),
     ] {
-        refused_as(
-            markup,
-            &format!("PW5014 `<{tag}>` has no associated label | `V` renders this control"),
+        assert_eq!(
+            reported(&view(markup)),
+            [
+                format!("PW5014 `<{tag}>` has no associated label | `V` renders this control"),
+                format!("PW5054 `<{tag}>` has no attribute `type` | `V` renders this"),
+            ],
+            "{markup}"
         );
     }
 }

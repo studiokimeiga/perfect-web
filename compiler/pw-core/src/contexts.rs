@@ -46,7 +46,7 @@
 //! session-scoped once the page holds it. A model with only one flag would get
 //! one of those wrong, which is what each individual patch did.
 
-use crate::hir::{AttrValue, Body, Expr, Node, Span};
+use crate::hir::{AttrValue, Body, Expr, ExprId, Node, Span};
 
 /// Where a piece of work runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +59,8 @@ pub enum Context {
     Command,
     /// A subscription's owned scope.
     Subscription,
+    /// The scope of a resource an element mounts (A-007).
+    Mounted,
     /// A streamed region's task, after the shell is sent.
     StreamTask,
     /// An event handler, when the user acts.
@@ -82,7 +84,7 @@ impl Context {
     pub fn belongs_to_another_declaration(self) -> bool {
         matches!(
             self,
-            Context::Query | Context::Command | Context::Subscription
+            Context::Query | Context::Command | Context::Subscription | Context::Mounted
         )
     }
 
@@ -111,6 +113,7 @@ impl Context {
             Context::Query => "the query's own placement",
             Context::Command => "the command's own placement",
             Context::Subscription => "the subscription's scope",
+            Context::Mounted => "the mounted resource's scope",
             Context::StreamTask => "a streamed region, after the shell is sent",
             Context::Interaction => "an event handler, when the user acts",
             Context::FramePhase => "a later frame phase",
@@ -125,8 +128,9 @@ pub struct Elsewhere {
     pub context: Context,
 }
 
-/// Every region of this body that executes in another context.
-pub fn elsewhere(body: &Body) -> Vec<Elsewhere> {
+/// Every region of this body that executes in another context. `resource` says whether an
+/// element's `resource={..}` names a resource: anything else there is work of this body.
+pub fn elsewhere(body: &Body, resource: impl Fn(ExprId) -> bool) -> Vec<Elsewhere> {
     let mut out = Vec::new();
 
     for id in body.walk() {
@@ -154,19 +158,22 @@ pub fn elsewhere(body: &Body) -> Vec<Elsewhere> {
                         continue;
                     };
                     for a in attrs {
+                        let AttrValue::Expr(e) = a.value else {
+                            continue;
+                        };
                         let context = if a.name.starts_with("on:") {
                             Context::Interaction
                         } else if tag == "stream" && a.name == "query" {
                             Context::StreamTask
+                        } else if crate::template_ir::mounts(a) && resource(e) {
+                            Context::Mounted
                         } else {
                             continue;
                         };
-                        if let AttrValue::Expr(e) = a.value {
-                            out.push(Elsewhere {
-                                span: body.expr_span(e),
-                                context,
-                            });
-                        }
+                        out.push(Elsewhere {
+                            span: body.expr_span(e),
+                            context,
+                        });
                     }
                 }
             }
@@ -259,6 +266,9 @@ mod tests {
         assert!(Context::Query.belongs_to_another_declaration());
         assert!(!Context::Query.runs_later());
 
+        assert!(Context::Mounted.belongs_to_another_declaration());
+        assert!(!Context::Mounted.runs_later());
+
         assert!(!Context::FramePhase.belongs_to_another_declaration());
         assert!(Context::FramePhase.runs_later());
 
@@ -281,7 +291,12 @@ mod tests {
         ] {
             assert!(c.yields_value(), "{c:?} produces a value for this body");
         }
-        for c in [Context::Render, Context::Interaction, Context::FramePhase] {
+        for c in [
+            Context::Render,
+            Context::Mounted,
+            Context::Interaction,
+            Context::FramePhase,
+        ] {
             assert!(!c.yields_value(), "{c:?} does not");
         }
     }
@@ -298,7 +313,7 @@ mod tests {
                    }\n";
         let (hir, id) = body_of(src);
         let body = hir.body(id);
-        let regions = elsewhere(body);
+        let regions = elsewhere(body, |_| false);
         let inner = src.find("self.height()").expect("the call");
         let span = inner..inner + "self.height()".len();
         assert_eq!(context_of(&regions, &span), Context::FramePhase);

@@ -914,6 +914,16 @@ impl Function {
     pub fn entry(&self) -> Option<&Block> {
         self.blocks.first()
     }
+
+    /// **All the code of an export**: its own, and each function compiled beside
+    /// it. What it imports and which types it uses is read off all of it. Until
+    /// 2026-12-27 it was read off its own alone, so what only a helper that
+    /// leaves early used (ADR-0051) was declared by no one.
+    pub fn compiled(&self) -> impl Iterator<Item = &Function> {
+        std::iter::once(self)
+            .chain(&self.callees)
+            .chain(self.closures.iter().map(|c| &c.function))
+    }
 }
 
 /// A whole program, lowered.

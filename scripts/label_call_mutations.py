@@ -53,7 +53,7 @@ MUTANTS = [
     (
         "a function is labelled public",
         LABELS,
-        "            Expr::Lambda { body: inner, .. } => self.made_by(body, *inner),\n",
+        "            Expr::Lambda { body: inner, .. } => self.value_of_body(body, *inner),\n",
         "            Expr::Lambda { .. } => Label::public(),\n",
     ),
 ]

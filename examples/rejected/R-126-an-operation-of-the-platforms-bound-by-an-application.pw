@@ -1,0 +1,21 @@
+// @corpus: rejected
+// @id: R-126
+// @category: an operation of the platform's bound by an application
+// @rule: PW0373
+// @invariant: platform_operation_bound
+// @charter: §7.8, §9.2
+// @milestone: 14
+// @expect-error: `whoever` binds `pw:host/session#read`, which is the platform's to bind
+//
+// `pw:host` is the platform's own package, and its modules say what each of
+// its operations takes, answers and does (ADR-0458). `whoever` binds the
+// reader's session by hand and declares no effect, so what calls it would
+// read a session and say it reads nothing. A-005 calls
+// `context.current_session()`.
+
+module Whoever
+
+import capability.{ Session, SessionId }
+
+fn whoever() -> Session<SessionId> !{}
+    host "pw:host/session#read"

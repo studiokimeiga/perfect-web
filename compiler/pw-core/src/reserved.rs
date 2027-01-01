@@ -68,7 +68,7 @@ pub fn check(hir: &Hir) -> Vec<Diagnostic> {
     for (id, decl) in hir.all_decls() {
         let at = hir.decl_span(id);
         let declared: Vec<(&str, String, crate::hir::Span)> = match decl.kind {
-            DeclKind::Page => crate::routes::declared_route(hir, decl)
+            DeclKind::Page => crate::routes::declared_route(decl)
                 .map(|route| ("route", route, at.clone()))
                 .into_iter()
                 .collect(),

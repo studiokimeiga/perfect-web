@@ -68,7 +68,7 @@ MUTANTS = [
     (
         "a token's text is not compared",
         FMT,
-        "        if w.kind() != n.kind() || w.text() != n.text() {\n",
+        "        if w.kind() != n.kind() || !same(w, n) {\n",
         "        if w.kind() != n.kind() {\n",
     ),
     (

@@ -1,0 +1,10 @@
+// Whom the feed has met: each writes their own row, and every reader reads it.
+module People
+import capability.{ UserId }
+
+type Person = Person { id: UserId, handle: String, name: String }
+
+public table People
+    row   Person
+    key   id
+    owned by id

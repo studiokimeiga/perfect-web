@@ -74,6 +74,11 @@ reached. At `7b6f9c17` each of these checked clean, with `token` a secret.
    argument that reaches the log or decides it (`Summaries::reach`).
 7. **A binding carries what its own type says** beside what it is given, and
    an address carries its arguments.
+8. **A resource's clauses are followed as ADR-0251 has them.** What its
+   `acquire` and its `release` do is its own work, a function that its
+   `acquire` makes is its answer, and is what its `release` is given. A
+   `return` in a clause of a resource that a component holds gives that
+   clause's value, so it decides nothing after the clause; a `?` there does.
 
 PW5006 and PW5003 report these as they report the rest. No code is new.
 
@@ -85,9 +90,10 @@ harmless calls are refused (below).
 
 ## Acceptance
 
-- **`compiler/pw-core/tests/labels_fixed_point.rs`, 18 tests**, each
-  with neighbours that must stay clean. All 18 fail at `7b6f9c17`.
-- **`scripts/label_fixed_point_mutations.py`, 65 mutants**, recorded
+- **`compiler/pw-core/tests/labels_fixed_point.rs`, 20 tests**, each
+  with neighbours that must stay clean. The 18 of decisions 1 to 7 fail at
+  `7b6f9c17`.
+- **`scripts/label_fixed_point_mutations.py`, 70 mutants**, recorded
   by `just e14-label-fixed-point` in
   [`label-fixed-point.txt`](../evidence/E14/label-fixed-point.txt).
 - **A theorem.** [`Labels.lean`](../../research/verification/labels/README.md)
@@ -114,7 +120,7 @@ here, or is listed below.
   corpus ties the two on finite programs. Its programs have one restriction and
   three statements, so it does not see two of the defects above: a compiler
   that stops at eight rounds, or keeps a binding's first label, agrees with it
-  everywhere. Those two, and decisions 3 to 7, are held by tests and mutants.
+  everywhere. Those two, and decisions 3 to 8, are held by tests and mutants.
 - **That every leak through a function value is found.** The cases tested are.
 - **A run that stops.** An overflow, a division by zero or a recursion with no
   end that a secret decides stops the run, and a log after it is missing.
@@ -127,7 +133,7 @@ here, or is listed below.
   signal carries its label" follows them.
 - **A record that holds a secret, logged whole.** `log.public(load())` is
   accepted where `load` makes a `Creds { key: Secret<..> }`, and
-  `log.public(load().key)` is not. So is a log in a `resource`'s `acquire`.
+  `log.public(load().key)` is not.
 - **Storage and time**, as ADR-0129 has them.
 
 ## What it costs

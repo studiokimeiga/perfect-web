@@ -51,3 +51,10 @@ opaque type OrganizationId = String
 fn id_of(user: User<UserId>) -> UserId !{} {
     UserId(user.value)
 }
+
+// **A user's id, as text** (ADR-0456): what a program shows a reader no
+// account names by, or keys a list with. It reads an id and never a handle, so
+// no session's and no reader's handle becomes text.
+fn text_of(id: UserId) -> String !{} {
+    id.value
+}

@@ -1006,6 +1006,14 @@ pub(crate) fn settling(session: &str) -> Option<&str> {
     session.strip_prefix(ON_BEHALF)?.strip_prefix(SETTLING)
 }
 
+/// What the session an operator's commands run in is named (ADR-0454).
+pub(crate) const OPERATING: &str = "operator";
+
+/// Whether `session` is the one an operator's commands run in; no browser's is.
+pub(crate) fn operating(session: &str) -> bool {
+    session.strip_prefix(ON_BEHALF) == Some(OPERATING)
+}
+
 impl OnBehalf {
     /// The session's name: [`ON_BEHALF`], then what it was opened for.
     pub(crate) fn session(&self) -> &str {
@@ -2555,11 +2563,6 @@ impl Identity {
             // may message `to`, read through the command's own operations, so
             // within its transaction, as `OwnsPost(post)` is.
             "MayMessage" => crate::messages::may_message(self.principals.of(session), bound, host),
-            // TRACK SEAM (reviews): `MayRate(store)`, the session's
-            // principal's latest order delivered, from `store` and not yet
-            // rated by them, read through the command's own operations, so
-            // within its transaction, as `OwnsPost(post)` is.
-            "MayRate" => crate::reviews::may_rate(self.principals.of(session), bound, host),
             other => Err(format!(
                 "the development deployment has no authorization predicate `{other}`"
             )),
@@ -2579,8 +2582,6 @@ pub fn says(predicate: &str) -> Option<&'static str> {
         "OwnsPost" => "Only its author can do this.",
         // TRACK SEAM (messages).
         "MayMessage" => "You can't send this person a message.",
-        // TRACK SEAM (reviews).
-        "MayRate" => "You can rate each store of your latest order once, after it's delivered.",
         _ => return None,
     })
 }

@@ -119,14 +119,15 @@ fn a_clause_in_a_block_is_one_clause() {
     // read `nothing_here` as `scope`'s value, and nothing resolved it.
     let semi = a019(|s| s.replace("scope component", "scope component; nothing_here"));
     assert_eq!(codes(&semi), vec![("PW0021", "nothing_here")]);
-    // A `,` does not end it: a list is one value.
+    // A `,` does not end it: a list is one value, and the clause is told whole that the
+    // block it is written in reads none of (ADR-0480).
     let list = a019(|s| {
         s.replace(
             "scope component",
             "scope component\n        placement browser, edge",
         )
     });
-    assert_eq!(list, vec![]);
+    assert_eq!(codes(&list), vec![("PW5105", "placement browser, edge")]);
     // After a block, the line takes nothing.
     let after = a019(|s| {
         s.replace(
@@ -194,4 +195,15 @@ fn markup_written_on_one_line_after_a_root_is_one_statement() {
         codes(&found(&view("<p>a</p> == <p>b</p>"))),
         [("PW5047", "<p>a</p> == <p>b</p>")]
     );
+    for markup in [
+        "<p>a</p> = 3",
+        "<p>a</p>= 3",
+        "<p>a</p> -> 3",
+        "<p>a</p>=> 3",
+        "<p>a</p> => 3",
+        "<p>a</p>?",
+        "<p>a</p> as Int",
+    ] {
+        assert_eq!(codes(&found(&view(markup))), [("PW5047", markup)]);
+    }
 }
