@@ -116,8 +116,20 @@ MUTANTS = [
     (
         "a part's own name is cut",
         PROGRAM,
+        " && !around.ends_with('~') && !in_a_text;\n",
+        " && !in_a_text;\n",
+    ),
+    (
+        "a text that is quoted loses what looks like a renamed name",
+        PROGRAM,
+        " && !around.ends_with('~') && !in_a_text;\n",
         " && !around.ends_with('~');\n",
-        ";\n",
+    ),
+    (
+        "a mark alone begins a text",
+        PROGRAM,
+        " % 2 == 1 && quotes(later) > 0;\n",
+        " % 2 == 1;\n",
     ),
     (
         "a name that reads nothing is an arm's",
