@@ -3694,6 +3694,15 @@ until that is removed.
 - It holds 200 stores and 1,000 dishes, which is what a search of them all is known to
   bear. A text in ASCII is put in another case without a search of Unicode's tables.
 
+**2026-12-27 — an operation of the platform's is the platform's to bind.**
+
+[ADR-0458](DECISIONS/ADR-0458-an-operation-of-the-platforms-is-the-platforms-to-bind.md):
+a program that binds an operation of `pw:`, the platform's namespace, is refused (PW0373),
+and is told what to call or declare instead.
+- A module is the platform's by its text, which the compiler was built with. A path and a
+  module's name are an application's to take.
+- No program in the repository bound one.
+
 **2026-12-27 — a project file and a language server.**
 
 [ADR-0459](DECISIONS/ADR-0459-a-project-file-and-a-language-server.md):

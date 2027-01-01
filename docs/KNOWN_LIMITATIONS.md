@@ -293,7 +293,7 @@ value before reload. The
 changes the test's observation boundary, not production persistence behavior;
 it is not evidence of a privacy leak.
 
-The accepted-program corpus still has nine exact backend refusals.
+The accepted-program corpus still has four exact backend refusals.
 Read-only scoping also found that custom tags such as `<map-container/>`
 are parsed as a short tag plus an attribute, and a body-level `use`
 annotation is not validated like a `let` annotation. A build-time markdown
@@ -1373,11 +1373,10 @@ integrator's rulings of 2026-10-17):
   landing. Train-11 derives the list from the build.
 - The complete check (check-is-build, ADR-0361) refuses four accepted
   programs, listed with their exact messages in
-  `examples/accepted/build-refusals.json`. Three use features the build does
-  not support yet: an element that mounts a resource (A-007), a page value
-  computed at build time from a workspace file (A-013), and `style:`
-  directives (A-018). One is a bug: the WIT generated for A-008 names an
-  item twice (`store-recommendations-recommendations-api`); NEXT queues it.
+  `examples/accepted/build-refusals.json`. Each uses a feature the build does
+  not support yet: an element that mounts a resource (A-007), a secret bound
+  by `use` in a body (A-010), a page value computed at build time from a
+  workspace file (A-013), and `style:` directives (A-018).
 - A binary file is planned by the lines that name it (ADR-0355); one a
   program names only at run time, with its directory nowhere on the line,
   is found only by the line that names the directory.
@@ -1491,6 +1490,12 @@ The store has no change event of its own, so its title, like its heading,
 changes when the page's values are next read. A title, or metadata, that
 reads a member function is refused where the page is planned: a host
 computes one in a text part of the page's body, or a loop's row.
+
+**A platform source given by hand is held alone** (ADR-0458): whoever lists
+every source to the compiler can give the true `context.pw` beside an altered
+`effects.pw` or `capability.pw`, whose names then mean what the altered one
+says. The commands that add the platform's sources themselves add the true
+ones.
 
 **The runtime is sent as it is written** (ADR-0188): comments and all, about
 45% of its script's bytes. Its bounds are on Brotli's compression of it, as a
