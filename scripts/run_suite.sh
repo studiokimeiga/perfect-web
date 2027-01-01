@@ -32,7 +32,9 @@
 # (`scripts/keep_traces.py`: bounded, 32 MiB in all, `PW_KEPT_TRACES_KIB`),
 # the recipe being `$PW_RECIPE` (`ci_recipes.py` sets it; `local` where
 # unset). `verify.yml` uploads every `kept-traces/`. The status is the
-# suite's, whether or not its output could be kept.
+# suite's, whether or not its output could be kept. A mutation control's run
+# is not kept (`PW_MUTATION_CONTROL`, which `mutation_baseline.py` sets): it
+# fails by design, once for each fault.
 set -uo pipefail
 
 dir="spikes/own-renderer"
@@ -68,7 +70,7 @@ trap 'rm -f "$out"' EXIT
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 tag="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 keep_output() {
-  [ -d "$dir/test-results" ] || return 0
+  [ -d "$dir/test-results" ] && [ -z "${PW_MUTATION_CONTROL:-}" ] || return 0
   local said
   said="$(python3 "$here/keep_traces.py" "$dir/test-results" --root "$dir/kept-traces" \
     --label "${PW_RECIPE:-}" --tag "$tag" --run "run-$1" 2>&1)" || true

@@ -78,7 +78,7 @@ class RunSuite(unittest.TestCase):
         """Run the helper on the stand-in, in a tree of its own (or `into`,
         a tree an earlier call used, its run count started again); `before`
         is called with the tree first."""
-        d = into or pathlib.Path(tempfile.mkdtemp(prefix="pw-run-suite-"))
+        d = into or pathlib.Path(tempfile.mkdtemp(prefix="pw-run-suite-")).resolve()
         if into is None:
             self.addCleanup(shutil.rmtree, d, True)
         (d / "spikes/own-renderer").mkdir(parents=True, exist_ok=True)
@@ -91,8 +91,10 @@ class RunSuite(unittest.TestCase):
         if before is not None:
             before(d)
         env = dict(os.environ, SAYS=str(d / "says.txt"), EXIT=str(exit), COUNT=str(d / "count"))
-        # Nothing of the environment this runs in (a recipe's name, a budget).
+        # Nothing of the environment this runs in (a recipe's name, a budget, a planted fault's
+        # script, which runs these tests too).
         env.pop("PW_RECIPE", None)
+        env.pop("PW_MUTATION_CONTROL", None)
         env.pop("PW_KEPT_TRACES_KIB", None)
         for key, value in per_run.items():
             if key.startswith("SAYS_"):
@@ -216,6 +218,19 @@ class RunSuite(unittest.TestCase):
         self.assertEqual(status, 0, out)
         self.assertFalse((d / "spikes/own-renderer/kept-traces").exists())
         self.assertNotIn("kept", out)
+
+    def test_a_mutation_controls_run_keeps_nothing(self):
+        # It fails by design, once for each fault. Kept, the runs of one script took the whole of
+        # what a job's store holds, and a recipe after it in that job could keep nothing (2027-01-01).
+        status, out, d = self.run_helper(
+            [], FAILED_RUN, exit=1, LEAVES_1="a-fault-that-was-caught", PW_RECIPE="e14-computed-conditions",
+            PW_MUTATION_CONTROL="1",
+        )
+        self.assertEqual(status, 1)
+        self.assertFalse((d / "spikes/own-renderer/kept-traces").exists())
+        self.assertNotIn("kept", out)
+        # What it said is still in the evidence.
+        self.assertIn("  1 failed", out)
 
     def test_each_run_that_failed_is_kept_apart_from_the_others(self):
         status, _, d = self.run_helper(

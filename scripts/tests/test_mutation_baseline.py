@@ -231,6 +231,22 @@ class Heard(unittest.TestCase):
         self.assertEqual(len(baseline.heard), baseline.KEPT)
 
 
+class Marked(unittest.TestCase):
+    def test_imported_it_tells_every_process_that_it_is_a_mutation_controls(self):
+        # `run_suite.sh` keeps no output of such a run: only a red baseline's is kept, here. Asked
+        # of a script of its own, since a script that plants faults runs these tests too.
+        ask = "import os; print(os.environ.get('PW_MUTATION_CONTROL'), flush=True)"
+        script = (
+            f"import subprocess, sys; ask = {ask!r}; subprocess.run([sys.executable, '-c', ask]); "
+            "import mutation_baseline; subprocess.run([sys.executable, '-c', ask])"
+        )
+        env = {k: v for k, v in os.environ.items() if k != "PW_MUTATION_CONTROL"}
+        said = subprocess.run(
+            [sys.executable, "-c", script], cwd=SCRIPTS, env=env, capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(said.stdout.split()[:2], ["None", "1"], said.stderr)
+
+
 class Bounded(unittest.TestCase):
     def test_imported_it_bounds_every_process_the_script_starts(self):
         watching = [t for t in threading.enumerate() if t.name == "mutation-bound" and t.is_alive()]
