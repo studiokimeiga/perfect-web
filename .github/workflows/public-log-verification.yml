@@ -1,0 +1,43 @@
+name: Public-log noninterference experiment
+on:
+  pull_request:
+    paths:
+      - 'research/verification/public-log/**'
+      - 'compiler/pw-core/tests/formal_public_log.rs'
+      - '.github/workflows/public-log-verification.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Check the theorem and regenerate the actual-checker fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.22.0/lean-4.22.0-linux.tar.zst
+          echo '85097a4d659fe388193a5efb0c413b880e101f1290cc41d00eb60847b18f064e  lean.tar.zst' | sha256sum --check
+          tar --zstd -xf lean.tar.zst
+          export PATH="$RUNNER_TEMP/lean-4.22.0-linux/bin:$PATH"
+          bash "$GITHUB_WORKSPACE/research/verification/public-log/check.sh"
+  production-controls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      RUSTFLAGS: '-D warnings'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # stable
+        with:
+          toolchain: '1.97.1'
+      - name: Compare actual diagnostics and require specific false admissions under faults
+        run: python3 research/verification/public-log/mutations.py

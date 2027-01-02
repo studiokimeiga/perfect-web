@@ -1,0 +1,119 @@
+accept	log.public(false)
+accept	log.public(true)
+accept	log.public(flag)
+reject	log.public((left == right))
+accept	log.public((if false { false } else { false }))
+accept	log.public((if false { false } else { true }))
+accept	log.public((if false { false } else { flag }))
+reject	log.public((if false { false } else { (left == right) }))
+accept	log.public((if false { true } else { false }))
+accept	log.public((if false { true } else { true }))
+accept	log.public((if false { true } else { flag }))
+reject	log.public((if false { true } else { (left == right) }))
+accept	log.public((if false { flag } else { false }))
+accept	log.public((if false { flag } else { true }))
+accept	log.public((if false { flag } else { flag }))
+reject	log.public((if false { flag } else { (left == right) }))
+reject	log.public((if false { (left == right) } else { false }))
+reject	log.public((if false { (left == right) } else { true }))
+reject	log.public((if false { (left == right) } else { flag }))
+reject	log.public((if false { (left == right) } else { (left == right) }))
+accept	log.public((if true { false } else { false }))
+accept	log.public((if true { false } else { true }))
+accept	log.public((if true { false } else { flag }))
+reject	log.public((if true { false } else { (left == right) }))
+accept	log.public((if true { true } else { false }))
+accept	log.public((if true { true } else { true }))
+accept	log.public((if true { true } else { flag }))
+reject	log.public((if true { true } else { (left == right) }))
+accept	log.public((if true { flag } else { false }))
+accept	log.public((if true { flag } else { true }))
+accept	log.public((if true { flag } else { flag }))
+reject	log.public((if true { flag } else { (left == right) }))
+reject	log.public((if true { (left == right) } else { false }))
+reject	log.public((if true { (left == right) } else { true }))
+reject	log.public((if true { (left == right) } else { flag }))
+reject	log.public((if true { (left == right) } else { (left == right) }))
+accept	log.public((if flag { false } else { false }))
+accept	log.public((if flag { false } else { true }))
+accept	log.public((if flag { false } else { flag }))
+reject	log.public((if flag { false } else { (left == right) }))
+accept	log.public((if flag { true } else { false }))
+accept	log.public((if flag { true } else { true }))
+accept	log.public((if flag { true } else { flag }))
+reject	log.public((if flag { true } else { (left == right) }))
+accept	log.public((if flag { flag } else { false }))
+accept	log.public((if flag { flag } else { true }))
+accept	log.public((if flag { flag } else { flag }))
+reject	log.public((if flag { flag } else { (left == right) }))
+reject	log.public((if flag { (left == right) } else { false }))
+reject	log.public((if flag { (left == right) } else { true }))
+reject	log.public((if flag { (left == right) } else { flag }))
+reject	log.public((if flag { (left == right) } else { (left == right) }))
+reject	log.public((if (left == right) { false } else { false }))
+reject	log.public((if (left == right) { false } else { true }))
+reject	log.public((if (left == right) { false } else { flag }))
+reject	log.public((if (left == right) { false } else { (left == right) }))
+reject	log.public((if (left == right) { true } else { false }))
+reject	log.public((if (left == right) { true } else { true }))
+reject	log.public((if (left == right) { true } else { flag }))
+reject	log.public((if (left == right) { true } else { (left == right) }))
+reject	log.public((if (left == right) { flag } else { false }))
+reject	log.public((if (left == right) { flag } else { true }))
+reject	log.public((if (left == right) { flag } else { flag }))
+reject	log.public((if (left == right) { flag } else { (left == right) }))
+reject	log.public((if (left == right) { (left == right) } else { false }))
+reject	log.public((if (left == right) { (left == right) } else { true }))
+reject	log.public((if (left == right) { (left == right) } else { flag }))
+reject	log.public((if (left == right) { (left == right) } else { (left == right) }))
+accept	if false {\nlog.public(false)\n}
+accept	if false {\nif false {\nlog.public(true)\n}\n}
+accept	log.public(false)\nlog.public(false)
+accept	if false {\nlog.public(true)\n}
+accept	if false {\nif true {\nlog.public(true)\n}\n}
+accept	log.public(false)\nlog.public(true)
+accept	if false {\nlog.public(flag)\n}
+accept	if false {\nif flag {\nlog.public(true)\n}\n}
+accept	log.public(false)\nlog.public(flag)
+reject	if false {\nlog.public((left == right))\n}
+reject	if false {\nif (left == right) {\nlog.public(true)\n}\n}
+reject	log.public(false)\nlog.public((left == right))
+accept	if true {\nlog.public(false)\n}
+accept	if true {\nif false {\nlog.public(true)\n}\n}
+accept	log.public(true)\nlog.public(false)
+accept	if true {\nlog.public(true)\n}
+accept	if true {\nif true {\nlog.public(true)\n}\n}
+accept	log.public(true)\nlog.public(true)
+accept	if true {\nlog.public(flag)\n}
+accept	if true {\nif flag {\nlog.public(true)\n}\n}
+accept	log.public(true)\nlog.public(flag)
+reject	if true {\nlog.public((left == right))\n}
+reject	if true {\nif (left == right) {\nlog.public(true)\n}\n}
+reject	log.public(true)\nlog.public((left == right))
+accept	if flag {\nlog.public(false)\n}
+accept	if flag {\nif false {\nlog.public(true)\n}\n}
+accept	log.public(flag)\nlog.public(false)
+accept	if flag {\nlog.public(true)\n}
+accept	if flag {\nif true {\nlog.public(true)\n}\n}
+accept	log.public(flag)\nlog.public(true)
+accept	if flag {\nlog.public(flag)\n}
+accept	if flag {\nif flag {\nlog.public(true)\n}\n}
+accept	log.public(flag)\nlog.public(flag)
+reject	if flag {\nlog.public((left == right))\n}
+reject	if flag {\nif (left == right) {\nlog.public(true)\n}\n}
+reject	log.public(flag)\nlog.public((left == right))
+reject	if (left == right) {\nlog.public(false)\n}
+reject	if (left == right) {\nif false {\nlog.public(true)\n}\n}
+reject	log.public((left == right))\nlog.public(false)
+reject	if (left == right) {\nlog.public(true)\n}
+reject	if (left == right) {\nif true {\nlog.public(true)\n}\n}
+reject	log.public((left == right))\nlog.public(true)
+reject	if (left == right) {\nlog.public(flag)\n}
+reject	if (left == right) {\nif flag {\nlog.public(true)\n}\n}
+reject	log.public((left == right))\nlog.public(flag)
+reject	if (left == right) {\nlog.public((left == right))\n}
+reject	if (left == right) {\nif (left == right) {\nlog.public(true)\n}\n}
+reject	log.public((left == right))\nlog.public((left == right))
+accept	()
+accept	if (left == right) {\n()\n}
+accept	if (left == right) {\n()\n}\nlog.public(flag)
