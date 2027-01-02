@@ -272,12 +272,15 @@ fn handlers(
 /// parameter a browser cannot send").
 #[test]
 fn a_pages_handler_sends_a_command_a_case() {
-    let encoded = handlers(&pressing(&[
+    let program = pressing(&[
         "choose(Fifteen)",
         "choose(Amount(5))",
         "maybe_pressed(Some(3))",
         "either_pressed(Ok(1))",
-    ]));
+    ]);
+    let whole = pw_core::program::build(&units(&[("v.pw", &program)]));
+    assert!(whole.is_ok(), "{:?}", whole.err());
+    let encoded = handlers(&program);
     assert_eq!(encoded.len(), 4, "each press's handler");
     for module in encoded {
         let pw_core::backend::wasm::Encoding::Encoded(m) = module else {

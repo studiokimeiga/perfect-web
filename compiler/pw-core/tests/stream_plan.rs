@@ -127,11 +127,16 @@ fn store_page(b: &pw_core::build::Build) -> &pw_core::template_ir::Template {
 }
 
 fn plan_of(b: pw_core::build::Build) -> Result<pw_core::page_values::PageValues, String> {
-    b.pages
+    let refusals = b.refusals();
+    let plan = b
+        .pages
         .into_iter()
         .find(|p| p.page == "store.page.StorePage~ui")
         .expect("the store page")
-        .plan
+        .plan;
+    // The program builds but for what the plan refuses, and that alone.
+    assert_eq!(refusals.len(), usize::from(plan.is_err()), "{refusals:#?}");
+    plan
 }
 
 /// **The canonical store's slots** (charter §15.3, ADR-0165): its delivery
@@ -193,6 +198,7 @@ fn the_store_streams_its_estimate_and_its_recommendations() {
 #[test]
 fn a_stream_is_a_part_with_its_query_and_its_arms() {
     let b = build(|app| with_stream(app, &same, &same));
+    assert_eq!(b.refusals(), Vec::<String>::new());
     let page = store_page(&b);
     let stream = page
         .chunks
@@ -309,6 +315,7 @@ fn a_page_that_streams_a_query_does_not_take_its_authority() {
     // was asked the query's `network.fetch` to render, which `pw diff`
     // showed on T05's reference.
     let b = build(|app| with_stream(app, &same, &same));
+    assert_eq!(b.refusals(), Vec::<String>::new());
     let needs = |id: &str| -> Vec<String> {
         b.contracts
             .iter()

@@ -152,17 +152,25 @@ fn a_page_s_title_is_a_part_of_the_document_numbered_after_the_rest() {
 fn writing_a_title_moves_no_part_of_the_body() {
     let with = build(|s| s.to_string()).expect("builds");
     // Without it the store states no title, which its route refuses: the
-    // control is the store served at no route, and the home page's link to
-    // it, which named that route, pointed home (ADR-0192).
+    // control is the store served at no route, with what goes to it by that
+    // route, the home page's link and the address page's two handlers, sent
+    // home (ADR-0192).
     let without = build(|s| {
         assert_eq!(s.matches(TITLE).count(), 1, "the title's anchor");
         assert_eq!(s.matches(ROUTE).count(), 1, "the route's anchor");
         assert_eq!(s.matches(STORE_LINK).count(), 1, "the home page's link");
+        assert_eq!(s.matches("navigate StorePage(id)").count(), 2, "by a press");
         s.replace(TITLE, "")
             .replace(ROUTE, "")
             .replace(STORE_LINK, "href=\"/\"")
+            .replace("navigate StorePage(id)", "navigate HomePage()")
+            .replace("captures = { a, id }", "captures = { a }")
+            .replace("captures = { p, id }", "captures = { p }")
     })
     .expect("builds");
+    for b in [&with, &without] {
+        assert_eq!(b.refusals(), Vec::<String>::new());
+    }
     // The head's parts aside: the metadata, numbered after the title
     // (ADR-0186), is set again by nothing.
     let others = |b: &pw_core::build::Build| -> Vec<(u32, &'static str, String)> {

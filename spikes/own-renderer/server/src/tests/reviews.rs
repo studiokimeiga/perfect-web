@@ -515,7 +515,7 @@ fn built_with(change: fn(&str) -> String) -> Result<(), String> {
             }
         })
         .collect();
-    pw_core::build::build(&units).map(|_| ())
+    pw_core::program::build(&units).map(|_| ())
 }
 
 /// **The checker keeps the reader out of a store's shared ratings**

@@ -1833,6 +1833,17 @@ e14-resume-gate:
      } > docs/evidence/E14/resume-gate.txt
     @grep -E "^test result|passed|failed|mutants killed|^---- |panicked at" docs/evidence/E14/resume-gate.txt
 
+# Each test that builds a program hears that the build was refused, but for
+# those that ask for the refusal.
+e14-blind-builds:
+    @{ echo "Each test that builds a program hears that the build was refused"; echo; \
+       echo "produced by: just e14-blind-builds"; \
+       echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' || echo ' + uncommitted changes')"; \
+       echo "rust: $(rustc --version)"; echo; \
+       python3 scripts/blind_builds_mutations.py; \
+     } > docs/evidence/E14/blind-builds.txt
+    @grep -E "tests build a program|^  [A-Z]|mutants killed|^FAIL" docs/evidence/E14/blind-builds.txt
+
 # Its suite runs on the build it makes first (track evidence-integrity: it
 # ran on whatever a worktree or a shard had built).
 # ADR-0133: a page holds its own UI state, the first slice of signals. The

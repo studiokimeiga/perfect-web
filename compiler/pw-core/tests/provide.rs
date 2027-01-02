@@ -79,7 +79,7 @@ fn build(page: &str) -> pw_core::build::Build {
             src,
         })
         .collect();
-    pw_core::build::build(&units).expect("builds")
+    pw_core::program::build(&units).expect("builds")
 }
 
 fn plan(b: &pw_core::build::Build) -> pw_core::page_values::PageValues {
