@@ -26,12 +26,17 @@
 
 use crate::data::Outboxed;
 use crate::feed_pg::{ident, pg};
-use postgres::{Client, NoTls};
+use postgres::{Client, NoTls, Row, types::ToSql};
 use std::sync::Mutex;
+use std::time::Instant;
 
 /// **How long a reader waits for a notification before it reads anyway**:
 /// what a notification lost to a dropped connection costs at most.
 pub(crate) const WAIT_MS: u64 = 1000;
+
+/// How long an answer waits for the outbox to be read, all told
+/// ([`Tail::heard_now`]).
+pub(crate) const ASKED_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// **How long a commit's rows are kept** for the hosts that have not read
 /// them, on the database's clock.
@@ -174,11 +179,58 @@ pub(crate) struct Tail {
     cursor: Mutex<i64>,
     /// The listening connection, made again when it drops.
     conn: Mutex<Option<Client>>,
+    /// The reads made for answers that could not wait ([`Tail::heard_now`]),
+    /// one at a time; its lock is held through none of them.
+    asked: Mutex<Asked>,
+    /// Told as each of those ends.
+    read: std::sync::Condvar,
     /// When it last trimmed.
     trimmed: Mutex<Option<std::time::Instant>>,
     /// A test's step between [`Tail::heard`]'s two reads, run once.
     #[cfg(test)]
     between: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+}
+
+/// The reads made for answers that could not wait, numbered as they begin:
+/// whether one is under way, how many were begun, and the last that read the
+/// outbox and that failed.
+struct Asked {
+    reading: bool,
+    begun: u64,
+    succeeded: u64,
+    failed: (u64, String),
+}
+
+/// **One such read, under way until this is dropped**, by a panic too: its
+/// number, and how it ended for those who share it, or none.
+struct Reading<'a> {
+    tail: &'a Tail,
+    number: u64,
+    ended: Option<Result<(), String>>,
+}
+
+impl Drop for Reading<'_> {
+    fn drop(&mut self) {
+        let mut asked = self.tail.asked.lock().unwrap_or_else(|p| p.into_inner());
+        asked.reading = false;
+        match self.ended.take() {
+            Some(Ok(())) => asked.succeeded = self.number,
+            Some(Err(why)) => asked.failed = (self.number, why),
+            None => {}
+        }
+        self.tail.read.notify_all();
+    }
+}
+
+/// `step`, given up at `until`.
+fn by<T>(
+    on: &tokio::runtime::Runtime,
+    until: Instant,
+    step: impl Future<Output = Result<T, postgres::Error>>,
+) -> Result<T, String> {
+    on.block_on(async { tokio::time::timeout_at(until.into(), step).await })
+        .map_err(|_| "the database did not answer in time".to_string())?
+        .map_err(pg)
 }
 
 /// **`PW_FEED_SCHEMA`, a test's setting** (the integrator's ruling 4 of
@@ -283,6 +335,13 @@ impl Tail {
             host: host.to_string(),
             cursor: Mutex::new(highest),
             conn: Mutex::new(None),
+            asked: Mutex::new(Asked {
+                reading: false,
+                begun: 0,
+                succeeded: 0,
+                failed: (0, String::new()),
+            }),
+            read: std::sync::Condvar::new(),
             trimmed: Mutex::new(None),
             #[cfg(test)]
             between: Mutex::new(None),
@@ -382,25 +441,155 @@ impl Tail {
     /// silence.
     pub(crate) fn heard(&self) -> Result<Heard, String> {
         let cursor = self.cursor();
-        let (rows, trimmed) = self.with(|c| {
-            let rows = c.query(
-                &format!(
-                    "SELECT id, host, committed_in::text, kind, name, args::text FROM {} \
-                 WHERE id > $1 ORDER BY id LIMIT $2",
-                    self.outbox.rows
-                ),
-                &[&cursor, &BATCH],
-            )?;
-            #[cfg(test)]
-            self.between_reads();
-            let trimmed: i64 = c
-                .query_one(
-                    &format!("SELECT through FROM {}", self.outbox.watermark),
-                    &[],
-                )?
-                .get(0);
-            Ok((rows, trimmed))
-        })?;
+        let (rows, trimmed) =
+            self.with(|c| self.after(cursor, |sql, given| c.query(sql, given)))?;
+        self.gathered(cursor, &rows, trimmed)
+    }
+
+    /// **[`Tail::heard`], for a request that cannot wait for the next one**:
+    /// read on a connection of its own, as the listening one is held for as
+    /// long as the host waits for a notification ([`WAIT_MS`]). Each batch is
+    /// given to `take`, which moves the cursor, until none is left.
+    ///
+    /// **One such connection a host, however many ask.** Those who asked
+    /// before a read began share it, its failure too: it read every commit
+    /// they could have been told of. So many presses sent again at once make
+    /// two reads, where the database answers in time; where it does not, one
+    /// each at most, one after another.
+    ///
+    /// **Each waits [`ASKED_WITHIN`] at most, all told**: for the read under
+    /// way, then for its own, which has what is left. A read still under way
+    /// then is given up and its connection dropped, whatever it waited for:
+    /// a server may accept a connection and never say a word on it. Only
+    /// `take`'s own work is not cut short.
+    ///
+    /// **A read cut short because its asker had waited before it is no word on
+    /// the database**, so nobody shares that: one of those who asked before it
+    /// reads again, in what it has left itself. (The read does not go on
+    /// without its asker: `take` is that request's, on its thread.)
+    pub(crate) fn heard_now(&self, take: impl Fn(&Heard)) -> Result<(), String> {
+        let until = Instant::now() + ASKED_WITHIN;
+        let mut asked = self.asked.lock().unwrap_or_else(|p| p.into_inner());
+        let begun = asked.begun;
+        let mut waited = false;
+        loop {
+            // First, whatever others have begun since.
+            if asked.succeeded > begun {
+                return Ok(());
+            }
+            if asked.failed.0 > begun {
+                return Err(asked.failed.1.clone());
+            }
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err("the reads before took all of its time".into());
+            }
+            if !asked.reading {
+                break;
+            }
+            waited = true;
+            let woken = self.read.wait_timeout(asked, left);
+            asked = woken.unwrap_or_else(|p| p.into_inner()).0;
+        }
+        asked.begun += 1;
+        asked.reading = true;
+        // Ended however it ends: the next in line waits for it.
+        let mut reading = Reading {
+            tail: self,
+            number: asked.begun,
+            ended: Some(Err("the read before did not end".into())),
+        };
+        drop(asked);
+        let read = self.ask(until, take);
+        let cut_short = waited && read.is_err() && Instant::now() >= until;
+        reading.ended = (!cut_short).then(|| read.clone());
+        read
+    }
+
+    /// The outbox read by `until`, on a connection made for it.
+    fn ask(&self, until: Instant, take: impl Fn(&Heard)) -> Result<(), String> {
+        let to: tokio_postgres::Config = self.url.parse().map_err(pg)?;
+        let on = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| format!("no runtime to read on: {e}"))?;
+        let read = self.ask_on(&on, &to, until, take);
+        // Its connection closed with it, waiting for nothing: a name still
+        // being resolved is left to end by itself.
+        on.shutdown_background();
+        read
+    }
+
+    fn ask_on(
+        &self,
+        on: &tokio::runtime::Runtime,
+        to: &tokio_postgres::Config,
+        until: Instant,
+        take: impl Fn(&Heard),
+    ) -> Result<(), String> {
+        let (c, connection) = by(on, until, to.connect(NoTls))?;
+        on.spawn(connection);
+        let search = format!(
+            "SET search_path TO {}; SET statement_timeout = {}",
+            ident(&self.outbox.schema),
+            ASKED_WITHIN.as_millis()
+        );
+        by(on, until, c.batch_execute(&search))?;
+        loop {
+            let cursor = self.cursor();
+            let (rows, trimmed) =
+                self.after(cursor, |sql, given| by(on, until, c.query(sql, given)))?;
+            let heard = self.gathered(cursor, &rows, trimmed)?;
+            // Outside the runtime: it may ask the database on a client of its
+            // own, which cannot run inside one.
+            take(&heard);
+            if !heard.more {
+                return Ok(());
+            }
+        }
+    }
+
+    /// The read under way ends well, if one is, and another has begun before
+    /// anyone who waits can look.
+    #[cfg(test)]
+    pub(crate) fn another_read_at_once(&self) {
+        let mut asked = self.asked.lock().unwrap_or_else(|p| p.into_inner());
+        asked.succeeded = asked.begun;
+        asked.begun += 1;
+        asked.reading = true;
+        self.read.notify_all();
+    }
+
+    /// How many reads were begun for answers that could not wait.
+    #[cfg(test)]
+    pub(crate) fn asks(&self) -> u64 {
+        self.asked.lock().unwrap_or_else(|p| p.into_inner()).begun
+    }
+
+    /// The outbox's rows after `cursor`, a batch at most, **then** how far it
+    /// was trimmed ([`Tail::heard`] says why in that order), each asked with
+    /// `query`, on whichever client: the one place that says the order.
+    fn after<E>(
+        &self,
+        cursor: i64,
+        mut query: impl FnMut(&str, &[&(dyn ToSql + Sync)]) -> Result<Vec<Row>, E>,
+    ) -> Result<(Vec<Row>, Option<i64>), E> {
+        let rows_after = format!(
+            "SELECT id, host, committed_in::text, kind, name, args::text FROM {} \
+             WHERE id > $1 ORDER BY id LIMIT $2",
+            self.outbox.rows
+        );
+        let trimmed_through = format!("SELECT through FROM {}", self.outbox.watermark);
+        let rows = query(&rows_after, &[&cursor, &BATCH])?;
+        #[cfg(test)]
+        self.between_reads();
+        let trimmed = query(&trimmed_through, &[])?;
+        Ok((rows, trimmed.first().map(|row| row.get(0))))
+    }
+
+    /// Those rows, by the commit that wrote each.
+    fn gathered(&self, cursor: i64, rows: &[Row], trimmed: Option<i64>) -> Result<Heard, String> {
+        let trimmed = trimmed.ok_or("the outbox does not say how far it was trimmed")?;
         let mut heard = Heard {
             missed: trimmed > cursor,
             through: cursor.max(trimmed),
@@ -418,7 +607,7 @@ impl Tail {
             }
             Ok(())
         };
-        for row in &rows {
+        for row in rows {
             let (id, host, txn): (i64, String, String) = (row.get(0), row.get(1), row.get(2));
             heard.through = heard.through.max(id);
             // Its own, which its committing thread told at once; and any at

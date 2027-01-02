@@ -68,17 +68,27 @@ function fromTheServer(requests) {
   return lines;
 }
 
-/** A value as JSON, each integer exact: the form the server's reader is given. */
+/** A value as JSON, each integer exact, and the text of a `Float` that JSON has no number for:
+ * the form the server's reader is given. */
 function wire(v) {
-  if (typeof v === "bigint") return v.toString();
-  if (v === null || v === undefined) return "null";
   if (Array.isArray(v)) return `[${v.map(wire).join(",")}]`;
-  if (typeof v === "object") {
-    return `{${Object.entries(v)
-      .map(([k, x]) => `${JSON.stringify(k)}:${wire(x)}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(v);
+  return v !== null && typeof v === "object" ? wireRecord(v) : wireOne(v);
+}
+
+function wireRecord(v) {
+  const fields = Object.entries(v).map(([k, x]) => `${JSON.stringify(k)}:${wire(x)}`);
+  return `{${fields.join(",")}}`;
+}
+
+/** A value with none in it: nothing at all is `null`. */
+function wireOne(v) {
+  const isNumber = ["number", "bigint"].includes(typeof v);
+  return isNumber ? wireNumber(v) : JSON.stringify(v ?? null);
+}
+
+function wireNumber(v) {
+  const text = String(v);
+  return typeof v === "bigint" || Number.isFinite(v) ? text : JSON.stringify(text);
 }
 
 /** The same request of the browser's renderer. */
@@ -172,7 +182,7 @@ const NASTY = [
 
 const SCALARS = [
   ...NASTY, 0, 1, -1, 7, 2 ** 31, 2 ** 53, -(2 ** 53), 2 ** 53 + 2, 2 ** 63, 9007199254740993n, -9007199254740993n, 0n, 12n,
-  1.5, -0.25, Number.NaN, Number.POSITIVE_INFINITY, true, false, null,
+  1.5, -0.25, 1e-6, 1e-7, 1e21, Number.NaN, Number.POSITIVE_INFINITY, true, false, null,
 ];
 
 const FIELDS = ["id", "name", "note", "on", "r", "n", "deep.er", "ключ", "😀k", "k", "𐐀k", "__proto__x", "constructor"];
@@ -1532,6 +1542,35 @@ test("an address agrees on every code point inside and around a scheme", () => {
     }
   }
   assert.equal(agree(requests).refused, 0);
+});
+
+test("a decimal is written as JavaScript writes it, shown and captured (ADR-0195)", () => {
+  const r = random(1221);
+  const bits = new DataView(new ArrayBuffer(8));
+  const any = () => {
+    bits.setUint32(0, r.int(2 ** 32));
+    bits.setUint32(4, r.int(2 ** 32));
+    return bits.getFloat64(0);
+  };
+  const decimals = [
+    0, -0, 0.1 + 0.2, 1 / 3, 5e-324, 2.2250738585072014e-308, Number.MAX_VALUE, 2 ** 53 - 1, 2 ** 53, 2 ** 63,
+    Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY,
+  ];
+  // Each power of ten, and what is beside it: where an exponent begins, at 1e21 and 1e-7.
+  for (let e = -30; e <= 30; e++) {
+    const x = Number(`1e${e}`);
+    for (const near of [x, x * (1 + Number.EPSILON), x * (1 - Number.EPSILON / 2), x * 1.25, x * 123]) decimals.push(near, -near);
+  }
+  // Each power of two, where the numbers under it lie closer than those over it.
+  for (let e = -1074; e <= 1023; e++) decimals.push(2 ** e, -(2 ** e));
+  for (let i = 0; i < 20_000; i++) decimals.push(any(), r.int(10 ** 9) / 10 ** r.int(12));
+  const [text, , , , , , , , event] = PARTS;
+  const requests = decimals.flatMap((v) => [text, event].map((part) => ["render_part", { part, values: { v } }]));
+  const { refused } = agree(requests);
+  // A whole one from 2^53 to 2^63 is refused, captured: an `Int` there is another number.
+  const whole = decimals.filter((v) => Number.isInteger(v) && Math.abs(v) > 2 ** 53 && Math.abs(v) < 2 ** 63);
+  assert.ok(whole.length > 40);
+  assert.equal(refused, whole.length);
 });
 
 test("keys sort as the server's do, by code point", () => {

@@ -1534,6 +1534,12 @@ struct Server {
     payments: std::sync::OnceLock<Arc<payments::Payments>>,
 }
 
+/// **How long a press's runs wait for its session's lock, all together**: a
+/// second under the ten its page gives a send (`sendDeadline`, ADR-0381). It
+/// bounds those waits alone: not what comes before the first run, nor a run's
+/// work, nor the reading again after it, so an answer may still come too late.
+const LOCKS_WITHIN: std::time::Duration = std::time::Duration::from_secs(9);
+
 /// How many interactions' outcomes one session keeps (ADR-0121). A retry of
 /// an interaction older than this many later ones runs again: the bound's
 /// cost, stated rather than unbounded memory.
@@ -3024,9 +3030,8 @@ impl Server {
 
     /// **An identity's lifecycle, answered** (ADR-0440), and **run again
     /// where the database could not serialize it** (NEXT after L3, item 3):
-    /// no client sends it again, as a browser's client does a refused press,
-    /// and the proof it runs under ends with the sign-in's request, so a
-    /// lifecycle that met the account's own write on another device (a
+    /// no reader presses it again, as they do a refused command, and the
+    /// proof it runs under ends with the sign-in's request, so a lifecycle that met the account's own write on another device (a
     /// serialization failure, SQLSTATE 40001) left the guest's rows where
     /// nothing would read them again. Run again in a transaction of its own
     /// while its proof holds, under the same interaction, whose record
@@ -3785,7 +3790,10 @@ impl Server {
             };
             let mut staging = self.data.begin_for(session, self.work_of(component_id));
             if let Some(actor) = &actor {
-                staging.authorize(actor)?;
+                // Met a conflict here, it has read and written nothing yet.
+                staging.authorize(actor).inspect_err(|_| {
+                    data::note_conflicted(component_id, staging.conflicted());
+                })?;
             }
             // Whose payments it is for, held first (ADR-0453): the one it
             // settles, or those of the guest it signs in.
@@ -3878,8 +3886,8 @@ impl Server {
             let out = match self.run(component_id, session, &host, &tables, args) {
                 Ok(out) => out,
                 // A statement the database could not serialize failed it:
-                // said, for the one caller that runs it again (NEXT after
-                // L3, item 3).
+                // said, for the callers that run it again
+                // (`command_serialized`, `identity_answer`).
                 Err(why) => {
                     data::note_conflicted(component_id, staging.conflicted());
                     return Err(why);
@@ -3887,7 +3895,10 @@ impl Server {
             };
             let result = out.first().map(answer_json);
             if let [Val::Result(Err(_))] = out.as_slice() {
-                staging.revalidate()?;
+                // A declared error commits nothing, so neither does this.
+                staging.revalidate().inspect_err(|_| {
+                    data::note_conflicted(component_id, staging.conflicted());
+                })?;
                 if let Some(actor) = actor.as_ref().filter(|actor| actor.is_local()) {
                     actor.ensure_local_current()?;
                 }
@@ -4934,6 +4945,8 @@ impl Server {
                     "interaction `{id}` was first sent with other arguments"
                 ));
             }
+            // Kept by another host, perhaps, which this one has not heard.
+            self.refresh_recorded(session);
             return if self.invoked_by_platform(component_id) {
                 Answered::from_kept(&answer)
             } else {
@@ -4979,19 +4992,90 @@ impl Server {
         let outcome = self
             .commands
             .try_command_result(&cache_key, || {
-                answered(self.command_recorded_for(
-                    component_id,
-                    session,
-                    &args,
-                    Some(id),
-                    Some((&key, &sent)),
-                    None,
-                ))
-                .map(|answer| answer.kept())
-                .map_err(|_| pw_resource::CommandError::OutcomeUnknown)
+                answered(self.command_serialized(component_id, session, &args, id, (&key, &sent)))
+                    .map(|answer| answer.kept())
+                    .map_err(|_| pw_resource::CommandError::OutcomeUnknown)
             })
             .map_err(|e| format!("interaction `{id}`'s outcome is unknown: {e:?}"))?;
         Answered::from_kept(&outcome)
+    }
+
+    /// **A press's command, run again where the database could not serialize
+    /// it** (ADR-0397, amended 2026-12-27), at most as many times as the data
+    /// layer runs a transaction of its own. Each run is under the one
+    /// interaction, whose outcome stays reserved until the last ends, so the
+    /// same press sent again meanwhile waits for it. Only a run known to have
+    /// kept nothing is noted as a conflict: one that may have committed is
+    /// answered as it ended. An identity's lifecycle is run again by its own
+    /// caller (`Server::identity_answer`), which reads the note.
+    ///
+    /// **A run that waited too long for its session's lock is run again too**:
+    /// the lock's holder may be the same press on another host. Its waits and
+    /// the next runs' end within [`LOCKS_WITHIN`] of the first, together.
+    ///
+    /// **Once a run has conflicted, the interaction's record is asked after
+    /// each that did not commit**: the same press may have reached another
+    /// host, and committed there between two runs. The next run then reads
+    /// that commit's rows, and would answer a press that committed with a
+    /// declared error. Asked after the run and not only before it: a run waits
+    /// for its session's lock, and the other host commits while it does.
+    fn command_serialized(
+        &self,
+        component_id: &str,
+        session: &str,
+        args: &[Val],
+        id: &str,
+        record: (&str, &str),
+    ) -> Result<CommandOutcome, String> {
+        let mut attempt = 1;
+        let lifecycle = self.identity_lifecycle(component_id);
+        let until = std::time::Instant::now() + LOCKS_WITHIN;
+        loop {
+            // Whatever another command left noted is not this run's.
+            data::take_conflicted(component_id);
+            let run = data::with_locks_until((!lifecycle).then_some(until), || {
+                self.command_recorded_for(component_id, session, args, Some(id), Some(record), None)
+            });
+            if lifecycle || matches!(&run, Ok(CommandOutcome::Answered(answer)) if answer.committed)
+            {
+                return run;
+            }
+            let conflicted = data::take_conflicted(component_id);
+            if attempt == 1 && !conflicted {
+                return run;
+            }
+            if let Some(recorded) = self.recorded_elsewhere(record) {
+                self.refresh_recorded(session);
+                let _ = identity::take_refusal();
+                return Ok(recorded);
+            }
+            let last = attempt == pw_table_postgres::ATTEMPTS || std::time::Instant::now() >= until;
+            if !conflicted || last {
+                return run;
+            }
+            production::say(&format!(
+                "command {component_id} met another's work and kept nothing (attempt {attempt} of {}); \
+                 running it again",
+                pw_table_postgres::ATTEMPTS
+            ));
+            // What a predicate said in a run that kept nothing goes with it.
+            let _ = identity::take_refusal();
+            attempt += 1;
+        }
+    }
+
+    /// **What the interaction's record answers**, where one holds it for this
+    /// very request; unknown where the records cannot be read.
+    fn recorded_elsewhere(&self, (key, sent): (&str, &str)) -> Option<CommandOutcome> {
+        let decoded = match self.recalled_interaction(key) {
+            Ok(Some((first, answer))) if first == sent => Answered::from_browser_receipt(&answer),
+            Ok(_) => return None,
+            Err(why) => Err(why),
+        };
+        Some(match decoded {
+            Ok(answer) => CommandOutcome::Answered(answer),
+            Err(why) => CommandOutcome::Uncertain(why),
+        })
     }
 
     fn receipt_keys(
@@ -5717,6 +5801,15 @@ impl Server {
                 return false;
             }
         };
+        self.take_in(tail, &heard);
+        self.tell_waiting();
+        heard.more
+    }
+
+    /// **What the tail read, dropped from what this host keeps**, and its
+    /// telling left to whoever tells next ([`Server::tell_waiting`]): the
+    /// cursor moved past each commit once that is done.
+    fn take_in(&self, tail: &hosts::Tail, heard: &hosts::Heard) {
         if heard.missed {
             let documents: Vec<Doc> = self
                 .pending
@@ -5743,8 +5836,28 @@ impl Server {
             tail.passed(*last);
         }
         tail.passed(heard.through);
-        self.tell_waiting();
-        heard.more
+    }
+
+    /// **This host's reads made as late as a record it answers from**
+    /// (ADR-0397, amended 2026-12-27): the commit may be another host's, and
+    /// a page drops what it showed of its press once it is answered. What
+    /// other hosts committed is taken in now, not when the tail next wakes,
+    /// and the session's documents are read again and sent what changed, as
+    /// where a commit finds a record. Its caller does not hold the session's
+    /// one change at a time. A layer in memory has no other host.
+    fn refresh_recorded(&self, session: &str) {
+        let Some(tail) = self.data.tail() else {
+            return;
+        };
+        // Not read, the answer stands as it is: the tail reads them later.
+        if let Err(why) = tail.heard_now(|heard| self.take_in(tail, heard)) {
+            production::log("the other hosts' commits were not read", &why);
+        }
+        let session_lock = self.one_at_a_time(session);
+        let _one = session_lock
+            .lock()
+            .expect("one change of a session at a time");
+        self.refresh_uncertain_browser(session, &[], &[]);
     }
 
     /// TRACK SEAM (second-host): **its pages numbered from `first_page`**,
@@ -10883,6 +10996,8 @@ fn val_to_value(v: &Val) -> Value {
             }
         }
         Val::Tuple(items) => Value::List(items.iter().map(val_to_value).collect()),
+        Val::Float64(f) => Value::Float(*f),
+        Val::Float32(f) => Value::Float(f64::from(*f)),
         other => Value::Text(format!("{other:?}")),
     }
 }
@@ -11098,6 +11213,8 @@ fn val_to_json(v: &Val) -> serde_json::Value {
         Val::Variant(name, payload) => case_json(name, payload.as_deref()),
         Val::Enum(name) => case_json(name, None),
         Val::Tuple(items) => serde_json::Value::Array(items.iter().map(val_to_json).collect()),
+        Val::Float64(f) => pw_render::float_json(*f),
+        Val::Float32(f) => pw_render::float_json(f64::from(*f)),
         other => serde_json::json!(format!("{other:?}")),
     }
 }
@@ -18346,6 +18463,37 @@ public query Store(",
                 payload: Some(Box::new(Value::Text("x".into())))
             }
         );
+    }
+
+    #[test]
+    fn a_float_is_a_number() {
+        // To a page, whose handler computes with what it captured, and to a browser. Either was
+        // the text `Float64(2.5)` (ADR-0133, amended 2027-01-01).
+        for (v, value, json) in [
+            (Val::Float64(2.5), 2.5, serde_json::json!(2.5)),
+            (Val::Float64(2.0), 2.0, serde_json::json!(2.0)),
+            (
+                Val::Float64(f64::INFINITY),
+                f64::INFINITY,
+                serde_json::json!("Infinity"),
+            ),
+            (Val::Float32(0.5), 0.5, serde_json::json!(0.5)),
+        ] {
+            assert_eq!(val_to_value(&v), Value::Float(value));
+            assert_eq!(val_to_json(&v), json);
+            let some = Val::Option(Some(Box::new(v)));
+            assert_eq!(
+                val_to_value(&some),
+                Value::Variant {
+                    case: "some".into(),
+                    payload: Some(Box::new(Value::Float(value)))
+                }
+            );
+            assert_eq!(
+                val_to_json(&some),
+                serde_json::json!({ "$case": "some", "value": json })
+            );
+        }
     }
 
     #[test]

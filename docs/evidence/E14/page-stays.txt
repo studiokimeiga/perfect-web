@@ -1,13 +1,13 @@
 ADR-0445 - a page that was to be left, and was not, is a page still
 
 produced by: just e14-page-stays
-commit: b0b6b4a392c407d8196c046ab13bc7e48a3b5c54
+commit: 92d60f2a02e46d3c6c35a46b577de83bf077698b
 playwright: Version 1.58.0
 
 == the browser (e2e/page-stays.spec.mjs), three engines
 
   9 skipped
-  165 passed (1.1m)
+  165 passed (1.3m)
 
 == mutation controls (scripts/page_stays_mutations.py)
 
@@ -58,7 +58,7 @@ one gone back to is left again: KILLED (1 of 55 tests fail)
 one whose reader went back in it is let go as its order's page comes: KILLED (1 of 55 tests fail)
 one its reader came back to is left again: KILLED (1 of 55 tests fail)
 one shown in place is left for the one before it: KILLED (1 of 55 tests fail)
-a page that stayed is not read again until its load has had a minute: KILLED (2 of 56 tests fail)
+a page that stayed is not read again until its load has had a minute: KILLED (1 of 56 tests fail)
 that it was read again in place is written where that stops a load: KILLED (1 of 56 tests fail)
 one that has to be loaded again stops a load: KILLED (1 of 56 tests fail)
 one whose next did not start stops a load: KILLED (1 of 56 tests fail)

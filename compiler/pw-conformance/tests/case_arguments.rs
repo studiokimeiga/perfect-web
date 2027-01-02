@@ -19,6 +19,8 @@ use wasmtime::component::Val;
 
 const CASES: &str = "module v
 
+import String
+
 type Tip =
     | NoTip
     | Fifteen
@@ -64,6 +66,15 @@ command either(r: Result<Int, String>) -> Result<Int, String>
     Ok(match r {
         Ok(x) => x,
         Err(_) => 0 - 2,
+    })
+}
+
+command done(r: Result<Unit, String>) -> Result<Int, String>
+    requires Anyone
+{
+    Ok(match r {
+        Ok(_) => 1,
+        Err(why) => String.length(why),
     })
 }
 ";
@@ -122,6 +133,18 @@ fn options_and_results_are_read_by_their_cases() {
         answered(&r, json!({ "$case": "err", "value": "no" })),
         Ok(-2)
     );
+}
+
+/// **A result with nothing in one side** (ADR-0485): its case alone, and a payload it has none
+/// of is refused.
+#[test]
+fn a_result_with_nothing_in_it_is_read_by_its_case() {
+    let r = runnable("v.done");
+    assert_eq!(answered(&r, json!({ "$case": "ok" })), Ok(1));
+    let err = json!({ "$case": "err", "value": "low" });
+    assert_eq!(answered(&r, err), Ok(3));
+    let given = json!({ "$case": "ok", "value": 1 });
+    assert!(answered(&r, given).is_err());
 }
 
 /// **What is not a case of the type, as sent, is refused**, before the

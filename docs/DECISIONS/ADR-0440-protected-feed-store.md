@@ -1556,7 +1556,8 @@ conflict is no outcome, and the reruns are inside the same use, the same
 component, the same transition. A browser's command that conflicts is
 answered refused as before; its client presses again (L1's open item, a
 command run again after a serialization failure for every layer and every
-command, stays open).
+command, stays open). (Since 2026-12-27 the host runs it again where it is
+`idempotent_by` its interaction: ADR-0397, amended.)
 
 **Not chosen.** *Keeping the guest's rows reachable to a later merge* (a
 pending merge recorded beside the rows, completed by a later request or a

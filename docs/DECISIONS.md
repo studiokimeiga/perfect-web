@@ -3207,6 +3207,8 @@ is shown, never sent (track `device-store`; train-12).
   the browser computes from several values and inside a block it renders,
   kept apart from a host's value by a test and three mutants (the
   integrator's ruling 3).
+- Amended 2026-12-27: a value whose migration did not load is left where it
+  is; the page writes nothing over it and says so.
 [ADR-0367](DECISIONS/ADR-0367-todomvc.md):
 TodoMVC in Pleris, held to its own spec and its own tests (track
 `todomvc`; train-12).
@@ -3471,6 +3473,7 @@ A planned row that is one element is its own anchor: the packaging says so, in t
 
 [ADR-0397](DECISIONS/ADR-0397-declared-tables-served-durably.md):
 A program's declared tables served durably from PostgreSQL, one transaction a command: where the deployment names a database (`PW_TABLES_DATABASE_URL`), the development server serves them through the same gate as memory (`TablesPg`, over ADR-0393's adapter); a command's rows, its runs, its interaction's record and its outbox commit together or not at all, a render reads one state, the reader's session is the database's and each command is fenced on it, and the platform's records stay bounded by the host's sweeps. The guestbook outlives its host, killed or stopped, in three engines. Its landing found what git did not show: two test commands without `requires` (PW0367), the conformance suite counting a transaction's `BEGIN` against its first write and its first read in a render, and master's user-keyed runs (ADR-0334, amended) held by no test of the layer.
+- Amended 2026-12-27: a press's command the database could not serialize runs again under its interaction, at most four times, where it is `idempotent_by` one.
 
 **2026-11-12 — L2, row ownership.** The second train of the declared data layer's landing: track `row-ownership` and the integration's slice up to `a9a8d79e` merged onto L1, numbered as train-14 reserved it, with ADR-0407's amendments carried.
 
@@ -3881,3 +3884,11 @@ into the template when the program is built, where it shows a value, decides by 
 one to a view, and a handler that captures one is given it by the document.
 - A view that computes with such a prop, `{n + 1}`, is refused where it is given one
   (PW5020), and so is a text with a hole. Amends ADR-0073, ADR-0130 and ADR-0136.
+
+**2026-12-31 — a result with nothing in it is built.**
+
+[ADR-0485](DECISIONS/ADR-0485-a-result-with-nothing-in-it.md):
+`Ok(())`, the answer of a command that says only whether it was done, checked and did not
+compile. `()` in a result is no payload now, everywhere a result is: in a component and its
+JavaScript, in a page's `{:Ok(_)}`, in what a handler captures and sends, and in an `expect`.
+- `Option<Unit>` has no component form and still does not compile. Amends ADR-0042 and ADR-0465.

@@ -296,7 +296,7 @@ fn what_a_host_writes_of_one_and_two_types_that_hold_each_other_are_refused() {
     assert!(
         refused
             .iter()
-            .any(|r| r.contains("holds a type that contains itself")),
+            .any(|r| r.contains("a value of type `Comment` contains itself")),
         "{refused:?}"
     );
     // A command's declared error: written by its host, knowing no type.
@@ -311,7 +311,7 @@ fn what_a_host_writes_of_one_and_two_types_that_hold_each_other_are_refused() {
         refused
             .iter()
             .any(|r| r.contains("answer cannot be read by the page")
-                && r.contains("contains itself")),
+                && r.contains("a value of type `Comment` contains itself")),
         "{refused:?}"
     );
     // Two types that hold each other: nodes of either.
@@ -339,7 +339,7 @@ fn what_a_host_writes_of_one_and_two_types_that_hold_each_other_are_refused() {
     assert!(
         refused
             .iter()
-            .any(|r| r.contains("two types that hold each other")),
+            .any(|r| r.contains("a value of type `A`, which holds `B` and is held by it")),
         "{refused:?}"
     );
 }
