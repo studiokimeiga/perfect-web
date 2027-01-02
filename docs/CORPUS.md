@@ -1444,3 +1444,26 @@ Generality at open:        85/85 invariants generality-tested
 | A-026 | reads A-004's `Cart` for the library's, a placeholder | missing context |
 | A-034 | reads A-066's `SavedFor` for the library's, a placeholder; R-065 still reads the library's | missing context |
 | A-066 | added: a `user` query of the rows its reader owns, which a page imports | new category |
+
+## C41: a subscription that is subscribed to is declared, 2026-12-30
+
+Opened because a fixture was wrong about the language. R-028 subscribed to an
+`OrderTracking` that nothing declares, and nothing asked: `subscribe X(..)` was
+left out of what holds a name to a declaration
+(`ADR-XXXX-a-value-given-whole-gives-what-is-in-it.md`). It declares it now, and
+is refused for the same defect at the same place.
+
+```text
+Corpus version:            C41
+Accepted programs:         55
+Rejected programs:         115
+Charter categories:        54/54 accepted, 115/115 rejected
+Generality at open:        85/85 invariants generality-tested
+```
+
+| Fixture | Change | Why | Before | After |
+|---|---|---|---|---|
+| R-028 | `+ subscription OrderTracking(order: OrderId) -> OrderProgress` | it named a subscription that does not exist | `PW2004` | `PW2004` |
+
+Its old text is in `examples/history/C41/`. `corpus_history.rs` holds what it is
+told: the defect it is about, and the name.

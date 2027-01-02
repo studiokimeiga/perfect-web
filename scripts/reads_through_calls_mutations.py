@@ -26,7 +26,6 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
-EFFECTS = ROOT / "compiler/pw-core/src/effects.rs"
 GRAPH = ROOT / "compiler/pw-core/src/graph.rs"
 HOLDS = ROOT / "compiler/pw-core/src/holds.rs"
 RESUME = ROOT / "compiler/pw-core/src/resume.rs"
@@ -130,20 +129,23 @@ MUTANTS = [
     (
         "a command that a button sends is named",
         CHECK,
-        "    for (_, called, read) in read.filter(|(_, _, r)| !reads.commands.contains(r)) {\n",
-        "    for (_, called, read) in read {\n",
+        "    for (_, called, read) in named.filter(|(_, _, r)| !reads.commands.contains(r)) {\n",
+        "    for (_, called, read) in named {\n",
     ),
     (
         "a member function read as a member is no call",
-        EFFECTS,
-        "                _ if callees.contains(&id) => return None,\n                _ => id,\n",
-        "                _ => return None,\n",
+        CHECK,
+        "                    if !sig.is_field() {\n                        out.push((id, name.clone(), sig.definition));\n",
+        "                    if !sig.is_field() && called.contains(&id) {\n"
+        "                        out.push((id, name.clone(), sig.definition));\n",
     ),
     (
         "what a field holds is taken for the function of its name",
         CHECK,
-        "        Some((name, run)) => run.map(|def| (id, name.clone(), def)),\n        None =>",
-        "        Some((name, Some(def))) => Some((id, name.clone(), *def)),\n        _ =>",
+        "                        out.push((id, name.clone(), sig.definition));\n                    }\n",
+        "                        out.push((id, name.clone(), sig.definition));\n"
+        "                    } else if let Some(def) = inference.called_from(at, name) {\n"
+        "                        out.push((id, name.clone(), def));\n                    }\n",
     ),
     (
         "a query is named for the secret that it uses",

@@ -973,6 +973,10 @@ impl<'a> Inference<'a> {
             .is_some_and(|l| l.binder(name).is_some())
     }
 
+    pub(crate) fn sigs(&self) -> &'a Signatures {
+        self.sigs
+    }
+
     /// Which declaration a path names, from inside `unit`.
     ///
     /// `usize::MAX` means "no unit", which resolves nothing — the honest

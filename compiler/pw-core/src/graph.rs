@@ -769,7 +769,7 @@ pub(crate) fn queried(body: &crate::hir::Body) -> Vec<(String, Vec<String>)> {
         else {
             continue;
         };
-        if !matches!(keyword.as_str(), "query" | "subscription") {
+        if !crate::hir::reads_a_declaration(keyword) {
             continue;
         }
         let Some(name) = modifiers.first() else {

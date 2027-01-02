@@ -26,8 +26,8 @@ MUTANTS = [
     (
         "a declaration's own parameters are not read",
         CHECK,
-        "                    let given = given_label(sigs, sig);\n",
-        "                    let given = given_label(sigs, sig).filter(|_| false);\n",
+        "                    if let Some(given) = given_label(sigs, sig) {\n",
+        "                    if let Some(given) = None::<Given> {\n",
     ),
     (
         "a reader's value keyed by the reader is shareable",
@@ -44,7 +44,7 @@ MUTANTS = [
     (
         "a key item naming a tenant parameter does not count",
         CHECK,
-        "                covered.extend(sigs.label(ty).required_cache_partitions());\n",
+        "                covered.extend(sigs.stated(ty).required_cache_partitions());\n",
         "                let _ = ty;\n",
     ),
     (

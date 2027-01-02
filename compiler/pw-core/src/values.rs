@@ -1555,7 +1555,7 @@ impl<'a> Typer<'a> {
             // in docs/ASSUMPTIONS.md.
             Expr::Keyword {
                 keyword, modifiers, ..
-            } if matches!(keyword.as_str(), "query" | "subscription") && !modifiers.is_empty() => {
+            } if crate::hir::reads_a_declaration(keyword) && !modifiers.is_empty() => {
                 match self.call(id).result {
                     Ty::Builtin(Builtin::Result, mut args) if args.len() == 2 => {
                         args.swap_remove(0)
@@ -1593,7 +1593,10 @@ impl<'a> Typer<'a> {
                         _ => Ty::Unknown,
                     }
                 }
-                BinOp::Pipe => self.of(*rhs),
+                // `x |> f(y)` is the call; `x |> f` is `f(x)`. Until
+                // 2027-01-01 the second was typed as the function `f`.
+                BinOp::Pipe if matches!(self.body.expr(*rhs), Expr::Call { .. }) => self.of(*rhs),
+                BinOp::Pipe => self.piped_to(*lhs, *rhs),
                 BinOp::Transition | BinOp::Assign => Ty::Unknown,
             },
             Expr::Unary { op, operand } => match op {
@@ -2390,6 +2393,23 @@ impl<'a> Typer<'a> {
             .receiver()
             .and_then(|r| self.sigs.member_by_in(self.module(), r, name))
             .is_some_and(|sig| self.sigs.by_def(sig.definition).is_none())
+    }
+
+    /// The type of `x |> f`: what `f(x)` gives.
+    fn piped_to(&self, x: ExprId, f: ExprId) -> Ty {
+        let local = matches!(self.body.expr(f), Expr::Name(_)) && self.lexical.binder(f).is_some();
+        let target = (!local).then(|| self.target(f, f)).flatten();
+        if let Some(target) = target {
+            let span = self.body.expr_span(f);
+            return self
+                .apply(span.clone(), span, Some(x), target, Vec::new())
+                .result;
+        }
+        match self.of(f) {
+            Ty::Builtin(Builtin::Function, mut shape) => shape.pop().unwrap_or(Ty::Unknown),
+            Ty::Any => Ty::Any,
+            _ => Ty::Unknown,
+        }
     }
 
     /// **Resolve, instantiate and solve one call.**
@@ -4310,10 +4330,9 @@ impl<'a> Typer<'a> {
             // each argument related as a call's is.
             Expr::Keyword {
                 keyword, modifiers, ..
-            } if matches!(
-                keyword.as_str(),
-                "query" | "subscription" | "navigate" | "schedule" | "unschedule"
-            ) && !modifiers.is_empty() =>
+            } if (crate::hir::reads_a_declaration(keyword)
+                || matches!(keyword.as_str(), "navigate" | "schedule" | "unschedule"))
+                && !modifiers.is_empty() =>
             {
                 out.extend(self.call(id).relations)
             }

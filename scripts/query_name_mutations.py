@@ -23,8 +23,8 @@ MUTANTS = [
     (
         "a query's first word is bound, as before",
         NAMES,
-        '            } if matches!(keyword.as_str(), "query" | "subscription") => {',
-        '            } if matches!(keyword.as_str(), "query" | "subscription") && false => {',
+        '            } if crate::hir::reads_a_declaration(keyword) => {',
+        '            } if crate::hir::reads_a_declaration(keyword) && false => {',
     ),
     (
         "the resource's name is not resolved",
@@ -35,8 +35,8 @@ MUTANTS = [
     (
         "a subscription's first word is bound",
         NAMES,
-        '            } if matches!(keyword.as_str(), "query" | "subscription") => {',
-        '            } if matches!(keyword.as_str(), "query") => {',
+        '            } if crate::hir::reads_a_declaration(keyword) => {',
+        '            } if matches!(keyword.as_str(), "query" | "subscribe") => {',
     ),
 ]
 

@@ -36,7 +36,7 @@ effects.rs:calls_with_types    display    the short name for `Via::Helper { help
 
 habits.rs:declares    display    asks whether any module of the program is spelled as a name that already failed to resolve, `fetch` against `app.fetch`, to choose which of two helps the refusal prints (ADR-0463). It resolves nothing: the name was refused before this line, with its code and place, and stays so. Program-wide and by spelling on purpose, since a match only keeps the help there was, which is to import the name.
 
-infer.rs:resolved_from    display    the spelling a type the value relations' typer solved is written with, `Item` for `t.Item` (ADR-0351, the generic-effects track). The type is its `TypeKey`, by DefId, before this line; the spelling is only the provenance a message echoes, which `same_as` never reads.
+signatures.rs:resolved    display    the spelling a type the value relations' typer solved is written with, `Item` for `t.Item` (ADR-0351, the generic-effects track). The type is its `TypeKey`, by DefId, before this line; the spelling is only the provenance a message echoes, which `same_as` never reads.
 
 effects.rs:resolved   scoped     the scoped-and-unique member branch. Matched against the declarations THIS UNIT can see — its own module and its imports — and two matches means no answer. Never program-wide.
 

@@ -53,8 +53,8 @@ MUTANTS = [
         VALUES,
         # Re-anchored by the scheduled-commands track: a schedule's arguments
         # are related there too.
-        '                "query" | "subscription" | "navigate" | "schedule" | "unschedule"\n',
-        '                "query" | "subscription" | "schedule" | "unschedule"\n',
+        '                || matches!(keyword.as_str(), "navigate" | "schedule" | "unschedule"))\n',
+        '                || matches!(keyword.as_str(), "schedule" | "unschedule"))\n',
     ),
     (
         "its page is looked for among the terms",

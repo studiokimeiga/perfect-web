@@ -101,14 +101,14 @@ MUTANTS = [
     (
         "what the host reads of the session is nobody's",
         CHECK,
-        "if the_host_reads_the_session(decl, sig, given.as_ref()) {",
-        "if false && the_host_reads_the_session(decl, sig, given.as_ref()) {",
+        "if the_host_reads_the_session(decl, sig, sigs) {",
+        "if false && the_host_reads_the_session(decl, sig, sigs) {",
     ),
     (
         "what the host answers of whom it is given is the session's",
         CHECK,
-        "unsaid && given.is_none()",
-        "unsaid && (given.is_none() || true)",
+        "unsaid && !given\n",
+        "unsaid && (!given || true)\n",
     ),
     (
         "a secret that the host answers says whose it is",

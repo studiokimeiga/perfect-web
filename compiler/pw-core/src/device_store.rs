@@ -1125,7 +1125,7 @@ impl Flows<'_> {
                     }
                     self.decided(e, *callee, out);
                 }
-                Expr::Keyword { keyword, args, .. } if keyword == "query" => {
+                Expr::Keyword { keyword, args, .. } if crate::hir::reads_a_declaration(keyword) => {
                     for &a in args {
                         if self.device(a) {
                             out.push(diagnostic(
@@ -1133,9 +1133,14 @@ impl Flows<'_> {
                                 "device_value_keys_a_query",
                                 (self.body.expr_span(a), self.origin(a)),
                                 format!(
-                                    "{}, and a query's key is sent to the \
+                                    "{}, and a {}'s key is sent to the \
                                      server to read it again",
-                                    self.blame(a)
+                                    self.blame(a),
+                                    if keyword == "query" {
+                                        "query"
+                                    } else {
+                                        "subscription"
+                                    },
                                 ),
                                 KEPT_EXPLAINED,
                                 "compute what the page shows of it in the browser, from the \

@@ -946,6 +946,8 @@ fn a_helper_is_a_sink_for_what_its_body_lets_reach_the_log() {
          inner()\n}\n\n\
          fn gives(x: String) -> () {\n    let u = List.map([x], log.public)\n}\n\n\
          fn promises(x: String) -> () !{ log<Public> } {\n    log.public(\"tick\")\n}\n\n\
+         fn promises_of_a_key(key: Secret<Payments>) -> () !{ log<Public> } {\n    \
+         log.public(\"tick\")\n}\n\n\
          query Mine(x: String, y: String) -> String !{ log<Public> } {\n    log.public(x)\n    \
          \"mine\"\n}\n\n";
     judge(
@@ -965,6 +967,8 @@ fn a_helper_is_a_sink_for_what_its_body_lets_reach_the_log() {
             // A written row is a promise to the caller, whatever the body does
             // with it today.
             audit("a_promise", Logged, "promises(\"{token}\")"),
+            // Though its parameter states that it is one.
+            audit("a_promise_of_a_key", Logged, "promises_of_a_key(token)"),
             audit(
                 "a_querys_first",
                 Logged,
