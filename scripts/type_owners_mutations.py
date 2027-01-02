@@ -154,7 +154,7 @@ MUTANTS = [
     (
         "a view that keeps what it is given is told nothing",
         DEVICE,
-        "        kept_by_a_view(hirs, sigs, &kept, summaries, (unit, id), &mut out);\n",
+        "        kept_by_a_view(hirs, sigs, &kept, summaries, &own, props, &mut out);\n",
         "",
     ),
     (

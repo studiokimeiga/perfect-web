@@ -130,12 +130,9 @@ here, or is listed below.
   module's own `let`**. `pw check` accepts both and follows neither. No build
   runs them: it refuses the first (ADR-0051) and any function that reads the
   second. Whoever builds either must follow it here first.
-- **What crosses from one view or handler to another.** Three programs build,
-  here and at `7b6f9c17`, and log what is a user's own: a view whose handler
-  logs what it was passed (`<V x={me} />`); a module's `signal` that one
-  handler sets and another logs; and a handler written inside
-  `{#if me == "x"}`, which can run only if it held. Labels are followed
-  through a body and the functions it calls. These need the same of views.
+- **What crosses from one view or handler to another**: a prop, a module's
+  signal and what a block shows. "What a page passes, shows or keeps in a
+  signal carries its label" follows them.
 - **A record that holds a secret, logged whole.** `log.public(load())` is
   accepted where `load` makes a `Creds { key: Secret<..> }`, and
   `log.public(load().key)` is not.

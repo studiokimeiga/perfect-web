@@ -395,7 +395,7 @@ MUTANTS = [
     (
         "a written row promises nothing",
         LABELS,
-        "        if site.called && sig.effects.iter().any(|e| is_public_log(e)) {\n"
+        "        if called && sig.effects.iter().any(|e| is_public_log(e)) {\n"
         "            return label;\n"
         "        }\n",
         "",

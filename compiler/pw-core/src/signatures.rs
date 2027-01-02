@@ -570,13 +570,13 @@ impl Signatures {
     /// `Device` for one the device keeps, and nothing for any other, which
     /// holds what a page or view provides (track `device-store`).
     pub fn signal_label(&self, module: Option<&str>, name: &str) -> Option<Label> {
-        match self.signal_named(self.unit_of(module)?, name) {
-            Some(def) if self.device.contains(&def) => {
-                // The declaration supplies privacy through either spelling.
-                Some(Label::device())
-            }
-            _ => None,
-        }
+        // The declaration supplies privacy through either spelling.
+        self.kept_label(self.signal_named(self.unit_of(module)?, name)?)
+    }
+
+    /// The device's label, for a signal it keeps (ADR-0366).
+    pub(crate) fn kept_label(&self, signal: DefId) -> Option<Label> {
+        self.device.contains(&signal).then(Label::device)
     }
 
     /// A module signal's canonical declaration, through a selective import or

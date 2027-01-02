@@ -29,7 +29,7 @@ use crate::signatures::Signatures;
 
 /// Where an `on:` attribute's event type is declared. One name, and the only
 /// module name the compiler knows.
-const EVENTS_MODULE: &str = "events";
+pub(crate) const EVENTS_MODULE: &str = "events";
 
 /// **The record an event gives its handler** (ADR-0131): the parameter type
 /// of the platform's `events.<event>`, `InputEvent` for `input`.

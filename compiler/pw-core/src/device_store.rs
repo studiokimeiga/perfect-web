@@ -241,26 +241,39 @@ pub fn check(
     for (id, decl) in hir.all_decls() {
         let Some(b) = decl.body else { continue };
         let body = hir.body(b);
-        kept_by_a_view(hirs, sigs, &kept, summaries, (unit, id), &mut out);
-        // Only a body that names one: no other value can carry its label,
+        // Only a body that names one, or that another body shows by one or
+        // passes one through a signal: no other value can carry its label,
         // since server code cannot read a signal (ADR-0130, R8).
         let names_one = body.walk().into_iter().any(|e| match body.expr(e) {
             Expr::Name(n) | Expr::Field { name: n, .. } => names.contains(n.as_str()),
             _ => false,
         });
-        if !names_one {
+        let def = DefId { unit, decl: id.0 };
+        let holds_one = names_one || summaries.brings(def, &Restriction::Device);
+        let props = crate::resume::props_in(body, sigs.workspace(), unit);
+        if !holds_one && props.is_empty() {
             continue;
         }
-        let labels = crate::labels::Labels::of_decl(sigs, hir, id, body, &imports, Some(summaries));
+        let labels =
+            crate::labels::Labels::of_decl_as_used(sigs, hir, id, body, &imports, summaries);
+        let own = Own::of(hirs, sigs, summaries, (def, body, &imports), &labels);
+        kept_by_a_view(hirs, sigs, &kept, summaries, &own, props, &mut out);
+        if !holds_one {
+            continue;
+        }
         let cx = Flows {
             sigs,
             kept: &kept,
             unit,
             body,
             labels: &labels,
+            own: &own,
             lexical: crate::lexical::Lexical::build_in(hir, id)
                 .unwrap_or_else(|| crate::lexical::Lexical::build(decl, body)),
             hirs,
+            in_a_form: summaries.markup.in_a_form.contains(&def),
+            said: summaries.markup.said.contains(&def),
+            listed: crate::controls::within(body, |n| crate::controls::is_a(body, n, "datalist")),
         };
         cx.provides(&mut out);
         cx.assignments(&mut out);
@@ -277,6 +290,52 @@ fn foreign(label: &Label) -> Vec<String> {
     others.map(|r| r.to_string()).collect()
 }
 
+/// **Whose a value is, less what the body's own props say of it** (ADR-0483, decision 6).
+/// A view's parameters carry what its uses give them, and each of those is asked where
+/// it is given: by the page, or by the first view that has it otherwise than by a prop.
+struct Own<'a> {
+    body: &'a Body,
+    as_used: &'a crate::labels::Labels<'a>,
+    /// The body by its own text, and the same with what its props carry.
+    props: Option<[crate::labels::Labels<'a>; 2]>,
+}
+
+impl<'a> Own<'a> {
+    fn of(
+        hirs: &[&'a Hir],
+        sigs: &'a Signatures,
+        summaries: &'a crate::labels::Summaries,
+        (def, body, imports): (DefId, &'a Body, &'a [String]),
+        as_used: &'a crate::labels::Labels<'a>,
+    ) -> Own<'a> {
+        let (hir, id) = (hirs[def.unit], DeclId(def.decl));
+        let used = summaries.uses.get(&def).into_iter();
+        let given = used.flat_map(|u| u.props.iter().map(|(i, told)| (*i, told.label())));
+        let given: Vec<(usize, Label)> = given.filter(|(_, l)| !foreign(l).is_empty()).collect();
+        let labels = |given: &[(usize, Label)]| {
+            let all = Some(summaries);
+            crate::labels::Labels::of_decl_given(sigs, hir, id, body, imports, all, given)
+        };
+        Own {
+            body,
+            as_used,
+            props: (!given.is_empty()).then(|| [labels(&[]), labels(&given)]),
+        }
+    }
+
+    fn label(&self, e: ExprId) -> Label {
+        let label = self.as_used.label(self.body, e);
+        let Some(props) = &self.props else {
+            return label;
+        };
+        let [alone, given] = props.each_ref().map(|l| l.label(self.body, e));
+        let says = |l: &Label, r: &Restriction| l.restrictions().any(|other| other == r);
+        let own = label.restrictions();
+        let own = own.filter(|r| says(&alone, r) || !says(&given, r));
+        own.fold(Label::public(), |l, r| l.join(&Label::of(r.clone())))
+    }
+}
+
 /// **PW6804 where a view keeps what it is given** (ADR-0483): the prop is asked, since the
 /// view's parameter is of a type that says nothing of whose its value is.
 fn kept_by_a_view(
@@ -284,21 +343,12 @@ fn kept_by_a_view(
     sigs: &Signatures,
     kept: &BTreeMap<DefId, Kept>,
     summaries: &crate::labels::Summaries,
-    (unit, id): (usize, DeclId),
+    own: &Own<'_>,
+    props: Vec<(ExprId, DefId, String, String)>,
     out: &mut Vec<Diagnostic>,
 ) {
-    let hir = hirs[unit];
-    let Some(body) = hir.decl(id).body.map(|b| hir.body(b)) else {
-        return;
-    };
-    let props = crate::resume::props_in(body, sigs.workspace(), unit);
-    if props.is_empty() {
-        return;
-    }
-    let imports = crate::labels::imported_modules(hir);
-    let labels = crate::labels::Labels::of_decl(sigs, hir, id, body, &imports, Some(summaries));
     for (e, view, tag, prop) in props {
-        let label = labels.label(body, e);
+        let label = own.label(e);
         let whose = foreign(&label);
         if whose.is_empty() {
             continue;
@@ -315,7 +365,7 @@ fn kept_by_a_view(
             codes::DEVICE_KEEPS_ITS_OWN,
             "device_keeps_its_own",
             (
-                body.expr_span(e),
+                own.body.expr_span(e),
                 Related::in_unit(
                     signal.unit,
                     hirs[signal.unit].decl_span(DeclId(signal.decl)),
@@ -352,10 +402,10 @@ fn keeps(
     let body = hir.body(decl.body?);
     let i = decl.params.iter().position(|p| p.name == prop)?;
     let imports = crate::labels::imported_modules(hir);
-    let labels = |given: Option<(usize, &Label)>| {
+    let labels = |given: &[(usize, Label)]| {
         crate::labels::Labels::of_decl_given(sigs, hir, id, body, &imports, Some(summaries), given)
     };
-    let (alone, given) = (labels(None), labels(Some((i, label))));
+    let (alone, given) = (labels(&[]), labels(&[(i, label.clone())]));
     // What the view keeps whatever it is given is told in the view.
     let is_given = |e: ExprId| foreign(&given.label(body, e)) != foreign(&alone.label(body, e));
     let lexical = crate::lexical::Lexical::build_in(hir, id)
@@ -821,8 +871,15 @@ struct Flows<'a> {
     unit: usize,
     body: &'a Body,
     labels: &'a crate::labels::Labels<'a>,
+    own: &'a Own<'a>,
     lexical: crate::lexical::Lexical,
     hirs: &'a [&'a Hir],
+    /// Some use of this view is inside a `<form>`.
+    in_a_form: bool,
+    /// The same of an `<option>` there whose text is its value.
+    said: bool,
+    /// What is in a `<datalist>`, which is not sent.
+    listed: std::collections::BTreeSet<crate::hir::NodeId>,
 }
 
 impl Flows<'_> {
@@ -968,7 +1025,7 @@ impl Flows<'_> {
     /// PW6804: what a device keeps is its own, or public.
     fn assignments(&self, out: &mut Vec<Diagnostic>) {
         for (_, to, value) in assigned(self.sigs, self.kept, self.unit, self.body, &self.lexical) {
-            let whose = foreign(&self.labels.label(self.body, value));
+            let whose = foreign(&self.own.label(value));
             let Expr::Name(name) = self.body.expr(to) else {
                 continue;
             };
@@ -989,50 +1046,84 @@ impl Flows<'_> {
         }
     }
 
+    /// PW6801: a command, named at `callee`, that what the device keeps sends
+    /// or does not.
+    fn decided(&self, e: ExprId, callee: ExprId, out: &mut Vec<Diagnostic>) {
+        let Some((label, cause)) = self.labels.condition(e) else {
+            return;
+        };
+        if label.restrictions().all(|r| *r != Restriction::Device) {
+            return;
+        }
+        // What shows this view, where that is what asks the device: the page
+        // that does, and not all of this.
+        let (by, origin) = match self.labels.decider(e, &Restriction::Device) {
+            Some((by, what)) => {
+                let says = format!("{} shows {what} only where it says so", by.who());
+                (
+                    format!("what this device keeps: {says}"),
+                    Related::in_unit(by.unit, by.span.clone(), says),
+                )
+            }
+            None => (self.which(*cause), self.origin(*cause)),
+        };
+        let command = crate::infer::path_of(self.body, callee);
+        out.push(diagnostic(
+            codes::DEVICE_VALUE_TO_A_COMMAND,
+            "device_value_to_a_command",
+            (self.body.expr_span(callee), origin),
+            format!("whether `{command}` is sent is decided by {by}"),
+            KEPT_EXPLAINED,
+            "decide the call on what the server may know",
+        ));
+    }
+
+    /// PW6801: a command given a value the device keeps.
+    fn given(&self, at: ExprId, value: ExprId, command: ExprId, out: &mut Vec<Diagnostic>) {
+        let command = crate::infer::path_of(self.body, command);
+        out.push(diagnostic(
+            codes::DEVICE_VALUE_TO_A_COMMAND,
+            "device_value_to_a_command",
+            (self.body.expr_span(at), self.origin(value)),
+            format!(
+                "{}, and `{command}`'s argument is sent to the server",
+                self.blame(value)
+            ),
+            KEPT_EXPLAINED,
+            "give the command what the server may know, or change the device's value in the \
+             handler instead of a command",
+        ));
+    }
+
     /// PW6801, PW6802 and PW6803's navigation: what a handler or a page's
     /// read sends.
     fn sinks(&self, out: &mut Vec<Diagnostic>) {
+        // `on:blur={save}` sends `save` its event (ADR-0199).
+        for named in self.labels.named_handlers(self.body) {
+            if self.sigs.kind_of(named.sig.definition) != Some(DeclKind::Command) {
+                continue;
+            }
+            let of =
+                |l: &crate::privacy::Label| l.restrictions().any(|r| *r == Restriction::Device);
+            match named.event.iter().find(|(_, l)| of(l)) {
+                Some((value, _)) => self.given(named.at, *value, named.at, out),
+                None => self.decided(named.at, named.at, out),
+            }
+        }
         for e in self.body.walk() {
             match self.body.expr(e) {
                 Expr::Call { callee, args } if self.calls_a_command(*callee) => {
-                    let command = crate::infer::path_of(self.body, *callee);
                     let mut told = false;
                     for a in args {
                         if self.device(a.value) {
                             told = true;
-                            out.push(diagnostic(
-                                codes::DEVICE_VALUE_TO_A_COMMAND,
-                                "device_value_to_a_command",
-                                (self.body.expr_span(a.value), self.origin(a.value)),
-                                format!(
-                                    "{}, and `{command}`'s argument is \
-                                     sent to the server",
-                                    self.blame(a.value)
-                                ),
-                                KEPT_EXPLAINED,
-                                "give the command what the server may know, or change the \
-                                 device's value in the handler instead of a command",
-                            ));
+                            self.given(a.value, a.value, *callee, out);
                         }
                     }
                     if told {
                         continue;
                     }
-                    if let Some((label, cause)) = self.labels.condition(e)
-                        && label.restrictions().any(|r| *r == Restriction::Device)
-                    {
-                        out.push(diagnostic(
-                            codes::DEVICE_VALUE_TO_A_COMMAND,
-                            "device_value_to_a_command",
-                            (self.body.expr_span(*callee), self.origin(*cause)),
-                            format!(
-                                "whether `{command}` is sent is decided by {}",
-                                self.which(*cause)
-                            ),
-                            KEPT_EXPLAINED,
-                            "decide the call on what the server may know",
-                        ));
-                    }
+                    self.decided(e, *callee, out);
                 }
                 Expr::Keyword { keyword, args, .. } if keyword == "query" => {
                     for &a in args {
@@ -1096,9 +1187,35 @@ impl Flows<'_> {
             let Expr::Template { roots, .. } = self.body.expr(e) else {
                 continue;
             };
-            for &root in roots {
-                self.element(root, false, out);
+            if self.said {
+                self.text_sent(roots, out);
             }
+            for &root in roots {
+                self.element(root, self.in_a_form, out);
+            }
+        }
+    }
+
+    /// The same of what an option says, where that is its value.
+    fn text_sent(&self, children: &[crate::hir::NodeId], out: &mut Vec<Diagnostic>) {
+        for n in self.body.walk_markup(children) {
+            let Node::Interpolation(value) = *self.body.node(n) else {
+                continue;
+            };
+            if !self.device(value) {
+                continue;
+            }
+            out.push(diagnostic(
+                codes::DEVICE_VALUE_SENT,
+                "device_value_sent",
+                (self.body.expr_span(value), self.origin(value)),
+                format!(
+                    "{}, and the text of an `<option>` inside a `<form>` is sent with it",
+                    self.blame(value)
+                ),
+                KEPT_EXPLAINED,
+                "show it as text, which the browser keeps, or outside the form",
+            ));
         }
     }
 
@@ -1114,6 +1231,9 @@ impl Flows<'_> {
                     tag.as_str(),
                     "input" | "select" | "textarea" | "button" | "option"
                 );
+                // `form="f"` puts a control in that form, wherever it is.
+                let in_form =
+                    in_form || (control && crate::controls::attribute(attrs, "form").is_some());
                 for attr in attrs {
                     let AttrValue::Expr(value) = attr.value else {
                         continue;
@@ -1132,7 +1252,9 @@ impl Flows<'_> {
                         ),
                         _ if in_form
                             && control
-                            && matches!(bare, "value" | "name" | "checked" | "selected") =>
+                            && ["value", "name", "checked", "selected"]
+                                .iter()
+                                .any(|n| bare.eq_ignore_ascii_case(n)) =>
                         {
                             Some(format!(
                                 "`<{tag}>` is inside a `<form>`, which sends its controls' values"
@@ -1152,6 +1274,14 @@ impl Flows<'_> {
                         KEPT_EXPLAINED,
                         "show it as text, which the browser keeps, or outside the form",
                     ));
+                }
+                // What an option says is its value where it states none. A
+                // `<textarea>`'s text holds no value (PW5036).
+                if in_form
+                    && !self.listed.contains(&node)
+                    && crate::controls::says_its_value(self.body, node)
+                {
+                    self.text_sent(children, out);
                 }
                 let in_form = in_form || tag == "form";
                 for &c in children {

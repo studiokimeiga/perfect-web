@@ -10172,7 +10172,16 @@ pub(crate) fn summaries(
             }
         }
     }
-    let mut out = crate::labels::Summaries::default();
+    // A function nested in a page or a view reads what its uses tell it.
+    let nested = bodies
+        .iter()
+        .any(|(unit, id)| crate::lexical::enclosing(hirs[*unit], *id).is_some());
+    let (markup, gives) = markup(hirs, sigs);
+    let mut out = crate::labels::Summaries {
+        markup: std::sync::Arc::new(markup),
+        ..Default::default()
+    };
+    let mut crossed = false;
     for (unit, hir) in hirs.iter().enumerate() {
         for (id, decl) in hir.all_decls() {
             let def = crate::resolve::DefId { unit, decl: id.0 };
@@ -10200,7 +10209,7 @@ pub(crate) fn summaries(
             };
             let body = hir.body(b);
             let labels =
-                crate::labels::Labels::of_decl(sigs, hir, id, body, &imports[unit], Some(&out));
+                crate::labels::Labels::of_decl_as_used(sigs, hir, id, body, &imports[unit], &out);
             let def = crate::resolve::DefId { unit, decl: id.0 };
             // What its lines answer, and what a resource's `acquire` makes (ADR-0251).
             let answers = || std::iter::once(body.root).chain(decl.acquired());
@@ -10228,11 +10237,328 @@ pub(crate) fn summaries(
                 next.reach.entry(def).or_default().extend(reach);
             }
         }
-        if next == out {
+        if next != out {
+            out = next;
+            continue;
+        }
+        if crossed && !nested {
             return out;
         }
-        out = next;
+        crossed = true;
+        if !cross(hirs, sigs, &imports, &gives, &mut out) {
+            return out;
+        }
     }
+}
+
+/// **What each page and view gives another** (`Summaries::uses`, `signals`
+/// and `holds`), to a fixed point. A body is read again once what it is given,
+/// or what a signal it names may hold, has grown. Did any?
+fn cross(
+    hirs: &[&Hir],
+    sigs: &Signatures,
+    imports: &[Vec<String>],
+    gives: &BTreeSet<crate::resolve::DefId>,
+    out: &mut crate::labels::Summaries,
+) -> bool {
+    let mut grew = false;
+    let mut left = gives.clone();
+    // Any body may ask of a name: once more of all, and not at each.
+    let mut again = false;
+    while let Some(def) = left.pop_first().or_else(|| {
+        left = std::mem::take(&mut again).then(|| gives.clone())?;
+        left.pop_first()
+    }) {
+        let hir = hirs[def.unit];
+        let id = crate::hir::DeclId(def.decl);
+        let decl = hir.decl(id);
+        let Some(body) = decl.body.map(|b| hir.body(b)) else {
+            continue;
+        };
+        let of = &imports[def.unit];
+        let labels = crate::labels::Labels::of_decl_as_used(sigs, hir, id, body, of, out);
+        let (uses, puts) = (labels.uses(body, &decl.name), labels.puts(body, &decl.name));
+        let named = labels.named(body, &decl.name);
+        for (kind, handed) in labels.holds(body, &decl.name) {
+            let held = out.holds.entry(def).or_default();
+            let first = !held.contains_key(&kind);
+            if held.entry(kind).or_default().join(&handed) | first {
+                grew = true;
+                left.extend(out.markup.shown_in.get(&def).into_iter().flatten());
+            }
+        }
+        // That it is there is news to what it acts on, whatever it tells.
+        for (named, kind, handed) in named {
+            let held = out.named.entry((named, def)).or_default();
+            let first = !held.contains_key(&kind);
+            if held.entry(kind).or_default().join(&handed) | first {
+                (grew, again) = (true, true);
+            }
+        }
+        for (view, used) in uses {
+            if out.uses.entry(view).or_default().join(&used) {
+                grew = true;
+                left.insert(view);
+            }
+        }
+        // One the device keeps is the same on every page, and is each page's
+        // own here: a reader's value put in it is refused (PW6804), and that
+        // one decided what was put there is told to no other page.
+        let markup = out.markup.clone();
+        for (signal, put) in puts {
+            for whose in markup.whose(def, signal) {
+                if out.signals.entry((whose, signal)).or_default().join(&put) {
+                    grew = true;
+                    left.extend(markup.sharing(whose, signal));
+                }
+            }
+        }
+        left.retain(|d| gives.contains(d));
+    }
+    grew
+}
+
+/// **Which markup is shown with which**, and the bodies that give another
+/// anything: each that uses a view, holds a control or assigns a signal. A
+/// signal is one value for what one page shows, less what a view that provides
+/// it holds (ADR-0144); another page's is its own, and a layout's (ADR-0303).
+fn markup(
+    hirs: &[&Hir],
+    sigs: &Signatures,
+) -> (crate::labels::Markup, BTreeSet<crate::resolve::DefId>) {
+    use crate::controls::{Held, Here, Kind, Shown};
+    use crate::resolve::DefId;
+    let mut out = crate::labels::Markup::default();
+    let mut gives = BTreeSet::new();
+    // The bodies where each view is always shown.
+    let mut there: BTreeMap<DefId, Vec<(DefId, crate::controls::Place)>> = BTreeMap::new();
+    // And those that show it in no element.
+    let mut headed: BTreeMap<DefId, Vec<DefId>> = BTreeMap::new();
+    let mut provide: BTreeMap<DefId, BTreeSet<DefId>> = BTreeMap::new();
+    /// What a view may be shown inside of.
+    const AROUND: [fn(&Body, crate::hir::NodeId) -> bool; 5] = [
+        |body, n| crate::controls::is_a(body, n, "form"),
+        |body, n| !crate::controls::leaves_alike(body, n),
+        |body, n| !crate::controls::is_known(body, n),
+        crate::controls::may_shut,
+        crate::controls::may_hide,
+    ];
+    // The views in each, and the layouts whose slot is.
+    let mut around: [(BTreeSet<DefId>, Vec<DefId>); 5] = Default::default();
+    let mut options = BTreeMap::new();
+    for (unit, hir) in hirs.iter().enumerate() {
+        for (id, decl) in hir.all_decls() {
+            let Some(body) = decl.body.map(|b| hir.body(b)) else {
+                continue;
+            };
+            if !body
+                .exprs()
+                .any(|(_, e, _)| matches!(e, Expr::Template { .. }))
+            {
+                continue;
+            }
+            let def = DefId { unit, decl: id.0 };
+            let used = crate::signals::composed(sigs, unit, body);
+            let used: BTreeSet<DefId> = used.into_iter().map(|(_, view, _, _)| view).collect();
+            let assigns = body.exprs().any(|(_, e, _)| {
+                matches!(
+                    e,
+                    Expr::Binary {
+                        op: hir::BinOp::Assign,
+                        ..
+                    }
+                )
+            });
+            let shows = |n| {
+                let Node::Element { tag, .. } = body.node(n) else {
+                    return Vec::new();
+                };
+                let view = crate::signals::view_named(sigs, unit, tag);
+                view.map(Shown::View).into_iter().collect()
+            };
+            let held = Held::of(body, &body.markup(), &shows);
+            let always = held.controls.iter().filter(|c| c.always);
+            out.always.extend(always.map(|c| (def, c.is)));
+            // Of its buttons that Enter may press, all are, or it says nothing.
+            let mut buttons = held.controls.iter().filter(|c| c.is == Kind::Default);
+            if !held.views.is_empty() || !buttons.all(|c| c.always) {
+                out.always.remove(&(def, Kind::Default));
+            }
+            let mut buttons = held.controls.iter().filter(|c| c.is == Kind::Submit);
+            if !buttons.all(|c| c.always) {
+                out.off.insert(def);
+            }
+            let parts = crate::controls::parts_around(body);
+            for view in &held.views {
+                let of = parts.get(&view.at).cloned().unwrap_or_default();
+                out.places.entry(view.is).or_default().insert((def, of));
+            }
+            let mut all = body.walk_markup(&body.markup());
+            all.retain(|n| crate::controls::is_a_radio(body, *n));
+            let of = all
+                .iter()
+                .map(|n| parts.get(n).cloned().unwrap_or_default());
+            out.radios.insert(def, of.collect());
+            for view in held.views.iter().filter(|v| v.always) {
+                there.entry(view.is).or_default().push((def, view.around));
+            }
+            // A `<legend>` of its own, or of a view that is not known, or a view's.
+            if crate::controls::may_head(body, &|n| shows(n).is_empty()) {
+                out.heads.insert(def);
+            }
+            let heads = |v: &&Here<DefId>| crate::controls::may_head(body, &|n| n == v.at);
+            for view in held.views.iter().filter(heads) {
+                headed.entry(view.is).or_default().push(def);
+            }
+            if let Some(layout) = crate::layouts::of(hirs, sigs.workspace(), unit, decl) {
+                out.slots.entry(layout).or_default().insert(def);
+                gives.insert(layout);
+            }
+            // Text that is always there gives nothing.
+            let holds = held.controls.iter().any(|c| {
+                !matches!(c.is, Kind::Seen | Kind::Text) || !out.always.contains(&(def, c.is))
+            });
+            if assigns || !used.is_empty() || holds {
+                gives.insert(def);
+            }
+            let named = body.exprs().filter_map(|(e, x, _)| match x {
+                Expr::Name(_) | Expr::Field { .. } => {
+                    sigs.signal_named(unit, &crate::infer::path_of(body, e))
+                }
+                _ => None,
+            });
+            out.names.insert(def, named.collect());
+            if decl.kind == DeclKind::View {
+                for (signal, _) in crate::signals::provided_in(sigs, unit, body) {
+                    provide.entry(signal).or_default().insert(def);
+                }
+            }
+            for (holds, (views, slots)) in AROUND.iter().zip(&mut around) {
+                let (used, slot) = crate::signals::used_in(sigs, unit, body, |n| holds(body, n));
+                views.extend(used);
+                slots.extend(slot.then_some(def));
+            }
+            // What a list suggests is not sent, and an option of a `<select>`
+            // that is in a form, or names one, is.
+            let sent = crate::controls::within(body, |n| crate::controls::sends(body, n));
+            let listed =
+                crate::controls::within(body, |n| crate::controls::is_a(body, n, "datalist"));
+            let said = |n| crate::controls::says_its_value(body, n) && !listed.contains(&n);
+            let (views, _) =
+                crate::signals::used_in(sigs, unit, body, |n| said(n) && sent.contains(&n));
+            out.said.extend(views);
+            let (views, _) = crate::signals::used_in(sigs, unit, body, said);
+            options.insert(def, views);
+            if crate::controls::may_stay(body, &held) {
+                out.partial.insert(def);
+            }
+            let all = body.walk_markup(&body.markup());
+            if all.iter().any(|n| crate::controls::is_loose(body, *n)) {
+                out.loose.insert(def);
+            }
+            out.shows.insert(def, used);
+        }
+    }
+    // What a layout holds there is its pages. What is in one, and all it shows.
+    [out.in_a_form, out.apart, out.odd, out.shut, out.hid] = around.map(|(mut views, slots)| {
+        let pages = slots.iter().filter_map(|layout| out.slots.get(layout));
+        views.extend(pages.flatten());
+        out.all_shown(views)
+    });
+    let in_a_form = options
+        .iter()
+        .filter(|(def, _)| out.in_a_form.contains(def));
+    out.said.extend(in_a_form.flat_map(|(_, views)| views));
+    out.said = out.all_shown(out.said.iter().copied());
+    let mut shown_in: BTreeMap<DefId, BTreeSet<DefId>> = BTreeMap::new();
+    let mut inside = shown_in.clone();
+    for def in out.shows.keys() {
+        let mut left: Vec<_> = out.shown_by(*def).collect();
+        for shown in &left {
+            shown_in.entry(*shown).or_default().insert(*def);
+        }
+        while let Some(shown) = left.pop() {
+            if inside.entry(shown).or_default().insert(*def) {
+                left.extend(out.shown_by(shown));
+            }
+        }
+    }
+    (out.shown_in, out.inside) = (shown_in, inside);
+    for held in [&mut out.loose, &mut out.off] {
+        let by = held.iter().filter_map(|def| out.inside.get(def));
+        let by = Vec::from_iter(by.flatten().copied());
+        held.extend(by);
+    }
+    // And a view that always holds one, always shown.
+    let mut left: Vec<_> = out.always.iter().copied().collect();
+    while let Some((view, kind)) = left.pop() {
+        // A button beside the view's own is not asked of here.
+        let there = there.get(&view).filter(|_| kind != Kind::Default);
+        let there = there.into_iter().flatten();
+        for (def, _) in there.filter(|(_, around)| around.leaves(kind)) {
+            if out.always.insert((*def, kind)) {
+                left.push((*def, kind));
+            }
+        }
+    }
+    let mut left: Vec<_> = out.heads.iter().copied().collect();
+    while let Some(view) = left.pop() {
+        let by = headed.get(&view).into_iter().flatten();
+        left.extend(by.filter(|def| out.heads.insert(**def)));
+    }
+    let views = out.shows.clone();
+    let shows = |def: &DefId| views.get(def).into_iter().flatten().copied();
+    // All that `whose` shows, each time as far as a view with its own.
+    let share = |whose: DefId, own: &BTreeSet<DefId>, by: &mut BTreeMap<_, BTreeSet<_>>| {
+        let mut left = vec![whose];
+        while let Some(def) = left.pop() {
+            if (def == whose || !own.contains(&def)) && by.entry(def).or_default().insert(whose) {
+                left.extend(shows(&def));
+            }
+        }
+    };
+    let kind = |def: &DefId| hirs[def.unit].decl(crate::hir::DeclId(def.decl)).kind;
+    let none = BTreeSet::new();
+    let pages: Vec<DefId> = views
+        .keys()
+        .copied()
+        .filter(|d| kind(d) != DeclKind::View)
+        .collect();
+    // A view no page shows shares nothing: whatever it does, nobody sees.
+    let alone = |by: &mut BTreeMap<_, BTreeSet<_>>| {
+        for view in views.keys() {
+            by.entry(*view).or_insert_with(|| BTreeSet::from([*view]));
+        }
+    };
+    for page in &pages {
+        share(*page, &none, &mut out.roots);
+    }
+    for (signal, own) in provide {
+        let mut by = BTreeMap::new();
+        for whose in pages
+            .iter()
+            .chain(own.iter().filter(|v| out.roots.contains_key(v)))
+        {
+            share(*whose, &own, &mut by);
+        }
+        alone(&mut by);
+        out.provided.insert(signal, by);
+    }
+    alone(&mut out.roots);
+    // A layout is part of each page it holds, and so is all it shows.
+    let held = |root: DefId| {
+        let (mut all, mut left) = (BTreeSet::new(), vec![root]);
+        while let Some(def) = left.pop() {
+            if all.insert(def) {
+                left.extend(out.slots.get(&def).into_iter().flatten());
+            }
+        }
+        all
+    };
+    let of = out.roots.iter();
+    let of = of.map(|(def, roots)| (*def, roots.iter().flat_map(|r| held(*r)).collect()));
+    out.pages = of.collect();
+    (out, gives)
 }
 
 /// The parameters of `id` that reach a public log its body writes to: what a
@@ -10352,8 +10678,9 @@ fn privacy_sinks(
     let body = hir.body(body_id);
     let imports = crate::labels::imported_modules(hir);
     // Labels belong to VALUES. `labels.rs` explains why this is not a map from
-    // binding name to restriction any more.
-    let labels = crate::labels::Labels::of_decl(sigs, hir, id, body, &imports, Some(summaries));
+    // binding name to restriction any more. A view's props are whose its uses
+    // say, and it is shown where they do.
+    let labels = crate::labels::Labels::of_decl_as_used(sigs, hir, id, body, &imports, summaries);
 
     let mut told = std::collections::BTreeSet::new();
     for sink in labels.sinks(body) {
@@ -10389,6 +10716,16 @@ fn privacy_sinks(
             refused = true;
             let (name, span, origin) = blame(body, &labels, value);
             let origin = origin.unwrap_or_else(|| span.clone());
+            // A view's own text says nothing of whose its prop is, and a
+            // signal's name nothing of what was put there.
+            let whose = label
+                .restrictions()
+                .find_map(|r| labels.giver(body, value, r))
+                .map(|by| {
+                    let gives = format!("{} gives `{name}` a {} value", by.who(), by.label);
+                    Related::in_unit(by.unit, by.span.clone(), gives)
+                })
+                .unwrap_or_else(|| Related::new(origin, format!("`{name}` becomes {label} here")));
             let explanation = match label.secret_capabilities().next() {
                 Some(cap) => format!(
                     "`log<Public>` accepts only `Public` values, and a \
@@ -10415,7 +10752,7 @@ fn privacy_sinks(
                 message: format!("cannot log a `{label}` value at privacy level `Public`"),
                 primary_span: span,
                 related: vec![
-                    Related::new(origin, format!("`{name}` becomes {label} here")),
+                    whose,
                     Related::new(level.1.clone(), format!("`{}` is declared here", level.0)),
                 ],
                 explanation: Some(explanation),
@@ -10439,6 +10776,21 @@ fn privacy_sinks(
             continue;
         };
         told.insert(id);
+        let because = match condition.restrictions().find_map(|r| labels.decider(id, r)) {
+            Some((by, what)) => Related::in_unit(
+                by.unit,
+                by.span.clone(),
+                format!(
+                    "{} shows {what} only where a {} value says so",
+                    by.who(),
+                    by.label
+                ),
+            ),
+            None => Related::new(
+                body.expr_span(*cause),
+                format!("this is {condition}, and whether the line is logged depends on it"),
+            ),
+        };
         out.push(Diagnostic {
             code: crate::codes::VALUE_EXCEEDS_SINK_LEVEL.id,
             invariant: crate::codes::VALUE_EXCEEDS_SINK_LEVEL.invariant,
@@ -10450,17 +10802,15 @@ fn privacy_sinks(
             ),
             primary_span: body.expr_span(sink.names),
             related: vec![
-                Related::new(
-                    body.expr_span(*cause),
-                    format!("this is {condition}, and whether the line is logged depends on it"),
-                ),
+                because,
                 Related::new(level.1.clone(), format!("`{}` is declared here", level.0)),
             ],
             explanation: Some(format!(
                 "A public log's contents may be read by anyone, and so may the \
                  fact that a line was logged. This one is reached only where a \
                  value labelled `{condition}` says so: a branch on it, a loop \
-                 over it, or a `return` or a `?` before it that was not taken. \
+                 over it, a block of markup it shows, or a `return` or a `?` \
+                 before it that was not taken. \
                  Its reader learns what that value was (ADR-0129)."
             )),
             repairs: vec![Repair {
@@ -10485,6 +10835,10 @@ fn blame(
             && let Some((_, origin)) = labels.origin(id)
         {
             return (n.clone(), body.expr_span(id), Some(origin.clone()));
+        }
+        // A module's signal has no binding here to have acquired it.
+        if labels.names_a_signal(body, id) && !labels.label(body, id).is_public() {
+            return (path_of(body, id), body.expr_span(id), None);
         }
     }
     ("this value".to_string(), body.expr_span(value), None)

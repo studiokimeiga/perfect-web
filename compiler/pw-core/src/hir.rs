@@ -852,6 +852,17 @@ impl Body {
         out
     }
 
+    /// The roots of each piece of markup in the body.
+    pub fn markup(&self) -> Vec<NodeId> {
+        let mut out = Vec::new();
+        for id in self.walk() {
+            if let Expr::Template { roots, .. } = self.expr(id) {
+                out.extend(roots);
+            }
+        }
+        out
+    }
+
     pub fn pat_span(&self, id: PatternId) -> Span {
         self.pats
             .span_at(id.index())

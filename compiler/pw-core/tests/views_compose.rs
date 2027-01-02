@@ -522,6 +522,11 @@ fn what_a_view_captures_is_checked_where_it_is_given() {
         assert!(inline.contains(&expected.to_string()), "{inline:?}");
         let composed = cart_page(false, head, policy);
         assert_eq!(codes(&composed), inline, "{composed}");
+        // Whatever else is called as the view is: until 2026-12-30 a type of
+        // its name was asked instead, and nothing was checked.
+        let of_type = "opaque type SessionId = String\n\ntype Summary = Summary { n: Int }";
+        let shared = composed.replace("opaque type SessionId = String", of_type);
+        assert_eq!(codes(&shared), inline, "{shared}");
     }
     // Control: a page private to its session may hold it, either way.
     for inline in [true, false] {
