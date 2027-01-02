@@ -497,6 +497,30 @@ MUTANTS = [
         " || has(&reads.beside(def))\n",
     ),
     (
+        "a type made of an organization covers as much as one",
+        CHECK,
+        "                itself = itself.join(&sigs.stated(ty));\n",
+        "                itself = itself.join(&sigs.label(ty));\n",
+    ),
+    (
+        "what a function reads is followed for as long as anything else changes",
+        CHECK,
+        "                changed |= !ungiven.is_subset(held);\n",
+        "",
+    ),
+    (
+        "two kinds of organization are left out twice",
+        CHECK,
+        "    missing.dedup();\n",
+        "",
+    ),
+    (
+        "a parameter called `organization` is left its name",
+        CHECK,
+        "    let rename = match named.is_empty() {\n",
+        "    let rename = match named.is_empty() || true {\n",
+    ),
+    (
         "a parameter called `organization` is the reader's own",
         CHECK,
         "    let covered = items.iter().filter(|i| !gives(i));\n",

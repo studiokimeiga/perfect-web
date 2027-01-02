@@ -663,11 +663,21 @@ fn a_shared_key_covers_what_it_gives_and_nothing_else() {
 /// `query Q({given}, n: Int)`, a shared one, whose answer is `makes`, with `key {key}`: how
 /// often it is told that its key leaves an organization out.
 fn an_organization_is_left_out(given: &str, key: &str, makes: &str) -> usize {
+    what_a_key_leaves_out(given, key, makes).len()
+}
+
+/// The same, as it is told.
+fn what_a_key_leaves_out(
+    given: &str,
+    key: &str,
+    makes: &str,
+) -> Vec<pw_core::diagnostics::Diagnostic> {
     let src = format!(
         "module t\n\nimport context\nimport capability.{{ Organization, OrganizationId }}\n\
          type Bill = Bill {{ to: Organization<OrganizationId>, n: Int }}\n\
          type Asks = Asks {{ who: fn() -> Organization<OrganizationId> }}\n\
          type Other = Other(String)\n\
+         opaque type Tenancy = Organization<OrganizationId>\n\
          let ours = context.current_organization()\n\
          fn bill(o: Organization<OrganizationId>) -> Bill !{{}}\n\
          fn again(b: Bill) -> Bill !{{}}\n\
@@ -687,6 +697,10 @@ fn an_organization_is_left_out(given: &str, key: &str, makes: &str) -> usize {
          fn asks() -> Asks !{{}}\n\
          fn of_it(o: Organization<OrganizationId>) -> Int !{{}} {{ bill(o).n }}\n\
          fn beside(o: Organization<OrganizationId>) -> Int !{{}} {{ rate(o) + someones().n }}\n\
+         fn third(o: Organization<OrganizationId>) -> Int !{{}} {{ second(o) }}\n\
+         fn second(o: Organization<OrganizationId>) -> Int !{{}} {{ first(o) }}\n\
+         fn first(o: Organization<OrganizationId>) -> Int !{{}} {{ rate(o) + someones().n }}\n\
+         fn held(t: Tenancy) -> Int !{{}}\n\
          fn of_mine(n: Int) -> Int !{{ session.read }} {{\n\
          \x20   rate(context.current_organization()) + n\n}}\n\
          fn by(f: fn(Organization<OrganizationId>) -> Bill, o: Organization<OrganizationId>)\
@@ -696,11 +710,13 @@ fn an_organization_is_left_out(given: &str, key: &str, makes: &str) -> usize {
     );
     let found = check_sources(&sources(&src)).into_iter();
     let mine = found.filter(|(path, _)| path == "t.pw");
-    let codes: Vec<_> = mine.flat_map(|(_, ds)| ds).map(|d| d.code).collect();
+    let mut mine: Vec<_> = mine.flat_map(|(_, ds)| ds).collect();
+    let codes: Vec<_> = mine.iter().map(|d| d.code).collect();
     // A parameter that is left out of the key and read is told by PW0336 as well.
     let other = codes.iter().find(|c| !["PW5004", "PW0336"].contains(c));
     assert_eq!(other, None, "{given}, key {key}: {makes}: {codes:?}");
-    codes.iter().filter(|c| **c == "PW5004").count()
+    mine.retain(|d| d.code == "PW5004");
+    mine
 }
 
 /// `org` in a key tells apart what is made of that `org`. Whose value a function answers
@@ -727,6 +743,8 @@ fn an_organization_in_a_key_stands_for_itself_alone() {
         ("by(mine, x)", 1),
         ("someones().n", 1),
         ("beside(x)", 1),
+        // Each of these is written above the one that it calls.
+        ("third(x)", 1),
         // Its answer is a number, which says nothing of whose it is.
         ("my_rate(x)", 1),
         ("by_my_rate(x)", 1),
@@ -755,6 +773,36 @@ fn a_parameter_called_organization_is_a_parameter() {
     assert_eq!(told(given, "organization", "rate(organization)"), 0);
 }
 
+/// In the key, `organization` is that parameter. So what to do is not to add the word alone.
+#[test]
+fn who_has_a_parameter_called_organization_is_told_to_name_it_something_else() {
+    let theirs = "bill(context.current_organization()).n";
+    let repair = |given: &str, key: &str| {
+        let told = what_a_key_leaves_out(given, key, theirs);
+        let repairs = told.into_iter().flat_map(|d| d.repairs);
+        Vec::from_iter(repairs.map(|r| r.description))
+    };
+    let add = "add organization to the key, or make the cache private";
+    let first = "give the parameter `organization` another name, then ";
+    for key in ["organization", "n"] {
+        assert_eq!(repair("organization: Bill", key), [format!("{first}{add}")]);
+    }
+    assert_eq!(repair("x: Bill", "x"), [add]);
+}
+
+/// Two organizations of two kinds are one thing that the key leaves out.
+#[test]
+fn what_a_key_leaves_out_is_said_once() {
+    let makes =
+        "rate(ours()) + worth(partner(ours()))".replace("ours()", "context.current_organization()");
+    let told = what_a_key_leaves_out("x: Int", "n", &makes);
+    let said: Vec<_> = told.iter().map(|d| d.message.as_str()).collect();
+    assert!(
+        said.len() == 1 && said[0].ends_with("but its shared cache key omits organization"),
+        "{said:?}"
+    );
+}
+
 /// Of a record in the key that has an organization in it, more is asked: no function that
 /// has to do with one may be read beside it, but to be given the record. It is the only way
 /// that these, which are not followed, are told.
@@ -777,6 +825,9 @@ fn a_record_in_a_key_covers_less_than_an_organization() {
         assert_eq!(told("x: Bill", "x", makes), left_out, "{makes}");
         assert_eq!(told("x: Bill", "x, organization", makes), 0, "{makes}");
     }
+    // So has a type that is made of one.
+    assert_eq!(told("x: Tenancy", "x", "held(x)"), 0);
+    assert_eq!(told("x: Tenancy", "x", "held(x) + rate(ours)"), 1);
     let both = "x: Bill, o: Organization<OrganizationId>";
     assert_eq!(told(both, "x, o", "owed(x) + rate(o)"), 0);
 }

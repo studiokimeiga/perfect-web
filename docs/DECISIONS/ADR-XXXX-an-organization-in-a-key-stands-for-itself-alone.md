@@ -36,18 +36,26 @@ a parameter that only has an organization in it, `t: Tenant`, it was already tol
    number, where it is given one and its row says that it reads the session.
    A function with a body is read through those it calls, by name or as a value.
 4. **A record in the key that only has an organization in it covers less**, as it
-   did: no function that has to do with an organization may be read beside it, but
-   to be given the record. What this does not follow is told there all the same.
+   did: no function that answers an organization, or is given one, may be read beside
+   it, but to be given the record. That tells some of what this does not follow, and
+   not all ("Not claimed"). An opaque type made of an organization is such a record.
+   A `List<Organization<OrganizationId>>` is not, nor is an organization of another
+   kind: each is read as an organization itself. And with an organization in the key
+   beside the record, this is not asked.
 5. **`!{ session }` reads the session as `!{ session.read }` does**, here and for
    ADR-0481, which a `host` function with the first passed by.
 
-The codes are the same, PW5004 and PW5001, and so are their repairs.
+6. **A parameter called `organization` is to have another name** before the key can
+   name the reader's own, and the repair says so.
+
+The codes are the same: PW5004, and for decision 5 those that ask what a host reads,
+PW5001, PW5057 and PW5101.
 
 ## Evidence
 
 - `compiler/pw-core/tests/a_value_given_whole.rs`:
   `an_organization_in_a_key_stands_for_itself_alone` has nine queries that `x` in
-  the key covers and ten that it does not. Each is told with `x` left out of the
+  the key covers and eleven that it does not. Each is told with `x` left out of the
   key, and none with `organization` in it. Beside it are a parameter called
   `organization`, a record in the key, and `!{ session }`.
 - `a_shared_key_covers_what_it_gives_and_nothing_else` asks the same of a bare
@@ -58,19 +66,29 @@ The codes are the same, PW5004 and PW5001, and so are their repairs.
   `shared_fragment_mutations.py` and `policy_value_mutations.py` undo each part.
 - A reviewer that had not written it ran about 150 programs on an earlier version
   and found decisions 1 (the name), 4 and 5, and that a function that answers
-  nothing, or has a body, was told too much.
+  nothing, or has a body, was told too much. Another reading, of what came of that,
+  compared this with what was before it on those, on some 60 more, on 6,600 that were
+  generated and on the repository's own: none that was refused is accepted now. It
+  found what decision 4 said of itself to be too much, and decision 6.
 
 ## Not claimed
 
-With an organization itself in the key, none of these is told. Each was so before.
+None of these is told where an organization itself is in the key, nor always where a
+record with one is. Each was so before.
 
 - **A module's `let`**, as ADR-0480 has it: `let ours = context.current_organization()`
-  outside the query, and `rate(ours)` in it.
+  outside the query, and `rate(ours)` in it. With a record in the key that is told,
+  for `rate` is given an organization. `ours` put in a record, compared, or answered
+  is not, nor is a `let` that is a function.
 - **What only a type argument says is an organization's**: `let b: Option<Bill> =
   find("b")`, where `fn find<T>(id: String) -> Option<T>`.
 - **A function kept in a record or a case**, where it is called from there.
 - **A program's own effect that stands for `session.read`**, in a `host` function's
   row. Nor is it for ADR-0481.
+- **PW5057 and PW5101 for `!{ session }`** are changed by decision 5 and held by no
+  test of their own.
+- **`!{ session }` for an operator's function and in a predicate**: PW6406 and PW6905
+  have their own reading of a row, and it is not this one.
 - **That a `host` function's row is true.** One that reads the session and does not
   say so is taken at its word, as everywhere.
 - **Whose a value is that a `host` function finds by the session and an
@@ -84,8 +102,11 @@ With an organization itself in the key, none of these is told. Each was so befor
 - **A query that is told `organization` is missing has an entry for each
   organization that reads it.** Where its answer is the same for all of them, as
   that of a `featured() -> Bill` may be, that is more entries than it needs.
-- **With a record in the key, `rate(x.to)` is told**, though it is made of `x` alone.
-  Have the query take the organization too, and name both in the key.
+- **With a record in the key, `rate(x.to)` is told**, though it is made of `x` alone,
+  and so is a helper with a body that is given the record and calls `rate` of what is
+  in it. Have the query take the organization too, and name both in the key.
+- **What only names an organization in its type is told**: a `Ref` of one, which a
+  function answers that was given none, holds nobody's value.
 - **A helper whose type does not show that it was given one is told**, as
   `attempt(f: fn() -> Bill) -> Bill` is, called with `fn() { bill(x) }`. So is a
   function that answers one that takes an organization. Take the organization as a

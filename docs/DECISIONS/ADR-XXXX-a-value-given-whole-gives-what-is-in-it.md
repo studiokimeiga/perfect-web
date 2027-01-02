@@ -89,7 +89,7 @@ PW5006 says which type was given whole and where in it the private value is:
 - `compiler/pw-core/tests/a_value_given_whole.rs` and
   `subscribe_reads_what_it_names.rs`: each program that is told something has
   beside it one as near as can be that is told nothing.
-- `scripts/a_value_given_whole_mutations.py`: 96 mutants.
+- `scripts/a_value_given_whole_mutations.py`: 100 mutants.
   `just e14-a-value-given-whole` records both.
 - `pw check` says the same of 527 of the repository's 529 programs. The other
   two are R-028 and its old text, which subscribe to an `OrderTracking` that

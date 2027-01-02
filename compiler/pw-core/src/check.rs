@@ -9943,10 +9943,11 @@ impl Reads {
         self.declared(def).join(&self.through(def)).join(&given)
     }
 
-    /// All that is in what `def` reads, whoever gave it, and its keyword.
+    /// All that is in what the declarations answer and are given that `def` reads,
+    /// whoever gave it.
     fn beside(&self, def: crate::resolve::DefId) -> Label {
         let read = self.reading.get(&def).into_iter().flatten();
-        read.fold(self.declared(def), |l, r| l.join(&self.through(*r)))
+        read.fold(Label::public(), |l, r| l.join(&self.through(*r)))
     }
 
     /// What `def` reads that it did not give: [`Reads::ungiven`], of each
@@ -11179,8 +11180,9 @@ fn privacy_flow(
     // own price is served to the next buyer; until 2027-01-02 that was told of a
     // `t: Tenant` with an organization in it, and not of an organization itself.
     //
-    // Of a `t: Tenant` more is asked, as it was: that nothing read beside it has to
-    // do with a tenant at all, its own or not.
+    // Of a `t: Tenant` more is asked, as it was: that no function read beside it
+    // answers an organization or is given one, the record's own or not. An
+    // organization in the key too, and that is not asked.
     let sig = sigs.by_def(def);
     let gives = |item: &&str| sig.is_some_and(|s| s.names.iter().any(|n| n == item));
     let covered = items.iter().filter(|i| !gives(i));
@@ -11214,6 +11216,20 @@ fn privacy_flow(
 
     let span = key_policy.map_or(cache_span, |k| k.span.clone());
 
+    // In the key, that word is the parameter.
+    let named: Vec<String> = missing
+        .iter()
+        .filter(|p| gives(&p.as_str()))
+        .cloned()
+        .collect();
+    let rename = match named.is_empty() {
+        true => String::new(),
+        false => format!(
+            "give the parameter `{}` another name, then ",
+            named.join("` and `")
+        ),
+    };
+
     out.push(Diagnostic {
         code: "PW5004",
         invariant: "a shared cache key must carry every partition its value depends on",
@@ -11238,7 +11254,7 @@ fn privacy_flow(
         )),
         repairs: vec![Repair {
             description: format!(
-                "add {} to the key, or make the cache private",
+                "{rename}add {} to the key, or make the cache private",
                 missing.join(" and ")
             ),
             replacement: None,
