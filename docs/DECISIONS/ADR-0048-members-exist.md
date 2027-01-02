@@ -93,6 +93,54 @@ A-015's claim, "a measure is scheduled before a mutate", is witnessed now:
 - Mutation controls: `scripts/member_mutations.py`, `just e10-members`, 10
   mutants.
 
+## Amended, 2026-12-31: a rule that follows what is called follows a member
+
+`f(v)`, `v.f` and `v.f()` run one declaration. Its effects were read of all
+three (ADR-0351), and its labels (ADR-0118). Other rules that ask which
+declaration a body runs resolved the callee as a written path, and `v.f` names
+none. So each held for `f(v)` and not for `v.f`:
+
+- `{shop.wipe}` in a page, where `wipe` is a command, ran its body each time
+  that the page was shown. Nobody was asked what it `requires`, and nothing it
+  invalidates was. So did an attribute, a condition and a view. It is PW0339.
+- `{shop.Kept}` ran a materialization's body for each reader. It is PW6601, as
+  `Kept(shop)` is PW0027.
+- `{shop.staff}`, where the query `staff` requires a predicate, answered
+  whoever asked for the page. It is PW6926.
+- `mutate { self.shrink }` under `observe resize(self)` was no feedback cycle.
+  It is PW0403.
+- `let tx = s.opened`, where `opened` acquires a transaction, was ended by
+  nobody and told nothing; so was `tx.ended` and then `tx.commit()`, which ends
+  it twice. And `tx.ended` alone, which ends it once, was refused. PW2005 counts
+  each now as it counts the call, in a body and in a resource's clauses.
+- A component's contract imported no component that it calls as a member.
+
+And two places took a member for a field of the value, which a document holds:
+
+- `on:press={() => n = shop.open}` built a button that looks for a field `open`
+  of `shop`. Nothing gave one unless the page showed `{shop.open}` as well, so
+  the page did not render. The host computes it now, as it does for what the
+  page shows, and the handler is given the result (ADR-0217, amended).
+- `{#each xs as x (x.open)}` keyed each row on a field that no row has. Its
+  effects are the view's (ADR-0345), and no host computes it: the build refuses
+  it (PW6601), and says to key on a field.
+
+One function answers the question, `Inference::members_run`: each member that a
+body reads or calls, and the declaration that it runs, or none where it reads a
+field. A rule that follows calls asks it beside the paths. It was found by
+rewriting each call `f(v)` of the repository's 695 programs as `v.f` and
+comparing what the compiler tells of the two.
+
+Each rule is asked all three ways in
+`compiler/pw-core/tests/a_member_is_called.rs`, with a field of the same name,
+which is told nothing. The rule for a resource is asked so in
+`affine_bindings.rs` and `resource_clauses.rs`.
+
+**Not done.** `v.f()` of a function that a program declares does not compile
+(PW6601); `v.f` and `f(v)` do. What a command answers, bound to a name nobody
+reads (PW0620), is not told of a member: a command read as a member is refused
+first.
+
 ## Not done
 
 - **An opaque value is not built or read inside compiled code.** The Wasm

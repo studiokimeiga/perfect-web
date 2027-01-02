@@ -766,6 +766,79 @@ fn an_element_carries_exactly_the_paths_its_handler_reads() {
     );
 }
 
+/// **A captured `Float` is the number it is** (ADR-0217, amended 2027-01-01). A host wrote
+/// `"Float64(2.5)"` for one, and the handler's `price + 1.0` was `"Float64(2.5)1"`. A whole one
+/// is written as JavaScript writes it, so that the browser, which renders a block again from
+/// what JSON gave it, writes the same bytes.
+#[test]
+fn a_captured_float_is_a_number() {
+    let capture = |v: Value| {
+        render(
+            &button_capturing(&["item"]),
+            &Env::new().set("item", v),
+            &[],
+        )
+    };
+    for (float, written) in [
+        (2.5, "2.5"),
+        (2.0, "2"),
+        (-0.0, "0"),
+        (9007199254740992.0, "9007199254740992"),
+        (1e300, "1e+300"),
+        (5e-324, "5e-324"),
+        // Where JavaScript begins to write an exponent, and Rust had begun before.
+        (1e-6, "0.000001"),
+        (-1.5e-6, "-0.0000015"),
+        (1e-7, "1e-7"),
+        // 2^-24, whose nearest digits, `..062e-8`, are those of the number under it.
+        (1.0 / 16777216.0, "5.960464477539063e-8"),
+        (123456.789, "123456.789"),
+        // JSON has no number for these, and compiled code reads their text.
+        (f64::NAN, "&quot;NaN&quot;"),
+        (f64::INFINITY, "&quot;Infinity&quot;"),
+        (f64::NEG_INFINITY, "&quot;-Infinity&quot;"),
+    ] {
+        let html = capture(Value::Float(float)).expect("renders");
+        let attribute = format!("data-pw-captures=\"{{&quot;item&quot;:{written}}}\"");
+        assert!(html.contains(&attribute), "{attribute}\n{html}");
+        // And what the browser renders, given that text.
+        let read = serde_json::from_str(&written.replace("&quot;", "\"")).expect("JSON");
+        let again = capture(Value::from_wire(&read).expect("a value")).expect("renders");
+        assert_eq!(html, again);
+    }
+    // A whole one past 2^53 is read back as an integer, which the browser's own copy refuses
+    // rather than writes as another number.
+    for (float, written) in [
+        (1e18, "1000000000000000000"),
+        (1e20, "100000000000000000000"),
+        (1e21, "1e+21"),
+    ] {
+        let html = capture(Value::Float(float)).expect("renders");
+        assert!(html.contains(&format!(":{written}}}")), "{html}");
+    }
+    let read = Value::from_wire(&serde_json::json!(1_000_000_000_000_000_000_i64));
+    assert!(capture(read.expect("a value")).is_err());
+    let some = Value::Variant {
+        case: "some".into(),
+        payload: Some(Box::new(Value::Float(2.5))),
+    };
+    assert_eq!(
+        captures_of(&capture(some).expect("renders")),
+        serde_json::json!({ "item": { "$case": "some", "value": 2.5 } })
+    );
+    // Its text is the same one (ADR-0195), where a page shows one: none does yet (PW0609).
+    let text = t(vec![Chunk::Dynamic(Part::Text {
+        id: PartId(0),
+        value: "item".into(),
+        context: Context::Text,
+    })]);
+    for (float, shown) in [(2.5, "2.5"), (2.0, "2"), (1e-6, "0.000001")] {
+        let env = Env::new().set("item", Value::Float(float));
+        let html = render(&text, &env, &[]).expect("renders");
+        assert!(html.contains(shown), "{html}");
+    }
+}
+
 #[test]
 fn what_the_source_fixes_is_carried_beside_what_is_read() {
     // ADR-0482: `<Step by={5} label={"a \"b\" <c>"} />`, whose handler captures both.
@@ -950,17 +1023,69 @@ fn a_capture_that_cannot_be_carried_blocks_the_render() {
     ));
 
     // Raw HTML is bytes with an authority attached; neither is a value.
-    let raw = Env::new().set(
-        "h",
-        Value::Raw {
-            html: "<b>x</b>".into(),
-            capability: "html.trusted".into(),
-        },
-    );
-    assert!(matches!(
-        render(&button_capturing(&["h"]), &raw, &[]),
-        Err(Blocked::UnrepresentedConstruct { .. })
-    ));
+    let raw = Value::Raw {
+        html: "<b>x</b>".into(),
+        capability: "html.trusted".into(),
+    };
+    // Nor is either of these in a case.
+    for held in [raw, Value::Int((1 << 53) + 1)] {
+        for env in [
+            Env::new().set("h", held.clone()),
+            Env::new().set("h", case("some", Some(held))),
+        ] {
+            assert!(matches!(
+                render(&button_capturing(&["h"]), &env, &[]),
+                Err(Blocked::UnrepresentedConstruct { .. })
+            ));
+        }
+    }
+}
+
+fn case(name: &str, payload: Option<Value>) -> Value {
+    Value::Variant {
+        case: name.into(),
+        payload: payload.map(Box::new),
+    }
+}
+
+/// **A captured case is written as a compiled handler reads one** (ADR-0485): its name, and its
+/// payload where it has one. Until 2026-12-31 a page whose handler was given a record that held
+/// an `Option` was built, and answered 503.
+#[test]
+fn a_captured_case_is_its_name_and_its_payload() {
+    let some = |v| case("some", Some(v));
+    let pair = Value::List(vec![Value::Int(4), Value::Text("q".into())]);
+    let shop = |note| record(&[("name", Value::Text("a".into())), ("note", note)]);
+    for (held, written) in [
+        (
+            some(Value::Int(3)),
+            serde_json::json!({ "$case": "some", "value": 3 }),
+        ),
+        (case("none", None), serde_json::json!({ "$case": "none" })),
+        (
+            case("both", Some(pair)),
+            serde_json::json!({ "$case": "both", "value": [4, "q"] }),
+        ),
+        (
+            some(case("none", None)),
+            serde_json::json!({ "$case": "some", "value": { "$case": "none" } }),
+        ),
+        (
+            shop(some(Value::Text("x\"<y".into()))),
+            serde_json::json!({ "name": "a", "note": { "$case": "some", "value": "x\"<y" } }),
+        ),
+        (
+            Value::List(vec![shop(case("none", None))]),
+            serde_json::json!([{ "name": "a", "note": { "$case": "none" } }]),
+        ),
+    ] {
+        let html = render(&button_capturing(&["v"]), &Env::new().set("v", held), &[]).unwrap();
+        assert_eq!(
+            captures_of(&html),
+            serde_json::json!({ "v": written }),
+            "{html}"
+        );
+    }
 }
 
 // --- E7-R: identity domains and instance tokens --------------------------

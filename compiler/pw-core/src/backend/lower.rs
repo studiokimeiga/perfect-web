@@ -429,8 +429,15 @@ fn host_imports(cx: &Context<'_>, p: &Program) -> Vec<CallableImport> {
     out
 }
 
-/// Lower one declaration.
-pub fn function(cx: &Context<'_>, unit: usize, decl: &Decl, span: Span) -> Lowering<Function> {
+/// Lower one declaration, which the browser runs where `in_browser` says so: a step that
+/// takes a value the device kept to its next version (ADR-0366).
+pub fn function(
+    cx: &Context<'_>,
+    unit: usize,
+    decl: &Decl,
+    span: Span,
+    in_browser: bool,
+) -> Lowering<Function> {
     let def = match decl_def(cx, unit, decl) {
         Some(d) => d,
         None => {
@@ -468,7 +475,10 @@ pub fn function(cx: &Context<'_>, unit: usize, decl: &Decl, span: Span) -> Lower
         })
         .unwrap_or_default();
 
-    let internal = RefCell::new(Internal::default());
+    let internal = RefCell::new(Internal {
+        in_browser,
+        ..Internal::default()
+    });
     let mut f = Lower {
         cx,
         unit,
@@ -710,7 +720,7 @@ pub fn handler(
     let types = crate::infer::Types::of_decl(cx.sigs, hir, decl_id, body);
     let roots = crate::resume::capture_roots(body, types.lexical(), lambda);
     let internal = RefCell::new(Internal {
-        in_handler: true,
+        in_browser: true,
         ..Internal::default()
     });
     let mut f = Lower {
@@ -993,38 +1003,49 @@ pub fn pure_expr_of(
 /// **A type in a message, as the program writes it**: `Option<Line>`, never as
 /// this compiler holds it.
 pub(crate) fn written<'t>(sigs: &Signatures, ty: impl Into<Option<&'t Type>>) -> String {
-    fn name(sigs: &Signatures, ty: &Type) -> String {
-        let all = |types: &[Type]| {
-            let names: Vec<_> = types.iter().map(|t| name(sigs, t)).collect();
-            names.join(", ")
-        };
-        let of = |head: &str, types: &[Type]| match types {
-            [] => head.to_string(),
-            types => format!("{head}<{}>", all(types)),
-        };
-        match ty {
-            Type::Int => "Int".to_string(),
-            Type::Float => "Float".to_string(),
-            Type::Bool => "Bool".to_string(),
-            Type::Str => "String".to_string(),
-            Type::Unit => "()".to_string(),
-            Type::Nominal(def, args) => {
-                let path = sigs.path_of(*def).unwrap_or("a type of the program's");
-                of(path.rsplit('.').next().unwrap_or(path), args)
-            }
-            Type::Result(a, b) => format!("Result<{}, {}>", name(sigs, a), name(sigs, b)),
-            Type::Option(a) => format!("Option<{}>", name(sigs, a)),
-            Type::List(a) => format!("List<{}>", name(sigs, a)),
-            Type::Map(a, b) => format!("Map<{}, {}>", name(sigs, a), name(sigs, b)),
-            Type::Set(a) => format!("Set<{}>", name(sigs, a)),
-            Type::Function(params, result) => {
-                format!("fn({}) -> {}", all(params), name(sigs, result))
+    match ty.into() {
+        Some(ty) => format!("`{}`", spelled(&|def| sigs.path_of(def), ty)),
+        None => "a value of no known type".to_string(),
+    }
+}
+
+/// [`written`], where a compiled program is what there is to ask: a type it
+/// uses has its declaration's name.
+pub(crate) fn written_in(types: &[super::ir::TypeDef], ty: &Type) -> String {
+    let name = |def| {
+        let held = types.iter().find(|t| t.def == def);
+        held.map(|t| t.name.as_str())
+    };
+    format!("`{}`", spelled(&name, ty))
+}
+
+/// A type, spelled: each declared one by the last part of what `name_of` says.
+fn spelled<'n>(name_of: &dyn Fn(DefId) -> Option<&'n str>, ty: &Type) -> String {
+    let one = |ty: &Type| spelled(name_of, ty);
+    let all = |types: &[Type]| {
+        let names: Vec<_> = types.iter().map(one).collect();
+        names.join(", ")
+    };
+    match ty {
+        Type::Int => "Int".to_string(),
+        Type::Float => "Float".to_string(),
+        Type::Bool => "Bool".to_string(),
+        Type::Str => "String".to_string(),
+        Type::Unit => "()".to_string(),
+        Type::Nominal(def, args) => {
+            let path = name_of(*def).unwrap_or("a type of the program's");
+            let head = path.rsplit('.').next().unwrap_or(path);
+            match args.as_slice() {
+                [] => head.to_string(),
+                args => format!("{head}<{}>", all(args)),
             }
         }
-    }
-    match ty.into() {
-        Some(ty) => format!("`{}`", name(sigs, ty)),
-        None => "a value of no known type".to_string(),
+        Type::Result(a, b) => format!("Result<{}, {}>", one(a), one(b)),
+        Type::Option(a) => format!("Option<{}>", one(a)),
+        Type::List(a) => format!("List<{}>", one(a)),
+        Type::Map(a, b) => format!("Map<{}, {}>", one(a), one(b)),
+        Type::Set(a) => format!("Set<{}>", one(a)),
+        Type::Function(params, result) => format!("fn({}) -> {}", all(params), one(result)),
     }
 }
 
@@ -1101,7 +1122,8 @@ pub(crate) fn test(
     (lowered, refused_in)
 }
 
-/// A pure function of `inputs`, whose result `result` computes from them.
+/// A pure function of `inputs`, whose result `result` computes from them, which the browser
+/// runs.
 fn pure<'a>(
     cx: &'a Context<'a>,
     unit: usize,
@@ -1111,7 +1133,10 @@ fn pure<'a>(
     span: Span,
     result: impl FnOnce(&mut Lower<'_>, &Body, &[ValueId]) -> Lowering<ValueId>,
 ) -> Lowering<Function> {
-    let (lowered, _) = lifted(cx, unit, decl_id, inputs, export, span, result);
+    let (lowered, _) = lifted(cx, unit, decl_id, inputs, export, span, |f, body, given| {
+        f.internal.borrow_mut().in_browser = true;
+        result(f, body, given)
+    });
     lowered.map(|(function, _)| function)
 }
 
@@ -1210,8 +1235,12 @@ fn lifted<'a>(
 /// **A computed part's function** (ADR-0226, ruling 0073-a): its expression,
 /// lifted into a pure function of the one value it reads, typed as the
 /// expression reads it there. The browser's encoder and a component's lower
-/// the same function.
-pub fn hole(cx: &Context<'_>, d: &crate::page_values::Derived) -> Lowering<Function> {
+/// the same function; `in_browser` is which of them asks.
+pub fn hole(
+    cx: &Context<'_>,
+    d: &crate::page_values::Derived,
+    in_browser: bool,
+) -> Lowering<Function> {
     let hir = cx.hirs[d.origin.0];
     let decl = hir.decl(d.origin.1);
     let span = match decl.body {
@@ -1227,15 +1256,20 @@ pub fn hole(cx: &Context<'_>, d: &crate::page_values::Derived) -> Lowering<Funct
             other => return other.map(|_| unreachable!()),
         }
     }
-    pure_expr(
+    let (unit, decl_id) = d.origin;
+    let (lowered, _) = lifted(
         cx,
-        d.origin.0,
-        d.origin.1,
-        d.expr,
+        unit,
+        decl_id,
         &inputs,
         &d.export(),
         span,
-    )
+        |f, body, _| {
+            f.internal.borrow_mut().in_browser = in_browser;
+            f.expr(body, d.expr, None)
+        },
+    );
+    lowered.map(|(function, _)| function)
 }
 
 /// **A map's key** (ADR-0248, ruling 0057-a): an `Int`, a `String`, a
@@ -1280,9 +1314,10 @@ fn sendable_within(cx: &Context<'_>, t: &Type, on_the_way: &mut BTreeSet<DefId>)
         // 2026-10-13; W9's finding in NEXT 6b): `Option`'s and `Result`'s, a
         // case as its name and payload, `{ $case, value }`.
         Type::Option(t) => sendable_within(cx, t, on_the_way),
-        Type::Result(t, e) => {
-            sendable_within(cx, t, on_the_way) && sendable_within(cx, e, on_the_way)
-        }
+        // `()` in either, which is sent as no payload (ADR-0485).
+        Type::Result(t, e) => [t, e]
+            .into_iter()
+            .all(|t| **t == Type::Unit || sendable_within(cx, t, on_the_way)),
         Type::Nominal(def, _) => {
             let Some(d) = cx.sigs.type_decl(*def) else {
                 return false;
@@ -1348,10 +1383,11 @@ struct Internal {
     /// before its code is lowered, so a closure made inside another's code
     /// has its own index.
     closures: Vec<Option<Closure>>,
-    /// The export is a resumable handler (ADR-0058). A function lowered
-    /// beside it, or a function value's code, is not its body, and a command
-    /// called in one is refused.
-    in_handler: bool,
+    /// The export runs in the browser: a handler, a part of the page a signal
+    /// decides, or an optimistic value. What a query, a command or a resource
+    /// does, it does on the server, so none of their bodies is compiled into
+    /// it, however one is named (ADR-0058, amended 2026-12-31).
+    in_browser: bool,
     /// The names at the roots of the handler's captured paths: read in a
     /// function value, one is refused, since its code does not receive them.
     captured_roots: BTreeSet<String>,
@@ -1578,7 +1614,7 @@ fn lower_closure(
 /// is the parameter, so it cannot be skipped.
 pub fn program(checked: &Checked<'_>) -> (Program, Vec<Lowering<Function>>) {
     let (program, refusals) = program_by_declaration(checked);
-    (program, refusals.into_iter().map(|(_, r)| r).collect())
+    (program, refusals.into_iter().map(|r| r.why).collect())
 }
 
 /// The construct a `todo` body is refused as: a declaration its author has
@@ -1586,12 +1622,19 @@ pub fn program(checked: &Checked<'_>) -> (Program, Vec<Lowering<Function>>) {
 /// be asked to compile.
 pub const PLACEHOLDER: &str = "a `todo` body";
 
-/// [`program`], with each refusal paired with the declaration it refuses, so
+/// **What did not lower, and why**: a declaration, or one computed part written in it, by
+/// the name of its function (`Derived::export`).
+#[derive(Debug)]
+pub(crate) struct NotLowered {
+    pub of: DefId,
+    pub derived: Option<String>,
+    pub why: Lowering<Function>,
+}
+
+/// [`program`], with each refusal paired with what it refuses, so
 /// a caller can say why one component did not build without quoting every
 /// other refusal in the program.
-pub fn program_by_declaration(
-    checked: &Checked<'_>,
-) -> (Program, Vec<(DefId, Lowering<Function>)>) {
+pub(crate) fn program_by_declaration(checked: &Checked<'_>) -> (Program, Vec<NotLowered>) {
     let cx = checked.context();
     let mut out = Program::default();
     let mut refusals = Vec::new();
@@ -1609,18 +1652,28 @@ pub fn program_by_declaration(
             if !member && !derives && !matches!(decl.kind, DeclKind::Command | DeclKind::Query) {
                 continue;
             }
-            match function(cx, unit, decl, hir.decl_span(id)) {
+            match function(cx, unit, decl, hir.decl_span(id), false) {
                 Lowering::Lowered(f) => out.functions.push(f),
-                other => refusals.push((DefId { unit, decl: id.0 }, other)),
+                why => refusals.push(NotLowered {
+                    of: DefId { unit, decl: id.0 },
+                    derived: None,
+                    why,
+                }),
             }
         }
     }
     // And each computed part a host computes (ADR-0226): the function its
-    // expression is lifted into.
+    // expression is lifted into. The browser runs the same one where a signal
+    // decides the part.
+    let in_browser = super::computed::in_browser(checked.pages());
     for d in &checked.pages().derived {
-        match hole(cx, d) {
+        match hole(cx, d, in_browser.contains(d.component_id.as_str())) {
             Lowering::Lowered(f) => out.functions.push(f),
-            other => refusals.push((d.declaration(), other)),
+            why => refusals.push(NotLowered {
+                of: d.declaration(),
+                derived: Some(d.export()),
+                why,
+            }),
         }
     }
     out.types = type_defs(cx, &out);
@@ -4087,6 +4140,59 @@ impl<'a> Lower<'a> {
             .collect()
     }
 
+    /// **Is `decl`'s body one that is compiled where it is named?** A command's is not: it is
+    /// one request, which only a call in a handler's own body sends, so its `requires`,
+    /// `invalidates` and `emits` would be passed over (ADR-0157). And in the browser only a
+    /// function's is, since the rest answer on the server (ADR-0058, amended 2026-12-31).
+    /// Asked of every callee, of a name held as a value, and of one given to a list operation.
+    fn not_compiled_here(&self, decl: &Decl, span: &Span) -> Option<Lowering<ValueId>> {
+        let name = &decl.name;
+        let is_held = |p: &crate::hir::Policy| matches!(&*p.name, "acquire" | "release");
+        let (construct, reason) = match decl.kind {
+            DeclKind::Command => (
+                "a command's body run where it is named",
+                format!(
+                    "`{name}` is a request that a handler sends, and held as a value its body \
+                     would run here instead; call it by its name, `{name}(..)`, in the \
+                      handler's own body"
+                ),
+            ),
+            DeclKind::Materialize => (
+                "a materialization run where it is named",
+                format!("the materializer decides when `{name}` runs, and nothing else runs it"),
+            ),
+            DeclKind::Fn => return None,
+            // Its clauses are no lines of its body. Until 2026-12-31 its lines alone were compiled.
+            DeclKind::Resource if decl.policies.iter().any(is_held) => (
+                "a resource that acquires, called as a function",
+                format!(
+                    "nothing acquires and releases `{name}` where it is called; call the \
+                     function that makes its value, and the one that ends it"
+                ),
+            ),
+            _ if !self.internal.borrow().in_browser => return None,
+            DeclKind::Query => (
+                "a query answered in the browser",
+                format!(
+                    "`{name}` answers on the server; a page binds its answer with `let x = query \
+                     {name}(..)`, and a handler reaches the server through a command"
+                ),
+            ),
+            kind => (
+                "a declaration of the server's compiled for the browser",
+                format!(
+                    "`{name}` is {}, which the server holds; a browser runs a `fn`",
+                    crate::check::described(kind)
+                ),
+            ),
+        };
+        Some(Lowering::Unsupported {
+            construct,
+            span: span.clone(),
+            reason,
+        })
+    }
+
     /// **A call to another Pleris declaration, inlined** (ADR-0039 §4): its
     /// body, lowered with its parameters bound to the arguments.
     fn inline(
@@ -4102,6 +4208,9 @@ impl<'a> Lower<'a> {
                 span,
             };
         };
+        if let Some(refused) = self.not_compiled_here(decl, &span) {
+            return refused;
+        }
         let Some(body_id) = decl.body else {
             return Lowering::Unsupported {
                 construct: "a call to a declaration with no body",
@@ -4651,6 +4760,9 @@ impl<'a> Lower<'a> {
                 span,
             };
         };
+        if let Some(refused) = self.not_compiled_here(decl, &span) {
+            return refused;
+        }
         if crate::backend::intrinsic_binding(decl).is_some()
             || crate::backend::host_binding(decl).is_some()
         {
@@ -4811,10 +4923,12 @@ impl<'a> Lower<'a> {
         }
         match last {
             Some(v) => Lowering::Lowered(v),
+            // `None => {}`: a block that says nothing is the unit value too.
+            None if matches!(expected, None | Some(Type::Unit)) => Lowering::Lowered(self.unit()),
             None => Lowering::Unsupported {
                 construct: "an empty block",
                 span,
-                reason: "a function must produce a value".to_string(),
+                reason: "the block's value would be the unit value".to_string(),
             },
         }
     }
@@ -6534,23 +6648,7 @@ impl<'a> Lower<'a> {
         // **A command a handler calls** (ADR-0058): through its context, in
         // the browser, by the contract's component id. Its arguments are sent
         // as JSON, so each is one a browser can send (ADR-0033 §4).
-        // A query answers on the server, and a handler runs in the browser.
-        let in_handler = self.handler || self.internal.borrow().in_handler;
-        if in_handler
-            && let Some(d) = resolved
-            && let Some(decl) = crate::resolve::declaration(self.cx.hirs, d)
-            && decl.kind == DeclKind::Query
-        {
-            return Lowering::Unsupported {
-                construct: "a query called from a handler",
-                span,
-                reason: format!(
-                    "`{path}` answers on the server; a handler reaches the server through a \
-                     command"
-                ),
-            };
-        }
-        if in_handler
+        if self.internal.borrow().in_browser
             && let Some(d) = resolved
             && let Some(decl) = crate::resolve::declaration(self.cx.hirs, d)
             && decl.kind == DeclKind::Command

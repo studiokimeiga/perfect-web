@@ -87,6 +87,20 @@ MUTANTS = [
         "        Val::Enum(case) => Value::Text(case.clone()),\n",
     ),
     (
+        "a Float is text",
+        "server",
+        SERVER,
+        "        Val::Float64(f) => Value::Float(*f),\n",
+        "        Val::Float64(f) => Value::Text(format!(\"{f:?}\")),\n",
+    ),
+    (
+        "a Float is written to a browser as text",
+        "server",
+        SERVER,
+        "        Val::Float64(f) => pw_render::float_json(*f),\n",
+        "        Val::Float64(f) => serde_json::json!(format!(\"{f:?}\")),\n",
+    ),
+    (
         "a block's rendering is not compared",
         "server",
         SERVER,
@@ -120,6 +134,7 @@ CARGO = {
         "tests::a_block_a_speculation_renders_is_rendered_again_whole",
         "tests::a_block_that_shows_the_arm_it_showed_is_told_part_by_part",
         "tests::a_case_is_a_case",
+        "tests::a_float_is_a_number",
         "tests::an_insert_and_what_changed_with_it_are_derived_from_the_menu",
     ],
 }

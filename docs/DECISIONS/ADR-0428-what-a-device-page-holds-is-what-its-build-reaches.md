@@ -144,3 +144,6 @@ from 60 and 84.
 - Controls, each killed: seventeen in `device_runtime_mutations.py`'s
   packaging suite and one in `prerender_mutations.py`. The cache of read
   graphs folds with `built` and has no control: no word of its own is left.
+- Added 2027-01-01: `PW_MIGRATES`, true where a device's page keeps a value
+  past its first version (ADR-0366). One packaging test and one
+  browser test, and six controls in `device_runtime_mutations.py`.

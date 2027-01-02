@@ -225,6 +225,21 @@ test("a boot that fails leaves the page to be read, and is told the developer", 
   await expect(page.locator(".new-todo")).toBeVisible();
 });
 
+test("a change made while the store cannot be read is shown, and said not to be kept", async ({ page }) => {
+  // Of a value at its first version, whose runtime takes no earlier one on.
+  await open(page);
+  await page.evaluate(() => {
+    Storage.prototype.getItem = () => {
+      throw new DOMException("The operation is insecure.", "SecurityError");
+    };
+  });
+  await add(page, "not kept");
+  await expect(items(page)).toHaveCount(1);
+  await expect(page.locator(".pw-refusal")).toHaveText(
+    "What this device kept did not load. Reload to keep your changes.",
+  );
+});
+
 test("the device's runtime stays small as sent", () => {
   // As a page is sent it: of a build that reports nothing (ADR-0430).
   const { report } = JSON.parse(readFileSync(path.join(SPIKE, "dist-todomvc/delivery.json"), "utf8"));

@@ -1,28 +1,33 @@
 ADR-0134 - every handler is resumable, and what it captures is what it reads
 
 produced by: just e14-handlers-resumable
-commit: 83ad1ab1f92c0bc4377dfc72df28643828771bb5
-ci: https://github.com/studiokimeiga/perfect-web/actions/runs/43929087203 (Ubuntu 24.04.5 LTS on GitHub Actions, x86_64)
+commit: 0e8af77410b70f21a63acf4ea8b4cc4b92454709
 rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
 
 == the compiler (compiler/pw-core/tests/every_handler_is_resumable.rs)
 
-test a_handler_named_by_a_local_is_refused_when_checked ... ok
 test a_listed_capture_is_still_held_to_what_the_handler_reads ... ok
+test a_handler_named_by_a_local_is_refused_when_checked ... ok
 test an_event_part_with_no_code_is_refused_at_build ... ok
 test a_handler_written_as_a_lambda_has_code ... ok
 test a_handler_captures_what_it_reads_of_the_page ... ok
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 28.20s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.46s
 
 == mutation controls (scripts/handlers_resumable_mutations.py)
 
-baseline: 5 passed, 0 failed
-an `on:` lambda is not a handler: KILLED (3 of 5 tests fail)
-an unlisted handler captures nothing: KILLED (1 of 5 tests fail)
-a signal is captured: KILLED (3 of 5 tests fail)
-what the handler binds itself is captured: KILLED (1 of 5 tests fail)
-the template does not carry what the manifest derived: KILLED (1 of 5 tests fail)
-`() =>` takes a parameter: KILLED (4 of 5 tests fail)
-an event part with no code is built: KILLED (1 of 5 tests fail)
-7 of 7 mutants killed
+baseline: 43 passed, 0 failed
+an `on:` lambda is not a handler: KILLED (13 of 43 tests fail)
+an unlisted handler captures nothing: KILLED (9 of 43 tests fail)
+a signal is captured: KILLED (8 of 43 tests fail)
+what the handler binds itself is captured: KILLED (1 of 43 tests fail)
+a name the handler binds again is its own wherever it is written: KILLED (2 of 43 tests fail)
+a path of the handler's own is carried: KILLED (2 of 43 tests fail)
+what a host computes is asked of the handler's own name: KILLED (1 of 43 tests fail)
+a listed handler is not told of what it reads before it binds the name: KILLED (1 of 43 tests fail)
+a function value's parameter is captured: KILLED (1 of 43 tests fail)
+what an arm binds is captured: KILLED (7 of 43 tests fail)
+the template does not carry what the manifest derived: KILLED (1 of 43 tests fail)
+`() =>` takes a parameter: KILLED (13 of 43 tests fail)
+an event part with no code is built: KILLED (1 of 43 tests fail)
+13 of 13 mutants killed
 memory bound: no process was stopped

@@ -93,9 +93,11 @@ harmless calls are refused (below).
 - **`compiler/pw-core/tests/labels_fixed_point.rs`, 20 tests**, each
   with neighbours that must stay clean. The 18 of decisions 1 to 7 fail at
   `7b6f9c17`.
-- **`scripts/label_fixed_point_mutations.py`, 70 mutants**, recorded
-  by `just e14-label-fixed-point` in
-  [`label-fixed-point.txt`](../evidence/E14/label-fixed-point.txt).
+- **`scripts/label_fixed_point_mutations.py`, 70 mutants**, which
+  `just e14-label-fixed-point` runs and writes to
+  `docs/evidence/E14/label-fixed-point.txt`. That file is not committed yet:
+  it is to be fetched from a run of CI's, and until then a merge cites the
+  run (ADR-0281).
 - **A theorem.** [`Labels.lean`](../../research/verification/labels/README.md)
   proves, with no axioms, that a program accepted by rules 1 and 2 logs the
   same whatever its secrets are, **if both runs come to an end**, for a

@@ -743,14 +743,56 @@ test \"held\" {
     assert_eq!(code, Some(1));
 }
 
+/// **A result with nothing in one side is compared** (ADR-0485): what a function that answers
+/// only whether it was done is tested by.
+#[test]
+fn a_result_with_nothing_in_it_is_compared() {
+    let app = App::new(
+        "done",
+        &[(
+            "d.pw",
+            "module d
+
+fn done(n: Int) -> Result<(), String> !{} { if n > 0 { Ok(()) } else { Err(\"low\") } }
+
+fn half(n: Int) -> Result<Int, Unit> !{} { if n % 2 == 0 { Ok(n / 2) } else { Err(()) } }
+
+test \"done\" {
+    expect done(1) == Ok(())
+    expect done(0) == Err(\"low\")
+}
+
+test \"half\" {
+    expect [half(3), half(4)] == [Err(()), Ok(2)]
+}
+
+test \"not done\" {
+    expect done(0) == Ok(())
+}
+",
+        )],
+    );
+    let (code, out, err) = app.tested(&[]);
+    for told in ["ok      done", "ok      half", "FAILED  not done"] {
+        assert!(out.contains(told), "{told}:\n{out}{err}");
+    }
+    assert!(
+        out.contains("came      Err(\"low\")\n              expected  Ok(())"),
+        "{out}{err}"
+    );
+    assert_eq!(code, Some(1));
+}
+
 /// **What a run says of a test it could not run is in the author's words**:
 /// no name the compiler gave its own output, and no type as the compiler
 /// holds it.
 #[test]
 fn what_is_not_run_is_said_in_the_programs_words() {
+    let unit = "a `()` has no form a component can hand its host";
     let cases = [
-        ("a unit", "expect nothing() == ()", "`()`"),
-        ("a result of a unit", "expect done() == Ok(())", "`()`"),
+        ("a unit", "expect nothing() == ()", unit),
+        ("a list of units", "expect [nothing()] == [()]", unit),
+        ("units beside an empty side", "expect odd() == Ok(())", unit),
         (
             "a record of nothing",
             "expect Empty {} == Empty {}",
@@ -793,7 +835,7 @@ fn one() -> Int !{{}} {{ 1 }}
 
 fn nothing() -> () !{{}} {{ () }}
 
-fn done() -> Result<(), String> !{{}} {{ Ok(()) }}
+fn odd() -> Result<(), List<()>> !{{}} {{ Ok(()) }}
 
 fn twice() -> fn(Int) -> Int !{{}} {{ (n: Int) => n * 2 }}
 

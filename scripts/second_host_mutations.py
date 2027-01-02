@@ -220,40 +220,16 @@ MUTANTS = [
         "hosts",
         HOSTS,
         (
-            '            let rows = c.query(\n'
-            '                &format!(\n'
-            '                    "SELECT id, host, committed_in::text, kind, name, args::text FROM {} \\\n'
-            '                 WHERE id > $1 ORDER BY id LIMIT $2",\n'
-            '                    self.outbox.rows\n'
-            '                ),\n'
-            '                &[&cursor, &BATCH],\n'
-            '            )?;\n'
-            '            #[cfg(test)]\n'
-            '            self.between_reads();\n'
-            '            let trimmed: i64 = c\n'
-            '                .query_one(\n'
-            '                    &format!("SELECT through FROM {}", self.outbox.watermark),\n'
-            '                    &[],\n'
-            '                )?\n'
-            '                .get(0);\n'
+            "        let rows = query(&rows_after, &[&cursor, &BATCH])?;\n"
+            "        #[cfg(test)]\n"
+            "        self.between_reads();\n"
+            "        let trimmed = query(&trimmed_through, &[])?;\n"
         ),
         (
-            '            let trimmed: i64 = c\n'
-            '                .query_one(\n'
-            '                    &format!("SELECT through FROM {}", self.outbox.watermark),\n'
-            '                    &[],\n'
-            '                )?\n'
-            '                .get(0);\n'
-            '            #[cfg(test)]\n'
-            '            self.between_reads();\n'
-            '            let rows = c.query(\n'
-            '                &format!(\n'
-            '                    "SELECT id, host, committed_in::text, kind, name, args::text FROM {} \\\n'
-            '                 WHERE id > $1 ORDER BY id LIMIT $2",\n'
-            '                    self.outbox.rows\n'
-            '                ),\n'
-            '                &[&cursor, &BATCH],\n'
-            '            )?;\n'
+            "        let trimmed = query(&trimmed_through, &[])?;\n"
+            "        #[cfg(test)]\n"
+            "        self.between_reads();\n"
+            "        let rows = query(&rows_after, &[&cursor, &BATCH])?;\n"
         ),
     ),
     (

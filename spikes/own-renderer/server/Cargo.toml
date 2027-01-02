@@ -54,6 +54,8 @@ ring = "=0.17.14"
 # The feed's data in PostgreSQL, where the deployment names one
 # (`PW_FEED_DATABASE_URL`); the in-memory layer otherwise.
 postgres.workspace = true
+tokio-postgres.workspace = true
+tokio.workspace = true
 # The identity track (ADR-0258): the development provider's password hashes.
 argon2.workspace = true
 # The identity track (ADR-0258): PKCE's S256, and session ids, states and

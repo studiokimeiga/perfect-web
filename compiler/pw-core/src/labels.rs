@@ -4540,21 +4540,6 @@ fn bound_binders(body: &Body, pat: PatternId) -> Vec<(PatternId, Span)> {
     out
 }
 
-/// The names a pattern binds, with their spans.
-pub(crate) fn bound_names(body: &Body, pat: crate::hir::PatternId) -> Vec<(String, Span)> {
-    let mut out = Vec::new();
-    let mut stack = vec![pat];
-    while let Some(p) = stack.pop() {
-        match body.pat(p) {
-            HPat::Bind { name, .. } => out.push((name.clone(), body.pat_span(p))),
-            HPat::Ctor { args, .. } => stack.extend(args.iter().copied()),
-            HPat::Or(alts) => stack.extend(alts.iter().copied()),
-            _ => {}
-        }
-    }
-    out
-}
-
 /// The modules a unit imports, for scoping unqualified names.
 ///
 /// An `import` declaration's own name is the module it names; the `imports`

@@ -541,7 +541,11 @@ const ITEM: &str = r#"{"item":{"id":"a","name":"nut","stock":5}}"#;
 /// check gate: these programs are about the backend, and what it compiles or
 /// refuses must hold whatever produced the program.
 fn shop(handler: &str) -> Encoding<HandlerModule> {
-    let src = SHOP.replace("HANDLER", handler);
+    shop_of(SHOP, handler)
+}
+
+fn shop_of(shop: &str, handler: &str) -> Encoding<HandlerModule> {
+    let src = shop.replace("HANDLER", handler);
     let hir = lower_file(&src, &parse_tree(&src).green);
     let hirs = vec![&hir];
     let ws = Workspace::build(&hirs);
@@ -610,6 +614,81 @@ fn each_path_read_is_read_where_the_document_carries_it() {
         sent(&sends("Rename(item.id, \"new name\")")),
         &serde_json::json!([["shop.ui.Rename", ["a", "new name"]]])
     );
+}
+
+/// **A handler may bind again a name that it captures.** What it reads of the one around it is
+/// captured, and its own is its own. Until 2027-01-01 the name was the handler's wherever it
+/// was written, and the build said "`item` is not bound here".
+#[test]
+fn a_handler_binds_again_a_name_it_captures() {
+    for (written, carried, sent_) in [
+        (
+            "{ let item = item.stock\n let _a = Buy(Sku(\"b\"), Qty(item)) }",
+            r#"["item"]["stock"]"#,
+            serde_json::json!(["shop.ui.Buy", ["b", 5]]),
+        ),
+        (
+            "{ let n = item.stock\n let item = n + 1\n let _a = Buy(Sku(\"b\"), Qty(item)) }",
+            r#"["item"]["stock"]"#,
+            serde_json::json!(["shop.ui.Buy", ["b", 6]]),
+        ),
+        (
+            "{ let n = match Some(3) { Some(item) => item, None => item.stock }\n \
+             let _a = Buy(item.id, Qty(n)) }",
+            r#"["item"]["id"]"#,
+            serde_json::json!(["shop.ui.Buy", ["a", 3]]),
+        ),
+        (
+            "{ let next: fn(Int) -> Int = (item: Int) => item + 1\n \
+             let _a = Buy(item.id, Qty(next(item.stock))) }",
+            r#"["item"]["stock"]"#,
+            serde_json::json!(["shop.ui.Buy", ["a", 6]]),
+        ),
+        (
+            "{ if item.stock > 9 { let item = 1\n let _a = Buy(Sku(\"b\"), Qty(item)) } \
+             else { let _a = Buy(item.id, Qty(item.stock)) } }",
+            r#"["item"]["id"]"#,
+            serde_json::json!(["shop.ui.Buy", ["a", 5]]),
+        ),
+        // After a block that binds it, and after an arm's, it is the captured one again.
+        (
+            "{ if item.stock > 1 { let item = item.stock\n let _b = item }\n \
+             let _a = Buy(item.id, Qty(item.stock)) }",
+            r#"["item"]["id"]"#,
+            serde_json::json!(["shop.ui.Buy", ["a", 5]]),
+        ),
+        (
+            "{ match Some(3) { Some(x) => { let item = x\n let _b = item }, None => {} }\n \
+             let _a = Buy(item.id, Qty(item.stock)) }",
+            r#"["item"]["id"]"#,
+            serde_json::json!(["shop.ui.Buy", ["a", 5]]),
+        ),
+    ] {
+        for captures in ["resumable(captures = { item }) =>", "() =>"] {
+            let shop = SHOP.replace("resumable(captures = { item }) =>", captures);
+            let m = match shop_of(&shop, written) {
+                Encoding::Encoded(m) => m,
+                other => panic!("`{captures} {written}`: {other}"),
+            };
+            let carried = format!("context.captures{carried}");
+            assert!(m.source.contains(&carried), "{carried}: {}", m.source);
+            assert_eq!(
+                sent(&run(&m, ITEM)),
+                &serde_json::json!([sent_]),
+                "{written}"
+            );
+        }
+    }
+    // The handler's own alone: nothing is captured.
+    let own = "{ let item = 2\n let _a = Buy(Sku(\"b\"), Qty(item)) }";
+    let m = match shop_of(
+        &SHOP.replace("resumable(captures = { item }) =>", "() =>"),
+        own,
+    ) {
+        Encoding::Encoded(m) => m,
+        other => panic!("{other}"),
+    };
+    assert!(!m.source.contains("context.captures"), "{}", m.source);
 }
 
 #[test]
@@ -757,7 +836,7 @@ fn a_handler_that_calls_no_command_is_refused() {
     );
     refused(
         "Look(item.id)",
-        "a query called from a handler",
+        "a query answered in the browser",
         "answers on the server",
     );
 }
@@ -871,6 +950,107 @@ fn a_case_and_a_record_holding_one_are_sent_as_the_browser_holds_them() {
     );
 }
 
+/// **And a captured one is read as a page writes it** (ADR-0133, amended 2026-12-31): what
+/// pw-render's `a_captured_case_is_its_name_and_its_payload` writes.
+#[test]
+fn a_captured_case_is_read_as_a_page_writes_it() {
+    let held = "stock: Int, note: Option<String>, size: Size }";
+    let shop = SHOP.replace("stock: Int }", held);
+    let noted = "{\n    match item.note { Some(n) => Rename(item.id, n), None => Tag([], []) }\n    \
+                 match item.size { Small => Ship(Pack { n: 1 }), Large => Ship(Pack { n: 2 }) }\n}";
+    let Encoding::Encoded(m) = shop_of(&shop, noted) else {
+        panic!("`{noted}` did not compile");
+    };
+    for (note, size, want) in [
+        (
+            serde_json::json!({ "$case": "some", "value": "ripe" }),
+            "large",
+            serde_json::json!([["shop.ui.Rename", ["a", "ripe"]], ["shop.ui.Ship", [{ "n": 2 }]]]),
+        ),
+        (
+            serde_json::json!({ "$case": "none" }),
+            "small",
+            serde_json::json!([["shop.ui.Tag", [[], []]], ["shop.ui.Ship", [{ "n": 1 }]]]),
+        ),
+    ] {
+        let captures =
+            serde_json::json!({ "item": { "id": "a", "note": note, "size": { "$case": size } } });
+        assert_eq!(sent(&run(&m, &captures.to_string())), &want);
+    }
+}
+
+/// **A captured `Float` is a number** (ADR-0133, amended 2027-01-01): JSON has none for one that
+/// is not finite, and its text is written in its place (pw-render's `float_json`).
+#[test]
+fn a_captured_float_is_read_as_a_number() {
+    let shop = SHOP.replace(
+        "stock: Int }",
+        "stock: Int, held: List<Weight> }\ntype Weight = Weight { of: Float }",
+    );
+    let heavy = "{\n    for h in item.held { if h.of + 1.0 > 2.0 { Ship(Pack { n: 1 }) } else { Ship(Pack { n: 2 }) } }\n}";
+    let Encoding::Encoded(m) = shop_of(&shop, heavy) else {
+        panic!("`{heavy}` did not compile");
+    };
+    for (of, n) in [
+        (serde_json::json!(2.5), 1),
+        (serde_json::json!(0.5), 2),
+        (serde_json::json!("Infinity"), 1),
+        (serde_json::json!("-Infinity"), 2),
+        (serde_json::json!("NaN"), 2),
+    ] {
+        let captures = serde_json::json!({ "item": { "id": "a", "held": [{ "of": of }] } });
+        assert_eq!(
+            sent(&run(&m, &captures.to_string())),
+            &serde_json::json!([["shop.ui.Ship", [{ "n": n }]]]),
+            "{of}"
+        );
+    }
+}
+
+/// **`()` in a case** (ADR-0485): what a command that answers only whether it was done says.
+#[test]
+fn a_case_with_nothing_in_it_is_read_and_sent() {
+    let shop = SHOP
+        .replace("stock: Int }", "stock: Int, kept: Result<Unit, String> }")
+        .replace(
+            "command Ship(",
+            "command Keep(r: Result<Unit, String>) -> Int { 0 }\ncommand Ship(",
+        );
+    let kept = "{\n    Keep(item.kept)\n    Keep(Ok(()))\n    \
+                match item.kept { Ok(nothing) => Keep(Ok(nothing)), Err(e) => Rename(item.id, e) }\n}";
+    let Encoding::Encoded(m) = shop_of(&shop, kept) else {
+        panic!("`{kept}` did not compile");
+    };
+    let ok = serde_json::json!({ "$case": "ok" });
+    let err = serde_json::json!({ "$case": "err", "value": "gone" });
+    for (held, last) in [
+        (&ok, serde_json::json!(["shop.ui.Keep", [ok]])),
+        (&err, serde_json::json!(["shop.ui.Rename", ["a", "gone"]])),
+    ] {
+        let captures = serde_json::json!({ "item": { "id": "a", "kept": held } });
+        assert_eq!(
+            sent(&run(&m, &captures.to_string())),
+            &serde_json::json!([["shop.ui.Keep", [held]], ["shop.ui.Keep", [ok]], last])
+        );
+    }
+}
+
+/// `{:Ok(x)}` of a `Result<Unit, E>` names `()`, and a page has no value to give a handler.
+#[test]
+fn a_captured_nothing_is_refused_by_its_name() {
+    let shop = SHOP.replace("name: String,", "name: Unit,").replace(
+        "command Ship(",
+        "command Keep(r: Result<Unit, String>) -> Int { 0 }\ncommand Ship(",
+    );
+    match shop_of(&shop, "Keep(Ok(item.name))") {
+        Encoding::Unsupported { reason, .. } => assert!(
+            reason.contains("`item.name`, which is `()`: write `()` in its place"),
+            "{reason}"
+        ),
+        other => panic!("must be refused, got {other:?}"),
+    }
+}
+
 #[test]
 fn a_command_inside_a_function_is_refused() {
     // Awaited inside a function value, a command would not be awaited by the
@@ -943,5 +1123,16 @@ fn a_handler_that_discards_its_answer_by_name_sends_it() {
         "Buy(item.id, Qty(helper({ let y = 1 })))",
         "a block ending in a binding",
         "the unit value",
+    );
+    // And an empty one has none either. Where none is wanted it does nothing, `None => {}`.
+    refused(
+        "Buy(item.id, Qty(helper({})))",
+        "an empty block",
+        "the unit value",
+    );
+    let m = compiled("match Some(2) { Some(n) => { let _a = Buy(item.id, Qty(n)) }, None => {} }");
+    assert_eq!(
+        sent(&run(&m, ITEM)),
+        &serde_json::json!([["shop.ui.Buy", ["a", 2]]])
     );
 }

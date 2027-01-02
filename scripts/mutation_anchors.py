@@ -30,6 +30,13 @@ its module's, has that word (L5's second review, 2026-11-17:
 `upload_metadata_mutations.py`'s `uploads blob` ran seven files its
 `RUST_SOURCES` did not list, one of which made a kill INVALID in two full
 verifies).
+
+And on a test file a script lists the names of, and not all of them
+(2027-01-01): a script that runs a whole file (`CARGO`) and expects `NAMES` of
+it takes a run that names another for no result. A test added to
+`computed_holes.rs` made `computed_conditions_mutations.py` say that its
+unmutated baseline was not green, which two full verifies said after four
+hours, every test in them having passed.
 """
 
 import functools
@@ -80,6 +87,7 @@ def problems_in(script):
             )
     problems.extend(unread_tests(script, module))
     problems.extend(unread_word_tests(script, module))
+    problems.extend(unlisted_tests(script, module))
     return len(mutants), problems
 
 
@@ -247,6 +255,31 @@ def unread_tests(script, module):
                 problems.append(
                     f"{script.name}: TESTS runs `{word}`, and SOURCES lists not "
                     f"{found.relative_to(ROOT)}: its failures would be INVALID"
+                )
+    return problems
+
+
+def unlisted_tests(script, module):
+    """A test of a file a script runs whole (`CARGO`, `--test T` with no
+    filter) that its `NAMES` of it do not hold, or one they hold that the file
+    does not: the run is no result, whatever its tests say. What it does not
+    read: a script that lists its names some other way."""
+    suites = [getattr(module, name, None) for name in ("CARGO", "SOURCES", "NAMES")]
+    if not all(isinstance(s, dict) for s in suites):
+        return []
+    cargo, sources, names = suites
+    problems = []
+    for suite in sorted(cargo.keys() & sources.keys() & names.keys()):
+        if "--test" not in cargo[suite] or filters_of(cargo[suite]):
+            continue
+        source = pathlib.Path(sources[suite])
+        written = set(TEST_FN.findall(source.read_text()))
+        listed = {name.rsplit("::", 1)[-1] for name in names[suite]}
+        for what, which in (("lists not", written - listed), ("lists, and it has not,", listed - written)):
+            if which:
+                problems.append(
+                    f"{script.name}: runs all of {source.name}, and {what} "
+                    f"{', '.join(f'`{n}`' for n in sorted(which))}: its baseline would not be green"
                 )
     return problems
 
