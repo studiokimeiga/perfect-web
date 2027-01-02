@@ -264,8 +264,10 @@ lifecycle and owned Clock actions. What stays open, in order:
    Open: four conflicts in a row (sustained contention), after which the
    guest's rows stay where they were, logged; a lifecycle that never ran
    (a host gone between the account's opening and its lifecycle), which a
-   merge recorded beside the guest's rows would cover; and a browser
-   command's conflict run again by the platform (L1's item 5).
+   merge recorded beside the guest's rows would cover. A browser command's
+   conflict is run again by the platform (L1's item 5; ADR-0397, amended
+   2026-12-27) where the command is `idempotent_by` its interaction; one
+   that is not is still refused at its first.
 4. **The owned Clock witness stands twice**: done (2026-11-16, with item 3's
    change): `tests::owned_clock` (L2's) is kept, which `e14-durable-tables`
    names, and `tests::protected_migration`'s copy (L3's, `4f80e543`) is gone

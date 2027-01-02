@@ -438,6 +438,7 @@ Decision 6's outbox no longer holds, nor does decision 3's `forget_outbox`:
   taken here: a command's interaction is answered once (ADR-0325), and its
   running again is the host's decision for every layer, not this one's;
   answered refused, the reader's next press runs it again.
+  (Taken by the host since: amended 2026-12-27, below.)
 
 ## Evidence
 
@@ -702,3 +703,122 @@ What this track depended on, and has now merged:
   every layer at once (Alternatives), as a follow-up of the host's.
   **Ruled: the host's, for every layer at once, not this decision's**: in
   NEXT, beside the outbox's tail that tells a second host live.
+
+## Amended 2026-12-27: the host runs a press again after a serialization failure
+
+**Found.** A press whose command conflicted was lost. The host answered it as
+it answers any command that did not commit: HTTP 202, `{"committed": false}`.
+The page took its speculation back and said "This did not work. Try again."
+Nothing sent it again: an answer of any kind is an outcome (ADR-0173). Nor
+could the browser have run it again: the refusal is reserved for the
+interaction (ADR-0121), and the same press sent again is handed it. A comment
+on `Staged::conflicted` said that a browser's client ran it again.
+
+**Decided.** The host does, where it runs the command
+(`Server::command_serialized`), for every layer that says a command
+conflicted. Today that is this one alone.
+
+- **Only a run known to have kept nothing.** A conflict is noted where a
+  statement failed before the commit, the lock on the session's row and the
+  last look at the session among them, or where the database answered the
+  commit with its rollback and no record holds the interaction. A commit whose
+  answer was lost is reconciled from the record, as before, and never run
+  again.
+- **Under the same interaction**, inside its reservation: the same press sent
+  again meanwhile waits for the last run's answer.
+- **The interaction's record is asked** after each run that did not commit,
+  once one has conflicted. The same press may reach two hosts. Where the other
+  commits it between two runs here, the next run reads that commit's rows and
+  can answer a declared error, though the press committed: the record's answer
+  is given instead. It is asked after the run, which covers what a look before
+  it cannot: a run waits for its session's lock, and the other host may commit
+  while it does. A press that did not conflict is not looked up again, so two
+  hosts answering one press at once can still differ there, as before.
+- **A host that answers from a record first takes in what the other hosts
+  committed**, and reads the session's open documents again
+  (`Server::refresh_recorded`): here, and where a press sent again is answered
+  from its record before anything runs. The commit may be another host's, and a
+  page drops what it showed of its press once it is answered, so it would have
+  shown the value from before until this host's tail woke. The outbox is read
+  on a connection of its own, as the tail's is held while it waits: one a
+  host, however many ask, as those who asked before a read began share it. Each
+  answer waits two seconds for it at most, all told: for the read under way,
+  then for its own. A read still under way then is given up and its connection
+  dropped, though the server accepted it and never said a word. (Until the
+  review of this amendment two seconds bounded the socket's connecting and each
+  statement, not the handshake: one silent server held every later answer
+  from a record on its host.) A read cut short because its asker had waited
+  for the one before says nothing of the database, so no one shares that
+  failure: one of those waiting reads again, in what it has left of its own
+  two seconds. The read does not go on without its asker, as what it reads is
+  taken in by that request, on its thread. Where it fails the answer is given as it is, and
+  the tail reads the commits when it wakes.
+- **Four runs at most** (`pw_table_postgres::ATTEMPTS`), then the refusal as
+  before. Each is a transaction of its own that takes the session's authority
+  again.
+
+- **Each rerun is a line of the log**, as a lifecycle's is: the command's name
+  and which attempt, nothing a reader wrote and nothing of the database's.
+
+**A run that waited too long for its session's lock is run again too.** It
+kept nothing, and the lock's holder may be the same press on another host,
+which commits afterwards. Each wait is five seconds at most, and all the
+press's waits for that lock end nine seconds after its first run began, a
+second under the ten its page gives a send (ADR-0381); no run begins after
+that. **That is all the nine seconds bound: no press is promised its answer
+within its page's ten.** Outside them are the wait for an earlier press the
+page named (`pw-after`, two seconds at most), which comes before the first
+run; the work of a run begun in time; the look for its record; and, where it is
+answered from one, two seconds at most for the outbox and the reading again of
+the session's documents, which has no bound of its own. A page whose ten
+seconds end first sends the press again under the same interaction as often as
+the command's `retry` allows, and that is answered from the record; where none
+is left, the reader is told that it could not be sent, though it may have
+committed. It
+counts among the four. The record is asked after each, so the other host's
+commit is found and answered. Where the lock is still held after nine seconds
+the press is refused, as before, and the holder may yet commit:
+`KNOWN_LIMITATIONS.md` states it. An identity's lifecycle keeps its one wait.
+
+**What stays refused at the first conflict**: a command that declares no
+`idempotent_by`, which has no interaction to be run again under; and what an
+operator asks.
+
+**A payment provider's side of a run is not undone.** What a run asked of the
+provider stands though the run kept nothing, as it did when a conflict was
+answered refused.
+
+- *A payment begun.* Its key at the provider is the order and the interaction.
+  Where the next run names the same order and amount, it is given the same
+  payment. The store numbers an order from the reader's latest
+  (`UserOrders.await_payment`), so where another order of theirs committed
+  between the runs, the next run names another order and begins a second
+  payment. The first is left unpaid at the provider: no order here names it,
+  and no reader is shown its page. Pressing again left the same. **The other
+  order may be this very press's**, committed by another host between the
+  runs: the record is asked after a run and not before it, so the next run
+  numbers its order after that one and may begin the second, unpaid payment
+  before the record is found and answered. The same
+  order with another amount is refused by the provider, and the press with it.
+- *A payment canceled.* The provider says so by its webhook, which may settle
+  the order between the runs: canceled, its lines back in the cart. The next
+  run then finds no order awaiting payment, and the store answers
+  `NotAwaitingPayment`, though the order was canceled as the reader asked.
+  Their page is sent the canceled order. This press has no record, as its own
+  runs kept nothing, so the rule above does not mend it.
+
+**Held by** thirteen tests of `tests::tables_pg` (`a_press_that_conflicted_is_
+run_again_under_its_interaction`, `a_press_that_conflicts_each_time_is_run_
+four_times`, `a_press_refused_without_a_conflict_is_run_once`, `a_press_that_
+committed_elsewhere_between_two_runs_is_answered_committed`, `a_press_whose_
+session_met_a_write_is_run_again`, `a_press_answered_from_another_hosts_
+record_is_shown_here`, `a_press_is_answered_from_its_record_though_the_
+outbox_cannot_be_read`, `a_database_that_accepts_and_says_nothing_holds_no_
+answer_from_a_record`, `an_answer_does_not_share_a_failure_that_was_another_
+askers_time_ending`, `an_answer_whose_shared_read_has_ended_waits_for_no_
+later_one`, `answers_from_records_at_once_share_one_read_of_the_
+outbox`, `a_press_that_outwaited_its_sessions_lock_finds_the_other_hosts_
+commit`, `a_press_waits_for_its_sessions_lock_no_longer_than_its_page_waits`)
+and fifteen mutants in `durable_tables_mutations.py`, each
+killed on 2026-12-27. No test holds a conflict met by the last look at the
+session.

@@ -1385,6 +1385,7 @@ fn the_final_session_clock_fence_runs_after_blocking_keep_on_the_same_single_con
             idle: Duration::from_secs(86400),
             absolute: Duration::from_secs(1),
         },
+        until: None,
     };
     let mut c = db
         .begin_fenced(fence)
@@ -1432,6 +1433,7 @@ fn the_final_session_clock_fence_runs_after_blocking_keep_on_the_same_single_con
                 idle: Duration::from_secs(86400),
                 absolute: Duration::from_secs(86400),
             },
+            until: None,
         })
         .assert_ok("valid neighbor");
     let r = c

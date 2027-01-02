@@ -9,6 +9,8 @@
 //   decides until the device is read; with scripts off, the default shows;
 // - a value kept survives a reload, and two tabs agree;
 // - version 1's notes are taken to version 2, and the old key goes;
+// - version 1's notes outlive a page whose migration did not load, which
+//   writes nothing over them, and says so;
 // - a page that finds a newer version writes nothing more, and says so;
 // - an unreadable value is refused, kept aside, and never used;
 // - a write the store refuses is said where it was made;
@@ -257,6 +259,379 @@ test("version 1's notes are taken to version 2, and the old key goes", async ({ 
   await page.waitForFunction(() => document.documentElement.dataset.pwReady === "1");
   expect((await state(page)).notes).toBe("read");
   await expect(page.locator("#notes li")).toHaveText(["old", "older"]);
+});
+
+test("version 1's notes outlive a page whose migration did not load, and the next page takes them", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem("seeded")) {
+      sessionStorage.setItem("seeded", "1");
+      localStorage.setItem("demo-notes", JSON.stringify([{ text: "old" }, { text: "older" }]));
+    }
+  });
+  // The page's first request for the module is dropped; its next, under
+  // another specifier (ADR-0382), is answered.
+  const computed = /\/computed\/demo\.device\.DevicePage~ui\.mjs/;
+  await page.route(computed, (route) =>
+    route.request().url().includes("attempt=") ? route.continue() : route.abort(),
+  );
+  await ready(page);
+  expect((await state(page)).notes).toBe("unmigrated");
+  await note(page, "not kept");
+  await expect(page.locator("#count")).toHaveText("1 note");
+  await expect(page.locator(".pw-refusal")).toHaveText(
+    "What this device kept did not load. Reload to keep your changes.",
+  );
+  const kept = await stored(page);
+  expect(keptJson(kept, "demo-notes")).toEqual([{ text: "old" }, { text: "older" }]);
+  expect(kept["demo-notes@2"]).toBe(undefined);
+  // Control: a value with nothing to migrate is kept as ever.
+  await page.locator("#press").click();
+  await expect(page.locator("#presses")).toHaveText("1");
+  expect((await stored(page))["demo-count"]).toBe("1");
+  // The next page loads the migration, and has the notes.
+  await page.unroute(computed);
+  await page.reload();
+  await page.waitForFunction(() => document.documentElement.dataset.pwReady === "1");
+  expect((await state(page)).notes).toBe("migrated");
+  await expect(page.locator("#notes li")).toHaveText(["old", "older"]);
+});
+
+for (const [ends, end] of [
+  ["comes late", (route) => route.continue()],
+  ["fails late", (route) => route.abort()],
+]) {
+  test(`what another tab wrote while this one's migration was awaited is kept: the module ${ends}`, async ({
+    context,
+  }) => {
+    const other = await context.newPage();
+    await ready(other);
+    await other.evaluate(() =>
+      localStorage.setItem("demo-notes", JSON.stringify([{ text: "old" }])),
+    );
+    // This tab reads version 1, and its module is held back.
+    const page = await context.newPage();
+    let release;
+    let asked = 0;
+    const held = new Promise((resolve) => (release = resolve));
+    await page.route(/\/computed\/demo\.device\.DevicePage~ui\.mjs/, async (route) => {
+      if (route.request().url().includes("attempt=")) return route.continue();
+      asked++;
+      await held;
+      return end(route);
+    });
+    try {
+      await page.goto(PAGE, { waitUntil: "domcontentloaded" });
+      await expect.poll(() => asked > 0).toBe(true);
+      // The other takes the notes to version 2, and its reader adds one.
+      await other.reload();
+      await other.waitForFunction(() => document.documentElement.dataset.pwReady === "1");
+      expect((await state(other)).notes).toBe("migrated");
+      await note(other, "newer");
+      await expect(other.locator("#notes li")).toHaveText(["old", "newer"]);
+    } finally {
+      release();
+    }
+    await page.waitForFunction(() => document.documentElement.dataset.pwReady === "1");
+    expect((await state(page)).notes).toBe("read");
+    await expect(page.locator("#notes li")).toHaveText(["old", "newer"]);
+    // And its own change is made to those, and kept.
+    await note(page, "newest");
+    await expect(other.locator("#notes li")).toHaveText(["old", "newer", "newest"]);
+    expect((await stored(page))["demo-notes"]).toBe(undefined);
+  });
+}
+
+test("a page that could not take a value on keeps changes again once another tab removes it", async ({
+  context,
+}) => {
+  const page = await context.newPage();
+  await page.addInitScript(() =>
+    localStorage.setItem("demo-notes", JSON.stringify([{ text: "old" }])),
+  );
+  await page.route(/\/computed\/demo\.device\.DevicePage~ui\.mjs/, (route) =>
+    route.request().url().includes("attempt=") ? route.continue() : route.abort(),
+  );
+  await ready(page);
+  expect((await state(page)).notes).toBe("unmigrated");
+  // A page of the same origin that holds none of these values.
+  const other = await context.newPage();
+  await other.route("**/holds-nothing", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<!doctype html><p>nothing</p>" }),
+  );
+  await other.goto("/holds-nothing");
+  await other.evaluate(() => localStorage.removeItem("demo-notes"));
+  await expect.poll(async () => (await state(page)).notes).toBe("default");
+  await note(page, "a new start");
+  await expect(page.locator("#count")).toHaveText("1 note");
+  expect(keptText(await stored(page), "demo-notes@2")).toContain("a new start");
+});
+
+/** A page of the same origin that holds none of these values: what it writes,
+ * this one hears, as it hears an earlier build's tab. */
+async function holdsNothing(context) {
+  const other = await context.newPage();
+  await other.route("**/holds-nothing", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<!doctype html><p>nothing</p>" }),
+  );
+  await other.goto("/holds-nothing");
+  return other;
+}
+
+const older = (page, text) =>
+  page.evaluate((t) => localStorage.setItem("demo-notes", JSON.stringify([{ text: t }])), text);
+
+test("a note an earlier build's tab saves while this page is open is taken on", async ({ context }) => {
+  const page = await context.newPage();
+  await ready(page);
+  expect((await state(page)).notes).toBe("default");
+  await older(await holdsNothing(context), "from the old tab");
+  await expect(page.locator("#notes li")).toHaveText(["from the old tab"]);
+  expect((await state(page)).notes).toBe("migrated");
+  await note(page, "from the new one");
+  await expect(page.locator("#notes li")).toHaveText(["from the old tab", "from the new one"]);
+  const kept = await stored(page);
+  expect(kept["demo-notes"]).toBe(undefined);
+  expect(keptJson(kept, "demo-notes@2").map((n) => n.text)).toEqual(["from the old tab", "from the new one"]);
+});
+
+for (const [how, save] of [
+  ["hears of it", async (page, context) => older(await holdsNothing(context), "old")],
+  // Written by this document, which hears no event of its own writes, as a
+  // frozen page hears none; then shown again.
+  ["is brought back to it", async (page) => {
+    await older(page, "old");
+    await page.evaluate(() => dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+  }],
+]) {
+  test(`a change made before an older note is taken on is not written over it: the page ${how}`, async ({
+    context,
+  }) => {
+    const page = await context.newPage();
+    let release;
+    const held = new Promise((resolve) => (release = resolve));
+    await page.route(/\/computed\/demo\.device\.DevicePage~ui\.mjs/, async (route) => {
+      await held;
+      await route.continue();
+    });
+    try {
+      await ready(page);
+      await save(page, context);
+      await note(page, "typed meanwhile");
+      await expect(page.locator(".pw-refusal")).toHaveText(
+        "What this device kept did not load. Reload to keep your changes.",
+      );
+      const kept = await stored(page);
+      expect(keptJson(kept, "demo-notes")).toEqual([{ text: "old" }]);
+      expect(kept["demo-notes@2"]).toBe(undefined);
+    } finally {
+      release();
+    }
+    // The older note is taken on once the module comes, and changes are kept.
+    await expect(page.locator("#notes li")).toHaveText(["old"]);
+    await note(page, "typed after");
+    await expect(page.locator("#notes li")).toHaveText(["old", "typed after"]);
+    expect(keptJson(await stored(page), "demo-notes@2").map((n) => n.text)).toEqual(["old", "typed after"]);
+  });
+}
+
+test("a note an earlier build's tab saves in the instant this page takes the older one on is not lost", async ({
+  context,
+}) => {
+  const other = await holdsNothing(context);
+  await older(other, "old");
+  const page = await context.newPage();
+  // The page's one task held open once it has written its own key, and the
+  // other tab's save made meanwhile: no engine shows a task what another tab
+  // writes during it, so the older key is then removed with that save in it.
+  const at = Date.now() + 3000;
+  await page.addInitScript((at) => {
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      setItem.call(this, key, value);
+      if (key !== "demo-notes@2" || window.__held) return;
+      window.__held = Date.now();
+      while (Date.now() < at + 700);
+    };
+  }, at);
+  const saved = other.evaluate(
+    (at) =>
+      new Promise((resolve) =>
+        setTimeout(() => {
+          localStorage.setItem("demo-notes", JSON.stringify([{ text: "saved meanwhile" }]));
+          resolve();
+        }, at - Date.now()),
+      ),
+    at,
+  );
+  await ready(page);
+  await saved;
+  // Held before that save, and at all: a page that wrote no key never was.
+  expect(await page.evaluate((at) => window.__held < at, at)).toBe(true);
+  await expect(page.locator("#notes li")).toHaveText(["saved meanwhile"]);
+  const kept = await stored(page);
+  expect(kept["demo-notes"]).toBe(undefined);
+  expect(keptJson(kept, "demo-notes@2").map((n) => n.text)).toEqual(["saved meanwhile"]);
+});
+
+test("a note saved in that instant is put back under its key where this page's was changed since", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    if (!localStorage.getItem("demo-notes@2")) localStorage.setItem("demo-notes", JSON.stringify([{ text: "old" }]));
+  });
+  await ready(page);
+  await note(page, "typed since");
+  // As it is heard once the page's removal has taken it away.
+  await page.evaluate(() =>
+    dispatchEvent(
+      new StorageEvent("storage", {
+        key: "demo-notes",
+        newValue: JSON.stringify([{ text: "saved meanwhile" }]),
+        storageArea: localStorage,
+      }),
+    ),
+  );
+  await expect
+    .poll(async () => (await stored(page))["demo-notes"])
+    .toBe(JSON.stringify([{ text: "saved meanwhile" }]));
+  await expect(page.locator("#notes li")).toHaveText(["old", "typed since"]);
+  expect(keptJson(await stored(page), "demo-notes@2").map((n) => n.text)).toEqual(["old", "typed since"]);
+});
+
+for (const [what, seed, before] of [
+  ["taken on with no room to keep it", [{ text: "old" }], "migrated"],
+  ["that could not be read", [{ text: 7 }], "unreadable"],
+]) {
+  for (const heard of [true, false]) {
+    test(`an older note ${what}, saved again by another tab, is not lost: ${heard ? "heard" : "unheard"}`, async ({
+      context,
+    }) => {
+      const page = await context.newPage();
+      await page.addInitScript((text) => {
+        localStorage.setItem("demo-notes", text);
+        window.__full = true;
+        const setItem = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+          if (window.__full && key === "demo-notes@2") throw new DOMException("No room.", "QuotaExceededError");
+          return setItem.call(this, key, value);
+        };
+      }, JSON.stringify(seed));
+      await ready(page);
+      expect((await state(page)).notes).toBe(before);
+      await page.evaluate(() => (window.__full = false));
+      if (heard) {
+        await older(await holdsNothing(context), "saved again");
+      } else {
+        // Written by this document, which hears no event of its own writes.
+        await older(page, "saved again");
+        await note(page, "typed over it");
+        await expect(page.locator(".pw-refusal")).toHaveText(
+          "What this device kept did not load. Reload to keep your changes.",
+        );
+        const kept = await stored(page);
+        expect(keptJson(kept, "demo-notes")).toEqual([{ text: "saved again" }]);
+        expect(kept["demo-notes@2"]).toBe(undefined);
+        await page.evaluate(() => dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+      }
+      await expect(page.locator("#notes li")).toHaveText(["saved again"]);
+      await note(page, "typed after");
+      await expect(page.locator("#notes li")).toHaveText(["saved again", "typed after"]);
+      expect(keptJson(await stored(page), "demo-notes@2").map((n) => n.text)).toEqual(["saved again", "typed after"]);
+    });
+  }
+}
+
+test("a change is kept once there is room for an older note taken on", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("demo-notes", JSON.stringify([{ text: "old" }]));
+    window.__full = true;
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (window.__full && key === "demo-notes@2") throw new DOMException("No room.", "QuotaExceededError");
+      return setItem.call(this, key, value);
+    };
+  });
+  await ready(page);
+  await page.evaluate(() => (window.__full = false));
+  await note(page, "new");
+  await expect(page.locator("#notes li")).toHaveText(["old", "new"]);
+  expect(keptJson(await stored(page), "demo-notes@2").map((n) => n.text)).toEqual(["old", "new"]);
+});
+
+test("a change made while the store cannot be read is shown, and said not to be kept", async ({ page }) => {
+  await ready(page);
+  await page.evaluate(() => {
+    Storage.prototype.getItem = () => {
+      throw new DOMException("The operation is insecure.", "SecurityError");
+    };
+  });
+  await page.locator("#press").click();
+  await expect(page.locator("#presses")).toHaveText("1");
+  await expect(page.locator(".pw-refusal")).toHaveText(
+    "What this device kept did not load. Reload to keep your changes.",
+  );
+  expect(await page.evaluate(() => "demo-count" in localStorage)).toBe(false);
+});
+
+test("an older note saved once this page's own is kept stays under its key, and this page's is shown", async ({
+  context,
+}) => {
+  const page = await context.newPage();
+  await ready(page);
+  await note(page, "the new one");
+  await expect(page.locator("#notes li")).toHaveText(["the new one"]);
+  await older(await holdsNothing(context), "late");
+  await page.reload();
+  await page.waitForFunction(() => document.documentElement.dataset.pwReady === "1");
+  await expect(page.locator("#notes li")).toHaveText(["the new one"]);
+  expect(keptJson(await stored(page), "demo-notes")).toEqual([{ text: "late" }]);
+});
+
+test("a page writes nothing beside a newer version it has not heard of yet, and says so", async ({ page }) => {
+  await ready(page);
+  // Written by this document, so it hears no event.
+  await page.evaluate(() => localStorage.setItem("demo-notes@3", "[]"));
+  await note(page, "not kept");
+  await expect(page.locator(".pw-refusal")).toHaveText(
+    "This page is out of date. Reload to keep your changes.",
+  );
+  expect((await stored(page))["demo-notes@2"]).toBe(undefined);
+  expect((await state(page)).notes).toBe("stale");
+});
+
+for (const [what, key, kept, says] of [
+  ["migration", "demo-notes", [{ text: "old" }], "unmigrated"],
+  ["computed values", "demo-notes@2", [{ id: "a", text: "old", pinned: false }], "read"],
+]) {
+  test(`a page whose ${what} never came takes presses once the deadline has passed`, async ({ page }) => {
+    await page.addInitScript(([k, text]) => localStorage.setItem(k, text), [key, JSON.stringify(kept)]);
+    // Asked for, and never answered.
+    await page.route(/\/computed\/demo\.device\.DevicePage~ui\.mjs/, () => {});
+    await page.goto(`${PAGE}?load-deadline=500`, { waitUntil: "domcontentloaded" });
+    await expect.poll(() => page.evaluate(() => document.documentElement.dataset.pwReady)).toBe("1");
+    expect((await state(page)).notes).toBe(says);
+    await page.locator("#press").click();
+    await expect.poll(async () => (await stored(page))["demo-count"]).toBe("1");
+    expect(keptJson(await stored(page), key)).toEqual(kept);
+  });
+}
+
+test("version 1's notes that cannot be read stay under their key, and the first write is kept", async ({
+  page,
+}) => {
+  const unread = JSON.stringify([{ text: 7 }]);
+  await page.addInitScript((text) => localStorage.setItem("demo-notes", text), unread);
+  await ready(page);
+  expect((await state(page)).notes).toBe("unreadable");
+  await note(page, "a new start");
+  await expect(page.locator("#count")).toHaveText("1 note");
+  const kept = await stored(page);
+  expect(kept["demo-notes"]).toBe(unread);
+  expect(keptJson(kept, "demo-notes@2")).toEqual([
+    { id: "0-a new start", text: "a new start", pinned: false },
+  ]);
 });
 
 test("a page that finds a newer version writes nothing more, and says so", async ({ page }) => {
