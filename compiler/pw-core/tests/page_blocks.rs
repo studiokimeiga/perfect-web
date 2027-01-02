@@ -53,12 +53,16 @@ fn build(change: impl Fn(&str) -> String) -> pw_core::build::Build {
 
 /// The store's plan, with `app.pw` changed by `change`.
 fn plan(change: impl Fn(&str) -> String) -> Result<pw_core::page_values::PageValues, String> {
-    build(change)
+    let build = build(change);
+    let refusals = build.refusals();
+    let plan = build
         .pages
         .into_iter()
         .find(|p| p.page == "store.page.StorePage~ui")
         .expect("the store page")
-        .plan
+        .plan;
+    assert_eq!(refusals.is_empty(), plan.is_ok(), "{refusals:#?}");
+    plan
 }
 
 #[test]
