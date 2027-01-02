@@ -6,6 +6,26 @@
 
 # Next
 
+## E14 verification and the feed/store ports, 2026-12-28
+
+- **Port prerequisites.** G1's ID reservation (#150) and G2's initialization
+  (#158) landed. Wire initialization into the ports and keep seeded and
+  imported keys disjoint from issued IDs. G3's [design](DECISIONS/ADR-0441-cross-owner-deletion.md)
+  landed in #159. Check #162's restricted implementation before relying on
+  it. Test neighboring owners, private notifications, surviving image copies
+  and lost commit acknowledgments on both adapters. G8's operator changes
+  are under review in #192. The older list below records the original order.
+- **Privacy before switching data layers.** Have Ada save a private note
+  and a command copy its text through a helper into a public row. Check
+  the diagnostic, the generated read and the response to a second principal
+  with a warm cache separately. Keep an intentionally public field as the
+  allowed control. Decide what explicit publication authorizes before
+  enforcing it. The gap described below remains open.
+- **Compiler research alongside the ports.** [The short-circuit experiment](../research/verification/short-circuit/README.md)
+  from #145 checks a model, generated queries and deliberately faulty
+  lowering separately. Its result cannot establish the privacy property.
+  Keep wider proof adoption and the comparison of costs after L7.
+
 ## After the questions a newcomer asked, 2026-12-27
 
 A table any reader writes whose rows name a user says who may read it

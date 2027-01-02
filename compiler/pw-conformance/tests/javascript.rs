@@ -15,6 +15,9 @@ use pw_conformance::{Runnable, compile, units};
 use pw_host::engine::{HostFn, Val};
 use wasmtime::component::types::{ComponentItem, Type};
 
+#[path = "javascript/short_circuit.rs"]
+mod short_circuit;
+
 const PROGRAM: &str = "module j
 
 import List
@@ -854,33 +857,45 @@ fn agree_on(
     cases: &[(String, Vec<Vec<Val>>)],
     tag: u64,
 ) -> (usize, usize, usize) {
+    compare_on(us, cases, tag, |_, _| None)
+}
+
+// The usual test asks whether the encoders agree. A source oracle can also
+// contradict both encoders when their shared lowering made the same mistake.
+fn compare_on(
+    us: &[pw_core::check::Unit],
+    cases: &[(String, Vec<Vec<Val>>)],
+    tag: u64,
+    oracle: impl Fn(&str, usize) -> Option<serde_json::Value>,
+) -> (usize, usize, usize) {
     let temp =
         tempfile::TempDir::with_prefix(format!("pw-js-{tag:x}-")).expect("a temporary directory");
     let dir = temp.path().to_path_buf();
     let ops: BTreeMap<String, HostFn> = BTreeMap::new();
     let mut cases_js = Vec::new();
-    let mut expected: Vec<(String, String, serde_json::Value)> = Vec::new();
+    let mut expected = Vec::new();
     for (id, calls) in cases {
         let module = pw_core::backend::js_pure::module(us, id).unwrap_or_else(|e| panic!("{e}"));
         std::fs::write(dir.join(format!("{id}.mjs")), &module).expect("write");
         let r = Runnable::new(compile(us, id));
         let mut list = Vec::new();
-        for args in calls {
+        for (index, args) in calls.iter().enumerate() {
             // As the program holds the result: a type that contains itself
             // nested, as the module's values are (ADR-0194).
             // A trap by its cause, as the host says it (ADR-0267): the
             // module and the component stop for the same reason.
-            let want = match r.call_untangled(&ops, args) {
+            let component = match r.call_untangled(&ops, args) {
                 Ok(v) => canonical(&v[0]),
                 Err(why) => serde_json::json!({ "trap": cause(&why) }),
             };
-            // Each call with what the component answered, by which the
-            // runner tells an `Int` from a `Float`.
+            let source = oracle(id, index);
+            // The runner uses the expected shape to tell Int from Float.
+            let want = source.as_ref().unwrap_or(&component);
             list.push(format!(
                 "{{ args: [{}], want: {want} }}",
                 args.iter().map(js).collect::<Vec<_>>().join(", ")
             ));
-            expected.push((id.clone(), format!("{args:?}"), want));
+            expected.push((id.clone(), format!("{args:?}"), component, source));
         }
         cases_js.push(format!(
             "  {}: [\n    {}\n  ]",
@@ -911,10 +926,18 @@ fn agree_on(
         .collect();
     assert_eq!(lines.len(), expected.len());
     let mut traps = 0;
-    for ((id, args, want), got) in expected.iter().zip(&lines) {
-        assert_eq!(got, want, "{id}{args}");
-        traps += usize::from(want.get("trap").is_some());
+    let mut mismatches = 0;
+    for ((id, args, component, source), module) in expected.iter().zip(&lines) {
+        assert_eq!(module, component, "JavaScript vs Wasm {id}{args}");
+        if let Some(answer) = source
+            && component != answer
+        {
+            eprintln!("both backends vs source {id}{args}: {component} vs {answer}");
+            mismatches += 1;
+        }
+        traps += usize::from(component.get("trap").is_some());
     }
+    assert_eq!(mismatches, 0, "shared lowering disagrees with source");
     std::fs::remove_dir_all(&dir).ok();
     (cases.len(), expected.len(), traps)
 }
