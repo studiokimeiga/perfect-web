@@ -82,8 +82,13 @@ def programs():
     # Keep standalone compiler test fixtures in the complete source census.
     # The duplicate-index-fields witness is rejected by semantic checking;
     # it must still be checked as an executable program in isolation.
-    for fixture in paths('compiler/pw-core/tests/fixtures/*.pw'):
+    # And those whose locals ADR-0486's tests give other names: each pair by
+    # itself, and the larger ones beside the store's own types.
+    fixtures = 'compiler/pw-core/tests/fixtures'
+    for fixture in paths(f'{fixtures}/*.pw') + paths(f'{fixtures}/spelled_pairs/*.pw'):
         out.append((str(fixture.relative_to(ROOT)), std + [fixture]))
+    for fixture in paths(f'{fixtures}/spelled/*.pw'):
+        out.append((str(fixture.relative_to(ROOT)), base + [fixture]))
     for fixture in paths('examples/rejected/*.pw'):
         out.append((str(fixture.relative_to(ROOT)), base + imported(fixture, accepted) + [fixture]))
     for fixture in paths('examples/generality/**/*.pw'):
